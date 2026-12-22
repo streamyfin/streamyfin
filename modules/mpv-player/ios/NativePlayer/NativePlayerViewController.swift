@@ -4,7 +4,6 @@ import SwiftUI
 import UIKit
 #if os(tvOS)
 import AVKit
-import CoreMedia
 #endif
 
 /// Full-screen presented player: hosts the engine's display layer and a
@@ -36,6 +35,13 @@ final class NativePlayerViewController: UIViewController {
 	#endif
 	private var cancellables: Set<AnyCancellable> = []
 	private var isViewVisible = false
+	#if os(iOS) && !targetEnvironment(macCatalyst)
+	/// The iOS 27 scene accessory for the external display, a
+	/// `UISceneAccessoryRegistration`. Untyped because a stored property cannot
+	/// carry an availability check. Held for the player's lifetime: the
+	/// registration lapses without a strong reference.
+	private var externalDisplayRegistration: AnyObject?
+	#endif
 	#if os(tvOS)
 	/// Whether the current pan gesture is driving the scrub (a pan that
 	/// merely revealed hidden chrome must not).
@@ -44,6 +50,7 @@ final class NativePlayerViewController: UIViewController {
 	/// so SwiftUI focus owns the remote (a recognizer that fires on .select
 	/// would otherwise eat the press before the focused Button gets it).
 	private var remoteRecognizers: [UIGestureRecognizer] = []
+	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
 	#endif
 
 	init(engine: ChromeEngine, viewModel: PlayerViewModel, lockLandscape: Bool) {
@@ -126,6 +133,9 @@ final class NativePlayerViewController: UIViewController {
 			rendering.displayLayer.frame = view.bounds
 			videoContainerView.layer.addSublayer(rendering.displayLayer)
 		}
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		setUpExternalDisplay()
+		#endif
 
 		#if os(tvOS)
 		// The TV chrome is tvOS 26+ by design (native glass menus etc.) —
@@ -187,7 +197,8 @@ final class NativePlayerViewController: UIViewController {
 			.removeDuplicates()
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] visible in
-				guard let self else { return }
+				// Closed for picture in picture, the bar is the page's.
+				guard let self, self.isViewVisible else { return }
 				// Deprecated, and knowingly so: RN's required
 				// UIViewControllerBasedStatusBarAppearance=false disables
 				// prefersStatusBarHidden app-wide, so the app-level setter is
@@ -310,15 +321,22 @@ final class NativePlayerViewController: UIViewController {
 
 	override func viewDidLayoutSubviews() {
 		super.viewDidLayoutSubviews()
-		// The video fills the physical screen (NOT the safe area); the SwiftUI
-		// overlay reads safe areas itself so controls avoid the notch/home
-		// indicator while scrims extend under them.
+		layoutVideo()
+	}
+
+	/// The video fills the physical screen it is on (NOT the safe area): this
+	/// view's, or the external display's window. The SwiftUI overlay reads safe
+	/// areas itself so controls avoid the notch/home indicator while scrims
+	/// extend under them. The scale and the subtitle geometry follow the screen
+	/// too, so subtitles keep their size on a display of another resolution.
+	private func layoutVideo() {
+		guard let host = videoContainerView.superview else { return }
 		CATransaction.begin()
 		CATransaction.setDisableActions(true)
-		videoContainerView.frame = view.bounds
+		videoContainerView.frame = host.bounds
 		if let rendering {
 			rendering.displayLayer.frame = zoomAwareLayerFrame()
-			rendering.displayLayer.contentsScale = SceneGeometry.displayScale(for: view)
+			rendering.displayLayer.contentsScale = SceneGeometry.displayScale(for: videoContainerView)
 			rendering.syncSubtitleLayerFrame()
 		}
 		CATransaction.commit()
@@ -356,6 +374,15 @@ final class NativePlayerViewController: UIViewController {
 		#endif
 	}
 
+	override func viewWillAppear(_ animated: Bool) {
+		super.viewWillAppear(animated)
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// Not once in viewDidLoad: the picture in picture button closes this
+		// screen, which lets the display go, and the return presents it again.
+		if rendering != nil { ExternalDisplayCoordinator.shared.attach(self) }
+		#endif
+	}
+
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
 		isViewVisible = true
@@ -370,6 +397,9 @@ final class NativePlayerViewController: UIViewController {
 		// view joined a window — no focus system existed and the kick was
 		// dropped. Re-assert now that focus updates can resolve.
 		focusCoordinator.refresh()
+		if let pending = pendingDisplayCriteria {
+			applyDisplayCriteria(for: pending.mode, fps: pending.fps)
+		}
 		#endif
 	}
 
@@ -502,6 +532,11 @@ final class NativePlayerViewController: UIViewController {
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
 		isViewVisible = false
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// The last frame fades out with the player on the device, and the
+		// display goes back to mirroring.
+		if isBeingDismissed { releaseExternalDisplay() }
+		#endif
 		rendering?.setPictureInPictureHostVisible(false)
 		UIApplication.shared.isIdleTimerDisabled = false
 		#if os(iOS)
@@ -537,8 +572,8 @@ final class NativePlayerViewController: UIViewController {
 		addPressRecognizer(for: .select, action: #selector(handleSelectPress))
 		addPressRecognizer(for: .leftArrow, action: #selector(handleLeftPress))
 		addPressRecognizer(for: .rightArrow, action: #selector(handleRightPress))
-		addPressRecognizer(for: .downArrow, action: #selector(handleDownPress))
-		addPressRecognizer(for: .upArrow, action: #selector(handleDownPress))
+		addPressRecognizer(for: .downArrow, action: #selector(showControlsForEdgePress))
+		addPressRecognizer(for: .upArrow, action: #selector(showControlsForEdgePress))
 
 		let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
 		view.addGestureRecognizer(pan)
@@ -664,6 +699,8 @@ final class NativePlayerViewController: UIViewController {
 	@objc private func handleLeftPress() {
 		if viewModel.isScrubbing {
 			nudgeScrub(by: -viewModel.seekBackwardSec)
+		} else if viewModel.isLive {
+			showControlsForEdgePress()
 		} else {
 			viewModel.seekBackward()
 			viewModel.flashSeekFeedback()
@@ -673,15 +710,16 @@ final class NativePlayerViewController: UIViewController {
 	@objc private func handleRightPress() {
 		if viewModel.isScrubbing {
 			nudgeScrub(by: viewModel.seekForwardSec)
+		} else if viewModel.isLive {
+			showControlsForEdgePress()
 		} else {
 			viewModel.seekForward()
 			viewModel.flashSeekFeedback()
 		}
 	}
 
-	/// Clickpad top/bottom-edge clicks (up/down keys in the simulator):
-	/// summon the chrome, like Select.
-	@objc private func handleDownPress() {
+	/// Top/bottom clicks summon the chrome, as do skip clicks on a live stream.
+	@objc private func showControlsForEdgePress() {
 		guard viewModel.errorMessage == nil, !viewModel.isScrubbing else { return }
 		viewModel.showControls()
 	}
@@ -789,62 +827,28 @@ final class NativePlayerViewController: UIViewController {
 		present(alert, animated: true)
 	}
 
-	// MARK: tvOS HDR display criteria (port of MpvPlayerView's extension —
-	// createHDRFormatDescription + avDisplayManager.preferredDisplayCriteria)
+	// MARK: tvOS Display Criteria
 
 	private func applyDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
+		pendingDisplayCriteria = (hdrMode, fps)
 		guard #available(tvOS 17.0, *), let window = view.window else { return }
 		let manager = window.avDisplayManager
-		if hdrMode == .sdr {
+		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
 			manager.preferredDisplayCriteria = nil
-			return
-		}
-		guard let formatDescription = createHDRFormatDescription(hdrMode: hdrMode) else {
+			pendingDisplayCriteria = nil
 			return
 		}
 		manager.preferredDisplayCriteria = AVDisplayCriteria(
 			refreshRate: fps,
 			formatDescription: formatDescription
 		)
+		pendingDisplayCriteria = nil
 	}
 
 	private func resetDisplayCriteria() {
+		pendingDisplayCriteria = nil
 		guard #available(tvOS 17.0, *), let window = view.window else { return }
 		window.avDisplayManager.preferredDisplayCriteria = nil
-	}
-
-	private func createHDRFormatDescription(hdrMode: HDRMode) -> CMFormatDescription? {
-		var formatDescription: CMFormatDescription?
-		var extensions: [String: Any] = [
-			kCMFormatDescriptionExtension_FullRangeVideo as String: true
-		]
-		switch hdrMode {
-		case .hdr10, .dolbyVision:
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] =
-				kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] =
-				kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] =
-				kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .hlg:
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] =
-				kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] =
-				kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] =
-				kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .sdr:
-			return nil
-		}
-		let status = CMVideoFormatDescriptionCreate(
-			allocator: kCFAllocatorDefault,
-			codecType: kCMVideoCodecType_HEVC,
-			width: 3840,
-			height: 2160,
-			extensions: extensions as CFDictionary,
-			formatDescriptionOut: &formatDescription
-		)
-		return status == noErr ? formatDescription : nil
 	}
 	#endif
 }
@@ -858,6 +862,120 @@ extension NativePlayerViewController: UIGestureRecognizerDelegate {
 		shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
 	) -> Bool {
 		true
+	}
+}
+#endif
+
+// MARK: - External display
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+extension NativePlayerViewController: ExternalDisplayClient {
+	/// The video goes to an external display while the player is up
+	/// (viewWillAppear claims it), and the device keeps the controls. Only a
+	/// player that draws the video has anything to show there; a Cast engine has
+	/// no layer.
+	fileprivate func setUpExternalDisplay() {
+		guard rendering != nil else { return }
+		registerExternalDisplayAccessory()
+		// Picture in picture owns the video while it is up.
+		viewModel.$isPipActive
+			.removeDuplicates()
+			.receive(on: DispatchQueue.main)
+			.sink { [weak self] active in
+				guard let self else { return }
+				ExternalDisplayCoordinator.shared.pictureInPictureDidChange(active, in: self)
+			}
+			.store(in: &cancellables)
+	}
+
+	/// Built with the iOS 27 SDK, an app gets the external display's scene only
+	/// for a scene accessory registered on a view controller, and iOS mirrors the
+	/// device otherwise. Registered here, on the player, the scene connects while
+	/// the player is presented and disconnects when it is dismissed, so the
+	/// display mirrors the app everywhere else (Apple, "Presenting content on a
+	/// connected display"). Older SDKs and iOS 26 and earlier use the Info.plist
+	/// role instead. The API ships with the iOS 27.0 SDK and Swift 6.4, hence the
+	/// compiler check.
+	private func registerExternalDisplayAccessory() {
+		#if compiler(>=6.4)
+		guard #available(iOS 27.0, *) else { return }
+		// An iPhone or iPad app on a Mac or an Apple Vision Pro has no external
+		// display to offer.
+		let process = ProcessInfo.processInfo
+		guard !process.isiOSAppOnMac, !process.isiOSAppOnVision else { return }
+		let configuration = UISceneConfiguration(
+			name: ExternalDisplaySceneDelegate.configurationName,
+			sessionRole: .windowExternalDisplayNonInteractive
+		)
+		configuration.sceneClass = UIWindowScene.self
+		configuration.delegateClass = ExternalDisplaySceneDelegate.self
+		externalDisplayRegistration = registerSceneAccessory(
+			.externalNonInteractive(sceneConfiguration: configuration)
+		)
+		#endif
+	}
+
+	var deviceScene: UIWindowScene? { viewIfLoaded?.window?.windowScene }
+
+	var isPictureInPictureActive: Bool { viewModel.isPipActive }
+
+	var videoState: String {
+		guard let layer = rendering?.displayLayer else { return "layer=none" }
+		let status = switch layer.status {
+		case .rendering: "rendering"
+		case .failed: "failed"
+		default: "unknown"
+		}
+		let timebase = layer.controlTimebase.map { "rate \(CMTimebaseGetRate($0))" } ?? "none"
+		return "layer=\(status) timebase=\(timebase)"
+	}
+
+	func applyExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {
+		guard isViewLoaded, rendering != nil else { return }
+		// No picture in picture while the display shows the video: made impossible
+		// before the layer leaves the device's window, in the foreground, so the
+		// system hears it for the device's scene; possible again once the layer is
+		// back (see PiPController.setContentAttached).
+		switch placement {
+		case .device:
+			moveVideoContainer(to: view)
+			rendering?.setPictureInPictureAvailable(true)
+		case .display:
+			rendering?.setPictureInPictureAvailable(false)
+			moveVideoContainer(to: ExternalDisplayCoordinator.shared.videoHost ?? view)
+		}
+		layoutVideo()
+		viewModel.setExternalDisplay(placement)
+	}
+
+	func stopPictureInPicture() {
+		rendering?.stopPictureInPicture()
+	}
+
+	func pauseForLostDisplay() {
+		viewModel.pauseForLostExternalDisplay()
+	}
+
+	/// Takes the video back to the device and lets the display go, when the
+	/// player is dismissed, for picture in picture too. Called by the session
+	/// before it closes the player, and again as the view disappears; the second
+	/// call finds nothing left to do.
+	func releaseExternalDisplay() {
+		guard rendering != nil else { return }
+		ExternalDisplayCoordinator.shared.detach(self)
+	}
+
+	/// The container carries the display layer, and so the frames mpv enqueues
+	/// and the subtitles burned into them: moving it moves the whole picture
+	/// without touching mpv's video output.
+	private func moveVideoContainer(to host: UIView) {
+		guard videoContainerView.superview !== host else { return }
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		videoContainerView.removeFromSuperview()
+		// Behind everything: on the device the controls sit above it.
+		host.insertSubview(videoContainerView, at: 0)
+		CATransaction.commit()
 	}
 }
 #endif

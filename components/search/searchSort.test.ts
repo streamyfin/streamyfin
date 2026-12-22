@@ -80,6 +80,26 @@ describe("sortLibraryResults", () => {
     );
   });
 
+  // What ties on the sort keeps the relevance order the server answered
+  // with: two items on one date stay in the order they arrived.
+  test("keeps the server's order between items that tie", () => {
+    const tied = [
+      item("zeta", { DateCreated: "2026-10-06T10:00:00Z" }),
+      item("alpha", { DateCreated: "2026-10-06T10:00:00Z" }),
+      item("omega"),
+    ];
+    expect(names(sortLibraryResults(tied, "DateCreated", "desc"))).toEqual([
+      "zeta",
+      "alpha",
+      "omega",
+    ]);
+    expect(names(sortLibraryResults(tied, "ProductionYear", "asc"))).toEqual([
+      "zeta",
+      "alpha",
+      "omega",
+    ]);
+  });
+
   test("leaves the results it was given alone", () => {
     const before = names(items);
     sortLibraryResults(items, "Name", "desc");

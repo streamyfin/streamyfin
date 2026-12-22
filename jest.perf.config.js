@@ -12,6 +12,6 @@ module.exports = {
   moduleNameMapper: { "^tsx/cjs$": tsxRequireHook },
   // The unit setup file is not loaded: perfSetup takes its place.
   setupFilesAfterEnv: ["<rootDir>/test-utils/perfSetup.ts"],
-  // Reassure runs each scenario 11 times, which outlasts the default 5s.
+  // Reassure runs each scenario 10 times, which outlasts the default 5s.
   testTimeout: 60_000,
 };

@@ -1,20 +1,12 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "@testing-library/react-native";
-import { type ReactNode } from "react";
 import { View } from "react-native";
 import { measureRenders } from "reassure";
-import { clearMmkv } from "@/test-utils/mmkv";
-import { usePerfQueryClient } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { LogProvider } from "@/utils/log";
 import { storeLogEntry } from "@/utils/logStorage";
 
 const SECONDS = 10;
-
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <QueryClientProvider client={usePerfQueryClient()}>
-    {children}
-  </QueryClientProvider>
-);
 
 describe("LogProvider Performance", () => {
   // LogProvider sits in the root layout for the whole session and polled the
@@ -23,13 +15,15 @@ describe("LogProvider Performance", () => {
   // commit count must not grow with elapsed time. A new entry lands every
   // second so that a poll has something to change.
   test("an idle provider does not re-render as time passes", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(
       <LogProvider>
         <View />
       </LogProvider>,
       {
         wrapper: Wrapper,
-        beforeEach: clearMmkv,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           for (let second = 0; second < SECONDS; second++) {
             storeLogEntry("INFO", `Entry ${second}`);

@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
 } from "react";
 import { AppState, type AppStateStatus, Platform } from "react-native";
@@ -106,9 +107,11 @@ export const InactivityProvider: React.FC<{ children: ReactNode }> = ({
   }, [isEnabled, updateLastActivity, startTimer]);
 
   const pauseInactivityTimer = useCallback(() => {
+    // Held even while the timeout is off: one turned on during the video
+    // must not count it.
+    isPausedRef.current = true;
     if (!isEnabled) return;
 
-    isPausedRef.current = true;
     clearTimer();
     // Update last activity so when we resume, we start fresh
     updateLastActivity();
@@ -244,11 +247,14 @@ export const InactivityProvider: React.FC<{ children: ReactNode }> = ({
     logout,
   ]);
 
-  const contextValue: InactivityContextValue = {
-    resetInactivityTimer,
-    pauseInactivityTimer,
-    resumeInactivityTimer,
-  };
+  const contextValue = useMemo<InactivityContextValue>(
+    () => ({
+      resetInactivityTimer,
+      pauseInactivityTimer,
+      resumeInactivityTimer,
+    }),
+    [resetInactivityTimer, pauseInactivityTimer, resumeInactivityTimer],
+  );
 
   return (
     <InactivityContext.Provider value={contextValue}>

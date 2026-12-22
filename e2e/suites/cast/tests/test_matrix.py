@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
@@ -8,7 +10,7 @@ from bench.config import CAST_KINDS
 from bench.jellyfin import JellyfinHttpError
 from bench.sender import BusMessage, MediaSample, SenderTimeout
 from bench.sessions import SessionView
-from bench.tests.fakes import NO_WAIT_TIME, RECEIVER_APP_ID, FakeReceiver, FakeServer, FakeStatus, bench_run
+from bench.tests.fakes import DEVICE_UUID, NO_WAIT_TIME, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeReceiver, FakeServer, FakeStatus, bench_run
 from suites.cast import matrix
 from suites.cast.matrix import CastDriver, Row, evaluate, load_cases, run, to_markdown
 
@@ -66,6 +68,8 @@ class FakeDriver:
         self.handed = False
         self.idle = True
         self.stop_obeyed = True
+        # The name the receiver registers under; none, nothing to wait for on the server.
+        self.receiver_name = None
 
     def fail(self, step: str, case_id: str) -> None:
         if (case_id, step) in self.failures:
@@ -293,6 +297,17 @@ class CastDriverStopTests(unittest.TestCase):
         self.assertTrue(driver.idle)
         self.assertEqual(receiver.received[-1]["command"], "Stop")
 
+    def test_the_driver_names_the_cast_device_as_the_app_does(self):
+        # The app sends the Cast device's own id, which the receiver takes as its DeviceId: without it, a
+        # matrix run read a DeviceId the app never produces.
+        receiver = FakeReceiver()
+        driver = self.driver(receiver)
+        with mock.patch("bench.sender.time", NO_WAIT_TIME):
+            driver.play({"Id": ITEM, "Name": "V01", "Type": "Movie", "MediaType": "Video"}, case())
+            driver.stop()
+        self.assertEqual([message["command"] for message in receiver.received], ["PlayNow", "Stop"])
+        self.assertEqual([message.get("receiverId") for message in receiver.received], [DEVICE_UUID.hex] * 2)
+
     def test_a_stop_the_receiver_ignores_is_a_failure(self):
         receiver = FakeReceiver(status=FakeStatus("PLAYING", 10.0, {}))
         receiver.ignores = {"Stop"}
@@ -482,6 +497,56 @@ class MatrixMainTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("sign-out failed", result.stderr.getvalue())
 
+    # Bench, 14/11: the run signed out as soon as the receiver read IDLE, its own stop report then answered 401, and
+    # the server showed it playing on its own until its cleanup.
+    def test_the_sign_out_waits_for_the_receivers_stop_report(self):
+        server = FakeServer()
+        server.sessions = [{"Id": "rx", "DeviceName": "Living room", "Client": "Chromecast", "UserId": "user-1", "NowPlayingItem": {"Id": "id-V01"}}]
+        reads = []
+        rejected = []
+
+        def report_after_two_reads():
+            reads.append(1)
+            if len(reads) == 2:
+                if "tok1" in server.live:
+                    server.sessions[0].pop("NowPlayingItem")
+                else:
+                    rejected.append(1)
+
+        class Client(FakeClient):
+            def sessions(self, token):
+                report_after_two_reads()
+                return super().sessions(token)
+
+        server.client = lambda *_args, **_kwargs: Client(server)
+        driver = FakeDriver()
+        driver.receiver_name = "Living room"
+        with bench_run(server, FakeReceiver()), mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver):
+            code = matrix.main(["--server", "beta13", "--target", "Living room", "--cases", "V01"])
+        self.assertEqual(code, 0)
+        self.assertEqual(rejected, [])
+        self.assertNotIn("NowPlayingItem", server.sessions[0])
+        self.assertEqual(server.live, [])
+
+    def test_a_stop_report_wait_cut_short_keeps_the_token(self):
+        # A Ctrl-C during the wait for the receiver's stop report skipped both the sign-out and the record:
+        # the token stayed valid on the server with nothing left to revoke it.
+        from bench import sender
+
+        server = FakeServer()
+        driver = FakeDriver()
+        with (
+            bench_run(server, FakeReceiver()) as result,
+            mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver),
+            mock.patch.object(sender, "wait_for_stop_report", side_effect=KeyboardInterrupt),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                matrix.main(["--server", "beta13", "--target", "Living room", "--cases", "V01"])
+            path = result.root / "receiver-tokens.local.json"
+            stored = json.loads(path.read_text()) if path.exists() else {}
+        self.assertEqual(server.live, ["tok1"])
+        self.assertEqual(stored.get("held", {}).get("beta13", {}).get("test", {}).get("Living room", {}).get("token"), "tok1")
+
     def test_a_receiver_still_playing_at_the_end_keeps_the_token(self):
         # The receiver plays with the run's token: signing it out cut the stream and its reports.
         server = FakeServer()
@@ -495,6 +560,45 @@ class MatrixMainTests(unittest.TestCase):
         self.assertEqual(server.live, ["tok1"])
         self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["token"], "tok1")
         self.assertIn("SenderTimeout: timed out waiting for the receiver to stop", errors)
+
+    def test_the_app_id_help_names_the_streamyfin_stable_receiver(self):
+        # The default moved from Jellyfin's receiver to Streamyfin's stable one; the help still called it the official one.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            matrix.main(["--help"])
+        text = " ".join(out.getvalue().split())
+        self.assertIn("the Streamyfin stable receiver, by default", text)
+        self.assertNotIn("official", text)
+
+    def test_the_matrix_drives_the_app_it_is_given(self):
+        server = FakeServer()
+        receiver = FakeReceiver(app_id=RECEIVER_APP_ID)
+        driver = FakeDriver()
+        # Not seen idle at the end: the run keeps the token it handed, and writes it.
+        driver.stop_obeyed = False
+        with bench_run(server, receiver) as result, mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver):
+            matrix.main(["--server", "beta13", "--target", "Living room", "--app-id", OTHER_APP_ID, "--cases", "V01"])
+            stored = json.loads((result.root / "receiver-tokens.local.json").read_text())
+            [report] = result.reports(".json")
+            steps = json.loads(report.read_text())["steps"]
+        self.assertEqual(receiver.app_id, OTHER_APP_ID)
+        self.assertEqual(next(step["data"] for step in steps if step["step"] == "receiver")["app_id"], OTHER_APP_ID)
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
+
+    def test_a_stop_report_wait_cut_short_keeps_the_token_under_the_app_given(self):
+        # Kept under the official app, the token belonged to an app the receiver did not run.
+        from bench import sender
+
+        driver = FakeDriver()
+        with (
+            bench_run(FakeServer(), FakeReceiver()) as result,
+            mock.patch.object(matrix, "CastDriver", lambda *_args, **_kwargs: driver),
+            mock.patch.object(sender, "wait_for_stop_report", side_effect=KeyboardInterrupt),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                matrix.main(["--server", "beta13", "--target", "Living room", "--app-id", OTHER_APP_ID, "--cases", "V01"])
+            stored = json.loads((result.root / "receiver-tokens.local.json").read_text())
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
 
     def test_a_matrix_run_revokes_the_orphans_an_earlier_run_left(self):
         # Only the sender swept the orphans: a token a matrix run orphaned stayed valid on the

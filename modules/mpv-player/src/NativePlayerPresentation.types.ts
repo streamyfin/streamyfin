@@ -6,6 +6,8 @@
  * anything down; native never sees ticks.
  */
 
+import type { OutputPickerStrings } from "./cast/Cast.types";
+
 export type NativePlayerPlayMethod =
   | "DirectPlay"
   | "DirectStream"
@@ -39,6 +41,13 @@ export type NativePlayerStreamConfig = {
    * 60Hz panel and judders. Ignored by iOS.
    */
   contentFrameRate?: number;
+  /**
+   * A Live TV channel: the stream has no start, no end and no resume point.
+   * The player offers no seek for it, from the screen, the remote, a headset,
+   * the lock screen or the picture in picture window, plays it at 1x, and
+   * shows LIVE where a film shows its bar and times.
+   */
+  isLive?: boolean;
 };
 
 export type NativePlayerMetadata = {
@@ -50,6 +59,11 @@ export type NativePlayerMetadata = {
   artworkUri?: string;
   /** Custom proxy auth headers for `artworkUri`, when it needs them. */
   artworkHeaders?: Record<string, string>;
+  /**
+   * The artwork's width over its height, when known before it loads: the
+   * remote screen sizes its image's box to it lying down.
+   */
+  artworkAspectRatio?: number;
   isEpisode?: boolean;
 };
 
@@ -115,6 +129,8 @@ export type NativePlayerNextEpisode = {
 
 export type NativePlayerTrackMenuItem = {
   label: string;
+  /** A second line under the label: format, codec and flags. Absent when the label says it all. */
+  detail?: string;
   jellyfinIndex: number;
   selected?: boolean;
   /**
@@ -207,6 +223,7 @@ export type NativePlayerStrings = Partial<
     | "segmentSkippedCommercial"
     | "segmentSkippedPreview"
     | "nextEpisode"
+    | "previousEpisode"
     | "playNow"
     | "cancel"
     | "episodes"
@@ -231,9 +248,13 @@ export type NativePlayerStrings = Partial<
     | "unlock"
     | "stillWatching"
     | "continueWatching"
+    | "playHere"
     | "goBack"
     | "endsAt"
+    | "live"
     | "zoomToFill"
+    | "pictureInPicture"
+    | "playingOnExternalDisplay"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"
@@ -243,7 +264,15 @@ export type NativePlayerStrings = Partial<
     | "searchSubtitles"
     | "searchFailed"
     | "noSubtitlesFound"
-    | "nowPlaying",
+    | "nowPlaying"
+    | "castButton"
+    | "castConnected"
+    | "castNotConnected"
+    | "play"
+    | "pause"
+    | "castConnecting"
+    | "reconnecting"
+    | "playbackPosition",
     string
   >
 >;
@@ -282,6 +311,10 @@ export type NativePlayerUIOptions = {
   subtitleSearchLanguages?: { code: string; name: string }[];
   subtitleSearchDefaultLanguage?: string;
   strings?: NativePlayerStrings;
+  /** The Cast button, which hands the video off to a receiver from the output sheet. */
+  allowCast?: boolean;
+  /** The output sheet's texts, for the sheet the Cast button opens. */
+  outputPickerStrings?: Partial<OutputPickerStrings>;
 };
 
 /**
@@ -414,7 +447,8 @@ export type NativePlayerTrackSelectionRequest = {
 };
 
 export type NativePlayerNextEpisodeRequest = {
-  reason: "userTap" | "countdown";
+  /** `nextUp`: Continue on the remote player's card, at the end of the list the TV got. */
+  reason: "userTap" | "countdown" | "nextUp";
   positionSec: number;
 };
 
@@ -422,7 +456,11 @@ export type NativePlayerDismissReason =
   | "closeButton"
   | "programmatic"
   | "playbackEnded"
-  | "error";
+  | "error"
+  /** The remote player only: the connection to the TV is over. */
+  | "remoteEnded"
+  /** The remote player only: the TV was stopped, from its remote or a sender. */
+  | "remoteStopped";
 
 export type NativePlayerDismissPayload = {
   positionSec: number;
@@ -450,6 +488,12 @@ export type NativePlayerEvents = {
    */
   onTracksReady: (payload: Record<string, never>) => void;
   onPictureInPictureChange: (payload: { isActive: boolean }) => void;
+  /**
+   * iOS only: the player's screen closed while its video plays in the picture
+   * in picture window, over the page it covered, or is back. The player is
+   * still presented (isNativePlayerPresented), and plays on.
+   */
+  onPlayerScreenChange: (payload: { isShown: boolean }) => void;
   onTrackSelectionRequested: (
     payload: NativePlayerTrackSelectionRequest,
   ) => void;
@@ -491,4 +535,21 @@ export type NativePlayerEvents = {
     muted: boolean;
     positionSec: number;
   }) => void;
+  /**
+   * The output sheet handed the video off to the connected receiver: the player paused at `positionSec`, and JS
+   * sends the item there, then closes the player, or says why and plays on if it was playing. `itemId`: the item
+   * the player played when its sheet handed it off. `wasPlaying`: whether it played before this pause.
+   */
+  onCastHandOffRequested: (payload: {
+    positionSec: number;
+    /** Left out when the player knows none, which Android sent as null before. */
+    itemId?: string | null;
+    wasPlaying?: boolean;
+  }) => void;
+  /** The remote player only: Play here under a failed send, from the TV's position. */
+  onPlayHereRequested: (payload: { positionSec: number }) => void;
+  /** The remote player only: its technical info panel opened, and JS writes it (`updateRemoteTechnicalInfo`). */
+  onTechnicalInfoRequested: (payload: Record<string, unknown>) => void;
+  /** The remote player only: the panel closed, the screen with it included. */
+  onTechnicalInfoClosed: (payload: Record<string, unknown>) => void;
 };

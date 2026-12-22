@@ -2,6 +2,7 @@ package expo.modules.mpvplayer.cast.receiver
 
 import android.util.JsonReader
 import android.util.JsonToken
+import expo.modules.mpvplayer.nativeplayer.engine.RemotePhase
 import java.io.IOException
 import java.io.StringReader
 import org.json.JSONArray
@@ -15,6 +16,8 @@ data class ReceiverServer(
     val accessToken: String,
     val userId: String,
     val receiverName: String? = null,
+    /** The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name. */
+    val receiverId: String? = null,
     /** Bit/s; none sends [ReceiverProtocol.UNCAPPED_BITRATE]. */
     val maxBitrate: Long? = null,
 )
@@ -66,13 +69,13 @@ class ReceiverContainerRefused(val item: ReceiverItem) : IllegalArgumentExceptio
 )
 
 enum class ReceiverLoadError(val wireName: String) {
-    /** connectionerror: its PlaybackInfo request failed (network, 401, 400, 500). */
+    /** connectionerror: its PlaybackInfo request or the item lookups before it failed, an unreachable server included. */
     PLAYBACK_INFO_FAILED("playback_info_failed"),
 
     /** playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded. */
     PLAYBACK_FAILED("playback_failed"),
 
-    /** error: the message lacked a required field. */
+    /** error: the message lacked a required field, or named a command the receiver does not know. */
     REJECTED("rejected"),
 }
 
@@ -92,8 +95,9 @@ data class ReceiverCustomData(
 )
 
 /**
- * The Jellyfin receiver's protocol (F007D354, receiver 1.3.2), as utils/cast/jellyfinReceiver.ts
- * speaks it: both replay e2e/fixtures/receiver-protocol, so they cannot drift apart.
+ * The Streamyfin receiver's protocol, kept from the Jellyfin receiver 1.3.2 it forks, as
+ * utils/cast/jellyfinReceiver.ts speaks it: both replay e2e/fixtures/receiver-protocol, so they
+ * cannot drift apart.
  */
 object ReceiverProtocol {
     const val NAMESPACE = "urn:x-cast:com.connectsdk"
@@ -107,6 +111,12 @@ object ReceiverProtocol {
      */
     const val UNCAPPED_BITRATE = 120_000_000L
     const val TICKS_PER_SECOND = 10_000_000L
+
+    /**
+     * A whole count JS sent as a number (a cap, ticks): none for no number, an infinity or one below zero, which a
+     * cap of zero would not say. Past Long the largest Long.
+     */
+    fun wholeFromJs(value: Double?): Long? = value?.takeIf { it.isFinite() && it >= 0 }?.toLong()
 
     /** A playlist, an artist or a genre plays through children the receiver picks, as any folder does. */
     private val CONTAINER_TYPES = setOf("Playlist", "MusicArtist", "MusicGenre")
@@ -136,6 +146,7 @@ object ReceiverProtocol {
             put("accessToken", server.accessToken)
             put("userId", server.userId)
             server.receiverName?.takeIf { it.isNotEmpty() }?.let { put("receiverName", it) }
+            server.receiverId?.takeIf { it.isNotEmpty() }?.let { put("receiverId", it) }
             put("maxBitrate", server.maxBitrate?.takeIf { it > 0 } ?: UNCAPPED_BITRATE)
             put("options", sent)
         }
@@ -283,4 +294,28 @@ object ReceiverProtocol {
 
     /** Whether the receiver would play children it picks itself instead of this item. */
     fun isContainer(item: ReceiverItem): Boolean = item.type in CONTAINER_TYPES || item.isFolder
+
+    /**
+     * The phase of what the TV plays (phases.json), from the media status in CastMapping's names and
+     * what the engine holds: a load or reload on its way, the wait for the next item after an end,
+     * and a list it can play again. An interrupted item is loading: the SDK names that idle reason
+     * for a stream another load replaces.
+     */
+    fun phase(
+        hasMedia: Boolean,
+        playerState: String,
+        idleReason: String,
+        loadPending: Boolean,
+        waitingForNext: Boolean,
+        hasQueue: Boolean,
+    ): RemotePhase = when {
+        loadPending || playerState == "buffering" || playerState == "loading" -> RemotePhase.LOADING
+        playerState == "playing" -> RemotePhase.PLAYING
+        playerState == "paused" -> RemotePhase.PAUSED
+        playerState != "idle" -> RemotePhase.NONE
+        idleReason == "finished" -> if (waitingForNext) RemotePhase.BETWEEN else RemotePhase.ENDED
+        idleReason == "interrupted" -> RemotePhase.LOADING
+        hasMedia || hasQueue -> RemotePhase.STOPPED
+        else -> RemotePhase.NONE
+    }
 }

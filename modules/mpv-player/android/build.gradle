@@ -51,10 +51,19 @@ android {
       // Read at run time, so declared as an input: an edited vector would otherwise leave the task UP-TO-DATE.
       inputs.dir(vectors).withPropertyName("receiverProtocolVectors").withPathSensitivity(PathSensitivity.RELATIVE)
       systemProperty "receiverProtocolVectors", vectors.absolutePath
+      // The audio engine vectors, shared with the Swift check.
+      def audioVectors = file("../../../e2e/fixtures/audio-engine")
+      inputs.dir(audioVectors).withPropertyName("audioEngineVectors").withPathSensitivity(PathSensitivity.RELATIVE)
+      systemProperty "audioEngineVectors", audioVectors.absolutePath
       // Subtitle fixtures live at the repository root, shared with the iOS native checks.
       def nativeFixtures = file("../../../tests/native/Fixtures")
       inputs.dir(nativeFixtures).withPropertyName("nativeSubtitleFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
       systemProperty "nativeSubtitleFixtures", nativeFixtures.absolutePath
+      // The module's Cast receiver strings, read as a file: Robolectric runs this module without its resources,
+      // since reading them means reading the merged manifest, whose minSdk refuses the tests pinned below it.
+      def castStrings = file("src/main/res/values/cast.xml")
+      inputs.file(castStrings).withPropertyName("castReceiverStrings").withPathSensitivity(PathSensitivity.RELATIVE)
+      systemProperty "castReceiverStrings", castStrings.absolutePath
       // What the build asked for, so FakeCastDevicesWiringTest can check BuildConfig against it.
       systemProperty "streamyfinFakeCastDevices", fakeCastDevices.toString()
     }
@@ -68,7 +77,7 @@ android {
 
 dependencies {
   // libmpv from Maven Central
-  implementation 'dev.jdtech.mpv:libmpv:1.0.0'
+  implementation 'dev.jdtech.mpv:libmpv:1.1.0'
 
   // Jetpack Compose dependencies matching @expo/ui
   implementation 'androidx.compose.foundation:foundation-android:1.12.1'
@@ -104,9 +113,8 @@ dependencies {
   // plugin 9.1; raise it together with compileSdk. Linked on Android TV too, where the
   // module answers isAvailable() false and never touches it.
   implementation 'com.google.android.gms:play-services-cast-framework:22.3.1'
-  // The SDK's dialogs, button and expanded controls build on these; declared here so the
-  // module sees their classes and resources (R classes are not transitive).
-  implementation 'androidx.appcompat:appcompat:1.7.0'
+  // Discovery and the receiver's volume go through MediaRouter; declared here so the module
+  // sees its classes (R classes are not transitive).
   implementation 'androidx.mediarouter:mediarouter:1.7.0'
 
   testImplementation 'junit:junit:4.13.2'

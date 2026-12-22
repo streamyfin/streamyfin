@@ -66,9 +66,9 @@ export type Bitrate = {
 };
 
 /**
- * The streaming caps, highest first: what a download is made at, and what
- * the pickers of this device offer after Auto (`PLAYBACK_BITRATES`). Max caps
- * nothing.
+ * The streaming caps, highest first: what a download is made at, what the
+ * pickers of this device offer after Auto (`PLAYBACK_BITRATES`), and the
+ * remote playback quality a receiver plays at. Max caps nothing.
  */
 export const BITRATES: Bitrate[] = [
   { key: MAX_BITRATE_KEY, value: undefined },
@@ -115,6 +115,9 @@ export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
  */
 export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
 export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
+
+/** Where the TV keeps the subtitles downloaded from OpenSubtitles, under Paths.cache. */
+export const SAVED_SUBTITLES_CACHE_DIR = "streamyfin-subtitles";
 
 /**
  * Budgets, in ms, for background sidecar subtitle downloads. The total budget

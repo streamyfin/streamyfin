@@ -10,6 +10,7 @@ import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { isNativeChromeActive, useSettings } from "@/utils/atoms/settings";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import { liveTvBitrateRequest } from "@/utils/bitrate";
+import { choosePlay } from "@/utils/cast/playTarget";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import { writeErrorLog } from "@/utils/log";
@@ -30,6 +31,11 @@ interface PlayMediaOptions {
    * of a SyncPlay group.
    */
   item?: BaseItemDto | null;
+  /**
+   * `item` is the server's whole answer for it (an item lookup, not a list's partial item): the native player
+   * takes it rather than fetching it again.
+   */
+  itemIsComplete?: boolean;
 }
 
 // Module level, not per hook: the channel grid, the guide and the Play button
@@ -43,12 +49,16 @@ let latestPlayRequest = 0;
  * falls through to the route, so a broken native path can never block
  * playback. The engine — selected via settings.videoPlayer — travels inside
  * the presented config and renders in the JS route's VideoPlayerView.
+ * Resolves false when nothing plays and no newer play took over: refused (the
+ * user is told), or dropped under a native player still presented. A caller
+ * that stopped something for this play (Continue here) then says so.
  */
 export const usePlayMedia = () => {
   const router = useRouter();
   const { settings } = useSettings();
   const setShuffleQueue = useSetAtom(shuffleQueueAtom);
-  const { presentFromRequest } = useNativePlayer();
+  const { presentFromRequest, returnToPlayer, closePictureInPicture } =
+    useNativePlayer();
   const syncPlay = useSyncPlay();
   const { t } = useTranslation();
 
@@ -62,13 +72,16 @@ export const usePlayMedia = () => {
   }, []);
 
   return useCallback(
-    async (req: PlayRequest, options?: PlayMediaOptions): Promise<void> => {
+    async (req: PlayRequest, options?: PlayMediaOptions): Promise<boolean> => {
+      // Any play asked here is the latest choice, whatever started it (a Shuffle among them): a Continue here or a
+      // receiver load still on its way gives way to it.
+      choosePlay();
       // A Book, a Season or a folder has no stream: both players would open,
       // get a 400 from the server and leave the user on a dead screen. Say
       // why instead, and leave the shuffle queue and auto-play chain alone.
       if (options?.item && !isPlayableItem(options.item)) {
         Alert.alert(t("player.error"), t("player.unsupported_item_type"));
-        return;
+        return false;
       }
 
       const isLive = isLiveTvItem(options?.item);
@@ -76,7 +89,7 @@ export const usePlayMedia = () => {
       if (syncPlay.enabled) {
         if (req.offline || isLive) {
           Alert.alert(t("syncplay.title"), t("syncplay.online_video_only"));
-          return;
+          return false;
         }
         try {
           // Already in the group's queue: start it there and keep the queue.
@@ -86,20 +99,24 @@ export const usePlayMedia = () => {
             : syncPlay.playlist.find((entry) => entry.ItemId === req.itemId);
           if (queued) {
             await syncPlay.requestPlaylistItem(queued.PlaylistItemId);
-            return;
+          } else {
+            const itemIds = options?.queueItemIds?.length
+              ? options.queueItemIds
+              : [req.itemId];
+            await syncPlay.playItems(
+              itemIds,
+              Math.max(0, itemIds.indexOf(req.itemId)),
+              req.playbackPositionTicks ?? 0,
+            );
           }
-          const itemIds = options?.queueItemIds?.length
-            ? options.queueItemIds
-            : [req.itemId];
-          await syncPlay.playItems(
-            itemIds,
-            Math.max(0, itemIds.indexOf(req.itemId)),
-            req.playbackPositionTicks ?? 0,
-          );
+          // The group's launch leaves a player in its picture in picture
+          // window: this play is the viewer's, who wants to see it.
+          returnToPlayer();
+          return true;
         } catch {
           Alert.alert(t("syncplay.title"), t("syncplay.errors.request_failed"));
+          return false;
         }
-        return;
       }
 
       // Moved from PlayButton.goToPlayer: a fresh play starts a new "Still
@@ -117,16 +134,28 @@ export const usePlayMedia = () => {
       const isCurrent = isLive ? () => mountedRef.current : undefined;
       if (
         isNativeChromeActive(settings) &&
-        (await presentFromRequest(req, { isCurrent }))
+        (await presentFromRequest(req, {
+          isCurrent,
+          item:
+            options?.itemIsComplete && options.item ? options.item : undefined,
+        }))
       ) {
-        return;
+        return true;
       }
 
       // A newer play started while this one negotiated (a live channel takes
       // seconds to open, long enough to press it again), or the viewer left.
       // Neither is a decline: the newer request owns the player, and nobody
       // is waiting for this one.
-      if (request !== latestPlayRequest || isCurrent?.() === false) return;
+      if (request !== latestPlayRequest) return true;
+      if (isCurrent?.() === false) return false;
+
+      // A native player left in its picture in picture window gives way.
+      if (isNativePlayerPresented()) {
+        await closePictureInPicture();
+        if (request !== latestPlayRequest) return true;
+        if (isCurrent?.() === false) return false;
+      }
 
       // Never stack the JS route under a still-presented native player (a
       // failed in-place swap keeps the old native session on screen). From
@@ -135,7 +164,7 @@ export const usePlayMedia = () => {
         writeErrorLog(
           "Play request dropped: native player still presented after failed present",
         );
-        return;
+        return false;
       }
 
       const routeReq: PlayRequest = {
@@ -143,7 +172,17 @@ export const usePlayMedia = () => {
         bitrateValue: liveTvBitrateRequest(options?.item, req.bitrateValue),
       };
       router.push(`/player/direct-player?${toDirectPlayerQuery(routeReq)}`);
+      return true;
     },
-    [router, settings, setShuffleQueue, presentFromRequest, syncPlay, t],
+    [
+      router,
+      settings,
+      setShuffleQueue,
+      presentFromRequest,
+      returnToPlayer,
+      closePictureInPicture,
+      syncPlay,
+      t,
+    ],
   );
 };

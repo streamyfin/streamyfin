@@ -9,7 +9,8 @@ import {
   useWebSocketContext,
   WebSocketProvider,
 } from "@/providers/WebSocketProvider";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 // The device id comes from native randomness, which Jest has none of.
 jest.mock("expo-crypto", () => ({ randomUUID: () => "test-device" }));
@@ -68,6 +69,8 @@ describe("WebSocketProvider Performance", () => {
   });
 
   test("socket messages re-render every consumer of the context", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(
       <WebSocketProvider>
         {Array.from({ length: CONSUMERS }, (_, index) => (
@@ -75,7 +78,8 @@ describe("WebSocketProvider Performance", () => {
         ))}
       </WebSocketProvider>,
       {
-        wrapper: QueryWrapper,
+        wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findByText("Listener 0: 0");
           await act(async () => {

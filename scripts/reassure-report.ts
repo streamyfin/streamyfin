@@ -19,6 +19,14 @@ import { dirname } from "node:path";
 export const MIN_DURATION_DIFF_MS = 1;
 /** A change under this share of the baseline is within run to run variance. */
 export const MIN_RELATIVE_DURATION_DIFF = 0.1;
+/** A change this many milliseconds long can matter at a lower relative difference. */
+export const MIN_LARGE_DURATION_DIFF_MS = 8;
+/** The lower relative floor a large absolute change has to pass. */
+export const MIN_LARGE_RELATIVE_DURATION_DIFF = 0.05;
+/** An unconfirmed change under this many milliseconds is not worth folding into the report. */
+export const MIN_NOTABLE_UNCONFIRMED_DIFF_MS = 10;
+/** The folded notable-changes table never grows past this many rows. */
+export const MAX_NOTABLE_ROWS = 15;
 /**
  * Run-to-run coefficient of variation (standard deviation divided by mean)
  * above which a duration row is too noisy to read as a clean result.
@@ -32,6 +40,8 @@ export const MAX_SCENARIO_NAME_LENGTH = 120;
 export const MAX_ENTRIES_PER_SECTION = 1000;
 /** Actions workflow URLs are short; a longer one only fills the comment. */
 export const MAX_RUN_URL_LENGTH = 500;
+/** A duration change must be at least this many times the base-versus-base drift. */
+export const CONTROL_MARGIN = 2;
 
 export interface Run {
   meanDuration: number;
@@ -86,7 +96,9 @@ interface TableSection {
 }
 
 export interface ReportOptions {
+  headSha?: string;
   runUrl?: string;
+  control?: unknown;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -300,12 +312,40 @@ export const parseReassureOutput = (value: unknown): ReassureOutput => {
 };
 
 type DurationChange = ComparedEntry & { relativeDurationDiff: number };
+type ControlDiffs = Map<string, number>;
 
-const isRealDurationChange = (entry: ComparedEntry): entry is DurationChange =>
+const controlDiffs = (untrustedControl: unknown): ControlDiffs => {
+  const control = parseReassureOutput(untrustedControl);
+  const diffs: ControlDiffs = new Map();
+  for (const entry of [...control.significant, ...control.meaningless]) {
+    diffs.set(entry.name, Math.abs(entry.durationDiff));
+  }
+  return diffs;
+};
+
+const passesControl = (entry: ComparedEntry, control?: ControlDiffs) => {
+  const controlDiff = control?.get(entry.name);
+  return (
+    controlDiff === undefined ||
+    Math.abs(entry.durationDiff) >= CONTROL_MARGIN * controlDiff
+  );
+};
+
+const isRealDurationChange = (
+  entry: ComparedEntry,
+  control?: ControlDiffs,
+): entry is DurationChange =>
   entry.relativeDurationDiff !== null &&
   entry.isDurationDiffSignificant &&
-  Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS &&
-  Math.abs(entry.relativeDurationDiff) >= MIN_RELATIVE_DURATION_DIFF;
+  passesControl(entry, control) &&
+  ((Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS &&
+    Math.abs(entry.relativeDurationDiff) >= MIN_RELATIVE_DURATION_DIFF) ||
+    (Math.abs(entry.durationDiff) >= MIN_LARGE_DURATION_DIFF_MS &&
+      Math.abs(entry.relativeDurationDiff) >=
+        MIN_LARGE_RELATIVE_DURATION_DIFF));
+
+const hasRelativeDuration = (entry: ComparedEntry): entry is DurationChange =>
+  entry.relativeDurationDiff !== null;
 
 const fixed = (value: number) => value.toFixed(1);
 const signed = (value: string, raw: number) => `${raw > 0 ? "+" : ""}${value}`;
@@ -369,9 +409,13 @@ const isHighVariance = (entry: TimedEntry) =>
   ].some((spread) => spread !== undefined && spread > HIGH_VARIANCE_CV);
 
 const durationRow = (entry: DurationChange) =>
-  `| ${cell(entry.name)}${isHighVariance(entry) ? " ⚠️" : ""} | ${fixed(
-    entry.baseline.meanDuration,
-  )} | ${fixed(entry.current.meanDuration)} | ${signed(
+  `| ${cell(entry.name)}${isHighVariance(entry) ? " ⚠️" : ""}${
+    entry.countDiff !== 0
+      ? ` (${signed(String(entry.countDiff), entry.countDiff)} renders)`
+      : ""
+  } | ${fixed(entry.baseline.meanDuration)} | ${fixed(
+    entry.current.meanDuration,
+  )} | ${signed(
     fixed(entry.durationDiff),
     entry.durationDiff,
   )} | ${percent(entry.relativeDurationDiff)} |`;
@@ -414,6 +458,13 @@ const plural = (count: number, word: string) =>
 const RUN_URL_PREFIX = "https://github.com/";
 const RUN_URL_FORBIDDEN = /[\s<>[\]{}()]/u;
 
+const validateHeadSha = (headSha: string) => {
+  if (!COMMIT_HASH.test(headSha)) {
+    throw new Error("--head-sha must be a 7 to 40 character hex commit hash");
+  }
+  return headSha.toLowerCase();
+};
+
 const validateRunUrl = (runUrl: string) => {
   if (
     runUrl.length > MAX_RUN_URL_LENGTH ||
@@ -438,15 +489,27 @@ const validateRunUrl = (runUrl: string) => {
   return runUrl;
 };
 
+const validateOptions = (options: ReportOptions) => ({
+  headSha:
+    options.headSha === undefined
+      ? undefined
+      : validateHeadSha(options.headSha),
+  runUrl:
+    options.runUrl === undefined ? undefined : validateRunUrl(options.runUrl),
+});
+
 export const buildReport = (
   untrustedOutput: unknown,
   options: ReportOptions = {},
 ): string => {
   const output = parseReassureOutput(untrustedOutput);
-  const runUrl =
-    options.runUrl === undefined ? undefined : validateRunUrl(options.runUrl);
+  const { headSha, runUrl } = validateOptions(options);
+  const control =
+    options.control === undefined ? undefined : controlDiffs(options.control);
 
-  const real = output.significant.filter(isRealDurationChange);
+  const real = output.significant.filter((entry) =>
+    isRealDurationChange(entry, control),
+  );
   const regressions = real
     .filter((entry) => entry.durationDiff > 0)
     .sort(byRelativeChange);
@@ -459,8 +522,21 @@ export const buildReport = (
   const countDown = output.countChanged
     .filter((entry) => entry.countDiff < 0)
     .sort(byCountChange);
-  const noise =
-    output.significant.length - real.length + output.meaningless.length;
+  const notable = [
+    ...output.significant.filter(
+      (entry) =>
+        !isRealDurationChange(entry, control) &&
+        passesControl(entry, control) &&
+        Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS,
+    ),
+    ...output.meaningless.filter(
+      (entry) =>
+        passesControl(entry, control) &&
+        Math.abs(entry.durationDiff) >= MIN_NOTABLE_UNCONFIRMED_DIFF_MS,
+    ),
+  ]
+    .filter(hasRelativeDuration)
+    .sort((a, b) => Math.abs(b.durationDiff) - Math.abs(a.durationDiff));
 
   const findings = regressions.length + countUp.length;
   const credits = improvements.length + countDown.length;
@@ -514,19 +590,57 @@ export const buildReport = (
   const highVarianceRows = [
     ...regressions,
     ...improvements,
+    ...notable,
     ...output.added,
     ...output.removed,
   ].some(isHighVariance);
-  const noiseLine = `${plural(noise, "scenario")} moved less than ${MIN_DURATION_DIFF_MS} ms or ${
-    MIN_RELATIVE_DURATION_DIFF * 100
-  }% (noise).`;
+  const totalCompared = output.significant.length + output.meaningless.length;
+  const quiet = Math.max(0, totalCompared - real.length - notable.length);
+  const nothingCompared =
+    totalCompared === 0 && output.added.length + output.removed.length === 0;
+  const summaryLine = nothingCompared
+    ? "No scenario covers the files this PR changed."
+    : `${plural(totalCompared, "scenario")} compared · ${plural(
+        quiet,
+        "scenario",
+      )} within noise.`;
+  const targetCommit =
+    headSha === undefined ? output.metadata?.current : { commitHash: headSha };
+  const mergeSuffix =
+    headSha !== undefined &&
+    output.metadata?.current?.commitHash &&
+    output.metadata.current.commitHash !== headSha
+      ? ` (merge ${sha(output.metadata.current)})`
+      : "";
+  const comparison = `${
+    nothingCompared && !output.metadata?.baseline
+      ? ""
+      : `${sha(output.metadata?.baseline)} → `
+  }${sha(targetCommit)}${mergeSuffix}`;
+
+  const notableRows = notable.slice(0, MAX_NOTABLE_ROWS).map(durationRow);
+  const renderNotable = (rowCap: number) => {
+    const rows = notableRows.slice(0, rowCap);
+    if (rows.length === 0) return [];
+    return [
+      "<details>",
+      `<summary>Other notable changes (${plural(notable.length, "scenario")})</summary>`,
+      "",
+      ...DURATION_HEADER,
+      ...rows,
+      "",
+      "</details>",
+      "",
+    ];
+  };
 
   const partsFor = (rowCap: number) => [
     `### 🐢 Performance: ${verdict}`,
     "",
-    `${sha(output.metadata?.baseline)} → ${sha(output.metadata?.current)}`,
+    comparison,
     "",
     ...sections.flatMap((section) => renderSection(section, rowCap)),
+    ...renderNotable(rowCap),
     ...(highVarianceRows
       ? [
           `_⚠️ marks a scenario whose run-to-run duration spread exceeded ${
@@ -535,51 +649,84 @@ export const buildReport = (
           "",
         ]
       : []),
-    noiseLine,
+    summaryLine,
     "",
-    ...(runUrl ? [`[Full report in the job summary](<${runUrl}>)`, ""] : []),
+    // An empty scope writes no comparison, so the job summary has no report.
+    ...(runUrl && !nothingCompared
+      ? [`[Full report in the job summary](<${runUrl}>)`, ""]
+      : []),
   ];
-  const lengthFor = (rowCap: number) => {
-    const parts = partsFor(rowCap);
-    return (
-      parts.reduce((length, part) => length + part.length, 0) + parts.length - 1
-    );
-  };
+  const lengthOf = (parts: string[]) =>
+    parts.reduce((length, part) => length + part.length, 0) + parts.length - 1;
 
   // Every section is sorted by importance, so one shared cap keeps the most
   // useful rows of each kind. Omitting the last row of a section also removes
-  // its omission note, so the length is not monotonic in the cap: check the
-  // caps instead of binary searching them, then join only the winning report.
+  // its omission note, so the length is not monotonic in the cap: scan down
+  // from the largest cap instead of binary searching, and join the first fit.
   const mostRows = sections.reduce(
     (most, section) => Math.max(most, section.rows.length),
-    0,
+    notableRows.length,
   );
-  let rowCap = 0;
-  for (let candidate = 1; candidate <= mostRows; candidate += 1) {
-    if (lengthFor(candidate) <= MAX_COMMENT_LENGTH) rowCap = candidate;
+  for (let candidate = mostRows; candidate >= 1; candidate -= 1) {
+    const parts = partsFor(candidate);
+    if (lengthOf(parts) <= MAX_COMMENT_LENGTH) return parts.join("\n");
   }
-  return partsFor(rowCap).join("\n");
+  return partsFor(0).join("\n");
+};
+
+export const buildFailureReport = (options: ReportOptions = {}): string => {
+  const { headSha, runUrl } = validateOptions(options);
+  return [
+    "### 🐢 Performance: ❌ Run failed",
+    "",
+    ...(headSha === undefined
+      ? []
+      : [`Commit ${sha({ commitHash: headSha })}`, ""]),
+    "The performance workflow failed before producing a comparison report.",
+    "",
+    ...(runUrl === undefined ? [] : [`[View failed run](<${runUrl}>)`, ""]),
+  ].join("\n");
 };
 
 interface CliArguments {
   input: string;
   output: string;
+  failed: boolean;
+  headSha?: string;
   runUrl?: string;
+  control?: string;
 }
 
 const usage =
-  "Usage: bun scripts/reassure-report.ts [input-json] [output-md] [--run-url <url>]";
+  "Usage: bun scripts/reassure-report.ts [input-json] [output-md] [--head-sha <sha>] [--run-url <url>] [--control <path>]\n       bun scripts/reassure-report.ts --failed [output-md] [--head-sha <sha>] [--run-url <url>]";
 
 const parseCliArguments = (args: string[]): CliArguments => {
   const positional: string[] = [];
+  let failed = false;
+  let headSha: string | undefined;
   let runUrl: string | undefined;
+  let control: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (argument === "--run-url") {
-      if (runUrl !== undefined || index + 1 >= args.length) {
-        throw new Error(usage);
+    if (argument === "--failed") {
+      if (failed) throw new Error(usage);
+      failed = true;
+    } else if (
+      argument === "--head-sha" ||
+      argument === "--run-url" ||
+      argument === "--control"
+    ) {
+      if (index + 1 >= args.length) throw new Error(usage);
+      if (argument === "--head-sha") {
+        if (headSha !== undefined) throw new Error(usage);
+        headSha = args[index + 1];
+      } else if (argument === "--run-url") {
+        if (runUrl !== undefined) throw new Error(usage);
+        runUrl = args[index + 1];
+      } else {
+        if (control !== undefined) throw new Error(usage);
+        control = args[index + 1];
       }
-      runUrl = args[index + 1];
       index += 1;
     } else if (argument.startsWith("--")) {
       throw new Error(usage);
@@ -587,20 +734,32 @@ const parseCliArguments = (args: string[]): CliArguments => {
       positional.push(argument);
     }
   }
-  if (positional.length > 2) throw new Error(usage);
+  if (positional.length > (failed ? 1 : 2)) throw new Error(usage);
   return {
     input: positional[0] ?? ".reassure/output.json",
-    output: positional[1] ?? ".reassure/comment.md",
-    ...(runUrl === undefined ? {} : { runUrl }),
+    output: failed
+      ? (positional[0] ?? ".reassure/comment.md")
+      : (positional[1] ?? ".reassure/comment.md"),
+    failed,
+    headSha,
+    runUrl,
+    control,
   };
 };
 
 if (require.main === module) {
   try {
-    const { input, output, runUrl } = parseCliArguments(process.argv.slice(2));
-    const report = buildReport(JSON.parse(readFileSync(input, "utf8")), {
-      ...(runUrl === undefined ? {} : { runUrl }),
-    });
+    const { input, output, failed, headSha, runUrl, control } =
+      parseCliArguments(process.argv.slice(2));
+    const options = { headSha, runUrl };
+    const report = failed
+      ? buildFailureReport(options)
+      : buildReport(JSON.parse(readFileSync(input, "utf8")), {
+          ...options,
+          ...(control === undefined
+            ? {}
+            : { control: JSON.parse(readFileSync(control, "utf8")) }),
+        });
     mkdirSync(dirname(output), { recursive: true });
     writeFileSync(output, report);
   } catch (error) {

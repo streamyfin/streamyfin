@@ -14,7 +14,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
@@ -23,6 +23,7 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   downloadTrack,
   isPermanentlyDownloaded,
@@ -34,9 +35,6 @@ import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { runtimeTicksToMinutes } from "@/utils/time";
-
-// Cast is off on TV.
-const Chromecast = Platform.isTV ? null : require("@/components/Chromecast");
 
 export default function AlbumDetailScreen() {
   const { albumId } = useLocalSearchParams<{ albumId: string }>();
@@ -101,13 +99,13 @@ export default function AlbumDetailScreen() {
       headerTransparent: true,
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
-      headerRight: Chromecast
-        ? () => (
+      headerRight: Platform.isTV
+        ? undefined
+        : () => (
             <HeaderButtonGroup>
-              <Chromecast.Chromecast />
+              <OutputButton />
             </HeaderButtonGroup>
-          )
-        : undefined,
+          ),
     });
   }, [album?.Name, navigation]);
 

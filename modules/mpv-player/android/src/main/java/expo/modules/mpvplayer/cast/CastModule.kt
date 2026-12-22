@@ -1,14 +1,11 @@
 package expo.modules.mpvplayer.cast
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
-import androidx.mediarouter.app.MediaRouteChooserDialog
-import androidx.mediarouter.app.MediaRouteControllerDialog
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
@@ -24,14 +21,20 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.mpvplayer.R
 import expo.modules.mpvplayer.cast.output.LastHeardStatus
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.output.OutputPickerStrings
+import expo.modules.mpvplayer.cast.playback.ReceiverPlayRequestRecord
+import expo.modules.mpvplayer.cast.playback.ReceiverServerRecord
+import expo.modules.mpvplayer.cast.playback.RemotePlayback
+import expo.modules.mpvplayer.cast.receiver.ReceiverProtocol
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
 import expo.modules.mpvplayer.cast.target.RemoteTargets
 import expo.modules.mpvplayer.cast.target.TargetDevice
+import java.util.concurrent.TimeUnit
 
 /**
  * The Cast SDK, owned by the module: context, discovery, session, custom channels and the
@@ -44,6 +47,9 @@ class CastModule : Module() {
     // a callback still queued on the main looper has to know it is late.
     @Volatile
     private var destroyed = false
+
+    // Set in OnCreate: a module gone with a JS reload stops hearing the remote player requests.
+    private var stopHearingRequests: (() -> Unit)? = null
 
     private val context: Context
         get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -66,6 +72,8 @@ class CastModule : Module() {
         stop = { remoteTargets.stopDiscovery(RemoteTargetHub.APP_DISCOVERY) },
     )
     private var removeTargetRelay: (() -> Unit)? = null
+    private var removePlaybackRelay: (() -> Unit)? = null
+    private var removeFailureRelay: (() -> Unit)? = null
     private var mediaClient: RemoteMediaClient? = null
     // What the output sheet reads of the receiver through a suspension, which drops the media client.
     private val heardStatus = LastHeardStatus<MediaStatus>()
@@ -90,6 +98,8 @@ class CastModule : Module() {
     private val mediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
             heardStatus.forget()
+            // No status is no news: one cleared as a session goes down does not say the receiver plays nothing.
+            mediaClient?.mediaStatus?.let { remoteTargets.mediaChanged(CastMapping.isPlaying(it.playerState)) }
             sendEvent("onMediaStatusChanged", mapOf("status" to CastRecords.mediaStatus(mediaClient?.mediaStatus)))
             OutputPickerPresenter.refresh()
         }
@@ -152,8 +162,11 @@ class CastModule : Module() {
             "onMediaStatusChanged",
             "onReceiverMessage",
             "onRemoteTargetChanged",
+            "onRemotePlaybackChanged",
+            "onRemotePlaybackFailed",
             "onOutputPickerAction",
             "onOutputPickerDismissed",
+            "onRemotePlayerRequested",
         )
 
         OnCreate {
@@ -166,10 +179,20 @@ class CastModule : Module() {
             OutputPickerPresenter.receiverPlaying = {
                 heardStatus.read(mediaClient?.mediaStatus)?.let { CastMapping.isPlaying(it.playerState) } == true
             }
+            OutputPickerPresenter.receiverGoesOnHere = {
+                heardStatus.read(mediaClient?.mediaStatus)?.mediaInfo?.let { media ->
+                    val data = ReceiverProtocol.parseCustomData(media.customData)
+                    CastMapping.goesOnHere(media.metadata?.mediaType, media.contentType, data.itemId, data.liveStreamId)
+                } == true
+            }
             OutputPickerPresenter.onDismissed = { if (!destroyed) sendEvent("onOutputPickerDismissed", emptyMap<String, Any?>()) }
             OutputPickerPresenter.currentActivity = { if (destroyed) null else appContext.currentActivity }
             // Installed from the sheet: the context the module could not start before starts now.
             OutputPickerPresenter.onPlayServicesAvailable = { if (!destroyed) ensureContext() }
+            // The notification and the local player's Remote; JS takes the request through consume.
+            stopHearingRequests = RemotePlayerRequests.listen {
+                if (!destroyed) sendEvent("onRemotePlayerRequested", emptyMap<String, Any?>())
+            }
         }
 
         OnStartObserving {
@@ -180,6 +203,8 @@ class CastModule : Module() {
         // would keep feeding events to a dead app context.
         OnDestroy {
             destroyed = true
+            stopHearingRequests?.invoke()
+            stopHearingRequests = null
             mainHandler.removeCallbacksAndMessages(null)
             mainHandler.post {
                 OutputPickerPresenter.dismiss()
@@ -197,6 +222,20 @@ class CastModule : Module() {
         }
 
         Function("isAvailable") { CastSupport.isAvailable(context) }
+
+        Function("getReceiverChannel") { receiverChannelState(CastReceiverChannels.current(context)) }
+
+        // The SDK ends the session in progress when the id changes (Google); every public method of its context
+        // runs on the main thread. A context not created yet reads the stored choice through the options provider.
+        AsyncFunction("setReceiverChannel") { channel: String? ->
+            val chosen = CastReceiverChannels.store(context, channel) { appId ->
+                (castContext ?: ensureContext())?.let { cast ->
+                    cast.setReceiverApplicationId(appId)
+                    remoteTargets.restartDiscovery()
+                }
+            }
+            receiverChannelState(chosen)
+        }.runOnQueue(Queues.MAIN)
 
         Function("getCastState") {
             if (castContext == null) mainHandler.post { ensureContext() }
@@ -250,24 +289,60 @@ class CastModule : Module() {
             Unit
         }.runOnQueue(Queues.MAIN)
 
+        // What the TV plays, as the holder of the remote engine publishes it.
+        Function("getRemotePlayback") {
+            if (castContext == null) mainHandler.post { ensureContext() }
+            RemotePlayback.shared.snapshot.toMap()
+        }
+
+        // The account's server for the remote engine: none drops the engine, sending nothing to the TV.
+        AsyncFunction("setRemoteServer") { server: ReceiverServerRecord? ->
+            ensureContext()
+            RemotePlayback.shared.setServer(server?.toServer())
+        }.runOnQueue(Queues.MAIN)
+
+        // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts.
+        AsyncFunction("loadOnReceiver") { server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, promise: Promise ->
+            ensureContext()
+            RemotePlayback.shared.load(server.toServer(), request.toRequest()) { result ->
+                promise.resolve(RemotePlayback.resultForJs(result))
+            }
+        }.runOnQueue(Queues.MAIN)
+
+        // The TV's item again where it is, under the server given: how a quality change applies its cap, and a
+        // subtitle the server just downloaded plays (null keeps the TV's). Answered once it settles, as a load.
+        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise ->
+            ensureContext()
+            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex) { result ->
+                promise.resolve(RemotePlayback.resultForJs(result))
+            }
+        }.runOnQueue(Queues.MAIN)
+
+        // The remote player's menus: a track by Jellyfin index, -1 for no subtitles.
+        AsyncFunction("setRemoteAudioTrack") { index: Int ->
+            ensureContext()
+            RemotePlayback.shared.setAudioTrack(index)
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("setRemoteSubtitleTrack") { index: Int ->
+            ensureContext()
+            RemotePlayback.shared.setSubtitleTrack(index)
+        }.runOnQueue(Queues.MAIN)
+
+        // Next or previous inside the receiver's queue: a list that is not a series moves there.
+        AsyncFunction("skipOnReceiver") { direction: String ->
+            ensureContext()
+            val engine = RemotePlayback.shared.engine ?: return@AsyncFunction
+            when (direction) {
+                "next" -> engine.skipToNext()
+                "previous" -> engine.skipToPrevious()
+            }
+        }.runOnQueue(Queues.MAIN)
+
         Function("getCurrentSession") {
             if (castContext == null) mainHandler.post { ensureContext() }
             cachedSession
         }
-
-        AsyncFunction("showCastDialog") {
-            val activity = appContext.currentActivity ?: return@AsyncFunction false
-            val cast = ensureContext() ?: return@AsyncFunction false
-            // A suspended or connecting session still owns the route: the controller dialog is
-            // the one with "Stop casting", the chooser would list the same TV as a no-op.
-            if (cast.sessionManager.currentSession != null) {
-                MediaRouteControllerDialog(activity).show()
-            } else {
-                val selector = cast.mergedSelector ?: return@AsyncFunction false
-                MediaRouteChooserDialog(activity).apply { routeSelector = selector }.show()
-            }
-            true
-        }.runOnQueue(Queues.MAIN)
 
         // The output sheet (Cast receivers, this device): true once on screen, false where it cannot show.
         AsyncFunction("presentOutputPicker") { options: Map<String, Any?> ->
@@ -280,21 +355,30 @@ class CastModule : Module() {
             OutputPickerPresenter.strings = OutputPickerStrings(strings.toMap())
             // The button's own view, which the popover follows across a rotation; its frame is the fallback.
             val anchorView = (options["anchorTag"] as? Number)?.let { tag -> appContext.findView<View>(tag.toInt()) }
-            OutputPickerPresenter.present(activity, anchorRect(options["anchor"], activity), options["playingHere"] as? String, anchorView) {
+            OutputPickerPresenter.present(
+                activity,
+                anchorRect(options["anchor"], activity),
+                options["playingHere"] as? String,
+                anchorView,
+                // JS leaves this device out (a SyncPlay member): it only stops the receiver then.
+                onPlayHere =
+                    if (options["playHere"] == false) {
+                        null
+                    } else {
+                        { if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "playHere")) }
+                    },
+            ) {
                 if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "remote"))
             }
         }.runOnQueue(Queues.MAIN)
 
+        // Its caller opens a player over the sheet (the music player after a queue moved from it).
         AsyncFunction("dismissOutputPicker") {
-            OutputPickerPresenter.dismiss()
+            OutputPickerPresenter.dismissForPlayer()
         }.runOnQueue(Queues.MAIN)
 
-        AsyncFunction("showExpandedControls") {
-            if (ensureContext() == null) return@AsyncFunction false
-            val intent = Intent(context, CastExpandedControllerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            true
-        }.runOnQueue(Queues.MAIN)
+        // A request kept while JS did not listen (the app started from the notification), given once.
+        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume() }
 
         // The hub registers the namespace on every session it is given, a resume included, so the
         // relay hears the receiver from the next session on as well.
@@ -310,20 +394,49 @@ class CastModule : Module() {
             Unit
         }.runOnQueue(Queues.MAIN)
 
-        AsyncFunction("sendMessage") { namespace: String, message: String, promise: Promise ->
-            if (currentSession() == null) {
+        // The session JS meant the message for: the current one may have changed between the JS check
+        // and this main-queue run, and the hub then sends nothing.
+        AsyncFunction("sendMessage") { namespace: String, message: String, sessionId: String?, promise: Promise ->
+            if (ensureContext() == null) {
                 promise.reject("ERR_CAST_NO_SESSION", ReceiverChannelHub.NO_SESSION_ERROR, null)
                 return@AsyncFunction
             }
-            hub.send(namespace, message) { error ->
-                if (error == null) promise.resolve(null) else promise.reject("ERR_CAST_SEND", error, null)
+            hub.send(namespace, message, sessionId) { error ->
+                when (error) {
+                    null -> promise.resolve(null)
+                    ReceiverChannelHub.NO_SESSION_ERROR -> promise.reject("ERR_CAST_NO_SESSION", error, null)
+                    ReceiverChannelHub.OTHER_SESSION_ERROR -> promise.reject("ERR_CAST_OTHER_SESSION", error, null)
+                    else -> promise.reject("ERR_CAST_SEND", error, null)
+                }
             }
         }.runOnQueue(Queues.MAIN)
 
         // Each transport call names the session JS meant it for: the current one may have
         // changed between the JS check and this main-queue run.
         AsyncFunction("getMediaStatus") { sessionId: String? ->
-            CastRecords.mediaStatus(ownSession(sessionId)?.remoteMediaClient?.mediaStatus)
+            mediaStatusRecord(ownSession(sessionId)?.remoteMediaClient)
+        }.runOnQueue(Queues.MAIN)
+
+        // The status held is the receiver's last report, which comes on events only: this asks the receiver, whose
+        // answer says where it is. The record comes with the answer, or as it stands once timeoutMs pass.
+        AsyncFunction("requestMediaStatus") { sessionId: String, timeoutMs: Double, promise: Promise ->
+            val client = ownSession(sessionId)?.remoteMediaClient
+            if (client == null) {
+                promise.resolve(CastMapping.requestedStatus(null, answered = false))
+                return@AsyncFunction
+            }
+            client.requestStatus().setResultCallback(
+                { result ->
+                    // A resume hands the session a new client: the record is read from the one it holds now, and is
+                    // fresh only when the receiver answered that one.
+                    val now = ownSession(sessionId)?.remoteMediaClient
+                    promise.resolve(
+                        CastMapping.requestedStatus(mediaStatusRecord(now), result.status.isSuccess && now === client),
+                    )
+                },
+                timeoutMs.toLong(),
+                TimeUnit.MILLISECONDS,
+            )
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("play") { sessionId: String? -> ownSession(sessionId)?.remoteMediaClient?.play(); Unit }.runOnQueue(Queues.MAIN)
@@ -334,11 +447,14 @@ class CastModule : Module() {
             ownSession(sessionId)?.remoteMediaClient?.seek(options)
             Unit
         }.runOnQueue(Queues.MAIN)
-
-        View(CastButtonView::class) {
-            Prop("tintColor") { view: CastButtonView, color: String? -> view.setTintColor(color) }
-        }
     }
+
+    // A status holds the position of its report: the record also says where the receiver is now, as the SDK
+    // estimates it from that report and the time since.
+    private fun mediaStatusRecord(client: RemoteMediaClient?): Map<String, Any?>? =
+        CastRecords.mediaStatus(client?.mediaStatus)?.let { record ->
+            record + ("approximateStreamPosition" to client?.approximateStreamPosition?.div(1000.0))
+        }
 
     // The button's frame in window dp, as JS measures it, to the window pixels the popover is placed in.
     private fun anchorRect(anchor: Any?, activity: android.app.Activity): Rect? {
@@ -354,6 +470,13 @@ class CastModule : Module() {
         val height = px("height") ?: return null
         return Rect(left, top, left + width, top + height)
     }
+
+    /** What the SDK uses now, and the build's default followed while nothing is chosen (Cast.types.ts). */
+    private fun receiverChannelState(channel: CastReceiverChannel): Map<String, String> =
+        mapOf(
+            "channel" to channel.key,
+            "defaultChannel" to CastReceiverChannels.channel(null, context.getString(R.string.streamyfin_cast_default_channel)).key,
+        )
 
     // Main thread only: the SDK checks it, and the caches are written here alone.
     private fun ensureContext(): CastContext? {
@@ -378,6 +501,19 @@ class CastModule : Module() {
         GoogleCastChannelBinding.install(cast.sessionManager)
         // Relayed before the port is installed: a session the port finds running reaches JS as connected.
         if (removeTargetRelay == null) removeTargetRelay = remoteTargets.addListener(targetRelay)
+        if (removePlaybackRelay == null) {
+            removePlaybackRelay = RemotePlayback.shared.addListener { snapshot ->
+                if (!destroyed) sendEvent("onRemotePlaybackChanged", snapshot.toMap())
+            }
+        }
+        // A failure of the TV with no remote screen up, with the state it came in: JS says it.
+        if (removeFailureRelay == null) {
+            removeFailureRelay = RemotePlayback.shared.addErrorListener { error ->
+                if (!destroyed) {
+                    sendEvent("onRemotePlaybackFailed", mapOf("error" to error, "state" to RemotePlayback.shared.snapshot.toMap()))
+                }
+            }
+        }
         RemoteTargets.installDefault(reactContext, cast)
         cast.sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
         cast.sessionManager.currentCastSession?.let { session ->
@@ -440,6 +576,10 @@ class CastModule : Module() {
         appDiscovery.release()
         removeTargetRelay?.invoke()
         removeTargetRelay = null
+        removePlaybackRelay?.invoke()
+        removePlaybackRelay = null
+        removeFailureRelay?.invoke()
+        removeFailureRelay = null
         detachMedia()
         // The relays hold this instance and the hub outlives it: a live session would keep calling them.
         removeJsSubscriptions()

@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  buildFailureReport,
   buildReport,
+  CONTROL_MARGIN,
   type ComparedEntry,
   HIGH_VARIANCE_CV,
   MAX_COMMENT_LENGTH,
@@ -56,6 +64,54 @@ describe("buildReport", () => {
       output({ significant: [entry("Video Player Controls", 101, 106.4)] }),
     );
     expect(report).toContain("✅ No regressions");
+  });
+
+  it("promotes a large enough duration change past the lower relative floor", () => {
+    const report = buildReport(
+      output({ significant: [entry("Wide library grid", 182.2, 172.3)] }),
+    );
+    expect(report).toContain("✅ No regressions · 🟢 1 improvement");
+    expect(report).toContain("#### Duration improvements");
+    expect(report).toContain(
+      "| ` Wide library grid ` | 182.2 | 172.3 | -9.9 | -5% |",
+    );
+  });
+
+  it("folds notable sub-threshold changes into a collapsed section", () => {
+    const report = buildReport(
+      output({
+        significant: [
+          entry("Small but significant", 100, 105),
+          entry("CardRow", 7.6, 6.9),
+        ],
+        meaningless: [
+          entry("Unconfirmed large", 100, 111, {
+            isDurationDiffSignificant: false,
+          }),
+          entry("TVUserCard", 2.6, 2.95, {
+            isDurationDiffSignificant: false,
+          }),
+        ],
+      }),
+    );
+    expect(report).toContain("✅ No regressions");
+    expect(report).toContain(
+      "<summary>Other notable changes (2 scenarios)</summary>",
+    );
+    expect(report).toContain(
+      "| ` Small but significant ` | 100.0 | 105.0 | +5.0 | +5% |",
+    );
+    expect(report).toContain(
+      "| ` Unconfirmed large ` | 100.0 | 111.0 | +11.0 | +11% |",
+    );
+    expect(report.indexOf("Unconfirmed large")).toBeLessThan(
+      report.indexOf("Small but significant"),
+    );
+    expect(report).not.toContain("CardRow");
+    expect(report).not.toContain("TVUserCard");
+    expect(report).toContain(
+      "4 scenarios compared · 2 scenarios within noise.",
+    );
   });
 
   it("flags a regression past both floors", () => {
@@ -116,6 +172,20 @@ describe("buildReport", () => {
       }),
     );
     expect(report).not.toMatch(/redundant|initial/i);
+  });
+
+  it("annotates a duration row when its render count changed", () => {
+    const report = buildReport(
+      output({
+        significant: [
+          entry("Noisy renders", 100, 130, {
+            countDiff: 2,
+            stability: { current: HIGH_VARIANCE_CV + 0.01 },
+          }),
+        ],
+      }),
+    );
+    expect(report).toContain("| ` Noisy renders ` ⚠️ (+2 renders) |");
   });
 
   it("puts the unit in the header, not in every cell", () => {
@@ -195,6 +265,42 @@ describe("buildReport", () => {
     expect(report).not.toContain("HEAD");
   });
 
+  it("names the pull request head and merge commit when a head SHA is provided", () => {
+    const report = buildReport(
+      output({
+        metadata: {
+          baseline: { branch: "HEAD", commitHash: hash("504d3965") },
+          current: { branch: "HEAD", commitHash: hash("468d3317") },
+        },
+      }),
+      { headSha: hash("abcdef12").toUpperCase() },
+    );
+    expect(report).toContain("`504d396` → `abcdef1` (merge `468d331`)");
+  });
+
+  it("omits the merge commit when the head SHA is the measured commit", () => {
+    const report = buildReport(
+      output({
+        metadata: {
+          baseline: { branch: "HEAD", commitHash: hash("504d3965") },
+          current: { branch: "HEAD", commitHash: hash("468d3317") },
+        },
+      }),
+      { headSha: hash("468d3317") },
+    );
+    expect(report).toContain("`504d396` → `468d331`");
+    expect(report).not.toContain("merge");
+  });
+
+  it.each(["abc123", "not-a-commit-hash", "g".repeat(7), "a".repeat(41)])(
+    "rejects invalid head SHA %s",
+    (headSha) => {
+      expect(() => buildReport(output({}), { headSha })).toThrow(
+        new Error("--head-sha must be a 7 to 40 character hex commit hash"),
+      );
+    },
+  );
+
   it("flags a duration row whose Reassure stability is high", () => {
     const report = buildReport(
       output({
@@ -260,12 +366,22 @@ describe("buildReport", () => {
 
   it("appends a validated run URL at the bottom", () => {
     const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
-    const report = buildReport(output({}), { runUrl });
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      { runUrl },
+    );
     expect(
       report
         .trimEnd()
         .endsWith(`[Full report in the job summary](<${runUrl}>)`),
     ).toBe(true);
+  });
+
+  it("leaves the job summary link out of an empty-scope report", () => {
+    const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
+    const report = buildReport(output({}), { runUrl });
+    expect(report).toContain("No scenario covers the files this PR changed.");
+    expect(report).not.toContain("Full report in the job summary");
   });
 
   it.each([
@@ -283,6 +399,82 @@ describe("buildReport", () => {
         "--run-url must be an https://github.com/ URL without whitespace or brackets",
       ),
     );
+  });
+
+  it("drops a duration change smaller than the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("LibraryPage", 100, 120)],
+        }),
+      },
+    );
+    expect(report).toContain("✅ No regressions");
+    expect(report).not.toContain("| ` LibraryPage ` |");
+    expect(report).toContain("1 scenario compared · 1 scenario within noise.");
+  });
+
+  it("keeps a duration change at the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("LibraryPage", 100, 100 + 30 / CONTROL_MARGIN)],
+        }),
+      },
+    );
+    expect(report).toContain("🔴 1 regression");
+    expect(report).toContain(
+      "| ` LibraryPage ` | 100.0 | 130.0 | +30.0 | +30% |",
+    );
+  });
+
+  it("keeps a duration change the control did not measure", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("Unrelated", 100, 120)],
+        }),
+      },
+    );
+    expect(report).toContain("🔴 1 regression");
+    expect(report).toContain("LibraryPage");
+  });
+
+  it("drops a notable change smaller than the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("Small", 100, 105)] }),
+      {
+        control: output({
+          significant: [entry("Small", 100, 103)],
+        }),
+      },
+    );
+    expect(report).not.toContain("Other notable changes");
+    expect(report).toContain("1 scenario compared · 1 scenario within noise.");
+  });
+
+  it("uses the empty-scope message when no scenario was compared", () => {
+    const report = buildReport(output({}), { headSha: "abcdef1234567" });
+    expect(report).toContain("✅ No regressions");
+    expect(report).toContain("`abcdef1`");
+    expect(report).not.toContain("unknown");
+    expect(report).toContain("No scenario covers the files this PR changed.");
+    expect(report).not.toContain("0 scenarios compared");
+  });
+
+  it("keeps the empty-scope message out of a report with added scenarios", () => {
+    const report = buildReport(
+      output({
+        added: [
+          { name: "Brand new", current: { meanDuration: 5, meanCount: 1 } },
+        ],
+      }),
+    );
+    expect(report).toContain("Added scenarios");
+    expect(report).not.toContain("No scenario covers");
   });
 
   it("caps the comment below GitHub's limit and says rows were omitted", () => {
@@ -418,6 +610,40 @@ describe("parseReassureOutput", () => {
   });
 });
 
+describe("buildFailureReport", () => {
+  const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
+
+  it("renders the failed run, its commit, and its URL", () => {
+    const report = buildFailureReport({
+      headSha: hash("ABCDEF12"),
+      runUrl,
+    });
+    expect(report).toContain("### 🐢 Performance: ❌ Run failed");
+    expect(report).toContain("Commit `abcdef1`");
+    expect(report).toContain(
+      "The performance workflow failed before producing a comparison report.",
+    );
+    expect(report.trimEnd().endsWith(`[View failed run](<${runUrl}>)`)).toBe(
+      true,
+    );
+  });
+
+  it("omits the commit and URL lines when they are not provided", () => {
+    const report = buildFailureReport();
+    expect(report).not.toContain("Commit `");
+    expect(report).not.toContain("View failed run");
+  });
+
+  it("validates the commit and URL", () => {
+    expect(() => buildFailureReport({ headSha: "not-a-sha" })).toThrow(
+      "--head-sha must be a 7 to 40 character hex commit hash",
+    );
+    expect(() =>
+      buildFailureReport({ runUrl: "http://github.com/insecure" }),
+    ).toThrow("--run-url must be an https://github.com/ URL");
+  });
+});
+
 describe("CLI", () => {
   const script = join(__dirname, "reassure-report.ts");
   const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
@@ -437,13 +663,14 @@ describe("CLI", () => {
     const markdown = join(directory, "nested", "comment.md");
     const result = spawnSync(
       "bun",
-      [script, input, markdown, "--run-url", runUrl],
+      [script, input, markdown, "--head-sha", "ABCDEF0", "--run-url", runUrl],
       { encoding: "utf8" },
     );
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
     const rendered = readFileSync(markdown, "utf8");
     expect(rendered).toContain("🔴 1 regression");
+    expect(rendered).toContain("`unknown` → `abcdef0`");
     expect(
       rendered
         .trimEnd()
@@ -468,6 +695,45 @@ describe("CLI", () => {
     ).toContain("LibraryPage");
   });
 
+  it("renders a failure comment without reading an input JSON file", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-failed-"));
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [
+        script,
+        "--failed",
+        markdown,
+        "--head-sha",
+        "ABCDEF0",
+        "--run-url",
+        runUrl,
+      ],
+      { cwd: directory, encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    const rendered = readFileSync(markdown, "utf8");
+    expect(rendered).toContain("### 🐢 Performance: ❌ Run failed");
+    expect(rendered).toContain("Commit `abcdef0`");
+    expect(rendered).toContain(`[View failed run](<${runUrl}>)`);
+  });
+
+  it("rejects an invalid head SHA instead of writing a comment", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-bad-sha-"));
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, "--failed", markdown, "--head-sha", "abc123"],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "--head-sha must be a 7 to 40 character hex commit hash",
+    );
+    expect(existsSync(markdown)).toBe(false);
+  });
+
   it("rejects an invalid run URL instead of writing a comment", () => {
     const directory = mkdtempSync(join(tmpdir(), "reassure-bad-url-"));
     const input = writeInput(directory);
@@ -479,5 +745,61 @@ describe("CLI", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("https://github.com/");
+  });
+
+  it("renders with a control file", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-"));
+    const input = writeInput(directory);
+    const control = join(directory, "control.json");
+    writeFileSync(
+      control,
+      JSON.stringify(output({ significant: [entry("LibraryPage", 100, 120)] })),
+    );
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--control", control],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(readFileSync(markdown, "utf8")).toContain("✅ No regressions");
+  });
+
+  it("rejects a repeated control argument", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-repeat-"));
+    const input = writeInput(directory);
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [
+        script,
+        input,
+        markdown,
+        "--control",
+        "one.json",
+        "--control",
+        "two.json",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Usage:");
+    expect(existsSync(markdown)).toBe(false);
+  });
+
+  it("rejects malformed control JSON instead of writing a comment", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-bad-"));
+    const input = writeInput(directory);
+    const control = join(directory, "control.json");
+    writeFileSync(control, JSON.stringify({ significant: {} }));
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--control", control],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("significant is not a list");
+    expect(existsSync(markdown)).toBe(false);
   });
 });

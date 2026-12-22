@@ -3,45 +3,13 @@ import { measureRenders } from "reassure";
 import { MusicPlaybackEngine } from "@/components/music/MusicPlaybackEngine";
 import { MusicPlayerProvider } from "@/providers/MusicPlayerProvider";
 import { makeItems } from "@/test-utils/baseItems";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { storage } from "@/utils/mmkv";
 
-// The track player double has no hooks or events. `useProgress` here polls
-// like the real one: it reads the player on an interval and sets state, and the
-// position advances as it would during playback, so every poll is a render.
 jest.mock(
   "react-native-track-player",
-  () => {
-    const { useEffect, useState } = jest.requireActual("react");
-    const { trackPlayerModule } = jest.requireActual(
-      "@/test-utils/trackPlayer",
-    );
-    let position = 0;
-    return {
-      ...trackPlayerModule,
-      Event: {
-        PlaybackActiveTrackChanged: "playback-active-track-changed",
-        PlaybackError: "playback-error",
-      },
-      State: { Playing: "playing" },
-      useProgress: (interval: number) => {
-        const [progress, setProgress] = useState({ position: 0, duration: 0 });
-        useEffect(() => {
-          const id = setInterval(
-            () => setProgress({ position: ++position, duration: 300 }),
-            interval,
-          );
-          return () => clearInterval(id);
-        }, [interval]);
-        return progress;
-      },
-      usePlaybackState: () => ({ state: "none" }),
-      useActiveTrack: () => undefined,
-      default: {
-        ...trackPlayerModule.default,
-        addEventListener: () => ({ remove: () => {} }),
-      },
-    };
-  },
+  () => jest.requireActual("@/test-utils/trackPlayer").pollingTrackPlayerModule,
   { virtual: true },
 );
 jest.mock(
@@ -52,36 +20,18 @@ jest.mock(
   "@/hooks/useNetworkStatus",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
-jest.mock("@/providers/AudioStorage", () => ({
-  initAudioStorage: async () => undefined,
-  setMaxCacheSizeMB: () => undefined,
-  getLocalPath: () => null,
-  deleteTrack: async () => undefined,
-  isDownloading: () => false,
-  downloadTrack: async () => undefined,
-  isPermanentDownloading: () => false,
-  isPermanentlyDownloaded: () => false,
-  isCached: () => false,
-  audioStorageEvents: {
-    on: () => {},
-    off: () => {},
-    addListener: () => ({ remove: () => {} }),
-    removeListener: () => {},
-  },
-}));
-jest.mock("@/providers/WebSocketProvider", () => ({
-  useWebSocketContext: () => ({
-    subscribe: () => () => {},
-  }),
-}));
-jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
-  getAudioStreamUrl: async () => ({
-    url: "https://jellyfin.example.com/Audio/stream",
-    sessionId: null,
-    mediaSource: null,
-    isTranscoding: false,
-  }),
-}));
+jest.mock(
+  "@/providers/AudioStorage",
+  () => jest.requireActual("@/test-utils/music").audioStorageModule,
+);
+jest.mock(
+  "@/providers/WebSocketProvider",
+  () => jest.requireActual("@/test-utils/music").webSocketContextModule,
+);
+jest.mock(
+  "@/utils/jellyfin/audio/getAudioStreamUrl",
+  () => jest.requireActual("@/test-utils/music").audioStreamUrlModule,
+);
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
@@ -95,14 +45,8 @@ const MusicTree = () => (
   </MusicPlayerProvider>
 );
 
-const clearQueue = () => {
-  storage.remove("music_player_queue_owner");
-  storage.remove("music_player_queue");
-  storage.remove("music_player_queue_index");
-  storage.remove("music_player_progress");
-};
-
-const seedQueue = () => {
+const resetWithSeededQueue = () => {
+  resetPerfRunState();
   storage.set("music_player_queue_owner", ":user-1");
   storage.set("music_player_queue", JSON.stringify(sampleTracks));
   storage.set("music_player_queue_index", "0");
@@ -123,8 +67,11 @@ describe("MusicPlayerProvider Performance", () => {
   // Nothing has been played, so the native player must not be set up and the
   // engine must not poll it: the commit count must not grow with time.
   test("mounting with no saved queue stays idle", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<MusicTree />, {
-      beforeEach: clearQueue,
+      wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: idle,
     });
   });
@@ -132,8 +79,11 @@ describe("MusicPlayerProvider Performance", () => {
   // A restored queue reattaches to the native player, so the engine polls it
   // once the player is ready.
   test("mounting with a saved queue reattaches the player and polls it", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<MusicTree />, {
-      beforeEach: seedQueue,
+      wrapper: Wrapper,
+      beforeEach: resetWithSeededQueue,
       scenario: idle,
     });
   });

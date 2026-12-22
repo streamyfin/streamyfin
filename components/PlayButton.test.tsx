@@ -1,46 +1,74 @@
-import type {
-  BaseItemDto,
-  MediaSourceInfo,
-} from "@jellyfin/sdk/lib/generated-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
-  waitFor,
+  userEvent,
 } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import { Alert } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { loadOnReceiver } from "@/modules/mpv-player/src/cast";
 import {
-  CHROMECAST_STICK_AUTO_MAX_BITRATE,
-  CHROMECAST_STICK_MODEL,
-} from "@/constants/Cast";
-import type { Bitrate } from "./BitrateSelector";
+  NO_REMOTE_PLAYBACK,
+  type RemotePlaybackState,
+} from "@/modules/mpv-player/src/cast/Cast.types";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import {
+  createNativePlayerDoubleState,
+  type NativePlayerDoubleState,
+} from "@/test-utils/nativePlayer";
+import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
+import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { PlayButton } from "./PlayButton";
 
-const mockCast = jest.fn(async (..._args: unknown[]) => ({ status: "loaded" }));
-const mockPlayMedia = jest.fn(async (..._args: unknown[]) => {});
-const mockDetectBitrate = jest.fn(
-  async (_api: unknown, _force?: unknown, _options?: unknown) => 12_000_000,
-);
-let mockClient: object | null = { getMediaStatus: async () => null };
-/** The entry picked in the Chromecast / Device / Cancel sheet. */
-let mockChoice = 0;
-/** The receiver the phone is connected to. */
-let mockDevice: { deviceId: string; friendlyName: string; modelName?: string } =
-  { deviceId: "device-1", friendlyName: "Living Room TV" };
-/** The settings the page reads on its next render. */
-let mockSettings: Record<string, unknown> = { showResumeDialog: false };
-// One value for every render, as the real hooks give between two renders
-// where nothing changed: a double rebuilt each time would rebuild every
-// callback that lists it, and hide a dependency missing from the list.
-const mockActionSheet = {
-  showActionSheetWithOptions: (
-    _options: unknown,
-    onSelect: (index?: number) => void,
-  ) => onSelect(mockChoice),
+const mockSalon = {
+  kind: "cast",
+  id: "device-a",
+  name: "Salon",
+  capabilities: { volume: true },
 };
+const mockNoTarget = {
+  state: "none",
+  target: null,
+  reconnecting: false,
+  error: null,
+  volume: null,
+  muted: false,
+  errorCode: null,
+  failedTarget: null,
+};
+let mockTarget: object = mockNoTarget;
+let mockInGroup = false;
+const mockTargetListeners = new Set<(state: object) => void>();
+// The module's target changes, as onRemoteTargetChanged reports them.
+const emitTarget = (state: object) => {
+  mockTarget = state;
+  for (const listener of [...mockTargetListeners]) listener(state);
+};
+// The receiver's Cast session, which a switch replaces.
+let mockSession: { id: string } | null = { id: "session-1" };
+// What the receiver plays, as its last status says.
+let mockMediaStatus: object | null = null;
+// What the remote engine says the TV plays.
+let mockRemotePlayback: RemotePlaybackState = NO_REMOTE_PLAYBACK;
+let mockOffline = false;
+let mockDownloaded: object | undefined;
+const mockShowModal = jest.fn();
+const mockPlayMedia = jest.fn(async () => undefined);
+// The film of the native player's picture in picture window, when it has one.
+let mockFilmInWindow: string | null = null;
+const mockReturnToPlayer = jest.fn((id?: string) => id === mockFilmInWindow);
+const mockClosePictureInPicture = jest.fn(async () => {});
+const mockShowActionSheet = jest.fn();
+const connectedTo = (target: object) => ({
+  ...mockNoTarget,
+  state: "connected",
+  target,
+});
 
-jest.mock("@expo/react-native-action-sheet", () => ({
-  useActionSheet: () => mockActionSheet,
-}));
 jest.mock("@expo/vector-icons", () => {
   const { View } = jest.requireActual("react-native");
   const Glyph = ({ name }: { name: string }) => (
@@ -48,282 +76,205 @@ jest.mock("@expo/vector-icons", () => {
   );
   return { Feather: Glyph, Ionicons: Glyph };
 });
-jest.mock("@/modules/mpv-player/src/cast", () => {
-  const { View } = jest.requireActual("react-native");
+jest.mock("@expo/react-native-action-sheet", () => ({
+  useActionSheet: () => ({ showActionSheetWithOptions: mockShowActionSheet }),
+}));
+jest.mock("react-native-reanimated", () => {
+  const { View, Text } = jest.requireActual("react-native");
   return {
-    CastButton: () => <View testID='native-cast-button' />,
-    PlayServicesState: { SUCCESS: "success" },
-    playServicesState: () => "success",
-    showExpandedControls: jest.fn(),
-    showPlayServicesErrorDialog: jest.fn(),
-    useCastClient: () => mockClient,
-    useCastDevice: () => (mockClient ? mockDevice : null),
-    useCastMediaStatus: () => null,
+    ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+    __esModule: true,
+    default: { View, Text },
+    Easing: { out: () => undefined, quad: undefined },
+    interpolate: (value: number) => value,
+    interpolateColor: (_value: number, _input: number[], output: string[]) =>
+      output[0],
+    useAnimatedReaction: () => undefined,
+    useAnimatedStyle: (style: () => object) => style(),
+    useDerivedValue: (compute: () => unknown) => ({ value: compute() }),
+    withTiming: (value: number) => value,
   };
 });
-jest.mock("react-native-reanimated", () => ({
-  ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
-}));
-jest.mock("@/hooks/useHaptic", () => ({ useHaptic: () => () => {} }));
+jest.mock("@/hooks/useHaptic", () => ({ useHaptic: () => jest.fn() }));
 jest.mock("@/hooks/usePlayMedia", () => ({
   usePlayMedia: () => mockPlayMedia,
 }));
+jest.mock("@/providers/NativePlayerProvider", () => ({
+  useNativePlayer: () => ({
+    returnToPlayer: mockReturnToPlayer,
+    closePictureInPicture: mockClosePictureInPicture,
+  }),
+}));
+jest.mock("@/modules/mpv-player/src/cast", () => {
+  return {
+    castClientFor: (session: { id: string }) => ({
+      id: `client-of-${session.id}`,
+    }),
+    currentCastSession: () => mockSession,
+    onRemoteTargetChanged: (listener: (state: object) => void) => {
+      mockTargetListeners.add(listener);
+      return { remove: () => mockTargetListeners.delete(listener) };
+    },
+    remoteTarget: () => mockTarget,
+    loadOnReceiver: jest.fn(async () => ({ outcome: "loaded" })),
+    remotePlayback: () => mockRemotePlayback,
+    CastMediaPlayerState: jest.requireActual(
+      "@/modules/mpv-player/src/cast/Cast.types",
+    ).CastMediaPlayerState,
+    useCastMediaStatus: () => mockMediaStatus,
+    useRemoteTarget: () => mockTarget,
+  };
+});
 jest.mock("@/providers/Downloads/database", () => ({
-  getDownloadedItemById: () => undefined,
+  getDownloadedItemById: () => mockDownloaded,
 }));
 jest.mock("@/providers/GlobalModalProvider", () => ({
-  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+  useGlobalModal: () => ({ showModal: mockShowModal, hideModal: jest.fn() }),
 }));
-jest.mock("@/providers/JellyfinProvider", () => {
-  const { atom } = jest.requireActual("jotai");
-  const { makeApi } = jest.requireActual("@/test-utils/jellyfinApi");
-  return { apiAtom: atom(makeApi()), userAtom: atom({ Id: "user-1" }) };
-});
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/utils/atoms/api"),
+);
 jest.mock("@/providers/OfflineModeProvider", () => ({
-  useOfflineMode: () => false,
+  useOfflineMode: () => mockOffline,
 }));
 jest.mock("@/providers/SyncPlayProvider", () => ({
-  useSyncPlay: () => ({ enabled: false }),
+  useSyncPlay: () => ({ enabled: mockInGroup }),
 }));
 jest.mock("@/utils/atoms/primaryColor", () => ({
   itemThemeColorAtom: jest
     .requireActual("jotai")
     .atom({ primary: "#FFFFFF", text: "#000000" }),
 }));
+// The stored settings: Bedroom has a quality of its own, so a load shows which receiver it was made for.
+const mockSettings = {
+  showResumeDialog: true,
+  remotePlaybackQuality: {
+    byKind: { cast: "4 Mb/s" },
+    byTarget: { "device-b": "2 Mb/s" },
+    known: [],
+  },
+};
+// The user's own settings, and the effective ones with the admin's locks: two values, so a test can tell them apart.
 jest.mock("@/utils/atoms/settings", () => ({
+  settingsAtom: jest.requireActual("jotai").atom(null),
+  effectiveSettingsAtom: jest.requireActual("jotai").atom(null),
   useSettings: () => ({ settings: mockSettings }),
 }));
-jest.mock("@/utils/cast/jellyfinReceiver", () => ({
-  castToJellyfinReceiver: (...args: unknown[]) => mockCast(...args),
-  currentReceiverName: async () => "Living Room TV",
-  receiverNameFor: () => "Living Room TV",
+
+jest.mock("@/utils/log", () => ({
+  logAndCaptureError: jest.fn(),
+  writeErrorLog: jest.fn(),
 }));
-jest.mock("@/utils/jellyfin/bitrateTest", () => ({
-  detectBitrate: (api: unknown, force?: unknown, options?: unknown) =>
-    mockDetectBitrate(api, force, options),
+// The artwork's color is read natively; the remote screen stays on its neutral here.
+jest.mock("@/utils/imageColors", () => ({
+  extractImageColor: jest.fn(async () => null),
+}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => require("@/test-utils/stubModules").appRouterModule,
+);
+// The remote quality's measure, which the load waits on: a spec acts while it runs.
+jest.mock("@/utils/jellyfin/maxStreamingBitrate", () => {
+  const actual = jest.requireActual("@/utils/jellyfin/maxStreamingBitrate");
+  return {
+    resolveMaxStreamingBitrate: jest.fn(actual.resolveMaxStreamingBitrate),
+  };
+});
+let mockPlayer: NativePlayerDoubleState = createNativePlayerDoubleState();
+jest.mock("@/modules/mpv-player/src/NativePlayerModule", () => ({
+  __esModule: true,
+  NativePlayerNativeModule:
+    require("@/test-utils/nativePlayer").nativePlayerDoubleModule(
+      () => mockPlayer,
+    ),
 }));
 
-const MOVIE: BaseItemDto = {
-  Id: "movie-1",
-  Name: "Movie",
+const item = {
+  Id: "item-1",
+  Name: "Film",
   Type: "Movie",
-  RunTimeTicks: 72_000_000_000,
-};
-const SOURCE: MediaSourceInfo = { Id: "source-1", MediaStreams: [] };
-const CHANNEL: BaseItemDto = {
-  Id: "channel-1",
-  Name: "Channel",
-  Type: "TvChannel",
-};
+  RunTimeTicks: 60 * JELLYFIN_TICKS_PER_SECOND,
+  UserData: { PlaybackPositionTicks: 0 },
+} as never;
+// The item page always has a quality: Auto, the default, unless one is picked.
+const selectedOptions = { bitrate: { key: "Auto", value: undefined } } as never;
 
-const AUTO: Bitrate = { key: "Auto", value: undefined };
-const MAX: Bitrate = { key: "Max", value: undefined };
-const EIGHT_MBPS: Bitrate = { key: "8 Mb/s", value: 8_000_000 };
+// The server the TV was handed with the load: a cast takes its turn while Auto may still measure.
+const castSession = async (call = 0) =>
+  jest.mocked(loadOnReceiver).mock.calls[call][0];
 
-const play = async (
-  bitrate: Bitrate,
-  choice: "Chromecast" | "Device",
-  item: BaseItemDto = MOVIE,
-) => {
-  mockChoice = choice === "Chromecast" ? 0 : 1;
+beforeEach(() => {
+  mockTarget = connectedTo(mockSalon);
+  mockSession = { id: "session-1" };
+  mockMediaStatus = null;
+  mockRemotePlayback = NO_REMOTE_PLAYBACK;
+  getDefaultStore().set(
+    apiAtom as never,
+    { basePath: "https://jellyfin.example.com" } as never,
+  );
+  mockOffline = false;
+  mockDownloaded = undefined;
+  mockShowModal.mockClear();
+  jest.spyOn(Alert, "alert").mockClear();
+  mockPlayMedia.mockClear();
+  mockFilmInWindow = null;
+  mockReturnToPlayer.mockClear();
+  mockClosePictureInPicture.mockClear();
+  mockShowActionSheet.mockClear();
+  mockInGroup = false;
+  mockTargetListeners.clear();
+  getDefaultStore().set(userAtom as never, { Id: "user-1" } as never);
+  getDefaultStore().set(settingsAtom as never, mockSettings as never);
+  getDefaultStore().set(effectiveSettingsAtom as never, mockSettings as never);
+  mockPlayer = createNativePlayerDoubleState();
+  mockPlayer.remoteUpdateAnswer = false;
+});
+
+// Every build: our remote player opens over the item and the TV loads through the session's engine.
+test("Play with a TV connected opens the remote player", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(jest.mocked(loadOnReceiver).mock.calls[0][1]).toMatchObject({
+    items: [{ id: "item-1" }],
+  });
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+// The item page loads its item without media sources and keeps the chosen one apart: the remote menus come from it.
+test("the remote player offers the tracks of the chosen source", async () => {
+  const mediaSource = {
+    Id: "source-1",
+    MediaStreams: [
+      { Type: "Audio", Index: 1, Codec: "aac", Language: "eng" },
+      { Type: "Audio", Index: 2, Codec: "aac", Language: "fra" },
+      { Type: "Subtitle", Index: 3, Codec: "subrip", Language: "eng" },
+    ],
+  };
   await render(
     <PlayButton
       item={item}
-      selectedOptions={{
-        bitrate,
-        mediaSource: SOURCE,
-        audioIndex: 1,
-        subtitleIndex: -1,
-      }}
+      selectedOptions={
+        {
+          bitrate: { key: "Auto", value: undefined },
+          mediaSource,
+          audioIndex: 2,
+          subtitleIndex: 3,
+        } as never
+      }
     />,
   );
-  await fireEvent.press(screen.getByLabelText("accessibility.play_button"));
-};
-
-/** The bitrate the receiver was handed, once the cast went out. */
-const castBitrate = async () => {
-  await waitFor(() => expect(mockCast).toHaveBeenCalled());
-  const [, session] = mockCast.mock.calls[0] as [
-    unknown,
-    Promise<{ maxBitrate?: number }> | { maxBitrate?: number },
-  ];
-  return (await session).maxBitrate;
-};
-
-beforeEach(() => {
-  mockCast.mockClear();
-  mockPlayMedia.mockClear();
-  mockDetectBitrate.mockClear();
-  mockClient = { getMediaStatus: async () => null };
-  mockDevice = { deviceId: "device-1", friendlyName: "Living Room TV" };
-  mockSettings = { showResumeDialog: false };
-});
-
-describe("casting from the item page", () => {
-  // The receiver negotiates the stream itself: handed nothing, it would pick
-  // a bitrate of its own instead of the one Auto stands for.
-  test("hands the receiver the bitrate Auto measures", async () => {
-    await play(AUTO, "Chromecast");
-
-    expect(await castBitrate()).toBe(12_000_000);
-    expect(mockDetectBitrate).toHaveBeenCalledTimes(1);
-  });
-
-  // The cast took its turn only once Auto had measured: one picked meanwhile,
-  // at a fixed quality, went out first and was then replaced by it.
-  test("goes out when picked, while Auto still measures", async () => {
-    let measured: (bitrate: number) => void = () => {};
-    mockDetectBitrate.mockImplementationOnce(
-      () => new Promise<number>((resolve) => (measured = resolve)),
-    );
-
-    await play(AUTO, "Chromecast");
-
-    await waitFor(() => expect(mockCast).toHaveBeenCalled());
-    measured(12_000_000);
-    expect(await castBitrate()).toBe(12_000_000);
-  });
-
-  test("hands the receiver a fixed quality as it is", async () => {
-    await play(EIGHT_MBPS, "Chromecast");
-
-    expect(await castBitrate()).toBe(8_000_000);
-    expect(mockDetectBitrate).not.toHaveBeenCalled();
-  });
-
-  // A cast that names no bitrate leaves the receiver on the cap of the cast
-  // before it: Max is said as the receiver's own ceiling.
-  test("hands the receiver its own ceiling under Max", async () => {
-    await play(MAX, "Chromecast");
-
-    expect(await castBitrate()).toBe(120_000_000);
-    expect(mockDetectBitrate).not.toHaveBeenCalled();
-  });
-
-  test("hands the receiver its own ceiling when Auto measures nothing", async () => {
-    mockDetectBitrate.mockRejectedValueOnce(new Error("nothing measured"));
-
-    await play(AUTO, "Chromecast");
-
-    expect(await castBitrate()).toBe(120_000_000);
-  });
-
-  // Live TV plays without a cap whatever the default quality: Auto never
-  // measures for it, a bitrate picked by hand still applies.
-  test("hands the receiver its own ceiling for live television under Auto", async () => {
-    await play(AUTO, "Chromecast", CHANNEL);
-
-    expect(await castBitrate()).toBe(120_000_000);
-    expect(mockDetectBitrate).not.toHaveBeenCalled();
-  });
-
-  test("hands the receiver a bitrate picked by hand for live television", async () => {
-    await play(EIGHT_MBPS, "Chromecast", CHANNEL);
-
-    expect(await castBitrate()).toBe(8_000_000);
-  });
-});
-
-// The link Auto measures is the phone's: handed 58 Mb/s, a Chromecast stick
-// froze on the segments the server copied for it, then errored (17/11/2026).
-describe("casting to a Chromecast stick", () => {
-  beforeEach(() => {
-    mockDevice = {
-      deviceId: "device-1",
-      friendlyName: "Living Room TV",
-      modelName: CHROMECAST_STICK_MODEL,
-    };
-  });
-
-  test("holds Auto at the stick's ceiling", async () => {
-    mockDetectBitrate.mockResolvedValueOnce(58_139_017);
-
-    await play(AUTO, "Chromecast");
-
-    expect(await castBitrate()).toBe(CHROMECAST_STICK_AUTO_MAX_BITRATE);
-  });
-
-  test("hands the stick a quality picked by hand above it as it is", async () => {
-    await play(EIGHT_MBPS, "Chromecast");
-
-    expect(await castBitrate()).toBe(8_000_000);
-  });
-
-  test("hands the stick its own ceiling for live television under Auto", async () => {
-    await play(AUTO, "Chromecast", CHANNEL);
-
-    expect(await castBitrate()).toBe(120_000_000);
-  });
-
-  test("hands another model the bitrate Auto measures", async () => {
-    mockDevice = {
-      deviceId: "device-1",
-      friendlyName: "Living Room TV",
-      modelName: "Google TV Streamer",
-    };
-    mockDetectBitrate.mockResolvedValueOnce(58_139_017);
-
-    await play(AUTO, "Chromecast");
-
-    expect(await castBitrate()).toBe(58_139_017);
-  });
-});
-
-// The settings were missing from the cast callback's dependencies (18/11/2026).
-// In the app the real playMedia is rebuilt on every settings change and hid
-// it; playMedia is a fixed double here, so only the button's own list counts.
-describe("Auto settings changed while the item page is open", () => {
-  test("measures with the ratio set after the page opened", async () => {
-    const selectedOptions = {
-      bitrate: AUTO,
-      mediaSource: SOURCE,
-      audioIndex: 1,
-      subtitleIndex: -1,
-    };
-    mockChoice = 0;
-    mockSettings = { showResumeDialog: false, autoBitrateRatio: 0.5 };
-    const page = await render(
-      <PlayButton item={MOVIE} selectedOptions={selectedOptions} />,
-    );
-
-    mockSettings = { showResumeDialog: false, autoBitrateRatio: 0.25 };
-    await page.rerender(
-      <PlayButton item={MOVIE} selectedOptions={selectedOptions} />,
-    );
-    await fireEvent.press(screen.getByLabelText("accessibility.play_button"));
-
-    await waitFor(() => expect(mockDetectBitrate).toHaveBeenCalled());
-    const [, , measuredWith] = mockDetectBitrate.mock.calls[0];
-    expect(measuredWith).toMatchObject({ ratio: 0.25 });
-  });
-});
-
-describe("playing on the device from the item page", () => {
-  // The player measures it when it negotiates the stream, for this item and
-  // for every one after it.
-  test("hands the player Auto as Auto", async () => {
-    await play(AUTO, "Device");
-
-    await waitFor(() =>
-      expect(mockPlayMedia).toHaveBeenCalledWith(
-        expect.objectContaining({ itemId: "movie-1", bitrateValue: "auto" }),
-        { item: MOVIE },
-      ),
-    );
-    expect(mockDetectBitrate).not.toHaveBeenCalled();
-  });
-
-  // Naming no quality would play at the default one.
-  test("hands the player Max as Max", async () => {
-    await play(MAX, "Device");
-
-    await waitFor(() =>
-      expect(mockPlayMedia).toHaveBeenCalledWith(
-        expect.objectContaining({ bitrateValue: "max" }),
-        { item: MOVIE },
-      ),
-    );
-  });
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  const config = mockPlayer.remotePresented[0] as {
+    tracks?: { audio: unknown[]; subtitles: unknown[] };
+  };
+  expect(config.tracks?.audio).toHaveLength(2);
+  expect(config.tracks?.subtitles.length).toBeGreaterThan(1);
 });
 
 // The glyph is the whole cue: the pill used to also mount the library's Cast
@@ -331,7 +282,7 @@ describe("playing on the device from the item page", () => {
 // discovery needs no mounted button, and an invisible tap target in the pill
 // would open the Cast dialog instead of playing.
 test("a connected receiver shows the cast glyph and no native Cast button", async () => {
-  await render(<PlayButton item={MOVIE} selectedOptions={{} as never} />);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   // The glyph's id is what the bench's flows wait for after picking a receiver.
   expect(screen.getByTestId("play-button-cast")).toBeTruthy();
   expect(screen.getByTestId("glyph-cast")).toBeTruthy();
@@ -339,8 +290,659 @@ test("a connected receiver shows the cast glyph and no native Cast button", asyn
 });
 
 test("without a receiver the pill carries the play glyph only", async () => {
-  mockClient = null;
-  await render(<PlayButton item={MOVIE} selectedOptions={{} as never} />);
+  mockTarget = mockNoTarget;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
   expect(screen.queryByTestId("play-button-cast")).toBeNull();
+});
+
+test("a connected target names itself on the button", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByText("player.play_on")).toBeTruthy();
+});
+
+// A receiver's name is the user's: a long one stays on one line inside the pill, cut short, the glyphs beside it.
+test("the target's name stays on one line inside the button", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  const label = screen.getByText("player.play_on");
+  expect(label.props.numberOfLines).toBe(1);
+  expect(label.props.style).toEqual(
+    expect.arrayContaining([expect.objectContaining({ flexShrink: 1 })]),
+  );
+});
+
+/** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
+const receiverPlays = (itemId: string, playerState = "playing") => ({
+  playerState,
+  mediaInfo: {
+    metadata: { title: "Film" },
+    customData: { itemId, playSessionId: `ps-${itemId}` },
+  },
+});
+
+/** The TV plays item-1, which the server knows: the remote player opens on it as it plays there. */
+const tvPlaysItem = () => {
+  mockMediaStatus = receiverPlays("item-1");
+  mockRemotePlayback = {
+    ...NO_REMOTE_PLAYBACK,
+    connected: true,
+    phase: "playing",
+    itemId: "item-1",
+  };
+  const api = makeApi();
+  api.mock
+    .onGet(/\/Items\/item-1/)
+    .reply(200, { Id: "item-1", Name: "Film", Type: "Movie" });
+  api.mock.onGet(/\/MediaSegments\//).reply(200, { Items: [] });
+  getDefaultStore().set(apiAtom as never, api as never);
+};
+
+// Seen on an iPhone simulator (15/11): Play on the film the TV played loaded it again from the saved position, half a
+// minute behind the TV, and opened no remote.
+test("Play on the item the receiver plays opens its remote and loads nothing", async () => {
+  tvPlaysItem();
+  const inProgress = {
+    ...(item as object),
+    UserData: { PlaybackPositionTicks: 1_818_000_000 },
+  } as never;
+  await render(
+    <PlayButton item={inProgress} selectedOptions={selectedOptions} />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(mockPlayer.remotePresented[0]).toMatchObject({
+    metadata: { itemId: "item-1" },
+  });
+  expect(mockPlayer.remotePresented[0]).not.toMatchObject({ reduced: true });
+});
+
+test("Play from the start on the item the receiver plays loads nothing either", async () => {
+  tvPlaysItem();
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+});
+
+// Another film left in the window holds the one player native presents: the remote was refused over it, silently.
+test("Play on the item the receiver plays closes the picture in picture window first", async () => {
+  tvPlaysItem();
+  mockFilmInWindow = "item-2";
+  mockPlayer.remoteRefusal = new Error("A player is already presented");
+  mockClosePictureInPicture.mockImplementationOnce(async () => {
+    mockPlayer.remoteRefusal = null;
+  });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// The title is not the item: another one of the same name loads, and its remote opens.
+test("an item of the same title as the receiver's loads and opens the remote", async () => {
+  mockMediaStatus = receiverPlays("item-2");
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+});
+
+// Finished on the TV, the item is not playing there any more: Play loads it again.
+test("an item the receiver finished loads again and opens the remote", async () => {
+  mockMediaStatus = receiverPlays("item-1", "idle");
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+});
+
+// A long press plays on this device, whatever the TV plays.
+test("a long press on the item the receiver plays plays it here", async () => {
+  mockMediaStatus = receiverPlays("item-1");
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+  expect(mockPlayer.remotePresented).toEqual([]);
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
+// Nothing shows a press until the receiver's first status, a second or so later: a second press then would send the
+// item again, and the TV would restart it in a new play session.
+test("a second press while the receiver loads sends nothing more", async () => {
+  let answer: (outcome: { outcome: string }) => void = () => {};
+  (loadOnReceiver as jest.Mock).mockImplementationOnce(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  const button = screen.getByLabelText("accessibility.play_button");
+  await act(async () => fireEvent.press(button));
+  await act(async () => fireEvent.press(button));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+
+  // Once it answered, the next press is a new send.
+  await act(async () => answer({ outcome: "loaded" }));
+  await act(async () => fireEvent.press(button));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(2);
+});
+
+// One Play action: no "Chromecast / Device" choice any more.
+test("a press plays on the connected target", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(mockShowActionSheet).not.toHaveBeenCalled();
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+// The item page's quality is this device's: a cast plays at the remote quality.
+test("PlayButton sends the remote quality", async () => {
+  const localQuality = {
+    bitrate: { key: "1 Mb/s", value: 1_000_000 },
+  } as never;
+  await render(<PlayButton item={item} selectedOptions={localQuality} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(await castSession()).toMatchObject({ maxBitrate: 4_000_000 });
+});
+
+test("a long press offers to play here", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [options, choose] = mockShowActionSheet.mock.calls[0];
+  expect(options.options).toEqual(["player.play_here", "common.cancel"]);
+  expect(options.options).not.toContain("Chromecast");
+  await act(async () => choose(0));
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+test("without a target a press plays here and a long press offers nothing", async () => {
+  mockTarget = mockNoTarget;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockShowActionSheet).not.toHaveBeenCalled();
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// A press held long is a press when there is nothing else to offer: with a long press handler, the touchable
+// would hand it to that handler instead, and nothing would play.
+test("without a target a held press plays, as a tap does", async () => {
+  mockTarget = mockNoTarget;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await userEvent
+    .setup()
+    .longPress(screen.getByLabelText("accessibility.play_button"));
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
+// The page's position is the one saved before the film: asking where to resume, or loading it again, would take the
+// viewer back there.
+test("Play on the film in the picture in picture window goes back to it as it is", async () => {
+  mockTarget = mockNoTarget;
+  mockFilmInWindow = "item-1";
+  const inProgress = {
+    ...(item as object),
+    UserData: { PlaybackPositionTicks: 1_818_000_000 },
+  } as never;
+  await render(
+    <PlayButton item={inProgress} selectedOptions={selectedOptions} />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockReturnToPlayer).toHaveBeenCalledWith("item-1");
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+});
+
+test("Play on another film than the window's plays it", async () => {
+  mockTarget = mockNoTarget;
+  mockFilmInWindow = "item-2";
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
+// The phone's window would play on beside the TV.
+test("a press that plays on the TV closes the picture in picture window first", async () => {
+  mockFilmInWindow = "item-1";
+  mockClosePictureInPicture.mockImplementationOnce(async () => {
+    expect(loadOnReceiver).not.toHaveBeenCalled();
+  });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockReturnToPlayer).not.toHaveBeenCalled();
+  expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+});
+
+test("while connecting the button says so", async () => {
+  mockTarget = { ...connectedTo(mockSalon), state: "connecting" };
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByText("player.connecting_to")).toBeTruthy();
+});
+
+// A download cannot be cast: it plays here, and the button says why.
+test("a download with a target plays here and says why", async () => {
+  mockOffline = true;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByText("player.download_plays_here")).toBeTruthy();
+});
+
+// The button announces the target, so the phone's copy of the item does not
+// turn the press into a question: only a play here can use it.
+test("a downloaded item opened online plays on the target without asking", async () => {
+  mockDownloaded = { item };
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockShowModal).not.toHaveBeenCalled();
+});
+
+test("a play here of a downloaded item still asks which copy to play", async () => {
+  mockDownloaded = { item };
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  expect(Alert.alert).toHaveBeenCalledWith(
+    "player.downloaded_file_title",
+    "player.downloaded_file_message",
+    expect.anything(),
+  );
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+const connectingTo = (target: object) => ({
+  ...connectedTo(target),
+  state: "connecting",
+});
+const press = () =>
+  act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+
+test("a press while connecting casts once connected", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+});
+
+// The connection would move the phone's music to the receiver: a press held from its wait to its send keeps it off.
+test("a press while connecting is held until its send went out", async () => {
+  let answer: (outcome: { outcome: string }) => void = () => {};
+  (loadOnReceiver as jest.Mock).mockImplementationOnce(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(isPressForTargetHeld()).toBe(true);
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(isPressForTargetHeld()).toBe(true);
+
+  await act(async () => answer({ outcome: "loaded" }));
+  expect(isPressForTargetHeld()).toBe(false);
+});
+
+test("a press that waited in vain is released", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(isPressForTargetHeld()).toBe(true);
+  await act(async () => emitTarget(mockNoTarget));
+  expect(isPressForTargetHeld()).toBe(false);
+});
+
+// The quality is read when the load goes: one saved while the press waited is the one the receiver gets.
+test("a press waiting for the receiver plays at the quality saved meanwhile", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    getDefaultStore().set(
+      effectiveSettingsAtom as never,
+      {
+        ...mockSettings,
+        remotePlaybackQuality: {
+          ...mockSettings.remotePlaybackQuality,
+          byTarget: { "device-a": "1 Mb/s" },
+        },
+      } as never,
+    ),
+  );
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(await castSession()).toMatchObject({ maxBitrate: 1_000_000 });
+});
+
+// The settings page shows the admin's quality: the receiver gets that one, whatever the user had saved.
+test("a remote quality the admin locked is the one the receiver gets", async () => {
+  getDefaultStore().set(
+    effectiveSettingsAtom as never,
+    {
+      ...mockSettings,
+      remotePlaybackQuality: {
+        byKind: { cast: "1 Mb/s" },
+        byTarget: {},
+        known: [],
+      },
+    } as never,
+  );
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(await castSession()).toMatchObject({ maxBitrate: 1_000_000 });
+});
+
+// A switch while the press waits is the user's own choice of output: the press plays there, which the
+// button names by then, as YouTube and Spotify follow the output.
+test("a press waiting for one receiver plays on the one the output switched to", async () => {
+  const bedroom = { ...mockSalon, id: "device-b", name: "Bedroom" };
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  // A switch ends the old session first, then connects the asked receiver.
+  await act(async () =>
+    emitTarget({ ...connectingTo(mockSalon), state: "ending" }),
+  );
+  await act(async () => emitTarget(connectingTo(bedroom)));
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+  mockSession = { id: "session-bedroom" };
+  await act(async () => emitTarget(connectedTo(bedroom)));
+  // Bedroom's session, at Bedroom's own quality.
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(await castSession()).toMatchObject({
+    receiverName: "Bedroom",
+    maxBitrate: 2_000_000,
+  });
+});
+
+// One wait at a time: a second press while it runs adds no second load.
+test("a second press while waiting starts nothing more", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await press();
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+});
+
+// Gone back from the item page: the connection that lands later casts nothing from it.
+test("a wait dropped with its button casts nothing", async () => {
+  mockTarget = connectingTo(mockSalon);
+  const view = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} />,
+  );
+  await press();
+  await act(async () => view.unmount());
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// Cancel from the sheet ends the connection without an error: nothing plays, and nothing to say.
+test("a connection cancelled from the sheet plays nothing and says nothing", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    emitTarget({ ...connectingTo(mockSalon), state: "ending" }),
+  );
+  await act(async () => emitTarget(mockNoTarget));
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+test("a connection that fails says so", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    emitTarget({ ...mockNoTarget, error: "lost", failedTarget: mockSalon }),
+  );
+  expect(Alert.alert).toHaveBeenCalledWith(
+    "player.client_error",
+    "cast.output.failed",
+  );
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// The account that pressed Play is the one whose item and token the receiver gets.
+test("a sign-out while waiting plays nothing on the receiver", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    getDefaultStore().set(userAtom as never, null as never),
+  );
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// Two servers can hold a user of the same Id: a press on one must not alert
+// or cast on the other, or the failure of a connection the next account never
+// asked for lands on its screen.
+test("a server switch while waiting suppresses the failure alert", async () => {
+  getDefaultStore().set(
+    userAtom as never,
+    { Id: "user-1", ServerId: "server-1" } as never,
+  );
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    getDefaultStore().set(
+      userAtom as never,
+      { Id: "user-1", ServerId: "server-2" } as never,
+    ),
+  );
+  await act(async () =>
+    emitTarget({ ...mockNoTarget, error: "lost", failedTarget: mockSalon }),
+  );
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// The label stays the button's; its value says where a press plays.
+test("a target names itself to screen readers", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(
+    screen.getByLabelText("accessibility.play_button").props.accessibilityValue,
+  ).toEqual({ text: "player.play_on" });
+});
+
+test("a screen reader reaches Play here", async () => {
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () =>
+    fireEvent(
+      screen.getByLabelText("accessibility.play_button"),
+      "accessibilityAction",
+      { nativeEvent: { actionName: "longpress" } },
+    ),
+  );
+  expect(mockShowActionSheet.mock.calls[0][0].options).toEqual([
+    "player.play_here",
+    "common.cancel",
+  ]);
+});
+
+// A press that goes to the target leaves the group alone: the group's glyph is for a play here.
+test("in a group, a press for the target shows no group glyph", async () => {
+  mockInGroup = true;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.queryByTestId("play-button-syncplay")).toBeNull();
+  mockTarget = mockNoTarget;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByTestId("play-button-syncplay")).toBeTruthy();
+});
+
+test("a download played from the downloads never casts", async () => {
+  mockOffline = true;
+  mockDownloaded = { item };
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(mockPlayMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ offline: true }),
+    expect.anything(),
+  );
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// The load waits for the remote quality's measure: a sign-out by then, or the same user Id on another server, sends
+// nothing, or the next account's TV would get the item and token of the one that pressed.
+test.each([
+  ["a sign-out", null],
+  ["a server switch", { Id: "user-1", ServerId: "server-2" }],
+])("the load to the receiver goes stale with %s", async (_label, next) => {
+  getDefaultStore().set(
+    userAtom as never,
+    { Id: "user-1", ServerId: "server-1" } as never,
+  );
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    getDefaultStore().set(userAtom as never, next as never);
+    return 4_000_000;
+  });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// The last choice wins: a play here while a press still waits for the receiver plays here only.
+test("a play here while a press waits plays here only", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+test("returning to the film in PiP cancels a press waiting for the receiver", async () => {
+  mockTarget = connectingTo(mockSalon);
+  mockFilmInWindow = "item-1";
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(isPressForTargetHeld()).toBe(true);
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  expect(mockReturnToPlayer).toHaveBeenCalledWith("item-1");
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+  expect(isPressForTargetHeld()).toBe(false);
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// Past the wait, the load still reads the last choice before it sends: a play here by then makes one.
+test("a play here while a load to the receiver is on its way keeps it from sending", async () => {
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    choosePlay();
+    return 4_000_000;
+  });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await press();
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// An item page left under another stays mounted, its press still waiting: the choice made on top is the last one.
+const other = { ...(item as object), Id: "item-2", Name: "Other" } as never;
+const twoPages = () =>
+  render(
+    <>
+      <PlayButton item={item} selectedOptions={selectedOptions} />
+      <PlayButton item={other} selectedOptions={selectedOptions} />
+    </>,
+  );
+const playButtons = () => screen.getAllByLabelText("accessibility.play_button");
+
+test("a play here on another item's page keeps a press waiting here from casting", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await twoPages();
+  await act(async () => fireEvent.press(playButtons()[0]));
+  await act(async () => fireEvent(playButtons()[1], "longPress"));
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+test("of two pages waiting for the receiver, the last press plays", async () => {
+  mockTarget = connectingTo(mockSalon);
+  await twoPages();
+  await act(async () => fireEvent.press(playButtons()[0]));
+  await act(async () => fireEvent.press(playButtons()[1]));
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(loadOnReceiver).mock.calls[0][1]).toMatchObject({
+    items: [{ id: "item-2" }],
+  });
+});
+
+// Naming no quality would play at the default one: Auto and Max reach the player as themselves.
+test.each([
+  ["Auto", "auto"],
+  ["Max", "max"],
+])("a play here hands the player %s as %s", async (key, value) => {
+  mockTarget = mockNoTarget;
+  await render(
+    <PlayButton
+      item={item}
+      selectedOptions={{ bitrate: { key, value: undefined } } as never}
+    />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ itemId: "item-1", bitrateValue: value }),
+    { item },
+  );
 });

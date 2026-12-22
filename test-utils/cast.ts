@@ -13,15 +13,21 @@
  *   }));
  */
 import {
+  CAST_OTHER_SESSION_ERROR_CODE,
   type CastDevice,
   type CastMediaStatus,
   type CastNativeEvents,
   type CastSessionEvent,
   type CastSessionInfo,
   type CastStateValue,
+  NO_REMOTE_PLAYBACK,
   NO_REMOTE_TARGET,
   type OutputPickerOptions,
   type PlayServicesStateValue,
+  type ReceiverPlayRequest,
+  type ReceiverServerRecord,
+  type RemoteLoadResult,
+  type RemotePlaybackState,
   type RemoteTargetPhase,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
@@ -43,6 +49,8 @@ export interface CastDoubleState {
   session: CastSessionInfo | null;
   devices: CastDevice[];
   mediaStatus: CastMediaStatus | null;
+  /** What `requestMediaStatus` answers, the receiver asked now; the held status when unset. */
+  freshMediaStatus: CastMediaStatus | null;
   /** Every channel `addChannel` created, in order. */
   channels: CastDoubleChannel[];
   /** Namespaces handed to `removeChannel`, in order. */
@@ -58,6 +66,10 @@ export interface CastDoubleState {
   holdAdd: Promise<void> | null;
   /** When true, `addChannel` moves the session on, as a Cast session change would. */
   renewSessionOnAdd: boolean;
+  /** When true, `requestMediaStatus` moves the session on while the receiver answers, and answers nothing. */
+  renewSessionOnStatusRequest: boolean;
+  /** When false, `requestMediaStatus` answers the held report, as after a timeout or a failed request. */
+  statusRequestAnswered: boolean;
   /** What `getRemoteTarget()` answers; none until a test sets it, whatever the session says. */
   remoteTarget: RemoteTargetState;
   /** What `connectToDevice` answers: false is a device discovery does not know. */
@@ -70,10 +82,30 @@ export interface CastDoubleState {
   volumeCalls: number[];
   /** Flags handed to `setTargetMuted`, in order. */
   muteCalls: boolean[];
+  /** What `getRemotePlayback()` answers. */
+  remotePlayback: RemotePlaybackState;
+  /** Servers handed to `setRemoteServer`, in order, null for a drop. */
+  remoteServerCalls: (ReceiverServerRecord | null)[];
+  /** What `loadOnReceiver` answers. */
+  loadAnswer: RemoteLoadResult;
+  /** Loads handed to `loadOnReceiver`, in order. */
+  loadCalls: { server: ReceiverServerRecord; request: ReceiverPlayRequest }[];
+  /** What `reloadOnReceiver` answers. */
+  reloadAnswer: RemoteLoadResult;
+  /** Servers handed to `reloadOnReceiver`, in order. */
+  reloadCalls: ReceiverServerRecord[];
+  /** The subtitle index each `reloadOnReceiver` carried, null for the one the TV plays. */
+  reloadSubtitles: (number | null)[];
+  /** Directions handed to `skipOnReceiver`, in order. */
+  skipCalls: ("next" | "previous")[];
+  /** Tracks handed to `setRemoteAudioTrack` and `setRemoteSubtitleTrack`, in order. */
+  trackCalls: { kind: "audio" | "subtitle"; index: number }[];
   /** Options handed to `presentOutputPicker`, in order. */
   outputPickerCalls: OutputPickerOptions[];
   /** What `presentOutputPicker` answers: false is a TV or a Mac. */
   outputPickerAnswer: boolean;
+  /** A remote player request native keeps until JS takes it (`requestRemotePlayer`). */
+  pendingRemotePlayerRequest: boolean;
   /** Listeners registered through `addListener`, by event. */
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
@@ -94,6 +126,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
   session: { id: "session-1", device: castDoubleDevice() },
   devices: [],
   mediaStatus: null,
+  freshMediaStatus: null,
   channels: [],
   removed: [],
   sent: [],
@@ -102,14 +135,26 @@ export const createCastDoubleState = (): CastDoubleState => ({
   connectOnAdd: true,
   holdAdd: null,
   renewSessionOnAdd: false,
+  renewSessionOnStatusRequest: false,
+  statusRequestAnswered: true,
   remoteTarget: NO_REMOTE_TARGET,
   connectAnswer: true,
   connectRequests: [],
   disconnectCalls: [],
   volumeCalls: [],
   muteCalls: [],
+  remotePlayback: NO_REMOTE_PLAYBACK,
+  remoteServerCalls: [],
+  loadAnswer: { outcome: "loaded" },
+  loadCalls: [],
+  reloadAnswer: { outcome: "loaded" },
+  reloadCalls: [],
+  reloadSubtitles: [],
+  skipCalls: [],
+  trackCalls: [],
   outputPickerCalls: [],
   outputPickerAnswer: true,
+  pendingRemotePlayerRequest: false,
   listeners: {
     onCastStateChanged: [],
     onDevicesChanged: [],
@@ -117,7 +162,10 @@ export const createCastDoubleState = (): CastDoubleState => ({
     onMediaStatusChanged: [],
     onReceiverMessage: [],
     onRemoteTargetChanged: [],
+    onRemotePlaybackChanged: [],
+    onRemotePlaybackFailed: [],
     onOutputPickerAction: [],
+    onRemotePlayerRequested: [],
   },
 });
 
@@ -140,6 +188,14 @@ export const castDoubleTarget = (
   errorCode: null,
   failedTarget: null,
 });
+
+/** A status as the native module answers it: with the SDK's estimate, which is the reported position at rest. */
+const withEstimate = (status: CastMediaStatus | null): CastMediaStatus | null =>
+  status && {
+    ...status,
+    approximateStreamPosition:
+      status.approximateStreamPosition ?? status.streamPosition,
+  };
 
 /** Moves the module's target state on and publishes it, as the native hub does on a change. */
 export const emitRemoteTarget = (
@@ -228,6 +284,12 @@ export const emitCastSessionEvent = (
     ...(withoutStop ? { withoutStop } : {}),
   });
 
+/** The Cast notification or the local player's Remote, as native asks: the request is kept, then announced. */
+export const requestRemotePlayer = (state: CastDoubleState): void => {
+  state.pendingRemotePlayerRequest = true;
+  emitCastEvent(state, "onRemotePlayerRequested", {});
+};
+
 /** A receiver message on a channel's namespace; the native side only ever hands over strings. */
 export const receiveOnChannel = (
   state: CastDoubleState,
@@ -271,13 +333,40 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   setTargetMuted: jest.fn(async (muted: boolean) => {
     state().muteCalls.push(muted);
   }),
-  showCastDialog: jest.fn(async () => {
-    state().dialogs.push("cast");
-    return true;
+  // A fresh object per call, as the native bridge hands one over.
+  getRemotePlayback: jest.fn(() => ({ ...state().remotePlayback })),
+  setRemoteServer: jest.fn(async (server: ReceiverServerRecord | null) => {
+    state().remoteServerCalls.push(server);
   }),
-  showExpandedControls: jest.fn(async () => {
-    state().dialogs.push("expandedControls");
-    return true;
+  loadOnReceiver: jest.fn(
+    async (server: ReceiverServerRecord, request: ReceiverPlayRequest) => {
+      state().loadCalls.push({ server, request });
+      return { ...state().loadAnswer };
+    },
+  ),
+  reloadOnReceiver: jest.fn(
+    async (
+      server: ReceiverServerRecord,
+      subtitleStreamIndex: number | null,
+    ) => {
+      state().reloadCalls.push(server);
+      state().reloadSubtitles.push(subtitleStreamIndex);
+      return { ...state().reloadAnswer };
+    },
+  ),
+  skipOnReceiver: jest.fn(async (direction: "next" | "previous") => {
+    state().skipCalls.push(direction);
+  }),
+  setRemoteAudioTrack: jest.fn(async (index: number) => {
+    state().trackCalls.push({ kind: "audio", index });
+  }),
+  setRemoteSubtitleTrack: jest.fn(async (index: number) => {
+    state().trackCalls.push({ kind: "subtitle", index });
+  }),
+  consumePendingRemotePlayerRequest: jest.fn(() => {
+    const kept = state().pendingRemotePlayerRequest;
+    state().pendingRemotePlayerRequest = false;
+    return kept;
   }),
   presentOutputPicker: jest.fn(async (options: OutputPickerOptions) => {
     state().outputPickerCalls.push(options);
@@ -307,15 +396,50 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     if (channel) channel.removed = true;
     current.removed.push(namespace);
   }),
-  sendMessage: jest.fn(async (namespace: string, message: string) => {
-    const current = state();
-    current.sent.push({ namespace, message });
-    openChannel(current, namespace)?.sent.push(message);
-  }),
-  // The native side acts only on the session a transport call names.
-  getMediaStatus: jest.fn(async (sessionId?: string) =>
-    sessionId && state().session?.id !== sessionId ? null : state().mediaStatus,
+  // The native side refuses, sending nothing, a message named for a session that is no longer current.
+  sendMessage: jest.fn(
+    async (namespace: string, message: string, sessionId?: string | null) => {
+      const current = state();
+      if (sessionId && current.session?.id !== sessionId) {
+        throw Object.assign(new Error("Cast send named another session"), {
+          code: CAST_OTHER_SESSION_ERROR_CODE,
+        });
+      }
+      current.sent.push({ namespace, message });
+      openChannel(current, namespace)?.sent.push(message);
+    },
   ),
+  // The native side acts only on the session a transport call names, and adds the SDK's estimate to every record.
+  getMediaStatus: jest.fn(async (sessionId?: string) =>
+    sessionId && state().session?.id !== sessionId
+      ? null
+      : withEstimate(state().mediaStatus),
+  ),
+  // A renewed session has no client of the one asked, which cannot answer, as natively. Null is only the receiver
+  // answering that it has no media.
+  requestMediaStatus: jest.fn(async (sessionId: string, _timeoutMs: number) => {
+    const current = state();
+    const unanswered = { fresh: false } as const;
+    if (current.session?.id !== sessionId) return unanswered;
+    if (current.renewSessionOnStatusRequest && current.session) {
+      current.session = {
+        ...current.session,
+        id: `${current.session.id}-renewed`,
+      };
+      return unanswered;
+    }
+    // An answer becomes the status the client holds, as the SDK keeps the last one the receiver sent.
+    if (current.statusRequestAnswered && current.freshMediaStatus) {
+      current.mediaStatus = current.freshMediaStatus;
+    }
+    const answer = withEstimate(
+      current.statusRequestAnswered
+        ? (current.freshMediaStatus ?? current.mediaStatus)
+        : current.mediaStatus,
+    );
+    if (!answer) return current.statusRequestAnswered ? null : unanswered;
+    return { ...answer, fresh: current.statusRequestAnswered };
+  }),
   play: jest.fn(async (_sessionId?: string) => {}),
   pause: jest.fn(async (_sessionId?: string) => {}),
   stop: jest.fn(async (_sessionId?: string) => {}),

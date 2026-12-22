@@ -3,10 +3,9 @@ import {
   useActionSheet as useLibraryActionSheet,
 } from "@expo/react-native-action-sheet";
 import { useCallback, useEffect } from "react";
-import {
-  type EdgeInsets,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { type EdgeInsets } from "react-native-safe-area-context";
+import { Colors, SheetColors } from "@/constants/Colors";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
 // The insets a sheet is padded with, read when it opens. One component keeps
@@ -28,7 +27,8 @@ export const ActionSheetInsets = () => {
 
 /**
  * The library's hook, padded clear of the Android navigation bar it ignores:
- * below the sheet, and on the bar's side in landscape.
+ * below the sheet, and on the bar's side in landscape. It also supplies the
+ * dark palette the library's Android sheet lacks.
  */
 export const useActionSheet = (): ActionSheetProps => {
   const { showActionSheetWithOptions } = useLibraryActionSheet();
@@ -39,10 +39,22 @@ export const useActionSheet = (): ActionSheetProps => {
         {
           ...options,
           containerStyle: {
+            backgroundColor: SheetColors.background,
             paddingBottom: currentInsets.bottom,
             ...sideInsetPadding(currentInsets),
             ...options.containerStyle,
           },
+          textStyle: { color: Colors.text, ...options.textStyle },
+          titleTextStyle: {
+            color: SheetColors.secondaryText,
+            ...options.titleTextStyle,
+          },
+          messageTextStyle: {
+            color: SheetColors.secondaryText,
+            ...options.messageTextStyle,
+          },
+          // Colors.live is the app's red, used here for destructive rows.
+          destructiveColor: options.destructiveColor ?? Colors.live,
         },
         callback,
       ),

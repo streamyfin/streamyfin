@@ -1,14 +1,14 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import type { FlashListProps } from "@shopify/flash-list";
 import { act, screen } from "@testing-library/react-native";
-import { createStore, getDefaultStore, Provider as JotaiProvider } from "jotai";
-import { type ReactNode, useState } from "react";
+import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import LibraryPage from "@/app/(auth)/(tabs)/(libraries)/[libraryId]";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { reachListEnd } from "@/test-utils/lists";
-import { usePerfQueryClient } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   genreFilterAtom,
   SortByOption,
@@ -18,6 +18,20 @@ import {
 // The page asks the server nothing for a library id that is not a Jellyfin
 // id, so the scenario's library has a real one.
 const mockLibraryId = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+
+// FlashList's Jest layout can trigger onEndReached before any scroll.
+// Keep the real list and let reachListEnd invoke the wrapper's handler.
+jest.mock("@shopify/flash-list", () => {
+  const actual = jest.requireActual<typeof import("@shopify/flash-list")>(
+    "@shopify/flash-list",
+  );
+  return {
+    ...actual,
+    FlashList: <T,>(props: FlashListProps<T>) => (
+      <actual.FlashList {...props} onEndReached={undefined} />
+    ),
+  };
+});
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
@@ -31,9 +45,12 @@ jest.mock("@/hooks/useLibraryPlayQueue", () => ({
     isStarting: false,
   }),
 }));
-jest.mock("@/hooks/useTVItemActionModal", () => ({
-  useTVItemActionModal: () => ({ showItemActions: () => {} }),
-}));
+jest.mock(
+  "@/hooks/useTVItemActionModal",
+  () =>
+    jest.requireActual("@/test-utils/tvItemActionModal")
+      .tvItemActionModalModule,
+);
 jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: () => ({ openSheet: () => {} }),
 }));
@@ -67,7 +84,7 @@ const stubServer = () => {
     Name: "Movies",
     CollectionType: "movies",
   });
-  api.mock.onGet(/\/Items\/Filters2/).reply(200, {
+  api.mock.onGet(/\/Items\/Filters(?:\?|$)/).reply(200, {
     Genres: ["Action", "Comedy", "Drama"],
     Years: [2024, 2023, 2022],
     Tags: [],
@@ -81,49 +98,35 @@ const stubServer = () => {
   });
 };
 
-let activeStore: ReturnType<typeof createStore>;
-
-const Wrapper = ({ children }: { children: ReactNode }) => {
-  const [store] = useState(() => {
-    const s = createStore();
-    activeStore = s;
-    return s;
-  });
-  const client = usePerfQueryClient();
-
-  return (
-    <JotaiProvider store={store}>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    </JotaiProvider>
-  );
-};
-
 describe("LibraryPage Performance", () => {
   beforeEach(() => {
     stubServer();
   });
 
   test("the library grid loads and responds to filter and page changes", async () => {
+    const { Wrapper, getStore } = createPerfWrapper();
+
     await measureRenders(<LibraryPage />, {
       wrapper: Wrapper,
-      beforeEach: stubServer,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         // Wait for initial page to mount and load
         await screen.findByText("Movie 0");
 
         // 1. Change sort atom
         await act(async () => {
-          activeStore.set(sortByAtom, [SortByOption.DateCreated]);
+          getStore().set(sortByAtom, [SortByOption.DateCreated]);
         });
         await screen.findByText("Movie 0");
 
         // 2. Toggle one genre filter atom
         await act(async () => {
-          activeStore.set(genreFilterAtom, ["Action"]);
+          getStore().set(genreFilterAtom, ["Action"]);
         });
         await screen.findByText("Movie 0");
 
         // 3. Append a page
+        expect(screen.queryByText("Movie 36")).toBeNull();
         await reachListEnd();
 
         // Wait for appended page item

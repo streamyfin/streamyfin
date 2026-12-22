@@ -17,14 +17,18 @@ beforeAll(() =>
   }),
 );
 
-const episode = (season: number, seasonName?: string): DownloadedItem =>
+const episode = (
+  season: number,
+  seasonName?: string,
+  episodeNumber = 1,
+): DownloadedItem =>
   ({
     item: {
-      Id: `episode-${season}`,
+      Id: `episode-${season}-${episodeNumber}`,
       Type: "Episode",
       SeriesId: "series-1",
       ParentIndexNumber: season,
-      IndexNumber: 1,
+      IndexNumber: episodeNumber,
       SeasonName: seasonName,
     },
   }) as DownloadedItem;
@@ -43,6 +47,35 @@ describe("buildOfflineSeasons", () => {
     expect(
       buildOfflineSeasons([episode(1, "Saison 1")], "series-1")[0].Name,
     ).toBe("Saison 1");
+  });
+
+  // The episodes are ordered season then episode, so the first of a season is
+  // its earliest episode — the one a season name is read from.
+  test("names a season after its earliest episode's season name", () => {
+    const seasons = buildOfflineSeasons(
+      [
+        episode(1, "Wrong", 3),
+        episode(1, "Première saison", 1),
+        episode(1, undefined, 2),
+      ],
+      "series-1",
+    );
+    expect(seasons).toEqual([
+      {
+        Id: "offline-season-1",
+        IndexNumber: 1,
+        Name: "Première saison",
+        SeriesId: "series-1",
+      },
+    ]);
+  });
+
+  test("lists the seasons earliest first", () => {
+    const seasons = buildOfflineSeasons(
+      [episode(3), episode(1), episode(2)],
+      "series-1",
+    );
+    expect(seasons.map((s) => s.IndexNumber)).toEqual([1, 2, 3]);
   });
 });
 

@@ -43,7 +43,10 @@ export const groupByAirDay = (items: BaseItemDto[]): AirDayGroup[] => {
     const day = airDayKey(item.PremiereDate);
     if (!item.Id || !day || seen.has(item.Id)) continue;
     seen.add(item.Id);
-    groups.set(day, [...(groups.get(day) ?? []), item]);
+    const dayItems = groups.get(day);
+    // Copying the day's episodes onto every arrival made a busy day quadratic.
+    if (dayItems) dayItems.push(item);
+    else groups.set(day, [item]);
   }
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b))

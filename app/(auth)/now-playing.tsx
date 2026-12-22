@@ -1,4 +1,3 @@
-import { ExpoAvRoutePickerView } from "@douglowder/expo-av-route-picker-view";
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import type {
@@ -18,64 +17,47 @@ import {
 } from "react-native";
 import { Slider } from "react-native-awesome-slider";
 import { useSharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TextTicker from "react-native-text-ticker";
-import { Badge } from "@/components/Badge";
+import { OutputButton } from "@/components/cast/OutputButton";
 import {
   DraggableQueueList,
   type QueueRow,
 } from "@/components/common/DraggableQueueList";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { AudioStats } from "@/components/music/AudioStats";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
+import { MacAirPlayButton } from "@/components/music/MacAirPlayButton";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
 import useRouter from "@/hooks/useAppRouter";
 import { useFavorite } from "@/hooks/useFavorite";
-import { useMusicCast } from "@/hooks/useMusicCast";
 import { useNowPlayingVolume } from "@/hooks/useNowPlayingVolume";
-import { CastButton } from "@/modules/mpv-player/src/cast";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
 import { isSystemVolumeAvailable } from "@/modules/system-volume";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type RepeatMode,
   useMusicPlayer,
 } from "@/providers/MusicPlayerProvider";
 import { squareArtworkSide } from "@/utils/artworkSize";
-import { formatBitrate } from "@/utils/bitrate";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatDuration } from "@/utils/time";
-
-const formatFileSize = (bytes?: number | null) => {
-  if (!bytes) return null;
-  const sizes = ["B", "KB", "MB", "GB"];
-  if (bytes === 0) return "0 B";
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${Math.round((bytes / 1024 ** i) * 100) / 100} ${sizes[i]}`;
-};
-
-const formatSampleRate = (sampleRate?: number | null) => {
-  if (!sampleRate) return null;
-  return `${(sampleRate / 1000).toFixed(1)} kHz`;
-};
 
 type ViewMode = "player" | "queue";
 
 export default function NowPlayingScreen() {
   const { t } = useTranslation();
   const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [viewMode, setViewMode] = useState<ViewMode>("player");
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
   const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
-
-  const { isConnected: isCastConnected } = useMusicCast({
-    api,
-    userId: user?.Id,
-  });
 
   const {
     currentTrack,
@@ -129,18 +111,18 @@ export default function NowPlayingScreen() {
   }, [api, currentTrack, windowSize]);
 
   const progressText = useMemo(() => {
-    const progressTicks = progress * 10000000;
+    const progressTicks = progress * JELLYFIN_TICKS_PER_SECOND;
     return formatDuration(progressTicks);
   }, [progress]);
 
   const _durationText = useMemo(() => {
-    const durationTicks = duration * 10000000;
+    const durationTicks = duration * JELLYFIN_TICKS_PER_SECOND;
     return formatDuration(durationTicks);
   }, [duration]);
 
   const remainingText = useMemo(() => {
     const remaining = Math.max(0, duration - progress);
-    const remainingTicks = remaining * 10000000;
+    const remainingTicks = remaining * JELLYFIN_TICKS_PER_SECOND;
     return `-${formatDuration(remainingTicks)}`;
   }, [duration, progress]);
 
@@ -191,7 +173,10 @@ export default function NowPlayingScreen() {
   };
 
   const canGoNext = queueIndex < queue.length - 1 || repeatMode === "all";
-  const canGoPrevious = queueIndex > 0 || progress > 3 || repeatMode === "all";
+  const canGoPrevious =
+    queueIndex > 0 ||
+    progress > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS ||
+    repeatMode === "all";
 
   if (!currentTrack) {
     return (
@@ -293,7 +278,6 @@ export default function NowPlayingScreen() {
             isFavorite={isFavorite}
             onToggleFavorite={toggleFavorite}
             onOptionsPress={handleOptionsPress}
-            isCastConnected={isCastConnected}
           />
         ) : (
           <QueueView
@@ -358,7 +342,6 @@ interface PlayerViewProps {
   isFavorite: boolean | undefined;
   onToggleFavorite: () => void;
   onOptionsPress: () => void;
-  isCastConnected: boolean;
 }
 
 const PlayerView: React.FC<PlayerViewProps> = ({
@@ -388,15 +371,12 @@ const PlayerView: React.FC<PlayerViewProps> = ({
   isFavorite,
   onToggleFavorite,
   onOptionsPress,
-  isCastConnected,
 }) => {
   const windowSize = useWindowDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
   const artworkSize = squareArtworkSide(windowSize, { inset: 80 });
-  const audioStream = useMemo(() => {
-    return mediaSource?.MediaStreams?.find((stream) => stream.Type === "Audio");
-  }, [mediaSource]);
-
+  // While a receiver is connected, the volume keys go to the system, which hands them to the Cast session.
+  const isCastConnected = useRemoteTarget().state === "connected";
   // Volume slider state, covered by hooks/useNowPlayingVolume.test.ts
   const { volume: volumeProgress, setVolume: handleVolumeChange } =
     useNowPlayingVolume(isCastConnected);
@@ -404,14 +384,6 @@ const PlayerView: React.FC<PlayerViewProps> = ({
   const volumeMax = useSharedValue(1);
   const isTv = Platform.isTV;
 
-  const fileSize = formatFileSize(mediaSource?.Size);
-  const codec = audioStream?.Codec?.toUpperCase();
-  const bitrate = formatBitrate(audioStream?.BitRate);
-  const sampleRate = formatSampleRate(audioStream?.SampleRate);
-  const playbackMethod = isTranscoding ? "Transcoding" : "Direct";
-
-  const hasAudioStats =
-    mediaSource && (fileSize || codec || bitrate || sampleRate);
   return (
     <ScrollView className='flex-1 px-6' showsVerticalScrollIndicator={false}>
       {/* Album artwork */}
@@ -499,28 +471,7 @@ const PlayerView: React.FC<PlayerViewProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Audio Stats */}
-        {hasAudioStats && (
-          <View className='flex-row flex-wrap gap-1.5 mt-3'>
-            {fileSize && <Badge variant='gray' text={fileSize} />}
-            {codec && <Badge variant='gray' text={codec} />}
-            <Badge
-              variant='gray'
-              text={playbackMethod}
-              iconLeft={
-                <Ionicons
-                  name={isTranscoding ? "swap-horizontal" : "play"}
-                  size={12}
-                  color='white'
-                />
-              }
-            />
-            {bitrate && bitrate !== "N/A" && (
-              <Badge variant='gray' text={bitrate} />
-            )}
-            {sampleRate && <Badge variant='gray' text={sampleRate} />}
-          </View>
-        )}
+        <AudioStats mediaSource={mediaSource} isTranscoding={isTranscoding} />
       </View>
 
       {/* Progress slider */}
@@ -635,36 +586,11 @@ const PlayerView: React.FC<PlayerViewProps> = ({
         </View>
       )}
 
-      {/* AirPlay & Chromecast Buttons */}
+      {/* Where the music plays: this phone, a Cast receiver, or AirPlay on iOS, all in the output sheet; on the Mac, AirPlay alone. */}
       {!isTv && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 32,
-            marginBottom: 16,
-          }}
-        >
-          {/* AirPlay (iOS only) */}
-          {Platform.OS === "ios" && (
-            <View style={{ transform: [{ scale: 2.8 }] }}>
-              <ExpoAvRoutePickerView
-                style={{ width: 24, height: 24 }}
-                tintColor='#666666'
-                activeTintColor='#9334E9'
-              />
-            </View>
-          )}
-          {/* Chromecast */}
-          <CastButton
-            tintColor={isCastConnected ? "#9334E9" : "#666"}
-            style={{
-              width: 24,
-              height: 24,
-              transform: [{ translateY: 1 }],
-            }}
-          />
+        <View style={{ alignItems: "center", marginBottom: 16 }}>
+          <OutputButton variant='inline' idleTint='#666' />
+          <MacAirPlayButton />
         </View>
       )}
     </ScrollView>

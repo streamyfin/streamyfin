@@ -7,7 +7,7 @@ import org.json.JSONObject
 // The SDK's side of the engine, without the SDK: the ports record what the engine asks and play
 // back what the receiver reports, a scheduler and a main queue that only move when told to.
 
-val SERVER = ReceiverServer("https://jellyfin.example.test", "tok-123", "user-1", "Living Room TV", 8_000_000)
+val SERVER = ReceiverServer("https://jellyfin.example.test", "tok-123", "user-1", "Living Room TV", maxBitrate = 8_000_000)
 
 /** The receiver's customData for our item, the plan's common value. */
 const val OURS =
@@ -24,6 +24,8 @@ fun snapshot(
     streamDurationMs: Long = -1,
     hasTextTracks: Boolean = true,
     hasMedia: Boolean = true,
+    title: String? = null,
+    imageUrl: String? = null,
 ) = CastMediaSnapshot(
     playerState = playerState,
     idleReason = idleReason,
@@ -33,6 +35,8 @@ fun snapshot(
     customData = customData,
     streamDurationMs = streamDurationMs,
     hasTextTracks = hasTextTracks,
+    title = title,
+    imageUrl = imageUrl,
 )
 
 class FakeMedia : CastMediaPort {

@@ -29,13 +29,7 @@ final class PlaybackTimeModel: ObservableObject {
 final class PlayerViewModel: NSObject, ObservableObject {
 	/// Set once, by the session: the capabilities are taken from it here.
 	weak var engine: ChromeEngine? {
-		didSet {
-			capabilities = ChromeCapabilities.of(
-				isRemote: isRemoteEngine(engine),
-				pictureInPictureSupported: pictureInPictureSupported(by: engine),
-				canChangeSpeed: engine?.canChangeSpeed ?? true
-			)
-		}
+		didSet { refreshCapabilities() }
 	}
 
 	/// The screen of a local engine; nil for one without, whose rendering calls
@@ -43,19 +37,99 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// reads as never in it.
 	private var rendering: RenderingEngine? { engine as? RenderingEngine }
 
-	/// What the chrome offers for the engine it holds, taken once when the engine is set, as on
-	/// Android, not at every SwiftUI read: the PiP button needs a screen that can float, and a
-	/// remote engine drives nothing on this device.
+	/// What the chrome offers for the engine it holds, taken when the engine is set or JS allows
+	/// Cast, as on Android, not at every SwiftUI read: the PiP button needs a screen that can
+	/// float, and a remote engine drives nothing on this device.
 	private(set) var capabilities = ChromeCapabilities.of(
 		isRemote: false, pictureInPictureSupported: false, canChangeSpeed: true
 	)
+
+	private func refreshCapabilities() {
+		capabilities = ChromeCapabilities.of(
+			isRemote: isRemoteEngine(engine),
+			pictureInPictureSupported: pictureInPictureSupported(by: engine),
+			canChangeSpeed: engine?.canChangeSpeed ?? true,
+			allowCast: allowCast
+		)
+	}
+
+	// MARK: - Cast hand-off
+
+	/// JS allows the Cast button, and sends the output sheet's texts with it.
+	private(set) var allowCast = false {
+		didSet { if allowCast != oldValue { refreshCapabilities() } }
+	}
+	private(set) var outputPickerStrings: [String: String] = [:]
+	/// The receiver's connection, for the Cast button's glyph: followed while the player is up.
+	@Published private(set) var castPhase: TargetPhase = .none
+	private var unfollowCast: (() -> Void)?
+	/// The Cast button: the session opens the output sheet over the player, from `anchor` in window points.
+	var onOutputSheetRequested: ((CGRect) -> Void)?
+
+	/// The Cast button's name and state, as the header button's: VoiceOver reads "Cast button, Connected".
+	var castButtonLabel: String { str("castButton", "Cast button") }
+	var castButtonState: String {
+		switch castPhase {
+		case .connected: return str("castConnected", "Connected")
+		case .connecting: return str("castConnecting", "Connecting")
+		default: return str("castNotConnected", "Not connected")
+		}
+	}
+
+	/// The position bar's name for VoiceOver; its value is the elapsed time.
+	var playbackPositionLabel: String { str("playbackPosition", "Playback position") }
+
+	func followCast(_ hub: RemoteTargetHub = .shared) {
+		unfollowCast?()
+		castPhase = hub.snapshot.phase
+		unfollowCast = hub.addListener(self)
+	}
+
+	func openOutputSheet(anchor: CGRect) {
+		onOutputSheetRequested?(anchor)
+	}
+
+	/// The sheet handed the video off: paused here, JS sends the item to the receiver where the player is, read as
+	/// the dismiss that follows reads it, so the stop it reports is at that same position.
+	func requestCastHandOff() {
+		// The sheet keeps this callback until it closes: a player torn down meanwhile hands nothing off.
+		guard !isTearingDown else { return }
+		// A video paused before the sheet opened stays paused when the hand-off does not go through.
+		let wasPlaying = isPlaying
+		// A group joined while the sheet was open owns playback: JS refuses the hand-off and the group plays on.
+		if !isSyncPlayActive { engine?.pause() }
+		// The item played here: in JS, an in-place swap may already hold the next one.
+		var payload: [String: Any] = ["positionSec": position, "wasPlaying": wasPlaying]
+		if let currentItemId { payload["itemId"] = currentItemId }
+		emit?("onCastHandOffRequested", payload)
+	}
 
 	/// What the technical info overlay shows: empty for an engine without a screen.
 	func technicalInfo(completion: @escaping ([String: Any]) -> Void) {
 		readTechnicalInfo(from: engine, completion: completion)
 	}
+
+	/// The panel's lines when JS writes them (capabilities.technicalInfoFromJs): what the TV plays.
+	@Published var technicalLines: [(label: String, value: String)] = []
+
+	/// The panel opened or closed: JS writes its lines while it is open, from the first. Emptied both ways: lines JS
+	/// sent before it heard of a close land on the closed panel.
+	func technicalInfoShown(_ shown: Bool) {
+		guard capabilities.technicalInfoFromJs else { return }
+		technicalLines = []
+		emit?(shown ? "onTechnicalInfoRequested" : "onTechnicalInfoClosed", [:])
+	}
 	var emit: ((String, [String: Any]) -> Void)?
 	var onDismissRequested: ((PlayerDismissReason) -> Void)?
+	#if os(iOS)
+	/// The picture in picture window opened or closed, `isRestore` for a close that returns to the player: the session
+	/// moves the screen with it.
+	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool, _ suspended: Bool) -> Void)?
+	/// The window starts opening, `isRequested` for the player's button: the session can move the screen already.
+	var onPictureInPictureWillStart: ((_ isRequested: Bool) -> Void)?
+	/// The session shows the screen again, then answers.
+	var onScreenNeeded: ((_ completion: @escaping (Bool) -> Void) -> Void)?
+	#endif
 	/// Set by the view controller — it owns the orientation mask.
 	var onRotateRequested: (() -> Void)?
 	/// tvOS: set by the view controller — it owns the window's
@@ -72,6 +146,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// objectWillChange once per second for every observer.
 	private(set) var position: Double = 0
 	@Published var duration: Double = 0
+	/// A Live TV channel: the stream has no start, no end and no resume point,
+	/// so nothing seeks it and the chrome shows LIVE where a film has its bar
+	/// and its times.
+	@Published private(set) var isLive = false
 	/// The ticking values live here, not on this object — see
 	/// PlaybackTimeModel. Views that render them observe `time` explicitly.
 	let time = PlaybackTimeModel()
@@ -91,6 +169,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// restored on release and never persisted (no onSpeedChange emit).
 	@Published var isHoldSpeedActive = false
 	@Published var isPipActive = false
+	/// Where the video is, from ExternalDisplayPolicy. Set by the view controller,
+	/// which moves it.
+	@Published private(set) var externalDisplay = ExternalDisplayPolicy.Placement.device
 	@Published var errorMessage: String?
 	@Published var isZoomedToFill = false
 	@Published var subtitleScale: Double = 1.0
@@ -204,11 +285,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	@Published private(set) var isMuted = false
 
 	#if os(iOS)
-	/// System volume/brightness for the side sliders. The controllers exist
-	/// unconditionally (cheap); the show* flags gate the UI. iOS-only: tvOS
-	/// has no writable volume/brightness (remote/HDMI-CEC own them).
-	let volumeController = SystemVolumeController()
-	let brightnessController = SystemBrightnessController()
+	/// System volume/brightness for the side sliders; the show* flags gate the
+	/// UI. iOS-only: tvOS has no writable volume/brightness (remote/HDMI-CEC own
+	/// them). Made for a local engine only, by followSystemControls(): a remote
+	/// one drives the TV, not this phone, and the volume controller reads the
+	/// audio session as it is made, a call to the audio server. Lazy, so a
+	/// remote chrome, which never shows the sliders, never makes them.
+	private(set) lazy var volumeController = makeVolumeController()
+	private(set) lazy var brightnessController = SystemBrightnessController()
 	#endif
 
 	private(set) var playMethod: String?
@@ -280,6 +364,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	private var isTearingDown = false
 	/// Scrubbing pauses playback; resume on release only if it was playing.
 	private var wasPlayingBeforeScrub = false
+	/// The item the drag started on: a remote target can leave it before the release.
+	private var scrubOrigin = ScrubOrigin(itemId: nil)
 	/// The group's last command left this decoder playing. A pause that
 	/// arrives while this is set did not come from the group.
 	private var syncPlayExpectsPlaying = false
@@ -311,10 +397,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	static let volumeBoostPresets: [Int] = [100, 125, 150, 200]
 	static let sleepTimerPresetMinutes: [Int] = [15, 30, 45, 60, 90, 120]
 
-	override init() {
-		super.init()
-		#if os(iOS)
-		volumeController.onExternalChange = { [weak self] in
+	#if os(iOS)
+	/// The local player's system volume and brightness, made with its session,
+	/// as they were with the view model before a remote engine could hold it.
+	func followSystemControls() {
+		_ = volumeController
+		_ = brightnessController
+	}
+
+	private func makeVolumeController() -> SystemVolumeController {
+		let controller = SystemVolumeController()
+		controller.onExternalChange = { [weak self] in
 			self?.revealVolumeSliderTransiently()
 		}
 		// Mute transitions (hardware buttons or the in-player slider hitting
@@ -322,15 +415,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		// (subtitlesOnMute setting) and revert when sound returns. iOS-only:
 		// tvOS volume lives in the TV/receiver (remote/HDMI-CEC) and is
 		// invisible to the app, so no mute event can ever fire there.
-		muteDetectionCancellable = volumeController.$volume
+		muteDetectionCancellable = controller.$volume
 			.removeDuplicates()
 			.sink { [weak self] value in
 				self?.detectMuteTransition(volume: value)
 			}
-		#endif
+		return controller
 	}
 
-	#if os(iOS)
 	private var muteDetectionCancellable: AnyCancellable?
 	private var lastVolumeForMuteDetection: Double?
 
@@ -484,12 +576,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	/// Losing foreground without PiP withdraws this session from the barrier.
 	/// A window that is still on its way up counts: if it fails to appear,
-	/// the PiP change handler below withdraws instead.
-	func syncPlayDidEnterBackground() {
+	/// the PiP change handler or the start timeout withdraws instead. So does
+	/// an external display that still shows the video (the device was locked):
+	/// it follows the group.
+	@discardableResult
+	func syncPlayDidEnterBackground() -> Bool {
 		guard isSyncPlayActive, rendering?.isPictureInPictureActive() != true,
-			rendering?.isPictureInPictureStarting != true
-		else { return }
+			rendering?.isPictureInPictureStarting != true,
+			externalDisplay != .display
+		else { return false }
 		withdrawFromSyncPlay()
+		return true
 	}
 
 	private func withdrawFromSyncPlay() {
@@ -507,6 +604,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	func apply(config: PlayerPresentConfigRecord) {
 		syncPlayExpectsPlaying = false
+		isLive = config.stream.isLive
 		// The sticky countdown cancel survives same-item swaps (track/bitrate
 		// re-negotiation goes through load() too) and resets only when the
 		// played item actually changes.
@@ -565,6 +663,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		subtitleScaleLocked = config.subtitleStyle?.scaleLocked ?? false
 		subtitlesAtTop = config.subtitleStyle?.alignY == "top"
 		uiStrings = config.ui.strings
+		allowCast = config.ui.allowCast
+		outputPickerStrings = config.ui.outputPickerStrings
 		updateSyncPlay(config.syncPlay)
 		position = config.stream.startPositionSec ?? 0
 		displayPosition = position
@@ -649,6 +749,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 			return
 		}
 		if controlsVisible {
+			// The device is the remote while the display shows the video.
+			guard externalDisplay != .display else { return }
 			controlsVisible = false
 			autoHideTask?.cancel()
 		} else {
@@ -664,6 +766,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// Every control interaction calls this to keep the overlay up.
 	func scheduleAutoHide(delay: TimeInterval? = nil) {
 		autoHideTask?.cancel()
+		// A remote control keeps its controls up: nothing under them to uncover.
+		guard capabilities.autoHide else { return }
 		let effectiveDelay = delay ?? autoHideDelay
 		autoHideTask = Task { [weak self] in
 			try? await Task.sleep(nanoseconds: UInt64(effectiveDelay * 1_000_000_000))
@@ -682,6 +786,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	private var canAutoHide: Bool {
 		isPlaying && !isScrubbing && !isBuffering && !showEpisodeList
 			&& !showSyncPlayQueue && !showSubtitleScaleControl && !showTechnicalInfo && errorMessage == nil
+			&& externalDisplay != .display
 	}
 
 	func menuInteractionStarted() {
@@ -717,7 +822,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func seek(to target: Double) {
-		guard target.isFinite else { return }
+		// Every user seek ends here: the screen, the remote, the lock screen,
+		// Control Center, the picture in picture window, a group's seek.
+		guard target.isFinite, !isLive else { return }
 		if isSyncPlayActive {
 			let clamped = max(0, duration > 0 ? min(target, duration) : target)
 			syncPlayAction("seek", ["positionSec": clamped])
@@ -727,6 +834,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	private func seekLocally(to target: Double, trackOnly: Bool, exact: Bool = false) {
+		// A group's correction reaches here without seek(to:).
+		guard !isLive else { return }
 		let clamped = max(0, duration > 0 ? min(target, duration) : target)
 		pendingSeekReport = true
 		pendingSeekTarget = clamped
@@ -758,11 +867,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func seekForward() {
+		guard !isLive else { return }
 		haptic()
 		seek(to: displayPosition + seekForwardSec)
 	}
 
 	func seekBackward() {
+		guard !isLive else { return }
 		haptic()
 		seek(to: displayPosition - seekBackwardSec)
 	}
@@ -772,9 +883,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// (settings.enableDoubleTapToSeek). Same guards as the surface drag —
 	/// lock mode and end-of-playback overlays swallow the gesture.
 	func doubleTapSeek(forward: Bool) {
-		guard doubleTapToSeekEnabled, !controlsLocked, !showStillWatching,
+		guard doubleTapToSeekEnabled, !isLive, !controlsLocked, !showStillWatching,
 			errorMessage == nil, duration > 0
 		else { return }
+		seekWithPill(forward: forward)
+	}
+
+	/// Seeks one step and flashes the chrome's pill on that side. The remote artwork's double tap calls it
+	/// directly: no setting gates it there, as no single tap shares the artwork with it.
+	func seekWithPill(forward: Bool) {
 		if forward {
 			seekForward()
 		} else {
@@ -793,12 +910,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	// MARK: Scrubbing
 
 	func beginScrub() {
+		// Scrubbing pauses: on a channel that would only stall it.
+		guard !isLive else { return }
 		isScrubbing = true
+		scrubOrigin = ScrubOrigin(itemId: engine?.currentItemId)
 		scrubPosition = displayPosition
 		lastScrubChapterIndex = chapters.isEmpty ? nil : chapterIndex(at: scrubPosition)
 		// Pause while scrubbing; endScrub resumes only if it was playing
-		// (mirror of the JS player's useVideoSlider).
-		wasPlayingBeforeScrub = isPlaying
+		// (mirror of the JS player's useVideoSlider). A remote target keeps
+		// playing through the drag: pausing it would stall its stream for nothing.
+		wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
 		if wasPlayingBeforeScrub && !isSyncPlayActive {
 			engine?.pause()
 		}
@@ -823,9 +944,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 
 	func endScrub() {
-		let target = scrubPosition
+		let release = scrubOrigin.release(scrubPosition, currentItemId: engine?.currentItemId, targetPosition: position)
+		scrubOrigin = ScrubOrigin(itemId: nil)
 		isScrubbing = false
-		seek(to: target)
+		switch release {
+		case .seek(let target):
+			seek(to: target)
+		case .show(let shown):
+			// A remote target moved to its next item under the drag: back on its position, as a tick would.
+			displayPosition = shown
+			lastTickTimestamp = CACurrentMediaTime()
+		}
 		let resume = wasPlayingBeforeScrub && !isSyncPlayActive
 		wasPlayingBeforeScrub = false
 		if resume { engine?.play() }
@@ -1075,7 +1204,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		var effectiveScale = subtitleScale * subtitleScaleMultiplier
 		if let videoWidth, let videoHeight, videoWidth > 0, videoHeight > 0 {
 			let surface = playerSurfaceSize
-			let pixelScale = SceneGeometry.displayScale()
+			// The scale of the screen the video is on, which the view
+			// controller writes to the layer: an external display's differs
+			// from the device's.
+			let layerScale = rendering.displayLayer.contentsScale
+			let pixelScale = layerScale > 0 ? layerScale : SceneGeometry.displayScale()
 			let width = Double(surface.width * pixelScale)
 			let height = Double(surface.height * pixelScale)
 			let widthScale = width / Double(videoWidth)
@@ -1233,10 +1366,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		}
 	}
 
+	/// Whether the speed menu is offered. The engine has to allow it, a group
+	/// plays at one speed, and a live stream plays as it airs: faster drains
+	/// what is buffered.
+	var canChangeSpeed: Bool { capabilities.speed && !isSyncPlayActive && !isLive }
+
 	func setSpeed(_ newSpeed: Double) {
-		// An engine that cannot change speed gets none, whoever asks.
-		guard capabilities.speed else { return }
-		guard !isSyncPlayActive else { return }
+		// An engine that cannot change speed gets none, whoever asks. A refusal
+		// is not told to JS: the speed the viewer saved stays theirs.
+		guard canChangeSpeed else { return }
 		// A deliberate speed choice (menu / remote) wins over a transient hold.
 		isHoldSpeedActive = false
 		speedBeforeHold = nil
@@ -1262,8 +1400,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// onSpeedChange — the transient rate must never be persisted as the
 	/// user's speed preference.
 	func beginHoldSpeed() {
-		guard !isSyncPlayActive else { return }
-		guard holdToSpeedEnabled, capabilities.speed, holdToSpeedRate > 0, !isHoldSpeedActive,
+		guard canChangeSpeed else { return }
+		guard holdToSpeedEnabled, holdToSpeedRate > 0, !isHoldSpeedActive,
 			isPlaying, !controlsLocked, !showStillWatching, errorMessage == nil
 		else { return }
 		speedBeforeHold = speed
@@ -1379,6 +1517,32 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		])
 	}
 
+	/// Previous and next on a remote screen, from the episode list: the receiver's queue ends where the bounded list
+	/// does. A list that is not a series has no episode list, and moves inside the receiver's queue.
+	var remoteNeighbours: EpisodeNeighbours {
+		if !episodeList.isEmpty {
+			return EpisodeNeighbours.of(episodeList.map(\.itemId), currentId: episodeList.first(where: \.isCurrent)?.itemId)
+		}
+		guard let remote = engine as? RemoteEngine else { return EpisodeNeighbours(hasPrevious: false, hasNext: false) }
+		let index = remote.playingIndex
+		return EpisodeNeighbours(hasPrevious: index > 0, hasNext: index >= 0 && index < remote.queueItemIds.count - 1)
+	}
+
+	/// Restarts the episode on the engine past the first seconds or on the first one, else asks JS for the one before.
+	func remotePrevious() {
+		switch previousAction(positionSec: displayPosition, hasPrevious: remoteNeighbours.hasPrevious) {
+		case .restart:
+			seek(to: 0)
+		case .previousItem:
+			emit?("onPreviousEpisodeRequested", ["positionSec": displayPosition])
+		}
+	}
+
+	/// JS sends the episode after the one the TV plays, with its own bounded list.
+	func remoteNext() {
+		emit?("onNextEpisodeRequested", ["reason": "userTap", "positionSec": displayPosition])
+	}
+
 	func playPreviousEpisode() {
 		if isSyncPlayActive { syncPlayAction("previous"); return }
 		disarmCountdownForEpisodeChange()
@@ -1403,6 +1567,42 @@ final class PlayerViewModel: NSObject, ObservableObject {
 			"itemId": episode.itemId,
 			"positionSec": displayPosition,
 		])
+	}
+
+	// MARK: External display
+
+	/// No PiP button while the display shows the video, as in the Apple TV app:
+	/// picture in picture would take it off the display and leave it black.
+	var showsPictureInPictureButton: Bool {
+		capabilities.pictureInPicture && externalDisplay != .display
+	}
+
+	/// The display left while the user was away (another app, the lock screen):
+	/// nobody sees the video, so it pauses. In a SyncPlay group this member steps
+	/// out instead, as leaving the app without a display does, and the others play
+	/// on; a second suspend from the background notification is a no-op in JS.
+	func pauseForLostExternalDisplay() {
+		guard !isTearingDown, let engine else { return }
+		if isSyncPlayActive {
+			withdrawFromSyncPlay()
+		} else {
+			engine.pause()
+		}
+	}
+
+	/// The controls stay up while the display shows the video: the device is the
+	/// remote then (ExternalDisplayPolicy.controlsChange).
+	func setExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {
+		guard placement != externalDisplay else { return }
+		externalDisplay = placement
+		if placement == .display { autoHideTask?.cancel() }
+		switch ExternalDisplayPolicy.controlsChange(
+			movingTo: placement, controlsLocked: controlsLocked, controlsVisible: controlsVisible)
+		{
+		case .reveal: controlsVisible = true
+		case .autoHide: if !isTearingDown { scheduleAutoHide() }
+		case .none: break
+		}
 	}
 
 	// MARK: PiP / close
@@ -1438,7 +1638,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// checked in 1s slices, so a stint suspended in the background fires on
 	/// resume instead of drifting.
 	func setSleepTimer(minutes: Int) {
-		guard !isSyncPlayActive else { return }
+		// Remote: a sleeping phone could not stop the TV, so the timer is not offered.
+		guard !isSyncPlayActive, capabilities.sleepTimer else { return }
 		haptic()
 		sleepTimerTask?.cancel()
 		sleepTimerMinutes = minutes
@@ -1481,6 +1682,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	// MARK: - Teardown
 
 	func willTeardown() {
+		unfollowCast?()
+		unfollowCast = nil
+		onOutputSheetRequested = nil
 		cancelSyncPlayCommands()
 		isTearingDown = true
 		isHoldSpeedActive = false
@@ -1590,7 +1794,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		// Items without credits markers still get the countdown near the end
 		// (JS parity: remainingTime < countdown length arms it too).
 		var nearEnd = false
-		guard !isSyncPlayActive else { return }
+		// A remote target moves on by itself: no countdown on the phone.
+		guard !isSyncPlayActive, capabilities.nextEpisodeCountdown else { return }
 		if let next = nextEpisode, next.countdownSeconds > 0, duration > 0 {
 			nearEnd = currentPosition > 0 && duration - currentPosition <= next.countdownSeconds
 		}
@@ -1692,8 +1897,12 @@ extension PlayerViewModel: PlayerEngineDelegate {
 		// This callback is 1Hz and duration is @Published — only assign on a
 		// real change, or every observer re-renders once per second (which
 		// grays out any open menu, see PlaybackTimeModel).
-		if self.duration != duration {
-			self.duration = duration
+		// mpv gives as a live stream's duration how far it has read, which
+		// grows with every tick. A live stream has no length: it keeps the 0
+		// of an unknown one, which also keeps every bar and drag off it.
+		let length = isLive ? 0 : duration
+		if self.duration != length {
+			self.duration = length
 		}
 		self.cacheSeconds = cacheSeconds
 		if !isScrubbing {
@@ -1704,8 +1913,8 @@ extension PlayerViewModel: PlayerEngineDelegate {
 
 		var payload: [String: Any] = [
 			"position": position,
-			"duration": duration,
-			"progress": duration > 0 ? position / duration : 0,
+			"duration": length,
+			"progress": length > 0 ? position / length : 0,
 			"cacheSeconds": cacheSeconds,
 		]
 		if pendingSeekReport && pendingSeekTarget.map({ abs(position - $0) <= 0.5 }) != false {
@@ -1813,19 +2022,32 @@ extension PlayerViewModel: PlayerEngineDelegate {
 
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
 		guard !isTearingDown else { return }
+		let windowWasOpen = isPipActive
 		isPipActive = isActive
 		emit?("onPictureInPictureChange", ["isActive": isActive])
 		#if os(iOS)
-		// PiP was the only reason a backgrounded session stayed in the group.
-		// With its window closed nothing here can answer the next seek, and
-		// the group would wait on this session until iOS suspends the app.
-		// Returning to the app also stops PiP: that is a restore, not a close.
-		if !isActive, isSyncPlayActive, rendering?.pictureInPictureStopIsRestore != true,
-			UIApplication.shared.applicationState == .background {
-			withdrawFromSyncPlay()
-		}
+		// A closed or failed window leaves nobody to follow the group in the
+		// background. Suspend before dismissal so the app can rejoin on return.
+		let isRestore = rendering?.pictureInPictureStopIsRestore == true
+		let suspended = !isActive && isSyncPlayActive && (!windowWasOpen || !isRestore)
+			&& UIApplication.shared.applicationState == .background
+		if suspended { withdrawFromSyncPlay() }
+		onPictureInPictureChanged?(isActive, isRestore, suspended)
 		#endif
 	}
+
+	#if os(iOS)
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool) {
+		guard !isTearingDown else { return }
+		onPictureInPictureWillStart?(isRequested)
+	}
+
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
+		// A player that closes has no screen to show: its window just goes.
+		guard !isTearingDown, let onScreenNeeded else { return completion(true) }
+		onScreenNeeded(completion)
+	}
+	#endif
 
 	func engine(_ engine: TransportEngine, didFailWithError message: String) {
 		guard !isTearingDown else { return }
@@ -1857,9 +2079,11 @@ extension PlayerViewModel: PlayerEngineDelegate {
 			syncPlayAction("ended")
 			return
 		}
+		// What follows a remote end is the remote screen's to decide, from the state of the TV (RemoteScreenModel).
+		guard capabilities.nextEpisodeCountdown else { return }
 		// A canceled countdown is a deliberate "let me watch to the end" —
 		// EOF must not auto-advance past it.
-		if let next = nextEpisode, next.countdownSeconds > 0, !countdownCanceled {
+		if let next = nextEpisode, capabilities.nextEpisodeCountdown, next.countdownSeconds > 0, !countdownCanceled {
 			// Idempotent: an outro skip lets a short countdown arm over the
 			// final seconds, so its tick may already have fired this request.
 			// Emit once, but stay in this branch either way so a fired
@@ -1873,7 +2097,7 @@ extension PlayerViewModel: PlayerEngineDelegate {
 					"positionSec": displayPosition,
 				])
 			}
-		} else if nextEpisode?.stillWatchingRequired == true {
+		} else if nextEpisode?.stillWatchingRequired == true, capabilities.nextEpisodeCountdown {
 			// Autoplay episode cap reached: ask instead of advancing. The
 			// video sits on its last frame under the card.
 			// mpv never flips its pause property at EOF (no keep-open), so
@@ -1888,4 +2112,14 @@ extension PlayerViewModel: PlayerEngineDelegate {
 			onDismissRequested?(.playbackEnded)
 		}
 	}
+}
+
+// The Cast button's glyph follows the receiver's connection.
+extension PlayerViewModel: RemoteTargetListener {
+	func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
+		// Only a new phase: a volume change republishes the snapshot, and a rebuild under an open Menu greys it out.
+		if castPhase != snapshot.phase { castPhase = snapshot.phase }
+	}
+
+	func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {}
 }

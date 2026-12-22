@@ -186,15 +186,16 @@ private fun OutputList(rows: List<OutputRow>, strings: OutputPickerStrings, cont
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(bottom = 6.dp),
     )
+    // Keyed: a press stays with its receiver when discovery sorts another one before it.
     rows.forEach { row ->
-        // Keyed as siblings, a receiver by its id: one found above the pressed row would otherwise take its place, and the tap.
-        key(if (row is OutputRow.Device) row.id else row::class) {
+        // Keyed by what the row is: a receiver found above the pressed row would otherwise take its place, and the tap.
+        key(row.key) {
             when (row) {
                 is OutputRow.ThisDevice ->
                     SheetRow(
                         icon = if (row.kind == ThisDeviceKind.TABLET) Icons.Filled.TabletAndroid else Icons.Filled.PhoneAndroid,
                         title = strings.get(if (row.kind == ThisDeviceKind.TABLET) "thisTablet" else "thisPhone"),
-                        caption = row.playing?.let { strings.get("playing") },
+                        caption = if (row.continueHere) strings.get("continueHere") else row.playing?.let { strings.get("playing") },
                         onClick = { controller.tap(row) },
                     )
                 is OutputRow.Device -> DeviceRow(row, strings, controller)
@@ -292,9 +293,19 @@ private fun ConnectedPanelContent(
                 fontSize = 13.sp,
             )
         }
-        TextButton(onClick = { controller.change() }) { Text(strings.get("change"), color = PlayerAccentColor) }
+        TextButton(onClick = { controller.change() }, enabled = panel.canChange) {
+            Text(strings.get("change"), color = if (panel.canChange) PlayerAccentColor else CaptionColor)
+        }
     }
     if (panel.showsVolume) VolumeRow(panel, strings, controller)
+    if (panel.canHandOff) {
+        SheetRow(
+            icon = if (panel.videoOut) Icons.Filled.Tv else Icons.Filled.Speaker,
+            title = strings.playOn(panel.target.name),
+            caption = null,
+            onClick = { controller.handOff() },
+        )
+    }
     if (panel.canStop) {
         SheetRow(
             icon = Icons.Filled.SettingsRemote,
