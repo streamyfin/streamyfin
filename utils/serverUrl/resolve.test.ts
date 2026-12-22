@@ -83,22 +83,25 @@ describe("with custom proxy headers", () => {
     ]);
   });
 
-  test.each<[string, ServerProbeOutcome]>([
-    ["refuses the request", { status: "unreachable", answered: true }],
-    ["shows another page", { status: "wrong-service" }],
+  // A server that refuses is there: "unreachable" would send the user the
+  // wrong way. One that fails is as good as down.
+  test.each<[string, ServerProbeOutcome, string]>([
+    [
+      "refuses the request",
+      { status: "unreachable", answered: "refused" },
+      "wrong-service",
+    ],
+    ["shows another page", { status: "wrong-service" }, "wrong-service"],
+    ["fails", { status: "unreachable", answered: "failed" }, "unreachable"],
   ])(
     "sends nothing over http when https answers and %s",
-    async (_, outcome) => {
+    async (_, outcome, reason) => {
       const { probe, asked, answer } = heldProbe();
       const result = resolveServerUrl("seerr.example.com", probe, { headers });
 
       answer(HTTPS_URL, outcome);
 
-      // The server is there: "unreachable" would send the user the wrong way.
-      await expect(result).resolves.toEqual({
-        ok: false,
-        reason: "wrong-service",
-      });
+      await expect(result).resolves.toEqual({ ok: false, reason });
       expect(asked).toEqual([HTTPS_URL]);
     },
   );
@@ -151,7 +154,7 @@ describe("with custom proxy headers", () => {
   test("still reports a refusal as unreachable without headers", async () => {
     const refuse: ServerProbe = async () => ({
       status: "unreachable",
-      answered: true,
+      answered: "refused",
     });
 
     await expect(
