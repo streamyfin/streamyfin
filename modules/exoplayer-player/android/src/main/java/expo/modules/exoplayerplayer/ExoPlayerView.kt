@@ -39,6 +39,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.datasource.DefaultDataSource
 import java.io.IOException
+import kotlin.math.roundToInt
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
@@ -1227,6 +1228,8 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         // the platform compositor has anything to override — the failure that
         // originally pushed this view onto TextureView. CENTER gravity keeps
         // letterbox/pillarbox bands showing this view's black background.
+        // Rounded, not truncated: 1920 / 2.4f is 799.99994, and a 799 px surface
+        // makes the scaler resample all 800 lines of the film.
         val surfaceWidth: Int
         val surfaceHeight: Int
 
@@ -1234,19 +1237,19 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             // Zoom: fill the constraining dimension, crop the overflow.
             if (aspectRatio > viewAspectRatio) {
                 surfaceHeight = viewHeight
-                surfaceWidth = (viewHeight * aspectRatio).toInt()
+                surfaceWidth = (viewHeight * aspectRatio).roundToInt()
             } else {
                 surfaceWidth = viewWidth
-                surfaceHeight = (viewWidth / aspectRatio).toInt()
+                surfaceHeight = (viewWidth / aspectRatio).roundToInt()
             }
         } else {
             // Fit: match the constraining dimension, letterbox the rest.
             if (aspectRatio > viewAspectRatio) {
                 surfaceWidth = viewWidth
-                surfaceHeight = (viewWidth / aspectRatio).toInt()
+                surfaceHeight = (viewWidth / aspectRatio).roundToInt()
             } else {
                 surfaceHeight = viewHeight
-                surfaceWidth = (viewHeight * aspectRatio).toInt()
+                surfaceWidth = (viewHeight * aspectRatio).roundToInt()
             }
         }
 

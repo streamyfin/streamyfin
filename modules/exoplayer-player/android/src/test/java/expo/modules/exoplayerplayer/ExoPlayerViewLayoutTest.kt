@@ -70,6 +70,10 @@ class ExoPlayerViewLayoutTest {
             .apply { isAccessible = true }
             .get(view) as Player.Listener
         listener.onVideoSizeChanged(VideoSize(width, height))
+        return surfaceBounds()
+    }
+
+    private fun surfaceBounds(): Rect {
         shadowOf(Looper.getMainLooper()).idle()
         val surface = requireNotNull(findSurface(view))
         return Rect(surface.left, surface.top, surface.right, surface.bottom)
@@ -87,5 +91,19 @@ class ExoPlayerViewLayoutTest {
 
     @Test fun `a film narrower than the view keeps its ratio, with bands left and right`() {
         assertEquals(Rect(220, 0, 1700, 1080), surfaceBoundsFor(1480, 1080))
+    }
+
+    // 1920 / 2.4f is 799.99994: truncated, the scaler squeezed 800 lines into 799.
+    @Test fun `a 1920x800 film is shown at its own height`() {
+        assertEquals(Rect(0, 140, 1920, 940), surfaceBoundsFor(1920, 800))
+    }
+
+    @Test fun `zoom fills the view, then the bands come back, also for the next film`() {
+        surfaceBoundsFor(1920, 800)
+        view.setZoomedToFill(true)
+        assertEquals(Rect(-336, 0, 2256, 1080), surfaceBounds())
+        view.setZoomedToFill(false)
+        assertEquals(Rect(0, 140, 1920, 940), surfaceBounds())
+        assertEquals(Rect(240, 0, 1680, 1080), surfaceBoundsFor(640, 480))
     }
 }
