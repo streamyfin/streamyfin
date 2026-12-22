@@ -24,11 +24,15 @@ pinyin instead of strokes, and `zh-CN` took an English phone's order on
 Android: code point order, which for genre names is the server's.
 
 Hermes has no `Intl.Locale`, so `maximize()` is not there to add the script.
-`collationLocales` asks for a list, most specific first: the tag with CLDR's
-likely script and region (`@phensley/locale`'s `LanguageResolver.resolve`, the
-same as `maximize()`), the tag, then its language. Each platform takes the
-first it lists, and a language neither lists (Klingon) still gets the
-device's order.
+`collationLocales` asks for a list, the tag with its script first, then the
+tag. Each platform takes the first it lists, and a language neither lists
+(Klingon) still gets the device's order. Chinese is the only app language that
+needs it: a new one written in several scripts (Serbian, Punjabi) and added
+with a region goes in `TAGS_WITH_SCRIPT` too.
+
+`new Intl.Collator` throws a RangeError on a malformed tag (`pt_BR`), and the
+plugin can send any string as the app's language: `textCollator` then takes
+the device's order.
 
 ## Symptom pattern
 

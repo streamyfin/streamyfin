@@ -3,11 +3,10 @@ import { useTranslation } from "react-i18next";
 import { sortTexts } from "@/utils/collation";
 
 /**
- * Sorts shown names in the app's language, one function per language: meant
- * for React Query's `select`, so the cache keeps what the server sent. Sorted
- * in a `queryFn`, names keep the order of the language they were fetched in,
- * and the persisted cache outlives a language change: offline, nothing
- * refetches it.
+ * Sorts shown names in the app's language, one function per language. Call it
+ * on what a query returned, not in its `queryFn`: sorted there, names keep the
+ * order of the language they were fetched in, and after a language change
+ * nothing refetches them offline.
  */
 export const useTextSort = () => {
   const { i18n } = useTranslation();

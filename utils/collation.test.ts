@@ -1,3 +1,4 @@
+import { APP_LANGUAGES } from "@/i18n";
 import { collationLocales, sortTexts, textCollator } from "@/utils/collation";
 
 const GENRES = ["爱情", "动画", "剧情", "冒险", "喜剧", "战争", "Anime"];
@@ -66,15 +67,24 @@ describe("collationLocales", () => {
   // the device's language; iOS the tag cut short. Both list Chinese only with
   // its script. Node finds every form itself, so the order tests above pass
   // whatever is asked for.
-  test("asks for the likely script and region, then the tag, then the language", () => {
-    expect(collationLocales("zh-TW")).toEqual(["zh-Hant-TW", "zh-TW", "zh"]);
-    expect(collationLocales("zh-CN")).toEqual(["zh-Hans-CN", "zh-CN", "zh"]);
-    expect(collationLocales("pt-BR")).toEqual(["pt-Latn-BR", "pt-BR", "pt"]);
-    expect(collationLocales("sv")).toEqual(["sv-Latn-SE", "sv"]);
+  test("asks for Chinese with its script first", () => {
+    expect(collationLocales("zh-TW")).toEqual(["zh-Hant-TW", "zh-TW"]);
+    expect(collationLocales("zh-CN")).toEqual(["zh-Hans-CN", "zh-CN"]);
+    // What a device in Simplified Chinese gives.
+    expect(collationLocales("zh")).toEqual(["zh-Hans-CN", "zh"]);
   });
 
-  test("adds the subtags Intl.Locale's maximize adds", () => {
-    for (const tag of ["ar", "he", "ja", "ko", "ru", "zh-HK", "sr-ME"]) {
+  test("asks for any other language as it is", () => {
+    expect(collationLocales("pt-BR")).toEqual(["pt-BR"]);
+    expect(collationLocales("sv")).toEqual(["sv"]);
+  });
+
+  test("gives every app language written in several scripts its own", () => {
+    const tags = APP_LANGUAGES.map(({ value }) => value).filter(
+      (tag) => new Intl.Locale(tag).language === "zh",
+    );
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) {
       expect(collationLocales(tag)[0]).toBe(
         new Intl.Locale(tag).maximize().toString(),
       );
@@ -91,5 +101,15 @@ describe("textCollator", () => {
   test("builds one collator per language", () => {
     expect(textCollator("sv")).toBe(textCollator("sv"));
     expect(textCollator("sv")).not.toBe(textCollator("de"));
+  });
+
+  // The plugin can send any string as the app's language, and i18next shows
+  // English for it. The collator throws on a malformed tag, during a render.
+  test("keeps sorting when the language is not a valid tag", () => {
+    expect(sortTexts(["b", "a"], "pt_BR")).toEqual(["a", "b"]);
+    expect(sortTexts(["Part 10", "Part 2"], "français")).toEqual([
+      "Part 2",
+      "Part 10",
+    ]);
   });
 });
