@@ -1,4 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo";
+import type { AudioPlayerPresentConfig } from "./AudioPlayerPresentation.types";
 import type {
   AudioTrack,
   SubtitleTrack,
@@ -36,6 +37,16 @@ export declare class NativePlayerModuleType extends NativeModule<NativePlayerEve
   showRemotePlayerFailure(failure: RemotePlayerFailure | null): Promise<void>;
   /** The lines of the remote screen's technical info panel; nothing when no remote screen is up. */
   updateRemoteTechnicalInfo(lines: RemoteTechnicalLine[]): Promise<void>;
+  presentAudioPlayer(config: AudioPlayerPresentConfig): Promise<void>;
+  /** The whole config of the audio screen up, in place; false when none is up. */
+  updateAudioPlayer(config: AudioPlayerPresentConfig): Promise<boolean>;
+  /** The audio screen's position alone; nothing when no audio screen is up. */
+  updateAudioPlayerPosition(
+    positionSec: number,
+    durationSec: number,
+  ): Promise<void>;
+  /** Closes the audio screen, and no other player. */
+  dismissAudioPlayer(): Promise<void>;
   load(config: NativePlayerConfig): Promise<void>;
   dismiss(): Promise<void>;
   isPresented(): boolean;

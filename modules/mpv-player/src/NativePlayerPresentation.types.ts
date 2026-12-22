@@ -6,6 +6,7 @@
  * anything down; native never sees ticks.
  */
 
+import type { AudioPlayerAction } from "./AudioPlayerPresentation.types";
 import type { OutputPickerStrings } from "./cast/Cast.types";
 
 export type NativePlayerPlayMethod =
@@ -551,4 +552,6 @@ export type NativePlayerEvents = {
   onTechnicalInfoRequested: (payload: Record<string, unknown>) => void;
   /** The remote player only: the panel closed, the screen with it included. */
   onTechnicalInfoClosed: (payload: Record<string, unknown>) => void;
+  /** The audio player only: a press on its screen, which JS answers through the audio session. */
+  onAudioPlayerAction: (payload: AudioPlayerAction) => void;
 };
