@@ -7,9 +7,13 @@ import i18next from "i18next";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
-import { buildNativePlayerConfig } from "./buildNativePlayerConfig";
+import {
+  buildNativePlayerConfig,
+  buildNativePlayerStrings,
+} from "./buildNativePlayerConfig";
 
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
@@ -86,6 +90,7 @@ const streamHeaders = async (stream: {
     getDownloadedItemById: () => undefined,
     strings: {} as NativePlayerStrings,
     originalLabel: "Original",
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
     item,
@@ -196,6 +201,7 @@ describe("the native player's video output driver", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -226,6 +232,7 @@ describe("the native player's exit confirmation", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -276,6 +283,7 @@ describe("the native player's quality", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Automatique" : bitrate.key,
       item: played,
@@ -437,6 +445,7 @@ describe("the native player's quality, when the request names none", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -506,6 +515,7 @@ describe("the native player's swipe gestures", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -596,6 +606,7 @@ describe("external sidecar subtitles", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -679,6 +690,7 @@ describe("the native player's Cast button", () => {
       getDownloadedItemById: () => downloaded as never,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -706,5 +718,51 @@ describe("the native player's Cast button", () => {
     mockCastAvailable = false;
 
     expect((await castButton())?.allowCast).toBe(false);
+  });
+});
+
+describe("the native player's playback position bar", () => {
+  test("has a name for TalkBack and VoiceOver", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).playbackPosition).toBe(
+      "Playback position",
+    );
+  });
+});
+
+describe("the remote player's TV button", () => {
+  test("says the session is coming back while it reconnects", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).reconnecting).toBe(
+      "Reconnecting",
+    );
+  });
+});
+
+// The remote screen's play button shows a loading ring while the TV buffers, with no image to take a name
+// from: VoiceOver reads these instead.
+describe("the native player's play button", () => {
+  test("has a name for each action, whatever it shows", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    const strings = buildNativePlayerStrings(english.t);
+    expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
   });
 });

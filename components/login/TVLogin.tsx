@@ -8,6 +8,7 @@ import { Alert, View } from "react-native";
 import { useMMKVString } from "react-native-mmkv";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
+import { QUICK_CONNECT_REQUEST_TIMEOUT_MS } from "@/constants/QuickConnect";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVMenuKeyInterception } from "@/hooks/useTVBackPress";
 import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
@@ -22,7 +23,6 @@ import { scaleSize } from "@/utils/scaleSize";
 import {
   type AccountSecurityType,
   getPreviousServers,
-  removeServerFromList,
   type SavedServer,
   type SavedServerAccount,
 } from "@/utils/secureCredentials";
@@ -59,6 +59,7 @@ export const TVLogin: React.FC = () => {
     loginWithSavedCredential,
     loginWithPassword,
     saveCurrentAccount,
+    removeSavedServer,
   } = useJellyfin();
 
   const {
@@ -116,6 +117,8 @@ export const TVLogin: React.FC = () => {
   // approve it.
   const [quickConnectCode, setQuickConnectCode] = useState<string | null>(null);
   const [quickConnectServerId, setQuickConnectServerId] = useState<string>();
+  const [quickConnectServerIdPending, setQuickConnectServerIdPending] =
+    useState(false);
   // The save-account sheet was opened for Quick Connect, not for a password.
   const [quickConnectSaveAsked, setQuickConnectSaveAsked] = useState(false);
   // A start on its way, and the number of the latest one.
@@ -264,7 +267,7 @@ export const TVLogin: React.FC = () => {
 
   // Handle deleting a server
   const handleDeleteServer = async (server: SavedServer) => {
-    await removeServerFromList(server.address);
+    await removeSavedServer(server.address);
     refreshServers();
     // If we deleted the currently selected server, clear it
     if (selectedTVServer?.address === server.address) {
@@ -495,21 +498,26 @@ export const TVLogin: React.FC = () => {
         setQuickConnectSave(null);
         return;
       }
-      setQuickConnectCode(code);
       setQuickConnectServerId(undefined);
+      setQuickConnectServerIdPending(true);
+      setQuickConnectCode(code);
       setCurrentScreen("qr-code-display");
-      // Best effort, once the code is up: without the id the phone only skips
-      // its server check.
-      if (api)
-        getSystemApi(api)
-          .getPublicSystemInfo()
-          .then(
-            ({ data }) => {
-              if (start === startRef.current)
-                setQuickConnectServerId(data.Id ?? undefined);
-            },
-            () => {},
-          );
+      // Best effort: the QR code encodes the id, so the card spins until it
+      // is in instead of flashing a QR code that then changes. Without the
+      // id the phone only skips its server check.
+      if (!api) {
+        setQuickConnectServerIdPending(false);
+        return;
+      }
+      void getSystemApi(api)
+        .getPublicSystemInfo({ timeout: QUICK_CONNECT_REQUEST_TIMEOUT_MS })
+        .then(({ data }) => data?.Id ?? undefined)
+        .catch(() => undefined)
+        .then((serverId) => {
+          if (start !== startRef.current) return;
+          setQuickConnectServerId(serverId);
+          setQuickConnectServerIdPending(false);
+        });
     } catch (error) {
       if (start !== startRef.current) return;
       // Jellyfin refuses to start one with a 401 while it is turned off.
@@ -612,6 +620,7 @@ export const TVLogin: React.FC = () => {
             serverUrl={api.basePath}
             code={quickConnectCode}
             serverId={quickConnectServerId}
+            qrPending={quickConnectServerIdPending}
             serverName={serverName}
             status={quickConnectStatus}
             onNewCode={() => {
@@ -623,6 +632,7 @@ export const TVLogin: React.FC = () => {
               startRef.current++;
               stopQuickConnectPolling();
               setQuickConnectCode(null);
+              setQuickConnectServerIdPending(false);
               // The protection was chosen for this code, not for whatever
               // sign-in comes next.
               setQuickConnectSave(null);

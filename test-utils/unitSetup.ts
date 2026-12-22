@@ -44,6 +44,10 @@ jest.mock(
   () => jest.requireActual("@/test-utils/notifications").notificationsModule,
 );
 jest.mock(
+  "expo-splash-screen",
+  () => jest.requireActual("@/test-utils/splashScreen").splashScreenModule,
+);
+jest.mock(
   "@expo/ui/swift-ui",
   () => jest.requireActual("@/test-utils/swiftUi").swiftUiModule,
 );

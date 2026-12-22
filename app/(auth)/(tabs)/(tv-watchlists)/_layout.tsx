@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   nestedTabPageScreenOptions,
   stackScreenOptions,
+  tvTabIndexScreenOptions,
   watchlistSheetScreenOptions,
 } from "@/components/stacks/NestedTabPageStack";
 
@@ -13,7 +14,7 @@ export default function TVWatchlistsLayout() {
 
   return (
     <Stack screenOptions={stackScreenOptions}>
-      <Stack.Screen name='index' options={{ headerShown: false }} />
+      <Stack.Screen name='index' options={tvTabIndexScreenOptions} />
       {Object.entries(nestedTabPageScreenOptions).map(([name, options]) => (
         <Stack.Screen key={name} name={name} options={options} />
       ))}

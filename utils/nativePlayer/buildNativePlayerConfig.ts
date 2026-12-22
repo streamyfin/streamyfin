@@ -56,7 +56,7 @@ import {
   getExternalSubtitleUrl,
   getMpvAudioId,
 } from "@/utils/jellyfin/subtitleUtils";
-import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
+import { type TrackTags, trackMenuText } from "@/utils/jellyfin/trackLabel";
 import { logAndCaptureError } from "@/utils/log";
 import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
 import { generateDeviceProfile } from "@/utils/profiles/native";
@@ -171,9 +171,18 @@ export const buildNativePlayerStrings = (
   castConnected: t("accessibility.cast_connected"),
   castNotConnected: t("accessibility.cast_not_connected"),
   castConnecting: t("cast.output.connecting"),
+  // The remote player's TV button while the Cast session comes back.
+  reconnecting: t("cast.output.reconnecting"),
+  // The position bar's name for a screen reader; its value is the elapsed time.
+  playbackPosition: t("accessibility.playback_position"),
+  // The play button's name for a screen reader, read even while it shows a loading ring.
+  play: t("syncplay.play"),
+  pause: t("syncplay.pause"),
   unlock: t("player.unlock"),
   stillWatching: t("player.still_watching"),
   continueWatching: t("player.continue_watching"),
+  // The remote player's way out of a failed send.
+  playHere: t("player.play_here"),
   goBack: t("player.go_back"),
   // Native substitutes %TIME% (appends the time when a translation lacks
   // the placeholder, e.g. sv "slutar").
@@ -307,14 +316,31 @@ const ISO_639_2_T_TO_B: Record<string, string> = {
   zho: "chi",
 };
 
+/** The subtitle search's languages, and the one it starts on: the user's subtitle language, else English. */
+export const subtitleSearchLanguageOptions = (settings: Settings) => ({
+  subtitleSearchLanguages: COMMON_SUBTITLE_LANGUAGES.map((l) => ({
+    code: l.code,
+    name: l.name,
+  })),
+  subtitleSearchDefaultLanguage: (() => {
+    const raw =
+      settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName?.toLowerCase();
+    if (!raw) return "eng";
+    return ISO_639_2_T_TO_B[raw] ?? raw;
+  })(),
+});
+
 /**
  * Menu display models for the native track menus. Selection stays in JS —
  * these only carry labels, Jellyfin indices and the requiresReload flag
  * (burned-in subtitle / audio-under-transcode → stream re-negotiation).
  */
-/** Native menu labels: DisplayTitle, else language, else the raw index. */
-const nativeLabel = (s: MediaStream) =>
-  s.DisplayTitle || streamLanguageName(s) || `#${s.Index}`;
+/** The words of the track rows' detail lines, in the app's language. */
+export const trackTagLabels = (t: TFunction): TrackTags => ({
+  forced: t("common.track_forced"),
+  default: t("common.track_default"),
+  external: t("common.track_external"),
+});
 
 export const buildTrackMenus = (options: {
   mediaSource: MediaSourceInfo;
@@ -331,6 +357,8 @@ export const buildTrackMenus = (options: {
   bitrateValue: BitrateRequest;
   /** Client-side downloaded sidecar subtitle, listed after the server tracks. */
   localSubtitle?: { label: string; selected: boolean };
+  /** The flags a row's detail line names (`trackTagLabels`). */
+  trackTags: TrackTags;
 }): NativePlayerTrackMenus => {
   const isTranscoding = Boolean(options.mediaSource.TranscodingUrl);
   const streams = options.mediaSource.MediaStreams ?? [];
@@ -341,12 +369,24 @@ export const buildTrackMenus = (options: {
   const offlineTranscoded =
     options.offline && options.downloadedItem?.userData?.isTranscoded === true;
 
-  const toMenuItem = (row: TrackMenuRow): NativePlayerTrackMenuItem => ({
-    label: row.label,
-    jellyfinIndex: row.index,
-    selected: row.selected,
-    requiresReload: row.requiresReload,
-  });
+  const menuLabel = (stream: MediaStream) =>
+    trackMenuText(stream, options.trackTags).label;
+  // The second line of a server row, looked up by its index: the shared rows carry the label only.
+  const streamsByIndex = new Map(streams.map((s) => [s.Index, s]));
+  const toMenuItem = (row: TrackMenuRow): NativePlayerTrackMenuItem => {
+    const stream =
+      row.kind === "server" ? streamsByIndex.get(row.index) : undefined;
+    const detail = stream
+      ? trackMenuText(stream, options.trackTags).detail
+      : undefined;
+    return {
+      label: row.label,
+      ...(detail ? { detail } : {}),
+      jellyfinIndex: row.index,
+      selected: row.selected,
+      requiresReload: row.requiresReload,
+    };
+  };
 
   const subtitleItems: NativePlayerTrackMenuItem[] = buildSubtitleMenu(
     streams,
@@ -354,7 +394,7 @@ export const buildTrackMenus = (options: {
       selectedIndex: options.subtitleIndex,
       offLabel: options.offLabel,
       isTranscoding,
-      formatLabel: nativeLabel,
+      formatLabel: menuLabel,
       localSubs: options.localSubtitle
         ? // The native session carries at most one sidecar, so it always occupies
           // position 0 of the shared block. The path is unused here — selection
@@ -369,7 +409,7 @@ export const buildTrackMenus = (options: {
     selectedIndex: options.audioIndex,
     isTranscoding,
     offlineTranscoded,
-    formatLabel: nativeLabel,
+    formatLabel: menuLabel,
     originalLabel: options.originalLabel,
   }).map(toMenuItem);
 
@@ -390,7 +430,8 @@ export const buildTrackMenus = (options: {
   return { subtitles: subtitleItems, audio: audioItems, quality: qualityItems };
 };
 
-const buildMetadata = (item: BaseItemDto, api: Api | null) => {
+/** What a player screen shows of the item, the remote one included. */
+export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
   const isEpisode = item.Type === "Episode";
   let subtitle: string | undefined;
   if (isEpisode) {
@@ -440,6 +481,8 @@ export async function buildNativePlayerConfig(params: {
   originalLabel: string;
   /** The name of a quality, finished in JS for the same reason. */
   qualityLabel: (bitrate: Bitrate) => string;
+  /** The words of the track rows' detail lines, finished in JS for the same reason. */
+  trackTags: TrackTags;
   /** Skip the item refetch when the caller already has it (episode switch). */
   item?: BaseItemDto;
   /** The output sheet's texts, for the player's Cast button. */
@@ -717,6 +760,7 @@ export async function buildNativePlayerConfig(params: {
       originalLabel: params.originalLabel,
       qualityLabel: params.qualityLabel,
       bitrateValue,
+      trackTags: params.trackTags,
     }),
     subtitleStyle: {
       ...buildSubtitleStyle(settings, {
@@ -764,16 +808,7 @@ export async function buildNativePlayerConfig(params: {
       // Server search needs connectivity; the OpenSubtitles fallback needs
       // the network either way — offline sessions hide the entry.
       subtitleSearchEnabled: !offline && !!api,
-      subtitleSearchLanguages: COMMON_SUBTITLE_LANGUAGES.map((l) => ({
-        code: l.code,
-        name: l.name,
-      })),
-      subtitleSearchDefaultLanguage: (() => {
-        const raw =
-          settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName?.toLowerCase();
-        if (!raw) return "eng";
-        return ISO_639_2_T_TO_B[raw] ?? raw;
-      })(),
+      ...subtitleSearchLanguageOptions(settings),
       strings,
       allowCast: castAllowed,
       outputPickerStrings: castAllowed ? params.outputPickerStrings : undefined,

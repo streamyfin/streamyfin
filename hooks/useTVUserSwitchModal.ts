@@ -1,15 +1,16 @@
 import { useCallback } from "react";
 import useRouter from "@/hooks/useAppRouter";
-import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
-import type {
-  SavedServer,
-  SavedServerAccount,
-} from "@/utils/secureCredentials";
+import {
+  type TVUserSwitchModalState,
+  tvUserSwitchModalAtom,
+} from "@/utils/atoms/tvUserSwitchModal";
+import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
 
-interface UseTVUserSwitchModalOptions {
-  onAccountSelect: (account: SavedServerAccount) => void;
-}
+type UseTVUserSwitchModalOptions = Pick<
+  NonNullable<TVUserSwitchModalState>,
+  "onAccountSelect" | "onPasswordSubmit"
+>;
 
 export function useTVUserSwitchModal() {
   const router = useRouter();
@@ -30,7 +31,7 @@ export function useTVUserSwitchModal() {
         serverName: server.name || server.address,
         accounts: server.accounts,
         currentUserId,
-        onAccountSelect: options.onAccountSelect,
+        ...options,
       });
 
       router.push("/(auth)/tv-user-switch-modal");

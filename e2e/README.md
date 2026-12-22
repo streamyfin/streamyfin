@@ -10,7 +10,7 @@ server log, the session the server records, the receiver on the TV.
 | --- | --- |
 | `bench/` | Shared tooling: configuration, Jellyfin client, sessions observer, device inventory, Cast sender, Maestro runner, reports |
 | `fixtures/` | Shared test data: receiver protocol vectors (replayed by Jest and the Python sender, later by JUnit and XCTest), media cases for the playback matrix |
-| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`), each with its own README |
+| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`, `login`), each with its own README |
 | `reports/` | Local run output, ignored by git |
 
 ## Tiers
@@ -31,7 +31,8 @@ server log, the session the server records, the receiver on the TV.
   data. In CI on pull requests that touch cast code, the bench (`e2e/**`) or a screen the
   flows find by test id, and on demand (`.github/workflows/e2e-tier1-android.yml`): the smoke
   flow, then the output sheet on the fake receivers, signed in to a throwaway server
-  (`e2e/suites/cast/README.md`). For local browsing flows, seed the optional throwaway catalog
+  (`e2e/suites/cast/README.md`), then the login through the server's web page
+  (`e2e/suites/login/README.md`). For local browsing flows, seed the optional throwaway catalog
   with `bun run e2e:seed` after the SyncPlay server setup (see `suites/syncplay/README.md`), pass
   `--syncplay` to the bench to hand the flow its sign-in, and remove it with `bun run e2e:down`.
 - **Tier 2, real devices.** Driven from a developer machine against the test server:
@@ -76,6 +77,74 @@ phase `Refuse fake Cast receivers in an archive`: tier 1 runs on simulators, whi
 starts. In a debug build, the remote target probe (`e2e/suites/cast/README.md`) shows which
 receivers it has: `--es device "'Bench TV'"` connects in a fake build, and ends with
 `failed: no device named "Bench TV"` in any other.
+
+## Audio engine probe
+
+Debug builds carry a probe for the audio engine of the native module (`modules/mpv-player`, the
+`StreamyfinAudio` module), so what mpv does between two tracks is read from the device log rather
+than inferred. It needs no sign-in in the app: it takes two stream URLs and one header, runs a
+fixed script on an engine of its own, and logs what the engine did. Nothing it logs carries a URL
+or a header.
+
+The script: track 1 loads paused, then plays from 20 s before its end with track 2 set as next;
+after the advance, `pause` (5 s), `play` (8 s), `seek-30` (12 s), `seek-end-5s` (16 s); after the
+end, `play-after-end` (2 s, from the start), then `stop` once `playSeconds` have played (6 s
+unless given), and `done`. The whole run plays at `rate` (1 unless given), which the first
+load of a fresh engine sets: at 1.5, the positions move 1.5 s per second from the first line.
+Give a track 2 of a minute or more: the script seeks it to 30 s twelve seconds after the advance,
+and a shorter track ends before its steps run, logging `done` with seeks left unplayed.
+
+The URLs are the server's static streams, `<server>/Audio/<item id>/stream?static=true`, and the
+header carries a token of a bench account (`X-Emby-Token: <token>`). Sign that account out after
+the run: the token is what the probe streams with.
+
+**Android.** Bring the app to the foreground first: from the background, Android refuses the
+engine its playback service and the audio focus, and the probe pauses at once
+(`Audio focus refused — pausing`). Then clear the log, arm the probe, read the log:
+
+```sh
+adb shell monkey -p com.fredrikburmester.streamyfin -c android.intent.category.LAUNCHER 1
+```
+
+
+```sh
+adb logcat -c
+adb shell am broadcast -n com.fredrikburmester.streamyfin/expo.modules.mpvplayer.audio.AudioEngineProbeReceiver -a expo.modules.mpvplayer.AUDIO_ENGINE_PROBE --es url1 "'<url 1>'" --es url2 "'<url 2>'" --es header "'X-Emby-Token: <token>'"
+adb logcat -v time -s AudioEngineProbe:I AudioEngine:I
+```
+
+Each option goes at the end of the broadcast: `--es playSeconds 600`, `--es rate 1.5`,
+`--es mpvLog on`. The broadcast needs the `DUMP` permission, which `adb shell` has. By default the probe leaves
+mpv's log as the app has it (none reaches logcat) and logs `aoReinit=unknown`; that is the run to
+read logcat for headers, and `adb logcat -d | grep -c http-header-fields` must give 0.
+`mpvLog on` raises mpv's log to info to see an audio output reopen (`aoReinit=yes|no`); libmpv
+then prints mpv's info lines to logcat, the stream URL among them (never a header), so use it
+against a test server only. One run at a time: a broadcast
+during a run logs `already running`, and a run that stalls keeps the probe until
+`adb shell am force-stop com.fredrikburmester.streamyfin`.
+
+**iOS.** Pass the URLs and the header as launch arguments, on a simulator with
+`xcrun simctl launch --console-pty --terminate-running-process <simulator> com.fredrikburmester.streamyfin
+-AudioEngineProbe YES -AudioEngineProbeUrl1 '<url 1>' -AudioEngineProbeUrl2 '<url 2>'
+-AudioEngineProbeHeader 'X-Emby-Token: <token>'`, and read the `[AudioEngineProbe]` lines on the
+console. The URLs stay in quotes: a `?` or a `&` in them is the shell's otherwise. Each option goes
+at the end: `-AudioEngineProbePlaySeconds 600`, `-AudioEngineProbeRate 1.5`. The module, and the probe with it, starts with the
+app's JavaScript, so a debug build needs Metro running: without it the development client
+stays on its server list and nothing is logged. tvOS builds have no probe: the engine is not
+exposed there.
+
+The log then reads:
+
+- `armed, playSeconds=<s> rate=<rate>`, then `state loading 0.0` and `state paused 0.0` for track 1, and
+  `step start-20s`.
+- `state playing <s>` every second while it plays, `seeked <s> cause=app` after each seek.
+- `advanced gapMs=<n> aoReinit=<yes|no>` once track 2 plays: the wall time between the last
+  position of track 1 and the first of track 2, less the audio both say was played. Under 100 ms
+  with `aoReinit=no` is a gapless advance (Android says `unknown` without `mpvLog on`); `aoReinit=yes` means mpv reopened the audio output
+  between the tracks (its `AO:` line is logged as `mpv[<module>] AO: …`).
+- One `ended <s>` at the end of track 2, then `state playing` from 0 after `play-after-end`.
+- `cpu <percent>` every 10 s: the process's CPU time over that wall time.
+- `done` after the stop.
 
 ## Configuration
 

@@ -40,6 +40,8 @@ struct MetadataRecord: Record {
 	@Field var artworkUri: String?
 	/// Custom proxy auth headers for `artworkUri`, when it needs them.
 	@Field var artworkHeaders: [String: String]?
+	/// The artwork's width over its height, known before it loads; couched, the remote screen's image takes it.
+	@Field var artworkAspectRatio: Double?
 	@Field var isEpisode: Bool = false
 }
 
@@ -86,6 +88,8 @@ struct NextEpisodeRecord: Record {
 
 struct TrackMenuItemRecord: Record {
 	@Field var label: String = ""
+	/// Format, codec and flags, drawn under the label; nil when the label says it all.
+	@Field var detail: String? = nil
 	@Field var jellyfinIndex: Int = -1
 	@Field var selected: Bool = false
 	/// Burned-in subtitle / audio-change-under-transcode: selecting this item
@@ -243,6 +247,63 @@ struct PlayerPresentConfigRecord: Record {
 	/// only: the module refuses any other name (NativeEngineKind) rather than
 	/// running mpv in its place.
 	@Field var engine: String?
+}
+
+/// The remote screen's colors, `#RRGGBB`, from the artwork (JS: RemotePlayerTint). Read by RemoteColors.of,
+/// which falls back to the neutral on anything missing or unreadable.
+struct RemoteTintRecord: Record {
+	@Field var top: String?
+	@Field var bottom: String?
+	@Field var accent: String?
+}
+
+/// One line of the remote screen's technical info panel, what the TV plays (JS: RemoteTechnicalLine).
+struct RemoteTechnicalLineRecord: Record {
+	@Field var label: String = ""
+	@Field var value: String = ""
+}
+
+/// A send that failed, as the remote screen says it (JS: RemotePlayerFailure).
+struct RemotePlayerFailureRecord: Record {
+	@Field var message: String = ""
+	/// Offers Play here, which plays on the phone from where the TV is.
+	@Field var canPlayHere: Bool = false
+}
+
+/// What JS sends to present the remote player: what the TV plays, described for the chrome. No stream
+/// and no engine: the remote engine plays it on the TV (JS: RemotePlayerPresentConfig).
+struct RemotePlayerConfigRecord: Record {
+	@Field var metadata: MetadataRecord?
+	/// The TV's name, under the transport.
+	@Field var targetName: String?
+	@Field var chapters: [ChapterRecord] = []
+	@Field var segments: [MediaSegmentRecord] = []
+	@Field var trickplay: TrickplayRecord?
+	@Field var nextEpisode: NextEpisodeRecord?
+	@Field var episodeList: [EpisodeListItemRecord] = []
+	@Field var tracks: TrackMenusRecord?
+	@Field var ui: UIOptionsRecord = UIOptionsRecord()
+	/// Nil until JS has the artwork's color: the screen starts on the neutral.
+	@Field var tint: RemoteTintRecord?
+	/// Custom proxy auth headers for the server's images (artwork, episode list).
+	@Field var imageHeaders: [String: String]?
+	/// The TV plays media our server does not know: the reduced player (RemoteScreenModel).
+	@Field var reduced: Bool = false
+
+	/// The config the chrome's view model takes, with an empty stream it never loads.
+	func toPresentConfig() -> PlayerPresentConfigRecord {
+		var config = PlayerPresentConfigRecord()
+		config.metadata = metadata
+		config.chapters = chapters
+		config.segments = segments
+		config.trickplay = trickplay
+		config.nextEpisode = nextEpisode
+		config.episodeList = episodeList
+		config.tracks = tracks
+		config.ui = ui
+		config.imageHeaders = imageHeaders
+		return config
+	}
 }
 
 extension StreamConfigRecord {
