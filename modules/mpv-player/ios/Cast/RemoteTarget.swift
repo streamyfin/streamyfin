@@ -207,9 +207,11 @@ final class RemoteTargetMachine {
       let ended = RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: cause)
       next = failed(ended, cause, code, target, lost: wasUp)
     case "endRefused":
-      // The SDK kept a session it was asked to end: it stays, with the cause.
+      // The SDK kept a session it was asked to end: it stays, with the cause, also when it said it was ending.
       guard snapshot.phase != .none else { return false }
-      next = failed(snapshot.withError(error), error, code, snapshot.target)
+      var kept = snapshot
+      if kept.phase == .ending { kept.phase = .connected }
+      next = failed(kept.withError(error), error, code, kept.target)
     default:
       return false
     }

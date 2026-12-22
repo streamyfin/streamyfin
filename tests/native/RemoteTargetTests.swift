@@ -938,6 +938,29 @@ enum RemoteTargetTests {
       )
     }
 
+    // The SDK can refuse the end the wait led to: the hub follows the session it kept, and a Stop can be asked again.
+    do {
+      let sdk = Sdk()
+      sdk.receivers = [chromecast]
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.playing = true
+      sdk.endAccepted = false
+      let hub = RemoteTargetHub()
+      hub.install(sdk.port())
+      hub.disconnect(stopPlayback: true)
+      let waiting = hub.snapshot.phase
+      sdk.clock.advance(stopWait)
+      let kept = hub.snapshot
+      sdk.endAccepted = true
+      hub.disconnect(stopPlayback: true)
+      hub.receiverStopReported(deviceId: chromecast.id)
+      check(
+        "aStopTheSdkRefusesAfterItsWaitCanBeAskedAgain",
+        waiting == .ending && kept.phase == .connected && kept.error == GoogleCastTargetPort.disconnectRefused
+          && sdk.asked == ["stop media", "end true", "stop media", "end true"]
+      )
+    }
+
     // A port let go during the wait (another one installed) still closes the receiver app it was asked to close.
     do {
       let sdk = Sdk()
@@ -2514,6 +2537,19 @@ enum RemoteTargetTests {
         "aRefusedEndKeepsTheReceiverAndSaysWhy",
         changed && machine.snapshot == state(.connected, cast(livingRoom), error: "kept", failedTarget: cast(livingRoom))
       )
+    }
+
+    // A Stop says the session is ending while it waits for the receiver's own stop: refused after that, the session is
+    // still there, and a state left Ending would take no play and no other Stop.
+    do {
+      let machine = connected(to: livingRoom)
+      _ = machine.volumeChanged(level: 0.62, muted: false)
+      machine.disconnectRequested()
+      _ = machine.sessionEvent("ending", device: livingRoom, error: nil)
+      let changed = machine.sessionEvent("endRefused", device: livingRoom, error: "kept")
+      var kept = state(.connected, cast(livingRoom), error: "kept", failedTarget: cast(livingRoom))
+      kept.volume = 0.62
+      check("aRefusedEndAfterTheStopsWaitGivesTheReceiverBack", changed && machine.snapshot == kept)
     }
 
     do {
