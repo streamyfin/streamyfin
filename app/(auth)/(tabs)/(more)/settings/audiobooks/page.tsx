@@ -16,7 +16,10 @@ import {
 } from "@/constants/Audiobooks";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useHaptic } from "@/hooks/useHaptic";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "@/hooks/useSafeAreaInsets";
 import { userAtom } from "@/utils/atoms/api";
 import { type Settings, useSettings } from "@/utils/atoms/settings";
 import { deleteBookDownload } from "@/utils/audiobooks/downloads";
@@ -36,6 +39,7 @@ type NumberSetting =
  */
 export default function AudiobookSettingsPage() {
   const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
   const { t } = useTranslation();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const user = useAtomValue(userAtom);
@@ -136,7 +140,7 @@ export default function AudiobookSettingsPage() {
       contentContainerStyle={{
         paddingLeft: insets.left,
         paddingRight: insets.right,
-        paddingBottom: insets.bottom + 40,
+        paddingBottom: bottomInset + 40,
       }}
     >
       <View

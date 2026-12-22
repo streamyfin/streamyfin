@@ -9,10 +9,14 @@ import { PlaybackControlsSettings } from "@/components/settings/PlaybackControls
 import { QualitySettings } from "@/components/settings/QualitySettings";
 import { RemotePlaybackQualitySettings } from "@/components/settings/RemotePlaybackQualitySettings";
 import { VideoPlayerSelector } from "@/components/settings/VideoPlayerSelector";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "@/hooks/useSafeAreaInsets";
 
 export default function PlaybackControlsPage() {
   const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
 
   return (
     <ScrollView
@@ -20,7 +24,7 @@ export default function PlaybackControlsPage() {
       contentContainerStyle={{
         paddingLeft: insets.left,
         paddingRight: insets.right,
-        paddingBottom: insets.bottom,
+        paddingBottom: bottomInset,
       }}
     >
       <View

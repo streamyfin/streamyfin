@@ -6,7 +6,10 @@ import { ListItem } from "@/components/list/ListItem";
 import { CustomHeadersSettings } from "@/components/settings/CustomHeadersSettings";
 import { LocalNetworkSettings } from "@/components/settings/LocalNetworkSettings";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { storage } from "@/utils/mmkv";
 
@@ -14,6 +17,7 @@ export default function NetworkSettingsPage() {
   useDismissKeyboardOnLeave();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
   const api = useAtomValue(apiAtom);
 
   const remoteUrl = storage.getString("serverUrl");
@@ -24,7 +28,7 @@ export default function NetworkSettingsPage() {
       contentContainerStyle={{
         paddingLeft: insets.left,
         paddingRight: insets.right,
-        paddingBottom: insets.bottom + 20,
+        paddingBottom: bottomInset + 20,
       }}
     >
       <View
