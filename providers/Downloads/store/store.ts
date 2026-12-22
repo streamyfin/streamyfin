@@ -65,7 +65,12 @@ function readIndex(): StoreIndex {
     requests: idsWithPrefix(DOWNLOAD_REQUEST_KEY_PREFIX),
   };
   if (index.records.length > 0 || index.requests.length > 0) {
-    storage.set(DOWNLOAD_STORE_INDEX_KEY, JSON.stringify(index));
+    try {
+      storage.set(DOWNLOAD_STORE_INDEX_KEY, JSON.stringify(index));
+    } catch (error) {
+      // Only a repair: the next launch finds the same entries by their keys.
+      writeErrorLog("Could not save the rebuilt downloads index", error);
+    }
   }
   return index;
 }
