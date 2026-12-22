@@ -74,6 +74,8 @@ type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 interface PageProps {
   readonly page: PageId;
   readonly sources?: OptionSources;
+  /** Rows whose choices are still on their way: closed until they come. */
+  readonly loading?: SettingRowEnv["loading"];
   readonly pieces?: Pieces;
 }
 
@@ -131,6 +133,7 @@ export const SettingsPage = (props: PageProps) =>
 const PageBody = ({
   page,
   sources: given,
+  loading,
   pieces,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
@@ -143,9 +146,9 @@ const PageBody = ({
       syncPlay,
       serverVersion: profile.serverVersion,
       updateMediaSettings: profile.updateMediaSettings,
-      loading: profile.loading,
+      loading: new Set([...(loading ?? []), ...(profile.loading ?? [])]),
     }),
-    [syncPlay, profile],
+    [syncPlay, loading, profile],
   );
   const sources = useMemo(
     () => ({ ...given, ...profile.sources }),
