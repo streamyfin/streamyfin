@@ -12,9 +12,19 @@ interface StoreIndex {
   requests: string[];
 }
 
+interface Entries<T> {
+  prefix: string;
+  /**
+   * What the index names, in order. An entry that cannot be read keeps its place here, so that
+   * its key is not left behind with nothing pointing at it.
+   */
+  ids: Set<string>;
+  byId: Map<string, T>;
+}
+
 interface StoreCache {
-  records: Map<string, DownloadRecord>;
-  requests: Map<string, DownloadRequest>;
+  records: Entries<DownloadRecord>;
+  requests: Entries<DownloadRequest>;
 }
 
 /** The whole store, read once: MMKV is synchronous, but parsing on every render is not free. */
@@ -58,19 +68,18 @@ function readIndex(): StoreIndex {
 
 function readEntries<T extends { id: string }>(
   prefix: string,
-  ids: string[],
-): Map<string, T> {
-  const entries = new Map<string, T>();
+  indexed: string[],
+): Entries<T> {
+  // The app can be killed between naming a new entry and writing it: that id stands for nothing.
+  const ids = indexed.filter((id) => storage.contains(`${prefix}${id}`));
+  const byId = new Map<string, T>();
   for (const id of ids) {
     const key = `${prefix}${id}`;
     const entry = parse(key) as T | null | undefined;
-    if (entry?.id === id) entries.set(id, entry);
-    // An id without its key is an entry the app was killed before writing: nothing is lost.
-    else if (storage.contains(key)) {
-      writeErrorLog("Skipped a download entry that cannot be read", { key });
-    }
+    if (entry?.id === id) byId.set(id, entry);
+    else writeErrorLog("Skipped a download entry that cannot be read", { key });
   }
-  return entries;
+  return { prefix, ids: new Set(ids), byId };
 }
 
 function loaded(): StoreCache {
@@ -84,10 +93,11 @@ function loaded(): StoreCache {
   return cache;
 }
 
-function writeIndex({ records, requests }: StoreCache): void {
+function writeIndex(): void {
+  const { records, requests } = loaded();
   const index: StoreIndex = {
-    records: [...records.keys()],
-    requests: [...requests.keys()],
+    records: [...records.ids],
+    requests: [...requests.ids],
   };
   storage.set(DOWNLOAD_STORE_INDEX_KEY, JSON.stringify(index));
 }
@@ -96,21 +106,29 @@ function writeIndex({ records, requests }: StoreCache): void {
  * The index is written before a new entry and after a deleted one. The app can be killed in
  * between, and an id without an entry is skipped on load, while an entry without an id would be
  * a download that takes space and shows nowhere.
+ *
+ * A write throws when the disk is full. The memory changes last, so that it never holds more
+ * than the disk and the next try writes everything again.
  */
-function put<T extends { id: string }>(
-  entries: Map<string, T>,
-  prefix: string,
-  entry: T,
-): void {
-  const isNew = !entries.has(entry.id);
-  entries.set(entry.id, entry);
-  if (isNew) writeIndex(loaded());
+function put<T extends { id: string }>(entries: Entries<T>, entry: T): void {
+  const { ids, prefix, byId } = entries;
+  if (!ids.has(entry.id)) {
+    ids.add(entry.id);
+    try {
+      writeIndex();
+    } catch (error) {
+      ids.delete(entry.id);
+      throw error;
+    }
+  }
   storage.set(`${prefix}${entry.id}`, JSON.stringify(entry));
+  byId.set(entry.id, entry);
 }
 
-function remove<T>(entries: Map<string, T>, prefix: string, id: string): void {
+function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
   storage.remove(`${prefix}${id}`);
-  if (entries.delete(id)) writeIndex(loaded());
+  byId.delete(id);
+  if (ids.delete(id)) writeIndex();
 }
 
 /**
@@ -118,35 +136,35 @@ function remove<T>(entries: Map<string, T>, prefix: string, id: string): void {
  * copy, so that the disk and the memory keep saying the same thing.
  */
 export function putRecord(record: DownloadRecord): void {
-  put(loaded().records, DOWNLOAD_RECORD_KEY_PREFIX, record);
+  put(loaded().records, record);
 }
 
 export function getRecord(id: string): DownloadRecord | undefined {
-  return loaded().records.get(id);
+  return loaded().records.byId.get(id);
 }
 
 export function listRecords(): DownloadRecord[] {
-  return [...loaded().records.values()];
+  return [...loaded().records.byId.values()];
 }
 
 export function deleteRecord(id: string): void {
-  remove(loaded().records, DOWNLOAD_RECORD_KEY_PREFIX, id);
+  remove(loaded().records, id);
 }
 
 export function putRequest(request: DownloadRequest): void {
-  put(loaded().requests, DOWNLOAD_REQUEST_KEY_PREFIX, request);
+  put(loaded().requests, request);
 }
 
 export function getRequest(id: string): DownloadRequest | undefined {
-  return loaded().requests.get(id);
+  return loaded().requests.byId.get(id);
 }
 
 export function listRequests(): DownloadRequest[] {
-  return [...loaded().requests.values()];
+  return [...loaded().requests.byId.values()];
 }
 
 export function deleteRequest(id: string): void {
-  remove(loaded().requests, DOWNLOAD_REQUEST_KEY_PREFIX, id);
+  remove(loaded().requests, id);
 }
 
 /** Drops what is in memory, so a spec reads the storage again as a new launch would. */

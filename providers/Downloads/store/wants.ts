@@ -1,6 +1,7 @@
 import {
   deleteRequest,
   getRecord,
+  getRequest,
   listRecords,
   putRecord,
   putRequest,
@@ -19,12 +20,20 @@ export function requestId(
   return [kind, itemId, mediaSourceId].filter(Boolean).join(":");
 }
 
-/** Saves a request and marks the records it wants. A record that does not exist is left out. */
+/** A record can still name a request that is gone, or that was never saved. */
+const isWanted = ({ wantedBy }: DownloadRecord): boolean =>
+  wantedBy.some((id) => getRequest(id) !== undefined);
+
+/**
+ * Marks the records a request wants, then saves it. A record that does not exist is left out.
+ *
+ * The request goes last: if the app is killed on the way, what is left is a request nobody
+ * sees, and not a saved one whose titles could be deleted because they do not name it.
+ */
 export function attachRequest(
   request: DownloadRequest,
   recordIds: string[],
 ): void {
-  putRequest(request);
   for (const id of recordIds) {
     const record = getRecord(id);
     if (!record || record.wantedBy.includes(request.id)) continue;
@@ -34,25 +43,29 @@ export function attachRequest(
       updatedAt: Date.now(),
     });
   }
+  putRequest(request);
 }
 
 /**
  * Drops a request and returns the records nothing wants any more. Those records and their files
  * are still there: removing them is up to the caller, which may have a transfer to stop first.
+ * If the app is killed before it does, {@link listUnwantedRecords} finds them again.
  */
 export function detachRequest(requestId: string): DownloadRecord[] {
-  const unwanted: DownloadRecord[] = [];
-  for (const record of listRecords()) {
-    if (!record.wantedBy.includes(requestId)) continue;
-    const released = {
+  // First, so that a record this did not get to is already unwanted.
+  deleteRequest(requestId);
+  const released = listRecords()
+    .filter(({ wantedBy }) => wantedBy.includes(requestId))
+    .map((record) => ({
       ...record,
       wantedBy: record.wantedBy.filter((id) => id !== requestId),
       updatedAt: Date.now(),
-    };
-    putRecord(released);
-    if (released.wantedBy.length === 0) unwanted.push(released);
-  }
-  // Last, so that a detach the app was killed in the middle of can be run again.
-  deleteRequest(requestId);
-  return unwanted;
+    }));
+  for (const record of released) putRecord(record);
+  return released.filter((record) => !isWanted(record));
+}
+
+/** Every record no saved request wants: what an interrupted removal left behind. */
+export function listUnwantedRecords(): DownloadRecord[] {
+  return listRecords().filter((record) => !isWanted(record));
 }

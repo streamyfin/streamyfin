@@ -90,6 +90,8 @@ describe("storing where a file is", () => {
     ["a server URL", "https://jellyfin.example/Videos/1/Subtitles/3"],
     ["a file elsewhere", "file:///var/mobile/Media/film.mp4"],
     ["Documents itself", mockDocuments],
+    ["a way out of Documents", `${mockDocuments}../Library/a.plist`],
+    ["an encoded one", `${mockDocuments}a/%2E%2e/%2e./Library/a.plist`],
   ])("has no relative path for %s", (_label, stored) => {
     expect(toStoredPath(stored)).toBeUndefined();
   });

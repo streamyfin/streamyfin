@@ -1,4 +1,5 @@
 import { clearMmkv } from "@/test-utils/mmkv";
+import { storage } from "@/utils/mmkv";
 import {
   getRecord,
   getRequest,
@@ -11,7 +12,12 @@ import type {
   DownloadRequest,
   DownloadRequestKind,
 } from "./types";
-import { attachRequest, detachRequest, requestId } from "./wants";
+import {
+  attachRequest,
+  detachRequest,
+  listUnwantedRecords,
+  requestId,
+} from "./wants";
 
 const record = (id: string): DownloadRecord => ({
   id,
@@ -96,4 +102,64 @@ it("ignores a title that has no record", () => {
   attachRequest(request("episode", "gone"), ["gone"]);
   expect(listRecords()).toEqual([]);
   expect(detachRequest("episode:gone")).toEqual([]);
+});
+
+/** Runs `change` for the app to be killed at its nth write, then starts it again. */
+const killedAtWrite = (nth: number, change: () => void) => {
+  const { set, remove } = storage;
+  let writes = 0;
+  const write = () => {
+    writes++;
+    if (writes >= nth) throw new Error("killed");
+  };
+  const spies = [
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      write();
+      set(key, value);
+    }),
+    jest.spyOn(storage, "remove").mockImplementation((key) => {
+      write();
+      return remove(key);
+    }),
+  ];
+  try {
+    change();
+  } catch {
+    // Killed.
+  }
+  for (const spy of spies) spy.mockRestore();
+  resetStoreCache();
+};
+
+const WRITES = [1, 2, 3, 4, 5, 6];
+
+// Its files are still to be deleted, and nothing but the store knows it.
+it.each(WRITES)(
+  "finds a title nothing wants after a detach cut at write %i",
+  (nth) => {
+    for (const id of ["t1", "t2"]) putRecord(record(id));
+    attachRequest(request("album", "A"), ["t1", "t2"]);
+    killedAtWrite(nth, () => detachRequest("album:A"));
+    if (getRequest("album:A")) detachRequest("album:A");
+    expect(ids(listUnwantedRecords())).toEqual(["t1", "t2"]);
+  },
+);
+
+it.each(WRITES)(
+  "never gives up a title a saved request wants after an attach cut at write %i",
+  (nth) => {
+    for (const id of ["t1", "t2"]) putRecord(record(id));
+    attachRequest(request("album", "A"), ["t1", "t2"]);
+    killedAtWrite(nth, () =>
+      attachRequest(request("playlist", "P"), ["t1", "t2"]),
+    );
+    const isSaved = !!getRequest("playlist:P");
+    expect(ids(detachRequest("album:A"))).toEqual(isSaved ? [] : ["t1", "t2"]);
+  },
+);
+
+it("finds nothing unwanted while a request wants every title", () => {
+  putRecord(record("t1"));
+  attachRequest(request("album", "A"), ["t1"]);
+  expect(listUnwantedRecords()).toEqual([]);
 });

@@ -143,3 +143,24 @@ it("never leaves a record the index does not name", () => {
   set.mockRestore();
   expect(storage.contains(`${DOWNLOAD_RECORD_KEY_PREFIX}a`)).toBe(false);
 });
+
+it("names a record saved on a second try after the storage refused the first", () => {
+  const set = jest.spyOn(storage, "set").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+  expect(() => putRecord(record("a"))).toThrow("disk full");
+  expect(getRecord("a")).toBeUndefined();
+  set.mockRestore();
+  putRecord(record("a"));
+  relaunch();
+  expect(recordIds()).toEqual(["a"]);
+});
+
+it("still names a record it cannot read once another is added", () => {
+  putRecord(record("a"));
+  storage.set(`${DOWNLOAD_RECORD_KEY_PREFIX}a`, "{");
+  relaunch();
+  putRecord(record("b"));
+  const index = JSON.parse(storage.getString(DOWNLOAD_STORE_INDEX_KEY) ?? "{}");
+  expect(index.records).toEqual(["a", "b"]);
+});

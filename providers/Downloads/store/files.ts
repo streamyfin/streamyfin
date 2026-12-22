@@ -38,6 +38,9 @@ export function extensionFor(
   return (extension || CONVERTED_EXTENSION).toLowerCase();
 }
 
+// "." and "..", spelled out or percent-encoded. A subtitle's location comes from the server.
+const DOT_SEGMENT = /(^|\/)(\.|%2e){1,2}(\/|$)/i;
+
 function documentsUri(): string {
   return Paths.document.uri.replace(/\/+$/, "");
 }
@@ -54,7 +57,8 @@ export function toStoredPath(stored: string): StoredPath | undefined {
   );
   if (!uri.startsWith(`${documents}/`)) return undefined;
   const relativePath = uri.slice(documents.length).replace(/^\/+|\/+$/g, "");
-  return relativePath ? { location: "internal", relativePath } : undefined;
+  if (!relativePath || DOT_SEGMENT.test(relativePath)) return undefined;
+  return { location: "internal", relativePath };
 }
 
 /** Where a stored file is now. */
