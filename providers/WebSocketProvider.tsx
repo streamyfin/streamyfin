@@ -65,6 +65,7 @@ const USER_DATA_CHANGE_QUERY_KEYS = [
 interface WebSocketMessage {
   MessageType: string;
   Data: any;
+  receivedInBackground: boolean;
   // Add other fields as needed
 }
 
@@ -333,7 +334,10 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     newWebSocket.onmessage = (e) => {
       if (!socketLifecycle.isCurrent(newWebSocket)) return;
       try {
-        const message = JSON.parse(e.data);
+        const message: WebSocketMessage = {
+          ...JSON.parse(e.data),
+          receivedInBackground: AppState.currentState !== "active",
+        };
         // Native PiP/backgrounding can suspend JS interval timers. Respond
         // in the message handler rather than wait for the next heartbeat.
         socketLifecycle.respondToKeepAlive(newWebSocket, message.MessageType);

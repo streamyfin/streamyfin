@@ -14,7 +14,6 @@ import {
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { Image } from "expo-image";
-import { getLocales } from "expo-localization";
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { Provider as JotaiProvider, useAtomValue } from "jotai";
@@ -59,6 +58,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -363,7 +363,7 @@ function Layout() {
 
   // What the app is shown in, and what the plugin writes this device's
   // notifications in.
-  const language = preferredLanguage ?? getLocales()[0].languageCode ?? "en";
+  const language = preferredLanguage ?? deviceAppLanguage();
 
   useAppLanguage(language, settingsLoaded, queryClient, Notifications);
   useNativePlayerLogBridge();

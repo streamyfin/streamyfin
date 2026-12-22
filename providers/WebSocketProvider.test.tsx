@@ -3,7 +3,7 @@ import type { PropsWithChildren } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import { choosePlay } from "@/utils/cast/playTarget";
-import { useVideoSession } from "@/utils/videoSession";
+import { enterVideoSession, useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
@@ -11,7 +11,7 @@ let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
 const mockQueryClient = { invalidateQueries: jest.fn() };
-const mockRouter = { canGoBack: () => true, back: jest.fn() };
+const mockRouter = { canGoBack: () => true, back: jest.fn(), push: jest.fn() };
 
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
@@ -130,6 +130,7 @@ function Player() {
   useVideoSession();
   useWebSocket({
     isPlaying: () => true,
+    isPlaybackStopped: false,
     togglePlay: jest.fn(),
     stopPlayback,
     offline: false,
@@ -194,6 +195,16 @@ test("a live Stop never stops the next player", async () => {
   expect(stopPlayback).toHaveBeenCalledTimes(1);
   await view.rerender(<Player key='next' />);
   expect(stopPlayback).toHaveBeenCalledTimes(1);
+});
+
+// The native player holds a video session with no useWebSocket of its own.
+test("a Stop sent to an open player is not kept for the next one", async () => {
+  const { result } = await renderHook(useWebSocketContext, { wrapper });
+  latestSocket().receive("Play", { ItemIds: ["movie"] });
+  const leave = enterVideoSession();
+  latestSocket().receive("Playstate", { Command: "Stop" });
+  leave();
+  expect(result.current.consumePendingStop()).toBeNull();
 });
 
 test("a Stop delivered outside a launch stays with its subscriber", async () => {
@@ -303,6 +314,42 @@ test("background without native playback cancels slow retries until foreground",
   await act(async () => latestSocket().open());
   expect(view.result.current.isConnected).toBe(true);
 });
+
+test("Play subscribers receive the app state recorded at receipt", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  const release = view.result.current.retainInBackground();
+  const handler = jest.fn();
+  view.result.current.subscribe("Play", handler);
+  const data = { ItemIds: ["item-2"] };
+  try {
+    await transition("background");
+    await act(async () => {
+      latestSocket().onmessage?.({
+        data: JSON.stringify({ MessageType: "Play", Data: data }),
+      });
+    });
+  } finally {
+    await transition("active");
+    release();
+  }
+  expect(handler).toHaveBeenCalledWith(
+    data,
+    expect.objectContaining({ receivedInBackground: true }),
+  );
+});
+
+test.each(["inactive", "background"] as const)(
+  "a command received while %s cannot navigate, then or on return",
+  async (state) => {
+    await render(<Player />, { wrapper });
+    await transition(state);
+    await act(async () => {
+      latestSocket().receive("GeneralCommand", { Name: "GoHome" });
+    });
+    await transition("active");
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  },
+);
 
 test("retained native PiP permits slow recovery, and releasing the lease stops it", async () => {
   const view = await renderHook(useWebSocketContext, { wrapper });

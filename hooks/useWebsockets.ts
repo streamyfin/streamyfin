@@ -1,11 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import {
+  blockRemotePlayForDownload,
+  canHandleRemoteCommand,
+} from "@/utils/directPlayer/remoteCommands";
 
 interface UseWebSocketProps {
   isPlaying: () => boolean;
+  isPlaybackStopped: boolean;
   togglePlay: () => void;
   stopPlayback: () => void;
   offline: boolean;
@@ -45,7 +50,9 @@ interface UseWebSocketProps {
 
 export const useWebSocket = (props: UseWebSocketProps) => {
   const router = useRouter();
-  const { subscribe, consumePendingStop } = useWebSocketContext();
+  const { offline, isPlaybackStopped } = props;
+  const { subscribe, consumePendingStop, retainInBackground } =
+    useWebSocketContext();
   const { t } = useTranslation();
 
   // Callbacks arrive via props and change every render: read through a ref,
@@ -53,10 +60,29 @@ export const useWebSocket = (props: UseWebSocketProps) => {
   const latest = useRef({ ...props, router, t });
   latest.current = { ...props, router, t };
 
+  // Picture in picture is the background, where the socket closes unless
+  // something holds it: a remote Stop, Pause or Play would never arrive.
   useEffect(() => {
-    const handleMessage = (data: any) => {
+    if (!isPlaybackStopped)
+      return offline ? blockRemotePlayForDownload() : retainInBackground();
+  }, [offline, isPlaybackStopped, retainInBackground]);
+
+  const dismissOnReturn = useRef(false);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || !dismissOnReturn.current) return;
+      dismissOnReturn.current = false;
+      const { router } = latest.current;
+      if (router.canGoBack()) router.back();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    const handleMessage: Parameters<typeof subscribe>[1] = (data, message) => {
       const {
         offline,
+        isPlaybackStopped,
         isPlaying,
         togglePlay,
         stopPlayback,
@@ -93,9 +119,14 @@ export const useWebSocket = (props: UseWebSocketProps) => {
         playMediaSource,
         playTrailers,
       } = latest.current;
-      if (offline) return;
+      if (offline || isPlaybackStopped) return;
 
       const command: string | undefined = data?.Command || data?.Name;
+      if (
+        !command ||
+        !canHandleRemoteCommand(command, message.receivedInBackground)
+      )
+        return;
 
       const args = data?.Arguments as Record<string, string> | undefined; // Arguments is Dictionary<string, string>
 
@@ -105,7 +136,11 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       } else if (command === "Stop") {
         console.log("Command ~ Stop");
         stopPlayback();
-        router.canGoBack() && router.back();
+        // Another frame can arrive before the stopped player renders: it must
+        // not act on it, nor pop a second page.
+        latest.current.isPlaybackStopped = true;
+        if (AppState.currentState !== "active") dismissOnReturn.current = true;
+        else if (router.canGoBack()) router.back();
       } else if (command === "Pause") {
         console.log("Command ~ Pause");
         if (isPlaying()) {
@@ -290,7 +325,7 @@ export const useWebSocket = (props: UseWebSocketProps) => {
     const offGeneral = subscribe("GeneralCommand", handleMessage);
     const offPlaystate = subscribe("Playstate", handleMessage);
     const pendingStop = consumePendingStop();
-    if (pendingStop) handleMessage(pendingStop.Data);
+    if (pendingStop) handleMessage(pendingStop.Data, pendingStop);
     return () => {
       offGeneral();
       offPlaystate();
