@@ -623,7 +623,7 @@ public class CastModule: Module {
     Function("consumePendingRemotePlayerRequest") { () -> Double? in nil }
     AsyncFunction("setRemoteServer") { (_: [String: Any]?) in }
     // No Cast here: a load is never sent.
-    AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any]) -> [String: Any] in
+    AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any], _: String?) -> [String: Any] in
       ["outcome": "notSent", "error": "No Cast on this platform"]
     }
     AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?, _: Int?) -> [String: Any] in
