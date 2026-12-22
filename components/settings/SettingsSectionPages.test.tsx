@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { disabled } from "@expo/ui/swift-ui/modifiers";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -15,6 +19,7 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
+import { Text } from "react-native";
 import "@/augmentations/number";
 import { toast } from "sonner-native";
 import { APP_LANGUAGES } from "@/i18n";
@@ -839,28 +844,35 @@ describe("the integrations page", () => {
       expect(field().props.value).toBe(STATS);
     });
 
-    it("keeps the address when the page is left before the answer, and asks again what it changes", async () => {
-      const client = new QueryClient({
-        defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
-      });
-      client.setQueryData(["search", "answer"], 1);
-      client.setQueryData(["streamystats", "answer"], 1);
-      await render(<connections.IntegrationsSettingsPage />, {
-        wrapper: ({ children }) => (
-          <QueryClientProvider client={client}>{children}</QueryClientProvider>
-        ),
-      });
+    // The Search tab stays mounted under the settings, and its queries do not
+    // name the address: asked again too early, they read the old one for good.
+    it("keeps the address when the page is left before the answer, and asks again with it", async () => {
+      const { useSettings } =
+        require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
+      const SearchTab = () => {
+        const { settings } = useSettings();
+        const { data } = useQuery({
+          queryKey: ["search", "movies"],
+          queryFn: async () => `asked ${settings[KEY]}`,
+        });
+        return <Text>{data}</Text>;
+      };
+      const Page = connections.IntegrationsSettingsPage;
+      await render(
+        <>
+          <SearchTab />
+          <Page />
+        </>,
+        { wrapper: QueryWrapper },
+      );
+      await screen.findByText(`asked ${OLD}`);
       await typeInto(KEY, "stats.example.com");
-      await screen.unmount();
+      await screen.rerender(<SearchTab />);
+
       await answer("stats.example.com");
 
       expect(stored()[KEY]).toBe(STATS);
-      expect(
-        ["search", "streamystats"].map(
-          (family) => client.getQueryState([family, "answer"])?.isInvalidated,
-        ),
-      ).toEqual([true, true]);
-      client.clear();
+      expect(await screen.findByText(`asked ${STATS}`)).toBeTruthy();
     });
 
     it("leaves Streamystats off when it is turned off meanwhile", async () => {
