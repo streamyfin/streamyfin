@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import type {
   DownloadDecisions,
   ItemDecision,
@@ -157,8 +158,10 @@ describe("DownloadDecisionSummary", () => {
       screen.getByText("item_card.download.decisions_summary"),
     );
 
-    expect(screen.getByTestId("download-decisions-list")).toHaveStyle({
-      maxHeight: expect.any(Number),
-    });
+    // Under the height of those 19 rows, each a 16 point line and its 4 margin.
+    const list = screen.getByTestId("download-decisions-list");
+    expect(StyleSheet.flatten(list.props.style).maxHeight).toBeLessThan(
+      19 * 20,
+    );
   });
 });
