@@ -1,0 +1,357 @@
+import { Platform } from "react-native";
+import {
+  DOWNLOAD_RECORD_KEY_PREFIX,
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  LEGACY_DOWNLOADS_KEY,
+} from "@/constants/Downloads";
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { storage } from "@/utils/mmkv";
+import {
+  addDownloadedItem,
+  clearAllDownloadedItems,
+  getAllDownloadedItems,
+  getDownloadedItemById,
+  removeDownloadedItem,
+  updateDownloadedItem,
+} from "./database";
+import { deleteAllAssociatedFiles } from "./fileOperations";
+import { readLegacyDownloads } from "./store/legacy";
+import {
+  listRecords,
+  listRequests,
+  putRecord,
+  resetStoreCache,
+} from "./store/store";
+import { attachRequest } from "./store/wants";
+import type { DownloadedItem } from "./types";
+
+const download = (
+  item: DownloadedItem["item"],
+  fileName: string,
+  rest: Partial<DownloadedItem> = {},
+): DownloadedItem => ({
+  item,
+  mediaSource: { Id: `${item.Id}-source`, Path: `/media/${item.Id}.mkv` },
+  videoFilePath: `${DOCUMENTS}/${fileName}`,
+  videoFileName: fileName,
+  videoFileSize: 100,
+  userData: {
+    subtitleStreamIndex: -1,
+    audioStreamIndex: 1,
+    isTranscoded: false,
+  },
+  ...rest,
+});
+
+const episodeItem = (
+  Id: string,
+  ParentIndexNumber: number | null,
+  IndexNumber: number,
+): DownloadedItem["item"] => ({
+  Id,
+  Type: "Episode",
+  SeriesId: "series",
+  SeriesName: "Series",
+  ParentIndexNumber,
+  IndexNumber,
+});
+
+const movie = download({ Id: "movie", Type: "Movie" }, "movie_1999.mp4", {
+  mediaSource: {
+    Id: "movie-source",
+    Path: "/media/movie.mkv",
+    MediaStreams: [
+      {
+        Type: "Subtitle",
+        Index: 2,
+        DeliveryUrl: `${DOCUMENTS}/movie_1999_subtitle_2.srt`,
+      },
+    ],
+  },
+  trickPlayData: { path: `${DOCUMENTS}/movie_1999_trickplay/`, size: 7 },
+});
+const episode = download(episodeItem("episode", 1, 2), "series_s01e02.mp4");
+const withoutSeason = download(
+  episodeItem("special", null, 3),
+  "series_s00e03.mp4",
+);
+const other = download({ Id: "clip", Type: "MusicVideo" }, "clip.mp4");
+const ALL = [movie, episode, withoutSeason, other];
+
+const seed = (movies: Record<string, unknown> = {}) =>
+  storage.set(
+    LEGACY_DOWNLOADS_KEY,
+    JSON.stringify({
+      movies: { movie, ...movies },
+      series: {
+        series: {
+          seriesInfo: { Id: "series" },
+          seasons: { 1: { episodes: { 2: episode } } },
+        },
+      },
+      other: { special: withoutSeason, clip: other },
+    }),
+  );
+
+/** What the next launch of the app starts from: the storage, and nothing in memory. */
+const relaunch = () => resetStoreCache();
+const listedIds = () => getAllDownloadedItems().map(({ item }) => item.Id);
+
+const refuseWrites = () =>
+  jest.spyOn(storage, "set").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+
+beforeEach(() => {
+  clearMmkv();
+  resetStoreCache();
+  fakeFiles.clear();
+  fakeFiles.add(...ALL.map(({ videoFilePath }) => videoFilePath));
+  seed();
+});
+
+describe("downloads made before the store", () => {
+  it("shows them exactly as it did", () => {
+    const before = readLegacyDownloads();
+    expect(before).toHaveLength(4);
+    expect(getAllDownloadedItems()).toEqual(before);
+    relaunch();
+    expect(getAllDownloadedItems()).toEqual(before);
+  });
+
+  it("still shows one whose file is gone", () => {
+    fakeFiles.clear();
+    expect(getAllDownloadedItems()).toEqual(readLegacyDownloads());
+  });
+
+  // They are still in the previous database, which is never written.
+  it("does not bring a deleted one back", () => {
+    expect(removeDownloadedItem("movie")).toEqual(movie);
+    relaunch();
+    expect(listedIds()).toEqual(["episode", "special", "clip"]);
+    expect(readLegacyDownloads()).toHaveLength(4);
+  });
+
+  it("does not bring them back once all are deleted", () => {
+    clearAllDownloadedItems();
+    expect(getAllDownloadedItems()).toEqual([]);
+    relaunch();
+    expect(getAllDownloadedItems()).toEqual([]);
+    expect(listRecords()).toEqual([]);
+    expect(listRequests()).toEqual([]);
+  });
+
+  it("does not bring them back when all are deleted before they were read", () => {
+    clearAllDownloadedItems();
+    relaunch();
+    expect(getAllDownloadedItems()).toEqual([]);
+  });
+
+  it("deletes the first of them without having read them", () => {
+    removeDownloadedItem("episode");
+    expect(listedIds()).toEqual(["movie", "special", "clip"]);
+  });
+
+  it("carries nothing over on TV", () => {
+    stubReactNative({ isTV: true });
+    try {
+      expect(getAllDownloadedItems()).toEqual([]);
+      expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(false);
+    } finally {
+      stubReactNative({ isTV: false });
+    }
+    expect(Platform.isTV).toBe(false);
+  });
+});
+
+// A full phone is where the storage refuses a write. Marked as done there, the carry-over would
+// leave the titles it did not reach on the disk and on no screen, for good.
+describe("a carry-over the storage refuses", () => {
+  it("hides no title, and is finished by the next launch", () => {
+    const set = refuseWrites();
+    const shown = getAllDownloadedItems();
+    set.mockRestore();
+    expect(shown).toEqual(readLegacyDownloads());
+    expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(false);
+
+    relaunch();
+    expect(getAllDownloadedItems()).toEqual(readLegacyDownloads());
+    expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+    expect(listRecords()).toHaveLength(4);
+  });
+
+  // What is left on a full phone can be too little for a title and enough for the mark.
+  it("is not marked as done when only the titles were refused", () => {
+    const write = storage.set;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.startsWith(DOWNLOAD_RECORD_KEY_PREFIX)) throw new Error("full");
+      write.call(storage, key, value);
+    });
+    expect(getAllDownloadedItems()).toEqual(readLegacyDownloads());
+    set.mockRestore();
+    relaunch();
+    expect(getAllDownloadedItems()).toEqual(readLegacyDownloads());
+    expect(listRecords()).toHaveLength(4);
+  });
+
+  it("lists once a title it did reach", () => {
+    const write = storage.set;
+    let writes = 0;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      writes++;
+      // A title takes four: the index and the entry, for its request and its record.
+      if (writes > 4) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    const shown = getAllDownloadedItems();
+    set.mockRestore();
+    expect(listRecords()).toHaveLength(1);
+    expect(shown).toEqual(readLegacyDownloads());
+    expect(getDownloadedItemById("clip")).toEqual(other);
+  });
+
+  it("gives back the title being deleted, so that its files can go", () => {
+    const set = refuseWrites();
+    const removed = removeDownloadedItem("movie");
+    set.mockRestore();
+    expect(removed).toEqual(movie);
+  });
+});
+
+it("keeps the file two titles share when one of them is deleted", () => {
+  const twin = download({ Id: "twin", Type: "Movie" }, "movie_1999.mp4");
+  seed({ twin });
+  const removed = removeDownloadedItem("twin");
+  deleteAllAssociatedFiles(removed as DownloadedItem);
+  expect(fakeFiles.deleted()).toEqual([]);
+
+  deleteAllAssociatedFiles(removeDownloadedItem("movie") as DownloadedItem);
+  expect(fakeFiles.deleted()).toContain(movie.videoFilePath);
+});
+
+describe("a new download", () => {
+  const added = download({ Id: "new", Type: "Movie" }, "new_2026.mp4");
+
+  it("lands in the new store only", () => {
+    const before = storage.getString(LEGACY_DOWNLOADS_KEY);
+    addDownloadedItem(added);
+    relaunch();
+    expect(getDownloadedItemById("new")).toEqual(added);
+    expect(storage.getString(LEGACY_DOWNLOADS_KEY)).toBe(before);
+    expect(listedIds()).toEqual(["movie", "episode", "special", "clip", "new"]);
+  });
+
+  it("takes the place of the version downloaded before", () => {
+    addDownloadedItem({ ...movie, mediaSource: { Id: "4k" } });
+    relaunch();
+    const versions = getAllDownloadedItems().filter(
+      ({ item }) => item.Id === "movie",
+    );
+    expect(versions.map(({ mediaSource }) => mediaSource.Id)).toEqual(["4k"]);
+    expect(
+      listRequests().filter(({ itemId }) => itemId === "movie"),
+    ).toHaveLength(1);
+  });
+
+  // A library scan can give an episode a new id. Both would be the same line on the page and
+  // the same file on the disk.
+  it("takes the place of the same episode under an older id", () => {
+    addDownloadedItem(
+      download(episodeItem("rescanned", 1, 2), "series_s01e02.mp4"),
+    );
+    relaunch();
+    expect(listedIds()).toEqual(["movie", "rescanned", "special", "clip"]);
+  });
+
+  it("leaves alone another episode that has no season number either", () => {
+    addDownloadedItem(
+      download(episodeItem("special-2", null, 3), "series_s00e03.mp4"),
+    );
+    expect(listedIds()).toContain("special");
+    expect(listedIds()).toContain("special-2");
+  });
+
+  it("is ignored without an item id", () => {
+    addDownloadedItem(download({ Type: "Movie" }, "nameless.mp4"));
+    expect(listedIds()).toHaveLength(4);
+  });
+
+  it("files an episode with its series, in the order they are watched", () => {
+    addDownloadedItem(added);
+    addDownloadedItem(
+      download(episodeItem("episode-1", 1, 1), "series_s01e01.mp4"),
+    );
+    expect(listedIds()).toEqual([
+      "movie",
+      "episode-1",
+      "episode",
+      "special",
+      "clip",
+      "new",
+    ]);
+  });
+});
+
+describe("watch progress", () => {
+  const watched = (item: DownloadedItem): DownloadedItem => ({
+    ...item,
+    item: {
+      ...item.item,
+      UserData: { Key: "", ItemId: "", PlaybackPositionTicks: 42 },
+    },
+  });
+
+  it("survives a relaunch and changes nothing else", () => {
+    updateDownloadedItem("movie", watched(movie));
+    expect(getDownloadedItemById("movie")).toEqual(watched(movie));
+    relaunch();
+    expect(getDownloadedItemById("movie")).toEqual(watched(movie));
+    expect(getDownloadedItemById("episode")).toEqual(episode);
+  });
+
+  it("does not bring back a title deleted while it played", () => {
+    removeDownloadedItem("movie");
+    updateDownloadedItem("movie", watched(movie));
+    expect(getDownloadedItemById("movie")).toBeUndefined();
+  });
+});
+
+// A season asked for as a whole wants its other episodes too: losing that request would leave
+// them wanted by nothing, and free to be deleted.
+it("keeps a request for more than the title being deleted", () => {
+  getAllDownloadedItems();
+  const record = listRecords().find(({ itemId }) => itemId === "episode");
+  const season = {
+    id: "season:S1",
+    kind: "season",
+    itemId: "S1",
+    origin: "manual",
+    allowMetered: true,
+    createdAt: 1,
+  } as const;
+  attachRequest(season, [record?.id ?? ""]);
+  removeDownloadedItem("episode");
+  const ids = listRequests().map(({ id }) => id);
+  expect(ids).toContain("season:S1");
+  expect(ids).not.toContain("episode:episode:episode-source");
+});
+
+// The engine will write to the store too, and nothing tells this file when it does.
+it("shows a change made to the store by something else", () => {
+  getAllDownloadedItems();
+  const [first] = listRecords();
+  putRecord({
+    ...first,
+    files: first.files.map((file) => ({ ...file, sizeBytes: 5 })),
+  });
+  expect(getDownloadedItemById("movie")?.videoFileSize).toBe(5);
+});
+
+it("keeps the same objects while nothing changes, and for what did not", () => {
+  const before = getAllDownloadedItems();
+  expect(getAllDownloadedItems()).toBe(before);
+  removeDownloadedItem("clip");
+  expect(getAllDownloadedItems()[0]).toBe(before[0]);
+});

@@ -1,17 +1,7 @@
-import { File } from "expo-file-system";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
-import type { DownloadedItem } from "../types";
-import { extensionFor, recordId, resolveFileUri, toStoredPath } from "./files";
+import { FILE_MISSING_ERROR, toRecord } from "./downloadedItem";
 import { readLegacyDownloads } from "./legacy";
 import { getRecord, putRecord, putRequest } from "./store";
-import type {
-  DownloadRecord,
-  DownloadRecordFile,
-  DownloadRequest,
-} from "./types";
-import { requestId } from "./wants";
-
-const FILE_MISSING_ERROR = "file_missing";
 
 export interface CarryOverResult {
   read: number;
@@ -22,113 +12,6 @@ export interface CarryOverResult {
   invalid: number;
   /** Ids of the records created for a title whose file is gone. */
   missingFiles: string[];
-}
-
-/** Nothing in an older entry is certain but its item, whatever the type says. */
-const storedPath = (location: unknown) =>
-  typeof location === "string" ? toStoredPath(location) : undefined;
-
-/** A file that cannot be checked counts as there: calling it missing would fail a good download. */
-function lookUp(uri: string): { exists: boolean; size: number } {
-  try {
-    const file = new File(uri);
-    return file.exists
-      ? { exists: true, size: file.size ?? 0 }
-      : { exists: false, size: 0 };
-  } catch (error) {
-    writeErrorLog("Could not check a downloaded file", error);
-    return { exists: true, size: 0 };
-  }
-}
-
-/** The subtitles and the trickplay sheets that were downloaded along with the video. */
-function sidecarsOf(download: DownloadedItem): DownloadRecordFile[] {
-  const sidecars: DownloadRecordFile[] = [];
-  const streams = download.mediaSource?.MediaStreams;
-  for (const stream of Array.isArray(streams) ? streams : []) {
-    // A subtitle that failed to download still names the server, and has no file here.
-    const path = storedPath(stream?.DeliveryUrl);
-    if (!path) continue;
-    sidecars.push({
-      ...path,
-      role: "subtitle",
-      extension: path.relativePath.split(".").pop() ?? "",
-      // Never counted before, so not known without reading the file.
-      sizeBytes: 0,
-    });
-  }
-  const sheets = storedPath(download.trickPlayData?.path);
-  if (sheets) {
-    sidecars.push({
-      ...sheets,
-      role: "trickplay",
-      extension: "jpg",
-      sizeBytes: download.trickPlayData?.size ?? 0,
-    });
-  }
-  return sidecars;
-}
-
-/** The record of a finished download and the request that wants it. Writes nothing. */
-function convert(
-  download: DownloadedItem,
-  itemId: string,
-  now: number,
-): { record: DownloadRecord; request: DownloadRequest } {
-  const { videoFilePath, videoFileSize, videoFileName, ...media } = download;
-  const { item, userData } = download;
-  const mediaSource = download.mediaSource ?? {};
-  const sourceId = mediaSource.Id ?? undefined;
-  const kind = item.Type === "Episode" ? "episode" : "movie";
-  const wanted = requestId(kind, itemId, sourceId);
-
-  const files = sidecarsOf(download);
-  const path = storedPath(videoFilePath);
-  const file = path && lookUp(resolveFileUri(path));
-  if (path) {
-    files.unshift({
-      ...path,
-      role: "media",
-      extension: extensionFor(
-        mediaSource,
-        userData?.isTranscoded ?? !!mediaSource.TranscodingUrl,
-      ),
-      // Older downloads were saved without their size.
-      sizeBytes: videoFileSize || file?.size || 0,
-    });
-  }
-
-  // A title's own version has the id of the item, so that is the one a lost id stands for.
-  const mediaSourceId = sourceId ?? itemId;
-  return {
-    record: {
-      id: recordId(itemId, mediaSourceId),
-      itemId,
-      mediaSourceId,
-      state: file?.exists ? "done" : "failed",
-      files,
-      attempts: 0,
-      lastError: file?.exists
-        ? undefined
-        : { code: FILE_MISSING_ERROR, at: now },
-      wantedBy: [wanted],
-      media,
-      seriesId: item.SeriesId ?? undefined,
-      seasonNumber: item.ParentIndexNumber ?? undefined,
-      episodeNumber: item.IndexNumber ?? undefined,
-      createdAt: now,
-      updatedAt: now,
-    },
-    request: {
-      id: wanted,
-      kind,
-      itemId,
-      mediaSourceId: sourceId,
-      origin: "manual",
-      allowMetered: true,
-      createdAt: now,
-    },
-  };
 }
 
 /**
@@ -154,9 +37,9 @@ export function carryOverLegacyVideo(): CarryOverResult {
       continue;
     }
 
-    let converted: ReturnType<typeof convert>;
+    let converted: ReturnType<typeof toRecord>;
     try {
-      converted = convert(download, itemId, now);
+      converted = toRecord(download, itemId, now);
     } catch (error) {
       writeErrorLog("Could not carry over a downloaded title", error);
       counts.invalid++;

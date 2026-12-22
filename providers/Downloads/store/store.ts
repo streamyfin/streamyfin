@@ -29,6 +29,10 @@ interface StoreCache {
 
 /** The whole store, read once: MMKV is synchronous, but parsing on every render is not free. */
 let cache: StoreCache | null = null;
+let version = 0;
+
+/** Changes whenever what the store holds may have, for a reader that keeps what it built. */
+export const storeVersion = (): number => version;
 
 function parse(key: string): unknown {
   const stored = storage.getString(key);
@@ -123,6 +127,7 @@ function put<T extends { id: string }>(entries: Entries<T>, entry: T): void {
   }
   storage.set(`${prefix}${entry.id}`, JSON.stringify(entry));
   byId.set(entry.id, entry);
+  version++;
 }
 
 function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
@@ -132,6 +137,7 @@ function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
     throw new Error(`The storage could not remove ${key}`);
   }
   byId.delete(id);
+  version++;
   if (ids.delete(id)) writeIndex();
 }
 
@@ -174,4 +180,5 @@ export function deleteRequest(id: string): void {
 /** Drops what is in memory, so a spec reads the storage again as a new launch would. */
 export function resetStoreCache(): void {
   cache = null;
+  version++;
 }

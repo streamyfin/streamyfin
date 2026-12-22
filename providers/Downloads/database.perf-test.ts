@@ -23,7 +23,7 @@ const DOCUMENTS =
 const SERIES = 4;
 const SEASONS = 5;
 const EPISODES = 20;
-const MOVIES = 20;
+const MOVIES = 100;
 
 // What a launch looks like: a handful of movies, several partly downloaded
 // series, and every local location still naming the container an iOS update
@@ -119,33 +119,59 @@ const allEpisodes = (): DownloadedItem[] =>
     ),
   );
 
+// The database caches what it read in module state, so a cold read needs a
+// fresh module, over the storage a launch finds.
+const freshModules = (): {
+  database: typeof import("./database");
+  resetStoreCache: () => void;
+} => {
+  globalThis.gc?.();
+  jest.resetModules();
+  const { storage } = require("@/utils/mmkv");
+  storage.set("downloads.v2.json", storedDatabase());
+  return {
+    database: require("./database"),
+    resetStoreCache: require("./store/store").resetStoreCache,
+  };
+};
+
+const STORED = MOVIES + SERIES * SEASONS * EPISODES;
+
 test("cold-loading the downloads database", async () => {
-  const blob = storedDatabase();
+  let database: ReturnType<typeof freshModules>["database"];
+  let loaded: DownloadedItem[];
 
-  // The database caches its parse in module state, so a cold read needs a
-  // fresh module: reset and seed in the unmeasured beforeEach, then measure
-  // the one cold getDownloadsDatabase() — JSON parse, the section fix-up, and
-  // the iOS path rebasing of every stored location.
-  let database: typeof import("./database");
-  let storage: typeof import("@/utils/mmkv").storage;
-  let loaded: ReturnType<typeof database.getDownloadsDatabase>;
-
+  // One cold read: the JSON of every entry, and the iOS path rebasing of every
+  // stored location. The carry-over is a launch of its own, measured below.
   await measureFunction(
     () => {
-      loaded = database.getDownloadsDatabase();
+      loaded = database.getAllDownloadedItems();
     },
     {
       beforeEach: () => {
-        globalThis.gc?.();
-        jest.resetModules();
-        database = require("./database");
-        storage = require("@/utils/mmkv").storage;
-        storage.set("downloads.v2.json", blob);
+        const modules = freshModules();
+        database = modules.database;
+        database.getAllDownloadedItems();
+        modules.resetStoreCache();
       },
-      afterEach: () => {
-        expect(Object.keys(loaded.movies)).toHaveLength(MOVIES);
-        expect(Object.keys(loaded.series)).toHaveLength(SERIES);
+      afterEach: () => expect(loaded).toHaveLength(STORED),
+    },
+  );
+});
+
+test("carrying the downloads over on the first launch after the update", async () => {
+  let database: ReturnType<typeof freshModules>["database"];
+  let loaded: DownloadedItem[];
+
+  await measureFunction(
+    () => {
+      loaded = database.getAllDownloadedItems();
+    },
+    {
+      beforeEach: () => {
+        database = freshModules().database;
       },
+      afterEach: () => expect(loaded).toHaveLength(STORED),
     },
   );
 });

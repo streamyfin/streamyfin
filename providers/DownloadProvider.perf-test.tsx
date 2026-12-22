@@ -10,9 +10,9 @@ import { makeItems } from "@/test-utils/baseItems";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
-// The database keeps the parsed index in module state, so every run after
-// the first would skip the parse that a launch pays for. Each run loads a
-// fresh copy of the module, over a fresh MMKV holding the stored index, and
+// The database keeps what it read in module state, so every run after the
+// first would skip the parse that a launch pays for. Each run loads a fresh
+// copy of the module, over a fresh MMKV holding the stored downloads, and
 // every importer reaches that copy through this forwarder.
 let mockDatabase: Record<string, unknown> = {};
 jest.mock(
@@ -80,7 +80,12 @@ const loadColdDatabase = () => {
   jest.isolateModules(() => {
     const { storage } = jest.requireActual("@/utils/mmkv");
     storage.set("downloads.v2.json", STORED_INDEX);
-    mockDatabase = jest.requireActual("@/providers/Downloads/database");
+    const database = jest.requireActual("@/providers/Downloads/database");
+    // Only the first launch after the update carries them over: the ones after
+    // it are what is measured, so that is done here, and forgotten.
+    database.getAllDownloadedItems();
+    jest.requireActual("@/providers/Downloads/store/store").resetStoreCache();
+    mockDatabase = database;
   });
 };
 
