@@ -39,6 +39,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import { hasChapterMarkers } from "@/utils/chapters";
 import { routeTrackSelection } from "@/utils/directPlayer/routeTrackIndexes";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import { recordedTracks } from "@/utils/downloads/recordedTracks";
 import {
   getAdjacentStartTicks,
@@ -57,6 +58,8 @@ import {
   releaseStillWatchingDecision,
   resetStillWatchingSession,
 } from "@/utils/stillWatching";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
+import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
@@ -647,7 +650,7 @@ export const Controls: FC<Props> = ({
         carried,
       } = getDefaultPlaySettings(
         nextDownload?.mediaSource
-          ? { ...item, MediaSources: [nextDownload.mediaSource] }
+          ? { ...item, MediaSources: [listedMediaSource(nextDownload)] }
           : item,
         settings,
         {
@@ -666,10 +669,21 @@ export const Controls: FC<Props> = ({
         recorded && !carried?.audio
           ? recorded.audioStreamIndex
           : defaultAudioIndex;
+      // The one it recorded can be missing: its file never reached the device.
+      const recordedSubtitleMissing =
+        recorded?.subtitleStreamIndex !== undefined &&
+        recorded.subtitleStreamIndex !== SUBTITLES_OFF &&
+        !newMediaSource?.MediaStreams?.some(
+          ({ Type, Index }) =>
+            Type === "Subtitle" && Index === recorded.subtitleStreamIndex,
+        );
+      // A subtitle burned into the next file shows whatever carries over:
+      // another one would draw over it, with no row in the menu to turn it off.
       const nextSubtitleIndex =
-        recorded && !carried?.subtitle
+        burnedInDownloadSubtitle(nextDownload)?.Index ??
+        (recorded && !carried?.subtitle && !recordedSubtitleMissing
           ? recorded.subtitleStreamIndex
-          : defaultSubtitleIndex;
+          : defaultSubtitleIndex);
 
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
