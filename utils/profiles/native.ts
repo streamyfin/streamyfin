@@ -16,6 +16,7 @@ import {
   MAX_4K_WIDTH,
   MAX_AV1_LEVEL,
   MIN_HEVC_LEVEL,
+  MPV_PCM_AUDIO_CODECS,
 } from "@/constants/Playback";
 import MediaTypes from "../../constants/MediaTypes";
 import {
@@ -137,7 +138,10 @@ const getVideoAudioCodecs = (
   audioMode: AudioTranscodeModeType,
 ): { directPlayCodec: string; maxAudioChannels: string } => {
   // Base codecs
-  const baseCodecs = "aac,mp3,flac,opus,vorbis";
+  const baseCodecs = [
+    "aac,mp3,flac,opus,vorbis",
+    ...MPV_PCM_AUDIO_CODECS,
+  ].join();
 
   // Surround codecs
   const surroundCodecs = "ac3,eac3,dts";

@@ -178,3 +178,20 @@ export const CONVERTED_8K_SIZE = 3840;
 
 /** The highest level number of an AV1 file: in 8K, HEVC is at 180 or more. */
 export const MAX_AV1_LEVEL = 31;
+
+/**
+ * The PCM sound mpv plays as it is in a video, by the names Jellyfin gives it.
+ * It names PCM by its sample format: a bare "pcm" matches no file. The first
+ * seven are what cameras, recorders and Blu-ray rips write, the last one is the
+ * sound of an M2TS file.
+ */
+export const MPV_PCM_AUDIO_CODECS: readonly string[] = [
+  "pcm_s16le",
+  "pcm_s16be",
+  "pcm_s24le",
+  "pcm_s24be",
+  "pcm_s32le",
+  "pcm_s32be",
+  "pcm_f32le",
+  "pcm_bluray",
+];

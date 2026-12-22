@@ -11,6 +11,7 @@ jest.mock(
 );
 
 import type { VideoDecoders } from "./codecSupport";
+import { generateDownloadProfile } from "./download";
 import { generateDeviceProfile } from "./native";
 
 describe("generateDeviceProfile", () => {
@@ -58,6 +59,77 @@ describe("generateDeviceProfile", () => {
     expect(direct?.VideoCodec?.split(",")).toContain("av1");
     expect(video?.VideoCodec).toBe("h264,hevc");
     expect(video?.Container).toBe("ts");
+  });
+
+  describe("PCM sound", () => {
+    const NAMES = [
+      "pcm_s16le",
+      "pcm_s16be",
+      "pcm_s24le",
+      "pcm_s24be",
+      "pcm_s32le",
+      "pcm_s32be",
+      "pcm_f32le",
+      "pcm_bluray",
+    ];
+    const directSound = (profile: DeviceProfile) =>
+      profile.DirectPlayProfiles?.find(
+        (p) => p.Type === "Video",
+      )?.AudioCodec?.split(",") ?? [];
+    const convertedTo = (profile: DeviceProfile) =>
+      profile.TranscodingProfiles?.flatMap(
+        (p) => p.AudioCodec?.split(",") ?? [],
+      ) ?? [];
+
+    // Jellyfin names PCM by its sample format, so a bare "pcm" matched no file.
+    test.each(["ios", "android"] as const)(
+      "%s MPV plays it as it is in a video, in the formats Jellyfin names",
+      (platform) => {
+        for (const audioMode of [
+          "auto",
+          "stereo",
+          "5.1",
+          "passthrough",
+        ] as const)
+          expect(
+            directSound(generateDeviceProfile({ platform, audioMode })),
+          ).toEqual(expect.arrayContaining(NAMES));
+        const direct = directSound(generateDeviceProfile({ platform }));
+        expect(direct).not.toContain("pcm");
+        // A format off the list is converted, as before.
+        expect(direct).not.toContain("pcm_f64le");
+      },
+    );
+
+    test("plays as it is in a download too", () => {
+      expect(directSound(generateDownloadProfile())).toEqual(
+        directSound(generateDeviceProfile()),
+      );
+      expect(directSound(generateDownloadProfile())).toContain("pcm_s24le");
+    });
+
+    test("is never what a sound is converted to", () => {
+      const profiles = [
+        generateDeviceProfile({ platform: "ios" }),
+        generateDeviceProfile({ platform: "android" }),
+        generateDeviceProfile({ platform: "android", player: "exoplayer" }),
+        generateDownloadProfile(),
+      ];
+      expect(
+        profiles.flatMap(convertedTo).filter((c) => c.startsWith("pcm")),
+      ).toEqual([]);
+    });
+
+    // Media3 reads no 24-bit PCM from a MOV: it would play without sound.
+    test("stays converted for ExoPlayer", () => {
+      const profile = generateDeviceProfile({
+        platform: "android",
+        player: "exoplayer",
+      });
+      expect(directSound(profile).join()).toBe(
+        "vorbis,opus,flac,alac,pcm,mp3,aac,ac3,eac3,dts,dtshd,truehd",
+      );
+    });
   });
 
   // Jellyfin 12 ignores the entry, but on 10.11 it is the only thing that
