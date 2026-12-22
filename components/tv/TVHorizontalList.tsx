@@ -6,7 +6,10 @@ import {
   View,
 } from "react-native";
 import { Text } from "@/components/common/Text";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import {
+  TVHorizontalListBatching,
+  useScaledTVSizes,
+} from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -198,9 +201,7 @@ export function TVHorizontalList<T>({
           contentContainerStyle={contentContainerStyle}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.5}
-          initialNumToRender={5}
-          maxToRenderPerBatch={3}
-          windowSize={5}
+          {...TVHorizontalListBatching}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           ListFooterComponent={ListFooterComponent}
         />
