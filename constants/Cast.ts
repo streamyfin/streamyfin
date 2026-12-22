@@ -1,7 +1,8 @@
 /**
- * Jellyfin session client name of the official Cast receiver (F007D354). The
- * server keys a session on client + device + user, so a stop reported on the
- * receiver's behalf has to use this exact name.
+ * Jellyfin session client name the Streamyfin Cast receiver reports, kept
+ * from the Jellyfin receiver it forks. The server keys a session on client +
+ * device + user, so a stop reported on the receiver's behalf has to use this
+ * exact name.
  */
 export const JELLYFIN_RECEIVER_CLIENT = "Chromecast";
 
@@ -25,6 +26,13 @@ export const CHROMECAST_STICK_AUTO_MAX_BITRATE = 7_000_000;
  */
 export const RECEIVER_FALLBACK_NAME = "Chromecast";
 export const RECEIVER_FALLBACK_ID_LENGTH = 8;
+
+/**
+ * The error the Cast engine reports when the receiver stops on a playback error, word for word as CastEngine.kt
+ * (PLAYBACK_ERROR) and CastEngine.swift (playbackError) send it. Its other errors leave the TV playing.
+ */
+export const RECEIVER_PLAYBACK_ERROR =
+  "The receiver stopped on a playback error";
 
 /**
  * Bitrate cap, in bit/s, sent when the user picked none ("Max", or music): the
