@@ -25,7 +25,7 @@ struct RemoteBox: Equatable {
 	let height: Double
 }
 
-/// What ends the couched top bar on the right: "more" when it has a menu, else the last track button, else the TV.
+/// What ends the top bar on the right: "more" when it has a menu, else the last track button, else the TV.
 /// Its ink, not its box, meets the margin (RemoteMetrics.topBarInkInsets). Twin: RemoteTopBarEnd in RemoteLayout.kt.
 enum RemoteTopBarEnd: Equatable {
 	case more
@@ -45,8 +45,8 @@ enum RemoteTopBarEnd: Equatable {
 /// rest of the screen leaves. Couched, the image in its own shape, as
 /// large as the left half and the band under the top bar leave it: the text stands beside it, and scrolls there.
 enum RemoteMetrics {
-	/// The height the rest of the screen takes above and below the artwork. Couched, `topBarHeight` is the top bar as
-	/// measured: its TV button grows with the text size; before the first measure, the height of its buttons.
+	/// The height the rest of the screen takes above and below the artwork. Couched and wide, `topBarHeight` is the
+	/// top bar as measured: its TV button grows with the text size; before the first measure, the height of its buttons.
 	static func chromeHeight(layout: RemoteLayout, fontScale: Double, topBarHeight: Double? = nil) -> Double {
 		switch layout {
 		case .portrait:
@@ -55,8 +55,8 @@ enum RemoteMetrics {
 			// The top bar, and the image's inset above and below in the band under it.
 			return (topBarHeight ?? PlayerConstants.remoteButtonSmall) + 2 * PlayerConstants.remoteLandscapeArtworkInset
 		case .wide:
-			// Beside the column, the artwork only keeps a margin above and below.
-			return 2 * PlayerConstants.remoteHorizontalPadding
+			// The top bar, and the side margin above and below the artwork under it.
+			return (topBarHeight ?? PlayerConstants.remoteButtonSmall) + 2 * PlayerConstants.remoteHorizontalPadding
 		}
 	}
 
@@ -94,7 +94,9 @@ enum RemoteMetrics {
 	) -> RemoteBox {
 		let shape = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
 		guard layout == .landscape else {
-			let side = artworkHeight(layout: layout, width: width, height: height, fontScale: fontScale)
+			let side = artworkHeight(
+				layout: layout, width: width, height: height, fontScale: fontScale, topBarHeight: topBarHeight
+			)
 			guard layout == .portrait else { return RemoteBox(width: side, height: side) }
 			// A poster stood in its square, narrower than the column: it grows taller instead, into the height the
 			// rest of the screen and the titles' extra lines leave, never narrower than the square.
@@ -123,16 +125,21 @@ enum RemoteMetrics {
 	}
 
 	/// The square artwork's side, upright and wide; couched, the height of the box artworkBox gives a square.
-	static func artworkHeight(layout: RemoteLayout, width: Double, height: Double, fontScale: Double) -> Double {
+	/// `topBarHeight` is the measured top bar (see chromeHeight).
+	static func artworkHeight(
+		layout: RemoteLayout, width: Double, height: Double, fontScale: Double, topBarHeight: Double? = nil
+	) -> Double {
 		let byWidth: Double
 		switch layout {
 		case .portrait: byWidth = width - 2 * PlayerConstants.remoteHorizontalPadding
 		case .landscape:
-			return artworkBox(layout: layout, width: width, height: height, fontScale: fontScale, aspectRatio: nil).height
+			return artworkBox(
+				layout: layout, width: width, height: height, fontScale: fontScale, aspectRatio: nil, topBarHeight: topBarHeight
+			).height
 		// Centered in its share, with the side margin on each side: the whole share put it against the titles.
 		case .wide: byWidth = width * PlayerConstants.remoteWideArtworkFraction - 2 * PlayerConstants.remoteHorizontalPadding
 		}
-		let byHeight = height - chromeHeight(layout: layout, fontScale: fontScale)
+		let byHeight = height - chromeHeight(layout: layout, fontScale: fontScale, topBarHeight: topBarHeight)
 		// Upright, the maximum grows with the window: a tablet's artwork takes the share of it a phone's does.
 		let largest = layout == .portrait
 			? max(PlayerConstants.remoteArtworkMax, width * PlayerConstants.remotePortraitArtworkMaxShare)
@@ -140,7 +147,7 @@ enum RemoteMetrics {
 		return min(max(min(byWidth, byHeight), PlayerConstants.remoteArtworkMin), largest)
 	}
 
-	/// How far the couched top bar reaches past the side margins, start and end, so the ink of its first and last
+	/// How far the top bar reaches past the side margins, start and end, so the ink of its first and last
 	/// buttons meets them rather than their boxes' air.
 	static func topBarInkInsets(end: RemoteTopBarEnd) -> (start: Double, end: Double) {
 		let trailing: Double
@@ -159,12 +166,12 @@ enum RemoteSlot: String, CaseIterable {
 }
 
 /// Where a layout puts the slots: a bar across the top, the slot beside the rest (the artwork, on the left), the
-/// column, top to bottom, and a band across the bottom. Couched, the header and the bottom row's buttons share the
-/// top bar, and the titles, the bar and the transport stand beside the image; wide, the upright column stands
-/// beside the artwork. `spaces` are the column's indices where the free height goes, shared equally when the column
-/// is taller than its slots (`column.count`: after the last): upright above and below the artwork, the rest kept
-/// together at the bottom as Spotify's player does; couched before the bar and the transport, so the column as tall
-/// as the image has the titles level with its top and the transport with its bottom; wide around the middle.
+/// column, top to bottom, and a band across the bottom. Couched and wide, the header and the bottom row's buttons
+/// share the top bar, and the titles, the bar and the transport stand beside the image. `spaces` are the column's
+/// indices where the free height goes, shared equally when the column is taller than its slots (`column.count`:
+/// after the last): upright above and below the artwork, the rest kept together at the bottom as Spotify's player
+/// does; couched before the bar and the transport, so the column as tall as the image has the titles level with its
+/// top and the transport with its bottom; wide above and below the three, which stand together level with the image.
 struct RemoteArrangement: Equatable {
 	let topBar: [RemoteSlot]
 	let beside: RemoteSlot?
@@ -204,8 +211,9 @@ struct RemoteArrangement: Equatable {
 				topBar: [.header, .bottomRow], beside: .artwork, column: [.titles, .bar, .transport], bottom: [], spaces: [1, 2]
 			)
 		case .wide:
-			let column = upright.filter { $0 != .artwork }
-			return RemoteArrangement(topBar: [], beside: .artwork, column: column, bottom: [], spaces: [1, column.count - 1])
+			return RemoteArrangement(
+				topBar: [.header, .bottomRow], beside: .artwork, column: [.titles, .bar, .transport], bottom: [], spaces: [0, 3]
+			)
 		}
 	}
 }

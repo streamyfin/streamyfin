@@ -27,11 +27,12 @@ enum RemoteArrangementTests {
 		check(a.bottom.isEmpty, "\(name): bottom")
 	}
 
-	static func wideKeepsTheUprightColumnBesideTheArtwork() {
-		let a = RemoteArrangement.of(.wide)
-		check(a.beside == .artwork, "wideKeepsTheUprightColumnBesideTheArtwork: artwork")
-		check(a.column == RemoteArrangement.of(.portrait).column.filter { $0 != .artwork }, "wideKeepsTheUprightColumnBesideTheArtwork: column")
-		check(a.topBar.isEmpty && a.bottom.isEmpty, "wideKeepsTheUprightColumnBesideTheArtwork: nothing else")
+	// A tablet on its side: the menus across the top as on a couched phone, nothing at the bottom (818).
+	static func wideTakesTheCouchedTopBar() {
+		let expected = RemoteArrangement(
+			topBar: [.header, .bottomRow], beside: .artwork, column: [.titles, .bar, .transport], bottom: [], spaces: [0, 3]
+		)
+		check(RemoteArrangement.of(.wide) == expected, "wideTakesTheCouchedTopBar: \(RemoteArrangement.of(.wide))")
 	}
 
 	static func everyLayoutPlacesEachSlotOnce() {
@@ -83,8 +84,7 @@ enum RemoteArrangementTests {
 
 	// The column's free height, when the screen is taller than its slots: upright it splits above and below the
 	// artwork, which floats in the middle of its zone while the titles, the bar, the transport and the TV's row stay
-	// together at the bottom (as Spotify's player does); wide it splits around the middle, so the transport sits
-	// level with the artwork.
+	// together at the bottom (as Spotify's player does).
 	static func uprightLeavesTheFreeHeightAroundTheArtwork() {
 		let a = RemoteArrangement.of(.portrait)
 		check(
@@ -102,12 +102,10 @@ enum RemoteArrangementTests {
 		)
 	}
 
-	static func wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow() {
+	// Above the titles and below the transport, by equal shares: the three stand together, level with the image.
+	static func wideCentersTheGroupOnTheArtwork() {
 		let a = RemoteArrangement.of(.wide)
-		check(
-			a.spaces == [a.column.firstIndex(of: .titles)!, a.column.firstIndex(of: .bottomRow)!],
-			"wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow"
-		)
+		check(a.spaces == [0, a.column.count], "wideCentersTheGroupOnTheArtwork: \(a.spaces)")
 	}
 
 	static func theTransportKeepsTheChromeSizes() {
@@ -141,13 +139,13 @@ enum RemoteArrangementTests {
 	static func main() {
 		uprightStacksTheSixSlotsTopToBottom()
 		couchedPutsTheMenusInTheTopBarAndTheRestBesideTheArtwork()
-		wideKeepsTheUprightColumnBesideTheArtwork()
+		wideTakesTheCouchedTopBar()
 		everyLayoutPlacesEachSlotOnce()
 		theTransportStandsFurtherFromItsNeighbours()
 		theColumnsGapsGiveWayBeforeItScrolls()
 		uprightLeavesTheFreeHeightAroundTheArtwork()
 		couchedSharesTheFreeHeightAroundTheBar()
-		wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow()
+		wideCentersTheGroupOnTheArtwork()
 		theTransportKeepsTheChromeSizes()
 		theTransportGapNarrowsOnlyUpright()
 		subtitlesLightUpOnlyForARealTrack()

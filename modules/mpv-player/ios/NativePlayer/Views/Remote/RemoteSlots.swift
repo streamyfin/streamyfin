@@ -274,7 +274,7 @@ struct RemoteBottomRow: View {
 	}
 }
 
-/// Couched: the chevron on the left; the TV, the track buttons and "more" on the right, in one bar across the top.
+/// Couched and wide: the chevron on the left; the TV, the track buttons and "more" on the right, in one bar across the top.
 /// The bar reaches past the side margins by the air its end buttons have, so their ink meets the margins.
 struct RemoteTopBar: View {
 	@ObservedObject var viewModel: PlayerViewModel

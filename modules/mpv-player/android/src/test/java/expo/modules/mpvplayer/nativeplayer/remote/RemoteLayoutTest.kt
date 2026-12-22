@@ -155,6 +155,31 @@ class RemoteLayoutTest {
         }
     }
 
+    // Wide, the top bar stands above the artwork as couched, and the artwork keeps the side margin above and below.
+    @Test
+    fun theWideChromeIsTheTopBarAndTheMargins() {
+        assertEquals(96.0, RemoteMetrics.chromeHeight(RemoteLayout.WIDE, 1.0, null), 0.0)
+        assertEquals(108.0, RemoteMetrics.chromeHeight(RemoteLayout.WIDE, 1.0, 60.0), 0.0)
+    }
+
+    // A film's poster on an 11 inch iPad on its side: the 420 square's box, the image 280 wide in it.
+    @Test
+    fun wideAPosterKeepsItsShapeInTheSquare() {
+        val box = RemoteMetrics.artworkBox(RemoteLayout.WIDE, 1194.0, 834.0, 1.0, 2.0 / 3.0)
+        assertEquals(RemoteBox(420.0, 420.0), box)
+        val image = RemoteMetrics.imageSize(box, 2.0 / 3.0)
+        assertEquals(280.0, image.widthDp, 1e-9)
+        assertEquals(420.0, image.heightDp, 1e-9)
+    }
+
+    // At a large text the top bar grows: measured at 120 in a 1000 x 500 window it leaves 332, not the 402 of the
+    // artwork's share of the width.
+    @Test
+    fun theWideArtworkGivesWayToATallTopBar() {
+        assertEquals(332.0, RemoteMetrics.artworkHeight(RemoteLayout.WIDE, 1000.0, 500.0, 2.0, 120.0), 1e-9)
+        assertEquals(RemoteBox(332.0, 332.0), RemoteMetrics.artworkBox(RemoteLayout.WIDE, 1000.0, 500.0, 2.0, null, 120.0))
+    }
+
     // Five buttons and their gaps (348 upright) are wider than the column of a 360dp phone (312): the gap gives
     // way, never a button. Wide from 600, the column is 0.55w - 48, 282 there, under the 372 the 28 gap asks for.
     @Test

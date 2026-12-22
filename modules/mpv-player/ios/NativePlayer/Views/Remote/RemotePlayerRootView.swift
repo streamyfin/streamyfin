@@ -3,13 +3,13 @@ import SwiftUI
 
 /// The remote player's screen. Its layout follows the window's size class (RemoteLayout): upright, the six slots
 /// stand top to bottom; couched, the menus share a bar across the top, and the image fills the left half with the
-/// titles, the bar and the transport in the right one; wide, the upright column stands beside the artwork. Where each
-/// slot goes is RemoteArrangement's; the artwork's size is RemoteMetrics', so it shrinks before anything is cut.
+/// titles, the bar and the transport in the right one; wide, the same bar, and the three centered beside the artwork.
+/// Where each slot goes is RemoteArrangement's; the artwork's size is RemoteMetrics', so it shrinks before anything is cut.
 struct RemotePlayerRootView: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var screen: RemoteScreenState
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
-	/// Measured: the couched image takes the band under it, and its TV button grows with the text size.
+	/// Measured: the image takes the height under it, and its TV button grows with the text size.
 	@State private var topBarHeight: Double?
 	/// Measured: what the titles take past their first lines, which an upright poster gives up.
 	@State private var titlesExtra: Double = 0
@@ -77,6 +77,9 @@ struct RemotePlayerRootView: View {
 						let gaps = arrangement.fittingGaps(viewport: Double(viewport.size.height), slots: columnSlotsHeight)
 						ScrollView {
 							VStack(alignment: .leading, spacing: 0) {
+								// The two ends' shares stand beside the slots, not in them: a stack shares its height between
+								// its children, so a spacer sharing one with a taller slot would get less.
+								if arrangement.spaces.contains(0) { Spacer(minLength: 0) }
 								ForEach(Array(arrangement.column.enumerated()), id: \.element) { index, item in
 									spaced(index, of: arrangement, gap: gaps[index]) {
 										slot(item, slots).background {
@@ -86,6 +89,7 @@ struct RemotePlayerRootView: View {
 										}
 									}
 								}
+								if arrangement.spaces.contains(arrangement.column.count) { Spacer(minLength: 0) }
 							}
 							.frame(maxWidth: .infinity, minHeight: slotsHeight, alignment: .top)
 							// Sized by its slots and slotsHeight alone, so the spacers share slotsHeight, never the viewport.
@@ -257,8 +261,8 @@ struct RemotePlayerRootView: View {
 		.animation(.easeInOut(duration: 0.15), value: viewModel.doubleTapSeekForward)
 	}
 
-	/// A column slot with the free height `spaces` gives it: above it, and below it when it is the last. Nested, so
-	/// the column's own gap is not added around the spacers.
+	/// A column slot with the free height `spaces` gives it above it; the column's two ends have theirs beside the slots.
+	/// Nested, so the column's own gap is not added around the spacer.
 	private func spaced<Content: View>(
 		_ index: Int, of arrangement: RemoteArrangement, gap: Double, @ViewBuilder _ content: () -> Content
 	) -> some View {
@@ -266,11 +270,8 @@ struct RemotePlayerRootView: View {
 			// The fixed gap first, as the stack's spacing put it, then the share of the free height. Floored to the
 			// pixel: rounded up, two gaps could leave the column a pixel to scroll.
 			if index > 0 { Color.clear.frame(height: floor(CGFloat(gap) * displayScale) / displayScale) }
-			if arrangement.spaces.contains(index) { Spacer(minLength: 0) }
+			if index > 0 && arrangement.spaces.contains(index) { Spacer(minLength: 0) }
 			content()
-			if index == arrangement.column.count - 1 && arrangement.spaces.contains(arrangement.column.count) {
-				Spacer(minLength: 0)
-			}
 		}
 	}
 
@@ -282,7 +283,7 @@ struct RemotePlayerRootView: View {
 	}
 }
 
-/// The couched top bar's height, as laid out; 0 when there is none.
+/// The top bar's height, as laid out; 0 when there is none.
 private struct RemoteTopBarHeightKey: PreferenceKey {
 	static let defaultValue: CGFloat = 0
 

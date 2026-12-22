@@ -81,8 +81,8 @@ import kotlin.math.floor
 /**
  * The remote player's screen. Its layout follows the window's size class (RemoteLayout): upright, the six slots
  * stand top to bottom; couched, the menus share a bar across the top, and the image fills the left half with the
- * titles, the bar and the transport in the right one; wide, the upright column stands beside the artwork. Where
- * each slot goes is RemoteArrangement's; the artwork's size is RemoteMetrics', so it shrinks before anything is cut.
+ * titles, the bar and the transport in the right one; wide, the same bar, and the three centered beside the artwork.
+ * Where each slot goes is RemoteArrangement's; the artwork's size is RemoteMetrics', so it shrinks before anything is cut.
  */
 @Composable
 fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
@@ -128,7 +128,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                     .fillMaxSize()
                     .padding(horizontal = PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP.dp),
             ) {
-                // Measured: the couched image takes the band under it, and its target button grows with the font.
+                // Measured: the image takes the height under it, and its target button grows with the font.
                 if (arrangement.topBar.isNotEmpty()) {
                     val measured = Modifier.onSizeChanged { topBarHeight = with(density) { it.height.toDp().value.toDouble() } }
                     RemoteTopBar(viewModel, targetName, model, measured)

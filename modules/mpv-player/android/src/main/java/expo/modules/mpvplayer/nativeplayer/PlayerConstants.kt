@@ -92,7 +92,7 @@ object PlayerConstants {
     const val REMOTE_LANDSCAPE_GUTTER_DP = 24.0
     const val REMOTE_LANDSCAPE_GUTTER_MIN_DP = 8.0
     const val REMOTE_LANDSCAPE_ARTWORK_INSET_DP = 16.0
-    // The air the couched top bar's end buttons have in their boxes, on the margin's side: the chevron's 32 icon in
+    // The air the top bar's end buttons have in their boxes, on the margin's side: the chevron's 32 icon in
     // its 48 box with the drawing's own 8; the dots of "more"; a track button's 22 icon. The bar reaches past the
     // margins by as much, so the ink meets them. iOS: PlayerConstants.remoteChevronInkInset and the two others.
     const val REMOTE_CHEVRON_INK_INSET_DP = 16.0

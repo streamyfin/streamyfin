@@ -69,7 +69,7 @@ enum PlayerConstants {
 	static let remoteLandscapeGutter: Double = 24
 	static let remoteLandscapeGutterMin: Double = 8
 	static let remoteLandscapeArtworkInset: Double = 16
-	/// The air the couched top bar's end buttons have in their boxes, on the margin's side: the chevron's and the dots
+	/// The air the top bar's end buttons have in their boxes, on the margin's side: the chevron's and the dots
 	/// of "more", measured on an iPhone 17 capture (SF Symbols draw otherwise than Android's icons, so the numbers
 	/// differ); a track button's 22 icon, not measured yet. The bar reaches past the margins by as much, so the ink
 	/// meets them. Android: REMOTE_CHEVRON_INK_INSET_DP and the two others.

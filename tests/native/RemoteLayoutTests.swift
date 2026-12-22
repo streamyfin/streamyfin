@@ -147,6 +147,33 @@ enum RemoteLayoutTests {
 		}
 	}
 
+	// Wide, the top bar stands above the artwork as couched, and the artwork keeps the side margin above and below.
+	static func theWideChromeIsTheTopBarAndTheMargins() {
+		let unmeasured = RemoteMetrics.chromeHeight(layout: .wide, fontScale: 1, topBarHeight: nil)
+		check(unmeasured == 92, "theWideChromeIsTheTopBarAndTheMargins: \(unmeasured) before the first measure")
+		let measured = RemoteMetrics.chromeHeight(layout: .wide, fontScale: 1, topBarHeight: 60)
+		check(measured == 108, "theWideChromeIsTheTopBarAndTheMargins: \(measured) under a 60 bar")
+	}
+
+	// A film's poster on an 11 inch iPad on its side: the 420 square's box, the image 280 wide in it.
+	static func wideAPosterKeepsItsShapeInTheSquare() {
+		let box = RemoteMetrics.artworkBox(layout: .wide, width: 1194, height: 834, fontScale: 1, aspectRatio: 2.0 / 3.0)
+		check(box == RemoteBox(width: 420, height: 420), "wideAPosterKeepsItsShapeInTheSquare: \(box)")
+		let image = RemoteMetrics.imageSize(box: box, aspectRatio: 2.0 / 3.0)
+		check(near(image.width, 280) && near(image.height, 420), "wideAPosterKeepsItsShapeInTheSquare: image \(image)")
+	}
+
+	// At a large text the top bar grows: measured at 120 in a 1000 x 500 window it leaves 332, not the 402 of the
+	// artwork's share of the width.
+	static func theWideArtworkGivesWayToATallTopBar() {
+		let side = RemoteMetrics.artworkHeight(layout: .wide, width: 1000, height: 500, fontScale: 2, topBarHeight: 120)
+		check(side == 332, "theWideArtworkGivesWayToATallTopBar: \(side)")
+		let box = RemoteMetrics.artworkBox(
+			layout: .wide, width: 1000, height: 500, fontScale: 2, aspectRatio: nil, topBarHeight: 120
+		)
+		check(box == RemoteBox(width: 332, height: 332), "theWideArtworkGivesWayToATallTopBar: \(box)")
+	}
+
 	// Five buttons and their gaps (340 upright) are wider than the column of a 375pt iPhone (327) or a 360dp phone
 	// (312): the gap gives way, never a button. Wide from 600, the column is 0.55w - 48, 282 there, under the 372 the
 	// 28 gap asks for.
@@ -368,6 +395,9 @@ enum RemoteLayoutTests {
 		theArtworkIsNeverWiderThanItsColumn()
 		theWideArtworkGetsItsShareOfTheWholeWidth()
 		theWideArtworkKeepsAMarginBesideTheColumn()
+		theWideChromeIsTheTopBarAndTheMargins()
+		wideAPosterKeepsItsShapeInTheSquare()
+		theWideArtworkGivesWayToATallTopBar()
 		theTransportGapGivesWayOnANarrowColumn()
 		couchedTheImageTakesItsShapeInTheLeftHalf()
 		couchedTheImageIgnoresTheFontScaleAndAShapeThatIsNone()
