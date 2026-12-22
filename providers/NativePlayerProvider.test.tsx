@@ -22,10 +22,12 @@ import {
   nextCastDoubleState,
   setCastSession,
 } from "@/test-utils/cast";
+import { router } from "@/test-utils/expoRouter";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay } from "@/utils/cast/playTarget";
+import { registerPlayerPage } from "@/utils/directPlayer/playerPage";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
   localSubtitleIndex,
@@ -402,6 +404,7 @@ const mockSyncPlay = {
   resolveVideos: async () => [],
   registerPlayer: (_player: SyncPlayPlayerAdapter) => mockNoop,
   notifyBuffering: mockNoop,
+  playItems: jest.fn(async (..._args: unknown[]) => undefined),
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
   suspendGroup: jest.fn(async () => undefined),
@@ -413,6 +416,8 @@ const mockDownloads = {
 // What useDownload returns: a new object re-runs the provider's listener
 // effect, as a download state change does.
 let mockDownloadUtils = mockDownloads;
+/** Off for the Classic player: every play goes to the JS player page. */
+let mockNativeChrome = true;
 const mockOrientation = {
   lockOrientation: mockNoop,
   unlockOrientation: mockNoop,
@@ -476,7 +481,7 @@ jest.mock("@/utils/atoms/settings", () => ({
   isNativePlayerSupported: true,
   isNativePlayerSupportedTV: false,
   isNativePlayerSupportedAndroidTV: false,
-  isNativeChromeActive: () => true,
+  isNativeChromeActive: () => mockNativeChrome,
   // The next-episode warm runs for ExoPlayer only and builds the device
   // profile from the engine.
   getActivePlayerType: () => mockEngine,
@@ -1393,9 +1398,6 @@ test("a play waits for a player that is still closing", async () => {
 // iOS keeps a closing player presented until its fade-out ends: a play from
 // another client that the player could not start was dropped in that time.
 test("a remote play the player cannot start goes to the JS player once the closing one is gone", async () => {
-  const { router } =
-    jest.requireActual<typeof import("expo-router")>("expo-router");
-  (router.push as jest.Mock).mockClear();
   await mount();
   await open("item-1");
   await startClosing();
@@ -1409,23 +1411,19 @@ test("a remote play the player cannot start goes to the JS player once the closi
   await waitForClosedPlayer();
   await settle();
 
-  expect(router.push).toHaveBeenCalledWith(
+  expect(router.navigate).toHaveBeenCalledWith(
     expect.stringContaining("direct-player?"),
   );
 });
 
 describe("a remote play the native player declines", () => {
-  const { router } =
-    jest.requireActual<typeof import("expo-router")>("expo-router");
   const remotePlay = (itemId: string) =>
     act(async () => mockSocketHandlers.get("Play")?.({ ItemIds: [itemId] }));
   /** The items the JS player was opened on, in order. */
   const routedItems = () =>
-    (router.push as jest.Mock).mock.calls.map(([href]) =>
+    router.navigate.mock.calls.map(([href]) =>
       new URLSearchParams(String(href).split("?")[1]).get("itemId"),
     );
-
-  beforeEach(() => (router.push as jest.Mock).mockClear());
 
   test.each([false, true])(
     "a JS download rejects Play with native support %s",
@@ -1574,6 +1572,59 @@ describe("a remote play the native player declines", () => {
       expect(routedItems()).toEqual(routed);
     },
   );
+});
+
+// The film on screen kept playing under the new one, in a page of its own, and
+// its Stop was reported only once the new one closed.
+describe("a remote play on the Classic player", () => {
+  const remotePlay = (command: Record<string, unknown>) =>
+    act(async () => mockSocketHandlers.get("Play")?.(command));
+  const film = { ItemIds: ["item-2"], StartPositionTicks: 900 };
+  const route = expect.stringMatching(
+    /direct-player\?itemId=item-2&.*playbackPosition=900/,
+  );
+
+  const giveWay = jest.fn(() => true);
+  let leave: () => void;
+
+  beforeEach(() => {
+    mockNativeChrome = false;
+    leave = registerPlayerPage(giveWay);
+  });
+  afterEach(() => {
+    leave();
+    mockNativeChrome = true;
+    mockSyncPlay.enabled = false;
+  });
+
+  test.each([true, false])(
+    "takes the place of the film on screen, native module present: %s",
+    async (available) => {
+      jest
+        .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
+        .mockReturnValue(available);
+      await mount();
+      await remotePlay(film);
+      await settle();
+
+      expect(giveWay).toHaveBeenCalledTimes(1);
+      expect(router.replace.mock.calls).toEqual([[route]]);
+      expect(router.push).not.toHaveBeenCalled();
+      expect(router.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  test("leaves the page to the group in SyncPlay", async () => {
+    mockSyncPlay.enabled = true;
+    await mount();
+    await remotePlay(film);
+    await settle();
+
+    expect(mockSyncPlay.playItems).toHaveBeenCalledWith(["item-2"], 0, 900);
+    expect(giveWay).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
 });
 
 describe("Auto during playback", () => {

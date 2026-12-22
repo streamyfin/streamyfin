@@ -26,6 +26,7 @@ import {
   releaseSharedValueWrites,
 } from "@/test-utils/reanimated";
 import { VideoPlayer } from "@/utils/atoms/settings";
+import { openPlayerPage } from "@/utils/directPlayer/playerPage";
 import { markExpectedError } from "@/utils/errors";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
@@ -63,6 +64,7 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
 const mockRepeat = jest.fn();
 const mockRouter = {
   setParams: jest.fn(),
+  push: jest.fn(),
   replace: jest.fn(),
   back: jest.fn(),
 };
@@ -155,6 +157,9 @@ let mockSocketCommands: {
 const mockVolumeCalls: string[] = [];
 
 jest.mock("expo-router", () => ({
+  get router() {
+    return mockRouter;
+  },
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   usePreventRemove: (held: boolean, onRemove?: MockRemoval) => {
@@ -728,6 +733,35 @@ describe("direct player stop report", () => {
       mockRepeat.mock.invocationCallOrder[0],
     );
     expect(mockPreventRemove.held).toBe(false);
+  });
+
+  // What the router does with the two pages is in playerPage.test.tsx.
+  test("stops where it is, once, for a play from another client that takes its place", async () => {
+    await openPlayer();
+    await tick(1_200);
+    await act(async () => openPlayerPage({ itemId: "item-2", offline: false }));
+
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    expect(stopReports()[0]).toMatchObject({
+      ItemId: "item-1",
+      PositionTicks: 1_200 * JELLYFIN_TICKS_PER_SECOND,
+    });
+    expect(restartParam("itemId")).toBe("item-2");
+    // The old decoder is gone before the next page mounts, and nothing holds
+    // the page back.
+    expect(mockPlayer.destroy.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRouter.replace.mock.invocationCallOrder[0],
+    );
+    expect(mockPreventRemove.held).toBe(false);
+  });
+
+  test("leaves its place to no play once a remote Stop ended it", async () => {
+    await openPlayer();
+    await act(async () => mockSocketCommands.stopPlayback?.());
+    await act(async () => openPlayerPage({ itemId: "item-2", offline: false }));
+
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
   });
 
   // The view ticks as soon as the duration is known. Before the renderer

@@ -86,6 +86,7 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import { registerPlayerPage } from "@/utils/directPlayer/playerPage";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
   isPlaceholderTick,
@@ -1042,11 +1043,25 @@ export default function DirectPlayerPage() {
   // Expo Router 58 removed `beforeRemove`, so the removal is held long enough
   // to stop, then let through.
   const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving, ({ repeat }) => {
+  const allowRemoval = usePreventRemove(!leaving, ({ repeat }) => {
     stopRef.current();
     setLeaving(true);
     repeat();
   });
+
+  // Another client's play takes this page's place. A layout effect: a second
+  // play finds the page as soon as it is up.
+  useLayoutEffect(
+    () =>
+      registerPlayerPage(() => {
+        if (isPlaybackStoppedRef.current) return false;
+        stopRef.current();
+        setLeaving(true);
+        allowRemoval();
+        return true;
+      }),
+    [allowRemoval],
+  );
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
