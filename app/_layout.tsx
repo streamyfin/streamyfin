@@ -31,7 +31,7 @@ import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
-import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
 import { useNotificationActions } from "@/hooks/useNotificationActions";
@@ -59,7 +59,6 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
-import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -335,13 +334,6 @@ const toastOptions = {
   },
 };
 
-// Layout only needs the language: useSettings() would subscribe to all ~200
-// settings and re-render the root on every plugin refresh.
-const preferredLanguageAtom = selectAtom(
-  effectiveSettingsAtom,
-  (s) => s.preferedLanguage,
-);
-
 // Any settings change would re-render the root through a bare settingsAtom
 // subscription, but it only needs to know the settings have loaded.
 const settingsLoadedAtom = selectAtom(settingsAtom, (s) => s !== null);
@@ -358,7 +350,6 @@ function MobileNotificationEffects({ language }: { language: string }) {
 }
 
 function Layout() {
-  const preferredLanguage = useAtomValue(preferredLanguageAtom);
   const settingsLoaded = useAtomValue(settingsLoadedAtom);
 
   // Enable TV menu key interception so React Native handles it instead of tvOS
@@ -368,7 +359,7 @@ function Layout() {
 
   // What the app is shown in, and what the plugin writes this device's
   // notifications in.
-  const language = preferredLanguage ?? deviceAppLanguage();
+  const language = useShownLanguage();
 
   useAppLanguage(language, settingsLoaded, queryClient, Notifications);
   useNativePlayerLogBridge();
