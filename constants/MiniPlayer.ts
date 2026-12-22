@@ -32,7 +32,7 @@ export const MINI_PLAYER_ARTWORK_RADIUS = 6;
 export const MINI_PLAYER_POSTER_WIDTH = 30;
 export const MINI_PLAYER_POSTER_RADIUS = 4;
 
-/** A button's box: the smallest target each platform asks for. */
+/** A button's width, as tall as the row: the smallest target each platform asks for. */
 export const MINI_PLAYER_BUTTON_SIZE = Platform.OS === "android" ? 48 : 44;
 /** The buttons' own padding makes up the difference on their side. */
 export const MINI_PLAYER_PADDING_LEFT = 16;

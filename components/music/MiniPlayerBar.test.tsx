@@ -5,7 +5,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import {
+  MINI_PLAYER_ROW_HEIGHT,
   MINI_PLAYER_SWIPE_DISTANCE,
   MINI_PLAYER_TINT_TONES,
 } from "@/constants/MiniPlayer";
@@ -230,6 +232,17 @@ describe("swipes", () => {
       expect(bookControls.stop).toHaveBeenCalledTimes(stops);
     },
   );
+});
+
+// iOS reads what starts higher first: a shorter cross came after the title.
+test("every button is as tall as the row, to be read from left to right", async () => {
+  loadTrack();
+  await bar();
+
+  for (const { props } of screen.getAllByRole("button")) {
+    const { height } = StyleSheet.flatten(props.style);
+    expect([MINI_PLAYER_ROW_HEIGHT, "100%"]).toContain(height);
+  }
 });
 
 test("a second of playback draws the line again, not the row", async () => {

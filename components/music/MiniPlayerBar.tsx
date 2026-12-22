@@ -308,7 +308,9 @@ const styles = StyleSheet.create({
   },
   button: {
     width: MINI_PLAYER_BUTTON_SIZE,
-    height: MINI_PLAYER_BUTTON_SIZE,
+    // As tall as the row: iOS reads what starts higher first, and the cross
+    // would come after the title.
+    height: MINI_PLAYER_ROW_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
   },
