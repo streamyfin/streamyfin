@@ -11,8 +11,9 @@ import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useIntegrationHeaders } from "@/hooks/useIntegrationHeaders";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useServerUrlResolver } from "@/hooks/useServerUrlResolver";
-import { apiAtom } from "@/providers/JellyfinProvider";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
+import { accountKeyFor } from "@/utils/audiobooks/storage";
 import type { IntegrationKey } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { reachabilityProbe } from "@/utils/serverUrl/probes/reachability";
@@ -141,12 +142,16 @@ const IntegrationUrlField = ({
     const inForce = () =>
       store.get(effectiveSettingsAtom)[URLS[integration].key];
     const before = inForce();
+    const signedIn = () => accountKeyFor(store.get(userAtom));
+    const account = signedIn();
     setResolving({ typed, over: value });
     const result = await resolver.resolve(raw);
     // A newer address was saved, here or on the page opened again: it writes.
     if (lastSave[integration] !== save) return;
     setResolving(null);
-    if (inForce() !== before) {
+    // Another account is in: it did not type this address, which would be sent
+    // that account's token.
+    if (inForce() !== before || signedIn() !== account) {
       resolver.reset();
       return;
     }
