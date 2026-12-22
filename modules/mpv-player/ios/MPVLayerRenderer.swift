@@ -494,6 +494,10 @@ final class MPVLayerRenderer {
         CATransaction.setDisableActions(true)
         cover.zPosition = 1
         cover.contents = keptFrame
+        if #available(iOS 17.0, *) {
+            // Or Core Animation shows an HDR frame in SDR.
+            cover.wantsExtendedDynamicRangeContent = displayLayer.wantsExtendedDynamicRangeContent
+        }
         if cover.superlayer !== displayLayer { displayLayer.addSublayer(cover) }
         CATransaction.commit()
         layoutLastFrameCover()
