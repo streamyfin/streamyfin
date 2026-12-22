@@ -183,8 +183,6 @@ export default function DirectPlayerPage() {
   }, []);
   const [showControls, _setShowControls] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
-  // What the native view last said, for stop(): isPipMode turns on before it.
-  const pictureInPictureActiveRef = useRef(false);
   const [aspectRatio] = useState<"default" | "16:9" | "4:3" | "1:1" | "21:9">(
     "default",
   );
@@ -974,16 +972,17 @@ export default function DirectPlayerPage() {
     // A remote Stop leaves the page up when there is no screen to go back
     // to: the stream would otherwise stay held until the user leaves it.
     releaseStream(stream);
-    markPlaybackStopped();
     // On Android nothing else closes the picture in picture window: a remote
-    // Stop there left it up with the last frame once MPV was gone.
-    if (Platform.OS === "android" && pictureInPictureActiveRef.current) {
+    // Stop there left it up with the last frame once MPV was gone. Asked
+    // without waiting for the window's event, which can still be on its way;
+    // once only, or the page's removal could send the app back to Home.
+    if (Platform.OS === "android" && !isPlaybackStoppedRef.current) {
       videoRef.current?.stopPictureInPicture().catch(() => {});
       // The native side stops watching for the window once asked to close it,
       // so no event says it closed: a page left up would keep its controls hidden.
-      pictureInPictureActiveRef.current = false;
       setIsPipMode(false);
     }
+    markPlaybackStopped();
     // Synchronously destroy the mpv instance + decoder + surface buffers
     // BEFORE the screen unmounts. Otherwise the next screen (or the next
     // episode's player) mounts while the old 4K decoder is still alive,
@@ -1433,7 +1432,9 @@ export default function DirectPlayerPage() {
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
       const { isActive } = e.nativeEvent;
-      pictureInPictureActiveRef.current = isActive;
+      // Sent before the Stop that closed the window, and nothing follows it.
+      if (Platform.OS === "android" && isActive && isPlaybackStoppedRef.current)
+        return;
       setIsPipMode(isActive);
       if (isActive) {
         _setShowControls(false);

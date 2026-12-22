@@ -143,6 +143,8 @@ let mockDownloads: Record<string, unknown> = {};
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
 let mockAutoSelect: (index: number) => Promise<void>;
+/** Whether the page takes itself to be in picture in picture. */
+let mockPipMode = false;
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
   seekPlayback?: (ticks: number) => void;
@@ -340,10 +342,13 @@ jest.mock("@/components/video-player/controls/Controls.tv", () => ({
 jest.mock("@/components/video-player/controls/hooks", () => ({
   useAutoSubtitlesOnMute: ({
     onSelect,
+    isPipMode,
   }: {
     onSelect: typeof mockAutoSelect;
+    isPipMode: boolean;
   }) => {
     mockAutoSelect = onSelect;
+    mockPipMode = isPipMode;
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
@@ -1334,24 +1339,19 @@ describe("direct player stop report", () => {
       expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
     });
 
-    test.each([
-      ["never entered", false],
-      ["left", true],
-    ])(
-      "leaves the window alone when picture in picture was %s",
-      async (_label, entered) => {
-        await openPlayer();
-        if (entered) {
-          await enterPictureInPicture();
-          await enterPictureInPicture(false);
-        }
+    // The window opens before its event crosses to JS, and a Stop handled in
+    // between left it up. Native knows, and moves nothing without a window.
+    test("closes a window whose event has not arrived yet, and ignores that event", async () => {
+      await openPlayer();
 
-        await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+      expect(mockPlayer.destroy).toHaveBeenCalled();
 
-        expect(mockPlayer.destroy).toHaveBeenCalled();
-        expect(mockPlayer.stopPictureInPicture).not.toHaveBeenCalled();
-      },
-    );
+      // Native no longer watches the window: nothing would undo this one.
+      await enterPictureInPicture();
+      expect(mockPipMode).toBe(false);
+    });
 
     // The alert waits for the viewer, as React Native's own did on Android
     // before the background guard: once playing, nothing else says why the
