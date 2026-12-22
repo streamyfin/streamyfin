@@ -1,4 +1,4 @@
-import { useStore } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { useMemo, useRef } from "react";
 import { Platform } from "react-native";
 import {
@@ -9,6 +9,7 @@ import {
   pluginSettingsAtom,
   readPluginValue,
   type Settings,
+  settingsAtom,
   useSettings,
 } from "@/utils/atoms/settings";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
@@ -41,12 +42,14 @@ export interface SettingRow<K extends SettingKey> extends RowState<K> {
 
 const contextOf = (
   settings: Settings,
+  stored: Partial<Settings> | null,
   plugin: PluginLockableSettings | undefined,
   syncPlay: boolean,
   serverVersion: string | null,
 ): RowContext => ({
   platform: platformFamilyOf(Platform),
   settings,
+  stored,
   plugin,
   player: isNativeChromeActive(settings) ? "native" : "classic",
   engine: getActivePlayerType(settings),
@@ -69,6 +72,7 @@ export const useSettingRow = <K extends SettingKey>(
 ): SettingRow<K> => {
   const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
+  const stored = useAtomValue(settingsAtom);
   const { syncPlay, serverVersion } = env;
   const latestEnv = useRef(env);
   latestEnv.current = env;
@@ -77,9 +81,9 @@ export const useSettingRow = <K extends SettingKey>(
     () =>
       resolveRow(
         key,
-        contextOf(settings, pluginSettings, syncPlay, serverVersion),
+        contextOf(settings, stored, pluginSettings, syncPlay, serverVersion),
       ),
-    [key, settings, pluginSettings, syncPlay, serverVersion],
+    [key, settings, stored, pluginSettings, syncPlay, serverVersion],
   );
 
   const set = (value: Settings[K]) => {
@@ -91,6 +95,7 @@ export const useSettingRow = <K extends SettingKey>(
       key,
       contextOf(
         store.get(effectiveSettingsAtom),
+        store.get(settingsAtom),
         store.get(pluginSettingsAtom),
         page.syncPlay,
         page.serverVersion,

@@ -62,10 +62,12 @@ const contextOf = ({
   serverVersion = "10.11.5",
 }: Scene = {}): RowContext => {
   const served = plugin as PluginLockableSettings | undefined;
+  const own = { ...defaultValues, ...stored } as Settings;
   return {
     platform,
+    stored: own,
     settings: resolveEffectiveSettings(
-      { ...defaultValues, ...stored } as Settings,
+      own,
       served,
       defaultValues,
       normalizePluginValue,
@@ -466,6 +468,17 @@ describe("the reference a row resets to", () => {
       "seerrApiKey",
       {
         stored: { seerrApiKey: "my-key" },
+        plugin: { seerrApiKey: offered("served-key") },
+      },
+      undefined,
+      true,
+    ],
+    // The user's own copy is in storage, and a reset has to clear it.
+    [
+      "empty for a secret of the user's equal to the one the server offers",
+      "seerrApiKey",
+      {
+        stored: { seerrApiKey: "served-key" },
         plugin: { seerrApiKey: offered("served-key") },
       },
       undefined,

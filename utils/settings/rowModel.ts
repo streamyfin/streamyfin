@@ -29,6 +29,8 @@ export interface RowContext {
   readonly platform: PlatformFamily;
   /** The settings as the app applies them: defaults, the user's, the admin's locks on top. */
   readonly settings: Settings;
+  /** The user's own settings, before the plugin's; null until they are read. */
+  readonly stored: Partial<Settings> | null;
   /** What the plugin sent under the app's names; undefined with no plugin, or before it answers. */
   readonly plugin: PluginLockableSettings | undefined;
   /** What renders the video: the native chrome, or the classic controls. */
@@ -62,7 +64,7 @@ export interface RowState<K extends SettingKey> {
   readonly canOpen: boolean;
   /** What a reset brings the row back to. */
   readonly referenceValue: Settings[K];
-  /** A reset would change the value; never on a locked row, which it leaves alone. */
+  /** The user has a value of their own, not the reference; never on a locked row, which a reset leaves alone. */
   readonly changed: boolean;
   /** The audio language picker offers the original language (Jellyfin 12 and later). */
   readonly offersOriginalLanguage: boolean;
@@ -140,17 +142,6 @@ const sameValue = (a: unknown, b: unknown): boolean => {
   );
 };
 
-/** What the plugin sends unlocked, as the app reads it; undefined when that is nothing. */
-const offeredValue = <K extends SettingKey>(
-  key: K,
-  context: RowContext,
-): Settings[K] | undefined => {
-  const served = context.plugin?.[key];
-  if (!served || served.locked) return undefined;
-  const value = context.normalize(key, served.value);
-  return hasMeaningfulSettingValue(value) ? (value as Settings[K]) : undefined;
-};
-
 /**
  * The server's free default when it gives one, otherwise the app's. A secret
  * resets to empty. A key the plugin does not declare has no default of its
@@ -165,7 +156,10 @@ const referenceFor = <K extends SettingKey>(
   if (entry.secret) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
   if (entry.plugin?.notDeclared || entry.plugin?.onlyLocked) return appDefault;
-  return offeredValue(key, context) ?? appDefault;
+  const served = context.plugin?.[key];
+  if (!served || served.locked) return appDefault;
+  const value = context.normalize(key, served.value);
+  return hasMeaningfulSettingValue(value) ? (value as Settings[K]) : appDefault;
 };
 
 export const resolveRow = <K extends SettingKey>(
@@ -193,8 +187,9 @@ export const resolveRow = <K extends SettingKey>(
 
   const value = context.settings[key];
   const referenceValue = referenceFor(key, entry, context);
-  // Emptied by a reset, a secret shows the one the server offers again.
-  const afterReset = entry.secret ? offeredValue(key, context) : referenceValue;
+  // A secret the server offers shows with nothing stored: only a stored one,
+  // the same key included, is the user's to reset.
+  const resettable = entry.secret ? context.stored?.[key] : value;
 
   return {
     key,
@@ -208,7 +203,7 @@ export const resolveRow = <K extends SettingKey>(
     disabledReason,
     canOpen: visible && !locked && !waiting,
     referenceValue,
-    changed: !locked && !sameValue(value, afterReset),
+    changed: !locked && !sameValue(resettable, referenceValue),
     offersOriginalLanguage:
       key === "defaultAudioLanguage" &&
       supportsOriginalAudioLanguage(context.serverVersion),

@@ -164,6 +164,44 @@ it("writes any other setting to the app's own settings", async () => {
   expect(updateMediaSettings).not.toHaveBeenCalled();
 });
 
+// Only a key the user stored is theirs to reset, the server's own one included:
+// left in storage, it would stay for the next account on the device.
+describe("a secret the server offers unlocked", () => {
+  const rowWith = (seerrApiKey: string | undefined) => {
+    store.set(settingsAtom, { ...defaultValues, seerrApiKey });
+    store.set(pluginSettingsAtom, {
+      seerrApiKey: { locked: false, value: "served-key" },
+    } as never);
+    return rowFor("seerrApiKey");
+  };
+
+  it.each([
+    ["left alone", undefined, "served-key", false],
+    ["typed the same", "served-key", "served-key", true],
+    ["typed another", "my-key", "my-key", true],
+  ])("%s, reads as it should", async (_label, own, value, changed) => {
+    const { result } = await rowWith(own);
+
+    expect(result.current).toMatchObject({ value, changed });
+  });
+
+  it.each(["served-key", "my-key"])(
+    "leaves nothing of %s in storage after a reset, and no change to mark",
+    async (own) => {
+      const { result } = await rowWith(own);
+
+      await act(async () => result.current.set(result.current.referenceValue));
+
+      expect(storage.getString(SETTINGS_KEY)).not.toMatch(/-key"/);
+      expect(store.get(settingsAtom)?.seerrApiKey).toBeUndefined();
+      expect(result.current).toMatchObject({
+        value: "served-key",
+        changed: false,
+      });
+    },
+  );
+});
+
 // A value an older build stored, outside today's bounds or choices, shows as
 // it is and is not written back over when the row mounts.
 it("shows a stored value outside today's choices without rewriting it", async () => {
