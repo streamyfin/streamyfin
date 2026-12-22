@@ -863,6 +863,31 @@ describe("the integrations page", () => {
       client.clear();
     });
 
+    it("leaves Streamystats off when it is turned off meanwhile", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+      expect(field().props.value).toBe("");
+
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe("");
+      expect(field().props.value).toBe("");
+      expect(
+        screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
+      ).toBeNull();
+    });
+
+    it("leaves Streamystats off when it is turned off, then the page left", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+      await screen.unmount();
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe("");
+    });
+
     it("shows the address in force on a page opened again", async () => {
       await renderPage("integrations");
       await typeInto(KEY, "stats.example.com");

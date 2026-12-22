@@ -1,7 +1,7 @@
 /**
  * The pages of the "Connections" section, drawn from the settings layout.
  */
-import { useAtomValue } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, StyleSheet, View } from "react-native";
@@ -12,7 +12,7 @@ import { useIntegrationHeaders } from "@/hooks/useIntegrationHeaders";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useServerUrlResolver } from "@/hooks/useServerUrlResolver";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { useSettings } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
 import type { IntegrationKey } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { reachabilityProbe } from "@/utils/serverUrl/probes/reachability";
@@ -73,13 +73,15 @@ export const NetworkSettingsPage = () => {
   );
 };
 
-type UrlIntegration = Extract<IntegrationKey, "streamystats" | "marlin">;
-
-/** The families of queries that read an integration's address. */
-const URL_READERS: Record<UrlIntegration, readonly string[]> = {
-  streamystats: ["search", "streamystats"],
-  marlin: ["search"],
-};
+/** The setting that holds an integration's address, and the families of queries that read it. */
+const URLS = {
+  streamystats: {
+    key: "streamyStatsServerUrl",
+    readers: ["search", "streamystats"],
+  },
+  marlin: { key: "marlinServerUrl", readers: ["search"] },
+} as const;
+type UrlIntegration = keyof typeof URLS;
 
 /**
  * The last save of each integration's address. Kept outside the field: a page
@@ -101,6 +103,7 @@ const IntegrationUrlField = ({
   onChange,
   ...field
 }: TextRowProps & { readonly integration: UrlIntegration }) => {
+  const store = useStore();
   const queryClient = useNetworkAwareQueryClient();
   // Without the integration's headers, a server behind a gateway answers 403.
   const { resolveOptions } = useIntegrationHeaders(integration);
@@ -109,8 +112,13 @@ const IntegrationUrlField = ({
     resolveOptions,
     true,
   );
-  // The address typed, shown until the one that answers replaces it.
-  const [resolving, setResolving] = useState<string | null>(null);
+  // The address typed, shown until the one that answers replaces it, or until
+  // the setting changes under it: Streamystats turned off, a lock.
+  const [resolving, setResolving] = useState<{
+    readonly typed: string;
+    readonly over: string | undefined;
+  } | null>(null);
+  const overtaken = resolving !== null && resolving.over !== value;
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
@@ -129,15 +137,23 @@ const IntegrationUrlField = ({
       onChange("");
       return;
     }
-    setResolving(typed);
+    // Read from the store, not this render: the page can be gone at the answer.
+    const inForce = () =>
+      store.get(effectiveSettingsAtom)[URLS[integration].key];
+    const before = inForce();
+    setResolving({ typed, over: value });
     const result = await resolver.resolve(raw);
     // A newer address was saved, here or on the page opened again: it writes.
     if (lastSave[integration] !== save) return;
     setResolving(null);
+    if (inForce() !== before) {
+      resolver.reset();
+      return;
+    }
     onChange(result.ok ? result.url : raw.replace(/\/$/, ""));
     // The page asks its readers again itself, while it is there.
     if (!left.current) return;
-    for (const family of URL_READERS[integration]) {
+    for (const family of URLS[integration].readers) {
       queryClient.invalidateQueries({ queryKey: [family] });
     }
   };
@@ -146,11 +162,13 @@ const IntegrationUrlField = ({
     <View>
       <TextRow
         {...field}
-        value={resolving ?? value}
+        value={resolving && !overtaken ? resolving.typed : value}
         keyboardType='url'
         onChange={write}
       />
-      <ServerUrlStatusText state={resolver} style={styles.status} />
+      {overtaken ? null : (
+        <ServerUrlStatusText state={resolver} style={styles.status} />
+      )}
     </View>
   );
 };
