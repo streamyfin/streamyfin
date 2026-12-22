@@ -100,11 +100,14 @@ export const createPhoneOutput = (deps: {
     upcomingGeneration += 1;
     const generation = upcomingGeneration;
     const [next] = upcoming;
-    if (!next) {
+    const armedKey = nextTrackId === null ? null : keyOfTrack.get(nextTrackId);
+    // Another entry comes next: the one armed leaves the slot at once, or the
+    // engine would advance to it while the new one resolves.
+    if (!next || (armedKey !== null && armedKey !== next.key)) {
       nextTrackId = null;
       await audioSetNext(null);
-      return;
     }
+    if (!next) return;
     const isCurrent = () => generation === upcomingGeneration;
     const track = await resolveFor(next, "next", isCurrent);
     // Asked again: what heard the announcement may have stopped the output.

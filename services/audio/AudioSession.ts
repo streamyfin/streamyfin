@@ -585,6 +585,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       void startCurrent(0, true);
       return;
     }
+    // The next entry was still opening, so the output had nothing to advance
+    // to: it starts now. A TV ends with its queue in hand when its own timer
+    // stops it there.
+    if (armedNextKey !== null && !output.reportsItself) {
+      queue = advanceTo(queue, armedNextKey);
+      persistQueue();
+      void startCurrent(0, playWhenReady);
+      return;
+    }
     started = false;
     armedNextKey = null;
     playWhenReady = false;

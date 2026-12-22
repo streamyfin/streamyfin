@@ -352,6 +352,31 @@ describe("the audio session", () => {
   });
 
   // D-M9: after the end, play started nothing or the first track.
+  // The engine has no next track while it opens: it ends instead of advancing.
+  it("a track that ends while the next one still opens goes on with it", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    session.removeAt(1);
+    await flush();
+    reset();
+
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k2"]);
+    expect(reports()).toEqual(["stop k0 1999000000", "start k2 0"]);
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+  });
+
+  // Its own timer stops it at the end of a track, the queue still in hand.
+  it("a TV that ends with a next track in hand stays there", async () => {
+    const { session, output } = setup({ id: "cast", reportsItself: true });
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    expect(startsOf(output)).toHaveLength(1);
+    expect(session.getSnapshot().state).toBe("ended");
+  });
+
   it("the end of the queue reports a stop, and play starts the last track again", async () => {
     const { session, output, reports, reset } = setup();
     await session.playEntries("music", items("a", "b"), { index: 1 });

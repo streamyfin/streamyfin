@@ -103,6 +103,35 @@ describe("the phone output", () => {
     expect(loaded("setNext").map((track) => track?.url)).toEqual(["stream:c"]);
   });
 
+  // Left in the slot, the track removed played while the new one resolved.
+  it("a track no longer next leaves the slot before the new one resolves", async () => {
+    let open = () => {};
+    const { output, loaded } = setup((target) =>
+      target.key === "k1"
+        ? Promise.resolve(resolvedFor(target))
+        : new Promise((resolve) => {
+            open = () => resolve(resolvedFor(target));
+          }),
+    );
+    const slot = () => loaded("setNext").map((track) => track?.url ?? null);
+    await output.setUpcoming([entry("k1", "b")]);
+
+    const replacing = output.setUpcoming([entry("k2", "c")]);
+    await flush();
+    expect(slot()).toEqual(["stream:b", null]);
+    open();
+    await replacing;
+    expect(slot()).toEqual(["stream:b", null, "stream:c"]);
+
+    // The same entry opened again (another address) stays until it is ready.
+    const again = output.setUpcoming([entry("k2", "c")]);
+    await flush();
+    expect(slot()).toHaveLength(3);
+    open();
+    await again;
+    expect(slot()).toEqual(["stream:b", null, "stream:c", "stream:c"]);
+  });
+
   it("a resolved track is announced before it plays", async () => {
     const { output, events, calls } = setup();
     let callsAtResolved: string[] = [];
