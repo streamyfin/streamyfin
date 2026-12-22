@@ -1,5 +1,5 @@
-import { useStore } from "jotai";
-import { useMemo } from "react";
+import { useAtomValue, useStore } from "jotai";
+import { useMemo, useRef } from "react";
 import { Platform } from "react-native";
 import {
   effectiveSettingsAtom,
@@ -9,6 +9,7 @@ import {
   pluginSettingsAtom,
   readPluginValue,
   type Settings,
+  settingsAtom,
   useSettings,
 } from "@/utils/atoms/settings";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
@@ -43,12 +44,14 @@ export interface SettingRow<K extends SettingKey> extends RowState<K> {
 
 const contextOf = (
   settings: Settings,
+  stored: Partial<Settings> | null,
   plugin: PluginLockableSettings | undefined,
   syncPlay: boolean,
   serverVersion: string | null,
 ): RowContext => ({
   platform: platformFamilyOf(Platform),
   settings,
+  stored,
   plugin,
   player: isNativeChromeActive(settings) ? "native" : "classic",
   engine: getActivePlayerType(settings),
@@ -70,9 +73,10 @@ export const useRowContext = ({
   serverVersion,
 }: Pick<SettingRowEnv, "syncPlay" | "serverVersion">): RowContext => {
   const { settings, pluginSettings } = useSettings();
+  const stored = useAtomValue(settingsAtom);
   return useMemo(
-    () => contextOf(settings, pluginSettings, syncPlay, serverVersion),
-    [settings, pluginSettings, syncPlay, serverVersion],
+    () => contextOf(settings, stored, pluginSettings, syncPlay, serverVersion),
+    [settings, stored, pluginSettings, syncPlay, serverVersion],
   );
 };
 
@@ -83,33 +87,39 @@ export const useSettingRow = <K extends SettingKey>(
 ): SettingRow<K> => {
   const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
-  const { syncPlay, serverVersion, updateMediaSettings } = env;
+  const stored = useAtomValue(settingsAtom);
+  const { syncPlay, serverVersion } = env;
+  const latestEnv = useRef(env);
+  latestEnv.current = env;
   const loading = env.loading?.has(key) === true;
 
   const state = useMemo(
     () =>
       resolveRow(
         key,
-        contextOf(settings, pluginSettings, syncPlay, serverVersion),
+        contextOf(settings, stored, pluginSettings, syncPlay, serverVersion),
       ),
-    [key, settings, pluginSettings, syncPlay, serverVersion],
+    [key, settings, stored, pluginSettings, syncPlay, serverVersion],
   );
 
   const set = (value: Settings[K]) => {
     // Read at the write, not from this render: a picker left open calls the
-    // set of an earlier one, and a lock may have landed since.
+    // set of an earlier one, and a lock may have landed since, or the page
+    // may have changed.
+    const page = latestEnv.current;
     const now = resolveRow(
       key,
       contextOf(
         store.get(effectiveSettingsAtom),
+        store.get(settingsAtom),
         store.get(pluginSettingsAtom),
-        syncPlay,
-        serverVersion,
+        page.syncPlay,
+        page.serverVersion,
       ),
     );
-    if (!now.canOpen || loading) return;
+    if (!now.canOpen || page.loading?.has(key)) return;
     const update = { [key]: value } as Partial<Settings>;
-    if (writesToProfile(key)) updateMediaSettings(update);
+    if (writesToProfile(key)) page.updateMediaSettings(update);
     else updateSettings(update);
   };
 

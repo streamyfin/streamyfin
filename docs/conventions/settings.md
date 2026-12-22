@@ -54,6 +54,7 @@ row on the settings screens of the platforms it shows on, the TV's included.
 | A choice for a member of the type | `bun run typecheck`, at the `selectOf` call ("Expected N arguments") |
 | A reason for a hidden platform | `utils/settings/registry.test.ts`, "says why KEY is hidden where it is" |
 | The row | `utils/settings/layout.test.ts`, "places KEY once where it shows" |
+| The counts, when a setting is added or moved | `utils/settings/registry.test.ts`, "has one entry per setting, four of them internal", and `utils/settings/layout.test.ts`, "shows on PAGE N settings on a phone and N on a TV" and the total below it |
 | A text in `en.json` | `utils/settings/registry.test.ts`, "names every text it shows in en.json", and `bun run i18n:check` |
 | `tsType` | `scripts/settings-manifest.test.ts`: the manifest build stops on "KEY: a setting of kind ... needs its tsType" |
 | A wrong `tsType` | `scripts/settings-manifest.test.ts`, "is the text of KEY in type Settings" |
@@ -102,7 +103,7 @@ Then two families of fields:
 - **Presentation**: `title` and `description` in English, `page`, `group`, `platforms`,
   `control` with its choices, `bounds`, `step`, `unit`, `dependsOn`, `internal`, `scope`.
   The plugin takes a change here at its next regeneration; a label changed in the app
-  needs no plugin PR.
+  needs no plugin PR, unless it names a choice in `options`, which is contract.
 
 The first nine fields of each setting, in that order and written with two spaces and a
 final newline, are byte for byte the plugin's `AppSettingsManifest.json`

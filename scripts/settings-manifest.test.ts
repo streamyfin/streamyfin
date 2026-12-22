@@ -65,9 +65,8 @@ describe("the settings manifest", () => {
     expect(manifest.schema).toBe(1);
   });
 
-  it("lists the 103 settings, sorted by key", () => {
+  it("lists the settings sorted by key", () => {
     const keys = manifest.settings.map((one) => one.key);
-    expect(keys).toHaveLength(103);
     expect(keys).toEqual([...keys].sort());
   });
 
@@ -140,7 +139,6 @@ describe("the settings manifest", () => {
     const members = settingsTypeTexts();
 
     it("has one setting per member of type Settings", () => {
-      expect(members).toHaveLength(103);
       expect(manifest.settings.map((one) => one.key)).toEqual(
         members.map(([key]) => key).sort(),
       );
@@ -172,11 +170,19 @@ describe("the projection for the plugin", () => {
     );
   });
 
-  it.each(legacy.map((entry) => [entry.key, Object.keys(entry)]))(
-    "writes %s with the nine fields in order, and nothing else",
-    (_key, fields) => {
-      expect(fields.slice(0, 7)).toEqual(NINE.slice(0, 7));
-      expect(fields).toEqual(NINE.filter((field) => fields.includes(field)));
+  // Expected from the manifest, not from the projection: a field it drops or
+  // fills with another one's value has to fail here.
+  it.each(legacy.map((entry, index) => [entry.key, entry, index] as const))(
+    "writes %s with the manifest's nine fields in order, and nothing else",
+    (_key, entry, index) => {
+      const source = written.settings[index];
+      expect(Object.keys(entry).slice(0, 7)).toEqual(NINE.slice(0, 7));
+      expect(Object.entries(entry)).toEqual(
+        NINE.filter((field) => field in source).map((field) => [
+          field,
+          source[field],
+        ]),
+      );
     },
   );
 
