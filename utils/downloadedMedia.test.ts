@@ -1,5 +1,8 @@
 import { File } from "expo-file-system";
-import { DOWNLOAD_MEDIA_MAX_BOXES } from "@/constants/Downloads";
+import {
+  DOWNLOAD_MEDIA_MAX_BOX_BYTES,
+  DOWNLOAD_MEDIA_MAX_BOXES,
+} from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import {
@@ -155,6 +158,17 @@ describe("a transcode nothing can be proven about is kept", () => {
     [
       "a 64-bit size of zero",
       concatBytes(HEADER, largeBox("mdat", 0, new Uint8Array(16))),
+    ],
+    [
+      "a fragment header too large to load",
+      concatBytes(
+        HEADER,
+        moof(
+          traf(tfhd(1), tfdt(0), trun([1000])),
+          box("free", new Uint8Array(DOWNLOAD_MEDIA_MAX_BOX_BYTES)),
+        ),
+        mdat(),
+      ),
     ],
     [
       "more boxes than are looked at",

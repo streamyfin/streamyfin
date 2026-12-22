@@ -12,6 +12,9 @@ export const DOWNLOAD_MISSING_MEDIA_FRACTION = 0.1;
 // Boxes looked at before a file is left unchecked, so that reading it cannot hold the JS thread
 // for long. A film copied from a Blu-ray has a fragment, two boxes, for each second or so.
 export const DOWNLOAD_MEDIA_MAX_BOXES = 40_000;
+// The largest header loaded from a finished download. They are kilobytes; a damaged file can claim
+// gigabytes, and running out of memory would kill the app at every launch.
+export const DOWNLOAD_MEDIA_MAX_BOX_BYTES = 16 * 1024 * 1024;
 
 // Names of what a download writes next to its video. The writer and the cleanup both go
 // through the builders in providers/Downloads/utils.ts, so a rename cannot leave the cleanup

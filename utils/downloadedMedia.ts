@@ -1,6 +1,7 @@
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { type File, type FileHandle, FileMode } from "expo-file-system";
 import {
+  DOWNLOAD_MEDIA_MAX_BOX_BYTES,
   DOWNLOAD_MEDIA_MAX_BOXES,
   DOWNLOAD_MIN_COMPLETION_FRACTION,
   DOWNLOAD_MISSING_MEDIA_FRACTION,
@@ -106,8 +107,8 @@ function fragmentEnd(moof: DataView, moov: DataView): number {
  * fragment are read. False when nothing can be said, as for any other container.
  */
 function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
-  let moov: DataView | undefined;
-  let lastMoof: { offset: number; size: number } | undefined;
+  let moov: { offset: number; size: number } | undefined;
+  let lastMoof: typeof moov;
   let hasMedia = false;
   let lastType: string | undefined;
 
@@ -126,7 +127,7 @@ function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
       offset: at + box.headerSize,
       size: box.size - box.headerSize,
     };
-    if (box.type === "moov") moov = readAt(handle, body.offset, body.size);
+    if (box.type === "moov") moov = body;
     if (box.type === "moof") lastMoof = body;
     if (box.type === "mdat" && body.size > 0) hasMedia = true;
     lastType = box.type;
@@ -136,8 +137,13 @@ function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
   if (!moov || !hasMedia || lastType === "moof") return true;
   // Without fragments, the declared sizes were all there is to check, and they hold.
   if (!lastMoof || !runtime) return false;
-  const moof = readAt(handle, lastMoof.offset, lastMoof.size);
-  const missing = runtime - fragmentEnd(moof, moov);
+  if (Math.max(moov.size, lastMoof.size) > DOWNLOAD_MEDIA_MAX_BOX_BYTES) {
+    return false;
+  }
+  const [moovBody, moofBody] = [moov, lastMoof].map(({ offset, size }) =>
+    readAt(handle, offset, size),
+  );
+  const missing = runtime - fragmentEnd(moofBody, moovBody);
   return (
     missing >
     Math.max(
