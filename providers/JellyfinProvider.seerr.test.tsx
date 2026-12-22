@@ -5,7 +5,10 @@ import MockAdapter from "axios-mock-adapter";
 import * as SecureStore from "expo-secure-store";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import { SEERR_USER_STORAGE_KEY } from "@/constants/Seerr";
+import {
+  SEERR_COOKIES_STORAGE_KEY,
+  SEERR_USER_STORAGE_KEY,
+} from "@/constants/Seerr";
 import { useSeerr } from "@/hooks/useSeerr";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
@@ -42,6 +45,9 @@ const askedOfSeerr = () =>
 const signInsAskedOfSeerr = () =>
   askedOfSeerr().filter((url) => !url.endsWith("/settings/public"));
 
+const keySent = ({ headers }: { headers?: unknown }) =>
+  (headers as Record<string, unknown> | undefined)?.["X-Api-Key"];
+
 const seerrPasswords = () =>
   [...secureStoreValues.keys()].filter((key) => /seerr/i.test(key));
 
@@ -66,6 +72,7 @@ const signedInAtLaunch = () => {
 // The signed-in Seerr user outlives a test, and with one there is nothing to
 // sign in.
 let leaveSeerr: (() => void) | undefined;
+let enterSeerr: ReturnType<typeof useSeerr>["setSeerrUser"] | undefined;
 let seerr: ReturnType<typeof useSeerr> | undefined;
 
 const renderProvider = async () => {
@@ -75,6 +82,7 @@ const renderProvider = async () => {
     seerr = useSeerr();
     const { setSeerrUser } = seerr;
     leaveSeerr = () => setSeerrUser(undefined);
+    enterSeerr = setSeerrUser;
     return null;
   };
   const client = new QueryClient({
@@ -168,10 +176,24 @@ describe("the Seerr sign-in with the plugin's API key", () => {
     expect(askedOfSeerr()).toEqual([]);
   });
 
-  // The stored settings load just after the first render. Until then the
-  // plugin's address stands in for the user's own, and got the first attempt.
-  test("goes to the user's own Seerr, not to the plugin's before the settings load", async () => {
+  // The key opens the whole of the admin's Seerr. The stored settings load just
+  // after the first render, and until then the plugin's address stands in for
+  // the user's own: nothing leaves for that one either.
+  test("gives the plugin's key to no other Seerr", async () => {
     storedSettings({ autoLoginSeerr: true, seerrServerUrl: OWN_SEERR });
+
+    await renderProvider();
+    await settle();
+
+    expect(askedOfSeerr()).toEqual([]);
+  });
+
+  test("goes to the user's own Seerr with the key they typed", async () => {
+    storedSettings({
+      autoLoginSeerr: true,
+      seerrServerUrl: OWN_SEERR,
+      seerrApiKey: "my-key",
+    });
 
     await renderProvider();
     await settle();
@@ -179,6 +201,32 @@ describe("the Seerr sign-in with the plugin's API key", () => {
     expect(signInsAskedOfSeerr()).toEqual([
       `${OWN_SEERR}/api/v1/user/jellyfin/user-1`,
     ]);
+    expect(server.history.get.map(keySent)).not.toContain("key");
+  });
+
+  test("goes to the plugin's Seerr however its address was saved", async () => {
+    storedSettings({ autoLoginSeerr: true, seerrServerUrl: `${SEERR}/` });
+
+    await renderProvider();
+    await settle();
+
+    expect(server.history.get.map(keySent)).toContain("key");
+  });
+
+  // Signed in there with their password: the session is the cookie's.
+  test("sends no key with the requests of a session on the user's own Seerr", async () => {
+    storedSettings({ autoLoginSeerr: true, seerrServerUrl: OWN_SEERR });
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=own"]);
+    await renderProvider();
+
+    await act(async () => enterSeerr?.({ id: 7 } as never));
+    await settle();
+
+    const sent = server.history.get.filter(
+      ({ baseURL }) => baseURL === OWN_SEERR,
+    );
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.map(keySent)).toEqual(sent.map(() => undefined));
   });
 });
 

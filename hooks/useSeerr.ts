@@ -30,6 +30,7 @@ import {
   titleOf,
   yearOf,
 } from "@/utils/seerr/media";
+import { seerrKeyFor } from "@/utils/seerr/pluginKey";
 import { isSeerrQuery, touchedByRequest } from "@/utils/seerr/queries";
 import { endsSeerrSession, sendSeerrRequest } from "@/utils/seerr/requestFlow";
 import { seerrQueryString } from "@/utils/seerr/search";
@@ -752,14 +753,18 @@ export const useSeerrImageCache = (client: SeerrApi | undefined) => {
 };
 
 export const useSeerr = () => {
-  const { settings, updateSettings } = useSettings();
+  const { settings, updateSettings, pluginSettings } = useSettings();
+  const apiKey = seerrKeyFor(
+    settings?.seerrServerUrl,
+    settings?.seerrApiKey,
+    pluginSettings,
+  );
   const [seerrUser, setSeerrUser] = useAtom(seerrUserAtom);
   const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
   const queryClient = useNetworkAwareQueryClient();
 
   const client = useMemo(() => {
     const cookies = storage.get<string[]>(SEERR_COOKIES_STORAGE_KEY);
-    const apiKey = settings?.seerrApiKey;
     if (settings?.seerrServerUrl && seerrUser && (cookies || apiKey)) {
       const api = new SeerrApi(
         settings.seerrServerUrl,
@@ -771,12 +776,7 @@ export const useSeerr = () => {
     }
     return undefined;
     // customHeadersVersion: rebuild the client when the headers change.
-  }, [
-    settings?.seerrServerUrl,
-    settings?.seerrApiKey,
-    seerrUser,
-    customHeadersVersion,
-  ]);
+  }, [settings?.seerrServerUrl, apiKey, seerrUser, customHeadersVersion]);
   const seerrApi = useSeerrImageCache(client);
 
   const clearAllSeerrData = useCallback(async () => {

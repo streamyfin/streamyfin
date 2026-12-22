@@ -80,6 +80,7 @@ import {
   saveAccountCredential,
   updateAccountToken,
 } from "@/utils/secureCredentials";
+import { seerrKeyFor } from "@/utils/seerr/pluginKey";
 import { deleteSeerrPassword, saveSeerrPassword } from "@/utils/seerrPassword";
 import { signInWithQuickConnect } from "@/utils/seerrQuickConnect";
 import {
@@ -208,6 +209,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   const [user, setUser] = useAtom(userAtom);
   const {
     settings,
+    pluginSettings,
     setPluginSettings,
     forgetPluginSignIns,
     refreshStreamyfinPluginSettings,
@@ -235,6 +237,11 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // turn this on and give the plugin's address in place of the user's own.
   const settingsLoaded = useAtomValue(settingsAtom) !== null;
   const autoLoginSeerr = settings?.autoLoginSeerr !== false;
+  const seerrApiKey = seerrKeyFor(
+    settings?.seerrServerUrl,
+    settings?.seerrApiKey,
+    pluginSettings,
+  );
   useEffect(() => {
     if (!user?.Id) {
       // Logout invalidates the guard so the next login may connect again.
@@ -243,11 +250,10 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     }
     if (!settingsLoaded || !autoLoginSeerr) return;
     const serverUrl = settings?.seerrServerUrl;
-    const apiKey = settings?.seerrApiKey;
     // The API-key path. Without a key, the passwordless launch sign-in is
     // SeerrAutoLogin's; gating this on the key keeps the two from both
     // running Quick Connect for the same user and racing to open a session.
-    if (!serverUrl || !apiKey || seerrUser) return;
+    if (!serverUrl || !seerrApiKey || seerrUser) return;
     const attemptKey = `${serverUrl}:${user.Id}`;
     if (seerrAutoConnectAttempt.current === attemptKey) return;
     seerrAutoConnectAttempt.current = attemptKey;
@@ -259,7 +265,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     const seerr = new SeerrApi(
       serverUrl,
       getIntegrationHeaders("seerr"),
-      apiKey,
+      seerrApiKey,
       stillCurrent,
     );
     void signInToSeerrWithApiKey({
@@ -277,7 +283,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     settingsLoaded,
     autoLoginSeerr,
     settings?.seerrServerUrl,
-    settings?.seerrApiKey,
+    seerrApiKey,
     seerrUser,
     setSeerrUser,
   ]);
