@@ -168,12 +168,40 @@ export const moof = (...trafs: Uint8Array[]) => box("moof", ...trafs);
 
 export const mdat = (bytes = 16) => box("mdat", new Uint8Array(bytes));
 
+/** One track's list of fragments. Each entry ends in three numbers of `numberBytes` bytes. */
+export const tfra = (
+  moofOffsets: number[],
+  {
+    version = 1,
+    numberBytes = 1,
+  }: { version?: 0 | 1; numberBytes?: 1 | 4 } = {},
+) => {
+  const wide = version === 1 ? uint64Bytes : uint32Bytes;
+  return fullBox(
+    "tfra",
+    version,
+    0,
+    uint32Bytes(1),
+    uint32Bytes(numberBytes === 4 ? 0b111111 : 0),
+    uint32Bytes(moofOffsets.length),
+    ...moofOffsets.map((offset) =>
+      concatBytes(wide(0), wide(offset), new Uint8Array(3 * numberBytes)),
+    ),
+  );
+};
+
+/** The index ffmpeg ends a fragmented file with. Its own size is its last word. */
+export const mfra = (...tracks: Uint8Array[]) => {
+  const size = 8 + concatBytes(...tracks).length + 16;
+  return box("mfra", ...tracks, fullBox("mfro", 0, 0, uint32Bytes(size)));
+};
+
 /**
  * A fragmented MP4 whose media timeline ends at `mediaSeconds`: a 2 s fragment
  * at a time, each with one sample of that length, the way a progressive
  * transcode writes them. `runtimeSeconds` is not stored in the file (an empty
  * fragmented moov carries no duration) - it is only what the spec passes to
- * the probe alongside.
+ * the probe alongside. `indexed` ends it with the index of its fragments.
  */
 export function transcodedMp4({
   mediaSeconds,
@@ -181,22 +209,26 @@ export function transcodedMp4({
   fragmentSeconds = 2,
   trackId = 1,
   trunCarriesDurations = true,
+  indexed = false,
 }: {
   mediaSeconds: number;
   timescale?: number;
   fragmentSeconds?: number;
   trackId?: number;
   trunCarriesDurations?: boolean;
+  indexed?: boolean;
 }): Uint8Array {
   if (fragmentSeconds <= 0) {
     throw new Error("fragmentSeconds must be positive, or the loop never ends");
   }
   const parts: Uint8Array[] = [ftyp(), moov(trak(trackId, timescale), mvex())];
+  const moofOffsets: number[] = [];
+  let written = concatBytes(...parts).length;
   let start = 0;
   while (start < mediaSeconds) {
     const duration = Math.min(fragmentSeconds, mediaSeconds - start);
     const sampleDuration = Math.round(duration * timescale);
-    parts.push(
+    const fragment = concatBytes(
       moof(
         traf(
           tfhd(trackId, trunCarriesDurations ? undefined : sampleDuration),
@@ -208,7 +240,11 @@ export function transcodedMp4({
       ),
       mdat(),
     );
+    parts.push(fragment);
+    moofOffsets.push(written);
+    written += fragment.length;
     start += duration;
   }
+  if (indexed) parts.push(mfra(tfra(moofOffsets)));
   return concatBytes(...parts);
 }

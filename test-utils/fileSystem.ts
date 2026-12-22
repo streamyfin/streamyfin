@@ -6,6 +6,8 @@ const contents = new Map<string, Uint8Array>();
 const downloaded: { url: string; destination: string }[] = [];
 /** Handles opened and not yet closed, so a spec can prove they are released. */
 let openHandles = 0;
+/** Reads made through every handle, so a spec can prove a check stays cheap. */
+let handleReads = 0;
 /** Makes a handle's size getter report null, as a failed native query does. */
 let unreadableHandleSizes = false;
 
@@ -68,6 +70,7 @@ class FakeFileHandle {
     if (this.closed || this.offset === null) {
       throw new Error("The file handle is closed");
     }
+    handleReads += 1;
     const start = this.offset;
     const end = Math.min(start + length, sizeOf(this.location));
     this.offset = end;
@@ -220,6 +223,8 @@ export const fakeFiles = {
     void contents.set(withoutTrailingSlash(path), bytes),
   /** File handles opened and not yet closed. */
   openHandles: () => openHandles,
+  /** Reads made through file handles so far. */
+  handleReads: () => handleReads,
   /** Makes a handle's size query fail (report null) until cleared. */
   setHandleSizeUnreadable: (value: boolean) => {
     unreadableHandleSizes = value;
@@ -235,6 +240,7 @@ export const fakeFiles = {
     sizes.clear();
     contents.clear();
     openHandles = 0;
+    handleReads = 0;
     unreadableHandleSizes = false;
   },
 };

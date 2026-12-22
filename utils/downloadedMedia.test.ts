@@ -10,11 +10,13 @@ import {
   concatBytes,
   ftyp,
   mdat,
+  mfra,
   moof,
   moov,
   mvex,
   tfdt,
   tfhd,
+  tfra,
   traf,
   trak,
   transcodedMp4,
@@ -194,6 +196,72 @@ describe("a transcode nothing can be proven about is kept", () => {
   it("a file whose size cannot be read", () => {
     fakeFiles.setHandleSizeUnreadable(true);
     expect(transcodeIncomplete(HEADER, 60)).toBe(false);
+  });
+});
+
+// Reading every box of a five-hour film, two per fragment, froze the app for seconds.
+describe("a transcode that ends with an index of its fragments", () => {
+  const FEW_READS = 12;
+  const indexed = (mediaSeconds: number) =>
+    transcodedMp4({ mediaSeconds, indexed: true });
+  const plain = transcodedMp4({ mediaSeconds: 3600 });
+  const short = transcodedMp4({ mediaSeconds: 1000 });
+  const moofOffsets = (bytes: Uint8Array) => {
+    const text = Array.from(bytes, (byte) => String.fromCharCode(byte)).join(
+      "",
+    );
+    return [...text.matchAll(/moof/g)].map(({ index }) => index - 4);
+  };
+
+  it("is kept after a few reads when it reaches the runtime", () => {
+    expect(transcodeIncomplete(indexed(3600), 3600)).toBe(false);
+    expect(fakeFiles.handleReads()).toBeLessThanOrEqual(FEW_READS);
+  });
+
+  // A server that stops early still writes the index: it is no proof of a whole file.
+  it("is rejected after a few reads when it stops early", () => {
+    expect(transcodeIncomplete(indexed(1000), 3600)).toBe(true);
+    expect(fakeFiles.handleReads()).toBeLessThanOrEqual(FEW_READS);
+  });
+
+  it.each<[string, (offsets: number[]) => Uint8Array]>([
+    ["32-bit places", (offsets) => mfra(tfra(offsets, { version: 0 }))],
+    ["wide numbers", (offsets) => mfra(tfra(offsets, { numberBytes: 4 }))],
+    [
+      "a track that ends sooner, and one without entries",
+      (offsets) => mfra(tfra(offsets), tfra(offsets.slice(0, 3)), tfra([])),
+    ],
+  ])("reads an index with %s", (_, index) => {
+    const withIndex = (bytes: Uint8Array) =>
+      concatBytes(bytes, index(moofOffsets(bytes)));
+    expect(transcodeIncomplete(withIndex(plain), 3600)).toBe(false);
+    expect(transcodeIncomplete(withIndex(short), 3600)).toBe(true);
+    expect(fakeFiles.handleReads()).toBeLessThanOrEqual(2 * FEW_READS);
+  });
+
+  it("is kept when only its last fragment has no media", () => {
+    const end = moof(traf(tfhd(1), tfdt(90_000 * 3600), trun([0])));
+    const bytes = concatBytes(plain, end, mdat(0));
+    const index = mfra(tfra([plain.length]));
+    expect(transcodeIncomplete(concatBytes(bytes, index), 3600)).toBe(false);
+  });
+
+  const lying = (size: number) =>
+    box("mfra", box("mfro", uint32Bytes(0), uint32Bytes(size)));
+  it.each<[string, Uint8Array]>([
+    ["points at no fragment", mfra(tfra([plain.length - 20]))],
+    ["points past the file", mfra(tfra([2 ** 40]))],
+    ["lists nothing", mfra(tfra([]))],
+    ["has no track", mfra()],
+    ["counts more entries than it holds", mfra(tfra([0]).fill(9, 20, 24))],
+    ["claims to be larger than the file", lying(2 ** 32 - 1)],
+    ["claims to be empty", lying(0)],
+    ["is cut", mfra(tfra(moofOffsets(plain))).slice(0, -6)],
+  ])("falls back to reading every box when the index %s", (_, index) => {
+    const cut = concatBytes(short, index);
+    expect(transcodeIncomplete(concatBytes(plain, index), 3600)).toBe(false);
+    expect(fakeFiles.handleReads()).toBeGreaterThan(3600);
+    expect(transcodeIncomplete(cut, 3600)).toBe(true);
   });
 });
 

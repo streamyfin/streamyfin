@@ -15,6 +15,8 @@ import { logAndCaptureError } from "@/utils/log";
 
 const LARGE_BOX_HEADER_BYTES = 16;
 const BOX_HEADER_BYTES = 8;
+/** The box a fragment index ends with, and so the file: its last word is the index's size. */
+const INDEX_END_BYTES = 16;
 /** The boxes that carry the media or describe it: a file that ends inside one was cut. */
 const MEDIA_BOXES = ["moov", "moof", "mdat"];
 
@@ -102,9 +104,51 @@ function fragmentEnd(moof: DataView, moov: DataView): number {
   return Math.max(...ends);
 }
 
+/** The place of the last fragment one track of the index lists, 0 when it lists none. */
+function lastEntry(tfra: DataView): number {
+  const entries = tfra.getUint32(12);
+  if (entries === 0) return 0;
+  const wide = tfra.getUint8(0) === 1;
+  // Each entry ends in three numbers of one to four bytes, two bits each to say how many.
+  const lengths = tfra.getUint32(8);
+  const numbers = [4, 2, 0].reduce(
+    (total, shift) => total + ((lengths >> shift) & 3) + 1,
+    0,
+  );
+  const at = 16 + (entries - 1) * ((wide ? 16 : 8) + numbers);
+  return wide ? uint64(tfra, at + 8) : tfra.getUint32(at + 4);
+}
+
+/**
+ * Where the last fragment starts, from the index ffmpeg ends a file with. Undefined when there
+ * is no index, or none to rely on: only a place that holds a fragment is worth going to.
+ */
+function lastFragment(handle: FileHandle, size: number): number | undefined {
+  try {
+    const end = readAt(handle, size - INDEX_END_BYTES, INDEX_END_BYTES);
+    if (boxHeader(end, 0).type !== "mfro") return undefined;
+    const indexSize = end.getUint32(12);
+    // A negative place must never reach the native handle, which takes an unsigned one on iOS.
+    if (indexSize > Math.min(size, DOWNLOAD_MEDIA_MAX_BOX_BYTES)) {
+      return undefined;
+    }
+    const indexStart = size - indexSize;
+    const index = child(readAt(handle, indexStart, indexSize), "mfra");
+    const at = Math.max(...children(index, "tfra").map(lastEntry));
+    if (!(at > 0 && at < indexStart)) return undefined;
+    const header = readAt(handle, at, LARGE_BOX_HEADER_BYTES);
+    return boxHeader(header, 0).type === "moof" ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Whether an MP4 lacks media it should hold. Only box headers, the movie header and the last
- * fragment are read. False when nothing can be said, as for any other container.
+ * fragment are read. The headers between those two are skipped when the file has an index: a
+ * long film has thousands, and reading them all froze the app. An index proves nothing more, as
+ * a server that stops early writes one too. False when nothing can be said, as for any other
+ * container.
  */
 function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
   let moov: { offset: number; size: number } | undefined;
@@ -132,6 +176,14 @@ function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
     if (box.type === "mdat" && body.size > 0) hasMedia = true;
     lastType = box.type;
     at += box.size;
+    if (box.type === "moov") {
+      const last = lastFragment(handle, size);
+      if (last !== undefined && last > at) {
+        at = last;
+        // The fragments skipped had some, whatever the last one holds.
+        hasMedia = true;
+      }
+    }
   }
 
   if (!moov || !hasMedia || lastType === "moof") return true;
@@ -159,9 +211,10 @@ function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
  * about is not incomplete, since the answer deletes it.
  *
  * A direct download is the source file, so its Size is the measure, and only when the response
- * is known to have had no length: with one, the HTTP stack already failed a short body, and Size
- * is as old as the last library scan. A transcode has no size: its bitrate is a cap that a
- * complete encode can stay far below, so the file itself is read.
+ * is known to have had no length: with one, the HTTP stack never passes a short body off as whole
+ * (Android fails it, iOS resumes it), and Size is as old as the last library scan. A transcode
+ * has no size: its bitrate is a cap that a complete encode can stay far below, so the file
+ * itself is read.
  *
  * Synchronous on purpose: the caller settles the download in the same turn, so no other event
  * can settle it in between, and iOS cannot suspend the app halfway through.
