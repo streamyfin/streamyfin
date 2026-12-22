@@ -612,8 +612,9 @@ const LibraryPage = () => {
         : null,
   });
   const places = itemsGrid.shown ?? NO_PLACES;
-  // On TV the grid has a button for it. A phone tells for as long as something
-  // is missing and the grid is there to be seen.
+  // On TV the grid has a button for it. A phone tells when the grid is there to
+  // be seen, and takes it back once nothing is missing. The message leaves by
+  // itself before that, as any other does: scrolling on asks again too.
   const isFocused = useIsFocused();
   useEffect(() => {
     if (Platform.isTV || !itemsGrid.failedAt || !isFocused) return;
