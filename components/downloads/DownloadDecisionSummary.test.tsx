@@ -14,6 +14,14 @@ jest.mock("react-native-gesture-handler", () => ({
   ScrollView: jest.requireActual("react-native").ScrollView,
 }));
 
+// The shared `t` drops its options; this one keeps the reasons in the sentence.
+jest.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { reasons?: string }) =>
+      options?.reasons ? `${key}: ${options.reasons}` : key,
+  }),
+}));
+
 const episode = (season: number, number: number): BaseItemDto => ({
   Id: `s${season}e${number}`,
   Type: "Episode",
@@ -71,7 +79,9 @@ describe("DownloadDecisionSummary", () => {
     );
 
     expect(
-      screen.getByText("item_card.download.decision_transcode"),
+      screen.getByText(
+        "item_card.download.decision_transcode: item_card.download.transcode_reasons.audio_codec_not_supported",
+      ),
     ).toBeTruthy();
   });
 
