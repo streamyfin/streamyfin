@@ -3,10 +3,11 @@ export type ServerProbeOutcome =
   | { status: "ok"; meta?: Record<string, unknown> }
   | { status: "wrong-service" }
   /**
-   * `answered`: the server replied, with an error. Left out, nothing is known
-   * to have answered.
+   * `answered`: the server replied, to refuse the request (a 403) or because
+   * it is failing (a 502, or a body that never ends). Left out, nothing is
+   * known to have answered.
    */
-  | { status: "unreachable"; answered?: boolean };
+  | { status: "unreachable"; answered?: "refused" | "failed" };
 
 /**
  * Validates one fully-qualified candidate URL for a given service.

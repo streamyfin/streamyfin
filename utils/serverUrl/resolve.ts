@@ -75,12 +75,12 @@ export async function resolveServerUrl(
       return { ok: true, url: candidates[i], meta: outcome.meta };
     }
     // Something answered, even if only to refuse: the headers stay off http,
-    // and the failure to report is this one.
-    if (
-      guarded &&
-      (outcome.status === "wrong-service" || outcome.answered === true)
-    ) {
-      return { ok: false, reason: "wrong-service" };
+    // and the failure to report is this one. A refusal can come from the
+    // headers themselves, so it is not reported as a server out of reach.
+    if (guarded && (outcome.status === "wrong-service" || outcome.answered)) {
+      const failed =
+        outcome.status === "unreachable" && outcome.answered === "failed";
+      return { ok: false, reason: failed ? "unreachable" : "wrong-service" };
     }
     outcomes.push(outcome);
   }
@@ -117,6 +117,8 @@ async function runProbe(
     return { status: "unreachable" };
   } finally {
     clearTimeout(timer);
+    // The outcome is known: close an answer the probe did not read to the end.
+    abort();
     parentSignal?.removeEventListener("abort", abort);
   }
 }
