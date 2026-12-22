@@ -33,7 +33,6 @@ final class MpvTrustAnchors {
     private let lock = NSLock()
     private var anchorsByKey: [String: [Data]] = [:]
     private var globalRevision: UInt64 = 0
-    private var revisionsByKey: [String: UInt64] = [:]
 
     init(
         cacheDirectory: URL? = nil,
@@ -49,19 +48,22 @@ final class MpvTrustAnchors {
     /// The CA file for `url`'s server. A missing path for HTTPS means iOS could
     /// not establish trust. The first call for a server can block for a handshake.
     func caFile(for url: URL) -> MpvTlsOptions.CaFileResolution {
+        resolve(for: url, askingAgain: false)
+    }
+
+    /// `askingAgain` asks the server whatever is cached, and replaces that only with an answer.
+    private func resolve(for url: URL, askingAgain: Bool) -> MpvTlsOptions.CaFileResolution {
         guard let key = MpvTlsOptions.serverKey(for: url) else { return .unavailable }
         let started = Date()
 
         // If trust changes during a handshake, discard its result and try once more.
         for _ in 0..<2 {
-            let (cached, startGlobal, startKeyRev) = lock.withLock {
-                (anchorsByKey[key], globalRevision, revisionsByKey[key] ?? 0)
-            }
+            let (cached, startGlobal) = lock.withLock { (askingAgain ? nil : anchorsByKey[key], globalRevision) }
             let anchors = cached ?? self.probe(url).map(MpvTlsOptions.anchors(ofChain:))
             let resolution: MpvTlsOptions.CaFileResolution? = lock.withLock {
-                guard globalRevision == startGlobal, (revisionsByKey[key] ?? 0) == startKeyRev else { return nil }
+                guard globalRevision == startGlobal else { return nil }
 
-                if let current = anchorsByKey[key] {
+                if !askingAgain, let current = anchorsByKey[key] {
                     return resolveFile(for: key, anchors: current, fromCache: true, started: started)
                 }
                 guard let anchors, !anchors.isEmpty else {
@@ -115,16 +117,6 @@ final class MpvTrustAnchors {
         }
     }
 
-    func invalidate(for urls: [URL]) {
-        let keys = Set(urls.compactMap { MpvTlsOptions.serverKey(for: $0) })
-        lock.withLock {
-            for key in keys {
-                revisionsByKey[key, default: 0] &+= 1
-                anchorsByKey.removeValue(forKey: key)
-            }
-        }
-    }
-
     func invalidateAll() {
         lock.withLock {
             globalRevision &+= 1
@@ -132,11 +124,22 @@ final class MpvTrustAnchors {
         }
     }
 
+    /// The CA file to try again with when the server's CAs are no longer `previousAnchors`. A server that cannot be
+    /// reached keeps the ones it had: a network drop fails a load just as a changed certificate does.
     func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> String? {
-        invalidate(for: [url])
-        let fresh = caFile(for: url)
+        let fresh = resolve(for: url, askingAgain: true)
         guard let path = fresh.path, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
         return path
+    }
+
+    /// The same, without holding the caller for the handshake: `completion` runs on `queue`.
+    func refreshIfChanged(
+        for url: URL, previousAnchors: [Data], on queue: DispatchQueue, completion: @escaping (String?) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let path = self.refreshIfChanged(for: url, previousAnchors: previousAnchors)
+            queue.async { completion(path) }
+        }
     }
 
     /// The chain iOS built and trusted for `url`'s server, server certificate first,

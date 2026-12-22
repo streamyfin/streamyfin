@@ -1119,6 +1119,32 @@ final class MPVLayerRenderer {
         }
     }
 
+    /// A load that failed on a cached CA file goes once more if the server's CAs changed. A server that is down takes
+    /// ten seconds to give up on, and this queue carries the pause, the stop and the next load: it is asked elsewhere.
+    private func retryAfterTlsFailure(_ handle: OpaquePointer, url: URL, generation: UInt, error: CInt) {
+        MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: activeLoadCaAnchors, on: queue) { [weak self] refreshed in
+            guard let self, self.isCurrentLoad(generation, on: handle), self.latestLoadGeneration == generation else { return }
+            if let refreshed,
+               MpvTlsOptions.apply(caFile: refreshed, verify: true, { mpv_set_property_string(handle, $0, $1) },
+                                   warn: { Logger.shared.log($0, type: "Warn") }) {
+                Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
+                guard self.isCurrentLoad(generation, on: handle) else { return }
+                if self.issueLoadfile(handle, target: url.absoluteString, generation: generation) >= 0 { return }
+            }
+            self.reportDroppedFile(generation: generation, error: error)
+        }
+    }
+
+    /// A file mpv could not open (401, 404, server gone) otherwise left the
+    /// spinner up with no error.
+    private func reportDroppedFile(generation: UInt, error: CInt) {
+        Logger.shared.log(
+            "mpv dropped the file it was loading: \(String(cString: mpv_error_string(error)))",
+            type: "Error"
+        )
+        notifyLoadFailure(generation: generation)
+    }
+
     private func handleEvent(_ event: mpv_event) {
         switch event.event_id {
         case MPV_EVENT_COMMAND_REPLY:
@@ -1286,25 +1312,10 @@ final class MPVLayerRenderer {
                        fileOpened: isReadyToSeek
                    ) {
                     activeLoadTlsRetryAttempted = true
-                    let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
-                    guard isCurrentLoad(activeLoadGeneration, on: handle)
-                            && latestLoadGeneration == activeLoadGeneration else { break }
-                    if let refreshedPath = refreshed,
-                       MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
-                                           warn: { Logger.shared.log($0, type: "Warn") }) {
-                        Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
-                        guard isCurrentLoad(activeLoadGeneration, on: handle)
-                                && latestLoadGeneration == activeLoadGeneration else { break }
-                        if issueLoadfile(handle, target: currentURL.absoluteString, generation: activeLoadGeneration) >= 0 { break }
-                    }
+                    retryAfterTlsFailure(handle, url: currentURL, generation: activeLoadGeneration, error: endFile.error)
+                    break
                 }
-                // A file mpv could not open (401, 404, server gone) otherwise
-                // left the spinner up with no error.
-                Logger.shared.log(
-                    "mpv dropped the file it was loading: \(String(cString: mpv_error_string(endFile.error)))",
-                    type: "Error"
-                )
-                notifyLoadFailure(generation: activeLoadGeneration)
+                reportDroppedFile(generation: activeLoadGeneration, error: endFile.error)
             }
 
         case MPV_EVENT_PROPERTY_CHANGE:

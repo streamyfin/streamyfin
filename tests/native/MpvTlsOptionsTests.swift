@@ -158,6 +158,7 @@ enum MpvTlsOptionsTests {
 
         print("MpvTlsOptionsTests passed")
         try testTrustAnchors()
+        testRefreshLeavesThePlayersQueueFree()
         print("MpvTrustAnchors tests passed")
     }
 
@@ -223,6 +224,18 @@ enum MpvTlsOptionsTests {
         expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
                "a load already using the new CA skips the retry")
 
+        // A network drop fails a load like a changed certificate does. The check after it emptied the cache, and the
+        // next load was refused as if iOS did not trust the server.
+        probes.removeAll()
+        chain = nil
+        expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
+               "a server that cannot be reached warrants no retry")
+        expect(probes, [videoURL], "the server was asked again")
+        expect(cache.caFile(for: videoURL),
+               MpvTlsOptions.CaFileResolution(path: rotatedPath, fromCache: true, anchors: newAnchors),
+               "the next load keeps the CAs trusted before the network dropped")
+        expect(probes, [videoURL], "the next load does not wait for the server")
+
         probes.removeAll()
         chain = nil
         cache.invalidateAll()
@@ -233,9 +246,9 @@ enum MpvTlsOptionsTests {
         DispatchQueue.global().async {
             defer { finished.signal() }
             do {
-                for invalidateAll in [false, true] {
-                    let probeDirectory = directory.appendingPathComponent("probe-\(invalidateAll)", isDirectory: true)
-                    try testInvalidationDuringProbe(in: probeDirectory, invalidateAll: invalidateAll)
+                for refreshing in [false, true] {
+                    let probeDirectory = directory.appendingPathComponent("probe-\(refreshing)", isDirectory: true)
+                    try testInvalidationDuringProbe(in: probeDirectory, refreshing: refreshing)
                 }
             } catch {
                 preconditionFailure("invalidation during the video probe: \(error)")
@@ -244,7 +257,7 @@ enum MpvTlsOptionsTests {
         expect(finished.wait(timeout: .now() + 10), .success, "invalidation during a probe must not deadlock")
     }
 
-    static func testInvalidationDuringProbe(in directory: URL, invalidateAll: Bool) throws {
+    static func testInvalidationDuringProbe(in directory: URL, refreshing: Bool) throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let videoURL = URL(string: "https://media.example/stream")!
@@ -254,11 +267,7 @@ enum MpvTlsOptionsTests {
         let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { url in
             probes.append(url)
             if probes.count == 1 {
-                if invalidateAll {
-                    liveCache!.invalidateAll()
-                } else {
-                    liveCache!.invalidate(for: [videoURL])
-                }
+                liveCache!.invalidateAll()
                 return [videoLeaf, oldCA]
             }
             expect(try? fileManager.contentsOfDirectory(atPath: directory.path), [],
@@ -267,9 +276,44 @@ enum MpvTlsOptionsTests {
         }, log: { _, _ in })
         liveCache = cache
 
+        if refreshing {
+            let path = cache.refreshIfChanged(for: videoURL, previousAnchors: [oldCA])
+            expect(probes, [videoURL, videoURL], "invalidation during a refresh re-probes the same server once")
+            try expectPEM(path, [newCA], "the refresh discards the stale anchors")
+            return
+        }
         let resolution = cache.caFile(for: videoURL)
         expect(probes, [videoURL, videoURL], "invalidation re-probes the same server once")
         expect(resolution.fromCache, false, "the retried resolution uses a fresh chain")
         try expectPEM(resolution.path, [newCA], "the stale anchors are discarded")
+    }
+
+    /// A server that does not answer takes ten seconds to give up on. A player's queue carries its pause, its stop and
+    /// its next load: it must run meanwhile.
+    static func testRefreshLeavesThePlayersQueueFree() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mpv-trust-refresh-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let videoURL = URL(string: "https://media.example/stream")!
+        let queue = DispatchQueue(label: "player")
+        let answer = DispatchSemaphore(value: 0), ran = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
+        let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { _ in
+            answer.wait()
+            return [Data([1]), Data([2])]
+        }, log: { _, _ in })
+        var refreshed: String?
+
+        queue.async {
+            cache.refreshIfChanged(for: videoURL, previousAnchors: [Data([3])], on: queue) { path in
+                dispatchPrecondition(condition: .onQueue(queue))
+                refreshed = path
+                done.signal()
+            }
+        }
+        queue.async { ran.signal() }
+        expect(ran.wait(timeout: .now() + 1), .success, "the player's queue runs while the server is asked")
+        answer.signal()
+        expect(done.wait(timeout: .now() + 5), .success, "the answer comes back on the player's queue")
+        expect(refreshed != nil, true, "the new CA file comes with it")
     }
 }
