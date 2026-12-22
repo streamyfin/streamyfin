@@ -34,6 +34,9 @@ import {
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
+// From where it is defined, not from the Cast module's types: importing those counts this file as Cast code,
+// and every settings change would run the Cast end-to-end job (workflows.test.ts). Type-only, nothing is bundled.
+import type { CastReceiverChannel } from "@/plugins/withCast";
 import { apiAtom } from "@/utils/atoms/api";
 import { AUTO_BITRATE, PLAYBACK_BITRATES } from "@/utils/bitrate";
 import {
@@ -67,13 +70,6 @@ import {
 const _STREAMYFIN_PLUGIN_ID = "1e9e5d386e6746158719e98a5c34f004";
 const STREAMYFIN_PLUGIN_SETTINGS = PLUGIN_SETTINGS_KEY;
 
-export type DownloadQuality = "original" | "high" | "low";
-
-export type DownloadOption = {
-  label: string;
-  value: DownloadQuality;
-};
-
 export const ScreenOrientationEnum: Record<
   (typeof ScreenOrientation.OrientationLock)[keyof typeof ScreenOrientation.OrientationLock],
   string
@@ -99,21 +95,6 @@ export const ScreenOrientationEnum: Record<
   [ScreenOrientation.OrientationLock.UNKNOWN]:
     "home.settings.other.orientations.UNKNOWN",
 };
-
-export const DownloadOptions: DownloadOption[] = [
-  {
-    label: "Original quality",
-    value: "original",
-  },
-  {
-    label: "High quality",
-    value: "high",
-  },
-  {
-    label: "Small file size",
-    value: "low",
-  },
-];
 
 export type LibraryOptions = {
   display: "row" | "list";
@@ -455,8 +436,6 @@ export type HomeHeroMediaType = "movie" | "tv";
 
 export type Settings = {
   home?: Home | null;
-  deviceProfile?: "Expo" | "Native" | "Old";
-  mediaListCollectionIds?: string[];
   preferedLanguage?: string;
   searchEngine: "Marlin" | "Jellyfin" | "Streamystats";
   /** Video player backend. Defaults to MPV when unset (see getActiveVideoPlayer). */
@@ -466,12 +445,13 @@ export type Settings = {
   streamyStatsMovieRecommendations?: boolean;
   streamyStatsSeriesRecommendations?: boolean;
   streamyStatsPromotedWatchlists?: boolean;
-  downloadQuality?: DownloadOption;
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
   defaultBitrate?: Bitrate;
   /** The quality a receiver plays at; the item page's and the default one stay this device's. */
   remotePlaybackQuality: RemotePlaybackQuality;
+  /** The Cast receiver the app launches; null is no choice, and the build's default applies. */
+  castReceiverChannel: CastReceiverChannel | null;
   /** Auto: the share of the measured speed a stream may take. */
   autoBitrateRatio: number;
   /** Auto: how long a measure is used before the next, in minutes. */
@@ -495,7 +475,6 @@ export type Settings = {
    * a volume key press should never interrupt playback.
    */
   subtitlesOnMuteAllowRestart: boolean;
-  showHomeTitles: boolean;
   defaultVideoOrientation: (typeof ScreenOrientation.OrientationLock)[keyof typeof ScreenOrientation.OrientationLock];
   forwardSkipTime: number;
   rewindSkipTime: number;
@@ -559,7 +538,6 @@ export type Settings = {
   enableDoubleTapToSeek: boolean;
   hideVolumeSlider: boolean;
   hideBrightnessSlider: boolean;
-  usePopularPlugin: boolean;
   mergeNextUpAndContinueWatching: boolean;
   /** Home row of episodes about to air, from every TV library. Off by default. */
   showUpcomingOnHome: boolean;
@@ -685,8 +663,6 @@ const withoutSignIns = (
 
 export const defaultValues: Settings = {
   home: null,
-  deviceProfile: "Expo",
-  mediaListCollectionIds: [],
   preferedLanguage: undefined,
   searchEngine: "Jellyfin",
   // videoPlayer intentionally undefined — resolved at runtime via
@@ -696,10 +672,11 @@ export const defaultValues: Settings = {
   streamyStatsMovieRecommendations: false,
   streamyStatsSeriesRecommendations: false,
   streamyStatsPromotedWatchlists: false,
-  downloadQuality: DownloadOptions[0],
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
+  // No choice: the build decides, and a build that moves its default carries the user along.
+  castReceiverChannel: null,
   autoBitrateRatio: DETECTED_BITRATE_RATIO,
   autoBitrateTtlMinutes: BITRATE_DETECTION_TTL_MS / 60_000,
   autoBitrateInNetworkMin: IN_NETWORK_MIN_BITRATE,
@@ -719,7 +696,6 @@ export const defaultValues: Settings = {
   rememberSubtitleSelections: true,
   subtitlesOnMute: true,
   subtitlesOnMuteAllowRestart: false,
-  showHomeTitles: true,
   defaultVideoOrientation: ScreenOrientation.OrientationLock.DEFAULT,
   forwardSkipTime: 30,
   rewindSkipTime: 10,
@@ -777,7 +753,6 @@ export const defaultValues: Settings = {
   enableDoubleTapToSeek: false,
   hideVolumeSlider: false,
   hideBrightnessSlider: false,
-  usePopularPlugin: true,
   mergeNextUpAndContinueWatching: false,
   showUpcomingOnHome: false,
   hiddenHomeHeroSections: [],
@@ -930,6 +905,15 @@ export const migrateStillWatchingSetting = (
   return true;
 };
 
+/** Settings nothing in the app reads any more. */
+const UNREAD_SETTINGS = [
+  "deviceProfile",
+  "downloadQuality",
+  "mediaListCollectionIds",
+  "showHomeTitles",
+  "usePopularPlugin",
+];
+
 const loadSettings = (): Partial<Settings> => {
   const stored = readStoredSettings() as LegacySubtitleSettings & {
     showTVHeroCarousel?: boolean;
@@ -960,6 +944,15 @@ const loadSettings = (): Partial<Settings> => {
   if ("autoPlayEpisodeCount" in stored) {
     delete (stored as Record<string, unknown>).autoPlayEpisodeCount;
     changed = true;
+  }
+
+  // Every earlier build stored these with the rest, and each write carries
+  // the stored settings along, so they leave here or never do.
+  for (const key of UNREAD_SETTINGS) {
+    if (key in stored) {
+      delete (stored as Record<string, unknown>)[key];
+      changed = true;
+    }
   }
 
   // Seerr's settings were stored under the names they had as Jellyseerr.

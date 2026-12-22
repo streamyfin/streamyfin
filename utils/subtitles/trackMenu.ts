@@ -43,6 +43,8 @@ export interface TrackMenuRow {
    * been refetched since the menu was built.
    */
   language?: string;
+  /** Server subtitle rows: the stream is a forced track, for the same memory. */
+  forced?: boolean;
   /**
    * Selecting this row needs the server to re-process the stream rather than a
    * cheap in-player track switch.
@@ -196,6 +198,7 @@ export const buildSubtitleMenu = (
       selected: stream.Index === selectedIndex,
       kind: "server",
       language: stream.Language ?? undefined,
+      forced: stream.IsForced === true,
       requiresReload:
         isTranscoding &&
         (needsReprocessing(stream) || needsReprocessing(current)),
