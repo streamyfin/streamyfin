@@ -61,6 +61,28 @@ function isCurrent(record: PendingDownload): boolean {
 }
 
 /**
+ * The headers `record` has to be sent with, or undefined when it cannot be sent on this launch:
+ * native did not say what still runs, or iOS refuses to read them (a locked phone that was not
+ * unlocked since it started).
+ */
+function sendingFor(
+  record: PendingDownload,
+  active: ActiveDownload[] | undefined,
+  nativeTask: ActiveDownload | undefined,
+): { headers?: Record<string, string> } | undefined {
+  // One that runs is not sent again.
+  if (!active || (nativeTask && nativeTask.state !== "queued")) {
+    return undefined;
+  }
+  try {
+    return { headers: getHeadersForUrl(record.inputUrl, {}) };
+  } catch (error) {
+    logAndCaptureError("Reading the headers of a download failed", error);
+    return undefined;
+  }
+}
+
+/**
  * Hands a record back to the native queue, to be downloaded from the start, with the headers it
  * has to be sent with. Returns whether the record survived — a failed re-enqueue drops it.
  */
@@ -117,7 +139,8 @@ async function reEnqueue(
  *   from zero. A link the server no longer accepts ends in the usual download error, which drops
  *   the record, so it is not tried again on every launch
  *
- * When native cannot be asked, nothing is settled: the records wait for the next launch.
+ * When native cannot be asked, or the headers of a download cannot be read, it is shown as its
+ * record says and waits for the next launch. A finished video is still finalized.
  */
 export function useDownloadReconciliation({
   setProcesses,
@@ -131,55 +154,49 @@ export function useDownloadReconciliation({
       const pending = getPendingDownloads();
       if (pending.length === 0) return;
 
-      let active: ActiveDownload[] = [];
+      // Without the list a transfer that still runs looks lost, and re-enqueueing it would start a
+      // second copy: undefined, not empty.
+      let active: ActiveDownload[] | undefined;
       try {
         active = await BackgroundDownloader.getActiveDownloads();
       } catch (error) {
-        // Without the list a transfer that still runs looks lost, and re-enqueueing it would
-        // start a second copy.
         logAndCaptureError("Querying native downloads failed", error);
-        return;
       }
 
-      const restored: string[] = [];
-
-      for (const record of pending) {
-        // Settled or replaced while an earlier step waited: its files may be another download's.
-        if (!isCurrent(record)) continue;
-
+      // Settled or replaced while native answered: its files may be another download's.
+      const found = pending.filter(isCurrent).map((record) => {
         // Native lists what runs before what is queued. When both are there for one file, the queued
         // transfer is the newer start.
-        const nativeTask = active.findLast(
+        const nativeTask = active?.findLast(
           ({ itemId, destinationPath }) =>
             itemId === record.itemId &&
             (!destinationPath || isTransferOf(record, destinationPath)),
         );
+        const sending = sendingFor(record, active, nativeTask);
 
-        if (nativeTask?.state === "queued") {
-          // A queued task hasn't sent its request yet, and the headers it was
-          // enqueued with are gone (they must not be written to the App Group
-          // container). Behind a gateway it would start and 403, so it is
-          // re-armed with them; without headers it can simply carry on.
-          const headers = getHeadersForUrl(record.inputUrl, {});
-          if (!headers) {
-            console.log(
-              `[RECONCILE] Still queued natively: ${record.item.Name}`,
-            );
-            restored.push(record.itemId);
-            continue;
-          }
-
-          console.log(
-            `[RECONCILE] Re-arming queued download with headers: ${record.item.Name}`,
-          );
+        // A queued task hasn't sent its request yet, and the headers it was enqueued with are gone
+        // (they must not be written to the App Group container). Behind a gateway it would start
+        // and 403, so it leaves the queue here, before the loop below waits on anything: iOS
+        // starts the next one by itself once it reports the interrupted transfer gone.
+        if (nativeTask?.state === "queued" && sending?.headers) {
           BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
-          if (await reEnqueue(record, headers)) {
-            restored.push(record.itemId);
-          }
+        }
+        return { record, nativeTask, sending };
+      });
+
+      const restored: string[] = [];
+
+      for (const { record, nativeTask, sending } of found) {
+        // Again, for what happened while an earlier step waited.
+        if (!isCurrent(record)) continue;
+
+        if (nativeTask?.state === "queued" && !sending?.headers) {
+          console.log(`[RECONCILE] Still queued natively: ${record.item.Name}`);
+          restored.push(record.itemId);
           continue;
         }
 
-        if (nativeTask) {
+        if (nativeTask && nativeTask.state !== "queued") {
           console.log(`[RECONCILE] Still downloading: ${record.item.Name}`);
           updatePendingDownload(record.itemId, {
             status: "downloading",
@@ -194,7 +211,7 @@ export function useDownloadReconciliation({
         const file = isPlainFileName(record.videoFileName)
           ? new File(Paths.document, record.videoFileName)
           : undefined;
-        if (file?.exists && (file.size ?? 0) > 0) {
+        if (!nativeTask && file?.exists && (file.size ?? 0) > 0) {
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
@@ -203,8 +220,16 @@ export function useDownloadReconciliation({
           continue;
         }
 
+        if (!sending) {
+          console.log(
+            `[RECONCILE] Left for the next launch: ${record.item.Name}`,
+          );
+          restored.push(record.itemId);
+          continue;
+        }
+
         console.log(`[RECONCILE] Re-enqueueing: ${record.item.Name}`);
-        if (await reEnqueue(record, getHeadersForUrl(record.inputUrl, {}))) {
+        if (await reEnqueue(record, sending.headers)) {
           restored.push(record.itemId);
         }
       }

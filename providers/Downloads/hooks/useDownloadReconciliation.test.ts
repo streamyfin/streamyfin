@@ -17,8 +17,11 @@ jest.mock("@/modules", () => ({
 const mockHeaders = { "X-Proxy-Auth": "token" };
 jest.mock("@/utils/customHeaders", () => ({
   ...jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
-  getHeadersForUrl: (url: string) =>
-    url.startsWith("https://proxied.example/") ? mockHeaders : undefined,
+  getHeadersForUrl: (url: string) => {
+    // iOS refuses the read while the phone has not been unlocked since it started.
+    if (url.startsWith("https://locked.example/")) throw new Error("locked");
+    return url.startsWith("https://proxied.example/") ? mockHeaders : undefined;
+  },
 }));
 
 import { clearAllDownloadedItems, getAllDownloadedItems } from "../database";
@@ -235,7 +238,9 @@ describe("a download that was running when the app was killed", () => {
     isTV?: boolean;
     files?: string[];
     /** What native answers for each download handed back to it. One at a time runs, by default. */
-    enqueue?: (destination: string) => number;
+    enqueue?: (destination: string, store: LoadedApp["store"]) => number;
+    /** What native lists, when the records change while it answers. */
+    list?: (store: LoadedApp["store"]) => unknown[];
   };
 
   /**
@@ -244,7 +249,7 @@ describe("a download that was running when the app was killed", () => {
    */
   const relaunch = async (
     records: PendingDownload[],
-    { isTV = false, files = [], enqueue }: Relaunch = {},
+    { isTV = false, files = [], enqueue, list }: Relaunch = {},
   ) => {
     const react = jest.requireActual("react");
     stubReactNative({ isTV });
@@ -264,11 +269,13 @@ describe("a download that was running when the app was killed", () => {
     app.disk.fakeFiles.add(...files.map((name) => `${DOCUMENTS}/${name}`));
     for (const record of records) app.store.savePendingDownload(record);
 
+    if (list)
+      mockGetActiveDownloads.mockImplementation(async () => list(app.store));
     const enqueued: { destination: string; headers: unknown }[] = [];
     mockEnqueueDownload.mockImplementation(
       async (_url, destination, _metadata, headers) => {
         enqueued.push({ destination, headers });
-        if (enqueue) return enqueue(destination);
+        if (enqueue) return enqueue(destination, app.store);
         return enqueued.length === 1 ? 9 : -1;
       },
     );
@@ -300,6 +307,7 @@ describe("a download that was running when the app was killed", () => {
   beforeEach(() => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockGetActiveDownloads.mockReset().mockResolvedValue([]);
+    mockCancelQueuedDownload.mockReset();
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -406,21 +414,144 @@ describe("a download that was running when the app was killed", () => {
     expect(app.record("movie")).toBeUndefined();
   });
 
-  // iOS keeps a transfer going without the app, and without the list a live one looks lost.
-  it("is left for the next launch when native cannot say what still runs", async () => {
-    mockGetActiveDownloads.mockRejectedValue(new Error("no list"));
-
-    const app = await relaunch([
-      lost("movie"),
-      pending("waiting", "waiting.source-1.mp4"),
+  // The state of a native task is optional in its type.
+  it("is left to its transfer when native lists it without a state", async () => {
+    mockGetActiveDownloads.mockResolvedValue([
+      {
+        ...running(5, "movie", "/documents/movie.source-1.mp4"),
+        state: undefined,
+      },
     ]);
 
+    const app = await relaunch([lost("movie")]);
+
     expect(app.enqueued).toEqual([]);
-    expect(app.record("movie")).toMatchObject({
-      status: "downloading",
-      taskId: 3,
+    expect(app.record("movie")).toMatchObject({ taskId: 5 });
+  });
+
+  // iOS starts the next queued download by itself once the interrupted one is reported gone. It has
+  // lost its headers, so it must be out of the queue before anything else is waited for.
+  it("leaves nothing in the native queue that could start without its headers", async () => {
+    const inputUrl = "https://proxied.example/waiting";
+    const nativeQueue = new Set([inputUrl]);
+    mockGetActiveDownloads.mockResolvedValue([
+      {
+        ...running(-1, "waiting", "/documents/waiting.source-1.mp4"),
+        url: inputUrl,
+        state: "queued",
+      },
+    ]);
+    mockCancelQueuedDownload.mockImplementation((url) =>
+      nativeQueue.delete(url),
+    );
+    const startable: string[][] = [];
+
+    const app = await relaunch(
+      [lost("movie"), pending("waiting", "waiting.source-1.mp4", { inputUrl })],
+      {
+        enqueue: () => {
+          startable.push([...nativeQueue]);
+          return -1;
+        },
+      },
+    );
+
+    expect(startable).toEqual([[], []]);
+    expect(app.enqueued).toEqual([
+      { destination: "/documents/movie.source-1.mp4", headers: undefined },
+      { destination: "/documents/waiting.source-1.mp4", headers: mockHeaders },
+    ]);
+  });
+
+  it("leaves alone a download started again while an earlier one was handed back", async () => {
+    const again = pending("again", "again.source-1.mp4", {
+      enqueuedAt: "2026-10-04T12:05:00.000Z",
     });
-    expect(app.record("waiting")).toMatchObject({ status: "queued" });
+
+    const app = await relaunch([lost("movie"), lost("again")], {
+      enqueue: (_destination, store) => {
+        store.savePendingDownload(again);
+        return 9;
+      },
+    });
+
+    expect(app.enqueued.map(({ destination }) => destination)).toEqual([
+      "/documents/movie.source-1.mp4",
+    ]);
+    expect(app.record("again")).toEqual(again);
+  });
+
+  // It has the same URL, which is all a cancel in the queue goes by.
+  it("does not take a download started again while native answered out of the queue", async () => {
+    const inputUrl = "https://proxied.example/movie";
+
+    await relaunch([lost("movie", { inputUrl })], {
+      list: (store) => {
+        store.savePendingDownload(
+          pending("movie", "movie.source-1.mp4", {
+            inputUrl,
+            enqueuedAt: "2026-10-04T12:05:00.000Z",
+          }),
+        );
+        return [
+          {
+            ...running(-1, "movie", "/documents/movie.source-1.mp4"),
+            state: "queued",
+          },
+        ];
+      },
+    });
+
+    expect(mockCancelQueuedDownload).not.toHaveBeenCalled();
+  });
+
+  describe("when native cannot say what still runs", () => {
+    beforeEach(() =>
+      mockGetActiveDownloads.mockRejectedValue(new Error("no list")),
+    );
+
+    // iOS keeps a transfer going without the app, and without the list a live one looks lost.
+    it("is shown, and left for the next launch", async () => {
+      const app = await relaunch([
+        lost("movie"),
+        pending("waiting", "waiting.source-1.mp4"),
+      ]);
+
+      expect(app.enqueued).toEqual([]);
+      expect(app.record("movie")).toMatchObject({
+        status: "downloading",
+        taskId: 3,
+      });
+      expect(app.record("waiting")).toMatchObject({ status: "queued" });
+      expect(app.cards).toEqual([
+        ["movie", "downloading"],
+        ["waiting", "queued"],
+      ]);
+    });
+
+    it("is still finished when its video is on disk", async () => {
+      const app = await relaunch([lost("movie")], {
+        files: ["movie.source-1.mp4"],
+      });
+
+      expect(app.finished).toEqual(["movie"]);
+    });
+  });
+
+  it("waits for the next launch when its headers cannot be read, and the next one still goes", async () => {
+    const app = await relaunch([
+      lost("locked", { inputUrl: "https://locked.example/movie" }),
+      lost("movie"),
+    ]);
+
+    expect(app.enqueued.map(({ destination }) => destination)).toEqual([
+      "/documents/movie.source-1.mp4",
+    ]);
+    expect(app.record("locked")).toMatchObject({ taskId: 3 });
+    expect(app.cards).toEqual([
+      ["locked", "downloading"],
+      ["movie", "downloading"],
+    ]);
   });
 
   it("is not touched on TV, which has no downloads", async () => {
