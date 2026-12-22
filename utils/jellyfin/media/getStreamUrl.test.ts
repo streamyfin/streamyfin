@@ -330,10 +330,34 @@ describe("getStreamUrl forcing the original file", () => {
     { Id: "program-1", Type: "Program" as const, ChannelId: "channel-1" },
   ];
 
+  // As the server labels a file it would direct play, with two picture
+  // subtitles to be burned in: one inside the file, in a format the profile
+  // does not name, and a .sup kept next to it.
+  const STREAMS = [
+    { Index: 0, Type: "Video" },
+    { Index: 1, Type: "Subtitle", DeliveryMethod: "External" },
+    { Index: 2, Type: "Subtitle", Codec: "DVBSUB", DeliveryMethod: "Encode" },
+    {
+      Index: 3,
+      Type: "Subtitle",
+      Codec: "PGSSUB",
+      IsExternal: true,
+      DeliveryMethod: "Encode",
+    },
+  ];
+  const AS_LABELLED = [
+    [1, "External"],
+    [2, "Encode"],
+    [3, "Encode"],
+  ];
+
   const negotiate = async (
     item: (typeof ITEMS)[number],
     forceOriginal: boolean,
-    transcodingUrl?: string,
+    {
+      player = "mpv",
+      transcodingUrl,
+    }: { player?: PlayerType; transcodingUrl?: string } = {},
   ) => {
     const api = makeApi();
     api.mock.onPost(/\/PlaybackInfo/).reply(200, {
@@ -342,12 +366,9 @@ describe("getStreamUrl forcing the original file", () => {
         {
           Id: "media-1",
           Container: "mkv",
+          SupportsDirectPlay: !transcodingUrl,
           TranscodingUrl: transcodingUrl,
-          MediaStreams: [
-            { Index: 0, Type: "Video" },
-            { Index: 1, Type: "Subtitle", DeliveryMethod: "External" },
-            { Index: 2, Type: "Subtitle", DeliveryMethod: "Encode" },
-          ],
+          MediaStreams: STREAMS,
         },
       ],
     });
@@ -357,13 +378,15 @@ describe("getStreamUrl forcing the original file", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: { TranscodingProfiles: TRANSCODING },
-      player: "mpv",
+      player,
       forceOriginal,
     });
     const body = JSON.parse(api.mock.history.post[0].data);
     return {
       profiles: body.DeviceProfile.TranscodingProfiles,
-      listed: result!.mediaSource?.MediaStreams?.map((s) => s.Index),
+      subtitles: result!.mediaSource?.MediaStreams?.filter(
+        (s) => s.Type === "Subtitle",
+      ).map((s) => [s.Index, s.DeliveryMethod]),
     };
   };
 
@@ -375,21 +398,31 @@ describe("getStreamUrl forcing the original file", () => {
     },
   );
 
-  // No transcode is coming to draw the picture subtitle (2) into the video.
-  test.each(ITEMS)("lists no subtitle to burn in for a $Type", async (item) => {
-    expect((await negotiate(item, true)).listed).toEqual([0, 1]);
-    expect((await negotiate(item, false)).listed).toEqual([0, 1, 2]);
+  // No transcode is coming to draw a picture subtitle into the video: mpv reads
+  // the one inside the file (2) from it, and the .sup (3) cannot be shown.
+  test.each(ITEMS)("lists what mpv can draw of a $Type", async (item) => {
+    expect((await negotiate(item, true)).subtitles).toEqual([
+      [1, "Embed"],
+      [2, "Embed"],
+    ]);
+    expect((await negotiate(item, false)).subtitles).toEqual(AS_LABELLED);
+  });
+
+  test("lists no picture subtitle for ExoPlayer", async () => {
+    const { subtitles } = await negotiate(ITEMS[0], true, {
+      player: "exoplayer",
+    });
+
+    expect(subtitles).toEqual([[1, "External"]]);
   });
 
   // A server policy can hand out a TranscodingUrl all the same.
-  test("keeps it when a transcode comes after all", async () => {
-    const { listed } = await negotiate(
-      ITEMS[0],
-      true,
-      "/videos/item-1/master.m3u8",
-    );
+  test("keeps them when a transcode comes after all", async () => {
+    const { subtitles } = await negotiate(ITEMS[0], true, {
+      transcodingUrl: "/videos/item-1/master.m3u8",
+    });
 
-    expect(listed).toEqual([0, 1, 2]);
+    expect(subtitles).toEqual(AS_LABELLED);
   });
 });
 
