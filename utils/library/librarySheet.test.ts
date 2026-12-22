@@ -23,9 +23,9 @@ describe("tvLibrarySheetPlacement", () => {
 describe("leadsFilterList", () => {
   test("all and the picks lead a filter's list", () => {
     expect(leadsFilterList(option("All", false, ALL_OPTION))).toBe(true);
-    expect(
-      leadsFilterList(option("Match all", false, MATCH_ALL_OPTION)),
-    ).toBe(true);
+    expect(leadsFilterList(option("Match all", false, MATCH_ALL_OPTION))).toBe(
+      true,
+    );
     expect(leadsFilterList(option("Drama", true))).toBe(true);
     expect(leadsFilterList(option("Comedy", false))).toBe(false);
   });
