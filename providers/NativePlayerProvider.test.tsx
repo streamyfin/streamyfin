@@ -1096,6 +1096,25 @@ describe("audio tracks only mpv found", () => {
     expect(mockNative.audioSwitches).toEqual([]);
   });
 
+  // The index came from the server, whose answer for the stream lists less.
+  test("leave the server a track it gave and no longer lists when the quality changes", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 2;
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.params).toHaveLength(2);
+    expect(mockNegotiation.params[1].req.audioIndex).toBe(2);
+  });
+
   // A transcode carries only the track the server encoded into it.
   test("fall back to the server's default track once a quality change brings a transcode", async () => {
     mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];

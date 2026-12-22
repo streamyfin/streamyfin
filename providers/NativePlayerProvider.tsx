@@ -873,10 +873,7 @@ const NativePlayerProviderInner: React.FC<{
       ItemId: session.item.Id!,
       // Live selections so server-side session/resume state reflects
       // mid-playback track changes; 0 is valid, -1 means "off".
-      AudioStreamIndex: serverAudioIndex(
-        session.stream.mediaSource,
-        session.currentAudioIndex,
-      ),
+      AudioStreamIndex: serverAudioIndex(session.currentAudioIndex),
       SubtitleStreamIndex: session.currentSubtitleIndex,
       MediaSourceId: session.mediaSourceId,
       PositionTicks: msToTicks(session.positionMs),
@@ -1645,8 +1642,7 @@ const NativePlayerProviderInner: React.FC<{
         if (options.audioOverride) return;
         const latest = previous.currentAudioIndex;
         if (latest === undefined) return;
-        session.carriesAudio ||=
-          serverAudioIndex(previous.stream.mediaSource, latest) === undefined;
+        session.carriesAudio ||= isPlayerAudioIndex(latest);
         if (session.carriesAudio) session.currentAudioIndex = latest;
       };
       carryPlayerAudio();
@@ -1954,11 +1950,7 @@ const NativePlayerProviderInner: React.FC<{
       const req: PlayRequest = {
         itemId: session.item.Id!,
         audioIndex:
-          overrides.audioIndex ??
-          serverAudioIndex(
-            session.stream.mediaSource,
-            session.currentAudioIndex,
-          ),
+          overrides.audioIndex ?? serverAudioIndex(session.currentAudioIndex),
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
         // The source the stream plays, not the one the request named: a channel's page names the channel's own,
         // which the server matches to none of its tuner's, and asked for none it picks another.
@@ -2195,12 +2187,7 @@ const NativePlayerProviderInner: React.FC<{
       if (target.reload) {
         // A row of an earlier stream's menu (a track only mpv found, tapped
         // before a transcode replaced it) is no track the server can encode.
-        if (
-          serverAudioIndex(session.stream.mediaSource, jellyfinIndex) ===
-          undefined
-        ) {
-          return;
-        }
+        if (isPlayerAudioIndex(jellyfinIndex)) return;
         await replaceStream(session, {
           audioIndex: jellyfinIndex,
           remotePlay,

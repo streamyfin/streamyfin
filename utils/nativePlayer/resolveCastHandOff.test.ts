@@ -207,6 +207,13 @@ test("an audio track only the player found goes to the receiver as the server's 
   ).toBeUndefined();
 });
 
+// The source's list can be short: an index that is not the player's own came from the server, which decides.
+test("an audio track the source does not list goes to the receiver when the server gave it", () => {
+  expect(
+    resolveCastHandOff({ ...session, currentAudioIndex: 5 }, 0).audioIndex,
+  ).toBe(5);
+});
+
 // During an in-place swap the native position is still the outgoing stream's: the incoming item goes from where its
 // start report said, as the teardown report does.
 test("a hand-off during an in-place load goes from where the incoming item starts", () => {

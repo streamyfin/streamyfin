@@ -1020,25 +1020,16 @@ export const isPlayerAudioIndex = (index: number | undefined): boolean =>
   index !== undefined && index >= PLAYER_AUDIO_INDEX_BASE;
 
 /**
- * The audio index the server is told about: `index` when the server's own
- * list has it, undefined for a track only the player found (see
- * {@link withPlayerAudioTracks}). The server resolves an index it does not
- * list against its own streams and silently plays one of those instead, so
- * it is asked for its default and the player puts mpv back on the track.
- * An index from {@link PLAYER_AUDIO_INDEX_BASE} up is always the merge's;
- * below it, a source with no list at all cannot tell, so it goes through.
+ * The audio index the server is told about: undefined for a track only the
+ * player found (see {@link withPlayerAudioTracks}). The server resolves an
+ * index it does not know against its own streams and silently plays one of
+ * those instead, so it is asked for its default and the player puts mpv back
+ * on the track. Any other index is the server's and goes through, listed or
+ * not: a source's list can be shorter than the one the index came from.
  */
 export const serverAudioIndex = (
-  serverSource: MediaSourceInfo | null | undefined,
   index: number | undefined,
-): number | undefined => {
-  if (isPlayerAudioIndex(index)) return undefined;
-  const streams = serverSource?.MediaStreams;
-  if (!streams?.length) return index;
-  return streams.some((s) => s.Type === "Audio" && s.Index === index)
-    ? index
-    : undefined;
-};
+): number | undefined => (isPlayerAudioIndex(index) ? undefined : index);
 
 /**
  * True when switching to this subtitle forces the server to re-process the
