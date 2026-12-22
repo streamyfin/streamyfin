@@ -13,13 +13,15 @@ const input = (
   ...overrides,
 });
 const onCast = { output: "cast", live: true } as const;
+// A cross or a swipe down would stop what a whole room listens to.
+const onTv = { onTv: true, showsClose: false, swipeDownStops: false };
 
 const source = (overrides: Partial<MiniPlayerSource>): MiniPlayerSource => ({
   kind: "music",
   secondButton: "next",
   onTv: false,
-  showsClose: false,
-  swipeDownStops: false,
+  showsClose: true,
+  swipeDownStops: true,
   ...overrides,
 });
 const book = { kind: "book", secondButton: "skipBack" } as const;
@@ -34,14 +36,14 @@ test.each<[string, Partial<MiniPlayerSourceInput>, MiniPlayerSource | null]>([
     source(book),
   ],
   [
-    "a track on a TV says so",
+    "a track on a TV says so, and cannot be closed from here",
     { hasTrack: true, audio: onCast },
-    source({ onTv: true }),
+    source(onTv),
   ],
   [
-    "a book on a TV says so",
+    "a book on a TV says so, and cannot be closed from here",
     { hasBook: true, audio: onCast },
-    source({ ...book, onTv: true }),
+    source({ ...book, ...onTv }),
   ],
 ])("%s", (_label, overrides, expected) => {
   expect(miniPlayerSource(input(overrides))).toEqual(expected);

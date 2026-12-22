@@ -1373,6 +1373,25 @@ describe("the audio session", () => {
     expect(restored.session.getSnapshot().live).toBe(false);
   });
 
+  // The mini player's cross: a paused queue comes back at the next launch,
+  // one that was closed does not.
+  it("a stop forgets the kept queue, so the next launch restores nothing", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 0 });
+    first.output.emit(state("k0", "playing", 12));
+    await flush();
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeDefined();
+
+    await first.session.stop();
+    await flush();
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+    const relaunched = setup();
+    expect(relaunched.session.getSnapshot()).toMatchObject({
+      entries: [],
+      kind: null,
+    });
+  });
+
   it("a volume change reaches the output only while something plays", async () => {
     const { session, output } = setup();
     await session.setVolume(0.5);

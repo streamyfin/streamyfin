@@ -169,22 +169,58 @@ describe("presses", () => {
   });
 });
 
+describe("the cross", () => {
+  test.each([
+    ["a book", loadBook, bookControls.stop, musicControls.stop],
+    ["a song", loadTrack, musicControls.stop, bookControls.stop],
+  ])("stops %s, and leaves the player closed", async (_l, load, own, other) => {
+    load();
+    await bar();
+    // First of the row, for the eye and for a screen reader.
+    expect(screen.getAllByRole("button")[0]).toBe(
+      button("player.stop_and_close"),
+    );
+    await fireEvent.press(button("player.stop_and_close"));
+
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  test("is not there while a TV plays", async () => {
+    loadTrack();
+    players.output = "cast";
+    await bar();
+
+    expect(
+      screen.queryByRole("button", { name: "player.stop_and_close" }),
+    ).toBeNull();
+  });
+});
+
 describe("swipes", () => {
   const far = MINI_PLAYER_SWIPE_DISTANCE + 1;
   test.each([
-    ["far up", -far, 0, 1, 0],
-    ["a flick up", -20, -1001, 1, 0],
-    ["far down", far, 0, 0, 1],
-    ["a flick down", 20, 1001, 0, 1],
-    ["short, either way", far - 2, 0, 0, 0],
-  ])("%s", async (_label, distance, velocity, opens, stops) => {
-    loadBook();
-    await bar();
-    await act(async () => endPan(distance, velocity));
+    ["far up", "phone", -far, 0, 1, 0],
+    ["a flick up", "phone", -20, -1001, 1, 0],
+    ["far down", "phone", far, 0, 0, 1],
+    ["a flick down", "phone", 20, 1001, 0, 1],
+    ["short, either way", "phone", far - 2, 0, 0, 0],
+    ["far up", "cast", -far, 0, 1, 0],
+    ["far down", "cast", far, 0, 0, 0],
+    ["a flick down", "cast", 20, 1001, 0, 0],
+  ] as const)(
+    "%s, playing on the %s",
+    async (_label, output, distance, velocity, opens, stops) => {
+      loadBook();
+      players.output = output;
+      await bar();
+      await act(async () => endPan(distance, velocity));
 
-    expect(router.push).toHaveBeenCalledTimes(opens);
-    expect(bookControls.stop).toHaveBeenCalledTimes(stops);
-  });
+      expect(router.push).toHaveBeenCalledTimes(opens);
+      expect(bookControls.stop).toHaveBeenCalledTimes(stops);
+    },
+  );
 });
 
 test("a second of playback draws the line again, not the row", async () => {

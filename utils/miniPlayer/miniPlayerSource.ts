@@ -13,6 +13,7 @@ export interface MiniPlayerSource {
   secondButton: "next" | "skipBack";
   /** The line under the title is the TV's name. */
   onTv: boolean;
+  /** The cross that stops playback and puts the bar away. */
   showsClose: boolean;
   swipeDownStops: boolean;
 }
@@ -27,11 +28,14 @@ export const miniPlayerSource = ({
   audio,
 }: MiniPlayerSourceInput): MiniPlayerSource | null => {
   if (!hasBook && !hasTrack) return null;
+  const onTv = audio.output === "cast";
   return {
     kind: hasBook ? "book" : "music",
     secondButton: hasBook ? "skipBack" : "next",
-    onTv: audio.output === "cast",
-    showsClose: false,
-    swipeDownStops: false,
+    onTv,
+    // On a TV the output sheet stops playback: a slip here would stop it for
+    // everyone in the room.
+    showsClose: !onTv,
+    swipeDownStops: !onTv,
   };
 };

@@ -29,6 +29,11 @@ export const MINI_PLAYER_BUTTON_SIZE = Platform.OS === "android" ? 48 : 44;
 export const MINI_PLAYER_PADDING_LEFT = 16;
 export const MINI_PLAYER_PADDING_RIGHT = 8;
 export const MINI_PLAYER_GAP = 12;
+/** With the cross at its start, the row tightens to leave the title its room. */
+export const MINI_PLAYER_CLOSE_PADDING_LEFT = 4;
+export const MINI_PLAYER_CLOSE_GAP = 8;
+/** What the artwork keeps on top of that gap before the title. */
+export const MINI_PLAYER_CLOSE_ARTWORK_MARGIN = 4;
 
 /**
  * The row keeps its height, so its text follows the system's size up to here:

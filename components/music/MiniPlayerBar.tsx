@@ -16,6 +16,9 @@ import {
   MINI_PLAYER_ARTWORK_RADIUS,
   MINI_PLAYER_ARTWORK_SIZE,
   MINI_PLAYER_BUTTON_SIZE,
+  MINI_PLAYER_CLOSE_ARTWORK_MARGIN,
+  MINI_PLAYER_CLOSE_GAP,
+  MINI_PLAYER_CLOSE_PADDING_LEFT,
   MINI_PLAYER_GAP,
   MINI_PLAYER_MAX_FONT_SCALE,
   MINI_PLAYER_PADDING_LEFT,
@@ -31,6 +34,9 @@ import {
 import { useMiniPlayerTint } from "@/hooks/useMiniPlayerTint";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
+/** Ionicons draws its cross in half of its box: 13 points of ink. */
+const CLOSE_GLYPH_SIZE = 26;
+
 /** The bar over the tabs. It fills the box `MiniPlayerTabContent` gives it. */
 export function MiniPlayerBar() {
   const view = useMiniPlayerSource();
@@ -40,7 +46,9 @@ export function MiniPlayerBar() {
 // Memoized: the players' contexts change with the position, each second, and
 // the view does not.
 const Bar = memo(({ view }: { view: MiniPlayerView }) => {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { showsClose } = view;
   const tint = useMiniPlayerTint(view.imageUrl, view.imageHeaders);
 
   // The bar is docked, so it does not follow the finger.
@@ -54,8 +62,9 @@ const Bar = memo(({ view }: { view: MiniPlayerView }) => {
       ) {
         view.open();
       } else if (
-        translationY > MINI_PLAYER_SWIPE_DISTANCE ||
-        velocityY > MINI_PLAYER_SWIPE_VELOCITY
+        view.swipeDownStops &&
+        (translationY > MINI_PLAYER_SWIPE_DISTANCE ||
+          velocityY > MINI_PLAYER_SWIPE_VELOCITY)
       ) {
         view.stop();
       }
@@ -74,11 +83,25 @@ const Bar = memo(({ view }: { view: MiniPlayerView }) => {
           style={[
             styles.row,
             {
-              paddingLeft: MINI_PLAYER_PADDING_LEFT + insets.left,
+              gap: showsClose ? MINI_PLAYER_CLOSE_GAP : MINI_PLAYER_GAP,
+              paddingLeft:
+                insets.left +
+                (showsClose
+                  ? MINI_PLAYER_CLOSE_PADDING_LEFT
+                  : MINI_PLAYER_PADDING_LEFT),
               paddingRight: MINI_PLAYER_PADDING_RIGHT + insets.right,
             },
           ]}
         >
+          {showsClose ? (
+            <BarButton label={t("player.stop_and_close")} onPress={view.stop}>
+              <Ionicons
+                name='close'
+                size={CLOSE_GLYPH_SIZE}
+                color='rgba(255, 255, 255, 0.66)'
+              />
+            </BarButton>
+          ) : null}
           <Playing view={view} accent={tint.accent} />
           <Buttons view={view} />
         </View>
@@ -97,7 +120,13 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
     <TouchableOpacity
       onPress={view.open}
       activeOpacity={0.7}
-      style={styles.playing}
+      style={[
+        styles.playing,
+        // 8 of the row's gap and 4 of the artwork's own, as with 12 without it.
+        view.showsClose && {
+          gap: MINI_PLAYER_CLOSE_GAP + MINI_PLAYER_CLOSE_ARTWORK_MARGIN,
+        },
+      ]}
       accessibilityRole='button'
       accessibilityLabel={[title, line].filter(Boolean).join(", ")}
     >
@@ -229,7 +258,6 @@ const styles = StyleSheet.create({
     height: MINI_PLAYER_ROW_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
-    gap: MINI_PLAYER_GAP,
   },
   playing: {
     flex: 1,
