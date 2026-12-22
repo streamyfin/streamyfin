@@ -173,7 +173,15 @@ class CastEngine(
         val subtitle: QueuedSubtitle? = null,
     )
 
-    private class QueuedSubtitle(val index: Int, val audio: Int?, val onResult: (CastLoadResult) -> Unit)
+    // [itemId] is the item the TV played when it was asked, the one its index belongs to.
+    private class QueuedSubtitle(val index: Int, val audio: Int?, val itemId: String?, val onResult: (CastLoadResult) -> Unit) {
+        var cancelTimer: () -> Unit = {}
+
+        fun settle(outcome: ReceiverLoadOutcome) {
+            cancelTimer()
+            onResult(CastLoadResult.Settled(outcome))
+        }
+    }
 
     private var queuedReload: QueuedReload? = null
 
@@ -629,12 +637,12 @@ class CastEngine(
                 queued?.onResult?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
                 QueuedReload(server, onResult, namesCap = true, subtitle = queued?.subtitle)
             } else {
-                queued?.subtitle?.onResult?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
+                queued?.subtitle?.settle(ReceiverLoadOutcome.Superseded)
                 QueuedReload(
                     queued?.server ?: server,
                     queued?.onResult ?: {},
                     namesCap = queued?.namesCap ?: false,
-                    subtitle = QueuedSubtitle(subtitleStreamIndex, audioStreamIndex, onResult),
+                    subtitle = queuedSubtitle(subtitleStreamIndex, audioStreamIndex, onResult),
                 )
             }
             return@runOnMain
@@ -646,6 +654,18 @@ class CastEngine(
         // A subtitle reload names no cap: the TV keeps the one the last load or reload named.
         this.server = server.copy(maxBitrate = server.maxBitrate ?: this.server.maxBitrate)
         reloadWithSubtitle(subtitleStreamIndex, audioStreamIndex, onResult)
+    }
+
+    // The caller waits on it, the subtitle sheet showing its download in progress: a receiver that does not play within
+    // a load's time answers it, a quality waiting with it left to go.
+    private fun queuedSubtitle(index: Int, audio: Int?, onResult: (CastLoadResult) -> Unit): QueuedSubtitle {
+        val subtitle = QueuedSubtitle(index, audio, ours?.itemId, onResult)
+        subtitle.cancelTimer = schedule(CastEngineConstants.LOAD_TIMEOUT_MS) {
+            val queued = queuedReload?.takeIf { it.subtitle === subtitle } ?: return@schedule
+            queuedReload = if (queued.namesCap) QueuedReload(queued.server, queued.onResult, namesCap = true) else null
+            subtitle.settle(ReceiverLoadOutcome.TimedOut)
+        }
+        return subtitle
     }
 
     // The item again where it is with a subtitle the receiver did not load, checked at once. The server numbered its
@@ -711,6 +731,15 @@ class CastEngine(
         // Another one on its way since, or a stream not playing yet: the pick waits for a status past it.
         if (reload != null || pendingLoad != null || playerState == LOADING || receiverStarting()) return
         queuedReload = null
+        var subtitle = queued.subtitle
+        subtitle?.cancelTimer?.invoke()
+        // The TV went on to another item, where that index names another track: only a quality goes.
+        val loaded = loadedItem()
+        if (subtitle != null && loaded != null && loaded.itemId != subtitle.itemId) {
+            subtitle.settle(ReceiverLoadOutcome.Superseded)
+            if (!queued.namesCap) return
+            subtitle = null
+        }
         val giveCapBack: () -> Unit
         if (queued.namesCap) {
             giveCapBack = claimCap(queued.server)
@@ -719,7 +748,7 @@ class CastEngine(
             server = queued.server.copy(maxBitrate = queued.server.maxBitrate ?: server.maxBitrate)
             giveCapBack = {}
         }
-        val subtitle = queued.subtitle ?: return reloadCurrent(queued.onResult, giveCapBack)
+        if (subtitle == null) return reloadCurrent(queued.onResult, giveCapBack)
         val both: (CastLoadResult) -> Unit = { result ->
             queued.onResult(result)
             subtitle.onResult(result)
@@ -739,9 +768,8 @@ class CastEngine(
     private fun dropQueuedReload() {
         val queued = queuedReload ?: return
         queuedReload = null
-        val superseded = CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)
-        queued.onResult(superseded)
-        queued.subtitle?.onResult?.invoke(superseded)
+        queued.onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded))
+        queued.subtitle?.settle(ReceiverLoadOutcome.Superseded)
     }
 
     // Transport

@@ -171,7 +171,28 @@ final class CastEngine: RemoteEngine {
     let server: ReceiverServer
     let completion: (CastLoadResult) -> Void
     var namesCap = true
-    var subtitle: (index: Int, audio: Int?, completion: (CastLoadResult) -> Void)?
+    var subtitle: QueuedSubtitle?
+  }
+
+  // `itemId` is the item the TV played when it was asked, the one its index belongs to.
+  private final class QueuedSubtitle {
+    let index: Int
+    let audio: Int?
+    let itemId: String?
+    let completion: (CastLoadResult) -> Void
+    var cancelTimer: () -> Void = {}
+
+    init(index: Int, audio: Int?, itemId: String?, completion: @escaping (CastLoadResult) -> Void) {
+      self.index = index
+      self.audio = audio
+      self.itemId = itemId
+      self.completion = completion
+    }
+
+    func settle(_ outcome: ReceiverLoadOutcome) {
+      cancelTimer()
+      completion(.settled(outcome))
+    }
   }
 
   private var queuedReload: QueuedReload?
@@ -679,10 +700,10 @@ final class CastEngine: RemoteEngine {
     if reload != nil || pendingLoad != nil || receiverStarting() {
       let queued = queuedReload
       if let index = subtitleStreamIndex {
-        queued?.subtitle?.completion(.settled(.superseded))
+        queued?.subtitle?.settle(.superseded)
         var next = QueuedReload(server: queued?.server ?? server, completion: queued?.completion ?? { _ in })
         next.namesCap = queued?.namesCap ?? false
-        next.subtitle = (index, audioStreamIndex, completion)
+        next.subtitle = queuedSubtitle(index, audio: audioStreamIndex, completion: completion)
         queuedReload = next
       } else {
         // The last quality asked goes, a subtitle waiting with it.
@@ -702,6 +723,21 @@ final class CastEngine: RemoteEngine {
     next.maxBitrate = server.maxBitrate ?? self.server.maxBitrate
     self.server = next
     reloadWithSubtitle(index, audio: audioStreamIndex, completion: completion)
+  }
+
+  // The caller waits on it, the subtitle sheet showing its download in progress: a receiver that does not play within a
+  // load's time answers it, a quality waiting with it left to go.
+  private func queuedSubtitle(
+    _ index: Int, audio: Int?, completion: @escaping (CastLoadResult) -> Void
+  ) -> QueuedSubtitle {
+    let subtitle = QueuedSubtitle(index: index, audio: audio, itemId: ours?.itemId, completion: completion)
+    subtitle.cancelTimer = deliver(CastEngineConstants.loadTimeoutMs) { [weak self] in
+      guard let self, var queued = self.queuedReload, queued.subtitle === subtitle else { return }
+      queued.subtitle = nil
+      self.queuedReload = queued.namesCap ? queued : nil
+      subtitle.settle(.timedOut)
+    }
+    return subtitle
   }
 
   /// The item again where it is with a subtitle the receiver did not load, checked at once. The server numbered its
@@ -777,6 +813,14 @@ final class CastEngine: RemoteEngine {
       !receiverStarting()
     else { return }
     queuedReload = nil
+    var subtitle = queued.subtitle
+    subtitle?.cancelTimer()
+    // The TV went on to another item, where that index names another track: only a quality goes.
+    if let waiting = subtitle, let loaded = loadedItem(), loaded.itemId != waiting.itemId {
+      waiting.settle(.superseded)
+      guard queued.namesCap else { return }
+      subtitle = nil
+    }
     let giveCapBack: () -> Void
     if queued.namesCap {
       giveCapBack = claimCap(queued.server)
@@ -787,7 +831,7 @@ final class CastEngine: RemoteEngine {
       server = next
       giveCapBack = {}
     }
-    guard let subtitle = queued.subtitle else {
+    guard let subtitle else {
       return reloadCurrent(completion: queued.completion, giveCapBack: giveCapBack)
     }
     reloadWithSubtitle(
@@ -811,7 +855,7 @@ final class CastEngine: RemoteEngine {
     guard let queued = queuedReload else { return }
     queuedReload = nil
     queued.completion(.settled(.superseded))
-    queued.subtitle?.completion(.settled(.superseded))
+    queued.subtitle?.settle(.superseded)
   }
 
   private func settleLoad(_ load: PendingLoad, _ outcome: ReceiverLoadOutcome) {

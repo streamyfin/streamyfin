@@ -1170,6 +1170,95 @@ class CastEngineTest {
         assertEquals(listOf("quality $loaded", "subtitle $loaded"), results)
     }
 
+    // A subtitle waits for the film it was downloaded for: its index is that film's, and names another track, or none,
+    // on the one the TV went on to. A quality waiting with it still goes.
+    @Test
+    fun aSubtitleWaitingIsNotPutOnAnotherFilm() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours()), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-2")), 0)
+        assertEquals(emptyList<Pair<String, String>>(), commands())
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+        assertEquals(0, scheduler.pending)
+    }
+
+    @Test
+    fun aSubtitleAskedAsAnotherFilmLoadsIsNotPutOnThatFilm() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = playing()
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")))) {}
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-2")), 0)
+        scheduler.advance(0)
+        assertEquals(listOf("PlayNow"), commands().map { it.first })
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)), results)
+    }
+
+    @Test
+    fun aQualityWaitingWithAnotherFilmsSubtitleGoesAlone() {
+        val results = mutableListOf<String>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours()), 0)
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += "quality $it" }
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += "subtitle $it" }
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-2")), 0)
+        val sent = JSONObject(port.sent.single().second)
+        assertEquals(4_000_000L, sent.getLong("maxBitrate"))
+        assertEquals(3, sent.getJSONObject("options").getInt("subtitleStreamIndex"))
+        assertEquals(listOf("subtitle ${CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)}"), results)
+    }
+
+    // The subtitle sheet shows the download in progress until it is answered: a receiver that never plays is an answer
+    // too, once a load's time has passed.
+    @Test
+    fun aSubtitleWaitingForAReceiverThatNeverPlaysTimesOut() {
+        val results = mutableListOf<CastLoadResult>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours()), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += it }
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.Settled(ReceiverLoadOutcome.TimedOut)), results)
+        media.report(snapshot(), 0)
+        assertEquals(emptyList<Pair<String, String>>(), commands())
+    }
+
+    @Test
+    fun aQualityStillGoesOnceTheSubtitleWaitingWithItTimedOut() {
+        val results = mutableListOf<String>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours()), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += "subtitle $it" }
+        engine.reloadCurrentItem(SERVER.copy(maxBitrate = 4_000_000)) { results += "quality $it" }
+        engine.useServer(SERVER.copy(accessToken = "tok-new"))
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        assertEquals(listOf("subtitle ${CastLoadResult.Settled(ReceiverLoadOutcome.TimedOut)}"), results)
+        media.report(snapshot(), 0)
+        val sent = JSONObject(port.sent.single().second)
+        assertEquals(4_000_000L, sent.getLong("maxBitrate"))
+        assertEquals(3, sent.getJSONObject("options").getInt("subtitleStreamIndex"))
+    }
+
+    @Test
+    fun aSubtitleSentInTimeOrReplacedLeavesNoTimerBehind() {
+        val results = mutableListOf<String>()
+        val engine = engine()
+        media.report(snapshot(playerState = "loading", customData = ours()), 0)
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 8) { results += "first $it" }
+        engine.reloadCurrentItem(SERVER, subtitleStreamIndex = 9) { results += "second $it" }
+        media.report(snapshot(), 0)
+        media.report(snapshot(customData = ours("playSessionId" to "ps-2", "subtitleStreamIndex" to 9)), 0)
+        assertEquals(0, scheduler.pending)
+        assertEquals(
+            listOf(
+                "first ${CastLoadResult.Settled(ReceiverLoadOutcome.Superseded)}",
+                "second ${CastLoadResult.Settled(ReceiverLoadOutcome.Loaded)}",
+            ),
+            results,
+        )
+    }
+
     @Test
     fun aNewLoadSupersedesTheReloadWithoutUndoingItsTrack() {
         val engine = playing()

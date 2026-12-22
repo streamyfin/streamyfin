@@ -1704,6 +1704,99 @@ enum CastEngineTests {
       )
     }
 
+    // A subtitle waits for the film it was downloaded for: its index is that film's, and names another track, or none,
+    // on the one the TV went on to. A quality waiting with it still goes.
+    let item2Playing = snapshot(customData: ours(["itemId": "item-2", "playSessionId": "ps-2"]))
+    /// A started engine whose receiver loads our item: what is asked now waits.
+    func starting(_ bench: Bench) -> CastEngine {
+      let engine = bench.engine()
+      bench.media.report(snapshot(playerState: "loading"), position: 0)
+      return engine
+    }
+    func sentSubtitle(_ bench: Bench) -> Int? {
+      (bench.sentMessages().last?["options"] as? [String: Any])?["subtitleStreamIndex"] as? Int
+    }
+
+    do {
+      let bench = Bench()
+      let engine = starting(bench)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append(describe($0)) }
+      bench.media.report(item2Playing, position: 0)
+      check("aSubtitleWaitingIsNotPutOnAnotherFilm", bench.port.sent.isEmpty && results == ["settled superseded"])
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing()
+      var results: [String] = []
+      engine.load(server: server, request: ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")])) { _ in }
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append(describe($0)) }
+      bench.media.report(item2Playing, position: 0)
+      bench.clock.advance(0)
+      check(
+        "aSubtitleAskedAsAnotherFilmLoadsIsNotPutOnThatFilm",
+        bench.port.sent.count == 1 && results == ["settled superseded"]
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = starting(bench)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append("quality \(describe($0))") }
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append("subtitle \(describe($0))") }
+      bench.media.report(item2Playing, position: 0)
+      check(
+        "aQualityWaitingWithAnotherFilmsSubtitleGoesAlone",
+        caps(bench) == [4_000_000] && sentSubtitle(bench) == 3 && results == ["subtitle settled superseded"]
+      )
+    }
+
+    // The subtitle sheet shows the download in progress until it is answered: a receiver that never plays is an answer
+    // too, once a load's time has passed.
+    do {
+      let bench = Bench()
+      let engine = starting(bench)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append(describe($0)) }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      let answered = results == ["settled \(ReceiverLoadOutcome.timedOut.wireName)"]
+      bench.media.report(snapshot(), position: 0)
+      check("aSubtitleWaitingForAReceiverThatNeverPlaysTimesOut", answered && bench.port.sent.isEmpty)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = starting(bench)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append("subtitle \(describe($0))") }
+      engine.reloadCurrentItem(server: cappedAt(4_000_000)) { results.append("quality \(describe($0))") }
+      engine.useServer(server)
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      let answered = results == ["subtitle settled \(ReceiverLoadOutcome.timedOut.wireName)"]
+      bench.media.report(snapshot(), position: 0)
+      check(
+        "aQualityStillGoesOnceTheSubtitleWaitingWithItTimedOut",
+        answered && caps(bench) == [4_000_000] && sentSubtitle(bench) == 3
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = starting(bench)
+      var results: [String] = []
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 8) { results.append("first \(describe($0))") }
+      engine.reloadCurrentItem(server: server, subtitleStreamIndex: 9) { results.append("second \(describe($0))") }
+      bench.media.report(snapshot(), position: 0)
+      bench.media.report(snapshot(customData: ours(["playSessionId": "ps-2", "subtitleStreamIndex": 9])), position: 0)
+      // The engine's own tick is the one timer left.
+      check(
+        "aSubtitleSentInTimeOrReplacedLeavesNoTimerBehind",
+        bench.clock.pending == 1 && results == ["first settled superseded", "second settled loaded"]
+      )
+    }
+
     // A server named while a quality and a subtitle wait for the stream renews the account of both: the subtitle
     // still goes with the reload, under the new token.
     do {
