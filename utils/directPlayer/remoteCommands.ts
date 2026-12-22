@@ -1,4 +1,5 @@
 import { AppState } from "react-native";
+import { REMOTE_SEEK_SETTLE_MS } from "@/constants/Playback";
 import type { Settings } from "@/utils/atoms/settings";
 import { secondsToMs } from "@/utils/time";
 
@@ -40,6 +41,35 @@ export const canHandleRemoteCommand = (
   downloads.size === 0 &&
   (transport.has(command) ||
     (!receivedInBackground && AppState.currentState === "active"));
+
+/** A seek asked of a playback, whose reported position follows later. */
+export interface AskedSeek {
+  playback: object;
+  positionMs: number;
+  at: number;
+}
+
+export const askSeek = (playback: object, positionMs: number): AskedSeek => ({
+  playback,
+  positionMs,
+  at: Date.now(),
+});
+
+/**
+ * Where a remote skip starts from: the place the last seek asked for while the
+ * player is still on its way there. From the reported position, presses in a
+ * row would all ask for the same place.
+ */
+export const remoteSkipOriginMs = (
+  asked: AskedSeek | null,
+  playback: object | null | undefined,
+  positionMs: number,
+) =>
+  asked &&
+  asked.playback === playback &&
+  Date.now() - asked.at < REMOTE_SEEK_SETTLE_MS
+    ? asked.positionMs
+    : positionMs;
 
 /**
  * Where a remote Rewind or FastForward lands, in milliseconds: what the

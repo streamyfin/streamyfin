@@ -1179,6 +1179,24 @@ describe("direct player stop report", () => {
     }
   });
 
+  // The position only moves with the player's next tick: three presses in a
+  // row all asked for the same place.
+  test("remote skips faster than the player's ticks each move the video further", async () => {
+    Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+    mockPlayer.seekTo.mockClear();
+    try {
+      await openPlayer();
+      await tick(1200);
+      await act(async () => mockSocketCommands.fastForwardPlayback?.());
+      await act(async () => mockSocketCommands.fastForwardPlayback?.());
+      await act(async () => mockSocketCommands.rewindPlayback?.());
+      expect(mockPlayer.seekTo.mock.calls.flat()).toEqual([1220, 1240, 1225]);
+    } finally {
+      for (const key of ["forwardSkipTime", "rewindSkipTime"])
+        delete (mockSettings as Record<string, unknown>)[key];
+    }
+  });
+
   test.each(["inactive", "background"] as const)(
     "a Stop while %s retires the socket hold without updating the route",
     async (appState) => {

@@ -11,6 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { AppState } from "react-native";
+import { REMOTE_SEEK_SETTLE_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
@@ -406,6 +407,7 @@ const mockSyncPlay = {
   resolveVideos: async () => [],
   registerPlayer: (_player: SyncPlayPlayerAdapter) => mockNoop,
   notifyBuffering: mockNoop,
+  notifyProgress: mockNoop,
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
   suspendGroup: jest.fn(async () => undefined),
@@ -2841,6 +2843,90 @@ describe("remote control in the background", () => {
       await send(true);
       expect(mockSyncPlay.requestSeek).toHaveBeenCalledWith(to * 10_000_000);
       expect(nativePlayerMock.nativePlayerSeekTo).not.toHaveBeenCalled();
+    });
+  });
+
+  // The position only moves with the player's next report: three presses in a
+  // row all asked for the same place.
+  describe("remote skips faster than the player's reports", () => {
+    beforeEach(async () => {
+      mockSyncPlay.requestSeek.mockClear();
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockSeed.runTimeTicks = 18_000_000_000;
+      await mount();
+      await open("item-1");
+      await at(60);
+    });
+    afterEach(() => {
+      mockSyncPlay.enabled = false;
+      delete mockSettings.forwardSkipTime;
+      delete mockSettings.rewindSkipTime;
+    });
+
+    const at = (position: number) =>
+      act(async () =>
+        mockNative.emit("onProgress", {
+          position,
+          duration: 1800,
+          progress: position / 1800,
+          cacheSeconds: 0,
+        }),
+      );
+    const send = (Command: string, SeekPositionTicks?: number) =>
+      act(async () =>
+        mockSocketHandlers.get("Playstate")?.({ Command, SeekPositionTicks }),
+      );
+    const seeks = () =>
+      (nativePlayerMock.nativePlayerSeekTo as jest.Mock).mock.calls.flat();
+
+    test("each move the video further", async () => {
+      await send("FastForward");
+      await send("FastForward");
+      await send("Rewind");
+      expect(seeks()).toEqual([80, 100, 85]);
+    });
+
+    test("each move the group further, whatever it still plays", async () => {
+      mockSyncPlay.enabled = true;
+      await send("FastForward");
+      await at(60.5);
+      await send("FastForward");
+      await send("FastForward");
+      expect(mockSyncPlay.requestSeek.mock.calls.flat()).toEqual([
+        800_000_000, 1_000_000_000, 1_200_000_000,
+      ]);
+    });
+
+    test("start from the place a Seek just asked for", async () => {
+      await send("Seek", 6_000_000_000);
+      await send("FastForward");
+      expect(seeks()).toEqual([600, 620]);
+    });
+
+    test("start from the player's own position once it had time to move", async () => {
+      await send("FastForward");
+      const later = Date.now() + REMOTE_SEEK_SETTLE_MS;
+      const clock = jest.spyOn(Date, "now").mockReturnValue(later);
+      try {
+        await at(300);
+        await send("FastForward");
+        expect(seeks()).toEqual([80, 320]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    test("start from the new video's own position after a swap", async () => {
+      await send("FastForward");
+      await open("item-2");
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+      await at(10);
+      await send("FastForward");
+      expect(seeks()).toEqual([80, 30]);
     });
   });
 

@@ -132,9 +132,12 @@ import {
 } from "@/utils/cast/playTarget";
 import { sendToReceiver } from "@/utils/cast/sendToReceiver";
 import {
+  type AskedSeek,
+  askSeek,
   blockRemotePlayForDownload,
   canHandleRemoteCommand,
   canPlayRemotely,
+  remoteSkipOriginMs,
   remoteSkipTargetMs,
 } from "@/utils/directPlayer/remoteCommands";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
@@ -669,6 +672,8 @@ const NativePlayerProviderInner: React.FC<{
   useEffect(() => {
     if (!syncPlay.enabled) returnForItemRef.current = null;
   }, [syncPlay.enabled]);
+  // The last seek a remote client asked for, which the position follows later.
+  const askedSeekRef = useRef<AskedSeek | null>(null);
   // The orientation the player holds: the setting's, or its rotate button's.
   const playerOrientationRef =
     useRef<Settings["defaultVideoOrientation"]>(undefined);
@@ -3316,7 +3321,7 @@ const NativePlayerProviderInner: React.FC<{
       if (command === "Rewind" || command === "FastForward") {
         const target = remoteSkipTargetMs(
           command,
-          session.positionMs,
+          remoteSkipOriginMs(askedSeekRef.current, session, session.positionMs),
           ticksToMs(
             getPlayingRunTimeTicks(session.item, session.stream.mediaSource),
           ),
@@ -3324,6 +3329,11 @@ const NativePlayerProviderInner: React.FC<{
         );
         handle("Seek", { SeekPositionTicks: msToTicks(target) });
         return;
+      }
+      if (command === "Seek") {
+        const ticks = Number(args?.SeekPositionTicks);
+        if (Number.isFinite(ticks))
+          askedSeekRef.current = askSeek(session, ticksToMs(ticks));
       }
 
       if (syncRef.current.enabled) {

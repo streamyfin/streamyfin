@@ -86,7 +86,12 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
-import { remoteSkipTargetMs } from "@/utils/directPlayer/remoteCommands";
+import {
+  type AskedSeek,
+  askSeek,
+  remoteSkipOriginMs,
+  remoteSkipTargetMs,
+} from "@/utils/directPlayer/remoteCommands";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
   isPlaceholderTick,
@@ -225,6 +230,8 @@ export default function DirectPlayerPage() {
   // view that comes back loads from the start position again even when the
   // URL is the same (a downloaded file, a remote path).
   const livePositionStreamRef = useRef<Stream | null>(null);
+  // The last seek asked for: a remote skip that follows at once adds to it.
+  const askedSeekRef = useRef<AskedSeek | null>(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -1477,6 +1484,7 @@ export default function DirectPlayerPage() {
         progress.set(position);
         livePositionStreamRef.current = stream;
       }
+      if (stream) askedSeekRef.current = askSeek(stream, position);
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);
     },
@@ -1488,7 +1496,11 @@ export default function DirectPlayerPage() {
     seek(
       remoteSkipTargetMs(
         command,
-        ticksToMs(getSessionPositionTicks()),
+        remoteSkipOriginMs(
+          askedSeekRef.current,
+          stream,
+          ticksToMs(getSessionPositionTicks()),
+        ),
         ticksToMs(getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource)),
         settings,
       ),
