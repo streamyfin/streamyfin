@@ -2377,7 +2377,7 @@ describe("a player left while its stream is negotiated", () => {
   test("closes the live stream that comes back after it", async () => {
     await render(<DirectPlayerPage />);
     await waitFor(() => expect(mockStreamHold.release).toBeDefined());
-    screen.unmount();
+    await screen.unmount();
 
     await act(async () => mockStreamHold.release?.());
 
@@ -2426,7 +2426,7 @@ describe("direct player, a pick the stream does not list", () => {
   });
 
   afterEach(async () => {
-    screen.unmount();
+    await screen.unmount();
     await waitFor(() => expect(stopReports()).toHaveLength(1));
     stubReactNative();
     mockParams.subtitleIndex = "";
