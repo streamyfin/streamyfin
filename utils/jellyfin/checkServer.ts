@@ -179,7 +179,10 @@ export async function checkJellyfinServer(
           headers,
         ),
       );
-      if (url.startsWith("https://")) httpsAnswered = true;
+      // Given an address it cannot parse, iOS looks for a local file instead
+      // and answers 404 itself: no server said that.
+      if (url.startsWith("https://") && !response.url?.startsWith("file:"))
+        httpsAnswered = true;
       if (!response.ok) {
         // WARN, not ERROR: probe failures are routine (http probe against an
         // https-only server, typos, offline) and must not become Sentry

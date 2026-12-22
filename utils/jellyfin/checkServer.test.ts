@@ -436,6 +436,18 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     expect(probed()).toEqual([`https://${HOST}`, `http://${HOST}`]);
   });
 
+  test("an address iOS cannot read is not reported as an https answer", async () => {
+    // iOS looks for a file of that name instead, and answers 404 itself.
+    fetchImpl = async (url) =>
+      ({
+        ok: false,
+        status: 404,
+        url: `file:///${encodeURIComponent(url)}`,
+      }) as Response;
+
+    expect(await check(`${HOST}:18611127`, secret)).toBeUndefined();
+  });
+
   test("a server too old over https is still reported as too old", async () => {
     routes({ https: async () => okResponse({ Version: "10.8.13" }) });
 
