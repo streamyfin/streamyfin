@@ -1,3 +1,4 @@
+import { JELLYFIN_TICKS_PER_MS } from "@/constants/Jellyfin";
 import type { StillWatchingPreset } from "@/constants/StillWatching";
 import type { ReceiverPlayItem } from "@/modules/mpv-player/src/cast/Cast.types";
 import {
@@ -17,8 +18,6 @@ export interface BoundedQueue {
   items: ReceiverPlayItem[];
   nextUpId: string | null;
 }
-
-const TICKS_PER_MS = 10_000;
 
 /**
  * The rank, counted from the episode asked, whose end the local player would meet with "Are you still watching?":
@@ -40,7 +39,7 @@ const promptRank = (
       runTimeTicks === null
         ? Number.POSITIVE_INFINITY
         : runTimeTicks - (k === 0 ? startPositionTicks : 0);
-    sessionDurationMs += Math.max(0, playedTicks) / TICKS_PER_MS;
+    sessionDurationMs += Math.max(0, playedTicks) / JELLYFIN_TICKS_PER_MS;
     if (isStillWatchingDue({ thresholds, playedCount: k, sessionDurationMs })) {
       return k;
     }
