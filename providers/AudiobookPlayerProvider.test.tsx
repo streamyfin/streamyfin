@@ -5,6 +5,7 @@ import type {
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Platform, Text } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { audioStorageEvents } from "@/providers/AudioStorage";
 import {
   handleAudiobookPlaybackState,
@@ -216,7 +217,7 @@ jest.mock("@/providers/NetworkStatusProvider", () => ({
 }));
 
 const HOUR = 3600;
-const ticks = (seconds: number) => seconds * 10_000_000;
+const ticks = (seconds: number) => seconds * JELLYFIN_TICKS_PER_SECOND;
 
 const part = (
   id: string,

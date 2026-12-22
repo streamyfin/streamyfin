@@ -6,6 +6,7 @@ import type {
 import { act, render, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { NATIVE_AUTO_QUALITY_INDEX } from "@/constants/Bitrate";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   REMOTE_SUBTITLE_POLL_ATTEMPTS,
   REMOTE_SUBTITLE_POLL_MS,
@@ -290,7 +291,7 @@ describe("moving between episodes from the remote player", () => {
     MediaType: "Video",
     SeriesId: "series-1",
     IndexNumber: index + 1,
-    RunTimeTicks: 22 * 600_000_000,
+    RunTimeTicks: 22 * 60 * JELLYFIN_TICKS_PER_SECOND,
   }));
   // Each episode in English by default and in French: the language memory picks among them.
   const fullItem = (id: string) => ({

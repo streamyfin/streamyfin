@@ -1,5 +1,5 @@
 import type React from "react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
@@ -24,6 +24,7 @@ import { useSeerrPerson } from "@/hooks/useSeerrPerson";
 import { scaleSize } from "@/utils/scaleSize";
 import { seerrLocaleTag } from "@/utils/seerr/dates";
 import { birthLine, roleKey } from "@/utils/seerr/person";
+import type { PersonCreditCast } from "@/utils/seerr/types";
 
 /**
  * A person on the TV, as the phone's page has them: their photo, name, birth
@@ -38,13 +39,26 @@ export const TVSeerrPersonPage: React.FC<{ personId: string }> = ({
   const sizes = useScaledTVSizes();
   const typography = useScaledTVTypography();
   const router = useRouter();
-  const { seerrApi, seerrRegion: region, seerrLocale: locale } = useSeerr();
+  const {
+    seerrApi,
+    seerrUser,
+    seerrRegion: region,
+    seerrLocale: locale,
+  } = useSeerr();
   const { details, roles } = useSeerrPerson(personId);
   const born = birthLine(t, details, seerrLocaleTag(locale, region));
   const photo = scaleSize(SEERR_TV_PERSON_PHOTO);
   // Every poster of a TV grid is mounted: a prolific actor's few hundred
   // roles come a step at a time as the grid scrolls down.
   const [shown, setShown] = useState(SEERR_TV_PERSON_ROLES_STEP);
+  const handleItemPress = useCallback(
+    (role: PersonCreditCast) =>
+      router.push({
+        pathname: "/(auth)/(tabs)/(search)/seerr/page",
+        params: { id: String(role.id), mediaType: role.mediaType },
+      }),
+    [router],
+  );
 
   return (
     <ScrollView
@@ -137,12 +151,9 @@ export const TVSeerrPersonPage: React.FC<{ personId: string }> = ({
             key={roleKey(role)}
             item={role}
             hasTVPreferredFocus={index === 0}
-            onPress={() =>
-              router.push({
-                pathname: "/(auth)/(tabs)/(search)/seerr/page",
-                params: { id: String(role.id), mediaType: role.mediaType },
-              })
-            }
+            seerrApi={seerrApi}
+            permissions={seerrUser?.permissions ?? 0}
+            onPress={handleItemPress}
           />
         ))}
       </View>

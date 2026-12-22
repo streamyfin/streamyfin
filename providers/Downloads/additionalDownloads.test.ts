@@ -2,6 +2,7 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { stubReactNative } from "@/test-utils/reactNative";
 
@@ -92,7 +93,7 @@ const trickplayItem: BaseItemDto = {
   Id: "item-1",
   Name: "Some Movie",
   Type: "Movie",
-  RunTimeTicks: 36_000_000_000, // 1 hour → 4 sheets at 10s interval, 100 tiles
+  RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND, // 1 hour → 4 sheets at 10s interval, 100 tiles
   Trickplay: {
     "item-1": {
       "320": {
