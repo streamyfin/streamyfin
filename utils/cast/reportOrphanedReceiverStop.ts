@@ -132,19 +132,29 @@ export const watchReceiverStop = async (
     "api" | "userId" | "deviceName" | "itemId" | "signal"
   >,
 ): Promise<boolean> => {
-  const until = Date.now() + RECEIVER_STOP_WATCH_MS;
+  // The time runs out during a read as well: a slow server's answer is dropped with it.
+  const watch = new AbortController();
+  const end = () => watch.abort();
+  const timer = setTimeout(end, RECEIVER_STOP_WATCH_MS);
+  watched.signal?.addEventListener("abort", end, { once: true });
+  if (watched.signal?.aborted) end();
+  const { signal } = watch;
   let seenPlaying = false;
   try {
-    while (!watched.signal?.aborted && Date.now() < until) {
-      const playing = await findPlayingReceiverSession(watched);
+    while (!signal.aborted) {
+      const playing = await findPlayingReceiverSession({ ...watched, signal });
+      if (signal.aborted) return false;
       if (playing) seenPlaying = true;
       else if (seenPlaying) return true;
-      await sleep(RECEIVER_STOP_POLL_MS, watched.signal);
+      await sleep(RECEIVER_STOP_POLL_MS, signal);
     }
   } catch (error) {
     // A cancelled read rejects on its own; cancelling is not a failure.
-    if (watched.signal?.aborted) return false;
+    if (signal.aborted) return false;
     throw error;
+  } finally {
+    clearTimeout(timer);
+    watched.signal?.removeEventListener("abort", end);
   }
   return false;
 };

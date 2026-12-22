@@ -1,3 +1,4 @@
+import { CanceledError } from "axios";
 import {
   RECEIVER_CLOSED_STOP_GRACE_MS,
   RECEIVER_STOP_POLL_MS,
@@ -717,5 +718,35 @@ describe("watchReceiverStop", () => {
     const reads = api.mock.history.get.length;
     await jest.advanceTimersByTimeAsync(RECEIVER_STOP_WATCH_MS);
     expect(api.mock.history.get).toHaveLength(reads);
+  });
+
+  // A slow server answers past the watch: that answer comes too late to close anything (review of #2648).
+  test("tells no stop read past the watch, and ends with it", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .replyOnce(200, [receiverSession()])
+      .onGet(/\/Sessions/)
+      .reply(
+        ({ signal }) =>
+          new Promise((resolve, reject) => {
+            // The mock lets a cancelled request run on, where axios rejects it.
+            signal?.addEventListener?.("abort", () =>
+              reject(new CanceledError()),
+            );
+            setTimeout(
+              () => resolve([200, [receiverSession({ NowPlayingItem: null })]]),
+              2 * RECEIVER_STOP_WATCH_MS,
+            );
+          }),
+      );
+    let told: boolean | undefined;
+
+    void watchReceiverStop(watched(api)).then((stopped) => {
+      told = stopped;
+    });
+    await jest.advanceTimersByTimeAsync(RECEIVER_STOP_WATCH_MS);
+
+    expect(told).toBe(false);
   });
 });
