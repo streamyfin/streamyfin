@@ -1,6 +1,7 @@
 import { act, render, renderHook } from "@testing-library/react-native";
 import type { PropsWithChildren } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
+import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { enterVideoSession, useVideoSession } from "@/utils/videoSession";
@@ -171,7 +172,7 @@ test("a background listener does not swallow a Stop before the JS player mounts"
 test("expired, superseded and SyncPlay Stops never reach a new player", async () => {
   const { result } = await renderHook(useWebSocketContext, { wrapper });
   latestSocket().receive("Playstate", { Command: "Stop" });
-  await advance(3001);
+  await advance(PENDING_STOP_TTL_MS + 1);
   expect(result.current.consumePendingStop()).toBeNull();
   latestSocket().receive("Playstate", { Command: "Stop" });
   latestSocket().receive("Play", { ItemIds: ["next"] });
