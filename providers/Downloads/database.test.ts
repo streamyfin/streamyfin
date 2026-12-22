@@ -302,5 +302,6 @@ describe("an original-file download whose embedded subtitles were labelled burne
   it("leaves a download that never recorded whether it was transcoded", () => {
     store(download({}));
     expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
   });
 });
