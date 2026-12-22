@@ -3,7 +3,10 @@ import { createStore, Provider } from "jotai";
 import { createContext, useEffect } from "react";
 import { Dimensions, Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useSafeAreaInsets,
+  WindowBottomInsetContext,
+} from "@/hooks/useSafeAreaInsets";
 import { loadTrack, resetPlayers } from "@/test-utils/miniPlayer";
 import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
 import { MiniPlayerTabContent } from "./MiniPlayerTabContent";
@@ -40,6 +43,9 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
   openRemotePlayer: jest.fn(async () => "known"),
+}));
+jest.mock("@/modules/system-volume/TabBottomInset", () => ({
+  TabBottomInset: "TabBottomInset",
 }));
 let mockBarLoads = 0;
 jest.mock("./MiniPlayerBar", () => {
@@ -94,6 +100,8 @@ const measure = async (
     });
   });
 
+const raisedInsets = () =>
+  screen.queryAllByTestId("mini-player-inset").map((node) => node.props.inset);
 const pages = () => screen.getByTestId("mini-player-pages");
 const marginBottom = () => StyleSheet.flatten(pages().props.style).marginBottom;
 const box = () => screen.getByTestId("mini-player-box");
@@ -119,6 +127,7 @@ test("a track ends the pages at the top of the bar", async () => {
 
   expect(screen.getByText("bar")).toBeTruthy();
   expect(marginBottom()).toBe(150);
+  expect(raisedInsets()).toEqual([]);
   expect(StyleSheet.flatten(box().props.style)).toMatchObject({
     position: "absolute",
     bottom: 0,
@@ -259,6 +268,12 @@ describe("a tab that is not on screen", () => {
     await render(twoTabs());
     await measure("open", 834, 1210, 20);
 
+    // The bar floats: the pages go on under it, down to the screen's edge, and
+    // iOS keeps what it covers clear at the end of their lists.
+    expect(raisedInsets()).toEqual([95, 95]);
+    for (const node of screen.getAllByTestId("mini-player-pages")) {
+      expect(StyleSheet.flatten(node.props.style).marginBottom).toBe(0);
+    }
     for (const node of screen.getAllByTestId("mini-player-box")) {
       expect(StyleSheet.flatten(node.props.style)).toMatchObject({
         bottom: 28,
@@ -270,6 +285,63 @@ describe("a tab that is not on screen", () => {
       value: false,
       configurable: true,
     });
+  });
+});
+
+// iOS moves an iPad's tabs to the bottom once its window is narrow, over the
+// place the bar floats at.
+describe("an iPad window", () => {
+  const onPad = (value: boolean) =>
+    Object.defineProperty(Platform, "isPad", { value, configurable: true });
+  const inWindow = (windowBottom: number) => (
+    <WindowBottomInsetContext.Provider value={windowBottom}>
+      <SafeAreaProvider
+        testID='tab'
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 834, height: 1210 },
+          insets: { top: 32, left: 0, right: 0, bottom: 20 },
+        }}
+      >
+        <MiniPlayerTabContent>{null}</MiniPlayerTabContent>
+      </SafeAreaProvider>
+    </WindowBottomInsetContext.Provider>
+  );
+  const shape = () => {
+    const { bottom, height, width } = StyleSheet.flatten(box().props.style);
+    return { bottom, height, width, pages: marginBottom() };
+  };
+  const FLOATING = { bottom: 28, height: 67, width: 560, pages: 0 };
+
+  beforeEach(() => {
+    onPad(true);
+    turnWindow(834, 1210);
+    loadTrack();
+  });
+  afterEach(() => onPad(false));
+
+  test("docks the bar to its tabs once narrow, and floats it again", async () => {
+    const { rerender } = await render(inWindow(20));
+    // iOS counts what the floating bar adds in the tab's own inset.
+    await measure("tab", 834, 1210, 95);
+    expect(shape()).toEqual(FLOATING);
+    expect(raisedInsets()).toEqual([95]);
+
+    await act(async () => turnWindow(375, 725));
+    await rerender(inWindow(0));
+    await measure("tab", 375, 725, 157);
+    expect(shape()).toEqual({ bottom: 0, height: 129, width: 375, pages: 129 });
+    expect(raisedInsets()).toEqual([]);
+    // Nothing is added any more: the tabs alone.
+    await measure("tab", 375, 725, 62);
+    expect(shape()).toEqual({ bottom: 0, height: 129, width: 375, pages: 129 });
+
+    await act(async () => turnWindow(834, 1210));
+    await rerender(inWindow(20));
+    await measure("tab", 834, 1210, 20);
+    expect(shape()).toEqual(FLOATING);
+    await measure("tab", 834, 1210, 95);
+    expect(shape()).toEqual(FLOATING);
+    expect(raisedInsets()).toEqual([95]);
   });
 });
 

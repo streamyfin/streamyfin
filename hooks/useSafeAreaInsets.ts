@@ -16,6 +16,12 @@ import { scaleSize } from "@/utils/scaleSize";
 export const NativeTabContentContext = createContext(false);
 
 /**
+ * The window's own bottom inset, read above the native tabs in
+ * `app/(auth)/(tabs)/_layout.tsx`: what a tab reads on top of it is its tabs.
+ */
+export const WindowBottomInsetContext = createContext(0);
+
+/**
  * Read the current safe area on any platform. Under the native Apple TV tabs,
  * the top inset is the settled tab bar inset from the first render. A UIKit
  * adjusted scroll view already reserves that space and must not add it.
@@ -31,4 +37,13 @@ export function useSafeAreaInsets(): EdgeInsets {
     () => (top === insets.top ? insets : { ...insets, top }),
     [insets, top],
   );
+}
+
+/**
+ * The bottom inset left for a list with `contentInsetAdjustmentBehavior` set to
+ * `automatic` to add itself: none on iOS, which already did.
+ */
+export function useAdjustedListBottomInset(): number {
+  const { bottom } = useSafeAreaInsets();
+  return Platform.OS === "ios" ? 0 : bottom;
 }

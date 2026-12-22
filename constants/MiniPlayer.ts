@@ -11,11 +11,17 @@ export const MINI_PLAYER_HEIGHT =
 
 /**
  * An iPad has its tabs at the top, so nothing holds the bar at the bottom: it
- * floats there, centered, no wider than a hand reaches across.
+ * floats there, centered, no wider than a hand reaches across. A narrow window
+ * has them at the bottom and the bar docks to them, as on a phone.
  */
 export const MINI_PLAYER_PAD_WIDTH = 560;
 export const MINI_PLAYER_PAD_BOTTOM = 28;
 export const MINI_PLAYER_PAD_RADIUS = 16;
+/**
+ * What a tab's bottom inset has over the window's once the tabs are at the
+ * bottom, at least: they take 52 or more, a home indicator read late 20.
+ */
+export const MINI_PLAYER_PAD_TABS_MIN_HEIGHT = 40;
 /** What a window narrower than the bar keeps on each side of it. */
 export const MINI_PLAYER_PAD_SIDE_MARGIN = 16;
 

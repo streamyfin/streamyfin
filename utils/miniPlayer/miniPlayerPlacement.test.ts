@@ -9,8 +9,13 @@ const phone = (width: number, bottomInset: number): Input => ({
   isPad: false,
   width,
   bottomInset,
+  windowBottomInset: 34,
 });
-const pad = (width: number): Input => ({ isPad: true, width, bottomInset: 20 });
+const pad = (
+  width: number,
+  bottomInset = 20,
+  windowBottomInset = 20,
+): Input => ({ isPad: true, width, bottomInset, windowBottomInset });
 
 test.each<[string, Input, MiniPlayerPlacement]>([
   [
@@ -23,6 +28,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       height: 150,
       radius: 0,
       reserved: 150,
+      covered: 0,
     },
   ],
   [
@@ -35,6 +41,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       height: 150,
       radius: 0,
       reserved: 150,
+      covered: 0,
     },
   ],
   [
@@ -47,6 +54,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       height: 101,
       radius: 0,
       reserved: 101,
+      covered: 0,
     },
   ],
   [
@@ -59,6 +67,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       height: 67,
       radius: 0,
       reserved: 67,
+      covered: 0,
     },
   ],
   [
@@ -71,6 +80,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       height: 67,
       radius: 0,
       reserved: 67,
+      covered: 0,
     },
   ],
   [
@@ -82,7 +92,35 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       bottom: 28,
       height: 67,
       radius: 16,
-      reserved: 95,
+      reserved: 0,
+      covered: 95,
+    },
+  ],
+  [
+    "an iPad window with its tabs at the bottom docks it to them",
+    pad(375, 62, 0),
+    {
+      kind: "docked",
+      width: 375,
+      bottom: 0,
+      height: 129,
+      radius: 0,
+      reserved: 129,
+      covered: 0,
+    },
+  ],
+  [
+    // The window and the tab are measured one after the other.
+    "a home indicator read late is no tab bar",
+    pad(695, 20, 10),
+    {
+      kind: "centered",
+      width: 560,
+      bottom: 28,
+      height: 67,
+      radius: 16,
+      reserved: 0,
+      covered: 95,
     },
   ],
   [
@@ -94,7 +132,8 @@ test.each<[string, Input, MiniPlayerPlacement]>([
       bottom: 28,
       height: 67,
       radius: 16,
-      reserved: 95,
+      reserved: 0,
+      covered: 95,
     },
   ],
 ])("%s", (_label, input, placement) => {
