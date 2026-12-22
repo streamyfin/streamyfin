@@ -326,9 +326,11 @@ describe("readRunContext", () => {
 
   it("reads every page of a manual run's commits since develop", async () => {
     const first = Array.from({ length: 100 }, (_, i) => `sha-${i}`);
-    answerWith(first, ["sha-head"]);
+    answerWith(first, ["sha-last"]);
     const ctx = await readRunContext(manualRun);
-    expect(ctx.manualRunCommits).toEqual(new Set([...first, "sha-head"]));
+    expect(ctx.manualRunCommits).toEqual(
+      new Set(["sha-head", ...first, "sha-last"]),
+    );
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "https://api.github.com/repos/streamyfin/streamyfin/compare/develop...sha-head?per_page=100&page=1",
       "https://api.github.com/repos/streamyfin/streamyfin/compare/develop...sha-head?per_page=100&page=2",
@@ -367,5 +369,22 @@ describe("readRunContext", () => {
         PR_HEAD_REPO_ID: String(REPO),
       }),
     ).toEqual(onPullRequest("feat/thing", ["sha-mine"]));
+  });
+
+  it("reads every page of a pull request's commits", async () => {
+    const first = Array.from({ length: 100 }, (_, i) => `sha-${i}`);
+    for (const shas of [first, ["sha-last"]]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(shas.map((sha) => ({ sha }))),
+      );
+    }
+    const ctx = await readRunContext({
+      ...env,
+      GITHUB_EVENT_NAME: "pull_request",
+      PR_NUMBER: "12",
+      PR_HEAD_REF: "feat/thing",
+      PR_HEAD_REPO_ID: String(REPO),
+    });
+    expect(ctx.pullRequest?.commits).toEqual(new Set([...first, "sha-last"]));
   });
 });
