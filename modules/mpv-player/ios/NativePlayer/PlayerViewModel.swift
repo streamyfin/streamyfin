@@ -108,8 +108,28 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func technicalInfo(completion: @escaping ([String: Any]) -> Void) {
 		readTechnicalInfo(from: engine, completion: completion)
 	}
+
+	/// The panel's lines when JS writes them (capabilities.technicalInfoFromJs): what the TV plays.
+	@Published var technicalLines: [(label: String, value: String)] = []
+
+	/// The panel opened or closed: JS writes its lines while it is open, from the first. Emptied both ways: lines JS
+	/// sent before it heard of a close land on the closed panel.
+	func technicalInfoShown(_ shown: Bool) {
+		guard capabilities.technicalInfoFromJs else { return }
+		technicalLines = []
+		emit?(shown ? "onTechnicalInfoRequested" : "onTechnicalInfoClosed", [:])
+	}
 	var emit: ((String, [String: Any]) -> Void)?
 	var onDismissRequested: ((PlayerDismissReason) -> Void)?
+	#if os(iOS)
+	/// The picture in picture window opened or closed, `isRestore` for a close that returns to the player: the session
+	/// moves the screen with it.
+	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool, _ suspended: Bool) -> Void)?
+	/// The window starts opening, `isRequested` for the player's button: the session can move the screen already.
+	var onPictureInPictureWillStart: ((_ isRequested: Bool) -> Void)?
+	/// The session shows the screen again, then answers.
+	var onScreenNeeded: ((_ completion: @escaping (Bool) -> Void) -> Void)?
+	#endif
 	/// Set by the view controller — it owns the orientation mask.
 	var onRotateRequested: (() -> Void)?
 	/// tvOS: set by the view controller — it owns the window's
@@ -553,12 +573,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	/// Losing foreground without PiP withdraws this session from the barrier.
 	/// A window that is still on its way up counts: if it fails to appear,
-	/// the PiP change handler below withdraws instead.
-	func syncPlayDidEnterBackground() {
+	/// the PiP change handler or the start timeout withdraws instead.
+	@discardableResult
+	func syncPlayDidEnterBackground() -> Bool {
 		guard isSyncPlayActive, rendering?.isPictureInPictureActive() != true,
 			rendering?.isPictureInPictureStarting != true
-		else { return }
+		else { return false }
 		withdrawFromSyncPlay()
+		return true
 	}
 
 	private func withdrawFromSyncPlay() {
@@ -1482,6 +1504,32 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		])
 	}
 
+	/// Previous and next on a remote screen, from the episode list: the receiver's queue ends where the bounded list
+	/// does. A list that is not a series has no episode list, and moves inside the receiver's queue.
+	var remoteNeighbours: EpisodeNeighbours {
+		if !episodeList.isEmpty {
+			return EpisodeNeighbours.of(episodeList.map(\.itemId), currentId: episodeList.first(where: \.isCurrent)?.itemId)
+		}
+		guard let remote = engine as? RemoteEngine else { return EpisodeNeighbours(hasPrevious: false, hasNext: false) }
+		let index = remote.playingIndex
+		return EpisodeNeighbours(hasPrevious: index > 0, hasNext: index >= 0 && index < remote.queueItemIds.count - 1)
+	}
+
+	/// Restarts the episode on the engine past the first seconds or on the first one, else asks JS for the one before.
+	func remotePrevious() {
+		switch previousAction(positionSec: displayPosition, hasPrevious: remoteNeighbours.hasPrevious) {
+		case .restart:
+			seek(to: 0)
+		case .previousItem:
+			emit?("onPreviousEpisodeRequested", ["positionSec": displayPosition])
+		}
+	}
+
+	/// JS sends the episode after the one the TV plays, with its own bounded list.
+	func remoteNext() {
+		emit?("onNextEpisodeRequested", ["reason": "userTap", "positionSec": displayPosition])
+	}
+
 	func playPreviousEpisode() {
 		if isSyncPlayActive { syncPlayAction("previous"); return }
 		disarmCountdownForEpisodeChange()
@@ -1925,19 +1973,32 @@ extension PlayerViewModel: PlayerEngineDelegate {
 
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
 		guard !isTearingDown else { return }
+		let windowWasOpen = isPipActive
 		isPipActive = isActive
 		emit?("onPictureInPictureChange", ["isActive": isActive])
 		#if os(iOS)
-		// PiP was the only reason a backgrounded session stayed in the group.
-		// With its window closed nothing here can answer the next seek, and
-		// the group would wait on this session until iOS suspends the app.
-		// Returning to the app also stops PiP: that is a restore, not a close.
-		if !isActive, isSyncPlayActive, rendering?.pictureInPictureStopIsRestore != true,
-			UIApplication.shared.applicationState == .background {
-			withdrawFromSyncPlay()
-		}
+		// A closed or failed window leaves nobody to follow the group in the
+		// background. Suspend before dismissal so the app can rejoin on return.
+		let isRestore = rendering?.pictureInPictureStopIsRestore == true
+		let suspended = !isActive && isSyncPlayActive && (!windowWasOpen || !isRestore)
+			&& UIApplication.shared.applicationState == .background
+		if suspended { withdrawFromSyncPlay() }
+		onPictureInPictureChanged?(isActive, isRestore, suspended)
 		#endif
 	}
+
+	#if os(iOS)
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool) {
+		guard !isTearingDown else { return }
+		onPictureInPictureWillStart?(isRequested)
+	}
+
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
+		// A player that closes has no screen to show: its window just goes.
+		guard !isTearingDown, let onScreenNeeded else { return completion(true) }
+		onScreenNeeded(completion)
+	}
+	#endif
 
 	func engine(_ engine: TransportEngine, didFailWithError message: String) {
 		guard !isTearingDown else { return }

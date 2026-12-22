@@ -22,7 +22,17 @@ interface RemoteEngine : ChromeEngine {
     val queueItemIds: List<String>
     val playingIndex: Int
 
-    /** Called on the main thread when anything but the position changed: phase, item, list, index, a track, [reconnecting]. */
+    /** The TV holds media without our receiver's item id: another app or sender loaded it. */
+    val foreign: Boolean
+
+    /** The Cast metadata's title and first image of what the TV holds, whoever loaded it; null without media. */
+    val mediaTitle: String?
+    val mediaImageUrl: String?
+
+    /** How the TV plays what it holds, in the receiver's word ("DirectPlay", "DirectStream", "Transcode"); null unknown. */
+    val playMethod: String?
+
+    /** Called on the main thread when anything but the position changed: phase, item, list, index, a track, [reconnecting], the media's title or image. */
     var onStateChanged: (() -> Unit)?
 
     /**
@@ -34,6 +44,10 @@ interface RemoteEngine : ChromeEngine {
     /** Plays [request] on the TV under [server], which the commands that follow carry; a newer load supersedes it. */
     fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit)
 
-    /** The item again where it is, under [server]: how a quality change applies its new cap. */
-    fun reloadCurrentItem(server: ReceiverServer)
+    /**
+     * The item again where it is, under [server]: how a quality change applies its new cap. With
+     * [subtitleStreamIndex], that subtitle instead (one the server just downloaded), and a server that names
+     * no cap keeps the TV's, as [useServer] does. [onResult] hears how the receiver answered, or why nothing left.
+     */
+    fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int? = null, onResult: (CastLoadResult) -> Unit = {})
 }

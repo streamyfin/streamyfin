@@ -36,6 +36,13 @@ export const TVPosterSizes = {
  */
 export const TV_GRID_LOAD_MORE_DISTANCE = 600;
 
+/** Fill the first TV row quickly and mount more posters in small batches. */
+export const TVHorizontalListBatching = {
+  initialNumToRender: 5,
+  maxToRenderPerBatch: 3,
+  windowSize: 5,
+} as const;
+
 /**
  * How long, in milliseconds, focus rests on a TV Home item before the backdrop
  * and the hero switch to its art, so moving along a row does not load the art

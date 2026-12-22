@@ -1,0 +1,50 @@
+name: 🔁 Retry runner acquisition
+
+# GitHub-hosted runners have no configurable queue/acquisition timeout: a job no
+# runner acquires within ~15 minutes is cancelled before it starts. Re-run such
+# attempts a bounded number of times; never re-run a job that started or failed
+# for another reason. scripts/ci/retry-runner-acquisition.ts holds the logic,
+# including the dependency cascade: a job that failed only because an
+# unacquired job never produced its input carries no information of its own.
+on:
+  workflow_run:
+    workflows: ["🏗️ Build Apps"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    name: 🔁 Re-run jobs GitHub never acquired a runner for
+    permissions:
+      contents: read
+      actions: write # gh run rerun
+      checks: read # job annotations prove the acquisition failure
+    steps:
+      # The retry logic is automation, so it always comes from the default
+      # branch, never from the ref the triggering run built.
+      - name: 📥 Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 🔁 Re-run only what runner acquisition explains
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/retry-runner-acquisition.ts "${{ github.event.workflow_run.id }}" "${{ github.event.workflow_run.run_attempt }}"

@@ -26,6 +26,9 @@ import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.playback.RemotePlaybackSnapshot
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
+import expo.modules.mpvplayer.cast.target.RemoteTargetListener
+import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
+import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.nativeplayer.AccessibilityIsolation
 import expo.modules.mpvplayer.nativeplayer.NoRemoteEngineException
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
@@ -67,6 +70,8 @@ class RemotePlayerSession(
     /** Claimed once, by compareAndSet: JS's dismiss runs on Expo's default queue, Back and the lifecycle on main. */
     private val closed = AtomicBoolean(false)
     private var unfollowPlayback: (() -> Unit)? = null
+    private var unfollowVolume: (() -> Unit)? = null
+    private var volumeIndicator: VolumeIndicatorModel? = null
 
     /** What the screen draws besides the view model; null until presented. */
     var screenState: RemoteScreenState? = null
@@ -88,7 +93,7 @@ class RemotePlayerSession(
         // The TV button says the session's state to TalkBack; willTeardown stops following it.
         viewModel.followCast(hub)
 
-        val model = RemoteScreenState(config.targetName, config.imageHeaders, config.tint, viewModel, ::playHere)
+        val model = RemoteScreenState(config.targetName, config.imageHeaders, config.tint, viewModel, ::playHere, ::continueNextUp, config.reduced)
         // The screen composes as it is attached: it starts from the TV's state rather than from nothing, which a
         // later frame would have to correct (the controls of a reconnecting TV said enabled until then).
         model.snapshot = playback.snapshot
@@ -127,6 +132,31 @@ class RemotePlayerSession(
         playback.attachScreen(viewModel)
         unfollowPlayback = playback.addListener(::follow)
         follow(playback.snapshot)
+        // The first state may have closed the screen, whose detach has run: nothing to follow then.
+        if (closed.get()) return
+        followVolume(model)
+    }
+
+    // The TV's level for a moment after it changes; the hub publishes on the main thread. The keys stay the
+    // system's: they reach the TV through the Cast SDK, and this shows what they did.
+    private fun followVolume(state: RemoteScreenState) {
+        val main = Handler(Looper.getMainLooper())
+        val indicator = VolumeIndicatorModel(
+            schedule = { delayMs, action ->
+                val runnable = Runnable(action)
+                main.postDelayed(runnable, delayMs)
+                ({ main.removeCallbacks(runnable) })
+            },
+            show = { state.volumeIndicator = it },
+        )
+        volumeIndicator = indicator
+        // The port folds a device mute set by another sender into the stream's (receiverMuted).
+        val read = { snapshot: RemoteTargetSnapshot -> indicator.update(snapshot.volume, snapshot.muted) }
+        read(hub.snapshot)
+        unfollowVolume = hub.addListener(object : RemoteTargetListener {
+            override fun targetChanged(snapshot: RemoteTargetSnapshot) = read(snapshot)
+            override fun devicesChanged(devices: List<TargetDevice>) = Unit
+        })
     }
 
     // The holder publishes on the main thread. A failure goes once the TV loads or plays again. The film over with
@@ -160,9 +190,14 @@ class RemotePlayerSession(
         val state = screenState ?: return false
         if (closed.get()) return false
         viewModel.apply(config.toPresentConfig())
-        state.replace(config.targetName, config.imageHeaders, config.tint)
-        // Another item: an end the TV reports before it holds it is the item before's.
-        state.sawPlayback = false
+        if (config.reduced) {
+            viewModel.showSubtitleSearch = false
+            viewModel.showEpisodeList = false
+        }
+        state.replace(config.targetName, config.imageHeaders, config.tint, config.reduced)
+        // Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
+        // already (JS followed it through its list) ends this screen.
+        state.sawPlayback = RemoteScreenModel.sawPlaybackOnUpdate(config.metadata?.itemId, state.snapshot, config.reduced)
         clearFailure()
         // apply() starts the view model at the config's position: the TV's state again, as present() does.
         playback.attachScreen(viewModel)
@@ -179,6 +214,15 @@ class RemotePlayerSession(
     private fun playHere() {
         if (closed.get()) return
         emit("onPlayHereRequested", markRemote(mapOf("positionSec" to viewModel.authoritativePosition)))
+    }
+
+    // Continue on the next episode's card: JS sends what comes after the list the TV got.
+    private fun continueNextUp() {
+        if (closed.get()) return
+        emit("onNextEpisodeRequested", markRemote(mapOf(
+            "reason" to "nextUp",
+            "positionSec" to viewModel.authoritativePosition,
+        )))
     }
 
     // Both failures go: the one JS said, and the engine's own error.
@@ -224,6 +268,11 @@ class RemotePlayerSession(
         accessibility.restore()
         unfollowPlayback?.invoke()
         unfollowPlayback = null
+        unfollowVolume?.invoke()
+        unfollowVolume = null
+        volumeIndicator?.close()
+        volumeIndicator = null
+        screenState?.volumeIndicator = null
         playback.detachScreen(viewModel)
         viewModel.engine = null
         host = null
@@ -263,8 +312,14 @@ class RemoteScreenState(
     tint: RemoteTintRecord?,
     private val viewModel: PlayerViewModel,
     private val onPlayHere: () -> Unit = {},
+    private val onContinueNextUp: () -> Unit = {},
+    reduced: Boolean = false,
 ) {
     var targetName by mutableStateOf(targetName)
+        private set
+
+    /** The TV plays media our server does not know: the reduced player. */
+    var reduced by mutableStateOf(reduced)
         private set
 
     var imageHeaders by mutableStateOf(imageHeaders)
@@ -281,20 +336,24 @@ class RemoteScreenState(
     var snapshot by mutableStateOf(RemotePlaybackSnapshot.NONE)
         internal set
 
+    /** The TV's level while it shows after a change (VolumeIndicatorModel); null when hidden. */
+    var volumeIndicator by mutableStateOf<VolumeIndicator?>(null)
+        internal set
+
     /** The TV held this screen's item at some point (RemoteScreenModel.sawPlayback). */
     var sawPlayback by mutableStateOf(false)
         internal set
 
     /**
-     * What the screen shows of the TV. Read in composition, it follows the snapshot, the next episode and the
-     * engine's error. The reduced player (media our server does not know) comes with the foreign media.
+     * What the screen shows of the TV. Read in composition, it follows the snapshot, the next episode, the engine's
+     * error and the config's [reduced].
      */
     val model: RemoteScreenModel
         get() = RemoteScreenModel.of(
             snapshot,
             targetName,
             hasNext = viewModel.nextEpisode != null,
-            reduced = false,
+            reduced = reduced,
             failure = failure?.message ?: viewModel.errorMessage,
             canPlayHere = failure?.canPlayHere == true,
             sawPlayback = sawPlayback,
@@ -305,14 +364,18 @@ class RemoteScreenState(
     }
 
     /** The parts of a new config the screen draws itself. */
-    fun replace(targetName: String?, imageHeaders: Map<String, String>?, tint: RemoteTintRecord?) {
+    fun replace(targetName: String?, imageHeaders: Map<String, String>?, tint: RemoteTintRecord?, reduced: Boolean) {
         this.targetName = targetName
         this.imageHeaders = imageHeaders
+        this.reduced = reduced
         colors = colorsOf(tint)
     }
 
     /** The screen's Play here button. */
     fun playHere() = onPlayHere()
+
+    /** Continue on the next episode's card. */
+    fun continueNextUp() = onContinueNextUp()
 
     private fun colorsOf(tint: RemoteTintRecord?) = RemoteColors.of(tint?.top, tint?.bottom, tint?.accent)
 }

@@ -387,6 +387,63 @@ describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedd
     ]);
     expect(r).toEqual({ kind: "select", trackId: 1 });
   });
+
+  // HLS renditions can appear as external tracks without a DeliveryUrl.
+  const hls = (Language: string, Title?: string) =>
+    sub({ Index: 3, IsExternal: true, DeliveryMethod: Hls, Language, Title });
+
+  test("matches the rendition by language when the engine lists it as external", () => {
+    const r = resolve([hls("eng")], 3, [
+      track({ id: 1, external: false, language: "spa" }),
+      track({
+        id: 2,
+        external: true,
+        externalFilename: "http://srv/videos/x/subs.m3u8",
+        language: "eng",
+      }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 2 });
+  });
+
+  test("ignores a language match belonging to a separate commentary file", () => {
+    const commentary = ext(4, { Language: "eng", Title: "Commentary" });
+    const r = resolve([hls("eng", "Full"), commentary], 3, [
+      track({ id: 1, external: false }),
+      track({
+        id: 2,
+        external: true,
+        externalFilename: "http://srv/sub/4.srt",
+        language: "eng",
+      }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 1 });
+  });
+
+  test("ambiguous language falls through to the embedded ordinal", () => {
+    const r = resolve([hls("eng")], 3, [
+      track({ id: 1, external: false, language: "eng" }),
+      track({ id: 2, external: true, language: "eng" }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 1 });
+  });
+
+  test("keeps a title-only embedded match when an untitled external track matches the language", () => {
+    const r = resolve([hls("eng", "Full")], 3, [
+      track({ id: 1, external: false, title: "Full" }),
+      track({ id: 2, external: true, language: "eng" }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 1 });
+  });
+
+  // A closer language tag must not beat a title that matches: the target is
+  // the full pt-BR caption, not the forced one.
+  test("a conflicting title is not selected by a closer language tag", () => {
+    const r = resolve([hls("pt-BR", "Full")], 3, [
+      track({ id: 1, external: false, language: "por", title: "Full" }),
+      track({ id: 2, external: false, language: "pt-BR", title: "Forced" }),
+    ]);
+    expect(r).toEqual({ kind: "select", trackId: 1 });
+  });
 });
 
 describe("applyMpvSubtitleSelection — direct play", () => {

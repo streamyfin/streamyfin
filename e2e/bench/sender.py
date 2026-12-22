@@ -23,6 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bench.jellyfin import TICKS_PER_SECOND
+
 try:
     import fcntl
 except ImportError:  # Windows has no flock: there the token store goes unlocked.
@@ -34,7 +39,6 @@ FALLBACK_NAME = "Chromecast"
 FALLBACK_ID_LENGTH = 8
 CAST_PORT = 8009
 PLAYER_STATE_PLAYING = "PLAYING"
-TICKS_PER_SECOND = 10_000_000
 # The cap every message carries unless one is asked for, as the app sends it when the user picked
 # none: the ceiling the receiver puts on its own bandwidth measurement. The receiver keeps the last
 # cap it was given while its app runs, so a message without one would leave an earlier cap in place.
@@ -898,5 +902,4 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     sys.exit(main())
