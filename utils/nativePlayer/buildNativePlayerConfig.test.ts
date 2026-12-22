@@ -239,15 +239,18 @@ describe("the native player's item length", () => {
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item: { ...item, RunTimeTicks: runTimeTicks },
     });
-    return built?.config.metadata;
+    // Returned as undefined, it would pass for a length left out.
+    const metadata = built?.config.metadata;
+    if (!metadata) throw new Error("The config has no metadata");
+    return metadata;
   };
 
   test("is the server's, for the scrubber while the stream opens", async () => {
-    expect((await metadataFor(72_000_000_000))?.durationSec).toBe(7200);
+    expect((await metadataFor(72_000_000_000)).durationSec).toBe(7200);
   });
 
   test("is left out when the server does not know it", async () => {
-    expect((await metadataFor(undefined))?.durationSec).toBeUndefined();
+    expect((await metadataFor(undefined)).durationSec).toBeUndefined();
   });
 });
 
