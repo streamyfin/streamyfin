@@ -143,7 +143,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     new Map(),
   );
   const pendingLaunch = useRef<{
-    stop: WebSocketMessage | null;
+    stop: WebSocketMessage;
     choice: number;
     expiresAt: number;
   } | null>(null);
@@ -189,17 +189,12 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     // Native and music listeners stay subscribed even while no video player
     // can handle a Stop between the route push and the JS player's mount.
     if (message.MessageType === "Play") {
-      pendingLaunch.current = {
-        stop: null,
-        choice: currentPlayChoice(),
-        expiresAt: Date.now() + PENDING_STOP_TTL_MS,
-      };
+      pendingLaunch.current = null;
     } else if (
       (message.MessageType === "Playstate" ||
         message.MessageType === "GeneralCommand") &&
       (message.Data?.Command || message.Data?.Name) === "Stop" &&
-      !isVideoSessionOpen() &&
-      (!handlers?.size || Date.now() < (pendingLaunch.current?.expiresAt ?? 0))
+      !isVideoSessionOpen()
     ) {
       pendingLaunch.current = {
         stop: message,

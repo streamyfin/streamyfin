@@ -208,14 +208,28 @@ test("a Stop sent to an open player is not kept for the next one", async () => {
   expect(result.current.consumePendingStop()).toBeNull();
 });
 
-test("a Stop delivered outside a launch stays with its subscriber", async () => {
-  const { result } = await renderHook(useWebSocketContext, { wrapper });
-  const listener = jest.fn();
-  result.current.subscribe("GeneralCommand", listener);
-  latestSocket().receive("GeneralCommand", { Name: "Stop" });
-  expect(listener).toHaveBeenCalledTimes(1);
-  expect(result.current.consumePendingStop()).toBeNull();
-});
+// A local play sends no Play frame, and the native coordinator subscribes to
+// both Stop types even when the JS player is the one opening.
+test.each([
+  ["Playstate", { Command: "Stop" }],
+  ["GeneralCommand", { Name: "Stop" }],
+])(
+  "keeps a %s Stop for the local play it follows, not for a later one",
+  async (type, stop) => {
+    const { result } = await renderHook(useWebSocketContext, { wrapper });
+    const listener = jest.fn();
+    result.current.subscribe(type, listener);
+
+    choosePlay();
+    latestSocket().receive(type, stop);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(result.current.consumePendingStop()?.Data).toEqual(stop);
+
+    latestSocket().receive(type, stop);
+    choosePlay();
+    expect(result.current.consumePendingStop()).toBeNull();
+  },
+);
 
 const exhaustFastRetries = async () => {
   for (let i = 0; i < 5; i++) {
