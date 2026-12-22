@@ -167,6 +167,21 @@ describe("iOS audio session", () => {
     expect(setUp).toBeLessThan(load.indexOf("open(handle"));
   });
 
+  // A video that takes over from music kept the album's cover when it had no
+  // poster, or one that failed to load.
+  test("the lock screen drops a cover whose address is no longer the one shown", () => {
+    const setMetadata = section(
+      withoutComments(sourceOf("MPVNowPlayingManager.swift")),
+      "    func setMetadata(",
+      "\n    }\n",
+    );
+
+    expect(setMetadata).toMatch(
+      /if artworkUrl != self\.artworkUrl \{ cachedArtwork = nil \}/,
+    );
+    expect(setMetadata).toMatch(/self\.artworkUrl == urlString/);
+  });
+
   test("new remote controls never take the lock screen from a video", () => {
     const refresh = section(
       audioEngineSource,
