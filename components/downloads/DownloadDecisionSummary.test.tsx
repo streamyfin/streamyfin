@@ -1,10 +1,13 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import i18next from "i18next";
+import { initReactI18next } from "react-i18next";
 import { StyleSheet } from "react-native";
 import type {
   DownloadDecisions,
   ItemDecision,
 } from "@/hooks/useDownloadDecisions";
+import en from "@/translations/en.json";
 import { DownloadDecisionSummary } from "./DownloadDecisionSummary";
 
 // The list scrolls through gesture handler's ScrollView, which the sheet's own
@@ -14,13 +17,19 @@ jest.mock("react-native-gesture-handler", () => ({
   ScrollView: jest.requireActual("react-native").ScrollView,
 }));
 
-// The shared `t` drops its options; this one keeps the reasons in the sentence.
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { reasons?: string }) =>
-      options?.reasons ? `${key}: ${options.reasons}` : key,
+// The shared `t` drops its options; the real one puts the counts and the reasons
+// in the sentence the user reads.
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
+
+beforeAll(() =>
+  i18next.use(initReactI18next).init({
+    lng: "en",
+    resources: { en: { translation: en } },
+    interpolation: { escapeValue: false },
   }),
-}));
+);
 
 const episode = (season: number, number: number): BaseItemDto => ({
   Id: `s${season}e${number}`,
@@ -66,7 +75,7 @@ describe("DownloadDecisionSummary", () => {
       />,
     );
 
-    expect(screen.getByText("item_card.download.decision_direct")).toBeTruthy();
+    expect(screen.getByText("Direct download, original file")).toBeTruthy();
   });
 
   it("gives a single transcode's reasons", async () => {
@@ -79,9 +88,7 @@ describe("DownloadDecisionSummary", () => {
     );
 
     expect(
-      screen.getByText(
-        "item_card.download.decision_transcode: item_card.download.transcode_reasons.audio_codec_not_supported",
-      ),
+      screen.getByText("Will be transcoded: Audio codec not supported"),
     ).toBeTruthy();
   });
 
@@ -94,12 +101,7 @@ describe("DownloadDecisionSummary", () => {
       />,
     );
 
-    expect(
-      screen.getByText("item_card.download.decision_transcode_no_reason"),
-    ).toBeTruthy();
-    expect(
-      screen.queryByText("item_card.download.decision_transcode"),
-    ).toBeNull();
+    expect(screen.getByText("Will be transcoded")).toBeTruthy();
   });
 
   it("shows progress until every episode is checked", async () => {
@@ -111,9 +113,7 @@ describe("DownloadDecisionSummary", () => {
 
     await render(<DownloadDecisionSummary decisions={decisionsOf(items)} />);
 
-    expect(
-      screen.getByText("item_card.download.decisions_progress"),
-    ).toBeTruthy();
+    expect(screen.getByText("Checking 14 of 22…")).toBeTruthy();
   });
 
   it("lists the episodes that transcode on press", async () => {
@@ -122,16 +122,15 @@ describe("DownloadDecisionSummary", () => {
         decisions={decisionsOf([
           transcode(episode(1, 3), ["AudioCodecNotSupported"]),
           direct(episode(1, 4)),
+          direct(episode(1, 5)),
         ])}
       />,
     );
     expect(screen.queryByText(/S01E03/)).toBeNull();
 
-    await fireEvent.press(
-      screen.getByText("item_card.download.decisions_summary"),
-    );
+    await fireEvent.press(screen.getByText("2 direct · 1 transcoded"));
 
-    expect(screen.getByText(/S01E03/)).toBeTruthy();
+    expect(screen.getByText("S01E03 Audio codec not supported")).toBeTruthy();
     expect(screen.queryByText(/S01E04/)).toBeNull();
   });
 
@@ -145,15 +144,9 @@ describe("DownloadDecisionSummary", () => {
       />,
     );
 
-    await fireEvent.press(
-      screen.getByText("item_card.download.decisions_summary"),
-    );
+    await fireEvent.press(screen.getByText("1 direct · 1 transcoded"));
 
-    expect(
-      screen.getByText(
-        /S01E03 +item_card\.download\.decision_transcode_no_reason/,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("S01E03 Will be transcoded")).toBeTruthy();
   });
 
   // A series lists every transcoded episode; on the phone 19 rows already
@@ -164,9 +157,7 @@ describe("DownloadDecisionSummary", () => {
     );
     await render(<DownloadDecisionSummary decisions={decisionsOf(items)} />);
 
-    await fireEvent.press(
-      screen.getByText("item_card.download.decisions_summary"),
-    );
+    await fireEvent.press(screen.getByText("0 direct · 40 transcoded"));
 
     // Under the height of those 19 rows, each a 16 point line and its 4 margin.
     const list = screen.getByTestId("download-decisions-list");
