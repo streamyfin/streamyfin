@@ -816,6 +816,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
           continue;
         }
         accountChangeInRef.current = change;
+        // The same account can come back in, which the reset by user id does
+        // not see, and going live ends its Seerr session or sign-in too.
+        seerrAutoConnectAttempt.current = null;
         goLive();
         return true;
       }

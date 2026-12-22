@@ -310,6 +310,45 @@ describe("a Seerr sign-in on its way when its account leaves", () => {
     expect(signInFor(NEXT_USER.Id)[0].signal?.aborted).toBe(false);
     expect(seerr?.seerrUser).toEqual({ id: 9 });
   });
+
+  // Same user id, new session: its Seerr sign-in was cut with the old one.
+  test.each([
+    [
+      "its password",
+      (provider: ReturnType<typeof useJellyfin>) =>
+        provider.loginWithPassword(JELLYFIN, "alice", "secret"),
+    ],
+    [
+      "its saved token",
+      (provider: ReturnType<typeof useJellyfin>) =>
+        provider.loginWithSavedCredential(JELLYFIN, USER.Id),
+    ],
+  ])(
+    "runs again when the same account comes back in with %s",
+    async (_with, comeBack) => {
+      const provider = await leaving();
+      await saveAccountCredential({
+        serverUrl: JELLYFIN,
+        serverName: "",
+        token: TOKEN,
+        userId: USER.Id,
+        username: USER.Name,
+        savedAt: Date.now(),
+        securityType: "none",
+      });
+      server.onPost(/AuthenticateByName/).reply(200, {
+        AccessToken: NEXT_TOKEN,
+        User: USER,
+      });
+
+      await act(() => comeBack(provider()));
+      await settle();
+
+      await previousAnswersLate();
+      expect(signInFor(USER.Id)).toHaveLength(2);
+      expect(seerr?.seerrUser).toEqual({ id: 7 });
+    },
+  );
 });
 
 // The plugin gives its key to administrators only, so the account in between
