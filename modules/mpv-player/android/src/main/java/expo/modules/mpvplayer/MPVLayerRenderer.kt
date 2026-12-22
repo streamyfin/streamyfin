@@ -179,6 +179,14 @@ class MPVLayerRenderer(
     /** Whether the last play or pause sent to mpv was a pause; [isPausedState] follows mpv's events, later. */
     val lastRequestPaused: Boolean
         get() = startupPause.lastRequestPaused == true
+    internal val startFallback = MpvStartFallback(
+        schedule = { task, delayMs -> mainHandler.postDelayed(task, delayMs) },
+        unschedule = mainHandler::removeCallbacks,
+        seekToKeyframe = { seconds ->
+            Log.i(TAG, "No image yet from the exact start at $seconds: starting on the keyframe before it")
+            mpv?.command(mpvSeekTo(seconds, exact = false))
+        },
+    )
     // Event thread: position updates dropped while a load waited for its file.
     private var skippedReplacedFileUpdates = 0
     // libmpv can announce one EOF through both the property and END_FILE.
@@ -446,6 +454,7 @@ class MPVLayerRenderer(
 
     override fun stop() {
         invalidateSeekReports()
+        startFallback.cancel()
         startupPause.clear()
         // Released by the teardown below, once mpv no longer renders into it.
         val sink = offscreenSink
@@ -751,6 +760,7 @@ class MPVLayerRenderer(
         // delegate a resumed file was at 0:00, which was then reported to the
         // server and cleared the item's resume point.
         cachedPosition = if (startPosition != null && startPosition > 0) startPosition else 0.0
+        startFallback.arm(startPosition.takeUnless { config.isLive })
 
         // Set initial audio track if specified
         val initialAudioId = config.initialAudioId
@@ -877,6 +887,7 @@ class MPVLayerRenderer(
     }
 
     private fun seekToInternal(seconds: Double, exact: Boolean) {
+        startFallback.cancel()
         val clamped = maxOf(0.0, seconds)
         cachedPosition = clamped
         mpv?.command(mpvSeekTo(clamped, exact))
@@ -901,6 +912,7 @@ class MPVLayerRenderer(
     
     override fun seekBy(seconds: Double) {
         seekReportRequestId = null
+        startFallback.cancel()
         val newPosition = maxOf(0.0, cachedPosition + seconds)
         cachedPosition = newPosition
         mpv?.command(mpvSeekBy(seconds))
@@ -1336,6 +1348,9 @@ class MPVLayerRenderer(
                 }
             }
             "paused-for-cache" -> {
+                // Not waiting for the cache is no image yet: a seek still decodes to its target,
+                // and its restart ends the loading.
+                if (!value && _isSeeking) return
                 if (value != _isLoading) {
                     _isLoading = value
                     mainHandler.post { delegate?.onLoadingChanged(value) }
@@ -1452,6 +1467,8 @@ class MPVLayerRenderer(
                 // Seek started - show loading indicator and enable immediate progress updates
                 _isSeeking = true
                 activeSeekReportRequestId = seekReportRequestId
+                // A seek of the film being replaced is not the new one's start.
+                if (loadGenerations.current != null) startFallback.onSeekStarted()
                 if (!_isLoading) {
                     _isLoading = true
                     mainHandler.post { delegate?.onLoadingChanged(true) }
@@ -1459,6 +1476,7 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
                 // Video playback has started/restarted (including after seek)
+                if (loadGenerations.current != null) startFallback.cancel()
                 val generation = seekReportGeneration
                 val requestId = if (_isSeeking) activeSeekReportRequestId else null
                 val currentRequestId = seekReportRequestId
