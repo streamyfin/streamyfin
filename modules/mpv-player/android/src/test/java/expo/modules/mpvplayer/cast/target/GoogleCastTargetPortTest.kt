@@ -529,6 +529,48 @@ class GoogleCastTargetPortTest {
         assertEquals(listOf(true), sdk.ended)
     }
 
+    // Lost and back within the wait, the session is still the one the Stop ends: told it was connected again, the hub
+    // took a play for a receiver about to close.
+    @Test
+    fun aSessionLostAndBackDuringTheWaitStaysEnding() {
+        val sdk = Sdk()
+        val hub = RemoteTargetHub()
+        val port = playing(sdk, Events())
+        hub.install(port)
+        hub.disconnect(stopPlayback = true)
+        val phases = mutableListOf(hub.snapshot.phase)
+        sdk.running = RunningSession(livingRoom, connected = false)
+        for (event in listOf("suspended", "resuming")) {
+            sdk.report(event, livingRoom)
+            phases += hub.snapshot.phase
+        }
+        sdk.running = RunningSession(livingRoom, connected = true)
+        sdk.report("resumed", livingRoom)
+        phases += hub.snapshot.phase
+        hub.receiverStopReported(livingRoom.id)
+        sdk.running = null
+        sdk.report("ended", livingRoom)
+
+        assertEquals(List(4) { TargetPhase.ENDING }, phases)
+        assertEquals(listOf("stop media", "end true"), sdk.asked)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+    }
+
+    // Still lost at the end of the wait, it ends for the hub as a Stop asked while it is lost does.
+    @Test
+    fun aSessionStillLostAtTheEndOfTheWaitEndsForTheHub() {
+        val sdk = Sdk()
+        val events = Events()
+        val port = playing(sdk, events)
+
+        port.disconnect(stopPlayback = true)
+        sdk.running = RunningSession(livingRoom, connected = false)
+        sdk.report("suspended", livingRoom)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(listOf("resumed", "ending", "ended"), events.sessions.map { it.first })
+    }
+
     // Another receiver asked during the wait is selected at once: its route ends this session, with the stop.
     @Test
     fun anotherReceiverAskedDuringTheWaitIsSelectedAtOnce() {

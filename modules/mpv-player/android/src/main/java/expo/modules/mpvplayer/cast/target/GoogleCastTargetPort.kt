@@ -74,8 +74,7 @@ internal class GoogleCastTargetPort(
     override fun start(events: TargetPortEvents) {
         this.events = events
         watchSessions { event, device, error, code ->
-            stoppingSessionChanged(event, device)
-            if (!endedEarlyEvent(event, device)) {
+            if (!stoppingSessionEvent(event, device) && !endedEarlyEvent(event, device)) {
                 this.events?.sessionEvent(event, device, error, code)
                 // A session's volume is the receiver's: read once it is up, then followed.
                 if (event == "started" || event == "resumed") reportVolume()
@@ -213,11 +212,13 @@ internal class GoogleCastTargetPort(
         return true
     }
 
-    // A session gone during a Stop's wait (the TV closed its app, another sender stopped it) leaves nothing to end.
-    private fun stoppingSessionChanged(event: String, device: TargetDevice?) {
-        val stopping = stoppingMedia ?: return
-        if (event != "ended" && event != "startFailed") return
-        if (device == null || device.id == stopping.device?.id) dropStoppingMedia()
+    // Whether the hub is not to hear the event: a session lost, or back, during a Stop's wait is still the one that
+    // Stop ends. Gone meanwhile (the TV closed its app, another sender stopped it), it leaves nothing to end.
+    private fun stoppingSessionEvent(event: String, device: TargetDevice?): Boolean {
+        val stopping = stoppingMedia ?: return false
+        if (device != null && device.id != stopping.device?.id) return false
+        if (event == "ended" || event == "startFailed") dropStoppingMedia()
+        return event in LOST_OR_BACK
     }
 
     private fun endRunning(stopPlayback: Boolean) {
@@ -275,6 +276,8 @@ internal class GoogleCastTargetPort(
         const val RECEIVER_BUSY = "The receiver cannot take a session now"
 
         private const val TAG = "GoogleCastTargetPort"
+
+        private val LOST_OR_BACK = setOf("suspended", "resuming", "resumed")
 
         /** Active scan finds the receivers a passive one misses; the library needed a mounted button for this. */
         const val DISCOVERY_FLAGS = MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY or MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN

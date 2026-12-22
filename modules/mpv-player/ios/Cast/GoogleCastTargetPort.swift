@@ -176,10 +176,14 @@ final class GoogleCastTargetPort: TargetPort {
   func connect(_ device: TargetDevice) {
     // Asked during a Stop's wait: the session ends now, with the stop, and this receiver starts once that end has
     // come, as after a switch's end.
-    if dropStoppingMedia(), let running = runningSession(), running.connected {
-      pendingSwitch = device
-      askEnd(stopPlayback: true, then: device)
-      return
+    if dropStoppingMedia(), let running = runningSession() {
+      if running.connected {
+        pendingSwitch = device
+        askEnd(stopPlayback: true, then: device)
+        return
+      }
+      // Lost during the wait, which kept it from the hub.
+      if running.suspended { events?.sessionEvent("suspended", device: running.device, error: nil) }
     }
     var switching = pendingSwitch != nil
     pendingSwitch = nil
@@ -264,10 +268,12 @@ final class GoogleCastTargetPort: TargetPort {
     return true
   }
 
-  // A session gone during a Stop's wait (the TV closed its app, another sender stopped it) leaves nothing to end.
-  private func stoppingSessionChanged(_ event: String, device: TargetDevice?) {
-    guard let stopping = stoppingMedia, event == "ended" || event == "startFailed" else { return }
-    if device == nil || device?.id == stopping.device?.id { dropStoppingMedia() }
+  // Whether the hub is not to hear the event: a session lost, or back, during a Stop's wait is still the one that Stop
+  // ends. Gone meanwhile (the TV closed its app, another sender stopped it), it leaves nothing to end.
+  private func stoppingSessionEvent(_ event: String, device: TargetDevice?) -> Bool {
+    guard let stopping = stoppingMedia, device == nil || device?.id == stopping.device?.id else { return false }
+    if event == "ended" || event == "startFailed" { dropStoppingMedia() }
+    return ["suspended", "resuming", "resumed"].contains(event)
   }
 
   private func endRunning(stopPlayback: Bool) {
@@ -370,11 +376,11 @@ final class GoogleCastTargetPort: TargetPort {
   }
 
   private func sessionChanged(_ event: String, device: TargetDevice?, error: String?, code: Int?) {
-    stoppingSessionChanged(event, device: device)
+    let stoppingOwn = stoppingSessionEvent(event, device: device)
     let backBeforeItsOwnEnd = followOwnEnd(event)
     let endedEarlyOwn = endedEarlyEvent(event, device: device)
     let restartingOwn = restartingEvent(event, device: device)
-    if !endedEarlyOwn && !restartingOwn {
+    if !stoppingOwn && !endedEarlyOwn && !restartingOwn {
       events?.sessionEvent(event, device: device, error: error, code: code)
     }
     // Back before the SDK ended it, the lost session holds the receiver a start waited on: it stays if it is the one
