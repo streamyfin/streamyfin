@@ -85,6 +85,8 @@ interface PageProps {
   /** The id of the group a link is about: drawn first, so it needs no scroll. */
   readonly firstGroup?: string;
   readonly sources?: OptionSources;
+  /** Rows whose choices are still on their way: closed until they come. */
+  readonly loading?: SettingRowEnv["loading"];
   readonly pieces?: Pieces;
   /**
    * A group drawn whole by one piece, its cards included: its settings are
@@ -176,6 +178,7 @@ const PageBody = ({
   page,
   firstGroup,
   sources: given,
+  loading,
   pieces,
   groupPieces,
   textFields,
@@ -190,9 +193,9 @@ const PageBody = ({
       syncPlay,
       serverVersion: profile.serverVersion,
       updateMediaSettings: profile.updateMediaSettings,
-      loading: profile.loading,
+      loading: new Set([...(loading ?? []), ...(profile.loading ?? [])]),
     }),
-    [syncPlay, profile],
+    [syncPlay, loading, profile],
   );
   const sources = useMemo(
     () => ({ ...given, ...profile.sources }),

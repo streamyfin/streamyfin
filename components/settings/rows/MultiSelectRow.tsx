@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import {
   type OptionGroup,
   PlatformDropdown,
@@ -22,21 +21,12 @@ export const MultiSelectRow = ({
   readonly valueLabel: string;
   readonly onChange: (next: unknown[]) => void;
 }) => {
-  // Android's sheet keeps the handlers of the render that opened it: a second
-  // choice made there reads the list as it is now, not as it was then.
-  const latest = useRef(value);
-  useEffect(() => {
-    latest.current = value;
-  }, [value]);
-
-  const toggle = (item: unknown) => {
-    const now = latest.current;
+  const toggle = (item: unknown) =>
     onChange(
-      now.some((chosen) => sameChoice(chosen, item))
-        ? now.filter((chosen) => !sameChoice(chosen, item))
-        : [...now, item],
+      value.some((chosen) => sameChoice(chosen, item))
+        ? value.filter((chosen) => !sameChoice(chosen, item))
+        : [...value, item],
     );
-  };
 
   const groups: OptionGroup[] = [
     {

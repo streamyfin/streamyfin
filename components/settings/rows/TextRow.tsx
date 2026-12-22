@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { type KeyboardTypeOptions, StyleSheet, TextInput } from "react-native";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame } from "./RowFrame";
@@ -25,16 +25,16 @@ export const TextRow = ({
   keyboardType,
   onChange,
 }: TextRowProps) => {
-  const [draft, setDraft] = useState(value ?? "");
-  const editing = useRef(false);
-
-  // A value set elsewhere (the plugin, a reset) shows unless the user is typing.
-  useEffect(() => {
-    if (!editing.current) setDraft(value ?? "");
-  }, [value]);
+  // Null until the user types: the field shows the value that holds, and
+  // leaving it writes nothing.
+  const [draft, setDraft] = useState<string | null>(null);
+  // A lock landing while typing drops the draft: it must not come back with
+  // the lock lifted.
+  if (draft !== null && !look.canOpen) setDraft(null);
 
   const commit = () => {
-    editing.current = false;
+    if (draft === null) return;
+    setDraft(null);
     if (draft !== (value ?? "")) onChange(draft);
   };
 
@@ -49,12 +49,8 @@ export const TextRow = ({
       accessory={
         <TextInput
           testID={look.testID}
-          // A field the lock closed shows the value that holds, not a draft.
-          value={look.canOpen ? draft : (value ?? "")}
+          value={draft ?? value ?? ""}
           onChangeText={setDraft}
-          onFocus={() => {
-            editing.current = true;
-          }}
           onEndEditing={commit}
           editable={look.canOpen}
           secureTextEntry={secret}

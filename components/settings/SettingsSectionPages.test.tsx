@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { disabled } from "@expo/ui/swift-ui/modifiers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -301,6 +302,83 @@ describe("the interface page", () => {
         ),
       ),
     ).toBe(false);
+  });
+
+  describe("before the server gave the libraries", () => {
+    /** Whether the row's menu is the one SwiftUI greys and keeps shut. */
+    const librariesClosed = () => {
+      const menu = rowOf("hiddenLibraries").getByTestId("swiftui-menu");
+      return JSON.stringify(menu.props.menuModifiers).includes(
+        JSON.stringify(disabled(true)),
+      );
+    };
+
+    // It opened on an empty menu.
+    it("keeps their row closed, then opens it", async () => {
+      let answer = (_reply: [number, unknown]) => {};
+      api()
+        .onGet(/\/UserViews/)
+        .reply(() => new Promise((resolve) => (answer = resolve)));
+      await renderPage("interface");
+      expect(librariesClosed()).toBe(true);
+
+      await act(async () =>
+        answer([200, { Items: [{ Id: "lib-movies", Name: "Movies" }] }]),
+      );
+
+      await waitFor(() => expect(librariesClosed()).toBe(false));
+      expect(choicesIn("hiddenLibraries")).toEqual(["Movies"]);
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "the server fails",
+        () =>
+          api()
+            .onGet(/\/UserViews/)
+            .reply(500),
+      ],
+      [
+        "the network is gone",
+        () =>
+          api()
+            .onGet(/\/UserViews/)
+            .networkError(),
+      ],
+    ])("does not hold the row when %s", async (_what, answer) => {
+      answer();
+      await renderPage("interface");
+
+      await waitFor(() => expect(librariesClosed()).toBe(false));
+    });
+
+    it("does not hold the row while a failed read is tried again", async () => {
+      // Without the default answer, which would come before the failure.
+      api().reset();
+      api()
+        .onGet(/\/UserViews/)
+        .replyOnce(500)
+        .onGet(/\/UserViews/)
+        .reply(() => new Promise(() => {}));
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: {
+            gcTime: Number.POSITIVE_INFINITY,
+            retry: 1,
+            retryDelay: 0,
+          },
+        },
+      });
+      await render(<personalization.InterfaceSettingsPage />, {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+
+      await waitFor(() => expect(api().history.get).toHaveLength(2));
+      expect(librariesClosed()).toBe(false);
+      client.clear();
+    });
   });
 });
 
@@ -715,6 +793,130 @@ describe("the integrations page", () => {
     expect(
       await screen.findByText(i18n.t("server_url.resolved", { url: STATS })),
     ).toBeTruthy();
+  });
+
+  describe("while an address is being resolved", () => {
+    const KEY = "streamyStatsServerUrl";
+    const OLD = "https://old.example.com";
+    const field = () => screen.getByTestId(`setting-${KEY}`);
+    // The probes left waiting, by the host they ask.
+    const waiting = new Map<string, () => void>();
+    const answer = (host: string) =>
+      act(async () => {
+        for (const [url, reply] of waiting) if (url.includes(host)) reply();
+      });
+
+    beforeEach(() => {
+      waiting.clear();
+      storeSettings({ [KEY]: OLD });
+      mockProbe.mockImplementation(
+        (url) =>
+          new Promise((resolve) =>
+            waiting.set(url, () =>
+              resolve({
+                status: url.startsWith("https://") ? "ok" : "unreachable",
+              }),
+            ),
+          ),
+      );
+    });
+    afterEach(async () => {
+      // No probe may outlive its test: each holds a timer.
+      await answer("");
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
+    it("shows the address typed, and writes nothing yet", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+
+      expect(field().props.value).toBe("stats.example.com");
+      expect(stored()[KEY]).toBeUndefined();
+
+      await answer("stats.example.com");
+      expect(field().props.value).toBe(STATS);
+    });
+
+    it("keeps the address when the page is left before the answer, and asks again what it changes", async () => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+      });
+      client.setQueryData(["search", "answer"], 1);
+      client.setQueryData(["streamystats", "answer"], 1);
+      await render(<connections.IntegrationsSettingsPage />, {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      await typeInto(KEY, "stats.example.com");
+      await screen.unmount();
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe(STATS);
+      expect(
+        ["search", "streamystats"].map(
+          (family) => client.getQueryState([family, "answer"])?.isInvalidated,
+        ),
+      ).toEqual([true, true]);
+      client.clear();
+    });
+
+    it("leaves Streamystats off when it is turned off meanwhile", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+      expect(field().props.value).toBe("");
+
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe("");
+      expect(field().props.value).toBe("");
+      expect(
+        screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
+      ).toBeNull();
+    });
+
+    it("leaves Streamystats off when it is turned off, then the page left", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+      await screen.unmount();
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe("");
+    });
+
+    it("shows the address in force on a page opened again", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await screen.unmount();
+      await renderPage("integrations");
+      expect(field().props.value).toBe(OLD);
+
+      await answer("stats.example.com");
+      expect(field().props.value).toBe(STATS);
+    });
+
+    it.each([
+      ["first", ["first.example.com", "second.example.com"]],
+      ["last", ["second.example.com", "first.example.com"]],
+    ])(
+      "writes the address saved on the page opened again, the older one answering %s",
+      async (_when, order) => {
+        await renderPage("integrations");
+        await typeInto(KEY, "first.example.com");
+        await screen.unmount();
+        await renderPage("integrations");
+        await typeInto(KEY, "second.example.com");
+
+        for (const host of order) await answer(host);
+
+        expect(stored()[KEY]).toBe("https://second.example.com");
+        expect(field().props.value).toBe("https://second.example.com");
+      },
+    );
   });
 
   it.each<[string, () => Promise<void>, string]>([
