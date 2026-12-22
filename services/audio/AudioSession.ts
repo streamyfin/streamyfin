@@ -1278,7 +1278,13 @@ const appOutput = createPhoneOutput({
 
 const appCastOutput = createCastOutput({
   session: () =>
-    appAccount ? { api: appAccount.api, userId: appAccount.userId } : null,
+    appAccount
+      ? {
+          api: appAccount.api,
+          userId: appAccount.userId,
+          serverId: appAccount.serverId,
+        }
+      : null,
   onNotStarted: (outcome) => {
     const message = castNotStartedMessage(i18next.t, outcome);
     if (message) Alert.alert(i18next.t("player.client_error"), message);
