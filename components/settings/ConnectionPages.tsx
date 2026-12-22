@@ -153,9 +153,13 @@ const IntegrationUrlField = ({
     onChange(result.ok ? result.url : raw.replace(/\/$/, ""));
     // The page asks its readers again itself, while it is there.
     if (!left.current) return;
-    for (const family of URLS[integration].readers) {
-      queryClient.invalidateQueries({ queryKey: [family] });
-    }
+    // Once the screens still mounted have rendered with the address: a query
+    // asked again before that reads the one its last render held.
+    setTimeout(() => {
+      for (const family of URLS[integration].readers) {
+        queryClient.invalidateQueries({ queryKey: [family] });
+      }
+    }, 0);
   };
 
   return (
