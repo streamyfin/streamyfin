@@ -123,6 +123,23 @@ export const usePlaybackManager = ({
   const queueForSync = (userId: string, itemId: string, lastPlayed: string) =>
     tryToSave(itemId, () => markOfflineProgress(userId, itemId, lastPlayed));
 
+  /**
+   * Whether the download still carries the save stamped [stamp]: it can be
+   * saved again, or deleted, while a request is out.
+   */
+  const isStillSaved = (itemId: string, stamp: string) =>
+    isQueuedSave(
+      getDownloadedItemById(itemId)?.item.UserData?.LastPlayedDate,
+      stamp,
+    );
+
+  /** Puts back the record a mark was written over, on the open pages too. */
+  const takeBackMark = (itemId: string, before: DownloadedItem) => {
+    saveDownload(itemId, before);
+    queryClient.invalidateQueries({ queryKey: ["item", itemId] });
+    queryClient.invalidateQueries({ queryKey: ["episodes"] });
+  };
+
   // Adjacent episodes logic
   const { data: adjacentItems } = useQuery({
     queryKey: ["adjacentItems", item?.Id, item?.SeriesId, isOffline],
@@ -322,15 +339,7 @@ export const usePlaybackManager = ({
           user?.Id && itemId
             ? ownSavedStamps.get(`${user.Id}:${itemId}`)
             : undefined;
-        if (
-          user?.Id &&
-          itemId &&
-          stamp &&
-          isQueuedSave(
-            getDownloadedItemById(itemId)?.item.UserData?.LastPlayedDate,
-            stamp,
-          )
-        ) {
+        if (user?.Id && itemId && stamp && isStillSaved(itemId, stamp)) {
           queueForSync(user.Id, itemId, stamp);
         }
       }
@@ -401,10 +410,16 @@ export const usePlaybackManager = ({
         });
       } catch (error) {
         // The download keeps the mark: queue it for the offline sync, or take
-        // it back when nothing would ever send it.
-        if (localItem && isSaved && user.Id && !isQueued) {
+        // it back when nothing would ever send it. A newer save is left alone.
+        if (
+          localItem &&
+          isSaved &&
+          user.Id &&
+          !isQueued &&
+          isStillSaved(itemId, lastPlayed)
+        ) {
           isQueued = queueForSync(user.Id, itemId, lastPlayed);
-          if (!isQueued) saveDownload(itemId, localItem);
+          if (!isQueued) takeBackMark(itemId, localItem);
         }
         console.error("Failed to mark item as played on server", error);
         throw error;
@@ -412,7 +427,7 @@ export const usePlaybackManager = ({
     } else if (localItem && (!isSaved || isQueued === false)) {
       // Not on the device, or on it alone with no sync to ever send it: the
       // caller undoes the mark.
-      if (isSaved) saveDownload(itemId, localItem);
+      if (isSaved) takeBackMark(itemId, localItem);
       throw new Error("Could not save the mark on the download");
     }
   };
@@ -467,10 +482,16 @@ export const usePlaybackManager = ({
         });
       } catch (error) {
         // The download keeps the mark: queue it for the offline sync, or take
-        // it back when nothing would ever send it.
-        if (localItem && isSaved && user.Id && !isQueued) {
+        // it back when nothing would ever send it. A newer save is left alone.
+        if (
+          localItem &&
+          isSaved &&
+          user.Id &&
+          !isQueued &&
+          isStillSaved(itemId, lastPlayed)
+        ) {
           isQueued = queueForSync(user.Id, itemId, lastPlayed);
-          if (!isQueued) saveDownload(itemId, localItem);
+          if (!isQueued) takeBackMark(itemId, localItem);
         }
         console.error("Failed to mark item as unplayed on server", error);
         throw error;
@@ -478,7 +499,7 @@ export const usePlaybackManager = ({
     } else if (localItem && (!isSaved || isQueued === false)) {
       // Not on the device, or on it alone with no sync to ever send it: the
       // caller undoes the mark.
-      if (isSaved) saveDownload(itemId, localItem);
+      if (isSaved) takeBackMark(itemId, localItem);
       throw new Error("Could not save the mark on the download");
     }
   };

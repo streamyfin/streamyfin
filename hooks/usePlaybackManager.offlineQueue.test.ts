@@ -199,4 +199,27 @@ describe("usePlaybackManager and the offline progress queue", () => {
 
     expect(getOfflineProgress("alice")).toEqual(queued);
   });
+
+  // The sync drops a queued stamp the record no longer carries.
+  it.each([
+    ["played", "markItemPlayed", mockMarkPlayed, "markItemUnplayed"],
+    ["unplayed", "markItemUnplayed", mockMarkUnplayed, "markItemPlayed"],
+  ] as const)(
+    "leaves a newer mark in the queue when the server fails to take the %s one",
+    async (_, mark, request, newerMark) => {
+      request.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        mockIsConnected = false;
+        await (await manager())[newerMark]("episode-1");
+        throw new Error("503");
+      });
+
+      await expect((await manager())[mark]("episode-1")).rejects.toThrow("503");
+
+      expect(getOfflineProgress("alice")).toEqual({
+        "episode-1": (mockRecord!.item.UserData as { LastPlayedDate: string })
+          .LastPlayedDate,
+      });
+    },
+  );
 });

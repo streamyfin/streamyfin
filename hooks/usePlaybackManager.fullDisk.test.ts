@@ -1,10 +1,12 @@
-import { renderHook } from "@testing-library/react-native";
+import { useQuery } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { OFFLINE_PROGRESS_PENDING_KEY } from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   addDownloadedItem,
   clearAllDownloadedItems,
   getDownloadedItemById,
+  removeDownloadedItem,
 } from "@/providers/Downloads/database";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -287,6 +289,96 @@ describe("a download marked while the disk is full", () => {
       "movie-1": userData()?.LastPlayedDate,
     });
   });
+
+  // Refused by the queue before the request went out, then taken by it.
+  it("queues a mark the server refused once there is room again", async () => {
+    mockNetwork.serverConnected = false;
+    const { markItemPlayed } = await manager();
+    const { freeSpace } = fillDisk({ except: "downloads.v2.json" });
+    api.mock.onPost().reply(() => {
+      expect(getOfflineProgress("alice")).toEqual({});
+      freeSpace();
+      return [503];
+    });
+
+    await expect(markItemPlayed("movie-1")).rejects.toThrow("503");
+
+    expect(userData()?.Played).toBe(true);
+    expect(getOfflineProgress("alice")).toEqual({
+      "movie-1": userData()?.LastPlayedDate,
+    });
+  });
+
+  it.each([
+    ["watched", "markItemPlayed"],
+    ["unwatched", "markItemUnplayed"],
+  ] as const)(
+    "keeps the position saved while the server was refusing the %s mark",
+    async (_, mark) => {
+      const playback = await manager();
+      const refuse = async (): Promise<[number]> => {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        playback.saveLocalPlaybackProgress(progressAt(0.5));
+        fillDisk({ except: "downloads.v2.json" });
+        return [503];
+      };
+      api.mock.onPost().reply(refuse);
+      api.mock.onDelete().reply(refuse);
+
+      await expect(playback[mark]("movie-1")).rejects.toThrow("503");
+
+      expect(userData()?.PlaybackPositionTicks).toBe(RUNTIME * 0.5);
+    },
+  );
+
+  it("does not bring back a download deleted while the server was refusing its mark", async () => {
+    const { markItemPlayed } = await manager();
+    api.mock.onPost().reply(() => {
+      removeDownloadedItem("movie-1");
+      fillDisk({ except: "downloads.v2.json" });
+      return [503];
+    });
+
+    await expect(markItemPlayed("movie-1")).rejects.toThrow("503");
+
+    expect(getDownloadedItemById("movie-1")).toBeUndefined();
+  });
+
+  // Offline, the callers refresh no list: one read before the mark was taken
+  // back would keep showing it.
+  it.each([
+    ["watched", "markItemPlayed", false],
+    ["unwatched", "markItemUnplayed", true],
+  ] as const)(
+    "shows an open list the %s mark was taken back",
+    async (_, mark, played) => {
+      goOffline();
+      if (played) await (await manager()).markItemPlayed("movie-1");
+      const { result } = await renderHook(
+        () => ({
+          playback: usePlaybackManager(),
+          list: useQuery({
+            queryKey: ["episodes", "season-1"],
+            queryFn: () => userData()?.Played ?? null,
+            networkMode: "always",
+            staleTime: Number.POSITIVE_INFINITY,
+          }),
+        }),
+        { wrapper: QueryWrapper },
+      );
+      await waitFor(() => expect(result.current.list.data).toBe(played));
+      fillDisk({ except: "downloads.v2.json" });
+
+      await act(async () => {
+        await expect(
+          result.current.playback[mark]("movie-1"),
+        ).rejects.toThrow();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(result.current.list.data).toBe(played);
+    },
+  );
 
   it("queues no mark the server refused and the device could not keep", async () => {
     api.mock.onPost().reply(503);
