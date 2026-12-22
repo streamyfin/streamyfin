@@ -1,5 +1,6 @@
 import { FlashList, type FlashListProps } from "@shopify/flash-list";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -16,6 +17,12 @@ import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  genreFilterAtom,
+  SortOrderOption,
+  sortOrderAtom,
+} from "@/utils/atoms/filters";
+import { ALL_OPTION } from "@/utils/library/librarySheet";
 import { scaleSize } from "@/utils/scaleSize";
 
 jest.mock("expo-router", () => ({
@@ -63,10 +70,10 @@ jest.mock("@/components/common/TouchableItemRouter", () => ({
 jest.mock("@/components/filters/FilterSheetContent", () => ({
   FilterSheetContent: () => null,
 }));
-jest.mock(
-  "@/providers/GlobalModalProvider",
-  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
-);
+const mockShowModal = jest.fn();
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({ showModal: mockShowModal, hideModal: () => {} }),
+}));
 jest.mock("@/components/tv", () =>
   jest.requireActual("@/components/tv/TVFilterButton"),
 );
@@ -84,8 +91,9 @@ jest.mock("@/constants/TVPosterSizes", () => ({
 jest.mock("@/hooks/useTVItemActionModal", () => ({
   useTVItemActionModal: jest.fn(() => ({ showItemActions: jest.fn() })),
 }));
+const mockShowOptions = jest.fn();
 jest.mock("@/hooks/useTVOptionModal", () => ({
-  useTVOptionModal: jest.fn(() => ({ showOptions: jest.fn() })),
+  useTVOptionModal: jest.fn(() => ({ showOptions: mockShowOptions })),
 }));
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => undefined,
@@ -303,6 +311,74 @@ test.each([
       ({ url }) => new URL(url!).pathname === "/Items/Filters",
     ),
   ).toHaveLength(1);
+});
+
+test("opens each TV filter on its picks, after all", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const { Wrapper } = createPerfWrapper((store) => {
+    store.set(genreFilterAtom, ["Drama"]);
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+  });
+  await render(
+    <TVCollectionContent
+      filterOptions={{
+        genres: ["Action", "Comedy", "Drama"],
+        years: ["2021"],
+        tags: [],
+      }}
+      collection={{ Id: "collection-1", Type: "BoxSet" }}
+      flatData={[{ Id: "item-1", Name: "Movie 1" }]}
+      resultKey='collection-1'
+      pagination={{
+        hasNextPage: false,
+        isFetching: false,
+        isFetchNextPageError: false,
+        isFetchingNextPage: false,
+        fetchNextPage: jest.fn(),
+      }}
+      isLoading={false}
+    />,
+    { wrapper: Wrapper },
+  );
+  const offered = async (filter: string) => {
+    await fireEvent.press(screen.getByText(filter));
+    return mockShowOptions.mock.lastCall?.[0].options.map(
+      (option: { value: string }) => option.value,
+    );
+  };
+
+  expect(await offered("library.filters.genres")).toEqual([
+    ALL_OPTION,
+    "Drama",
+    "Action",
+    "Comedy",
+  ]);
+  expect(await offered("library.filters.years")).toEqual([ALL_OPTION, "2021"]);
+  expect(await offered("library.filters.sort_order")).toEqual([
+    SortOrderOption.Descending,
+    SortOrderOption.Ascending,
+  ]);
+});
+
+test.each([
+  ["genres", ["Drama", "Comedy"]],
+  ["years", ["2021", "2022"]],
+  ["tags", ["Family", "Space"]],
+])("asks for several %s on a phone", async (filter, picks) => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const api = await renderCollection(4);
+  await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  expect(list.multiple).toBe(true);
+
+  api.mock.resetHistory();
+  await act(async () => list.set(picks));
+
+  const asked = api.mock.history.get
+    .map(({ url }) => new URL(url!))
+    .filter(({ pathname }) => pathname === "/Items")
+    .map(({ searchParams }) => searchParams.getAll(filter));
+  expect(asked).toEqual([picks]);
 });
 
 test("keeps the phone list and skips TV modal hooks on a phone", async () => {

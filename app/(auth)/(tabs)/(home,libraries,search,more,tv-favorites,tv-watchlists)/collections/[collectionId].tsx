@@ -262,6 +262,7 @@ const page: React.FC = () => {
                 values={selectedGenres}
                 title={t("library.filters.genres")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -276,6 +277,7 @@ const page: React.FC = () => {
                 values={selectedYears}
                 title={t("library.filters.years")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -290,6 +292,7 @@ const page: React.FC = () => {
                 values={selectedTags}
                 title={t("library.filters.tags")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },

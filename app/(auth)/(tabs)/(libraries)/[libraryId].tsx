@@ -321,34 +321,34 @@ const LibraryPage = () => {
 
   // Genres / years / tags: save the per-library memory then update the active
   // atom (mirrors setSortBy, and avoids a save-effect that would write the
-  // outgoing library's selection onto the incoming one).
+  // outgoing library's selection onto the incoming one). A functional update,
+  // unlike setSortBy: a multiple choice applies as its list closes, with the
+  // setter of the render that opened it, so nothing here or in the setters
+  // below may be read from that render.
   const setGenres = useCallback(
     (genres: string[]) => {
-      setGenrePreference({ ...genrePreference, [libraryId]: genres });
+      setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
       setSelectedGenres(genres);
     },
-    [libraryId, genrePreference, setGenrePreference, setSelectedGenres],
+    [libraryId, setGenrePreference, setSelectedGenres],
   );
 
   const setYears = useCallback(
     (years: string[]) => {
-      setYearPreference({ ...yearPreference, [libraryId]: years });
+      setYearPreference((saved) => ({ ...saved, [libraryId]: years }));
       setSelectedYears(years);
     },
-    [libraryId, yearPreference, setYearPreference, setSelectedYears],
+    [libraryId, setYearPreference, setSelectedYears],
   );
 
   const setTags = useCallback(
     (tags: string[]) => {
-      setTagPreference({ ...tagPreference, [libraryId]: tags });
+      setTagPreference((saved) => ({ ...saved, [libraryId]: tags }));
       setSelectedTags(tags);
     },
-    [libraryId, tagPreference, setTagPreference, setSelectedTags],
+    [libraryId, setTagPreference, setSelectedTags],
   );
 
-  // A functional update, unlike the setters above: the language sheet stays
-  // open across picks and keeps calling the setter of the render that opened
-  // it, so nothing here may be read from that render.
   const setAudioLanguages = useCallback(
     (languages: string[]) => {
       setAudioLanguagePreference((saved) => ({
@@ -371,8 +371,6 @@ const LibraryPage = () => {
     [libraryId, setSubtitleLanguagePreference, setSelectedSubtitleLanguages],
   );
 
-  // Functional, like the language setters: the phone chip's sheet stays open
-  // across picks and keeps calling the setter of the render that opened it.
   const setOfficialRatings = useCallback(
     (ratings: string[]) => {
       setOfficialRatingPreference((saved) => ({
@@ -694,6 +692,7 @@ const LibraryPage = () => {
                 values={selectedGenres}
                 title={t("library.filters.genres")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -708,6 +707,7 @@ const LibraryPage = () => {
                 values={selectedYears}
                 title={t("library.filters.years")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -722,6 +722,7 @@ const LibraryPage = () => {
                 values={selectedTags}
                 title={t("library.filters.tags")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },

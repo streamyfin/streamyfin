@@ -25,6 +25,11 @@ import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  genrePreferenceAtom,
+  tagPreferenceAtom,
+  yearPreferenceAtom,
+} from "@/utils/atoms/filters";
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
 import { writeToLog } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
@@ -89,8 +94,9 @@ jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom(null), userAtom: atom({ Id: "user-1" }) };
 });
+const mockShowModal = jest.fn();
 jest.mock("@/providers/GlobalModalProvider", () => ({
-  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+  useGlobalModal: () => ({ showModal: mockShowModal, hideModal: () => {} }),
 }));
 // The filter chips stay real, for what they ask for. Their sheet is handed to
 // the modal, never rendered here.
@@ -252,6 +258,7 @@ const renderLibrary = async (
   return {
     api,
     client,
+    store,
     requested: api.mock.history.get.map((get) => get.url),
     errors,
   };
@@ -343,6 +350,36 @@ test("renders the phone filter header without mounting TV sheets", async () => {
   expect(useTVLibrarySheet).not.toHaveBeenCalled();
   expect(useTVItemActionModal).not.toHaveBeenCalled();
 });
+
+// The list applies as it closes, with the setter of the render that opened it.
+test.each([
+  ["genres", genrePreferenceAtom, ["Drama", "Comedy"]],
+  ["years", yearPreferenceAtom, ["2021", "2022"]],
+  ["tags", tagPreferenceAtom, ["Family", "Space"]],
+] as const)(
+  "asks for several %s, next to what other libraries saved meanwhile",
+  async (filter, preferenceAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { api, store } = await renderLibrary(LIBRARY_ID);
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.multiple).toBe(true);
+
+    await act(async () => store.set(preferenceAtom, { other: ["Saved"] }));
+    api.mock.resetHistory();
+    await act(async () => list.set([...picks]));
+
+    expect(store.get(preferenceAtom)).toEqual({
+      other: ["Saved"],
+      [LIBRARY_ID]: picks,
+    });
+    const asked = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname === "/Items")
+      .map(({ searchParams }) => searchParams.getAll(filter));
+    expect(asked).toEqual([picks]);
+  },
+);
 
 test.each(["ios", "android"] as const)(
   "virtualizes rows below a scrolling toolbar on %s TV",
