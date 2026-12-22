@@ -1,0 +1,239 @@
+import { renderHook } from "@testing-library/react-native";
+import { OFFLINE_PROGRESS_PENDING_KEY } from "@/constants/Downloads";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import {
+  addDownloadedItem,
+  clearAllDownloadedItems,
+  getDownloadedItemById,
+} from "@/providers/Downloads/database";
+import type { DownloadedItem } from "@/providers/Downloads/types";
+import type { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { writeErrorLog } from "@/utils/log";
+import { storage } from "@/utils/mmkv";
+import { getOfflineProgress } from "@/utils/offlineProgressQueue";
+import { usePlaybackManager } from "./usePlaybackManager";
+
+const RUNTIME = 100 * JELLYFIN_TICKS_PER_SECOND;
+const mockNetwork = { isConnected: true, serverConnected: true };
+
+jest.mock("@/providers/JellyfinProvider", () => {
+  const { makeApi: make } = jest.requireActual("@/test-utils/jellyfinApi");
+  const { makeJellyfinAtomsModule } = jest.requireActual(
+    "@/test-utils/jellyfinProvider",
+  );
+  const mockApi = make();
+  return { ...makeJellyfinAtomsModule(mockApi, { Id: "alice" }), mockApi };
+});
+jest.mock("./useNetworkStatus", () => ({
+  useNetworkStatus: () => mockNetwork,
+}));
+// The provider hands these out as they are: what is saved goes through the
+// real downloads database, down to the storage.
+jest.mock("@/providers/DownloadProvider", () => {
+  const database = jest.requireActual("@/providers/Downloads/database");
+  return {
+    useDownload: () => ({
+      getDownloadedItemById: database.getDownloadedItemById,
+      updateDownloadedItem: database.updateDownloadedItem,
+      getDownloadedItems: database.getAllDownloadedItems,
+    }),
+  };
+});
+
+const api: ReturnType<typeof makeApi> = jest.requireMock(
+  "@/providers/JellyfinProvider",
+).mockApi;
+
+/** MMKV throws once its file has to grow and the disk has no room for it. */
+const fillDisk = ({ except }: { except?: string } = {}) => {
+  const write = storage.set;
+  const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+    if (key === except) return write(key, value);
+    throw new Error(`MMKV.set(...): Failed to set value for key "${key}"!`);
+  });
+  return { freeSpace: () => set.mockRestore() };
+};
+
+const userData = (id = "movie-1") => getDownloadedItemById(id)?.item.UserData;
+
+const progressAt = (fraction: number, ItemId = "movie-1") => ({
+  ItemId,
+  PositionTicks: RUNTIME * fraction,
+});
+
+// RNTL 14 renders asynchronously.
+const manager = async () =>
+  (await renderHook(() => usePlaybackManager(), { wrapper: QueryWrapper }))
+    .result.current;
+
+const download = (id: string) =>
+  addDownloadedItem({
+    item: {
+      Id: id,
+      Type: "Movie",
+      RunTimeTicks: RUNTIME,
+      UserData: { Key: "", Played: false, PlaybackPositionTicks: 0 },
+    },
+    videoFilePath: `file:///downloads/${id}.mkv`,
+  } as unknown as DownloadedItem);
+
+const sent = () => api.mock.history.post.map((request) => request.url);
+
+beforeEach(() => {
+  clearMmkv();
+  clearAllDownloadedItems();
+  download("movie-1");
+  mockNetwork.isConnected = true;
+  mockNetwork.serverConnected = true;
+  api.mock.reset();
+  api.mock.onPost().reply(204);
+  jest.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const goOffline = () => {
+  mockNetwork.isConnected = false;
+  mockNetwork.serverConnected = false;
+};
+
+describe("a download played while the disk is full", () => {
+  it("lets playback go on when its position cannot be saved", async () => {
+    goOffline();
+    const { saveLocalPlaybackProgress } = await manager();
+    fillDisk();
+
+    // The player calls it from an effect: thrown, the error takes the screen.
+    expect(() => saveLocalPlaybackProgress(progressAt(0.4))).not.toThrow();
+    expect(userData()?.PlaybackPositionTicks).toBe(0);
+  });
+
+  it("still reports the position to the server", async () => {
+    const { reportPlaybackProgress } = await manager();
+    fillDisk();
+
+    await reportPlaybackProgress(progressAt(0.4));
+
+    expect(JSON.parse(api.mock.history.post[0].data)).toMatchObject(
+      progressAt(0.4),
+    );
+  });
+
+  it("lets playback reach the end", async () => {
+    goOffline();
+    const { saveLocalPlaybackProgress } = await manager();
+    fillDisk();
+
+    expect(() => saveLocalPlaybackProgress(progressAt(0.99))).not.toThrow();
+    expect(userData()?.Played).toBe(false);
+  });
+
+  // The small queue can still fit where the downloads database does not.
+  it("queues no position for the offline sync that is not on the device", async () => {
+    goOffline();
+    const { saveLocalPlaybackProgress } = await manager();
+    fillDisk({ except: OFFLINE_PROGRESS_PENDING_KEY });
+
+    saveLocalPlaybackProgress(progressAt(0.4));
+
+    expect(getOfflineProgress("alice")).toEqual({});
+  });
+
+  it("queues none either when the server refuses the report", async () => {
+    download("movie-refused");
+    api.mock.onPost().reply(502);
+    const { reportPlaybackProgress } = await manager();
+    fillDisk({ except: OFFLINE_PROGRESS_PENDING_KEY });
+
+    await reportPlaybackProgress(progressAt(0.4, "movie-refused"));
+
+    expect(getOfflineProgress("alice")).toEqual({});
+  });
+
+  it("never throws when the queue is what cannot be saved", async () => {
+    api.mock.onPost().reply(502);
+    const { saveLocalPlaybackProgress, reportRemotePlaybackProgress } =
+      await manager();
+    saveLocalPlaybackProgress(progressAt(0.4));
+    fillDisk();
+
+    await expect(
+      reportRemotePlaybackProgress(progressAt(0.4)),
+    ).resolves.toBeUndefined();
+  });
+
+  it("saves and queues the next position once there is room again", async () => {
+    goOffline();
+    const { saveLocalPlaybackProgress } = await manager();
+    const { freeSpace } = fillDisk();
+    saveLocalPlaybackProgress(progressAt(0.4));
+    freeSpace();
+
+    saveLocalPlaybackProgress(progressAt(0.5));
+
+    expect(userData()?.PlaybackPositionTicks).toBe(RUNTIME * 0.5);
+    expect(getOfflineProgress("alice")).toEqual({
+      "movie-1": userData()?.LastPlayedDate,
+    });
+  });
+
+  // Progress is saved every few seconds for as long as the video plays.
+  it("logs it once for a title, however long it plays", async () => {
+    download("movie-logged");
+    const { saveLocalPlaybackProgress } = await manager();
+    fillDisk();
+
+    for (const fraction of [0.4, 0.5, 0.6]) {
+      saveLocalPlaybackProgress(progressAt(fraction, "movie-logged"));
+    }
+
+    expect(writeErrorLog).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a download marked while the disk is full", () => {
+  it.each([
+    ["watched", "markItemPlayed"],
+    ["unwatched", "markItemUnplayed"],
+  ] as const)("is still marked %s on the server", async (_, mark) => {
+    api.mock.onAny().reply(200, {});
+    const playback = await manager();
+    fillDisk();
+
+    await playback[mark]("movie-1");
+
+    const requests = [...api.mock.history.post, ...api.mock.history.delete];
+    expect(requests.map((request) => request.url)).toEqual([
+      expect.stringContaining("/UserPlayedItems/movie-1"),
+    ]);
+  });
+
+  // Kept nowhere: the caller has to take the mark back off the screen.
+  it.each([
+    ["watched", "markItemPlayed"],
+    ["unwatched", "markItemUnplayed"],
+  ] as const)("says so when it can be marked %s nowhere", async (_, mark) => {
+    goOffline();
+    const playback = await manager();
+    fillDisk({ except: OFFLINE_PROGRESS_PENDING_KEY });
+
+    await expect(playback[mark]("movie-1")).rejects.toThrow();
+
+    expect(sent()).toEqual([]);
+    expect(getOfflineProgress("alice")).toEqual({});
+  });
+
+  it("queues no mark the server refused and the device could not keep", async () => {
+    api.mock.onPost().reply(503);
+    const { markItemPlayed } = await manager();
+    fillDisk({ except: OFFLINE_PROGRESS_PENDING_KEY });
+
+    await expect(markItemPlayed("movie-1")).rejects.toThrow("503");
+
+    expect(getOfflineProgress("alice")).toEqual({});
+  });
+});
