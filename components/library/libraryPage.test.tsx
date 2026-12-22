@@ -648,6 +648,28 @@ test("goes back to the letter when the phone is turned", async () => {
   expect(lastPlace()).toBe(117);
 });
 
+// A window that gets narrower without being turned, as in a split view.
+test("starts the phone list over when its columns change", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  await turnTo({ ...PORTRAIT, width: 1080 });
+  await renderLibrary(LIBRARY_ID, lettered(9));
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  await waitFor(() => expect(list().data).toHaveLength(234));
+  const columns = list().numColumns;
+  await fireEvent.press(screen.getByText("N"));
+  await waitFor(() => expect(mockScrollToIndex).toHaveBeenCalledTimes(1));
+
+  mockLoadsAtOnce = false;
+  await turnTo({ ...PORTRAIT, width: 540 });
+  expect(list().numColumns).not.toBe(columns);
+  // Its rows are measured again before it is sent to where it was.
+  expect(list().data).toHaveLength(36);
+  await act(async () => list().onLoad?.({ elapsedTimeInMs: 0 }));
+  expect(mockScrollToIndex).toHaveBeenCalledTimes(2);
+  expect(mockScrollToIndex.mock.lastCall?.[0].index).toBe(117);
+});
+
 test("offers to try again when the phone list cannot read on", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   mockVersion = "10.11.3";
