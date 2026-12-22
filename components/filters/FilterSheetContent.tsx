@@ -234,8 +234,14 @@ export const FilterSheetContent = <T,>({
 
   const header = useMemo(
     () => (
-      // Opaque: a multiple choice's rows scroll under it.
-      <View style={{ backgroundColor: SheetColors.background }}>
+      // Opaque: a multiple choice's rows scroll under it. The sheet's top
+      // padding is in here, or the header moves up by it once the list scrolls.
+      <View
+        style={{
+          backgroundColor: SheetColors.background,
+          paddingTop: padding.paddingTop,
+        }}
+      >
         <View
           style={{
             flexDirection: "row",
@@ -296,7 +302,7 @@ export const FilterSheetContent = <T,>({
       keyExtractor={(item, index) => `${renderItemLabel(item)}-${index}`}
       keyboardShouldPersistTaps='handled'
       initialNumToRender={20}
-      contentContainerStyle={padding}
+      contentContainerStyle={{ ...padding, paddingTop: 0 }}
       ListHeaderComponent={header}
       stickyHeaderIndices={multiple ? [0] : undefined}
       renderItem={({ item, index }) => {
