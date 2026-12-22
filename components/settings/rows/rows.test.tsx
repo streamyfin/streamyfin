@@ -553,6 +553,37 @@ describe("at the largest text size of the system", () => {
     );
   });
 
+  // At three and a half times its size the lock left "l'administrateur" too
+  // little room, and the word was cut before its last letter.
+  it.each([390, 375])(
+    "leaves the mention's longest word whole on a %i pt phone",
+    async (phoneWidth) => {
+      // 12 pt at the iPhone's largest text size, and the word drawn at it.
+      const LARGEST_SCALE = 3.571;
+      const WORD_WIDTH = 283;
+      lock("skipIntro", "ask");
+      await renderRow("skipIntro");
+      const [padlock] = icons("lock-closed");
+      const { gap } = StyleSheet.flatten(padlock.parent?.props.style);
+
+      const scale = Math.min(
+        LARGEST_SCALE,
+        padlock.props.maxFontSizeMultiplier ?? Number.POSITIVE_INFINITY,
+      );
+      // The card's margins and the row's, 16 each side.
+      const room = phoneWidth - 4 * 16;
+      expect(scale).toBeGreaterThanOrEqual(1.5);
+      expect(padlock.props.size * scale + gap + WORD_WIDTH).toBeLessThanOrEqual(
+        room - 1,
+      );
+      // The mention itself follows the system all the way.
+      expect(
+        screen.getByText(en.home.settings.disabled_by_admin).props
+          .maxFontSizeMultiplier,
+      ).toBeUndefined();
+    },
+  );
+
   // Yoga sizes a row of its own width to its content, past the space it is
   // given: a value that wraps took all of it and pushed the chevron over the
   // card's edge, where it is cut. Jest has no layout, so the bound is what
