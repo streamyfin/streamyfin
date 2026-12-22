@@ -47,6 +47,13 @@ struct PlayerControlsRootView: View {
 				.gesture(surfaceDragGesture(size: size))
 				.gesture(holdSpeedGesture)
 
+			if viewModel.externalDisplay == .display {
+				ExternalDisplayIndicator(
+					text: viewModel.str("playingOnExternalDisplay", "Playing on the external display")
+				)
+				.transition(.opacity)
+			}
+
 			if viewModel.controlsVisible {
 				scrims
 				// zIndex lifts the bars above the center-controls layer below:
@@ -122,14 +129,10 @@ struct PlayerControlsRootView: View {
 			if let forward = viewModel.doubleTapSeekForward {
 				HStack {
 					if forward { Spacer() }
-					SeekGlyph(
-						prefix: forward ? "goforward" : "gobackward",
-						seconds: forward ? viewModel.seekForwardSec : viewModel.seekBackwardSec,
-						size: 28
+					DoubleTapSeekPill(
+						forward: forward,
+						seconds: forward ? viewModel.seekForwardSec : viewModel.seekBackwardSec
 					)
-					.foregroundStyle(.white)
-					.padding(18)
-					.background(.black.opacity(0.55), in: Circle())
 					if !forward { Spacer() }
 				}
 				.id(forward)
@@ -161,17 +164,7 @@ struct PlayerControlsRootView: View {
 				.transition(.opacity)
 			}
 
-			if viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo {
-				VStack {
-					HStack {
-						TechnicalInfoOverlay(viewModel: viewModel)
-						Spacer()
-					}
-					Spacer()
-				}
-				.padding(.top, 56)
-				.padding(.leading, 24)
-			}
+			TechnicalInfoLayer(viewModel: viewModel)
 
 			if viewModel.showStillWatching {
 				// Above the bars layer (zIndex 1); shown even in lock mode —
@@ -274,13 +267,14 @@ struct PlayerControlsRootView: View {
 	/// The tap catcher. With double-tap-to-seek on, the double tap is
 	/// composed exclusively before the single tap, so the toggle waits out
 	/// the double-tap window; when off (the default, and in lock mode where
-	/// taps must keep revealing the unlock pill instantly) no double tap is
-	/// attached at all and the toggle stays immediate.
+	/// taps must keep revealing the unlock pill instantly, and on a live
+	/// stream, which has nowhere to seek) no double tap is attached at all and
+	/// the toggle stays immediate.
 	@ViewBuilder
 	private func tapSurface(size: CGSize) -> some View {
 		let surface = Color.clear.contentShape(Rectangle())
 		if viewModel.doubleTapToSeekEnabled && !viewModel.controlsLocked
-			&& !viewModel.showSubtitleScaleControl {
+			&& !viewModel.showSubtitleScaleControl && !viewModel.isLive {
 			surface.gesture(
 				SpatialTapGesture(count: 2)
 					.onEnded { value in
@@ -657,7 +651,8 @@ private struct PlayerChromeAnchorPreferenceKey: PreferenceKey {
 	}
 }
 
-private struct CurrentChapterLabel: View {
+/// The current chapter's name, drawn above the bar (the remote screen's too).
+struct CurrentChapterLabel: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var time: PlaybackTimeModel
 
@@ -740,6 +735,8 @@ struct PlayerBottomBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	/// The fast clock — time labels and the chapter caption tick off this.
 	@ObservedObject var time: PlaybackTimeModel
+	/// The remote screen's right side: "Ends at" and the duration on one line, in place of the time left.
+	var showsDuration = false
 
 	private static let endsAtFormatter: DateFormatter = {
 		let formatter = DateFormatter()
@@ -749,6 +746,25 @@ struct PlayerBottomBar: View {
 	}()
 
 	var body: some View {
+		// A live stream has no timeline: the badge stands where a film has
+		// its bar and its times.
+		if viewModel.isLive {
+			HStack(alignment: .center) {
+				LiveBadge(
+					text: viewModel.str("live", "LIVE"),
+					fontSize: 12, horizontalPadding: 8, verticalPadding: 3
+				)
+				Spacer()
+				sleepCountdown
+			}
+			.padding(.bottom, 8)
+		} else {
+			timeline
+		}
+	}
+
+	@ViewBuilder
+	private var timeline: some View {
 		let position = viewModel.isScrubbing ? viewModel.scrubPosition : time.displayPosition
 		let remaining = max(0, viewModel.duration - position)
 
@@ -763,6 +779,22 @@ struct PlayerBottomBar: View {
 			HStack(alignment: .top) {
 				Text(formatTime(position))
 				Spacer()
+				if showsDuration {
+					HStack(spacing: 8) {
+						if viewModel.duration > 0 && remaining > 0 {
+							// caption2 is the 11 pt it was at the default size and grows with Dynamic Type, on one
+							// line: a second one would push the remote screen's bottom row off it. It shrinks for
+							// width only; the row is offered less height than its times take.
+							Text(endsAtLabel(remaining: remaining))
+								.font(.caption2.monospacedDigit())
+								.lineLimit(1)
+								.minimumScaleFactor(0.5)
+								.fixedSize(horizontal: false, vertical: true)
+								.foregroundStyle(.white.opacity(0.6))
+						}
+						Text(formatTime(viewModel.duration))
+					}
+				} else {
 				VStack(alignment: .trailing, spacing: 1) {
 					Text("-" + formatTime(remaining))
 					if viewModel.duration > 0 {
@@ -770,26 +802,35 @@ struct PlayerBottomBar: View {
 							.font(.system(size: 10).monospacedDigit())
 							.foregroundStyle(.white.opacity(0.55))
 					}
-					if viewModel.sleepTimerMinutes != nil, let end = viewModel.sleepTimerEndDate {
-						// TimelineView ticks the label on its own — the
-						// countdown must keep moving while paused, when the
-						// display-link clock driving this bar is frozen.
-						TimelineView(.periodic(from: .now, by: 1)) { context in
-							HStack(spacing: 3) {
-								Image(systemName: "moon.zzz.fill")
-									.font(.system(size: 9))
-								Text(formatTime(max(0, end.timeIntervalSince(context.date))))
-									.font(.system(size: 10).monospacedDigit())
-							}
-							.foregroundStyle(.white.opacity(0.55))
-						}
-					}
+					sleepCountdown
+				}
 				}
 			}
 			.font(.footnote.monospacedDigit())
 			.foregroundStyle(.white.opacity(0.85))
 		}
 		.padding(.bottom, 8)
+		// The timeline runs left to right in every language: the bar's drag reads its x from the left edge, and
+		// a mirrored layout drew the elapsed part from the right.
+		.environment(\.layoutDirection, .leftToRight)
+	}
+
+	@ViewBuilder
+	private var sleepCountdown: some View {
+		if viewModel.sleepTimerMinutes != nil, let end = viewModel.sleepTimerEndDate {
+			// TimelineView ticks the label on its own — the
+			// countdown must keep moving while paused, when the
+			// display-link clock driving this bar is frozen.
+			TimelineView(.periodic(from: .now, by: 1)) { context in
+				HStack(spacing: 3) {
+					Image(systemName: "moon.zzz.fill")
+						.font(.system(size: 9))
+					Text(formatTime(max(0, end.timeIntervalSince(context.date))))
+						.font(.system(size: 10).monospacedDigit())
+				}
+				.foregroundStyle(.white.opacity(0.55))
+			}
+		}
 	}
 
 	/// Wall-clock finish time. The i18n template carries a %TIME% placeholder;

@@ -60,6 +60,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       { receiverAppId: "F007D354" },
     ]);
 
+    // The native player shows the video alone on an external display (a
+    // monitor, TV, dock or AR glasses) while the device keeps the controls.
+    // The role covers iOS 26 and earlier; iOS 27 builds register a scene
+    // accessory in the player instead.
+    config.plugins?.push("./plugins/withExternalDisplayScene.ts");
+
     config.plugins?.push([
       "expo-camera",
       {
@@ -67,6 +73,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           "Allow Streamyfin to access the camera to scan QR codes for TV login.",
       },
     ]);
+  } else {
+    // Android 14+ TV omits OS starting windows, so expo-splash-screen's
+    // pre-draw gate freezes the launcher while Hermes boots. Paint a branded
+    // windowBackground immediately and hand off to TVLaunchCover in JS.
+    config.plugins?.push("./plugins/withAndroidTVLaunchBackground.ts");
   }
 
   // Sentry source-map/dSYM upload needs SENTRY_AUTH_TOKEN; without it the

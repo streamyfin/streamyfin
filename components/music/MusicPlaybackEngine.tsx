@@ -2,11 +2,12 @@ import { useEffect, useRef } from "react";
 import TrackPlayer, {
   Event,
   type PlaybackActiveTrackChangedEvent,
-  State,
   useActiveTrack,
-  usePlaybackState,
+  useIsPlaying,
   useProgress,
 } from "react-native-track-player";
+import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import { remoteTarget } from "@/modules/mpv-player/src/cast";
 import {
   audioStorageEvents,
   deleteTrack,
@@ -14,6 +15,7 @@ import {
 } from "@/providers/AudioStorage";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { getAudioOwner } from "@/services/audioOwner";
+import { writeErrorLog } from "@/utils/log";
 import { editNativeQueue } from "@/utils/music/nativeQueue";
 
 // The native player is shared with audiobooks (services/audioOwner.ts): while
@@ -23,11 +25,20 @@ import { editNativeQueue } from "@/utils/music/nativeQueue";
 // with no wait in between, before each change or command.
 const audiobookOwnsPlayer = () => getAudioOwner() === "audiobook";
 
+// A Cast session connecting or connected takes the queue from the phone. Read
+// from the module, not a render: the tap can land while an error is read.
+const castTakesQueue = () => {
+  const { state, target } = remoteTarget();
+  return (
+    target?.kind === "cast" && (state === "connecting" || state === "connected")
+  );
+};
+
 // Mounted once the player is ready: these hooks read the native state a single
 // time on mount and swallow the rejection when there is no player.
 const MusicPlaybackPolling: React.FC = () => {
   const { position, duration } = useProgress(1000);
-  const playbackState = usePlaybackState();
+  const { playing } = useIsPlaying();
   const activeTrack = useActiveTrack();
   const {
     setProgress,
@@ -72,12 +83,14 @@ const MusicPlaybackPolling: React.FC = () => {
     }
   }, [duration, setDuration]);
 
-  // Sync playback state from TrackPlayer to our state
+  // Playing while the player wants to play: a track it loads at a change of
+  // track (iOS reloads at each one) is no pause, and reported as one it reached
+  // the server. Not known yet on mount: the state stands.
   useEffect(() => {
     if (audiobookOwnsPlayer()) return;
-    const isPlaying = playbackState.state === State.Playing;
-    setIsPlaying(isPlaying);
-  }, [playbackState.state, setIsPlaying]);
+    if (playing === undefined) return;
+    setIsPlaying(playing);
+  }, [playing, setIsPlaying]);
 
   // Sync active track changes
   useEffect(() => {
@@ -95,12 +108,19 @@ const MusicPlaybackPolling: React.FC = () => {
       lastReportedProgressRef.current = position;
       return;
     }
+    // A position behind the last report is the next track, a replay or a seek
+    // back: count from there, or no heartbeat goes out until it passes it.
+    if (position < lastReportedProgressRef.current) {
+      lastReportedProgressRef.current = position;
+    }
+    // Counted from a heartbeat that went out: the provider drops one that
+    // comes too soon after the last, and the next read offers it again.
     if (
       Math.floor(position) - Math.floor(lastReportedProgressRef.current) >=
-      10
+        PROGRESS_REPORT_INTERVAL / 1000 &&
+      reportProgress()
     ) {
       lastReportedProgressRef.current = position;
-      reportProgress();
     }
   }, [position, readsBook, reportProgress]);
 
@@ -111,6 +131,9 @@ const MusicPlaybackPolling: React.FC = () => {
 // or the first track change is missed.
 export const MusicPlaybackEngine: React.FC = () => {
   const { isPlayerReady, onTrackEnd, triggerLookahead } = useMusicPlayer();
+  // Each track load bumps it: a stream is played again once per load.
+  const trackLoadRef = useRef(0);
+  const replayedLoadRef = useRef(-1);
 
   // Listen for track changes (native -> JS)
   // This triggers look-ahead caching, checks for cached versions, and handles track end
@@ -119,6 +142,7 @@ export const MusicPlaybackEngine: React.FC = () => {
       TrackPlayer.addEventListener<PlaybackActiveTrackChangedEvent>(
         Event.PlaybackActiveTrackChanged,
         async (event) => {
+          trackLoadRef.current += 1;
           if (audiobookOwnsPlayer()) return;
           // Trigger look-ahead caching when a new track starts playing
           if (event.track) {
@@ -230,20 +254,52 @@ export const MusicPlaybackEngine: React.FC = () => {
     };
   }, []);
 
-  // Listen for playback errors (corrupted cache files)
+  // Listen for playback errors: replay a stream once, drop a corrupted cache file
   useEffect(() => {
     const subscription = TrackPlayer.addEventListener(
       Event.PlaybackError,
       async (event) => {
         if (audiobookOwnsPlayer()) return;
+        const load = trackLoadRef.current;
         const activeTrack = await TrackPlayer.getActiveTrack();
         // Read after a book took the player, the track may be one of its
         // downloaded parts: none of it is deleted.
         if (audiobookOwnsPlayer() || !activeTrack?.url) return;
 
-        // Only handle local file errors
         const url = activeTrack.url as string;
-        if (!url.startsWith("file://")) return;
+        if (!url.startsWith("file://")) {
+          const playWhenReady = await TrackPlayer.getPlayWhenReady();
+          writeErrorLog("[MusicPlayer] Playback error for stream", {
+            trackId: activeTrack.id,
+            playWhenReady,
+            event,
+          });
+          // A seek right after a load can fail the decoding (FLAC LOST_SYNC).
+          // retry() reloads a failed item at its position, as a second tap does;
+          // a paused track stays paused, and a track loaded meanwhile is not
+          // this error's. Unlike play(), retry() keeps a pause that reaches
+          // the player meanwhile (a hand-off to Cast), and a Cast session
+          // gets the queue: the phone stays silent for it. Music claims the
+          // player before its queue replaces the book's: a book's track is not
+          // music's to play again.
+          if (
+            audiobookOwnsPlayer() ||
+            activeTrack.audiobookId !== undefined ||
+            castTakesQueue() ||
+            !playWhenReady ||
+            load !== trackLoadRef.current ||
+            replayedLoadRef.current === load
+          )
+            return;
+          replayedLoadRef.current = load;
+          await TrackPlayer.retry().catch((error) =>
+            writeErrorLog(
+              "[MusicPlayer] Replay after a playback error failed",
+              error,
+            ),
+          );
+          return;
+        }
 
         console.warn(
           `[MusicPlayer] Playback error for cached file: ${activeTrack.id}`,
