@@ -26,7 +26,11 @@ import type {
   RemotePlayerTint,
 } from "@/modules/mpv-player/src/RemotePlayerPresentation.types";
 import type { Settings } from "@/utils/atoms/settings";
-import { type BitrateRequest, bitrateLabel } from "@/utils/bitrate";
+import {
+  type BitrateRequest,
+  bitrateLabel,
+  REMOTE_BITRATES,
+} from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
 import { getJellyfinHeadersForUrl, hasHeaders } from "@/utils/customHeaders";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -88,6 +92,7 @@ export const buildRemoteTrackMenus = (params: {
     offLabel: buildNativePlayerStrings(t).off ?? "None",
     originalLabel: t("common.original_audio"),
     qualityLabel: (bitrate) => bitrateLabel(t, bitrate),
+    qualities: REMOTE_BITRATES,
     bitrateValue: params.bitrateValue ?? AUTO_BITRATE_VALUE,
     trackTags: trackTagLabels(t),
   });

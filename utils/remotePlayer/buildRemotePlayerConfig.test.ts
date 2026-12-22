@@ -75,6 +75,16 @@ test("the config carries no stream and no picture in picture", () => {
   expect(config.ui.outputPickerStrings?.title).toBe("cast.output.title");
 });
 
+// A receiver negotiates with a profile of its own, so no original file can be forced on it.
+test("the quality menu offers no original file", () => {
+  const labels = buildRemotePlayerConfig(params()).tracks?.quality?.map(
+    (row) => row.label,
+  );
+
+  expect(labels).toContain("Max");
+  expect(labels).not.toContain("item_card.quality_original");
+});
+
 // The phone has no player to add a file to here: only the server's own search, which its policy gates, is offered.
 test("the search is offered only when the server can do it", () => {
   const user = (policy: {

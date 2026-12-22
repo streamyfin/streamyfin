@@ -74,10 +74,11 @@ describe("buildTrackMenus", () => {
 
   // The spec mocked the table to nothing, so the quality menu was never
   // checked against the real one.
-  test("offers Auto, then Max and every cap, the quality playing marked", () => {
+  test("offers Auto, the original file and every cap, the one playing marked", () => {
     const quality = menus([]).quality ?? [];
     expect(quality.map((entry) => entry.label)).toEqual([
       "Auto",
+      "Original",
       "Max",
       "8 Mb/s",
       "4 Mb/s",
@@ -90,6 +91,7 @@ describe("buildTrackMenus", () => {
       expect.objectContaining({ label: "Max", jellyfinIndex: -1 }),
     ]);
     expect(quality[0].jellyfinIndex).toBe(-2);
+    expect(quality[1].jellyfinIndex).toBe(-3);
     expect(quality.every((entry) => entry.requiresReload)).toBe(true);
   });
 

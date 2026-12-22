@@ -10,10 +10,11 @@ import { AUTO_BITRATE_KEY } from "@/constants/Bitrate";
 import { CHROMECAST_STICK_AUTO_MAX_BITRATE } from "@/constants/Cast";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import { megabitsLabel } from "@/utils/autoBitrateLabels";
-import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
+import { bitrateLabel, REMOTE_BITRATES } from "@/utils/bitrate";
 import {
   forgetTarget,
   NO_REMOTE_QUALITY,
+  remoteQualityKey,
   setKindQuality,
   setTargetQuality,
 } from "@/utils/cast/remoteQuality";
@@ -42,10 +43,10 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
   // would be dropped by writing back this render's list.
   const latest = () =>
     store.get(settingsAtom)?.remotePlaybackQuality ?? NO_REMOTE_QUALITY;
-  const castKey = quality.byKind.cast ?? AUTO_BITRATE_KEY;
+  const castKey = remoteQualityKey(quality.byKind.cast ?? AUTO_BITRATE_KEY);
   // Auto, the cast's default, is named in the app's language; the caps by their key.
   const labelOf = (key: string) => {
-    const bitrate = PLAYBACK_BITRATES.find((choice) => choice.key === key);
+    const bitrate = REMOTE_BITRATES.find((choice) => choice.key === key);
     return bitrate ? bitrateLabel(t, bitrate) : key;
   };
   const chromecast = t("home.settings.remote_quality.chromecast");
@@ -59,7 +60,7 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
     selectedKey: string | undefined,
     onSelect: (key: string) => void,
   ) =>
-    PLAYBACK_BITRATES.map((bitrate) => ({
+    REMOTE_BITRATES.map((bitrate) => ({
       type: "radio" as const,
       label: bitrateLabel(t, bitrate),
       value: bitrate.key,
@@ -108,7 +109,7 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
           />
         </ListItem>
         {quality.known.map((known) => {
-          const own = quality.byTarget[known.id];
+          const own = remoteQualityKey(quality.byTarget[known.id]);
           const targetLabel = own ? labelOf(own) : sameAsChromecast;
           return (
             <ListItem key={known.id} title={known.name} disabled={locked}>

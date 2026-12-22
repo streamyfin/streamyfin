@@ -33,6 +33,7 @@ import {
   ADAPTIVE_STALL_CHECK_MS,
   AUTO_BITRATE_VALUE,
   AUTO_STREAM_CACHED_TO_END_SLACK_SECONDS,
+  ORIGINAL_BITRATE_VALUE,
 } from "@/constants/Bitrate";
 import {
   JELLYFIN_TICKS_PER_MS,
@@ -1060,6 +1061,7 @@ const NativePlayerProviderInner: React.FC<{
           audioStreamIndex: nextSettings.audioIndex,
           subtitleStreamIndex: nextSettings.subtitleIndex,
           maxStreamingBitrate: session.maxStreamingBitrate,
+          forceOriginal: session.bitrateValue === ORIGINAL_BITRATE_VALUE,
           deviceProfile: generateDeviceProfile({
             player: getActivePlayerType(currentSettings),
             audioMode: currentSettings?.audioTranscodeMode,

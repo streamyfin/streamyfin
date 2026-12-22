@@ -8,6 +8,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
+import { ORIGINAL_BITRATE_VALUE } from "@/constants/Bitrate";
 import type { Bitrate } from "@/constants/Playback";
 import type {
   NativePlayerConfig,
@@ -356,6 +357,8 @@ export const buildTrackMenus = (options: {
   originalLabel: string;
   /** The localized name of a quality (`bitrateLabel`). */
   qualityLabel: (bitrate: Bitrate) => string;
+  /** The qualities offered, this device's unless given. */
+  qualities?: Bitrate[];
   /** The quality the stream plays at, marked in the quality menu. */
   bitrateValue: BitrateRequest;
   /** Client-side downloaded sidecar subtitle, listed after the server tracks. */
@@ -420,7 +423,7 @@ export const buildTrackMenus = (options: {
   // always re-negotiates the stream, so every entry is requiresReload.
   const qualityItems: NativePlayerTrackMenuItem[] = options.offline
     ? []
-    : PLAYBACK_BITRATES.map((bitrate) => {
+    : (options.qualities ?? PLAYBACK_BITRATES).map((bitrate) => {
         const index = toNativeQualityIndex(toBitrateRequest(bitrate));
         return {
           label: options.qualityLabel(bitrate),
@@ -589,6 +592,7 @@ export async function buildNativePlayerConfig(params: {
       maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
+      forceOriginal: bitrateValue === ORIGINAL_BITRATE_VALUE,
       deviceProfile: generateDeviceProfile({
         player: engine,
         audioMode: settings.audioTranscodeMode,

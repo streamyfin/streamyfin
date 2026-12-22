@@ -912,6 +912,14 @@ describe("the default quality", () => {
     expect(effectiveQuality()).toEqual({ key: "Auto", value: undefined });
   });
 
+  test("is the original file when the plugin sends Original as its key", () => {
+    store.set(pluginSettingsAtom, {
+      defaultBitrate: { locked: true, value: "Original" },
+    } as unknown as PluginLockableSettings);
+
+    expect(effectiveQuality()).toEqual({ key: "Original", value: undefined });
+  });
+
   // Jellyfin leaves a null out of the plugin's JSON, so a default without a
   // value is the one the plugin ships: the app's own, Auto. Read as Max, it
   // kept Auto from ever being the default on a server with the plugin.

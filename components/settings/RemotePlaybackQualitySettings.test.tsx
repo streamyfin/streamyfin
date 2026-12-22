@@ -230,6 +230,18 @@ test("Auto leads the qualities and can be picked again", async () => {
   });
 });
 
+// Stored by an admin, say: a receiver plays it as Max, and is not offered it.
+test("the original file stored for a receiver reads as Max", async () => {
+  stored({ ...mockQuality, byKind: { cast: "Original" } });
+  await render(<RemotePlaybackQualitySettings />);
+  expect(
+    screen.getByLabelText(
+      "home.settings.remote_quality.chromecast / Max (selected)",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("item_card.quality_original")).toBeNull();
+});
+
 test("a quality for Chromecast caps every receiver of that kind", async () => {
   await render(<RemotePlaybackQualitySettings />);
   await act(async () =>

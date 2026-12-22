@@ -133,6 +133,24 @@ const getDownloadUrl = (
   };
 };
 
+/**
+ * A forced original is asked for with no transcode to come, so a subtitle the server still
+ * labels to be burned in (a picture subtitle) would never be drawn: it is left out of the
+ * source. With a TranscodingUrl all the same (a server policy), the transcode burns it in.
+ */
+const withoutUndrawableSubtitles = (
+  mediaSource: MediaSourceInfo,
+  forceOriginal: boolean,
+): MediaSourceInfo => {
+  if (!forceOriginal || mediaSource.TranscodingUrl) return mediaSource;
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.filter(
+      (stream) => stream.DeliveryMethod !== "Encode",
+    ),
+  };
+};
+
 export const getStreamUrl = async ({
   api,
   item,
@@ -146,6 +164,7 @@ export const getStreamUrl = async ({
   mediaSourceId,
   deviceId,
   autoOpenLiveStream = true,
+  forceOriginal = false,
 }: {
   api: Api | null | undefined;
   item: BaseItemDto | null | undefined;
@@ -164,6 +183,8 @@ export const getStreamUrl = async ({
    * a source that needs opening would be opened and never closed.
    */
   autoOpenLiveStream?: boolean;
+  /** Play the original file: the server is asked to plan no transcode. */
+  forceOriginal?: boolean;
 }): Promise<{
   url: string | null;
   sessionId: string | null;
@@ -189,6 +210,13 @@ export const getStreamUrl = async ({
   let mediaSource: MediaSourceInfo | undefined;
   let sessionId: string | null | undefined;
 
+  // With no transcoding profile the server has nothing to plan a transcode
+  // with, so it hands out no TranscodingUrl. `EnableTranscoding: false` does
+  // not stop it.
+  const profile = forceOriginal
+    ? { ...deviceProfile, TranscodingProfiles: [] }
+    : deviceProfile;
+
   // Please do not remove this we need this for live TV to be working correctly.
   if (item.Type === BaseItemKind.Program) {
     console.log("Item is of type program...");
@@ -201,7 +229,7 @@ export const getStreamUrl = async ({
         maxStreamingBitrate,
         audioStreamIndex,
         playbackInfoDto: {
-          DeviceProfile: deviceProfile,
+          DeviceProfile: profile,
         },
       },
       {
@@ -237,7 +265,7 @@ export const getStreamUrl = async ({
     return {
       url,
       sessionId: sessionId || null,
-      mediaSource,
+      mediaSource: withoutUndrawableSubtitles(mediaSource, forceOriginal),
       requiredHttpHeaders: mediaSource?.RequiredHttpHeaders as
         | Record<string, string>
         | undefined,
@@ -246,7 +274,7 @@ export const getStreamUrl = async ({
 
   const playbackInfoDto: PlaybackInfoRequest = {
     UserId: userId,
-    DeviceProfile: deviceProfile,
+    DeviceProfile: profile,
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: startTimeTicks,
     isPlayback: true,
@@ -301,7 +329,7 @@ export const getStreamUrl = async ({
   return {
     url,
     sessionId: sessionId || null,
-    mediaSource,
+    mediaSource: withoutUndrawableSubtitles(mediaSource, forceOriginal),
     requiredHttpHeaders: mediaSource?.RequiredHttpHeaders as
       | Record<string, string>
       | undefined,

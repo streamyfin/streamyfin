@@ -75,6 +75,13 @@ describe("resolveMaxStreamingBitrate", () => {
     expect(mockDetectBitrate).not.toHaveBeenCalled();
   });
 
+  test("measures nothing for the original file, which sets no cap", async () => {
+    await expect(
+      resolveMaxStreamingBitrate(api, "original"),
+    ).resolves.toBeUndefined();
+    expect(mockDetectBitrate).not.toHaveBeenCalled();
+  });
+
   test("measures nothing for a fixed quality", async () => {
     await expect(resolveMaxStreamingBitrate(api, 8_000_000)).resolves.toBe(
       8_000_000,

@@ -6,6 +6,9 @@ import {
   MAX_BITRATE_VALUE,
   NATIVE_AUTO_QUALITY_INDEX,
   NATIVE_MAX_QUALITY_INDEX,
+  NATIVE_ORIGINAL_QUALITY_INDEX,
+  ORIGINAL_BITRATE_KEY,
+  ORIGINAL_BITRATE_VALUE,
 } from "@/constants/Bitrate";
 import { BITRATES, type Bitrate } from "@/constants/Playback";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
@@ -27,22 +30,39 @@ export const AUTO_BITRATE: Bitrate = {
   value: undefined,
 };
 export const MAX_BITRATE: Bitrate = { key: MAX_BITRATE_KEY, value: undefined };
+export const ORIGINAL_BITRATE: Bitrate = {
+  key: ORIGINAL_BITRATE_KEY,
+  value: undefined,
+};
 
 /**
  * The qualities the pickers of this device offer, the default first: Auto,
- * measured on the connection, then the caps.
+ * measured on the connection, the original file, then the caps.
  */
-export const PLAYBACK_BITRATES: Bitrate[] = [AUTO_BITRATE, ...BITRATES];
+export const PLAYBACK_BITRATES: Bitrate[] = [
+  AUTO_BITRATE,
+  ORIGINAL_BITRATE,
+  ...BITRATES,
+];
+
+/**
+ * The qualities of another player, a Cast receiver among them. It negotiates
+ * with a profile of its own, so the original file cannot be forced on it.
+ */
+export const REMOTE_BITRATES: Bitrate[] = PLAYBACK_BITRATES.filter(
+  (bitrate) => bitrate !== ORIGINAL_BITRATE,
+);
 
 /**
  * A quality as a play request carries it to the player: a bitrate in bit/s,
- * Auto until the player measures it, or Max, no cap. A request that carries
- * none plays at the default quality.
+ * Auto until the player measures it, Max, no cap, or the original file. A
+ * request that carries none plays at the default quality.
  */
 export type BitrateRequest =
   | number
   | typeof AUTO_BITRATE_VALUE
-  | typeof MAX_BITRATE_VALUE;
+  | typeof MAX_BITRATE_VALUE
+  | typeof ORIGINAL_BITRATE_VALUE;
 
 /**
  * Live TV plays without a cap unless a bitrate was picked by hand, as the
@@ -63,9 +83,13 @@ export const liveTvBitrateRequest = <T extends BitrateRequest | undefined>(
 export const isAutoBitrate = (bitrate?: Pick<Bitrate, "key"> | null) =>
   bitrate?.key === AUTO_BITRATE_KEY;
 
-/** A quality without a bitrate that is not Auto sets no cap. */
+export const isOriginalBitrate = (bitrate?: Pick<Bitrate, "key"> | null) =>
+  bitrate?.key === ORIGINAL_BITRATE_KEY;
+
+/** A quality without a bitrate that is neither Auto nor the original file is Max. */
 export const toBitrateRequest = (bitrate: Bitrate): BitrateRequest => {
   if (isAutoBitrate(bitrate)) return AUTO_BITRATE_VALUE;
+  if (isOriginalBitrate(bitrate)) return ORIGINAL_BITRATE_VALUE;
   return bitrate.value ?? MAX_BITRATE_VALUE;
 };
 
@@ -77,7 +101,11 @@ export const toBitrateParam = (bitrate: Bitrate): string =>
 export const parseBitrateParam = (
   param?: string | null,
 ): BitrateRequest | undefined => {
-  if (param === AUTO_BITRATE_VALUE || param === MAX_BITRATE_VALUE) {
+  if (
+    param === AUTO_BITRATE_VALUE ||
+    param === MAX_BITRATE_VALUE ||
+    param === ORIGINAL_BITRATE_VALUE
+  ) {
     return param;
   }
   const bitrate = param ? Number.parseInt(param, 10) : Number.NaN;
@@ -130,18 +158,26 @@ export const playerQualityOptions = (
 
 export const toNativeQualityIndex = (request: BitrateRequest): number => {
   if (request === AUTO_BITRATE_VALUE) return NATIVE_AUTO_QUALITY_INDEX;
+  if (request === ORIGINAL_BITRATE_VALUE) return NATIVE_ORIGINAL_QUALITY_INDEX;
   return request === MAX_BITRATE_VALUE ? NATIVE_MAX_QUALITY_INDEX : request;
 };
 
 export const fromNativeQualityIndex = (index: number): BitrateRequest => {
   if (index === NATIVE_AUTO_QUALITY_INDEX) return AUTO_BITRATE_VALUE;
+  if (index === NATIVE_ORIGINAL_QUALITY_INDEX) return ORIGINAL_BITRATE_VALUE;
   return index === NATIVE_MAX_QUALITY_INDEX ? MAX_BITRATE_VALUE : index;
 };
 
-/** A download is a file, with no connection to adapt to: Auto is Max there. */
+/**
+ * A download is a file, with no connection to adapt to: Auto is Max there. So
+ * is the original file, which only playback forces.
+ */
 export const toDownloadBitrate = (bitrate: Bitrate): Bitrate =>
-  isAutoBitrate(bitrate) ? MAX_BITRATE : bitrate;
+  isAutoBitrate(bitrate) || isOriginalBitrate(bitrate) ? MAX_BITRATE : bitrate;
 
 /** The other qualities are named by their key, the same in every language. */
-export const bitrateLabel = (t: TFunction, bitrate: Bitrate): string =>
-  isAutoBitrate(bitrate) ? t("item_card.quality_auto") : bitrate.key;
+export const bitrateLabel = (t: TFunction, bitrate: Bitrate): string => {
+  if (isAutoBitrate(bitrate)) return t("item_card.quality_auto");
+  if (isOriginalBitrate(bitrate)) return t("item_card.quality_original");
+  return bitrate.key;
+};

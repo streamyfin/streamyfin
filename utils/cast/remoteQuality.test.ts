@@ -74,6 +74,16 @@ test("maxMeansNoCap", () => {
   ).toBe("max");
 });
 
+// A receiver cannot be forced to play the original file.
+test("theOriginalFileIsMaxForAReceiver", () => {
+  expect(
+    bitrateRequestFor(salon, {
+      ...NO_REMOTE_QUALITY,
+      byKind: { cast: "Original" },
+    }),
+  ).toBe("max");
+});
+
 test("aConnectionRemembersTheTarget", () => {
   const once = rememberTarget(NO_REMOTE_QUALITY, salon);
   expect(once.known).toEqual([{ id: "device-a", name: "Salon", kind: "cast" }]);

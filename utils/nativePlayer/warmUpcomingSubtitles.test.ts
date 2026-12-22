@@ -120,6 +120,7 @@ test("negotiates with the tracks and the bitrate cap the swap will carry", async
     audioStreamIndex: 2,
     subtitleStreamIndex: 3,
     maxStreamingBitrate: 8_000_000,
+    forceOriginal: true,
   });
 
   // The sidecars Jellyfin answers with depend on these, so a warm that left
@@ -129,6 +130,7 @@ test("negotiates with the tracks and the bitrate cap the swap will carry", async
     audioStreamIndex: 2,
     subtitleStreamIndex: 3,
     maxStreamingBitrate: 8_000_000,
+    forceOriginal: true,
   });
 });
 

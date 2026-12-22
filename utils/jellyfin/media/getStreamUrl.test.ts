@@ -207,6 +207,80 @@ describe("getStreamUrl", () => {
   );
 });
 
+describe("getStreamUrl forcing the original file", () => {
+  const TRANSCODING = [{ Type: "Video" as const, Container: "ts" }];
+
+  const ITEMS = [
+    { Id: "item-1", Type: "Movie" as const },
+    // A live programme is negotiated by a request of its own.
+    { Id: "program-1", Type: "Program" as const, ChannelId: "channel-1" },
+  ];
+
+  const negotiate = async (
+    item: (typeof ITEMS)[number],
+    forceOriginal: boolean,
+    transcodingUrl?: string,
+  ) => {
+    const api = makeApi();
+    api.mock.onPost(/\/PlaybackInfo/).reply(200, {
+      PlaySessionId: "session-1",
+      MediaSources: [
+        {
+          Id: "media-1",
+          Container: "mkv",
+          TranscodingUrl: transcodingUrl,
+          MediaStreams: [
+            { Index: 0, Type: "Video" },
+            { Index: 1, Type: "Subtitle", DeliveryMethod: "External" },
+            { Index: 2, Type: "Subtitle", DeliveryMethod: "Encode" },
+          ],
+        },
+      ],
+    });
+    const result = await getStreamUrl({
+      api,
+      item,
+      userId: "user-1",
+      startTimeTicks: 0,
+      deviceProfile: { TranscodingProfiles: TRANSCODING },
+      forceOriginal,
+    });
+    const body = JSON.parse(api.mock.history.post[0].data);
+    return {
+      profiles: body.DeviceProfile.TranscodingProfiles,
+      listed: result!.mediaSource?.MediaStreams?.map((s) => s.Index),
+    };
+  };
+
+  test.each(ITEMS)(
+    "asks for a $Type with no transcoding profile",
+    async (item) => {
+      expect((await negotiate(item, true)).profiles).toEqual([]);
+      expect((await negotiate(item, false)).profiles).toEqual(TRANSCODING);
+    },
+  );
+
+  // No transcode is coming to draw the picture subtitle (2) into the video.
+  test.each(ITEMS)(
+    "lists no subtitle to burn in for a $Type",
+    async (item) => {
+      expect((await negotiate(item, true)).listed).toEqual([0, 1]);
+      expect((await negotiate(item, false)).listed).toEqual([0, 1, 2]);
+    },
+  );
+
+  // A server policy can hand out a TranscodingUrl all the same.
+  test("keeps it when a transcode comes after all", async () => {
+    const { listed } = await negotiate(
+      ITEMS[0],
+      true,
+      "/videos/item-1/master.m3u8",
+    );
+
+    expect(listed).toEqual([0, 1, 2]);
+  });
+});
+
 describe("getDownloadStreamUrl", () => {
   const MAX = { key: "Max", value: undefined };
   const LIMITED = { key: "4mbps", value: 4_000_000 };

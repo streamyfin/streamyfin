@@ -9,6 +9,7 @@ import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import type { BitrateRequest } from "@/utils/bitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
   buildNativePlayerConfig,
@@ -259,7 +260,7 @@ describe("the native player's quality", () => {
   };
 
   const build = async (
-    bitrateValue?: number | "auto" | "max",
+    bitrateValue?: BitrateRequest,
     defaultBitrate: Settings["defaultBitrate"] = AUTO,
     played: BaseItemDto = item,
     maxStreamingBitrate?: { value: number | undefined },
@@ -379,6 +380,11 @@ describe("the native player's quality", () => {
         selected: true,
       }),
       expect.objectContaining({
+        label: "Original",
+        jellyfinIndex: -3,
+        selected: false,
+      }),
+      expect.objectContaining({
         label: "Max",
         jellyfinIndex: -1,
         selected: false,
@@ -401,9 +407,20 @@ describe("the native player's quality", () => {
 
     expect(mockDetectBitrate).not.toHaveBeenCalled();
     expect(askedBitrate()).toBeUndefined();
-    expect(built?.config.tracks?.quality?.[1]).toEqual(
+    expect(built?.config.tracks?.quality?.[2]).toEqual(
       expect.objectContaining({ label: "Max", selected: true }),
     );
+  });
+
+  test("forces the original file, without measuring or a cap", async () => {
+    const built = await build("original");
+
+    expect(mockDetectBitrate).not.toHaveBeenCalled();
+    expect(askedBitrate()).toBeUndefined();
+    expect(jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0].forceOriginal).toBe(
+      true,
+    );
+    expect(built?.seed.bitrateValue).toBe("original");
   });
 
   test("asks for a fixed quality as it is", async () => {
@@ -478,7 +495,7 @@ describe("the native player's quality, when the request names none", () => {
 
     expect(mockDetectBitrate).not.toHaveBeenCalled();
     expect(askedBitrate()).toBe(8_000_000);
-    expect(built?.config.tracks?.quality?.[2]).toEqual(
+    expect(built?.config.tracks?.quality?.[3]).toEqual(
       expect.objectContaining({ label: "8 Mb/s", selected: true }),
     );
   });

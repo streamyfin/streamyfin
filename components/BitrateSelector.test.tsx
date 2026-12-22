@@ -6,6 +6,7 @@ jest.mock("./PlatformDropdown", () => ({ PlatformDropdown: () => null }));
 const t = ((key: string) => `translated:${key}`) as TFunction;
 
 const AUTO = { key: "Auto", value: undefined };
+const ORIGINAL = { key: "Original", value: undefined };
 const MAX = { key: "Max", value: undefined };
 
 // The choices the settings offer, on the phone and on TV, and the item pages.
@@ -18,22 +19,24 @@ describe("the quality choices", () => {
     });
   });
 
-  // The table holds the caps only; the pickers put Auto in front of them.
-  test("offer Auto, then every cap there is", () => {
+  // The table holds the caps only; the pickers put the others in front of them.
+  test("offer Auto, the original file, then every cap there is", () => {
     expect(bitrateOptions(t, MAX).map((option) => option.value)).toEqual([
       AUTO,
+      ORIGINAL,
       ...BITRATES,
     ]);
   });
 
-  // Neither carries a bitrate, so they are told apart by their key.
-  test("tell Auto and Max apart", () => {
+  // None carries a bitrate, so they are told apart by their key.
+  test("tell Auto, the original file and Max apart", () => {
     const picked = (selected: { key: string }) =>
       bitrateOptions(t, selected)
         .filter((option) => option.selected)
         .map((option) => option.value.key);
 
     expect(picked(AUTO)).toEqual(["Auto"]);
+    expect(picked(ORIGINAL)).toEqual(["Original"]);
     expect(picked(MAX)).toEqual(["Max"]);
     expect(picked({ key: "8 Mb/s" })).toEqual(["8 Mb/s"]);
   });

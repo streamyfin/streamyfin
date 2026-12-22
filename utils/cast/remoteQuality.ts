@@ -1,4 +1,8 @@
-import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
+import {
+  AUTO_BITRATE_VALUE,
+  MAX_BITRATE_KEY,
+  ORIGINAL_BITRATE_KEY,
+} from "@/constants/Bitrate";
 import {
   CHROMECAST_STICK_AUTO_MAX_BITRATE,
   CHROMECAST_STICK_MODEL,
@@ -10,7 +14,7 @@ import type {
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import {
   type BitrateRequest,
-  PLAYBACK_BITRATES,
+  REMOTE_BITRATES,
   toBitrateRequest,
 } from "@/utils/bitrate";
 
@@ -22,7 +26,7 @@ export interface KnownTarget {
 }
 
 /**
- * The quality a receiver plays at, as keys of `PLAYBACK_BITRATES`: per kind of target, then per
+ * The quality a receiver plays at, as keys of `REMOTE_BITRATES`: per kind of target, then per
  * known target. The item page's quality is this device's own and caps no cast.
  */
 export interface RemotePlaybackQuality {
@@ -37,6 +41,10 @@ export const NO_REMOTE_QUALITY: RemotePlaybackQuality = Object.freeze({
   known: [],
 });
 
+/** A receiver cannot be forced to play the original file: stored for one, that quality is Max. */
+export const remoteQualityKey = <T extends string | undefined>(key: T) =>
+  key === ORIGINAL_BITRATE_KEY ? MAX_BITRATE_KEY : key;
+
 /**
  * The target's own quality, else its kind's, else Auto, the cast's default: what the link to the
  * server measures. Max is the receiver's own ceiling, and a key no longer offered is the default.
@@ -45,8 +53,10 @@ export const bitrateRequestFor = (
   target: Pick<RemoteTarget, "id" | "kind">,
   quality: RemotePlaybackQuality | undefined,
 ): BitrateRequest => {
-  const key = quality?.byTarget[target.id] ?? quality?.byKind[target.kind];
-  const bitrate = PLAYBACK_BITRATES.find((choice) => choice.key === key);
+  const key = remoteQualityKey(
+    quality?.byTarget[target.id] ?? quality?.byKind[target.kind],
+  );
+  const bitrate = REMOTE_BITRATES.find((choice) => choice.key === key);
   return bitrate ? toBitrateRequest(bitrate) : AUTO_BITRATE_VALUE;
 };
 

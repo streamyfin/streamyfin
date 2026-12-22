@@ -1058,6 +1058,7 @@
     "media_options": "Media options",
     "quality": "Quality",
     "quality_auto": "Auto",
+    "quality_original": "Force original (no transcoding)",
     "audio": "Audio",
     "subtitles": {
       "label": "Subtitle",

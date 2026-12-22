@@ -1,30 +1,35 @@
 /**
- * Streaming quality: the two choices that carry no bitrate of their own, and
- * how Auto measures one, the way jellyfin-web's bitrate test does.
+ * Streaming quality: the choices that carry no bitrate of their own, and how
+ * Auto measures one, the way jellyfin-web's bitrate test does.
  */
 
 /** The quality measured on the connection to the server, the default. */
 export const AUTO_BITRATE_KEY = "Auto";
 
+/** The quality that plays the original file: no transcode is asked for. */
+export const ORIGINAL_BITRATE_KEY = "Original";
+
 /** The quality that sets no cap at all. */
 export const MAX_BITRATE_KEY = "Max";
 
 /**
- * Auto and Max in a play request, the player's route and its quality menu,
- * where a quality is otherwise a bitrate in bit/s. A request that names none
- * plays at the default quality. The players measure Auto before asking the
- * server for a stream, which never sees either.
+ * Auto, Max and the original file in a play request, the player's route and its
+ * quality menu, where a quality is otherwise a bitrate in bit/s. A request that
+ * names none plays at the default quality. The players measure Auto before
+ * asking the server for a stream, which never sees any of these.
  */
 export const AUTO_BITRATE_VALUE = "auto";
 export const MAX_BITRATE_VALUE = "max";
+export const ORIGINAL_BITRATE_VALUE = "original";
 
 /**
  * The native player's quality menu hands back the index of the entry picked,
- * and the bitrate is that index: Max and Auto, which have none, take two that
- * no bitrate can be.
+ * and the bitrate is that index: Max, Auto and the original file, which have
+ * none, take numbers that no bitrate can be.
  */
 export const NATIVE_MAX_QUALITY_INDEX = -1;
 export const NATIVE_AUTO_QUALITY_INDEX = -2;
+export const NATIVE_ORIGINAL_QUALITY_INDEX = -3;
 
 /** The server's speed test: it answers with as many bytes as it is asked. */
 export const BITRATE_TEST_PATH = "/Playback/BitrateTest";
