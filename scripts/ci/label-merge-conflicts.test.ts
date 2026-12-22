@@ -150,6 +150,21 @@ describe("labelMergeConflicts", () => {
     expect(comments).toBe(1);
   });
 
+  // A 502 can hide a removal that worked, and anyone can remove the label by hand.
+  test.each([
+    ["after a removal answered 502", ["HTTP 502", "HTTP 404"]],
+    ["before the first try", ["HTTP 404"]],
+  ])("accepts a label already gone %s", async (_, answers) => {
+    const { gh } = github([pr(1, "MERGEABLE", { labelled: true })]);
+    let removals = 0;
+    const ok = await run((args) => {
+      if (args.includes("DELETE")) throw new Error(answers[removals++]);
+      return gh(args);
+    });
+    expect(ok).toBe(true);
+    expect(removals).toBe(answers.length);
+  });
+
   test("writes nothing in a dry run", async () => {
     const { gh, writes } = github([
       pr(1, "CONFLICTING"),

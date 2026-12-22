@@ -62,6 +62,9 @@ export const labelMergeConflicts = async ({
       try {
         return gh(args);
       } catch (error) {
+        // A 404 here means the label is already gone.
+        if (args.includes("DELETE") && String(error).includes("HTTP 404"))
+          return "";
         if (attempt === ATTEMPTS) throw error;
         await sleep(PAUSE_MS);
       }
