@@ -296,6 +296,14 @@ describe("parseArgs", () => {
   it("rejects extra positionals instead of dropping them", () => {
     expect(() => parseArgs(["10", "1", "check"])).toThrow("Usage");
   });
+
+  it.each(["", " ", "0", "01", "-1", "1.5", "abc"])(
+    "rejects %p as a run id or attempt",
+    (value) => {
+      expect(() => parseArgs(["10", value, "--check"])).toThrow("Usage");
+      expect(() => parseArgs([value, "1", "--check"])).toThrow("Usage");
+    },
+  );
 });
 
 describe("supersededBy", () => {

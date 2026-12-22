@@ -579,7 +579,7 @@ jobs:
                     console.log(`✅ Created new comment on PR #${pr.number}`);
                     break;
                   } catch (createError) {
-                    if (!isTransient(createError) || attempt === 3) throw createError;
+                    if (!isTransient(createError)) throw createError;
                     console.log(`⚠️ Comment creation failed (${createError.status ?? createError.message}), attempt ${attempt} of 3`);
                     await new Promise(resolve => setTimeout(resolve, attempt * 2000));
                     // The failed create may have committed. Never create again until a lookup
@@ -600,6 +600,7 @@ jobs:
                       console.log(`✅ Comment ${created.id} was already created on PR #${pr.number}`);
                       break;
                     }
+                    if (attempt === 3) throw createError;
                   }
                 }
               }

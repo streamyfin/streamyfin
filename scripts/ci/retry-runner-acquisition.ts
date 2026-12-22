@@ -222,7 +222,12 @@ export const parseArgs = (args: string[]) => {
     throw new Error(`Unknown option ${unknown.join(", ")}. ${USAGE}`);
   }
   const positional = args.filter((arg) => arg[0] !== "-");
-  if (positional.length !== 2) throw new Error(USAGE);
+  if (
+    positional.length !== 2 ||
+    !positional.every((arg) => /^[1-9]\d*$/.test(arg))
+  ) {
+    throw new Error(USAGE);
+  }
   const [runId, attempt] = positional;
   return { runId, attempt, check: args.includes("--check") };
 };
