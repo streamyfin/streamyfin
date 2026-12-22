@@ -3,17 +3,13 @@ package expo.modules.mpvplayer.nativeplayer
 import android.app.Activity
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.mpvplayer.DeviceKind
-import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
-import expo.modules.mpvplayer.cast.target.RemoteTargets
-import expo.modules.mpvplayer.nativeplayer.remote.FakeRemoteEngine
-import expo.modules.mpvplayer.nativeplayer.remote.RemoteEngineLease
+import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerSession
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
@@ -75,20 +71,6 @@ class NativePlayerModule : Module() {
     private val propsThread = HandlerThread("mpv-props").apply { start() }
     private val propsHandler = Handler(propsThread.looper)
 
-    /**
-     * The remote engine a screen borrows, null without one. Tier 1 builds (fake Cast receivers) lend a fake
-     * TV, stopped when the screen hands it back; the engine bound to a real Cast session comes later.
-     */
-    private fun remoteEngineLease(): RemoteEngineLease? {
-        if (!RemoteTargets.fakeDevices) return null
-        val main = Handler(Looper.getMainLooper())
-        val fake = FakeRemoteEngine(
-            schedule = mainLooperSchedule(),
-            runOnMain = { block -> if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) },
-        )
-        return RemoteEngineLease(fake) { fake.stop() }
-    }
-
     internal fun presentPlayer(
         config: PlayerPresentConfigRecord,
         promise: Promise,
@@ -117,36 +99,35 @@ class NativePlayerModule : Module() {
         newSession.present(config, promise)
     }
 
-    /** The remote player: the chrome over a remote engine, apart from the local player's entry. */
+    /**
+     * The remote player: the chrome over a remote engine, apart from the local player's entry. The engine is the
+     * holder's, kept with the Cast session: the screen borrows nothing, so a refused one has nothing to give back.
+     */
     internal fun presentRemotePlayer(
         config: RemotePlayerConfigRecord,
         promise: Promise,
         isTv: Boolean,
-        leaseProvider: () -> RemoteEngineLease?,
+        playback: RemotePlayback,
         presenterProvider: () -> Activity?,
-        emit: (String, Map<String, Any?>) -> Unit
+        newSession: (onTornDown: () -> Unit) -> RemotePlayerSession
     ) {
         val alreadyPresented = presented != null
-        val lease = if (!alreadyPresented && !isTv) leaseProvider() else null
-        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = lease != null, isTv = isTv)?.let {
+        // The engine the holder keeps with the Cast session (the fake receivers' fake one in a tier 1 build);
+        // none without a session, or in a published build, where JS gives the holder no server.
+        val hasRemoteEngine = playback.engine != null
+        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = hasRemoteEngine, isTv = isTv)?.let {
             promise.reject(it)
             return
         }
         val activity = presenterProvider()
-        if (lease == null || activity == null) {
-            lease?.release()
+        if (activity == null) {
             promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
             return
         }
         lateinit var remote: RemotePlayerSession
-        remote = RemotePlayerSession(
-            lease = lease,
-            emit = emit,
-            onTornDown = { slot.compareAndSet(remote, null) },
-        )
-        // The local player can have taken the slot since the check above: the engine goes back unused.
+        remote = newSession { slot.compareAndSet(remote, null) }
+        // The local player can have taken the slot since the check above.
         if (!slot.compareAndSet(null, remote)) {
-            lease.release()
             promise.reject(PlayerAlreadyPresentedException())
             return
         }
@@ -172,7 +153,8 @@ class NativePlayerModule : Module() {
             "onNextEpisodeRequested", "onPreviousEpisodeRequested",
             "onEpisodeSelected", "onPlaybackEnded", "onDismiss",
             "onSubtitleSearchRequested", "onSubtitleDownloadRequested",
-            "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested"
+            "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
+            "onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed"
         )
 
         // MARK: - Lifecycle
@@ -187,15 +169,36 @@ class NativePlayerModule : Module() {
                 config,
                 promise,
                 isTv = context != null && DeviceKind.isTelevision(context),
-                leaseProvider = { remoteEngineLease() },
+                playback = RemotePlayback.shared,
                 presenterProvider = { appContext.currentActivity },
-                emit = ::sendEvent
-            )
+            ) { onTornDown ->
+                RemotePlayerSession(
+                    playback = RemotePlayback.shared,
+                    emit = { name, body -> sendEvent(name, body) },
+                    onTornDown = onTornDown,
+                )
+            }
         }.runOnQueue(Queues.MAIN)
 
         // The remote screen's colors, once JS knows the artwork's: nothing when no remote screen is up.
         AsyncFunction("updateRemotePlayerTint") { tint: RemoteTintRecord ->
             (this@NativePlayerModule.presented as? RemotePlayerSession)?.updateTint(tint)
+        }.runOnQueue(Queues.MAIN)
+
+        // A new send while the remote screen is up: its whole config, in place. False when none is up.
+        AsyncFunction("updateRemotePlayer") { config: RemotePlayerConfigRecord ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.update(config) ?: false
+        }.runOnQueue(Queues.MAIN)
+
+        // What the TV plays, for the remote screen's technical info panel: nothing when no remote screen is up.
+        AsyncFunction("updateRemoteTechnicalInfo") { lines: List<RemoteTechnicalLineRecord> ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.viewModel?.technicalLines =
+                lines.map { it.label to it.value }
+        }.runOnQueue(Queues.MAIN)
+
+        // What JS says of a send that failed, null to take it away: nothing when no remote screen is up.
+        AsyncFunction("showRemotePlayerFailure") { failure: RemotePlayerFailureRecord? ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.showFailure(failure)
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("load") { config: PlayerPresentConfigRecord, promise: Promise ->

@@ -52,14 +52,19 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private(set) var pictureInPictureStopIsRestore = false
 	/// True from AVKit announcing that PiP will stop until it has stopped.
 	private(set) var isPictureInPictureStopping = false
-	/// True from AVKit announcing that PiP will start until it has started or
-	/// failed to. Automatic PiP begins as the app leaves the foreground, and
-	/// the app can be in the background before the window is up.
-	private(set) var isPictureInPictureStarting = false
+	private var pipStart = PictureInPictureStart.idle
+	/// Automatic PiP can still be starting when the app enters the background.
+	var isPictureInPictureStarting: Bool { pipStart == .starting }
+	/// Set as the player's button asks AVKit for the window, read by the "will start" that follows: AVKit starts it
+	/// on its own too, as the app leaves.
+	private var isPictureInPictureRequested = false
 	#if os(iOS)
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
 	private var pictureInPictureAutoStartEnabled = false
+	private let pictureInPictureAvailability = PictureInPictureAvailability()
+	/// From willEnterForeground to the next didBecomeActive.
+	private var isReturningFromBackground = false
 	#endif
 
 	override init() {
@@ -75,6 +80,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 		renderer = MPVLayerRenderer(displayLayer: displayLayer)
 		renderer?.delegate = self
+		renderer?.isPictureInPictureActive = { [weak self] in self?.isPictureInPictureActive() ?? false }
 
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAudioSessionInterruption),
@@ -84,6 +90,15 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleDidBecomeActive),
 			name: UIApplication.didBecomeActiveNotification, object: nil)
+		NotificationCenter.default.addObserver(
+			self, selector: #selector(handleWillEnterForeground),
+			name: UIApplication.willEnterForegroundNotification, object: nil)
+		NotificationCenter.default.addObserver(
+			self, selector: #selector(handleWillResignActive),
+			name: UIApplication.willResignActiveNotification, object: nil)
+		NotificationCenter.default.addObserver(
+			self, selector: #selector(handleProtectedDataDidBecomeAvailable),
+			name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
 		#endif
 
 		// tvOS has no windowed/minimized state: leaving the app backgrounds it
@@ -101,8 +116,65 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	#if os(iOS)
 	@objc private func handleDidBecomeActive() {
-		guard !isShutDown, !isPictureInPictureActive() else { return }
-		renderer?.restoreSubtitlesAfterForeground()
+		guard !isShutDown else { return }
+		// A layer that failed in the background failed because decoding was not
+		// allowed there, not because of the stream: the next failure starts a
+		// new run of decoder resets.
+		renderer?.resetDecoderRecoveryBudget()
+		renderer?.retryVideoToolboxAfterWake(.foreground)
+		let returning = isReturningFromBackground
+		isReturningFromBackground = false
+		if !isPictureInPictureActive() {
+			renderer?.restoreSubtitlesAfterForeground()
+		} else if returning {
+			bringPlayerBackFromPictureInPicture()
+		}
+	}
+
+	@objc private func handleWillResignActive() {
+		renderer?.cancelVideoToolboxWakeRetry(.foreground)
+		// A restore AVKit never started would make a later close read as one.
+		if !isPictureInPictureStopping {
+			pictureInPictureStopIsRestore = false
+		}
+		// Likewise a start AVKit never answered, for the automatic one going home.
+		isPictureInPictureRequested = false
+	}
+
+	@objc private func handleProtectedDataDidBecomeAvailable() {
+		retryVideoToolboxInBackgroundPiP()
+	}
+
+	private func retryVideoToolboxInBackgroundPiP() {
+		guard !isShutDown, isPictureInPictureActive(),
+		      UIApplication.shared.applicationState != .active
+		else { return }
+		renderer?.retryVideoToolboxAfterWake(.pictureInPicture)
+	}
+
+	/// Only a return from the background brings the player back: Control
+	/// Center or an alert must not end an in-app PiP. The stop itself waits
+	/// for didBecomeActive: asked for here, while the app is still in the
+	/// background, it never reached AVKit on an iPhone.
+	@objc private func handleWillEnterForeground() {
+		isReturningFromBackground = true
+	}
+
+	/// Back in the app, the player comes back out of its window: AVKit never
+	/// stops a sample-buffer PiP on its own, and the player sat behind its
+	/// "playing in picture in picture" placeholder.
+	func bringPlayerBackFromPictureInPicture() {
+		Logger.shared.log(
+			"PiP: back in the app, stopping it (already stopping=\(isPictureInPictureStopping))",
+			type: "Info")
+		guard !isPictureInPictureStopping else { return }
+		// The video needs the player's screen to come back to: without it, the window stays.
+		askHostForScreen { [weak self] isThere in
+			guard let self, isThere, !self.isPictureInPictureStopping else { return }
+			// A restore, not a close: a SyncPlay member stays in its group.
+			self.pictureInPictureStopIsRestore = true
+			self.stopPictureInPicture()
+		}
 	}
 	#endif
 
@@ -487,11 +559,25 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		#endif
 	}
 
+	/// Off while an external display shows the video: picture in picture is
+	/// impossible then, its content source detached. The controller, its
+	/// delegate and the layer's timebase stay for the whole playback.
+	func setPictureInPictureAvailable(_ available: Bool) {
+		#if os(iOS)
+		pictureInPictureAvailability.set(available)
+		reconcilePictureInPictureState()
+		#endif
+	}
+
 	func setPictureInPictureHostVisible(_ visible: Bool) {
 		#if os(iOS)
 		isPictureInPictureHostVisible = visible
 		reconcilePictureInPictureState()
 		#endif
+		// A flush deferred while the player view had no window runs once it has one.
+		if visible {
+			renderer?.layerMayBeVisible()
+		}
 	}
 
 	func startPictureInPicture() {
@@ -513,7 +599,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				type: "Warn")
 			return
 		}
-		pipController.startPictureInPicture()
+		// Before AVKit is asked: its "will start" can come from inside the call.
+		isPictureInPictureRequested = true
+		if !pipController.startPictureInPicture() { isPictureInPictureRequested = false }
 	}
 
 	func stopPictureInPicture() {
@@ -539,6 +627,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	}
 
 	#if os(iOS)
+	func expirePictureInPictureStart() {
+		pipStart.expire()
+	}
+
 	private func reconcilePictureInPictureState(
 		allowManualStart: Bool = false
 	) {
@@ -563,6 +655,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				"PiP: controller prepared after hosted playback became ready "
 					+ "(position=\(cachedPosition) duration=\(cachedDuration))",
 				type: "Info")
+			// Created while the display already shows the video: detached at once.
+			pictureInPictureAvailability.controllerCreated(controller)
 		}
 		pipController?.setAutoStartEnabled(pictureInPictureAutoStartEnabled)
 	}
@@ -815,10 +909,12 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 
 extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, willStartPictureInPicture: Bool) {
-		Logger.shared.log("PiP: will start", type: "Info")
+		let isRequested = isPictureInPictureRequested
+		isPictureInPictureRequested = false
+		Logger.shared.log("PiP: will start (requested=\(isRequested))", type: "Info")
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
-		isPictureInPictureStarting = true
+		pipStart = .starting
 		// Sync timebase before PiP starts for smooth transition
 		renderer?.syncTimebase()
 		// Set current time for PiP progress bar
@@ -829,13 +925,18 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 			displayLayer.videoGravity = .resizeAspect
 			renderer?.syncSubtitleLayerFrame()
 		}
+		delegate?.engine(self, willStartPictureInPicture: isRequested)
 	}
 
 	func pipController(_ controller: PiPController, didStartPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did start = \(didStartPictureInPicture)", type: "Info")
-		isPictureInPictureStarting = false
+		guard pipStart.finish(opened: didStartPictureInPicture) else { return }
 		// Ensure current time is synced when PiP starts
 		pipController?.setCurrentTimeFromSeconds(cachedPosition)
+		// The layer may have failed after the app left and before PiP showed it.
+		if didStartPictureInPicture {
+			renderer?.layerMayBeVisible()
+		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
 		delegate?.engine(self, didChangePictureInPicture: didStartPictureInPicture)
@@ -850,7 +951,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 
 	func pipController(_ controller: PiPController, didStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did stop", type: "Info")
-		isPictureInPictureStarting = false
+		pipStart = .idle
 		// Ensure timebase is synced after PiP ends
 		renderer?.syncTimebase()
 		pipController?.updatePlaybackState()
@@ -863,6 +964,12 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		// Notify the host that PiP has fully stopped so the controls overlay
 		// can be re-mounted when the user returns to full screen.
 		delegate?.engine(self, didChangePictureInPicture: false)
+		#if os(iOS)
+		// handleDidBecomeActive left them alone while the window was up.
+		if pictureInPictureStopIsRestore {
+			renderer?.restoreSubtitlesAfterForeground()
+		}
+		#endif
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
 	}
@@ -870,11 +977,35 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, restoreUserInterfaceForPictureInPictureStop completionHandler: @escaping (Bool) -> Void) {
 		Logger.shared.log("PiP: restore user interface requested", type: "Info")
 		pictureInPictureStopIsRestore = true
-		completionHandler(true)
+		askHostForScreen { [weak self] isThere in
+			Logger.shared.log("PiP: player's screen there = \(isThere)", type: "Info")
+			// AVKit closes the window on a no: with no player to go back to, it is a close.
+			if !isThere { self?.pictureInPictureStopIsRestore = false }
+			completionHandler(isThere)
+		}
 	}
+
+	private func askHostForScreen(_ completion: @escaping (Bool) -> Void) {
+		guard let delegate else { return completion(true) }
+		delegate.engine(self, needsScreen: completion)
+	}
+
+	#if os(iOS)
+	func pipController(_ controller: PiPController, didChangeVisibility visible: Bool) {
+		guard controller === pipController else { return }
+		if visible {
+			retryVideoToolboxInBackgroundPiP()
+		} else {
+			renderer?.cancelVideoToolboxWakeRetry(.pictureInPicture)
+		}
+	}
+	#endif
 
 	func pipControllerPlay(_ controller: PiPController) {
 		print("PiP play requested")
+		#if os(iOS)
+		retryVideoToolboxInBackgroundPiP()
+		#endif
 		requestPlaying(true)
 	}
 

@@ -3,7 +3,6 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
@@ -12,6 +11,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { booksByAuthor } from "@/utils/audiobooks/listing";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
 

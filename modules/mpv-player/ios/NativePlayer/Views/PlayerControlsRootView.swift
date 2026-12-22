@@ -47,6 +47,13 @@ struct PlayerControlsRootView: View {
 				.gesture(surfaceDragGesture(size: size))
 				.gesture(holdSpeedGesture)
 
+			if viewModel.externalDisplay == .display {
+				ExternalDisplayIndicator(
+					text: viewModel.str("playingOnExternalDisplay", "Playing on the external display")
+				)
+				.transition(.opacity)
+			}
+
 			if viewModel.controlsVisible {
 				scrims
 				// zIndex lifts the bars above the center-controls layer below:
@@ -157,17 +164,7 @@ struct PlayerControlsRootView: View {
 				.transition(.opacity)
 			}
 
-			if viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo {
-				VStack {
-					HStack {
-						TechnicalInfoOverlay(viewModel: viewModel)
-						Spacer()
-					}
-					Spacer()
-				}
-				.padding(.top, 56)
-				.padding(.leading, 24)
-			}
+			TechnicalInfoLayer(viewModel: viewModel)
 
 			if viewModel.showStillWatching {
 				// Above the bars layer (zIndex 1); shown even in lock mode —

@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer.ui
 
+import expo.modules.mpvplayer.nativeplayer.engine.isRemote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -70,14 +73,31 @@ internal class FittingGapArrangement(private val gap: Dp) : Arrangement.Horizont
 /** Media controls keep their left-to-right order in right-to-left languages, seek back on the left, as the
  *  position bar's timeline and the remote artwork's double tap halves do. */
 @Composable
-fun CenterControls(viewModel: PlayerViewModel, modifier: Modifier = Modifier, style: TransportStyle = TransportStyle()) {
+fun CenterControls(
+    viewModel: PlayerViewModel,
+    modifier: Modifier = Modifier,
+    style: TransportStyle = TransportStyle(),
+    // The remote screen spins from the state of the TV (RemoteScreenModel), not from the engine's loading alone.
+    showsSpinner: Boolean = viewModel.isBuffering && !viewModel.isScrubbing && viewModel.errorMessage == null,
+    // The remote screen cuts the transport while the session comes back: each button says it disabled to TalkBack.
+    enabled: Boolean = true,
+    // The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
+    showsPreviousNext: Boolean = true,
+) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        CenterControlsContent(viewModel, modifier, style)
+        CenterControlsContent(viewModel, modifier, style, showsSpinner, enabled, showsPreviousNext)
     }
 }
 
 @Composable
-private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier, style: TransportStyle) {
+private fun CenterControlsContent(
+    viewModel: PlayerViewModel,
+    modifier: Modifier,
+    style: TransportStyle,
+    showsSpinner: Boolean,
+    enabled: Boolean,
+    showsPreviousNext: Boolean,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val scrim = if (style.disc) Color.Transparent else Color.Black.copy(alpha = 0.5f)
     val playInk = if (style.disc) Color.Black else Color.White
@@ -87,18 +107,25 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (style.fit) FittingGapArrangement(style.gap) else Arrangement.spacedBy(style.gap)
     ) {
-        // Previous Episode button if episode list exists
+        // Previous Episode button if episode list exists. A remote screen asks the view model, which restarts the
+        // episode or asks JS for the one before: the receiver's queue is not the series.
+        val remote = viewModel.engine?.isRemote == true
+        val neighbours = if (remote) viewModel.remoteNeighbours else null
         val currentIdx = viewModel.episodeList.indexOfFirst { it.isCurrent }
-        val hasPrevious = currentIdx > 0
-        if (hasPrevious) {
+        val hasPrevious = if (neighbours != null) neighbours.hasPrevious || neighbours.hasNext else currentIdx > 0
+        if (showsPreviousNext && hasPrevious) {
             Box(
                 modifier = Modifier
                     .size(style.side)
                     .clip(CircleShape)
                     .background(scrim)
-                    .clickable {
-                        val prevItem = viewModel.episodeList[currentIdx - 1]
-                        viewModel.selectEpisode(prevItem.itemId)
+                    .clickable(enabled = enabled) {
+                        if (remote) {
+                            viewModel.remotePrevious()
+                        } else {
+                            val prevItem = viewModel.episodeList[currentIdx - 1]
+                            viewModel.selectEpisode(prevItem.itemId)
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -121,7 +148,7 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
                     .size(style.seek)
                     .clip(CircleShape)
                     .background(scrim)
-                    .clickable {
+                    .clickable(enabled = enabled) {
                         viewModel.haptic()
                         viewModel.seekBy(-viewModel.uiOptions.seekBackwardSec)
                     },
@@ -143,12 +170,14 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
                 .size(style.play)
                 .clip(CircleShape)
                 .background(if (style.disc) Color.White else Color.Black.copy(alpha = 0.6f))
-                .clickable {
+                .clickable(enabled = enabled) {
                     viewModel.togglePlayPause()
-                },
+                }
+                // The button's own name: the ring shown while the TV loads has no icon to take it from.
+                .semantics { contentDescription = viewModel.playPauseLabel },
             contentAlignment = Alignment.Center
         ) {
-            if (viewModel.isBuffering && !viewModel.isScrubbing && viewModel.errorMessage == null) {
+            if (showsSpinner) {
                 CircularProgressIndicator(
                     color = playInk,
                     modifier = Modifier.size(36.dp),
@@ -157,7 +186,7 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
             } else {
                 Icon(
                     imageVector = if (viewModel.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (viewModel.isPlaying) "Pause" else "Play",
+                    contentDescription = null,
                     tint = playInk,
                     modifier = Modifier.size(42.dp)
                 )
@@ -171,7 +200,7 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
                     .size(style.seek)
                     .clip(CircleShape)
                     .background(scrim)
-                    .clickable {
+                    .clickable(enabled = enabled) {
                         viewModel.haptic()
                         viewModel.seekBy(viewModel.uiOptions.seekForwardSec)
                     },
@@ -188,15 +217,19 @@ private fun CenterControlsContent(viewModel: PlayerViewModel, modifier: Modifier
         }
 
         // Next Episode button
-        val hasNext = (currentIdx >= 0 && currentIdx < viewModel.episodeList.size - 1) || viewModel.nextEpisode != null
-        if (hasNext) {
+        // On a remote screen the next episode is the list's: nextEpisode is what comes after the list sent.
+        val hasNext = neighbours?.hasNext
+            ?: ((currentIdx >= 0 && currentIdx < viewModel.episodeList.size - 1) || viewModel.nextEpisode != null)
+        if (showsPreviousNext && hasNext) {
             Box(
                 modifier = Modifier
                     .size(style.side)
                     .clip(CircleShape)
                     .background(scrim)
-                .clickable {
-                    if (viewModel.nextEpisode != null) {
+                .clickable(enabled = enabled) {
+                    if (remote) {
+                        viewModel.remoteNext()
+                    } else if (viewModel.nextEpisode != null) {
                         viewModel.playNextEpisodeNow()
                     } else if (currentIdx >= 0 && currentIdx < viewModel.episodeList.size - 1) {
                         val nextItem = viewModel.episodeList[currentIdx + 1]

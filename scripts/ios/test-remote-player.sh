@@ -5,8 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/streamyfin-remote-player.XXXXXX")
 trap 'rm -rf "$test_dir"' EXIT
+# The remote engine's load face speaks the receiver's types: the engine protocols come with the receiver protocol.
 shared=(
   modules/mpv-player/ios/PlayerEngineProtocols.swift
+  modules/mpv-player/ios/Cast/ReceiverProtocol.swift
   modules/mpv-player/ios/Cast/CastEngineConstants.swift
   modules/mpv-player/ios/NativePlayer/PlayerConstants.swift
 )
@@ -17,6 +19,24 @@ swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
   tests/native/FakeRemoteEngineTests.swift \
   -o "$test_dir/fake-remote-engine"
 "$test_dir/fake-remote-engine"
+
+swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
+  modules/mpv-player/ios/NativePlayer/Remote/FakeRemoteEngine.swift \
+  modules/mpv-player/ios/Cast/RemoteTarget.swift \
+  modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
+  modules/mpv-player/ios/Cast/RemotePlayback.swift \
+  tests/native/RemotePlaybackTests.swift \
+  -o "$test_dir/remote-playback"
+"$test_dir/remote-playback"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/PlayerEngineProtocols.swift \
+  modules/mpv-player/ios/Cast/ReceiverProtocol.swift \
+  modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/RemoteScreenModel.swift \
+  tests/native/RemoteScreenModelTests.swift \
+  -o "$test_dir/remote-screen-model"
+"$test_dir/remote-screen-model"
 
 swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/NativeEngineKind.swift \
@@ -45,3 +65,17 @@ swiftc -module-cache-path "$test_dir/modules" \
   tests/native/RemoteGesturesTests.swift \
   -o "$test_dir/remote-gestures"
 "$test_dir/remote-gestures"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/VolumeIndicatorModel.swift \
+  tests/native/VolumeIndicatorModelTests.swift \
+  -o "$test_dir/volume-indicator"
+"$test_dir/volume-indicator"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/RemoteNavigation.swift \
+  tests/native/RemoteNavigationTests.swift \
+  -o "$test_dir/remote-navigation"
+"$test_dir/remote-navigation"
