@@ -43,6 +43,10 @@ const log: string[] = [];
 let stopPage: () => void;
 /** Runs once, as a page stops: it is on its way out and still mounted. */
 let onStop: (() => void) | undefined;
+/** Runs once, as a page is unmounted: the one under it is still there. */
+let onClose: (() => void) | undefined;
+/** Runs once, as a stopped page renders: the one that replaces it is not up. */
+let onStopped: (() => void) | undefined;
 
 /** The player page (app/(auth)/player/direct-player.tsx), down to how it leaves. */
 function PlayerPage() {
@@ -62,12 +66,21 @@ function PlayerPage() {
     onStop = undefined;
     run?.();
   };
+  useEffect(() => {
+    if (!isPlaybackStopped) return;
+    const run = onStopped;
+    onStopped = undefined;
+    run?.();
+  }, [isPlaybackStopped]);
   const handedOver = useStopBeforeLeaving(useRef(stop), stopped);
   useEffect(() => {
     stopPage = stop;
     log.push(`open ${openedOn}`);
     return () => {
       log.push(`close ${openedOn}`);
+      const run = onClose;
+      onClose = undefined;
+      run?.();
     };
   }, [openedOn]);
   useWebSocket({
@@ -100,6 +113,8 @@ beforeEach(() => {
   log.length = 0;
   mockSlot.message = null;
   onStop = undefined;
+  onClose = undefined;
+  onStopped = undefined;
 });
 
 test("opens over the screen in use, and goes back to it", async () => {
@@ -157,6 +172,20 @@ test("stops a film left playing under another screen", async () => {
   expect(screen.getByText("b@0")).toBeTruthy();
 
   // The stopped film is not a screen to come back to.
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("takes the page of a next episode that is not up yet", async () => {
+  await start();
+  await act(async () => play("a"));
+  onStopped = () => play("c");
+  await act(async () =>
+    router.replace("/player/direct-player?itemId=b&playbackPosition=0" as any),
+  );
+  expect(screen.getByText("c@0")).toBeTruthy();
+
+  // The episode is not left playing under it.
   await back();
   expect(screen.getByText("Home")).toBeTruthy();
 });
@@ -305,6 +334,34 @@ test("a Stop for a play that never came up is not kept for the next one", async 
     sendStop();
     router.back();
   });
+  expect(mockSlot.message).toBeNull();
+
+  await act(async () => play("c"));
+  expect(log.at(-1)).toBe("open c@0");
+});
+
+// Settings over a film that plays: the next film replaces Settings, and the
+// stopped one is still under it.
+test("a Stop sent as Back uncovers a replaced film is not kept for the next one", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => play("b"));
+  onClose = sendStop;
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
+  expect(mockSlot.message).toBeNull();
+
+  await act(async () => play("c"));
+  expect(log.at(-1)).toBe("open c@0");
+});
+
+test("a replaced film with no screen to go back to is not one to take", async () => {
+  await start("/player/direct-player?itemId=a&playbackPosition=0");
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => play("b"));
+  await back();
+  await act(async () => sendStop());
   expect(mockSlot.message).toBeNull();
 
   await act(async () => play("c"));

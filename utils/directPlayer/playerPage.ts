@@ -67,7 +67,11 @@ export const useStopBeforeLeaving = (
     setLeaving(true);
     // The next episode replaces the page. After Back nobody takes over, and a
     // command kept then would reach whatever film is opened later.
-    setHandedOver(data.action.type === "REPLACE");
+    const replaced = data.action.type === "REPLACE";
+    setHandedOver(replaced);
+    // A play that comes in before the episode is up takes its page: pushed over
+    // this one, it would leave the episode playing underneath.
+    if (replaced) playerPages.delete(giveWay);
     repeat();
   });
 
@@ -104,11 +108,15 @@ export const useStopBeforeLeaving = (
   }, [navigating, giveWay]);
 
   // Stopped under another screen (a TV sheet, Settings), which the next film
-  // replaced: this page is still behind it, and nothing to come back to.
+  // replaced: this page is still behind it, and nothing to come back to. It may
+  // have to stay up all the same, so it is listed again: a stopped page.
   useFocusEffect(
     useCallback(() => {
-      if (isStoppedRef.current && router.canGoBack()) router.back();
-    }, [isStoppedRef]),
+      if (!isStoppedRef.current) return;
+      playerPages.add(giveWay);
+      setHandedOver(false);
+      if (router.canGoBack()) router.back();
+    }, [isStoppedRef, giveWay]),
   );
 
   return handedOver;
