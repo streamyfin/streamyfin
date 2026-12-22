@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
@@ -307,4 +308,98 @@ it("says so when the old database cannot be read, and leaves it there", () => {
   expect(carryOverLegacyVideo()).toMatchObject({ read: 0 });
   expect(writeErrorLog).toHaveBeenCalled();
   expect(storage.getString(LEGACY_KEY)).toBe("{");
+});
+
+describe("a damaged title", () => {
+  it("loses only the location that is damaged", () => {
+    const damaged = {
+      ...movie,
+      mediaSource: { ...movie.mediaSource, MediaStreams: [{ DeliveryUrl: 3 }] },
+      trickPlayData: { path: {} },
+    };
+    storage.set(LEGACY_KEY, JSON.stringify({ movies: { damaged } }));
+    expect(carryOverLegacyVideo()).toMatchObject({ read: 1, created: 1 });
+    expect(recordOf(movie)).toMatchObject({
+      state: "done",
+      files: [{ role: "media" }],
+    });
+  });
+
+  it("is a failed record when its video location is damaged", () => {
+    seed({ damaged: { ...movie, item: { Id: "damaged" }, videoFilePath: {} } });
+    expect(carryOverLegacyVideo()).toMatchObject({
+      created: 5,
+      missingFiles: [recordId("damaged", "movie-source")],
+    });
+  });
+
+  it("does not stop the titles after it", () => {
+    seed({
+      damaged: { ...other, item: { Id: "damaged" }, mediaSource: { Path: 3 } },
+    });
+    expect(carryOverLegacyVideo()).toMatchObject({
+      read: 5,
+      created: 4,
+      invalid: 1,
+    });
+    expect(writeErrorLog).toHaveBeenCalled();
+  });
+});
+
+// A title counted as invalid is given up, and one the storage refused must not be.
+it("stops when the storage refuses a title, and finishes on the next run", () => {
+  const set = jest.spyOn(storage, "set").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+  expect(() => carryOverLegacyVideo()).toThrow("disk full");
+  set.mockRestore();
+  expect(carryOverLegacyVideo()).toMatchObject({ created: 4, skipped: 0 });
+});
+
+// Episodes are filed by their number there, so one renumbered on the server can be in it twice.
+it("takes the entry that has its file when a title is there twice", () => {
+  const renumbered = { ...episode, videoFilePath: `${DOCUMENTS}/gone.mp4` };
+  storage.set(
+    LEGACY_KEY,
+    JSON.stringify({ movies: { stale: renumbered }, other: { episode } }),
+  );
+  expect(carryOverLegacyVideo()).toEqual({
+    read: 2,
+    created: 1,
+    skipped: 1,
+    invalid: 0,
+    missingFiles: [],
+  });
+  expect(recordOf(episode)).toMatchObject({
+    state: "done",
+    files: [{ relativePath: "series_s01e02.mp4" }],
+  });
+  expect(recordOf(episode)?.lastError).toBeUndefined();
+});
+
+it("does not call a file missing because it could not be checked", () => {
+  const exists = jest
+    .spyOn(File.prototype, "exists", "get")
+    .mockImplementation(() => {
+      throw new Error("EIO");
+    });
+  expect(carryOverLegacyVideo().missingFiles).toEqual([]);
+  exists.mockRestore();
+  expect(recordOf(movie)?.state).toBe("done");
+  expect(writeErrorLog).toHaveBeenCalled();
+});
+
+// Older downloads were saved without their size.
+it("reads the size from the disk when it was never stored", () => {
+  seed({ sizeless: { ...movie, item: { Id: "sizeless" }, videoFileSize: 0 } });
+  // The file system double has no sizes.
+  Object.defineProperty(File.prototype, "size", {
+    configurable: true,
+    get: () => 42,
+  });
+  carryOverLegacyVideo();
+  Reflect.deleteProperty(File.prototype, "size");
+  const sizeless = getRecord(recordId("sizeless", "movie-source"));
+  expect(sizeless?.files[0].sizeBytes).toBe(42);
+  expect(recordOf(movie)?.files[0].sizeBytes).toBe(100);
 });
