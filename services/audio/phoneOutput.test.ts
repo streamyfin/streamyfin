@@ -130,6 +130,28 @@ describe("the phone output", () => {
     });
   });
 
+  it("a stop asked as a track is announced keeps it off the engine", async () => {
+    const { output, calls } = setup();
+    let stopOn = "k0";
+    output.subscribe((event) => {
+      if (event.type === "resolved" && event.key === stopOn) void output.stop();
+    });
+    const start = () =>
+      output.start({
+        current: entry("k0", "a"),
+        upcoming: [entry("k1", "b")],
+        startSeconds: 0,
+        play: true,
+        rate: 1,
+      });
+    await start();
+    expect(calls()).toEqual(["stop"]);
+
+    stopOn = "k1";
+    await start();
+    expect(calls()).toEqual(["stop", "load", "stop"]);
+  });
+
   it("a track that cannot be resolved is an error of its entry", async () => {
     const { output, events, calls } = setup(async () => {
       throw new Error("offline");

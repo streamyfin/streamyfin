@@ -105,12 +105,10 @@ export const createPhoneOutput = (deps: {
       await audioSetNext(null);
       return;
     }
-    const track = await resolveFor(
-      next,
-      "next",
-      () => generation === upcomingGeneration,
-    );
-    if (!track) return;
+    const isCurrent = () => generation === upcomingGeneration;
+    const track = await resolveFor(next, "next", isCurrent);
+    // Asked again: what heard the announcement may have stopped the output.
+    if (!track || !isCurrent()) return;
     nextTrackId = track.id;
     await audioSetNext(track);
   };
@@ -212,7 +210,7 @@ export const createPhoneOutput = (deps: {
       const isCurrent = () => generation === startGeneration;
       try {
         const track = await resolveFor(request.current, "current", isCurrent);
-        if (!track) return;
+        if (!track || !isCurrent()) return;
         // A load clears the engine's next slot: the next is armed after it.
         await audioLoad(track, {
           startSeconds: request.startSeconds,
