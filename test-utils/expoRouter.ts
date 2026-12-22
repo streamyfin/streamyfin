@@ -38,6 +38,7 @@ export const expoRouterModule = {
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback?.(), [callback]);
   },
+  useIsFocused: () => true,
 };
 
 /** `expo-router/react-navigation`, with no navigator, so no navigation context. */

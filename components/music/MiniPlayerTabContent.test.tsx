@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react-native";
-import { useEffect } from "react";
-import { StyleSheet, Text } from "react-native";
+import { createStore, Provider } from "jotai";
+import { createContext, useEffect } from "react";
+import { Dimensions, Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { loadTrack, resetPlayers } from "@/test-utils/miniPlayer";
@@ -31,6 +32,12 @@ jest.mock(
   "@/modules/mpv-player/src/cast/CastModule",
   () => jest.requireActual("@/test-utils/miniPlayer").castNativeModule,
 );
+/** Whether the tab around it is the one on screen. */
+const mockOnScreen = createContext(true);
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useIsFocused: () => require("react").useContext(mockOnScreen),
+}));
 jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
   openRemotePlayer: jest.fn(async () => "known"),
 }));
@@ -65,6 +72,28 @@ const tab = () => (
   </SafeAreaProvider>
 );
 
+/** The window turned or resized, as `useWindowDimensions` reads it. */
+const turnWindow = (width: number, height: number) => {
+  const size = { width, height, scale: 3, fontScale: 1 };
+  Dimensions.set({ window: size, screen: size });
+};
+
+/** What iOS sends the tab on screen: its size and its insets, together. */
+const measure = async (
+  testID: string,
+  width: number,
+  height: number,
+  bottom: number,
+) =>
+  act(async () => {
+    screen.getByTestId(testID).props.onInsetsChange({
+      nativeEvent: {
+        frame: { x: 0, y: 0, width, height },
+        insets: { top: 0, left: 0, right: 0, bottom },
+      },
+    });
+  });
+
 const pages = () => screen.getByTestId("mini-player-pages");
 const marginBottom = () => StyleSheet.flatten(pages().props.style).marginBottom;
 const box = () => screen.getByTestId("mini-player-box");
@@ -73,6 +102,7 @@ beforeEach(() => {
   stubReactNative({ OS: "ios" });
   resetPlayers();
   pageMounts = 0;
+  turnWindow(402, 874);
 });
 
 test("nothing playing leaves the pages the whole tab", async () => {
@@ -126,6 +156,121 @@ test("the bar coming and going keeps the pages mounted", async () => {
 
   expect(screen.queryByText("bar")).toBeNull();
   expect(pageMounts).toBe(1);
+});
+
+describe("a tab that is not on screen", () => {
+  // iOS counts the tabs in a tab's inset only once it is on screen: 34 until
+  // then. The bar took that for the first 165 ms, 49 points too low.
+  const UNOPENED = { ...TAB, insets: { ...TAB.insets, bottom: 34 } };
+  let store = createStore();
+  const twoTabs = (hidden = UNOPENED, hiddenOnScreen = false) => (
+    <Provider store={store}>
+      <mockOnScreen.Provider value={!hiddenOnScreen}>
+        <SafeAreaProvider testID='open' initialMetrics={TAB}>
+          <MiniPlayerTabContent>{null}</MiniPlayerTabContent>
+        </SafeAreaProvider>
+      </mockOnScreen.Provider>
+      <mockOnScreen.Provider value={hiddenOnScreen}>
+        <SafeAreaProvider testID='hidden' initialMetrics={hidden}>
+          <MiniPlayerTabContent>{null}</MiniPlayerTabContent>
+        </SafeAreaProvider>
+      </mockOnScreen.Provider>
+    </Provider>
+  );
+  const heights = () =>
+    screen
+      .getAllByTestId("mini-player-box")
+      .map((node) => StyleSheet.flatten(node.props.style).height);
+
+  beforeEach(() => {
+    store = createStore();
+    loadTrack();
+  });
+
+  test("has the bar where the open one has it", async () => {
+    const { rerender } = await render(twoTabs());
+    expect(heights()).toEqual([150, 150]);
+
+    // Opened, it still reads 34 until iOS measures it.
+    await rerender(twoTabs(UNOPENED, true));
+    expect(heights()).toEqual([150, 150]);
+  });
+
+  test("follows a rotation and back, each way with its own inset", async () => {
+    await render(twoTabs());
+
+    await act(async () => turnWindow(874, 402));
+    await measure("open", 874, 402, 70);
+    expect(heights()).toEqual([137, 137]);
+
+    await act(async () => turnWindow(402, 874));
+    await measure("open", 402, 874, 83);
+    expect(heights()).toEqual([150, 150]);
+  });
+
+  // iOS measures a tab again only once it is back on screen.
+  test("drops the inset it read before the phone turned", async () => {
+    await render(twoTabs(TAB));
+
+    await act(async () => turnWindow(874, 402));
+    await measure("open", 874, 402, 64);
+
+    expect(heights()).toEqual([131, 131]);
+  });
+
+  // The window turns before iOS measures the tab again.
+  test("never keeps the upright inset for the window on its side", async () => {
+    await render(twoTabs());
+
+    await act(async () => turnWindow(874, 402));
+    await measure("open", 874, 402, 21);
+
+    expect(heights()).toEqual([88, 88]);
+  });
+
+  // iOS sends the tabs not on screen their new size with their old inset.
+  test("does not speak for the one that is", async () => {
+    await render(twoTabs(TAB));
+
+    await act(async () => turnWindow(874, 402));
+    await measure("open", 874, 402, 64);
+    await measure("hidden", 874, 402, 83);
+
+    expect(heights()).toEqual([131, 131]);
+  });
+
+  // iOS can send the new size a moment before the new inset.
+  test("lets go of an inset measured halfway through a rotation", async () => {
+    await render(twoTabs());
+
+    await act(async () => turnWindow(874, 402));
+    await measure("open", 874, 402, 83);
+    await measure("open", 874, 402, 64);
+
+    expect(heights()).toEqual([131, 131]);
+  });
+
+  test("changes nothing on an iPad, its tabs being at the top", async () => {
+    Object.defineProperty(Platform, "isPad", {
+      value: true,
+      configurable: true,
+    });
+    turnWindow(834, 1210);
+    await render(twoTabs());
+    await measure("open", 834, 1210, 20);
+
+    for (const node of screen.getAllByTestId("mini-player-box")) {
+      expect(StyleSheet.flatten(node.props.style)).toMatchObject({
+        bottom: 28,
+        height: 67,
+        width: 560,
+      });
+    }
+    Object.defineProperty(Platform, "isPad", {
+      value: false,
+      configurable: true,
+    });
+  });
 });
 
 test("Android's tabs already stop the pages above them", async () => {

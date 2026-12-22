@@ -1,7 +1,13 @@
-import type { ReactNode } from "react";
+import { useIsFocused } from "expo-router";
+import { useAtom } from "jotai";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  useSafeAreaFrame,
+} from "react-native-safe-area-context";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
 
 interface Props {
@@ -20,6 +26,45 @@ const phone = Platform.isTV
       ).useMiniPlayerSource,
     };
 
+const sizeKey = ({ width, height }: { width: number; height: number }) =>
+  `${width}x${height}`;
+
+/**
+ * The tab's bottom inset, as the tab on screen reads it: iOS measures the
+ * others late, once they are shown, and their bar would jump under the eye.
+ */
+const useTabBottomInset = () => {
+  const { bottom } = useSafeAreaInsets();
+  const frame = useSafeAreaFrame();
+  const window = useWindowDimensions();
+  const [known, setKnown] = useAtom(miniPlayerBottomInsetsAtom);
+  // Kept under the size measured with it: while the phone turns, the window
+  // already has its new size and the inset is still the old one.
+  const measured = sizeKey(frame);
+  const mounted = useRef(false);
+  // iOS sends the other tabs their new size with their old inset, so the tab
+  // on screen alone speaks. Read in the effect: coming on screen measures
+  // nothing by itself.
+  const onScreen = useRef(false);
+  onScreen.current = useIsFocused();
+
+  useEffect(() => {
+    // What a tab mounts with may be short of the tabs, what iOS measures next
+    // is right: the first never lowers the inset, the others replace it.
+    const first = !mounted.current;
+    mounted.current = true;
+    if (!onScreen.current) return;
+    setKnown((insets) => {
+      const kept = insets[measured] ?? 0;
+      return bottom === kept || (first && bottom < kept)
+        ? insets
+        : { ...insets, [measured]: bottom };
+    });
+  }, [bottom, measured, setKnown]);
+
+  return known[sizeKey(window)] ?? bottom;
+};
+
 /**
  * A tab's pages with the mini player docked under them. It lives inside the
  * tab, not over the tab bar: iOS floats the tabs over a tab's content, which
@@ -29,14 +74,14 @@ export const MiniPlayerTabContent = phone
   ? ({ children }: Props) => {
       const { MiniPlayerBar, useMiniPlayerSource } = phone;
       const shown = useMiniPlayerSource() !== null;
-      const insets = useSafeAreaInsets();
+      const tabBottomInset = useTabBottomInset();
       const { width: windowWidth } = useWindowDimensions();
       const placement = miniPlayerPlacement({
         isPad: Platform.OS === "ios" && Platform.isPad,
         width: windowWidth,
         // Android's tabs stop the content above them, system bar included; the
         // inset read here is the window's and would count that bar again.
-        bottomInset: Platform.OS === "android" ? 0 : insets.bottom,
+        bottomInset: Platform.OS === "android" ? 0 : tabBottomInset,
       });
       const { width, height, bottom } = placement;
       // iOS pages end above the tabs once the bar is there, and the tab's
