@@ -176,4 +176,10 @@ object PlayerConstants {
     /** How long the TV's level stays on the remote screen after it changes, restarted by the next change
      *  (VolumeIndicatorModel). iOS: remoteVolumeIndicatorDuration, the same duration. */
     const val REMOTE_VOLUME_INDICATOR_MS = 1500L
+
+    /** The relay engine (RelayEngine) keeps the target of a seek until the audio session publishes a position this
+     *  close to it, or this long has passed: more than the second between two positions, so one sent before the seek
+     *  never brings the bar back. iOS: PlayerConstants.relaySeekSettleSec, relaySeekHoldMs. */
+    const val RELAY_SEEK_SETTLE_SEC = 0.5
+    const val RELAY_SEEK_HOLD_MS = 2000L
 }

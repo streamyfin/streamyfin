@@ -21,6 +21,13 @@ swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
 "$test_dir/fake-remote-engine"
 
 swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
+  modules/mpv-player/ios/NativePlayer/ChromeCapabilities.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/RelayEngine.swift \
+  tests/native/RelayEngineTests.swift \
+  -o "$test_dir/relay-engine"
+"$test_dir/relay-engine"
+
+swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
   modules/mpv-player/ios/NativePlayer/Remote/FakeRemoteEngine.swift \
   modules/mpv-player/ios/Cast/RemoteTarget.swift \
   modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \

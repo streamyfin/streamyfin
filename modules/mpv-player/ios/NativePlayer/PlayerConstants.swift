@@ -145,4 +145,10 @@ enum PlayerConstants {
 	/// How long the TV's level stays on the remote screen after it changes, restarted by the next change
 	/// (VolumeIndicatorModel). Android: REMOTE_VOLUME_INDICATOR_MS, the same duration.
 	static let remoteVolumeIndicatorDuration: TimeInterval = 1.5
+
+	/// The relay engine (RelayEngine) keeps the target of a seek until the audio session publishes a position this
+	/// close to it, the view model's own tolerance for a landed seek, or this long has passed: more than the second
+	/// between two positions, so one sent before the seek never brings the bar back. Android: RELAY_SEEK_*.
+	static let relaySeekSettleSec: Double = 0.5
+	static let relaySeekHoldMs: Double = 2000
 }
