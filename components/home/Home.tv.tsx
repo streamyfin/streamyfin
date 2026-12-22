@@ -40,7 +40,6 @@ import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
-import { fetchUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import {
   apiAtom,
   cacheVersionAtom,
@@ -50,6 +49,7 @@ import { type HomeSection, useSettings } from "@/utils/atoms/settings";
 import { fetchCustomHomeSection } from "@/utils/customHomeSection";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
+import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
 
 const HORIZONTAL_PADDING = scaleSize(60);
 // Generous gap between sections for Apple TV+ aesthetic
@@ -75,7 +75,7 @@ type HeroSource = "resume" | "nextUp" | "both";
 
 /**
  * Follows fetchCustomHomeSection's precedence (items → nextUp → latest →
- * custom) so a section that resolves through an earlier source is never
+ * upcoming → custom) so a section that resolves through an earlier source is never
  * hidden as a hero duplicate.
  */
 const heroDuplicateSource = (
@@ -102,7 +102,7 @@ const heroDuplicateSource = (
       ? undefined
       : "nextUp";
   }
-  if (section.latest) {
+  if (section.latest || section.upcoming) {
     return undefined;
   }
   const endpoint = section.custom?.endpoint?.toLowerCase();

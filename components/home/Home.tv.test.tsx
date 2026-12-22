@@ -954,6 +954,31 @@ describe("Home.tv behaviours", () => {
     expect(await screen.findByText("CustomItem 0")).toBeTruthy();
   });
 
+  // The hero covers the custom resume and next up rows, never this one, a custom
+  // endpoint left beside it included: the first kind it names is the one drawn.
+  test("an upcoming section of the server's layout stays beside the hero", async () => {
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: items("Airing", "Episode") });
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Airing soon",
+            upcoming: {},
+            custom: { endpoint: "/Shows/NextUp" },
+          },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("Airing soon")).toBeTruthy();
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+  });
+
   test("Streamystats rows keep their position after recently added sections", async () => {
     withSettings({
       showHeroCarousel: false,

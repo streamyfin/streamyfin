@@ -52,7 +52,7 @@ const homeServer = () => {
       return [200, { Items: LIBRARY_ITEMS }];
     }
     if (url.pathname.endsWith("/Items/Latest")) return [200, LIBRARY_ITEMS];
-    if (!url.pathname.endsWith("/Items")) return [404];
+    if (!/\/(Items|Shows\/Upcoming)$/.test(url.pathname)) return [404];
 
     const parentId = [...url.searchParams]
       .find(([name]) => name.toLowerCase() === "parentid")?.[1]
@@ -185,6 +185,50 @@ describe("an items section", () => {
     await fetchPage(api, section, 4, "user-2");
 
     expect(mockWriteToLog).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("an upcoming section", () => {
+  test("asks for a page of the episodes about to air in the library it names", async () => {
+    const api = homeServer();
+
+    await expect(
+      fetchCustomHomeSection(api, {
+        section: { upcoming: { parentId: LIBRARY_ID, limit: 25 } },
+        index: 0,
+        userId: "user-1",
+        pageParam: 25,
+        pageSize: 10,
+      }),
+    ).resolves.toEqual(LIBRARY_ITEMS);
+
+    const asked = new URL(api.mock.history.get[0].url!);
+    expect(asked.pathname).toBe("/Shows/Upcoming");
+    expect(Object.fromEntries(asked.searchParams)).toMatchObject({
+      userId: "user-1",
+      parentId: LIBRARY_ID,
+      startIndex: "25",
+      limit: "25",
+    });
+  });
+
+  test("asks for every library, a page at a time, when it says nothing", async () => {
+    const api = homeServer();
+
+    await expect(fetchPage(api, { upcoming: {} })).resolves.toEqual(
+      EVERY_LIBRARY_ITEMS,
+    );
+    expect(api.mock.history.get[0].url).not.toContain("parentId");
+    expect(api.mock.history.get[0].url).toContain("limit=10");
+  });
+
+  test("asks for nothing when its library is not an id", async () => {
+    const api = homeServer();
+
+    await expect(
+      fetchPage(api, { upcoming: { parentId: "Shows" } }),
+    ).resolves.toEqual([]);
+    expect(api.mock.history.get).toHaveLength(0);
   });
 });
 

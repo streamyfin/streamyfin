@@ -250,6 +250,32 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
   });
 
+  // As in the app's own Upcoming row: the show first, then the episode.
+  it("names the show of each episode in an upcoming section of the server's layout", async () => {
+    stubServer();
+    api.mock.onGet(/\/Shows\/Upcoming/).reply(200, {
+      Items: [
+        {
+          Id: "episode",
+          Type: "Episode",
+          Name: "Cold Harbor",
+          SeriesName: "Severance",
+          ParentIndexNumber: 2,
+          IndexNumber: 10,
+        },
+      ],
+    });
+    setMockSettings({
+      home: { sections: [{ title: "Airing soon", upcoming: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing soon")).toBeTruthy();
+    expect(await screen.findByText("Severance")).toBeTruthy();
+    await flushQueryUpdates();
+  });
+
   // Regression: pull-to-refresh clears loadedSections before invalidating
   // queries. Without resetting hasCalledOnLoaded while isFetching is true,
   // priority 1 sections never called markSectionLoaded again and index >= 2

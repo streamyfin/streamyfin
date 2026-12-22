@@ -10,6 +10,7 @@ import type {
 } from "@/utils/atoms/settings";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import { writeToLog } from "@/utils/log";
+import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
 
 // The sections already logged as left empty, by server, account and place on
 // the home, so a home that refreshes on every visit does not write the same
@@ -150,6 +151,18 @@ export const fetchCustomHomeSection = async (
 
     // Simulate pagination by slicing
     return allData.slice(pageParam, pageParam + pageSize);
+  }
+  if (section.upcoming) {
+    const { parentId, limit } = section.upcoming;
+    if (!isBindableParentId(parentId)) {
+      return leaveEmpty(api, userId, index, parentId);
+    }
+    return fetchUpcomingEpisodes(api, {
+      userId,
+      parentId,
+      startIndex: pageParam,
+      limit: limit || pageSize,
+    });
   }
   if (section.custom) {
     const parentId = firstSentParentId(section.custom);
