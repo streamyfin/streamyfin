@@ -36,6 +36,9 @@ keeps playing a case the run has already measured. Every message carries a bitra
 uncapped 120 Mb/s the app sends when no cap is picked, so the receiver runs no bandwidth
 measurement of its own: a case that depends on the link, E10 say, plays under that cap.
 
+`--app-id` measures another Cast receiver app than the Streamyfin stable receiver, the default,
+eight hexadecimal digits: the same cases run once with each give the comparison, case by case.
+
 ## Flows (tier 1)
 
 Maestro flows for simulators and emulators live in `flows/`. They need a build that embeds
@@ -64,11 +67,15 @@ python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/output-sheet-fake-rece
 `maestro.py` masks the values it echoes; Maestro's own output and its debug files under
 `~/.maestro/tests/` do not, so keep them off anything shared when the account is a real one.
 
+No flow plays on the fake receivers: Play waits for the Cast session of the TV, which the Cast
+SDK never has for a fake one (`e2e/README.md`, "Fake Cast receivers"). The remote player on the
+fake TV is covered by the unit tests (`openRemotePlayer.test.ts`, `FakeRemoteEngineTest`).
+
 `flows/cast-item-on-receiver.yml` goes further than the smoke flow: from a signed-in app on
 the phone emulator it finds an item by name, connects to a receiver from the output sheet,
-which the header Cast button opens, plays the item on it, then stops casting from the SDK's
-expanded controls. It needs the emulator (so the Mac) on the receiver's network, a build
-without the fake receivers, and two variables:
+which the header Cast button opens, plays the item on it, sees our remote player open on the
+receiver, closes it, then stops the receiver from the output sheet. It needs the emulator (so
+the Mac) on the receiver's network, a build without the fake receivers, and two variables:
 
 ```sh
 python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/cast-item-on-receiver.yml --device emulator-5554 \
@@ -137,10 +144,10 @@ and after `capped-reload` on MUSIC-FLAC for a transcode:
 e2e/.venv/bin/python e2e/bench/sessions.py --server beta13 --device "Living room" --expect-play-method Transcode --expect-paused false --expect-active 1
 ```
 
-Stopping the cast from the Cast dialog logs `binding lost session=<id> error=null`,
-`detached from session <id>` and `disarmed`. After a cast the SDK's expanded controls are
-open: their toolbar Cast button, read as `Cast. Connected`, opens that dialog; the app's
-header button reads `Cast button, Connected`.
+Stopping the cast from the output sheet logs `binding lost session=<id> error=null`,
+`detached from session <id>` and `disarmed`. After a cast our remote player is open over the
+item's page: its cross, read as `Close`, closes it, and the app's header button, read as
+`Cast button, Connected`, opens the sheet, whose Stop playback ends the cast.
 
 Cutting the phone's network ended the session on the emulator, within a second of the cut,
 after a suspend of about 16 s, or once right after a resume over its mobile link. The
@@ -182,7 +189,7 @@ computer's, the single ones keep a name with a space whole on the phone.
 The log reads `armed for "<name>" state=none …`, `found <device>`, then one line per state,
 `state=<none|connecting|connected|ending> target=<device> reconnecting=<bool> error=<…>`:
 connecting, connected, then, after 5 s, `disconnecting`, ending, none, and `done`. The TV
-shows the Jellyfin receiver, then its home screen. A `failed: <reason>` line ends a run that
+shows the Streamyfin receiver, then its home screen. A `failed: <reason>` line ends a run that
 did not get there: no such device within 15 s, a connection the SDK refused (with its
 error), none within 30 s, or no end within 20 s.
 
@@ -214,7 +221,7 @@ receiver's volume once connected (`setting the volume to 0.40`), then logs each 
 receiver reports back as `volume=0.40 muted=false` until it disconnects. With `keep` the probe ends
 as soon as it has asked, before any report: leave `keep` off, with a `hold`, to read the level back.
 `--ez mute true|false` sets its mute after the level (`setting the mute to true`). On Android the app
-mutes the playing stream, not the device, which the SDK's expanded controls mute instead: with no
+mutes the playing stream, not the device, which the Cast SDK's own mute toggle mutes: with no
 media loaded the port logs `setMute: no media playing to mute` and the receiver reports nothing, so
 cast something before.
 

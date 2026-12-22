@@ -1,4 +1,5 @@
 import { Platform, ScrollView, View } from "react-native";
+import { CastReceiverSettings } from "@/components/settings/CastReceiverSettings";
 import { GestureControls } from "@/components/settings/GestureControls";
 import { MediaProvider } from "@/components/settings/MediaContext";
 import { MediaToggles } from "@/components/settings/MediaToggles";
@@ -34,6 +35,7 @@ export default function PlaybackControlsPage() {
             <GestureControls className='mb-4' />
             <PlaybackControlsSettings />
             <RemotePlaybackQualitySettings />
+            <CastReceiverSettings />
             <MpvBufferSettings />
             <MpvVoSettings />
           </MediaProvider>
