@@ -1319,12 +1319,12 @@ describe("withPlayerAudioTracks", () => {
     const merged = withPlayerAudioTracks(named, played);
     const [listed, ...playerOnly] =
       merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
-    expect(serverAudioIndex(named, listed.Index)).toBe(listed.Index);
+    expect(serverAudioIndex(listed.Index)).toBe(listed.Index);
     expect(playerOnly).toHaveLength(2);
     for (const s of playerOnly) {
-      expect(serverAudioIndex(named, s.Index)).toBeUndefined();
+      expect(serverAudioIndex(s.Index)).toBeUndefined();
     }
-    expect(serverAudioIndex({}, 7)).toBe(7);
+    expect(serverAudioIndex(7)).toBe(7);
   });
 
   // The server lists English since the selection was made (it probed the
@@ -1427,20 +1427,6 @@ describe("withPlayerAudioTracks", () => {
     ).toEqual([PLAYER_AUDIO_INDEX_BASE, 1]);
   });
 
-  it("does not take a subtitle's index for a listed audio stream", () => {
-    expect(
-      serverAudioIndex(
-        {
-          MediaStreams: [
-            { Type: "Audio", Index: 1 },
-            { Type: "Subtitle", Index: 2 },
-          ],
-        },
-        2,
-      ),
-    ).toBeUndefined();
-  });
-
   // The untagged track is more likely the French one than a track that says
   // it is English.
   it("puts a listed stream no tag matches on an untagged track before one tagged otherwise", () => {
@@ -1506,20 +1492,6 @@ describe("withPlayerAudioTracks", () => {
     ).toEqual([1]);
   });
 
-  it("keeps an index the merge made up out of the server request even when the server lists it", () => {
-    expect(
-      serverAudioIndex(
-        {
-          MediaStreams: [
-            { Type: "Audio", Index: 1 },
-            { Type: "Audio", Index: PLAYER_AUDIO_INDEX_BASE },
-          ],
-        },
-        PLAYER_AUDIO_INDEX_BASE,
-      ),
-    ).toBeUndefined();
-  });
-
   // With no list at all the merge still numbers every track from the base:
   // none of those is the server's.
   it("keeps a track only the player found out of what a server with no list is asked for", () => {
@@ -1530,7 +1502,7 @@ describe("withPlayerAudioTracks", () => {
       ) ?? [];
     expect(audio).toHaveLength(3);
     for (const s of audio) {
-      expect(serverAudioIndex(empty, s.Index)).toBeUndefined();
+      expect(serverAudioIndex(s.Index)).toBeUndefined();
     }
   });
 

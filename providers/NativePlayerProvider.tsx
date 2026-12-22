@@ -199,7 +199,10 @@ import {
   type SegmentBuckets,
   toNativeSegments,
 } from "@/utils/segments";
-import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
+import {
+  type RememberTrackSettings,
+  rememberSeriesTrackFromRow,
+} from "@/utils/seriesTrackMemory";
 import {
   decideStillWatchingOnce,
   isStillWatchingDueAtEnd,
@@ -359,6 +362,11 @@ interface NativeSession extends NativePlayerSessionSeed {
    * would not tell the language of the one selected.
    */
   audioTracksSettled: boolean;
+  /**
+   * The selected audio track was carried over a swap whose request did not
+   * name it: mpv starts on another one until it is put on this one.
+   */
+  carriesAudio: boolean;
 }
 
 interface NativePlayerContextValue {
@@ -423,37 +431,29 @@ const rememberSeriesSelection = (
   session: NativeSession,
   kind: "audio" | "subtitle",
   jellyfinIndex: number,
-  settings:
-    | {
-        rememberAudioSelections?: boolean;
-        rememberSubtitleSelections?: boolean;
-      }
-    | null
-    | undefined,
+  settings: RememberTrackSettings | null | undefined,
 ) => {
-  const item = session.item;
-  if (item?.Type !== "Episode" || !item.SeriesId) return;
   // A sidecar has no server-side stream to read a language off, so there is
   // nothing to remember for the next episode.
   if (isLocalSubtitleIndex(jellyfinIndex)) return;
-  const streams = trackSource(session).MediaStreams;
-  if (kind === "audio") {
-    if (!settings?.rememberAudioSelections) return;
-    const lang = streams?.find(
-      (s) => s.Index === jellyfinIndex && s.Type === "Audio",
-    )?.Language;
-    if (lang) rememberSeriesTrack(item.SeriesId, { audioLang: lang });
-    return;
-  }
-  if (!settings?.rememberSubtitleSelections) return;
-  if (jellyfinIndex === -1) {
-    rememberSeriesTrack(item.SeriesId, { subtitleLang: "off" });
-    return;
-  }
-  const lang = streams?.find(
-    (s) => s.Index === jellyfinIndex && s.Type === "Subtitle",
-  )?.Language;
-  if (lang) rememberSeriesTrack(item.SeriesId, { subtitleLang: lang });
+  const stream = trackSource(session).MediaStreams?.find(
+    (s) =>
+      s.Index === jellyfinIndex &&
+      s.Type === (kind === "audio" ? "Audio" : "Subtitle"),
+  );
+  rememberSeriesTrackFromRow({
+    item: session.item,
+    kind,
+    row:
+      kind === "subtitle" && jellyfinIndex === -1
+        ? { kind: "off" }
+        : {
+            kind: "server",
+            language: stream?.Language ?? undefined,
+            forced: stream?.IsForced === true,
+          },
+    settings,
+  });
 };
 
 /**
@@ -873,10 +873,7 @@ const NativePlayerProviderInner: React.FC<{
       ItemId: session.item.Id!,
       // Live selections so server-side session/resume state reflects
       // mid-playback track changes; 0 is valid, -1 means "off".
-      AudioStreamIndex: serverAudioIndex(
-        session.stream.mediaSource,
-        session.currentAudioIndex,
-      ),
+      AudioStreamIndex: serverAudioIndex(session.currentAudioIndex),
       SubtitleStreamIndex: session.currentSubtitleIndex,
       MediaSourceId: session.mediaSourceId,
       PositionTicks: msToTicks(session.positionMs),
@@ -1561,6 +1558,7 @@ const NativePlayerProviderInner: React.FC<{
         subtitleDeliveryTail: Promise.resolve(),
         subtitleTracksReady: false,
         audioTracksSettled: false,
+        carriesAudio: false,
       };
 
       if (token !== playRequestTokenRef.current || !isCurrent()) {
@@ -1630,7 +1628,6 @@ const NativePlayerProviderInner: React.FC<{
       // falls back to.
       // Once it has carried one, a later pick of a listed track replaces it:
       // mpv is put on that one instead.
-      let carriedPlayerAudio = false;
       const carryPlayerAudio = () => {
         if (!options.replace || !previous) return;
         // Offline plays the download record's track (syncPlayerAudioTracks
@@ -1645,9 +1642,8 @@ const NativePlayerProviderInner: React.FC<{
         if (options.audioOverride) return;
         const latest = previous.currentAudioIndex;
         if (latest === undefined) return;
-        carriedPlayerAudio ||=
-          serverAudioIndex(previous.stream.mediaSource, latest) === undefined;
-        if (carriedPlayerAudio) session.currentAudioIndex = latest;
+        session.carriesAudio ||= isPlayerAudioIndex(latest);
+        if (session.carriesAudio) session.currentAudioIndex = latest;
       };
       carryPlayerAudio();
 
@@ -1954,11 +1950,7 @@ const NativePlayerProviderInner: React.FC<{
       const req: PlayRequest = {
         itemId: session.item.Id!,
         audioIndex:
-          overrides.audioIndex ??
-          serverAudioIndex(
-            session.stream.mediaSource,
-            session.currentAudioIndex,
-          ),
+          overrides.audioIndex ?? serverAudioIndex(session.currentAudioIndex),
         subtitleIndex: overrides.subtitleIndex ?? session.currentSubtitleIndex,
         // The source the stream plays, not the one the request named: a channel's page names the channel's own,
         // which the server matches to none of its tuner's, and asked for none it picks another.
@@ -2162,6 +2154,12 @@ const NativePlayerProviderInner: React.FC<{
           ? undefined
           : playerAudioRowIndex(mediaSource, selected, tracks.length);
       if (mediaSource === session.stream.mediaSource && index === selected) {
+        // Nothing to merge, but the stream was asked for before a listed
+        // track was picked: neither mpv nor the menu is on it.
+        if (session.carriesAudio) {
+          void putMpvOnAudio(mediaSource, selected);
+          pushTrackMenus(session);
+        }
         return;
       }
       session.playerAudioTracks = tracks;
@@ -2189,12 +2187,7 @@ const NativePlayerProviderInner: React.FC<{
       if (target.reload) {
         // A row of an earlier stream's menu (a track only mpv found, tapped
         // before a transcode replaced it) is no track the server can encode.
-        if (
-          serverAudioIndex(session.stream.mediaSource, jellyfinIndex) ===
-          undefined
-        ) {
-          return;
-        }
+        if (isPlayerAudioIndex(jellyfinIndex)) return;
         await replaceStream(session, {
           audioIndex: jellyfinIndex,
           remotePlay,

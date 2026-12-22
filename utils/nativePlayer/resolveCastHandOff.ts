@@ -88,10 +88,7 @@ export const resolveCastHandOff = (
           session.awaitingLoad ? session.positionMs / 1000 : positionSec,
         ),
   mediaSourceId: session.mediaSourceId,
-  audioIndex: serverAudioIndex(
-    session.stream.mediaSource,
-    session.currentAudioIndex,
-  ),
+  audioIndex: serverAudioIndex(session.currentAudioIndex),
   subtitleIndex: showsAutoSubtitle(
     session.autoSubtitle,
     session.currentSubtitleIndex,

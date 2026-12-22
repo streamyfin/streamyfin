@@ -634,9 +634,8 @@ export default function DirectPlayerPage() {
   // too: the phone's controls re-negotiate from it.
   useEffect(() => {
     if (
-      currentAudioIndex !== undefined &&
       stream?.mediaSource?.TranscodingUrl &&
-      serverAudioIndex(stream.mediaSource, currentAudioIndex) === undefined
+      isPlayerAudioIndex(currentAudioIndex)
     ) {
       setCurrentAudioIndex(undefined);
       router.setParams({ audioIndex: "" });
@@ -814,9 +813,7 @@ export default function DirectPlayerPage() {
             userId: user.Id,
             // The server knows no track only mpv found. Any other index goes
             // through: it can come from a stream that lists more than the item.
-            audioStreamIndex: isPlayerAudioIndex(audioIndex)
-              ? undefined
-              : audioIndex,
+            audioStreamIndex: serverAudioIndex(audioIndex),
             maxStreamingBitrate,
             mediaSourceId: mediaSourceId,
             // A subtitle saved on the TV is no server stream: the stream
@@ -1148,7 +1145,7 @@ export default function DirectPlayerPage() {
       // Report the live selection so server-side session/resume state reflects
       // mid-playback track changes. Note: index 0 is valid (don't treat as
       // falsy); -1 means "off" and is reported as-is.
-      AudioStreamIndex: serverAudioIndex(stream.mediaSource, currentAudioIndex),
+      AudioStreamIndex: serverAudioIndex(currentAudioIndex),
       SubtitleStreamIndex: currentSubtitleIndex,
       MediaSourceId: mediaSourceId,
       PositionTicks: getSessionPositionTicks(),
