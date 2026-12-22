@@ -150,6 +150,8 @@ let mockSocketCommands: {
   volumeUp?: () => Promise<void>;
   volumeDown?: () => Promise<void>;
   stopPlayback?: () => void;
+  rewindPlayback?: () => void;
+  fastForwardPlayback?: () => void;
 } = {};
 /** What the page did with the device volume: reads and writes, in order. */
 const mockVolumeCalls: string[] = [];
@@ -1123,6 +1125,38 @@ describe("direct player stop report", () => {
       AppState.currentState = state;
     }
   });
+
+  test.each([
+    { command: "Rewind", channel: false, to: 1185 },
+    { command: "FastForward", channel: false, to: 1220 },
+    { command: "Rewind", channel: true, to: null },
+    { command: "FastForward", channel: true, to: null },
+  ])(
+    "a remote $command skips by the user's setting, and leaves a channel alone (channel: $channel)",
+    async ({ command, channel, to }) => {
+      if (channel)
+        api.mock.onGet(/\/Items\/item-1/).reply(200, {
+          Id: "item-1",
+          Type: "TvChannel",
+          UserData: {},
+        });
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockPlayer.seekTo.mockClear();
+      try {
+        await openPlayer();
+        await tick(1200);
+        await act(async () =>
+          command === "Rewind"
+            ? mockSocketCommands.rewindPlayback?.()
+            : mockSocketCommands.fastForwardPlayback?.(),
+        );
+        expect(mockPlayer.seekTo.mock.calls).toEqual(to === null ? [] : [[to]]);
+      } finally {
+        for (const key of ["forwardSkipTime", "rewindSkipTime"])
+          delete (mockSettings as Record<string, unknown>)[key];
+      }
+    },
+  );
 
   test.each(["inactive", "background"] as const)(
     "a Stop while %s retires the socket hold without updating the route",

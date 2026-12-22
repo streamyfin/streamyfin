@@ -135,6 +135,7 @@ import {
   blockRemotePlayForDownload,
   canHandleRemoteCommand,
   canPlayRemotely,
+  remoteSkipTargetMs,
 } from "@/utils/directPlayer/remoteCommands";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
@@ -3277,6 +3278,20 @@ const NativePlayerProviderInner: React.FC<{
         if (session) clearLastMessage();
       }
       if (!session) return;
+
+      // From here on a Seek: a group moves together, a channel stays put.
+      if (command === "Rewind" || command === "FastForward") {
+        const target = remoteSkipTargetMs(
+          command,
+          session.positionMs,
+          ticksToMs(
+            getPlayingRunTimeTicks(session.item, session.stream.mediaSource),
+          ),
+          settingsRef.current,
+        );
+        handle("Seek", { SeekPositionTicks: msToTicks(target) });
+        return;
+      }
 
       if (syncRef.current.enabled) {
         const sync = syncRef.current;

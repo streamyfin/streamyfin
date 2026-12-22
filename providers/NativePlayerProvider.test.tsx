@@ -209,6 +209,7 @@ const mockSeed = {
   extraSubtitleIndices: [] as number[],
   /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
   subtitleDeliveryUrls: {} as Record<number, string>,
+  runTimeTicks: undefined as number | undefined,
 };
 /** Undelivered sidecars the mocked config build reports. */
 const mockDeliveryPlan: { remoteUrls: Record<number, string> } = {
@@ -267,6 +268,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           sessionId: playSessionId,
           mediaSource: {
             Id: mockNegotiation.tunerSourceId ?? `source-${req.itemId}`,
+            RunTimeTicks: mockSeed.runTimeTicks,
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
                 mockSeed.subtitleIndex,
@@ -345,6 +347,8 @@ const mockSettings: {
   autoBitrateAdapt?: boolean;
   autoPlayNextEpisode?: boolean;
   defaultVideoOrientation?: number;
+  forwardSkipTime?: number;
+  rewindSkipTime?: number;
 } = {};
 let mockEngine: "mpv" | "exoplayer" = "mpv";
 const mockDefaultPlaySettings = jest.fn(
@@ -710,6 +714,7 @@ beforeEach(() => {
   mockSeed.burnedInSubtitleIndex = undefined;
   mockSeed.extraSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
+  mockSeed.runTimeTicks = undefined;
   mockDeliveryPlan.remoteUrls = {};
   fakeFiles.clear();
   nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
@@ -2789,6 +2794,55 @@ describe("remote control in the background", () => {
       expect(action).toHaveBeenCalledTimes(1);
     },
   );
+
+  // The server relays both to any session. They were let through in PiP and
+  // dropped: the picture never moved.
+  describe.each([
+    { command: "Rewind", from: 60, to: 45 },
+    { command: "Rewind", from: 5, to: 0 },
+    { command: "FastForward", from: 60, to: 80 },
+    { command: "FastForward", from: 1795, to: 1800 },
+  ])("a remote $command at $from s", ({ command, from, to }) => {
+    beforeEach(async () => {
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockSeed.runTimeTicks = 18_000_000_000;
+      await mount();
+    });
+    afterEach(() => {
+      mockSyncPlay.enabled = false;
+      delete mockSettings.forwardSkipTime;
+      delete mockSettings.rewindSkipTime;
+    });
+
+    const send = async (inGroup = false) => {
+      await act(async () =>
+        mockNative.emit("onProgress", {
+          position: from,
+          duration: 1800,
+          progress: from / 1800,
+          cacheSeconds: 0,
+        }),
+      );
+      mockSyncPlay.enabled = inGroup;
+      AppState.currentState = "background";
+      await act(async () =>
+        mockSocketHandlers.get("Playstate")?.({ Command: command }),
+      );
+    };
+
+    test("moves the video by the user's skip setting in PiP", async () => {
+      await open("item-1");
+      await send();
+      expect(nativePlayerMock.nativePlayerSeekTo).toHaveBeenCalledWith(to);
+    });
+
+    test("moves the whole SyncPlay group", async () => {
+      await open("item-1");
+      await send(true);
+      expect(mockSyncPlay.requestSeek).toHaveBeenCalledWith(to * 10_000_000);
+      expect(nativePlayerMock.nativePlayerSeekTo).not.toHaveBeenCalled();
+    });
+  });
 
   test("mute in PiP does not trigger an automatic subtitle notice", async () => {
     await mount();

@@ -86,6 +86,7 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import { remoteSkipTargetMs } from "@/utils/directPlayer/remoteCommands";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
   isPlaceholderTick,
@@ -111,6 +112,7 @@ import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -1480,6 +1482,18 @@ export default function DirectPlayerPage() {
     [stream, hasLivePosition, progress],
   );
 
+  const skipRemotely = (command: "Rewind" | "FastForward") => {
+    if (isLiveTvItem(item)) return;
+    seek(
+      remoteSkipTargetMs(
+        command,
+        ticksToMs(getSessionPositionTicks()),
+        ticksToMs(getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource)),
+        settings,
+      ),
+    );
+  };
+
   useWebSocket({
     isPlaying: isPlaying,
     isPlaybackStopped,
@@ -1489,6 +1503,8 @@ export default function DirectPlayerPage() {
     seekPlayback: (ticks) => {
       if (!isLiveTvItem(item)) seek(ticksToMs(ticks));
     },
+    rewindPlayback: () => skipRemotely("Rewind"),
+    fastForwardPlayback: () => skipRemotely("FastForward"),
     toggleMute: toggleMuteCb,
     volumeUp: volumeUpCb,
     volumeDown: volumeDownCb,

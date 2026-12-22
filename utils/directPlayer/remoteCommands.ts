@@ -1,4 +1,6 @@
 import { AppState } from "react-native";
+import type { Settings } from "@/utils/atoms/settings";
+import { secondsToMs } from "@/utils/time";
 
 // Play and SyncPlay arrive above both players. Either player may have a
 // download open, including while the other one is leaving the screen.
@@ -38,3 +40,20 @@ export const canHandleRemoteCommand = (
   downloads.size === 0 &&
   (transport.has(command) ||
     (!receivedInBackground && AppState.currentState === "active"));
+
+/**
+ * Where a remote Rewind or FastForward lands, in milliseconds: what the
+ * viewer's own skip buttons do. A group's seek is not held to the end by the
+ * player, so it is here.
+ */
+export const remoteSkipTargetMs = (
+  command: "Rewind" | "FastForward",
+  positionMs: number,
+  durationMs: number,
+  settings: Pick<Settings, "rewindSkipTime" | "forwardSkipTime">,
+) => {
+  if (command === "Rewind")
+    return Math.max(0, positionMs - secondsToMs(settings.rewindSkipTime));
+  const target = positionMs + secondsToMs(settings.forwardSkipTime);
+  return durationMs > 0 ? Math.min(target, durationMs) : target;
+};
