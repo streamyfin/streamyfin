@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { disabled } from "@expo/ui/swift-ui/modifiers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -301,6 +302,83 @@ describe("the interface page", () => {
         ),
       ),
     ).toBe(false);
+  });
+
+  describe("before the server gave the libraries", () => {
+    /** Whether the row's menu is the one SwiftUI greys and keeps shut. */
+    const librariesClosed = () => {
+      const menu = rowOf("hiddenLibraries").getByTestId("swiftui-menu");
+      return JSON.stringify(menu.props.menuModifiers).includes(
+        JSON.stringify(disabled(true)),
+      );
+    };
+
+    // It opened on an empty menu.
+    it("keeps their row closed, then opens it", async () => {
+      let answer = (_reply: [number, unknown]) => {};
+      api()
+        .onGet(/\/UserViews/)
+        .reply(() => new Promise((resolve) => (answer = resolve)));
+      await renderPage("interface");
+      expect(librariesClosed()).toBe(true);
+
+      await act(async () =>
+        answer([200, { Items: [{ Id: "lib-movies", Name: "Movies" }] }]),
+      );
+
+      await waitFor(() => expect(librariesClosed()).toBe(false));
+      expect(choicesIn("hiddenLibraries")).toEqual(["Movies"]);
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "the server fails",
+        () =>
+          api()
+            .onGet(/\/UserViews/)
+            .reply(500),
+      ],
+      [
+        "the network is gone",
+        () =>
+          api()
+            .onGet(/\/UserViews/)
+            .networkError(),
+      ],
+    ])("does not hold the row when %s", async (_what, answer) => {
+      answer();
+      await renderPage("interface");
+
+      await waitFor(() => expect(librariesClosed()).toBe(false));
+    });
+
+    it("does not hold the row while a failed read is tried again", async () => {
+      // Without the default answer, which would come before the failure.
+      api().reset();
+      api()
+        .onGet(/\/UserViews/)
+        .replyOnce(500)
+        .onGet(/\/UserViews/)
+        .reply(() => new Promise(() => {}));
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: {
+            gcTime: Number.POSITIVE_INFINITY,
+            retry: 1,
+            retryDelay: 0,
+          },
+        },
+      });
+      await render(<personalization.InterfaceSettingsPage />, {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+
+      await waitFor(() => expect(api().history.get).toHaveLength(2));
+      expect(librariesClosed()).toBe(false);
+      client.clear();
+    });
   });
 });
 
