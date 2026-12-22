@@ -318,6 +318,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		currentURL = config.url
 		currentLoop = config.loop
 		currentIsLive = config.isLive
+		// The next item can load on this engine without a destroy(): its place is not the old frame's.
+		endPictureInPictureHandoff()
 		if backgroundPlayback {
 			nowPlayingManager.setLive(config.isLive)
 		}

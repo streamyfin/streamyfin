@@ -238,4 +238,13 @@ describe("iOS picture in picture handoff cut short", () => {
       /endPictureInPictureHandoff\(\)[\s\S]*pipController = nil/,
     );
   });
+
+  // The native player loads the next item on the same engine, with no destroy():
+  // the last frame of the previous one would stay over it.
+  test("ends it when another source replaces the one it shows", () => {
+    const load = withoutComments(methodSection("func loadVideo(", "\n\t}"));
+    expect(load).toMatch(
+      /return\s*\}\s*currentURL = [\s\S]*endPictureInPictureHandoff\(\)[\s\S]*renderer\?\.load\(/,
+    );
+  });
 });
