@@ -16,8 +16,15 @@ const mockExpoDeactivationMs = 100;
 const PLAYER_TEARDOWN_MS = 600;
 
 /** What the shared audio session went through; the video player relies on it. */
-const mockSession = { active: false, changes: [] as boolean[] };
+const mockSession = {
+  active: false,
+  changes: [] as boolean[],
+  /** The theme's mode is set: it plays along with the audio of other apps. */
+  mixes: false,
+  stoppedOtherApps: false,
+};
 const mockSetSession = (active: boolean) => {
+  if (active && !mockSession.mixes) mockSession.stoppedOtherApps = true;
   mockSession.active = active;
   mockSession.changes.push(active);
 };
@@ -84,7 +91,10 @@ function mockCreatePlayer(keepAudioSessionActive: boolean) {
 
 /** Holds the audio mode change open, to stop a theme that is still starting. */
 let mockAudioModeGate: Promise<void> | undefined;
-const mockSetAudioMode = jest.fn(async () => mockAudioModeGate);
+const mockSetAudioMode = jest.fn(async () => {
+  mockSession.mixes = true;
+  await mockAudioModeGate;
+});
 /** The audio server refuses the session, as it does when another app holds it. */
 let mockSessionRefused = false;
 
@@ -190,6 +200,8 @@ beforeEach(() => {
   mockPlayers.length = 0;
   mockSession.active = false;
   mockSession.changes = [];
+  mockSession.mixes = false;
+  mockSession.stoppedOtherApps = false;
   mockAudioModeGate = undefined;
   mockSessionRefused = false;
   mockThemeEnabled = true;
@@ -215,7 +227,17 @@ describe("the theme of a page, on TV", () => {
     });
   });
 
-  test("fades out and frees the audio session when it is turned off", async () => {
+  test("leaves the audio of other apps alone", async () => {
+    await openPage();
+    await advance(TV_THEME_FADE_IN_MS);
+
+    expect(mockSession.active).toBe(true);
+    expect(mockSession.stoppedOtherApps).toBe(false);
+  });
+
+  // A deactivation runs on a queue of its own: a video that opens meanwhile
+  // could lose the session it has just taken.
+  test("fades out without giving up the audio session when it is turned off", async () => {
     const page = await openPage();
     await advance(TV_THEME_FADE_IN_MS);
 
@@ -226,7 +248,7 @@ describe("the theme of a page, on TV", () => {
 
     await advance(TV_THEME_FADE_OUT_MS);
     expect(mockPlayers[0]).toMatchObject({ playing: false, released: true });
-    expect(mockSession.active).toBe(false);
+    expect(mockSession.changes).not.toContain(false);
 
     mockThemeEnabled = true;
     await page.render();

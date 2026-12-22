@@ -86,7 +86,9 @@ let cleanupPromise: Promise<void> | null = null;
  * frees the native player and stops expo-audio from resuming it by itself, when
  * an audio interruption ends or the app comes back to the foreground. It also
  * stops the sound: `pause` and `remove` would have expo deactivate the shared
- * audio session 100 ms later, under a video it knows nothing of.
+ * audio session 100 ms later, under a video it knows nothing of. The session is
+ * left active for the same reason: the theme mixes with the audio of other apps,
+ * so none of them waits for it to be given back.
  */
 async function teardownSharedPlayer(): Promise<void> {
   const player = sharedPlayer;
@@ -109,11 +111,6 @@ async function teardownSharedPlayer(): Promise<void> {
       sharedPlayer = null;
       currentSongId = null;
       player.release();
-    }
-    // Released only when neither playback nor another theme owner needs the
-    // session. Recheck after the fade: video may have started meanwhile.
-    if (!isVideoSessionOpen() && ownerCount === 0) {
-      await setIsAudioActiveAsync(false);
     }
   } catch {
     // ignore
@@ -200,13 +197,16 @@ export function useTVThemeMusic(itemId: string | undefined) {
       const isWanted = () => sharedPlayer === player && !isVideoSessionOpen();
 
       try {
-        // Ordinary browsing cleanup explicitly releases the Expo session.
-        await setIsAudioActiveAsync(true);
-        if (!isWanted()) return;
+        // The mode first: activated without it, the session would stop the
+        // audio of other apps instead of mixing with it.
         await setAudioModeAsync({
           playsInSilentMode: true,
           shouldPlayInBackground: false,
         });
+        if (!isWanted()) return;
+        // expo-audio takes the session as still active after a video gave it
+        // back, and would not activate it again on play().
+        await setIsAudioActiveAsync(true);
         if (!isWanted()) return;
 
         const params = new URLSearchParams({
