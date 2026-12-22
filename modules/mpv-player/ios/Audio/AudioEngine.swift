@@ -191,9 +191,9 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	func setNext(track: AudioTrack?) {
-		if let track { tracks[track.id] = track }
 		// The one playing and the one opening: a long queue would leave every track it armed here.
 		tracks = tracks.filter { $0.key == core.trackId || $0.key == core.advancingTrackId }
+		if let track { tracks[track.id] = track }
 		guard let handle = mpv else { return }
 		deferredNext = nil
 		if let id = nextEntryId, let index = indexOfEntry(handle, id) {
@@ -379,10 +379,11 @@ final class AudioEngine: AudioPlayerPort {
 		guard let handle = mpv, let opened = openedLoad, opened.entryId == entryId,
 		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url),
 		      let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors),
-		      mpv == handle,
-		      MpvTlsOptions.apply(caFile: refreshed, verify: true, { mpv_set_property_string(handle, $0, $1) },
+		      let caFile = refreshed.path, mpv == handle,
+		      MpvTlsOptions.apply(caFile: caFile, verify: true, { mpv_set_property_string(handle, $0, $1) },
 		                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
 		else { return false }
+		tls.refreshed(anchors: refreshed.anchors)
 		Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
 		issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
 		// The replacing load dropped the track queued behind it: queued again.

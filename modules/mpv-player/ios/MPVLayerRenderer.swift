@@ -1289,7 +1289,7 @@ final class MPVLayerRenderer {
                     let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
                     guard isCurrentLoad(activeLoadGeneration, on: handle)
                             && latestLoadGeneration == activeLoadGeneration else { break }
-                    if let refreshedPath = refreshed,
+                    if let refreshedPath = refreshed?.path,
                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
                                            warn: { Logger.shared.log($0, type: "Warn") }) {
                         Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
