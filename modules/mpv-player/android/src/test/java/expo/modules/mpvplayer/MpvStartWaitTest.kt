@@ -68,6 +68,20 @@ class MpvStartWaitTest {
         assertFalse(log.states.last())
     }
 
+    // An open file has no image yet. Told the loading was over, Auto quality took the film as started
+    // and the rest of the wait as a stall, and swapped it for a transcode 7 seconds in.
+    @Test
+    fun theLoadingEndsOnceWithTheFirstImage() {
+        load(startPosition = 612.4)
+        renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
+        renderer.event(MPVLib.MPV_EVENT_SEEK)
+        renderer.eventProperty("paused-for-cache", false)
+        renderer.event(MPVLib.MPV_EVENT_PLAYBACK_RESTART)
+        idle()
+
+        assertEquals(listOf(true, false), log.states)
+    }
+
     @Test
     fun aStallInTheFilmStillShowsAndClears() {
         load(startPosition = 612.4)

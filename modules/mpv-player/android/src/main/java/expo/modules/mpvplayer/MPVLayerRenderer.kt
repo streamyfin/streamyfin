@@ -1457,11 +1457,8 @@ class MPVLayerRenderer(
                     isReadyToSeek = true
                     mainHandler.post { delegate?.onReadyToSeek() }
                 }
-                
-                if (_isLoading) {
-                    _isLoading = false
-                    mainHandler.post { delegate?.onLoadingChanged(false) }
-                }
+                // The loading goes on: an open file has no image yet. Auto quality counts a load that
+                // ended and came back as a stall. The first restart ends it.
             }
             MPVLib.MPV_EVENT_SEEK -> {
                 // Seek started - show loading indicator and enable immediate progress updates
