@@ -328,7 +328,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   },
 }));
 
-const mockNextEpisode = {
+const mockNextEpisode: BaseItemDto = {
   Id: "item-2",
   Name: "Episode 2",
   Type: "Episode",
@@ -345,7 +345,7 @@ const mockPlayback = {
     if (held) await new Promise<void>((resolve) => held.push(resolve));
     return undefined;
   },
-  nextItem: mockNextEpisode as BaseItemDto,
+  nextItem: mockNextEpisode,
   previousItem: null as BaseItemDto | null,
 };
 const mockSettings: {
