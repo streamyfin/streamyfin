@@ -82,6 +82,8 @@ export interface SettingOption<V> {
   readonly labelKey?: string;
   /** A proper name, shown as written in every language. */
   readonly name?: string;
+  /** Greyed in the menu until this holds. */
+  readonly enabledWhen?: SettingCondition;
 }
 
 export interface Unoffered<V> {

@@ -64,6 +64,8 @@ export interface RowState<K extends SettingKey> {
   readonly disabledReason: string | null;
   /** No menu, picker page or keyboard opens, and no write goes out, without it. */
   readonly canOpen: boolean;
+  /** The choices that wait on another setting: listed, greyed. */
+  readonly closedChoices: readonly unknown[];
   /** What a reset brings the row back to. */
   readonly referenceValue: Settings[K];
   /** The user has a value of their own, not the reference; never on a locked row, which a reset leaves alone. */
@@ -149,6 +151,18 @@ const holds = (condition: SettingCondition, context: RowContext): boolean => {
   }
 };
 
+const closedChoicesOf = (
+  control: SettingControl<unknown>,
+  context: RowContext,
+): readonly unknown[] =>
+  control.kind === "select" && "options" in control
+    ? control.options
+        .filter(
+          ({ enabledWhen }) => enabledWhen && !holds(enabledWhen, context),
+        )
+        .map(({ value }) => value)
+    : [];
+
 /** Structural, with every empty value (none, null, "") the same. */
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (!hasMeaningfulSettingValue(a) || !hasMeaningfulSettingValue(b)) {
@@ -218,6 +232,7 @@ export const resolveRow = <K extends SettingKey>(
       ? (disabledReasonFor(entry.enabledWhen) ?? null)
       : null;
 
+  const control = variant?.control ?? entry.control;
   const value = context.settings[key];
   const referenceValue = referenceFor(key, entry, context);
   const applied = APPLIED[key];
@@ -229,7 +244,7 @@ export const resolveRow = <K extends SettingKey>(
     key,
     titleKey: variant?.titleKey ?? entry.titleKey,
     descriptionKey: variant?.descriptionKey ?? entry.descriptionKey,
-    control: variant?.control ?? entry.control,
+    control,
     value,
     appliedValue: applied ? (applied(context) as Settings[K]) : value,
     visible,
@@ -237,6 +252,7 @@ export const resolveRow = <K extends SettingKey>(
     disabled: locked || waiting,
     disabledReason,
     canOpen: visible && !locked && !waiting,
+    closedChoices: closedChoicesOf(control as SettingControl<unknown>, context),
     referenceValue,
     changed: !locked && !sameValue(resettable, referenceValue),
     offersOriginalLanguage:

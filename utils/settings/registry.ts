@@ -1172,7 +1172,12 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     control: selectOf<Settings["searchEngine"]>()([
       { value: "Jellyfin", name: "Jellyfin" },
       { value: "Marlin", name: "Marlin" },
-      { value: "Streamystats", name: "Streamystats" },
+      {
+        value: "Streamystats",
+        name: "Streamystats",
+        // Asked without an address, it answers every search with nothing.
+        enabledWhen: { kind: "settingFilled", key: "streamyStatsServerUrl" },
+      },
     ]),
     titleKey: "home.settings.plugins.search_engine",
     platforms: EVERYWHERE,
