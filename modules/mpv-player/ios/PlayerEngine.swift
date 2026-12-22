@@ -575,6 +575,17 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		#endif
 	}
 
+	/// No scene notification follows the move, so whether anything shows the layer is asked again here: a display that
+	/// left with the app away gave the video back to a screen nobody sees, and one that left in front may have hidden
+	/// the video first. Only back on the device can the video go off: the scene of a display that is just connecting is
+	/// not in the foreground yet, and its activation follows.
+	func displayLayerDidMove(toDevice: Bool) {
+		#if os(iOS)
+		renderer?.layerMayBeVisible()
+		if toDevice { renderer?.layerMayBeHidden() }
+		#endif
+	}
+
 	func setPictureInPictureHostVisible(_ visible: Bool) {
 		#if os(iOS)
 		isPictureInPictureHostVisible = visible

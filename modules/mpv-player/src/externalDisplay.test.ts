@@ -53,4 +53,33 @@ describe("the iOS player's external display", () => {
       /var isPictureInPictureActive: Bool \{ viewModel\.isPipActive \}/,
     );
   });
+
+  // The renderer turns the video off while nothing can show it, and no scene
+  // notification follows the video from one screen to the other: a display gone
+  // with the app away left it decoding for a screen nobody sees, and one gone in
+  // front could leave it off.
+  describe("asks again whether the video can be seen once it moved", () => {
+    const engine = read("PlayerEngine.swift");
+
+    test("after the layout, and only for a real move", () => {
+      expect(
+        body(
+          screen,
+          "func applyExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {",
+        ),
+      ).toMatch(
+        /let previousHost = videoContainerView\.superview[\s\S]*moveVideoContainer\(to: [\s\S]*layoutVideo\(\)\s*if videoContainerView\.superview !== previousHost \{\s*rendering\?\.displayLayerDidMove\(toDevice: placement == \.device\)/,
+      );
+    });
+
+    // The scene of a display that is just connecting is not in the foreground
+    // yet: turned off there, the video would wait for its decoder in view.
+    test("and turns it off only back on the device", () => {
+      expect(
+        body(engine, "func displayLayerDidMove(toDevice: Bool) {"),
+      ).toMatch(
+        /renderer\?\.layerMayBeVisible\(\)\s*if toDevice \{ renderer\?\.layerMayBeHidden\(\) \}/,
+      );
+    });
+  });
 });

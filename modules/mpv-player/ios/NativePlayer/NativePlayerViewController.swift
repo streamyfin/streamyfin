@@ -932,6 +932,7 @@ extension NativePlayerViewController: ExternalDisplayClient {
 
 	func applyExternalDisplay(_ placement: ExternalDisplayPolicy.Placement) {
 		guard isViewLoaded, rendering != nil else { return }
+		let previousHost = videoContainerView.superview
 		// No picture in picture while the display shows the video: made impossible
 		// before the layer leaves the device's window, in the foreground, so the
 		// system hears it for the device's scene; possible again once the layer is
@@ -945,6 +946,9 @@ extension NativePlayerViewController: ExternalDisplayClient {
 			moveVideoContainer(to: ExternalDisplayCoordinator.shared.videoHost ?? view)
 		}
 		layoutVideo()
+		if videoContainerView.superview !== previousHost {
+			rendering?.displayLayerDidMove(toDevice: placement == .device)
+		}
 		viewModel.setExternalDisplay(placement)
 	}
 
