@@ -418,10 +418,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
-		// No "did stop" reaches a dropped controller's engine: the snapshot would stay over the next item.
-		endPictureInPictureHandoff()
 		pipController?.stopPictureInPicture()
 		pipController = nil
+		// No "did stop" reaches a dropped controller's engine: the snapshot would stay over the next item. After
+		// the stop, which AVKit announces inside the call: that can start a handoff.
+		endPictureInPictureHandoff()
 		renderer?.stop()
 
 		// Reset state and re-create the mpv handle so a subsequent
@@ -465,10 +466,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	func shutdown() {
 		guard !isShutDown else { return }
 		isShutDown = true
-		endPictureInPictureHandoff()
 		setPictureInPictureAutoStartEnabled(false)
 		pipController?.stopPictureInPicture()
 		pipController = nil
+		endPictureInPictureHandoff()
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
 		if tookMediaSession {
@@ -963,7 +964,7 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, willStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: will stop", type: "Info")
 		#if os(iOS)
-		if pictureInPictureStopIsRestore {
+		if pictureInPictureStopIsRestore, controller === pipController {
 			startPictureInPictureHandoff()
 		}
 		#endif

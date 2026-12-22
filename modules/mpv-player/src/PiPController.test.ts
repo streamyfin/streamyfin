@@ -231,11 +231,25 @@ describe("iOS picture in picture handoff cut short", () => {
   });
 
   // The controller is gone, so a "did stop" still to come never arrives, and the
-  // snapshot would sit over the next item until the backstop.
-  test("ends it when a teardown drops the controller", () => {
-    const destroy = withoutComments(methodSection("func destroy() {", "\n\t}"));
-    expect(destroy).toMatch(
-      /endPictureInPictureHandoff\(\)[\s\S]*pipController = nil/,
+  // snapshot would sit over the next item until the backstop. AVKit announces the
+  // stop inside the call that asks for it, which can start one: it ends after that.
+  test.each(["func destroy() {", "func shutdown() {"])(
+    "ends it once %s has dropped the controller",
+    (start) => {
+      const teardown = withoutComments(methodSection(start, "\n\t}"));
+      expect(teardown).toMatch(
+        /pipController = nil\s*endPictureInPictureHandoff\(\)/,
+      );
+    },
+  );
+
+  // A stop announced after the teardown finds no controller to hear "did stop" from.
+  test("starts none for a controller the engine dropped", () => {
+    const willStop = withoutComments(
+      methodSection("willStopPictureInPicture: Bool) {", "\n\t}"),
+    );
+    expect(willStop).toMatch(
+      /if pictureInPictureStopIsRestore, controller === pipController \{\s*startPictureInPictureHandoff\(\)/,
     );
   });
 
