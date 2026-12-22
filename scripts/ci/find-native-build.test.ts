@@ -228,7 +228,7 @@ describe("readRunContext", () => {
       .mockRejectedValue(new Error("unexpected request"));
   });
   afterEach(() => {
-    fetchMock.mockRestore();
+    jest.restoreAllMocks();
   });
 
   const answerWith = (...pages: string[][]) => {
@@ -292,9 +292,30 @@ describe("readRunContext", () => {
     ).toEqual({ repositoryId: REPO });
   });
 
-  it("fails when the comparison fails, so every app builds in full", async () => {
+  it("keeps develop's builds for a manual run when the comparison fails", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
-    await expect(readRunContext(manualRun)).rejects.toThrow("503");
+    const ctx = await readRunContext(manualRun);
+    const develop = artifact("develop", "2026-11-03T12:00:00Z");
+    const own = artifact("feat/thing", "2026-11-04T12:00:00Z", {
+      headSha: "sha-head",
+    });
+    expect(ctx).toEqual({ repositoryId: REPO });
+    expect(pickSource([own, develop], ctx)).toBe(develop);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("503"));
+  });
+
+  it("fails when a pull request's commits cannot be read", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+    await expect(
+      readRunContext({
+        ...env,
+        GITHUB_EVENT_NAME: "pull_request",
+        PR_NUMBER: "12",
+        PR_HEAD_REF: "feat/thing",
+        PR_HEAD_REPO_ID: String(REPO),
+      }),
+    ).rejects.toThrow("503");
   });
 
   it("reads a pull request's branch and commits", async () => {

@@ -63,7 +63,8 @@ export interface RunContext {
   };
   /**
    * Set on a manual run outside `develop`: the launched commit and those
-   * before it that `develop` does not have.
+   * before it that `develop` does not have. Left out when GitHub does not list
+   * them.
    */
   manualRunCommits?: ReadonlySet<string>;
 }
@@ -185,8 +186,9 @@ const fetchCommitsSinceDevelop = async (
 };
 
 /**
- * Reads what this run may reuse from the workflow's environment. Rejects when
- * GitHub does not answer: the run then finds no source and builds in full.
+ * Reads what this run may reuse from the workflow's environment. Rejects when a
+ * pull request's commits cannot be read: the run then finds no source and builds
+ * in full. A manual run whose commits cannot be read keeps `develop`'s builds.
  */
 export const readRunContext = async (
   env: Record<string, string | undefined>,
@@ -208,11 +210,17 @@ export const readRunContext = async (
     env.GITHUB_EVENT_NAME === "workflow_dispatch" &&
     env.GITHUB_REF_NAME !== TRUSTED_BRANCH
   ) {
-    ctx.manualRunCommits = await fetchCommitsSinceDevelop(
-      repository,
-      env.GITHUB_SHA ?? "",
-      token,
-    );
+    try {
+      ctx.manualRunCommits = await fetchCommitsSinceDevelop(
+        repository,
+        env.GITHUB_SHA ?? "",
+        token,
+      );
+    } catch (error) {
+      console.warn(
+        `::warning::Could not list this branch's commits, so only ${TRUSTED_BRANCH}'s builds are considered. ${error}`,
+      );
+    }
   }
   return ctx;
 };
