@@ -6,7 +6,6 @@ import {
   type CustomHeader,
   hasHeaders,
   normalizeCustomHeaders,
-  optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
 import { writeInfoLog, writeToLog } from "@/utils/log";
 import {
@@ -14,6 +13,7 @@ import {
   updateServerCustomHeaders,
 } from "@/utils/secureCredentials";
 import { stripLegacyRoutePrefix } from "@/utils/serverUrl/legacyRoutePrefix";
+import { fetchProbe } from "@/utils/serverUrl/probes/fetchProbe";
 
 /** Thrown when the server answered but is older than Streamyfin supports. */
 export class ServerTooOldError extends Error {
@@ -179,17 +179,12 @@ export async function checkJellyfinServer(
         if (httpsRefused) throw new HttpNotTriedError();
         break;
       }
-      const response = await fetch(
+      const response = await fetchProbe(
         `${url}/System/Info/Public`,
-        optionsWithOptionalHeaders(
-          { mode: "cors" as const, signal: abort.signal },
-          headers,
-        ),
+        abort.signal,
+        headers,
       );
-      // Given an address it cannot parse, iOS looks for a local file instead
-      // and answers 404 itself: no server said that.
-      answered =
-        url.startsWith("https://") && !response.url?.startsWith("file:");
+      answered = url.startsWith("https://");
       httpsAnswered ||= answered;
       if (!response.ok) {
         failing = response.status >= 500;

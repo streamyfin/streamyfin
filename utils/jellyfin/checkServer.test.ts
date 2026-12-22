@@ -234,7 +234,7 @@ describe("checkJellyfinServer scheme handling", () => {
 
     expect(
       (fetchCalls[0]?.init as { headers?: Record<string, string> })?.headers,
-    ).toEqual({ "CF-Access-Client-Id": "saved" });
+    ).toEqual({ "Accept-Encoding": "gzip", "CF-Access-Client-Id": "saved" });
     expect(persistedHeaders).toEqual([
       { url: "https://host.example", headers: saved },
     ]);
@@ -331,7 +331,7 @@ describe("checkJellyfinServer custom headers", () => {
     const httpCall = fetchCalls.find((c) => c.url.startsWith("http://"));
     expect(
       (httpCall?.init as { headers?: Record<string, string> })?.headers,
-    ).toEqual({ "CF-Access-Client-Id": "abc" });
+    ).toEqual({ "Accept-Encoding": "gzip", "CF-Access-Client-Id": "abc" });
     expect(persistedHeaders).toEqual([
       { url: "http://192.168.1.10:8096", headers: typed },
     ]);
@@ -347,7 +347,7 @@ describe("checkJellyfinServer custom headers", () => {
 
     expect(
       (fetchCalls[0]?.init as { headers?: Record<string, string> })?.headers,
-    ).toEqual({ "CF-Access-Client-Id": "saved" });
+    ).toEqual({ "Accept-Encoding": "gzip", "CF-Access-Client-Id": "saved" });
     expect(persistedHeaders).toHaveLength(0);
   });
 
@@ -403,6 +403,17 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     (json: (init?: RequestInit) => Promise<unknown>) =>
     async (init?: RequestInit) =>
       ({ ok: true, status: 200, json: () => json(init) }) as Response;
+
+  // On Android, a stalled Brotli body holds back the status itself.
+  test("the server is not let answer in Brotli", async () => {
+    routes({ https: async () => okResponse() });
+
+    await check(HOST, secret);
+
+    expect(fetchCalls[0]?.init).toMatchObject({
+      headers: { "Accept-Encoding": "gzip" },
+    });
+  });
 
   // Down rather than refusing: the headers are not what needs checking.
   test.each([
