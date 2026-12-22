@@ -51,6 +51,11 @@ describe("buildSubtitleMenu", () => {
     expect(rows[1].kind).toBe("server");
   });
 
+  test("carries the forced flag for the series memory", () => {
+    const rows = buildSubtitleMenu([sub(3, { IsForced: true }), sub(4)], base);
+    expect(rows.map((r) => r.forced)).toEqual([undefined, true, false]);
+  });
+
   test("orders like jellyfin-web: in-container first, externals last", () => {
     const rows = buildSubtitleMenu(
       [sub(0, { IsExternal: true }), sub(1), sub(2, { IsExternal: true })],
