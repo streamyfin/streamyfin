@@ -330,6 +330,54 @@ describe("the theme of a page, on TV", () => {
     expectOnlyTheme("theme");
   });
 
+  // The next page counts on the start under way and does not make its own.
+  test("plays on a page that joined a start that failed", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockThemes = { series: "theme", episode: "theme" };
+    let failStart = () => {};
+    mockAudioModeGate = new Promise((_, reject) => {
+      failStart = () => reject(new Error("Audio mode refused"));
+    });
+    await openPage("series");
+    await openPage("episode");
+
+    mockAudioModeGate = undefined;
+    failStart();
+    await advance(TV_THEME_FADE_IN_MS);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expectOnlyTheme("theme");
+  });
+
+  test("tries a start that fails only once per page", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockSessionRefused = true;
+    await openPage();
+    await advance(TV_THEME_FADE_IN_MS);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(mockPlayers).toHaveLength(1);
+  });
+
+  // The server can answer for the page underneath after the page on top.
+  test("belongs to the page on top when the one underneath loads late", async () => {
+    mockThemes = { similar: "other", last: "third" };
+    const movie = await openPage("movie");
+    await openPage("similar");
+    const last = await openPage("last");
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+    expectOnlyTheme("third");
+
+    mockThemes = { ...mockThemes, movie: "theme" };
+    await movie.render();
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+    expectOnlyTheme("third");
+
+    await last.unmount();
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+    expectOnlyTheme("other");
+  });
+
   test.each([
     ["the same theme", "other"],
     ["another theme", "last"],

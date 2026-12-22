@@ -7,7 +7,7 @@ import {
   setIsAudioActiveAsync,
 } from "expo-audio";
 import { useAtom } from "jotai";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import {
   TV_THEME_AFTER_VIDEO_MS,
@@ -77,8 +77,12 @@ function fadeVolume(
 // --- Module-level singleton state ---
 let sharedPlayer: AudioPlayer | null = null;
 let currentSongId: string | null = null;
-/** The pages that want a theme, the one opened last at the end. */
-const pages: { startPlayback: () => void }[] = [];
+/**
+ * The pages that want a theme, the one on top at the end. In the order they were
+ * opened, not the order the server answered in.
+ */
+const pages: { order: number; startPlayback: () => void }[] = [];
+let nextPageOrder = 0;
 let activeFade: { cancel: () => void } | null = null;
 let cleanupPromise: Promise<void> | null = null;
 
@@ -134,6 +138,7 @@ export function useTVThemeMusic(itemId: string | undefined) {
   const { settings } = useSettings();
   // The page stays mounted under the player: a video never unmounts it.
   const videoOpen = useIsVideoSessionOpen();
+  const [order] = useState(() => nextPageOrder++);
 
   const enabled =
     Platform.isTV &&
@@ -167,13 +172,14 @@ export function useTVThemeMusic(itemId: string | undefined) {
     const themeItem = themeSongs.Items[0];
     const songId = themeItem.Id!;
 
-    let mounted = true;
+    // Only the page on top may start its theme, and it can change during a wait.
+    const isOnTop = () => pages.at(-1) === page;
 
     const startPlayback = async () => {
       const wait = TV_THEME_AFTER_VIDEO_MS - msSinceVideoSession();
       if (wait > 0) {
         await new Promise((resolve) => setTimeout(resolve, wait));
-        if (!mounted) return;
+        if (!isOnTop()) return;
       }
 
       // Checked again after each wait: another page may have waited too, and
@@ -186,7 +192,7 @@ export function useTVThemeMusic(itemId: string | undefined) {
         activeFade?.cancel();
         activeFade = null;
         await beginCleanup();
-        if (!mounted) return;
+        if (!isOnTop()) return;
       }
 
       const player = createAudioPlayer(null);
@@ -240,16 +246,19 @@ export function useTVThemeMusic(itemId: string | undefined) {
       } catch (e) {
         console.warn("Theme music playback error:", e);
         // A player left here would pass for a theme that plays.
-        if (sharedPlayer === player) beginCleanup();
+        if (sharedPlayer !== player) return;
+        await beginCleanup();
+        // The page on top may have counted on this start: it gets one of its own.
+        if (!isOnTop()) pages.at(-1)?.startPlayback();
       }
     };
 
-    const page = { startPlayback };
+    const page = { order, startPlayback };
     pages.push(page);
-    startPlayback();
+    pages.sort((a, b) => a.order - b.order);
+    if (isOnTop()) startPlayback();
 
     return () => {
-      mounted = false;
       pages.splice(pages.indexOf(page), 1);
 
       // Deferred so that React can process an unmount and a mount of the same
