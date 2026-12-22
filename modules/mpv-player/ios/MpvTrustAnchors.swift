@@ -80,7 +80,9 @@ final class MpvTrustAnchors {
                         anchorsByKey.removeValue(forKey: key)
                         refusalsByKey[key, default: 0] &+= 1
                     }
-                    log("iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
+                    log(anchorsByKey[key] != nil
+                        ? "The stream's server did not answer: keeping the CAs it had"
+                        : "iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
                     return .unavailable
                 }
                 guard refusalsByKey[key, default: 0] == startRefusals else { return nil }

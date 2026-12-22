@@ -180,14 +180,19 @@ enum MpvTlsOptionsTests {
         let videoLeaf = Data([1]), intermediate = Data([2]), videoCA = Data([3]), newCA = Data([4])
         var chain: [Data]?
         var probes: [URL] = []
+        var warnings: [String] = []
         let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { url in
             probes.append(url)
             return chain
-        }, log: { _, _ in })
+        }, log: { message, type in
+            if type == "Warn" { warnings.append(message) }
+        })
+        let refusedLine = "iOS does not trust the stream's server, or could not reach it: mpv will not open it"
 
         let unavailable = MpvTlsOptions.CaFileResolution(path: nil, fromCache: false, anchors: [])
         expect(cache.caFile(for: videoURL), unavailable, "iOS does not trust the video server")
         expect(probes, [videoURL], "only the video server is probed")
+        expect(warnings, [refusedLine], "no answer and nothing cached: the log says mpv will not open it")
         expect(try fileManager.contentsOfDirectory(atPath: directory.path), [], "untrusted video produces no CA file")
 
         chain = [videoLeaf, intermediate, videoCA]
@@ -228,9 +233,12 @@ enum MpvTlsOptionsTests {
         // A network drop fails a load like a changed certificate does. The check after it emptied the cache, and the
         // next load was refused as if iOS did not trust the server.
         probes.removeAll()
+        warnings.removeAll()
         chain = nil
         expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
                "a server that cannot be reached warrants no retry")
+        expect(warnings, ["The stream's server did not answer: keeping the CAs it had"],
+               "the log does not say mpv will not open a server whose CAs are kept")
         expect(probes, [videoURL], "the server was asked again")
         expect(cache.caFile(for: videoURL),
                MpvTlsOptions.CaFileResolution(path: rotatedPath, fromCache: true, anchors: newAnchors),
@@ -239,9 +247,11 @@ enum MpvTlsOptionsTests {
 
         // It did answer, and iOS refuses its certificate now: what iOS trusted before no longer stands.
         probes.removeAll()
+        warnings.removeAll()
         chain = []
         expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
                "a certificate iOS refuses warrants no retry")
+        expect(warnings, [refusedLine], "the log says mpv will not open a server iOS refuses")
         expect(cache.caFile(for: videoURL), unavailable, "the next load is refused")
         expect(probes, [videoURL, videoURL], "after iOS was asked again")
 
