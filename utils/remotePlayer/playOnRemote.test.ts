@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { TFunction } from "i18next";
 import { createStore } from "jotai";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { RemoteTarget } from "@/modules/mpv-player/src/cast";
 import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
@@ -83,7 +84,13 @@ const play = {
 const SEGMENTS = /\/MediaSegments\//;
 const anIntro = () =>
   api.mock.onGet(SEGMENTS).reply(200, {
-    Items: [{ Type: "Intro", StartTicks: 50_000_000, EndTicks: 650_000_000 }],
+    Items: [
+      {
+        Type: "Intro",
+        StartTicks: 5 * JELLYFIN_TICKS_PER_SECOND,
+        EndTicks: 65 * JELLYFIN_TICKS_PER_SECOND,
+      },
+    ],
   });
 const INTRO = { type: "Intro", startSec: 5, endSec: 65, skipMode: "ask" };
 type Shown = { metadata: { itemId: string }; segments: unknown[] };
@@ -136,7 +143,7 @@ const seriesOf = (count: number): BaseItemDto[] =>
     Type: "Episode",
     SeriesId: "series-1",
     IndexNumber: index + 1,
-    RunTimeTicks: 22 * 600_000_000,
+    RunTimeTicks: 22 * 60 * JELLYFIN_TICKS_PER_SECOND,
   }));
 
 const seriesPlay = {
@@ -546,7 +553,11 @@ const lateSegments = () => {
       200,
       {
         Items: [
-          { Type: "Intro", StartTicks: 50_000_000, EndTicks: 650_000_000 },
+          {
+            Type: "Intro",
+            StartTicks: 5 * JELLYFIN_TICKS_PER_SECOND,
+            EndTicks: 65 * JELLYFIN_TICKS_PER_SECOND,
+          },
         ],
       },
     ]);
@@ -716,8 +727,16 @@ test("an item shown from the TV does not wait for its segments", async () => {
 test("the segments follow the user's skip modes", async () => {
   api.mock.onGet(SEGMENTS).reply(200, {
     Items: [
-      { Type: "Intro", StartTicks: 50_000_000, EndTicks: 650_000_000 },
-      { Type: "Outro", StartTicks: 50_000_000_000, EndTicks: 52_000_000_000 },
+      {
+        Type: "Intro",
+        StartTicks: 5 * JELLYFIN_TICKS_PER_SECOND,
+        EndTicks: 65 * JELLYFIN_TICKS_PER_SECOND,
+      },
+      {
+        Type: "Outro",
+        StartTicks: 5_000 * JELLYFIN_TICKS_PER_SECOND,
+        EndTicks: 5_200 * JELLYFIN_TICKS_PER_SECOND,
+      },
     ],
   });
   store.set(settingsAtom, { skipIntro: "none", skipOutro: "ask" } as never);

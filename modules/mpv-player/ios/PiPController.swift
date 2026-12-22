@@ -145,10 +145,11 @@ final class PiPController: NSObject {
         #endif
     }
 
-    func startPictureInPicture() {
+    /// Whether AVKit was asked to start: a refusal here hears nothing back from it.
+    func startPictureInPicture() -> Bool {
         guard let pipController = pipController else {
             Logger.shared.log("PiP: start refused — controller was never created", type: "Error")
-            return
+            return false
         }
         Logger.shared.log(
             "PiP: start requested — supported=\(AVPictureInPictureController.isPictureInPictureSupported()) "
@@ -163,10 +164,11 @@ final class PiPController: NSObject {
         guard pipController.isPictureInPicturePossible else {
             Logger.shared.log(
                 "PiP: start aborted — isPictureInPicturePossible == false", type: "Error")
-            return
+            return false
         }
 
         pipController.startPictureInPicture()
+        return true
     }
     /// A live stream has nowhere to skip to: the window drops its skip
     /// buttons. Its time range follows from the duration the delegate gives.

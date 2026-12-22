@@ -44,6 +44,10 @@ protocol PlayerEngineDelegate: AnyObject {
 	func engine(_ engine: TransportEngine, didChangeLoading isLoading: Bool)
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool)
 	func engine(_ engine: TransportEngine, didBecomeTracksReady ready: Bool)
+	/// AVKit starts opening the picture in picture window, `isRequested` for a start the app asked for (the player's
+	/// button) rather than AVKit's own as the app leaves. "did start", or its failure, follows through
+	/// didChangePictureInPicture.
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool)
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool)
 	func engine(_ engine: TransportEngine, didFailWithError message: String)
 	func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double)
@@ -55,10 +59,17 @@ protocol PlayerEngineDelegate: AnyObject {
 	func engine(_ engine: TransportEngine, requestsSeekTo position: Double)
 	func engine(_ engine: TransportEngine, requestsSeekBy offset: Double)
 	func engine(_ engine: TransportEngine, requestsPlaying playing: Bool)
+	/// The video is about to leave its picture in picture window for the player: a host that closed its screen
+	/// meanwhile shows it again, then answers, false when it could not.
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void)
 }
 
-/// Hosts without position bookkeeping of their own let the engine seek.
+/// Hosts without position bookkeeping of their own let the engine seek, and one whose screen never leaves has it.
 extension PlayerEngineDelegate {
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
+		completion(true)
+	}
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool) {}
 	func engine(_ engine: TransportEngine, requestsPlaying playing: Bool) {
 		if playing { engine.play() } else { engine.pause() }
 	}
@@ -128,6 +139,21 @@ extension TransportEngine {
 	func setNowPlayingMetadata(_ metadata: [String: String]) { setNowPlayingMetadata(metadata, artworkHeaders: nil) }
 }
 
+enum PictureInPictureStart {
+	case idle, starting, expired
+
+	mutating func expire() {
+		if self == .starting { self = .expired }
+	}
+
+	/// A late failure has already been handled by the timeout. A window
+	/// that really opened still needs its screen and controls updated.
+	mutating func finish(opened: Bool) -> Bool {
+		defer { self = .idle }
+		return opened || self != .expired
+	}
+}
+
 /// The face of an engine that draws on this device: the display layer, picture in
 /// picture, background playback, zoom, subtitle rendering and the technical readout.
 /// A remote target has none of it, and the chrome in remote mode never asks for it.
@@ -150,6 +176,11 @@ protocol RenderingEngine: AnyObject {
 	func stopPictureInPicture()
 	func isPictureInPictureSupported() -> Bool
 	func isPictureInPictureActive() -> Bool
+	#if os(iOS)
+	func expirePictureInPictureStart()
+	/// Out of the picture in picture window and back into the player, which stays open.
+	func bringPlayerBackFromPictureInPicture()
+	#endif
 
 	func setSubtitlePosition(_ position: Int)
 	func setSubtitleScale(_ scale: Double)

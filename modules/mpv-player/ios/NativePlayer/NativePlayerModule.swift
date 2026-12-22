@@ -85,6 +85,7 @@ public class NativePlayerModule: Module {
 		Events(
 			"onLoad", "onProgress", "onPlaybackStateChange", "onError",
 			"onTracksReady", "onPictureInPictureChange",
+			"onPlayerScreenChange",
 			"onTrackSelectionRequested", "onSpeedChange",
 			"onQualitySelected", "onSubtitleScaleChange",
 			"onOrientationChangeRequested",
@@ -224,6 +225,13 @@ public class NativePlayerModule: Module {
 		Function("isPresented") { () -> Bool in
 			return self.presented != nil
 		}
+
+		// iPhone and iPad: a player whose screen closed for picture in picture, back full screen.
+		AsyncFunction("showPlayer") {
+			#if os(iOS)
+			self.session?.showPlayer()
+			#endif
+		}.runOnQueue(.main)
 
 		// MARK: - Late-arriving data pushes
 

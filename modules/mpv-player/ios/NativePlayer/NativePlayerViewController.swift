@@ -197,7 +197,8 @@ final class NativePlayerViewController: UIViewController {
 			.removeDuplicates()
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] visible in
-				guard let self else { return }
+				// Closed for picture in picture, the bar is the page's.
+				guard let self, self.isViewVisible else { return }
 				// Deprecated, and knowingly so: RN's required
 				// UIViewControllerBasedStatusBarAppearance=false disables
 				// prefersStatusBarHidden app-wide, so the app-level setter is

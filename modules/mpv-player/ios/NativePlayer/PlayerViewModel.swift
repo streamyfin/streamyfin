@@ -121,6 +121,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	}
 	var emit: ((String, [String: Any]) -> Void)?
 	var onDismissRequested: ((PlayerDismissReason) -> Void)?
+	#if os(iOS)
+	/// The picture in picture window opened or closed, `isRestore` for a close that returns to the player: the session
+	/// moves the screen with it.
+	var onPictureInPictureChanged: ((_ isActive: Bool, _ isRestore: Bool, _ suspended: Bool) -> Void)?
+	/// The window starts opening, `isRequested` for the player's button: the session can move the screen already.
+	var onPictureInPictureWillStart: ((_ isRequested: Bool) -> Void)?
+	/// The session shows the screen again, then answers.
+	var onScreenNeeded: ((_ completion: @escaping (Bool) -> Void) -> Void)?
+	#endif
 	/// Set by the view controller — it owns the orientation mask.
 	var onRotateRequested: (() -> Void)?
 	/// tvOS: set by the view controller — it owns the window's
@@ -567,15 +576,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	/// Losing foreground without PiP withdraws this session from the barrier.
 	/// A window that is still on its way up counts: if it fails to appear,
-	/// the PiP change handler below withdraws instead. So does an external
-	/// display that still shows the video (the device was locked): it follows
-	/// the group.
-	func syncPlayDidEnterBackground() {
+	/// the PiP change handler or the start timeout withdraws instead. So does
+	/// an external display that still shows the video (the device was locked):
+	/// it follows the group.
+	@discardableResult
+	func syncPlayDidEnterBackground() -> Bool {
 		guard isSyncPlayActive, rendering?.isPictureInPictureActive() != true,
 			rendering?.isPictureInPictureStarting != true,
 			externalDisplay != .display
-		else { return }
+		else { return false }
 		withdrawFromSyncPlay()
+		return true
 	}
 
 	private func withdrawFromSyncPlay() {
@@ -2011,19 +2022,32 @@ extension PlayerViewModel: PlayerEngineDelegate {
 
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
 		guard !isTearingDown else { return }
+		let windowWasOpen = isPipActive
 		isPipActive = isActive
 		emit?("onPictureInPictureChange", ["isActive": isActive])
 		#if os(iOS)
-		// PiP was the only reason a backgrounded session stayed in the group.
-		// With its window closed nothing here can answer the next seek, and
-		// the group would wait on this session until iOS suspends the app.
-		// Returning to the app also stops PiP: that is a restore, not a close.
-		if !isActive, isSyncPlayActive, rendering?.pictureInPictureStopIsRestore != true,
-			UIApplication.shared.applicationState == .background {
-			withdrawFromSyncPlay()
-		}
+		// A closed or failed window leaves nobody to follow the group in the
+		// background. Suspend before dismissal so the app can rejoin on return.
+		let isRestore = rendering?.pictureInPictureStopIsRestore == true
+		let suspended = !isActive && isSyncPlayActive && (!windowWasOpen || !isRestore)
+			&& UIApplication.shared.applicationState == .background
+		if suspended { withdrawFromSyncPlay() }
+		onPictureInPictureChanged?(isActive, isRestore, suspended)
 		#endif
 	}
+
+	#if os(iOS)
+	func engine(_ engine: TransportEngine, willStartPictureInPicture isRequested: Bool) {
+		guard !isTearingDown else { return }
+		onPictureInPictureWillStart?(isRequested)
+	}
+
+	func engine(_ engine: TransportEngine, needsScreen completion: @escaping (Bool) -> Void) {
+		// A player that closes has no screen to show: its window just goes.
+		guard !isTearingDown, let onScreenNeeded else { return completion(true) }
+		onScreenNeeded(completion)
+	}
+	#endif
 
 	func engine(_ engine: TransportEngine, didFailWithError message: String) {
 		guard !isTearingDown else { return }

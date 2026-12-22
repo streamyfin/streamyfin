@@ -136,11 +136,37 @@ Home is the one exception, once a session: `useHomeInitialFocus` lets the first 
 the initial focus, at launch, before the user touches the bar. Later Homes, on Android
 TV's presses or after a cache clear remounts it, ask for nothing. Content a page shows
 after the user acted inside it (Search's Discover cards), pushed screens and modals keep
-their preferred focus, because the user has already left the bar. A prompt drawn as an
-overlay in a tab root hands the focus back with `requestTVFocus` when it closes (the
-Switch user row in `settings.tv.tsx`). The learned fact
+their preferred focus, because the user has already left the bar. When the user-switch
+route closes, `settings.tv.tsx` waits for navigation focus before calling
+`requestTVFocus` on the Switch user row. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
 behaves this way.
+
+## Completion gated actions stay focusable
+
+Never flip `disabled` on a TV element in the same state change that asks for its
+focus, and never disable an element the user must reach to finish a flow. A focus
+request whose target is still unfocusable when the commit lands is dropped, and
+nothing retries it. Keep the action focusable in every state: dim it, and guard
+the press so an early activation shows the validation error instead.
+
+```typescript
+// The PIN save button is focusable at every length. The complete PIN alone
+// flips its preferred focus, and the press guard rejects a short PIN.
+<TVSaveButton
+  label={t("save_account.save_button")}
+  disabled={pinCode.length !== 4}
+  hasTVPreferredFocus={pinCode.length === 4}
+  onPress={() => (pinCode.length === 4 ? save() : showError())}
+/>
+```
+
+Beware `accessibilityState.disabled` on Android: it is not metadata there, it
+calls `View.setEnabled(false)` and takes the element out of navigation for real.
+Gate it to iOS, where it is annotation only, or drop it. The learned facts
+`.claude/learned-facts/tv-disabled-flip-swallows-the-focus-request.md` and
+`.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md`
+explain both failures.
 
 ## Focus guides for non adjacent sections
 

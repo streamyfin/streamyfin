@@ -121,3 +121,9 @@ It also lists **render issues** with a 🔴. These don't mean the test failed:
 
 - **Initial updates:** extra renders that happened while the component was mounting, such as an effect that sets state right away.
 - **Redundant updates:** commits that rendered exactly the same output as the one before. These are work React did for nothing, and they're usually the first thing to look at when you want fewer re-renders.
+
+## On-device evidence
+
+Reassure measures the Jest build, not the device. To check a render claim on real hardware, profile the running dev build through the dev server: a development build exposes the React DevTools backend over Metro, and a React DevTools client (the standalone `react-devtools` app's Profiler tab, or an automation tool that attaches through Metro) records commits while the flow is driven — commit count, total render time, and which components rendered and why.
+
+Measure the same flow on the base and on the branch. Check out the base under a running Metro and reload a dev build for a before/after with no native rebuild when the change is JavaScript only. Dev builds render slower than release, so compare the two runs against each other rather than reading absolute numbers.
