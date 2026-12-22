@@ -1167,6 +1167,42 @@ describe("the audio session", () => {
       expect(session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
     });
 
+    // Unlike the phone's engine, which drops it with the track.
+    it("a stop point stays through a track change until the output says otherwise", async () => {
+      const { session, output } = await onTv();
+      const mode = () => session.getSnapshot().sleepTimer.mode;
+      await session.setStopAt(100);
+      output.emit({
+        type: "advanced",
+        fromKey: "k0",
+        fromPositionSeconds: 199.9,
+        toKey: "k1",
+      });
+      await session.next();
+      expect(mode()).toBe("stopAt");
+      output.emit({
+        type: "sleepTimerState",
+        timer: { mode: "off", remainingMs: null },
+      });
+      expect(mode()).toBe("off");
+    });
+
+    it("a TV let go takes its timer along, the end of the track included", async () => {
+      const { session, output } = await onTv();
+      await session.setSleepTimer("endOfTrack");
+      output.calls.length = 0;
+      // It moved to a track no longer in the queue, with nothing after it.
+      session.clearUpcoming();
+      output.emit({
+        type: "advanced",
+        fromKey: "k0",
+        fromPositionSeconds: 199.9,
+        toKey: "k1",
+      });
+      expect(output.callNames()).toEqual(["setUpcoming", "stop"]);
+      expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    });
+
     // The next timer replaces the one the output runs: only off clears it.
     it("a timer replaced is not cleared first, a timer turned off is", async () => {
       const { session, output } = await onTv();

@@ -542,13 +542,20 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearm();
   };
 
-  /** The engine drops its stop point with the entry it was set on. */
+  /** The engine drops its stop point with the entry it was set on; a TV says when its own goes. */
   const dropStopPoint = () => {
-    if (sleep.mode === "stopAt") sleep = { mode: "off", remainingMs: null };
+    if (sleep.mode === "stopAt" && !keepsSleepTimer()) {
+      sleep = { mode: "off", remainingMs: null };
+    }
   };
 
   /** A stop takes the engine's stop point and timer; the end of the track is the session's own. */
   const dropEngineSleep = () => {
+    // A TV let go clears the timer it runs, whichever it is.
+    if (keepsSleepTimer()) {
+      sleep = { mode: "off", remainingMs: null };
+      return;
+    }
     dropStopPoint();
     if (sleep.mode !== "duration") return;
     sleep = { mode: "off", remainingMs: null };
