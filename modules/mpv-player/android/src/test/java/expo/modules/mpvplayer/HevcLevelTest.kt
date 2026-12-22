@@ -6,14 +6,27 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HevcLevelTest {
-    @Test fun theHighestLevelAcrossProfilesAndTiersWins() {
+    @Test fun theHighestMain10LevelAcrossTiersWins() {
         assertEquals(
             183,
             highestHevcLevel(
                 listOf(
-                    Level.HEVCProfileMain to Level.HEVCMainTierLevel51,
+                    Level.HEVCProfileMain10 to Level.HEVCMainTierLevel51,
                     Level.HEVCProfileMain10 to Level.HEVCHighTierLevel61,
                     Level.HEVCProfileMain to Level.HEVCHighTierLevel52,
+                ),
+            ),
+        )
+    }
+
+    // A 10-bit file would otherwise go to a decoder that only takes 8-bit ones that high.
+    @Test fun mainDoesNotRaiseTheMain10Level() {
+        assertEquals(
+            153,
+            highestHevcLevel(
+                listOf(
+                    Level.HEVCProfileMain to Level.HEVCMainTierLevel61,
+                    Level.HEVCProfileMain10 to Level.HEVCMainTierLevel51,
                 ),
             ),
         )

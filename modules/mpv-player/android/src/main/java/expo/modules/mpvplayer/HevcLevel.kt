@@ -19,9 +19,12 @@ private val levelIdc = mapOf(
     Level.HEVCMainTierLevel62 to 186, Level.HEVCHighTierLevel62 to 186,
 )
 
-/** The highest level_idc among a decoder's (profile, level) entries for Main and Main 10. */
-internal fun highestHevcLevel(profileLevels: List<Pair<Int, Int>>): Int? =
-    profileLevels
-        .filter { (profile, _) -> profile == Level.HEVCProfileMain || profile == Level.HEVCProfileMain10 }
-        .mapNotNull { (_, level) -> levelIdc[level] }
-        .maxOrNull()
+/**
+ * The highest level_idc among a decoder's (profile, level) entries. Main 10 answers when it is
+ * declared, as on iOS: the claim covers 8 and 10-bit files alike, and Main may go higher.
+ */
+internal fun highestHevcLevel(profileLevels: List<Pair<Int, Int>>): Int? {
+    fun highest(wanted: Int) =
+        profileLevels.mapNotNull { (profile, level) -> levelIdc[level].takeIf { profile == wanted } }.maxOrNull()
+    return highest(Level.HEVCProfileMain10) ?: highest(Level.HEVCProfileMain)
+}
