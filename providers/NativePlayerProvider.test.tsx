@@ -3462,11 +3462,7 @@ describe("a player whose screen closed for picture in picture", () => {
     expect(showNativePlayer).not.toHaveBeenCalled();
   });
 
-  // The server answers a play in a group before the group starts it: the
-  // window came back with the film it was already playing.
-  test("comes back for the film the viewer starts in its group, once it is loaded", async () => {
-    await mount();
-    await openInWindow();
+  describe("a film the viewer picks in its group", () => {
     const launch = (itemId: string) =>
       act(async () => {
         await player.presentFromRequest(
@@ -3475,18 +3471,68 @@ describe("a player whose screen closed for picture in picture", () => {
         );
       });
 
-    player.returnToPlayer("item-3", { whenLoaded: true });
-    await launch("item-4");
-    expect(showNativePlayer).not.toHaveBeenCalled();
-    await launch("item-3");
-    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+    // The server answers a play in a group before the group starts it: the
+    // window came back with the film it was already playing.
+    test("comes back once that film is loaded, not one already on its way", async () => {
+      await mount();
+      await openInWindow();
+      holdNegotiations();
+      const earlier = await start(() =>
+        player.presentFromRequest(
+          { itemId: "item-4", offline: false },
+          { staysInWindow: true },
+        ),
+      );
+      player.returnToPlayer("item-3", { whenLoaded: true });
+      await releaseNegotiations();
+      await act(async () => void (await earlier.done));
+      expect(showNativePlayer).not.toHaveBeenCalled();
+      await launch("item-3");
+      expect(showNativePlayer).toHaveBeenCalledTimes(1);
 
-    // Asked for once: another member starting it later leaves the window be.
-    await screenIs(true);
-    await screenIs(false);
-    await launch("item-4");
-    await launch("item-3");
-    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+      // Asked for once: another member starting it later leaves the window be.
+      await screenIs(true);
+      await screenIs(false);
+      await launch("item-4");
+      await launch("item-3");
+      expect(showNativePlayer).toHaveBeenCalledTimes(1);
+    });
+
+    // Another member picked right after: the player took the whole screen
+    // much later, when the queue came to the film given up on.
+    test("is given up once the group starts another one", async () => {
+      await mount();
+      await openInWindow();
+      player.returnToPlayer("item-3", { whenLoaded: true });
+      await launch("item-4");
+      await launch("item-3");
+      expect(mockNative.loaded).toHaveLength(2);
+      expect(showNativePlayer).not.toHaveBeenCalled();
+    });
+
+    test("is given up with the group", async () => {
+      const inGroup = async (enabled: boolean) => {
+        mockSyncPlay.enabled = enabled;
+        await view.rerender(
+          <NativePlayerProvider>
+            <Probe />
+          </NativePlayerProvider>,
+        );
+      };
+      const view = await mount();
+      try {
+        await openInWindow();
+        await inGroup(true);
+        player.returnToPlayer("item-3", { whenLoaded: true });
+        await inGroup(false);
+        await inGroup(true);
+        await launch("item-3");
+        expect(mockNative.loaded).toHaveLength(1);
+        expect(showNativePlayer).not.toHaveBeenCalled();
+      } finally {
+        mockSyncPlay.enabled = false;
+      }
+    });
   });
 
   // Loading it again would start it over from the page's saved position.

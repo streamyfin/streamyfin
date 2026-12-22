@@ -661,8 +661,14 @@ const NativePlayerProviderInner: React.FC<{
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
   const screenAwayRef = useRef(false);
-  // The item returnToPlayer still waits for, to bring that screen back.
-  const returnForItemRef = useRef<string | null>(null);
+  // The item returnToPlayer still waits for, to bring that screen back, and
+  // the last play request when it was asked for.
+  const returnForItemRef = useRef<{ itemId: string; token: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!syncPlay.enabled) returnForItemRef.current = null;
+  }, [syncPlay.enabled]);
   // The orientation the player holds: the setting's, or its rotate button's.
   const playerOrientationRef =
     useRef<Settings["defaultVideoOrientation"]>(undefined);
@@ -1773,8 +1779,14 @@ const NativePlayerProviderInner: React.FC<{
       if (!aliveRef.current || sessionRef.current !== session) return true;
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
-      const awaited = returnForItemRef.current === session.item.Id;
-      if (awaited) returnForItemRef.current = null;
+      const wanted = returnForItemRef.current;
+      const awaited = !!wanted && wanted.itemId === session.item.Id;
+      // Another video the group asked for since takes the place of that one.
+      const supplanted =
+        !!wanted &&
+        token > wanted.token &&
+        session.item.Id !== previous?.item.Id;
+      if (awaited || supplanted) returnForItemRef.current = null;
       if ((options.opensPlayer || awaited) && screenAwayRef.current)
         void showNativePlayer();
       // Empty the legacy single-slot state before playback starts: it is
@@ -1859,7 +1871,10 @@ const NativePlayerProviderInner: React.FC<{
       const session = sessionRef.current;
       if (!session || !screenAwayRef.current) return false;
       if (itemId !== session.item.Id) {
-        if (options?.whenLoaded) returnForItemRef.current = itemId ?? null;
+        if (options?.whenLoaded)
+          returnForItemRef.current = itemId
+            ? { itemId, token: playRequestTokenRef.current }
+            : null;
         return false;
       }
       void showNativePlayer();
