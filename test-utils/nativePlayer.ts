@@ -30,6 +30,8 @@ export interface NativePlayerDoubleState {
   remoteUpdateAnswer: boolean;
   /** Configs handed to `presentAudioPlayer`, in order. */
   audioPresented: unknown[];
+  /** When set, `presentAudioPlayer` rejects with it, as a native refusal does. */
+  audioRefusal: Error | null;
   /** Configs handed to `updateAudioPlayer`, in order. */
   audioUpdates: unknown[];
   /** What `updateAudioPlayer` answers: false is no audio screen up. */
@@ -65,6 +67,7 @@ export const createNativePlayerDoubleState = (): NativePlayerDoubleState => ({
   notices: [],
   remoteUpdateAnswer: true,
   audioPresented: [],
+  audioRefusal: null,
   audioUpdates: [],
   audioUpdateAnswer: true,
   audioPositions: [],
@@ -109,6 +112,8 @@ export const nativePlayerDoubleModule = (
     return state().remoteUpdateAnswer;
   }),
   presentAudioPlayer: jest.fn(async (config: unknown) => {
+    const refusal = state().audioRefusal;
+    if (refusal) throw refusal;
     state().audioPresented.push(config);
   }),
   updateAudioPlayer: jest.fn(async (config: unknown) => {

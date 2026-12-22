@@ -4,3 +4,6 @@
  * an edge as it nears it (LIST_EDGE_THRESHOLD in PlayerConstants.kt).
  */
 export const AUDIO_PLAYER_LIST_WINDOW = 400;
+
+/** A list row's image, in points, which its request is sized from (LIST_IMAGE_DP in PlayerConstants.kt, listImageSize in PlayerConstants.swift). */
+export const AUDIO_PLAYER_LIST_IMAGE_SIZE = 40;

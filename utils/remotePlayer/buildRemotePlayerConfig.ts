@@ -100,6 +100,15 @@ export const buildRemoteTrackMenus = (params: {
   };
 };
 
+/** The native layout's largest artwork box, on the screen's short side: its width upright, however it is held now. */
+export const remoteArtworkMax = () => {
+  const screen = Dimensions.get("screen");
+  return Math.max(
+    REMOTE_ARTWORK_MAX,
+    Math.min(screen.width, screen.height) * REMOTE_PORTRAIT_ARTWORK_MAX_SHARE,
+  );
+};
+
 /**
  * The remote screen's image and its shape. An episode shows the wide image the Continue Watching cards show, which
  * the user's `useEpisodeImagesForNextUp` setting picks: its own, or its series' (the default); anything else shows
@@ -107,12 +116,7 @@ export const buildRemoteTrackMenus = (params: {
  */
 const remoteMetadata = (item: BaseItemDto, api: Api, settings: Settings) => {
   const metadata = buildMetadata(item, api);
-  // The native layout's largest box upright, on the screen's short side: its width upright, however it is held now.
-  const screen = Dimensions.get("screen");
-  const artworkMax = Math.max(
-    REMOTE_ARTWORK_MAX,
-    Math.min(screen.width, screen.height) * REMOTE_PORTRAIT_ARTWORK_MAX_SHARE,
-  );
+  const artworkMax = remoteArtworkMax();
   if (item.Type !== "Episode") {
     const artworkAspectRatio =
       item.PrimaryImageAspectRatio || REMOTE_POSTER_RATIO;

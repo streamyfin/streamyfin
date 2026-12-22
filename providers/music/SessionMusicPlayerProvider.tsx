@@ -2,14 +2,9 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtomValue } from "jotai";
 import type React from "react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import useRouter from "@/hooks/useAppRouter";
+import { useSleepCountdown } from "@/hooks/useSleepCountdown";
 import { dismissOutputPicker } from "@/modules/mpv-player/src/cast";
 import { getLocalPath } from "@/providers/AudioStorage";
 import {
@@ -28,7 +23,6 @@ import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
 import { logAndCaptureError } from "@/utils/log";
 
 /**
@@ -39,8 +33,6 @@ import { logAndCaptureError } from "@/utils/log";
  */
 
 const NO_ENTRIES: SessionEntry[] = [];
-
-const SLEEP_COUNTDOWN_TICK_MS = 1_000;
 
 const subscribeSnapshot = (listener: () => void) =>
   audioSession.subscribe(listener);
@@ -77,41 +69,6 @@ const placesIn = (current: BaseItemDto[], next: BaseItemDto[]) => {
       ),
     );
   });
-};
-
-/**
- * What is left of a duration timer, counted down on screen; the engine keeps
- * the real one, which counts played time only: the countdown stops with the
- * music, and a timer set again (`generation`) starts over.
- */
-const useSleepCountdown = (
-  timer: SleepTimer,
-  playing: boolean,
-  generation: number,
-): SleepTimer => {
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const remaining = timer.mode === "duration" ? timer.remainingMs : null;
-  // A new timer, even of the same time, starts the count over.
-  useEffect(() => {
-    setElapsedMs(0);
-  }, [generation, remaining]);
-  useEffect(() => {
-    if (remaining === null || !playing) return;
-    // Counted from the clock: in the background the ticks stop, the music not.
-    let last = Date.now();
-    const interval = setInterval(() => {
-      const now = Date.now();
-      const step = now - last;
-      last = now;
-      setElapsedMs((elapsed) => elapsed + step);
-    }, SLEEP_COUNTDOWN_TICK_MS);
-    return () => clearInterval(interval);
-  }, [remaining, playing]);
-  if (timer.mode !== "duration") return timer;
-  return {
-    ...timer,
-    remainingMs: Math.max(0, timer.remainingMs - elapsedMs),
-  };
 };
 
 export const SessionMusicPlayerProvider: React.FC<{

@@ -73,6 +73,9 @@ const RemoteTargetMemory = Platform.isTV
 const RemotePlayerController = Platform.isTV
   ? null
   : require("@/components/cast/RemotePlayerController").RemotePlayerController;
+const AudioPlayerController = Platform.isTV
+  ? null
+  : require("@/components/audio/AudioPlayerController").AudioPlayerController;
 const OutputPickerActions = Platform.isTV
   ? null
   : require("@/components/cast/OutputPickerActions").OutputPickerActions;
@@ -391,6 +394,9 @@ function Layout() {
                                         )}
                                         {RemotePlayerController && (
                                           <RemotePlayerController />
+                                        )}
+                                        {AudioPlayerController && (
+                                          <AudioPlayerController />
                                         )}
                                         {OutputPickerActions && (
                                           <OutputPickerActions />
