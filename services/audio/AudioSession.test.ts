@@ -673,6 +673,24 @@ describe("the audio session", () => {
     expect(second.reports()).toEqual(["start k1 420000000"]);
   });
 
+  // The app killed right after a jump reopened the new track at the old one's place.
+  it("a track that starts is stored at its own position, not at the one before it", async () => {
+    const { session, output } = setup();
+    await session.playEntries("book", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "paused", 42));
+
+    await session.jumpToIndex(1);
+    const jumped = setup().session;
+    expect(jumped.getSnapshot().index).toBe(1);
+    expect(jumped.getPosition()).toBe(0);
+
+    await session.playEntries("book", items("c"), {
+      index: 0,
+      startSeconds: 30,
+    });
+    expect(setup().session.getPosition()).toBe(30);
+  });
+
   it("a new output takes over at the position, and the old one stops", async () => {
     const { session, output, reset } = setup();
     await session.playEntries("music", items("a", "b"), { index: 0 });

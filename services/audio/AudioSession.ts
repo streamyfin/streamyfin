@@ -495,6 +495,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     loadingKey = entry.key;
     playWhenReady = play;
     position = startSeconds;
+    // The queue was stored with the position of the entry before.
+    writeStored();
     durationSeconds = ticksToSecondsExact(entry.item.RunTimeTicks);
     armedMedia = {};
     updateLease();
