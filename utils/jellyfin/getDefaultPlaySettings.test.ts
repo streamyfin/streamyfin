@@ -413,6 +413,39 @@ describe("subtitle mode", () => {
       expect(result.subtitleIndex).toBe(4);
     });
 
+    // No preferred language is the setting everyone starts with. The server
+    // then takes any full track, and so does the app when none of them matches.
+    test.each([
+      ["Always", undefined],
+      ["Smart", undefined],
+      ["Always", "deu"],
+      ["Smart", "deu"],
+    ])("%s with preference %s falls back to the full track", (mode, code) => {
+      const result = getDefaultPlaySettings(
+        episode(source(flagged, { audio: 0, subtitle: 3 })),
+        settingsWith({
+          subtitleMode: mode as never,
+          ...(code && { defaultSubtitleLanguage: lang(code) }),
+        }),
+      );
+      expect(result.subtitleIndex).toBe(4);
+    });
+
+    test.each(["Always", "Smart"])(
+      "%s without a preference still shows a forced track that is alone",
+      (mode) => {
+        const result = getDefaultPlaySettings(
+          episode(
+            source([audio(0, "eng"), sub(3, "fra", { IsForced: true })], {
+              audio: 0,
+            }),
+          ),
+          settingsWith({ subtitleMode: mode as never }),
+        );
+        expect(result.subtitleIndex).toBe(3);
+      },
+    );
+
     test("the forced track is still taken when it is the only match", () => {
       const result = getDefaultPlaySettings(
         episode(

@@ -105,6 +105,10 @@ function applySubtitleMode(
 ): number {
   const subtitleStreams = streams.filter((s) => s.Type === "Subtitle");
   const mode = settings.subtitleMode ?? SubtitlePlaybackMode.Default;
+  // Always and Smart fall back to it when no track matches the preferred
+  // language, or none is set: a forced track only when there is no full one.
+  const firstFull =
+    subtitleStreams.find((s) => !s.IsForced) ?? subtitleStreams[0];
 
   switch (mode) {
     case SubtitlePlaybackMode.None:
@@ -134,8 +138,7 @@ function applySubtitleMode(
         "last",
       );
       if (alwaysMatch !== undefined) return alwaysMatch;
-      // Fallback to first available or current default
-      return subtitleStreams[0]?.Index ?? defaultIndex;
+      return firstFull?.Index ?? defaultIndex;
     }
 
     case SubtitlePlaybackMode.Smart: {
@@ -153,7 +156,7 @@ function applySubtitleMode(
         "Subtitle",
         "last",
       );
-      return smartMatch ?? subtitleStreams[0]?.Index ?? -1;
+      return smartMatch ?? firstFull?.Index ?? -1;
     }
     default:
       // Use language preference if set, else keep Jellyfin default
