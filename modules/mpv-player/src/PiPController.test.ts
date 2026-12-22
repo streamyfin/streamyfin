@@ -30,6 +30,9 @@ const engineInitializer =
     )[0] ?? "";
 const methodSection = (start: string, end: string) =>
   engineSource.split(start, 2)[1]?.split(end, 1)[0] ?? "";
+// A call that is only commented out must not satisfy a spec.
+const withoutComments = (code: string) =>
+  code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*/g, "");
 const playbackRestartMethod = methodSection(
   "func rendererPlaybackDidRestart(",
   "\n\tfunc rendererDidReachEnd(",
@@ -224,10 +227,12 @@ describe("iOS picture in picture clock", () => {
     })
       .filter((file) => file.endsWith(".swift"))
       .flatMap((file) =>
-        timebaseWrites(readFileSync(join(iosDirectory, file), "utf8")),
+        timebaseWrites(
+          withoutComments(readFileSync(join(iosDirectory, file), "utf8")),
+        ),
       );
     const setup =
-      source
+      withoutComments(source)
         .split("private func setupTimebase() {", 2)[1]
         ?.split("\n    }")[0] ?? "";
 
@@ -243,7 +248,8 @@ describe("iOS picture in picture clock", () => {
   test.each(["willStartPictureInPicture", "didStartPictureInPicture"])(
     "hands AVKit the time range at %s",
     (callback) => {
-      expect(methodSection(`${callback}: Bool) {`, "\n\t}")).toContain(
+      const section = methodSection(`${callback}: Bool) {`, "\n\t}");
+      expect(withoutComments(section)).toContain(
         "pipController?.updatePlaybackState(force: true)",
       );
     },
