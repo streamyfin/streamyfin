@@ -44,3 +44,11 @@ export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;
 // When raw ETA diverges from the smoothed EMA by more than this factor, snap to the current ETA
 // so the card never shows an ETA that contradicts its displayed speed.
 export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;
+
+// Storage keys of the downloads store (providers/Downloads/store). Each record and each request
+// has a key of its own, the prefix followed by its id, so a change writes that one entry instead
+// of every download.
+export const DOWNLOAD_RECORD_KEY_PREFIX = "downloads.v3.record.";
+export const DOWNLOAD_REQUEST_KEY_PREFIX = "downloads.v3.request.";
+// The ids in the store, in the order they were added.
+export const DOWNLOAD_STORE_INDEX_KEY = "downloads.v3.index";
