@@ -261,13 +261,10 @@ describe("getStreamUrl forcing the original file", () => {
   );
 
   // No transcode is coming to draw the picture subtitle (2) into the video.
-  test.each(ITEMS)(
-    "lists no subtitle to burn in for a $Type",
-    async (item) => {
-      expect((await negotiate(item, true)).listed).toEqual([0, 1]);
-      expect((await negotiate(item, false)).listed).toEqual([0, 1, 2]);
-    },
-  );
+  test.each(ITEMS)("lists no subtitle to burn in for a $Type", async (item) => {
+    expect((await negotiate(item, true)).listed).toEqual([0, 1]);
+    expect((await negotiate(item, false)).listed).toEqual([0, 1, 2]);
+  });
 
   // A server policy can hand out a TranscodingUrl all the same.
   test("keeps it when a transcode comes after all", async () => {
