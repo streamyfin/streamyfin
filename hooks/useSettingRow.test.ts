@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { createElement, type PropsWithChildren, Suspense, use } from "react";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import type { Settings } from "@/utils/atoms/settings";
@@ -123,6 +124,32 @@ describe("a set kept from an earlier render", () => {
 
     expect(current).toHaveBeenCalledWith({ subtitleMode: "Always" });
     expect(updateMediaSettings).not.toHaveBeenCalled();
+  });
+
+  // React can run a render and drop it, here because it suspends: the page on
+  // screen is still the one before, with its row hidden.
+  it("ignores a render that never reached the screen", async () => {
+    const pending = new Promise<never>(() => {});
+    const { result, rerender } = await renderHook(
+      ({ env, suspends }: { env: SettingRowEnv; suspends: boolean }) => {
+        const row = useSettingRow("syncPlayIgnoreWait", env);
+        if (suspends) use(pending);
+        return row;
+      },
+      {
+        initialProps: { env: { ...ENV, syncPlay: false }, suspends: false },
+        wrapper: ({ children }: PropsWithChildren) =>
+          createElement(Suspense, { fallback: null }, children),
+      },
+    );
+    const shownSet = result.current.set;
+
+    await rerender({ env: ENV, suspends: true });
+    await act(async () => shownSet(!defaultValues.syncPlayIgnoreWait));
+
+    expect(store.get(settingsAtom)?.syncPlayIgnoreWait).toBe(
+      defaultValues.syncPlayIgnoreWait,
+    );
   });
 });
 
