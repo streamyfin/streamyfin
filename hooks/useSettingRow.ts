@@ -1,5 +1,5 @@
 import { useAtomValue, useStore } from "jotai";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { Platform } from "react-native";
 import {
   effectiveSettingsAtom,
@@ -89,8 +89,11 @@ export const useSettingRow = <K extends SettingKey>(
   const { settings, updateSettings, pluginSettings } = useSettings();
   const stored = useAtomValue(settingsAtom);
   const { syncPlay, serverVersion } = env;
+  // Kept once on screen: React can drop a render, and its env with it.
   const latestEnv = useRef(env);
-  latestEnv.current = env;
+  useLayoutEffect(() => {
+    latestEnv.current = env;
+  }, [env]);
   const loading = env.loading?.has(key) === true;
 
   const state = useMemo(

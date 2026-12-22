@@ -68,6 +68,13 @@ export const SelectRow = ({
 };
 
 const styles = StyleSheet.create({
-  trigger: { ...VALUE_AND_CHEVRON, paddingVertical: 6, paddingLeft: 12 },
+  // No padding on the left: the row already spaces the control from its title,
+  // and the value needs that width to stay on one line.
+  trigger: {
+    ...VALUE_AND_CHEVRON,
+    justifyContent: "flex-end",
+    minWidth: 44,
+    paddingVertical: 6,
+  },
   value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },
 });

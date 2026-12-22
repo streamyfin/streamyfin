@@ -10,7 +10,7 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
-import { Platform, StyleSheet } from "react-native";
+import { Dimensions, Platform, StyleSheet } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -472,6 +472,68 @@ it("keeps the mention inside its row", async () => {
   ).toBeTruthy();
 });
 
+// Jest has no layout: the widths are measured, and the styles the row draws say
+// whether they fit. In French the value took two lines, with room for one.
+describe("beside its title, on a 390 pt phone", () => {
+  const CARD_WIDTH = 390 - 2 * 16;
+  // "Demander avant de passer", 14 pt in the iPhone's system font.
+  const VALUE_WIDTH = 173;
+  const jestWindow = Dimensions.get("window");
+  // Jest's own window has the text at twice its size, which stacks the row.
+  beforeEach(() =>
+    Dimensions.set({ window: { ...jestWindow, width: 390, fontScale: 1 } }),
+  );
+  afterEach(() => Dimensions.set({ window: jestWindow }));
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    ["select", "chevron-expand-sharp", () => renderRow("skipIntro")],
+    [
+      "multiselect",
+      "chevron-expand-sharp",
+      () => renderRow("hiddenHomeHeroSections"),
+    ],
+    [
+      "link",
+      "chevron-forward",
+      () => render(<LinkRow id='l' title='Logs' value='12' href='/settings' />),
+    ],
+  ])(
+    "keeps the value of a %s row on one line",
+    async (_kind, name, renderIt) => {
+      await renderIt();
+      const [chevron] = screen.getAllByTestId(`icon-${name}`, {
+        includeHiddenElements: true,
+      });
+      const control = StyleSheet.flatten(chevron.parent?.props.style);
+      let side = chevron.parent;
+      while (side && StyleSheet.flatten(side.props.style)?.maxWidth !== "60%")
+        side = side.parent;
+      const row = StyleSheet.flatten(side?.parent?.props.style);
+
+      const room = (CARD_WIDTH - 2 * row.paddingHorizontal) * 0.6;
+      const wanted =
+        (control.paddingLeft ?? 0) +
+        VALUE_WIDTH +
+        control.gap +
+        chevron.props.size;
+      // A whole point to spare: the layout rounds to the pixel.
+      expect(wanted).toBeLessThanOrEqual(room - 1);
+    },
+  );
+
+  it("leaves a menu with a short value wide enough to tap", async () => {
+    await renderRow("skipIntro");
+    const [chevron] = screen.getAllByTestId("icon-chevron-expand-sharp", {
+      includeHiddenElements: true,
+    });
+
+    expect(StyleSheet.flatten(chevron.parent?.props.style)).toMatchObject({
+      minWidth: 44,
+      justifyContent: "flex-end",
+    });
+  });
+});
+
 describe("at the largest text size of the system", () => {
   // Hidden elements too: on iOS an unseen copy of the trigger sizes the menu.
   const icons = (name: string) =>
@@ -490,6 +552,37 @@ describe("at the largest text size of the system", () => {
       StyleSheet.flatten(mention.props.style).fontSize,
     );
   });
+
+  // At three and a half times its size the lock left "l'administrateur" too
+  // little room, and the word was cut before its last letter.
+  it.each([390, 375])(
+    "leaves the mention's longest word whole on a %i pt phone",
+    async (phoneWidth) => {
+      // 12 pt at the iPhone's largest text size, and the word drawn at it.
+      const LARGEST_SCALE = 3.571;
+      const WORD_WIDTH = 283;
+      lock("skipIntro", "ask");
+      await renderRow("skipIntro");
+      const [padlock] = icons("lock-closed");
+      const { gap } = StyleSheet.flatten(padlock.parent?.props.style);
+
+      const scale = Math.min(
+        LARGEST_SCALE,
+        padlock.props.maxFontSizeMultiplier ?? Number.POSITIVE_INFINITY,
+      );
+      // The card's margins and the row's, 16 each side.
+      const room = phoneWidth - 4 * 16;
+      expect(scale).toBeGreaterThanOrEqual(1.5);
+      expect(padlock.props.size * scale + gap + WORD_WIDTH).toBeLessThanOrEqual(
+        room - 1,
+      );
+      // The mention itself follows the system all the way.
+      expect(
+        screen.getByText(en.home.settings.disabled_by_admin).props
+          .maxFontSizeMultiplier,
+      ).toBeUndefined();
+    },
+  );
 
   // Yoga sizes a row of its own width to its content, past the space it is
   // given: a value that wraps took all of it and pushed the chevron over the
