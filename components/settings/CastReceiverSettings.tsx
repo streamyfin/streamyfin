@@ -5,13 +5,13 @@ import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
-import DisabledSetting from "@/components/settings/DisabledSetting";
 import type { CastReceiverChannel } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { useSettings } from "@/utils/atoms/settings";
 import { effectiveReceiverChannel } from "@/utils/cast/receiverChannel";
 import { ListGroup } from "../list/ListGroup";
 import { ListItem } from "../list/ListItem";
+import { LockNotice } from "./rows/RowFrame";
 
 // Each channel and the label it is offered under. The plugin's settings manifest reads this record too, so the
 // admin's list holds the same channels as this one.
@@ -57,44 +57,54 @@ export const CastReceiverSettings: React.FC = () => {
     t(CHANNEL_LABEL_KEYS[option]);
 
   return (
-    <DisabledSetting disabled={locked}>
-      <ListGroup
-        title={t("home.settings.cast_receiver.title")}
-        description={
-          <View className='gap-1'>
-            <Text className='text-[#8E8D91] text-xs'>
-              {t("home.settings.cast_receiver.beta_warning")}
-            </Text>
-            <Text className='text-[#8E8D91] text-xs'>
-              {Platform.OS === "ios"
-                ? t("home.settings.cast_receiver.applies_next_launch")
-                : t("home.settings.cast_receiver.ends_cast_in_progress")}
-            </Text>
-          </View>
-        }
-        className='mb-4'
+    <View>
+      <View
+        pointerEvents={locked ? "none" : "auto"}
+        style={{ opacity: locked ? 0.5 : 1 }}
       >
-        <ListItem title={version}>
-          <PlatformDropdown
-            title={version}
-            trigger={<Trigger label={labelOf(channel)} />}
-            accessibilityLabel={version}
-            accessibilityValue={labelOf(channel)}
-            groups={[
-              {
-                options: CHANNELS.map((option) => ({
-                  type: "radio" as const,
-                  label: labelOf(option),
-                  value: option,
-                  selected: option === channel,
-                  onPress: () =>
-                    updateSettings({ castReceiverChannel: option }),
-                })),
-              },
-            ]}
-          />
-        </ListItem>
-      </ListGroup>
-    </DisabledSetting>
+        <ListGroup
+          title={t("home.settings.cast_receiver.title")}
+          description={
+            <View className='gap-1'>
+              <Text className='text-[#8E8D91] text-xs'>
+                {t("home.settings.cast_receiver.beta_warning")}
+              </Text>
+              <Text className='text-[#8E8D91] text-xs'>
+                {Platform.OS === "ios"
+                  ? t("home.settings.cast_receiver.applies_next_launch")
+                  : t("home.settings.cast_receiver.ends_cast_in_progress")}
+              </Text>
+            </View>
+          }
+          className='mb-4'
+        >
+          <ListItem title={version} disabled={locked}>
+            <PlatformDropdown
+              title={version}
+              disabled={locked}
+              trigger={<Trigger label={labelOf(channel)} />}
+              accessibilityLabel={version}
+              accessibilityValue={labelOf(channel)}
+              groups={[
+                {
+                  options: CHANNELS.map((option) => ({
+                    type: "radio" as const,
+                    label: labelOf(option),
+                    value: option,
+                    selected: option === channel,
+                    onPress: () =>
+                      updateSettings({ castReceiverChannel: option }),
+                  })),
+                },
+              ]}
+            />
+          </ListItem>
+        </ListGroup>
+      </View>
+      {/* Full strength under the greyed group: it says why. */}
+      {locked ? (
+        <LockNotice text={t("home.settings.disabled_by_admin")} locked />
+      ) : null}
+    </View>
   );
 };

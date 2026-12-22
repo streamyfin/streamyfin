@@ -154,7 +154,7 @@ test("a channel the admin locked takes no change here", async () => {
     castReceiverChannel: { locked: true, value: "stable" },
   };
   await render(<CastReceiverSettings />);
-  expect(screen.getByText("Disabled by admin")).toBeTruthy();
+  expect(screen.getByText("home.settings.disabled_by_admin")).toBeTruthy();
   expect(
     screen.getByLabelText(`${VERSION} / ${STABLE} (selected)`),
   ).toBeTruthy();
