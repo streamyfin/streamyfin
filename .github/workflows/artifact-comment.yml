@@ -598,6 +598,12 @@ jobs:
                     }
                     if (created) {
                       console.log(`✅ Comment ${created.id} was already created on PR #${pr.number}`);
+                      await github.rest.issues.updateComment({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        comment_id: created.id,
+                        body: commentBody
+                      });
                       break;
                     }
                     if (attempt === 3) throw createError;
