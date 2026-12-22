@@ -279,11 +279,16 @@ const TVPosterCardContentComponent: React.FC<
           )}
           {trailingText && (
             <>
-              <Text
-                style={{ fontSize: resolvedCalloutFontSize, color: textColor }}
-              >
-                •
-              </Text>
+              {!!episodeLabel && (
+                <Text
+                  style={{
+                    fontSize: resolvedCalloutFontSize,
+                    color: textColor,
+                  }}
+                >
+                  •
+                </Text>
+              )}
               <Text
                 numberOfLines={1}
                 style={{

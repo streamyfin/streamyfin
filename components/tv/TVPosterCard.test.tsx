@@ -236,6 +236,59 @@ describe("the episode number of a card", () => {
     await renderEpisode(season, episode);
 
     expect(screen.getByText("Pilot")).toBeTruthy();
-    expect(screen.queryByText(/^S|E\d|null|undefined/)).toBeNull();
+    expect(screen.queryByText(/^S/)).toBeNull();
+    expect(screen.queryByText(/E\d/)).toBeNull();
+    expect(screen.queryByText(/null|undefined/)).toBeNull();
   });
+});
+
+// With no number before it, the bullet led the line: "• 1m".
+describe("the bullet between the episode number and the text after it", () => {
+  const renderEpisode = (
+    IndexNumber: number | null,
+    displayShowName: boolean,
+  ) =>
+    render(
+      <TVPosterCard
+        item={{
+          Id: "e1",
+          Name: "Pilot",
+          SeriesName: "One Piece",
+          Type: "Episode",
+          ParentIndexNumber: 1,
+          IndexNumber,
+          RunTimeTicks: 600_000_000,
+        }}
+        orientation='horizontal'
+        displayShowName={displayShowName}
+        onPress={() => {}}
+      />,
+    );
+
+  test.each([
+    ["duration", false, "1m"],
+    ["episode name", true, "Pilot"],
+  ])(
+    "is left out before the %s without a number",
+    async (_name, displayShowName, trailing) => {
+      await renderEpisode(null, displayShowName);
+
+      expect(screen.getByText(trailing)).toBeTruthy();
+      expect(screen.queryByText("•")).toBeNull();
+    },
+  );
+
+  test.each([
+    ["duration", false, "1m"],
+    ["episode name", true, "Pilot"],
+  ])(
+    "stays between the number and the %s",
+    async (_name, displayShowName, trailing) => {
+      await renderEpisode(2, displayShowName);
+
+      expect(screen.getByText("S1:E2")).toBeTruthy();
+      expect(screen.getByText("•")).toBeTruthy();
+      expect(screen.getByText(trailing)).toBeTruthy();
+    },
+  );
 });
