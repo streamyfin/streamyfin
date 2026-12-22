@@ -51,6 +51,12 @@ const renderAutoLogin = () =>
     </Provider>,
   );
 
+const switchTo = (Id: string) =>
+  act(async () => {
+    store.set(mockSeerrUserAtom, undefined);
+    store.set(userAtom, { Id, Name: Id } as never);
+  });
+
 // A password sign-in brings the plugin's Seerr address with its refresh, which
 // starts this component while that sign-in is still running Quick Connect for
 // the same user. Both ran, and opened two Seerr sessions for one user.
@@ -183,6 +189,43 @@ describe("signing in to Seerr at launch", () => {
     await waitFor(() =>
       expect(store.get(mockSeerrUserAtom)).toEqual({ id: 8 }),
     );
+  });
+
+  // Leaving cuts the sign-in on its way. The cut one may not have ended yet
+  // when its account is back.
+  test.each([
+    ["has ended", true],
+    ["is still ending", false],
+  ])(
+    "tries again for an account whose sign-in was cut and %s",
+    async (_what, ended) => {
+      const { promise, reject } = Promise.withResolvers<undefined>();
+      mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+      await renderAutoLogin();
+      await switchTo("next");
+      if (ended) await act(async () => reject(new Error("canceled")));
+      expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+
+      mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+      await switchTo("user");
+
+      await waitFor(() =>
+        expect(store.get(mockSeerrUserAtom)).toEqual({ id: 7 }),
+      );
+      expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+      if (!ended) await act(async () => reject(new Error("canceled")));
+      expect(store.get(mockSeerrUserAtom)).toEqual({ id: 7 });
+    },
+  );
+
+  test("does not try again for an account whose sign-in failed", async () => {
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    await renderAutoLogin();
+
+    await switchTo("next");
+    await switchTo("user");
+
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
   });
 
   // A sign-out or an account switch clears the Seerr data, and a sign-in still

@@ -36,8 +36,12 @@ export const SeerrAutoLogin: React.FC = () => {
   const { seerrUser, setSeerrUser } = useSeerr();
 
   // One attempt per app run. A failed sign-in must not become a retry loop
-  // against the user's server.
-  const attempted = useRef(false);
+  // against the user's server. One cut because its account left never got its
+  // answer: it is given back to that account, and to no other.
+  const attempt = useRef<{
+    userId: string;
+    state: "running" | "spent" | "cut";
+  } | null>(null);
 
   const serverUrl = settings?.seerrServerUrl;
   // The user's own Seerr gets neither the password kept for the plugin's nor
@@ -56,7 +60,11 @@ export const SeerrAutoLogin: React.FC = () => {
   const signingIn = useAtomValue(seerrSignInsAtLoginAtom);
 
   useEffect(() => {
-    if (!settingsLoaded || attempted.current) return;
+    const last = attempt.current;
+    // Seen here as well as when it ends: its account can be back before that.
+    if (last?.state === "running" && last.userId !== userId) last.state = "cut";
+    if (last && (last.state !== "cut" || last.userId !== userId)) return;
+    if (!settingsLoaded) return;
     // Plugin-provided URL only — see the note above.
     if (!enabled || apiKey || !onPluginSeerr) return;
     if (!serverUrl || !username || !userId) return;
@@ -74,7 +82,12 @@ export const SeerrAutoLogin: React.FC = () => {
     const jellyfinUrl = storage.getString("serverUrl");
     if (!jellyfinUrl) return;
 
-    attempted.current = true;
+    const current: NonNullable<typeof attempt.current> = {
+      userId,
+      state: "running",
+    };
+    attempt.current = current;
+    const stillCurrent = () => store.get(userAtom)?.Id === userId;
 
     (async () => {
       try {
@@ -83,7 +96,6 @@ export const SeerrAutoLogin: React.FC = () => {
         // No test() first: it toasts on every failure path, and this runs
         // unprompted at launch — login() failing into the catch below is
         // the silent behavior we want.
-        const stillCurrent = () => store.get(userAtom)?.Id === userId;
         const seerr = new SeerrApi(
           serverUrl,
           getIntegrationHeaders("seerr"),
@@ -104,6 +116,8 @@ export const SeerrAutoLogin: React.FC = () => {
         );
         if (quickConnected) {
           if (!handOverSeerrSession(quickConnected, handOver)) return;
+          // Before the wait below: it signed in, whoever leaves during it.
+          current.state = "spent";
           await deleteSeerrPassword(jellyfinUrl, userId).catch((e) =>
             writeToLog(
               "WARN",
@@ -135,6 +149,10 @@ export const SeerrAutoLogin: React.FC = () => {
           "WARN",
           `Seerr auto-login failed: ${e instanceof Error ? e.message : e}`,
         );
+      } finally {
+        if (current.state === "running") {
+          current.state = stillCurrent() ? "spent" : "cut";
+        }
       }
     })();
   }, [
