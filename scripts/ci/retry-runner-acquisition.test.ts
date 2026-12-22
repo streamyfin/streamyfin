@@ -1,11 +1,19 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   ACQUISITION_FAILURE,
   decideRetry,
+  main,
   parseArgs,
   parseNeeds,
   supersededBy,
   unacquired,
 } from "./retry-runner-acquisition";
+
+// `gh` is the script's only way to reach GitHub, for API reads and the rerun alike.
+jest.mock("node:child_process", () => ({ execFileSync: jest.fn() }));
 
 const WORKFLOW = `
 jobs:
@@ -292,5 +300,63 @@ describe("supersededBy", () => {
     expect(supersededBy(1, "1")).toBe(false);
     expect(supersededBy(1, "2")).toBe(false);
     expect(supersededBy(undefined, "1")).toBe(false);
+  });
+});
+
+describe("main --check", () => {
+  const { argv, env } = process;
+  let directory: string;
+  let output: string;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "retry-runner-"));
+    output = join(directory, "output");
+    process.argv = ["bun", "retry-runner-acquisition.ts", "10", "1", "--check"];
+    process.env = {
+      ...env,
+      GITHUB_REPOSITORY: "owner/repo",
+      GITHUB_OUTPUT: output,
+    };
+    jest.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    process.argv = argv;
+    process.env = env;
+    jest.mocked(console.log).mockRestore();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const answerGh = (runAttempt: number, notes: object[]) =>
+    jest.mocked(execFileSync).mockImplementation((_file, args) => {
+      const [command, path] = args as string[];
+      if (command !== "api") return "";
+      if (path.includes("/annotations?")) return JSON.stringify(notes);
+      if (path.includes("/jobs?")) {
+        const jobs = [cancelledJob(2, "🍎 Build iOS IPA (Phone - Unsigned)")];
+        return JSON.stringify({ jobs });
+      }
+      if (path.includes("/contents/")) {
+        const content = Buffer.from(WORKFLOW).toString("base64");
+        return JSON.stringify({ content });
+      }
+      return JSON.stringify({ ...failureRun, run_attempt: runAttempt });
+    });
+
+  it.each<[string, number, object[], string]>([
+    ["true for a runner acquisition failure", 1, acquisitionNote, "true"],
+    ["false for a real failure", 1, [], "false"],
+    ["true when a newer attempt owns the result", 2, [], "true"],
+  ])("reports %s and re-runs nothing", (_, runAttempt, notes, retry) => {
+    answerGh(runAttempt, notes);
+
+    main();
+
+    expect(readFileSync(output, "utf8")).toBe(`retry=${retry}\n`);
+    expect(execFileSync).not.toHaveBeenCalledWith(
+      "gh",
+      expect.arrayContaining(["rerun"]),
+      expect.anything(),
+    );
   });
 });

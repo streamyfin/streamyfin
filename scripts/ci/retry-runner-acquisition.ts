@@ -230,7 +230,7 @@ export const parseArgs = (args: string[]) => {
 export const supersededBy = (runAttempt: unknown, attempt: string) =>
   Number(runAttempt) > Number(attempt);
 
-const main = () => {
+export const main = () => {
   const { runId, attempt, check } = parseArgs(process.argv.slice(2));
   const repository = process.env.GITHUB_REPOSITORY;
   if (!repository) throw new Error("GITHUB_REPOSITORY is not set");

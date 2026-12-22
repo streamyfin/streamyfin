@@ -70,6 +70,8 @@ jobs:
       - name: 🚨 Notify Discord on Failure
         # A failed or timed out check still notifies: a missed alert costs more than a duplicate.
         # The ping is skipped on a predicted retry, not a confirmed one; a failed rerun is accepted.
+        # Accept a stale prediction too: this check and the retry workflow check out `develop` separately.
+        # If a commit changes `decideRetry` in between, the retry job can decline after the ping is skipped.
         if: ${{ !cancelled() && steps.retry.outputs.retry != 'true' }}
         uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
         env:
