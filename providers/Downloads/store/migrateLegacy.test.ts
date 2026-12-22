@@ -377,6 +377,28 @@ it("takes the entry that has its file when a title is there twice", () => {
   expect(recordOf(episode)?.lastError).toBeUndefined();
 });
 
+// Without a version, a title is asked for under another name than with its own, and both are the
+// same record. The one that has no file must not leave a request that wants nothing.
+it("keeps every request of a title that is there twice", () => {
+  const { mediaSource: _none, ...bare } = legacy(
+    { Id: "twice", Type: "Episode" },
+    "gone.mp4",
+  );
+  const found = legacy({ Id: "twice", Type: "Episode" }, "twice.mp4", {
+    mediaSource: { Id: "twice" },
+  });
+  fakeFiles.add(found.videoFilePath);
+  storage.set(
+    LEGACY_KEY,
+    JSON.stringify({ movies: { bare }, other: { found } }),
+  );
+  carryOverLegacyVideo();
+  expect(getRecord(recordId("twice", "twice"))).toMatchObject({
+    state: "done",
+    wantedBy: ["episode:twice", "episode:twice:twice"],
+  });
+});
+
 it("does not call a file missing because it could not be checked", () => {
   const exists = jest
     .spyOn(File.prototype, "exists", "get")
