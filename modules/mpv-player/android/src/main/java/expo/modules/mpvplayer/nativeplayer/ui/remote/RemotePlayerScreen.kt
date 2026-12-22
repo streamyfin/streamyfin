@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.NextEpisodeRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBarTimes
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteArrangement
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteBox
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteFailureLayout
@@ -132,7 +133,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                 // Measured: the image takes the height under it, and its target button grows with the font.
                 if (arrangement.topBar.isNotEmpty()) {
                     val measured = Modifier.onSizeChanged { topBarHeight = with(density) { it.height.toDp().value.toDouble() } }
-                    RemoteTopBar(viewModel, targetName, model, measured)
+                    RemoteTopBar(viewModel, screen, targetName, model, measured)
                 }
 
                 Row(
@@ -307,18 +308,25 @@ private fun Slot(
             }
         }
         // Couched, the title's capitals start level with the image's top.
-        RemoteSlot.TITLES -> RemoteTitles(viewModel, capsAtTop = couched, modifier = Modifier.fillMaxWidth(), onExtraHeight = onTitlesExtra)
+        RemoteSlot.TITLES -> RemoteTitles(viewModel, screen, capsAtTop = couched, modifier = Modifier.fillMaxWidth(), onExtraHeight = onTitlesExtra)
         RemoteSlot.BAR -> Column(Modifier.fillMaxWidth()) {
             // The list the TV got is over and the phone knows what comes after it: offered, never counted down.
             viewModel.nextEpisode?.takeIf { model.nextUpVisible }?.let { next ->
                 NextUpCard(viewModel, next, screen.imageHeaders, screen::continueNextUp)
             }
             // Couched, the track's ink runs from one edge of the column to the other.
-            RemoteBar(viewModel, enabled = model.seekEnabled, inkToEdges = couched, modifier = Modifier.inert(!model.seekEnabled))
+            RemoteBar(
+                viewModel,
+                enabled = model.seekEnabled,
+                inkToEdges = couched,
+                modifier = Modifier.inert(!model.seekEnabled),
+                audioTimes = screen.audio?.let { AudioBarTimes(it.barNote) },
+            )
         }
         RemoteSlot.TRANSPORT -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             RemoteTransportRow(
                 viewModel,
+                screen,
                 layout,
                 spinner = model.playShowsSpinner,
                 enabled = model.transportEnabled,
@@ -326,7 +334,7 @@ private fun Slot(
                 modifier = Modifier.inert(!model.transportEnabled),
             )
         }
-        RemoteSlot.BOTTOM_ROW -> RemoteBottomRow(viewModel, targetName, model)
+        RemoteSlot.BOTTOM_ROW -> RemoteBottomRow(viewModel, screen, targetName, model)
     }
 }
 

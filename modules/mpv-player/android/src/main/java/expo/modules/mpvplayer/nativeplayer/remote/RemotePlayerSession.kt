@@ -37,6 +37,7 @@ import expo.modules.mpvplayer.nativeplayer.PresentedPlayer
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
+import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenContent
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
 import java.util.concurrent.atomic.AtomicBoolean
@@ -300,7 +301,7 @@ class RemotePlayerSession(
  * JS, before any dispatcher callback, and JS pops its own page under the screen when it has one. Holding the
  * focus puts this frame on the key's path first: it takes the key and closes the screen.
  */
-private class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
+internal class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -325,7 +326,20 @@ class RemoteScreenState(
     private val onPlayHere: () -> Unit = {},
     private val onContinueNextUp: () -> Unit = {},
     reduced: Boolean = false,
+    /** A press on one of the audio screen's own buttons, as JS's AudioPlayerAction. */
+    val sendAudio: (Map<String, Any?>) -> Unit = {},
 ) {
+    /** What the audio session shows, when the screen is its own (AudioPlayerSession); null over a TV's video. */
+    var audio by mutableStateOf<AudioScreenContent?>(null)
+        internal set
+
+    /** The time left under the audio screen's moon, null when no timer runs: apart, it changes each second. */
+    var audioTimerLabel by mutableStateOf<String?>(null)
+        internal set
+
+    /** A TV plays: always, for a video; the audio session can play on this device. */
+    val playsOnTarget: Boolean get() = audio.let { it == null || it.outputName != null }
+
     var targetName by mutableStateOf(targetName)
         private set
 
@@ -357,10 +371,10 @@ class RemoteScreenState(
 
     /**
      * What the screen shows of the TV. Read in composition, it follows the snapshot, the next episode, the engine's
-     * error and the config's [reduced].
+     * error and the config's [reduced]. The audio screen has its own.
      */
     val model: RemoteScreenModel
-        get() = RemoteScreenModel.of(
+        get() = audio?.screenModel ?: RemoteScreenModel.of(
             snapshot,
             targetName,
             hasNext = viewModel.nextEpisode != null,

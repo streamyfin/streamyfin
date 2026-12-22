@@ -306,6 +306,90 @@ struct RemotePlayerConfigRecord: Record {
 	}
 }
 
+struct AudioRateRangeRecord: Record {
+	@Field var min: Double = 1
+	@Field var max: Double = 1
+}
+
+/// Which buttons the audio screen draws, and which answer (JS: AudioPlayerCapabilities).
+struct AudioPlayerCapabilitiesRecord: Record {
+	@Field var shuffle: Bool = false
+	@Field var shuffleEnabled: Bool = false
+	@Field("repeat") var repeatMode: Bool = false
+	@Field var favorite: Bool = false
+	@Field var queue: Bool = false
+	@Field var queueEdit: Bool = false
+	@Field var sleepTimer: Bool = false
+	@Field var speed: AudioRateRangeRecord?
+	@Field var bookmark: Bool = false
+	@Field var bookPanel: Bool = false
+	@Field var showsPreviousNext: Bool = false
+	@Field var canGoNext: Bool = false
+}
+
+/// What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
+/// session plays, on this device or on a TV.
+struct AudioPlayerConfigRecord: Record {
+	/// "music" | "book".
+	@Field var kind: String = "music"
+	@Field var metadata: MetadataRecord?
+	@Field var playing: Bool = false
+	@Field var loading: Bool = false
+	@Field var positionSec: Double = 0
+	@Field var durationSec: Double = 0
+	@Field var capabilities: AudioPlayerCapabilitiesRecord = AudioPlayerCapabilitiesRecord()
+	@Field var shuffled: Bool = false
+	/// "off" | "all" | "one".
+	@Field("repeat") var repeatMode: String = "off"
+	@Field var favorite: Bool = false
+	/// The time left under the moon; nil when the timer is off.
+	@Field var sleepTimerLabel: String?
+	@Field var rate: Double = 1
+	/// The TV's name; nil on this device.
+	@Field var outputName: String?
+	/// Nil until JS has the artwork's color: the screen starts on the neutral.
+	@Field var tint: RemoteTintRecord?
+	@Field var ui: UIOptionsRecord = UIOptionsRecord()
+	/// Custom proxy auth headers for the server's images.
+	@Field var imageHeaders: [String: String]?
+
+	/// The config the chrome's view model takes, with an empty stream it never loads.
+	func toPresentConfig() -> PlayerPresentConfigRecord {
+		var config = PlayerPresentConfigRecord()
+		config.metadata = metadata
+		config.ui = ui
+		config.imageHeaders = imageHeaders
+		return config
+	}
+
+	func toScreenInput() -> AudioScreenInput {
+		AudioScreenInput(
+			kind: kind,
+			loading: loading,
+			durationSec: durationSec,
+			capabilities: AudioCapabilities(
+				shuffle: capabilities.shuffle,
+				shuffleEnabled: capabilities.shuffleEnabled,
+				repeatMode: capabilities.repeatMode,
+				favorite: capabilities.favorite,
+				queue: capabilities.queue,
+				queueEdit: capabilities.queueEdit,
+				sleepTimer: capabilities.sleepTimer,
+				speed: capabilities.speed.map { AudioRateRange(min: $0.min, max: $0.max) },
+				bookmark: capabilities.bookmark,
+				bookPanel: capabilities.bookPanel,
+				showsPreviousNext: capabilities.showsPreviousNext,
+				canGoNext: capabilities.canGoNext
+			),
+			shuffled: shuffled,
+			repeatMode: AudioRepeat(rawValue: repeatMode) ?? .off,
+			favorite: favorite,
+			sleepTimerLabel: sleepTimerLabel,
+			outputName: outputName
+		)
+	}
+}
+
 extension StreamConfigRecord {
 	/// Convert to the engine's load config. Returns nil for an unparseable URL.
 	func toVideoLoadConfig() -> VideoLoadConfig? {

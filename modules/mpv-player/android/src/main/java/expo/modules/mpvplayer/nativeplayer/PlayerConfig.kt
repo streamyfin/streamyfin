@@ -1,5 +1,9 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import expo.modules.mpvplayer.nativeplayer.audio.AudioCapabilities
+import expo.modules.mpvplayer.nativeplayer.audio.AudioRateRange
+import expo.modules.mpvplayer.nativeplayer.audio.AudioRepeat
+import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenInput
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
@@ -259,4 +263,88 @@ class RemotePlayerConfigRecord : Record {
             ui = remote.ui
         }
     }
+}
+
+class AudioRateRangeRecord : Record {
+    @Field var min: Double = 1.0
+    @Field var max: Double = 1.0
+}
+
+/** Which buttons the audio screen draws, and which answer (JS: AudioPlayerCapabilities). */
+class AudioPlayerCapabilitiesRecord : Record {
+    @Field var shuffle: Boolean = false
+    @Field var shuffleEnabled: Boolean = false
+    @Field var repeat: Boolean = false
+    @Field var favorite: Boolean = false
+    @Field var queue: Boolean = false
+    @Field var queueEdit: Boolean = false
+    @Field var sleepTimer: Boolean = false
+    @Field var speed: AudioRateRangeRecord? = null
+    @Field var bookmark: Boolean = false
+    @Field var bookPanel: Boolean = false
+    @Field var showsPreviousNext: Boolean = false
+    @Field var canGoNext: Boolean = false
+}
+
+/**
+ * What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
+ * session plays, on this device or on a TV.
+ */
+class AudioPlayerConfigRecord : Record {
+    /** "music" | "book". */
+    @Field var kind: String = "music"
+    @Field var metadata: MetadataRecord? = null
+    @Field var playing: Boolean = false
+    @Field var loading: Boolean = false
+    @Field var positionSec: Double = 0.0
+    @Field var durationSec: Double = 0.0
+    @Field var capabilities: AudioPlayerCapabilitiesRecord = AudioPlayerCapabilitiesRecord()
+    @Field var shuffled: Boolean = false
+    /** "off" | "all" | "one". */
+    @Field var repeat: String = "off"
+    @Field var favorite: Boolean = false
+    /** The time left under the moon; null when the timer is off. */
+    @Field var sleepTimerLabel: String? = null
+    @Field var rate: Double = 1.0
+    /** The TV's name; null on this device. */
+    @Field var outputName: String? = null
+    /** Null until JS knows the artwork's color: the screen starts on the neutral. */
+    @Field var tint: RemoteTintRecord? = null
+    @Field var ui: UIOptionsRecord = UIOptionsRecord()
+    /** Custom proxy auth headers for the images the screen loads itself, when the artwork has none of its own. */
+    @Field var imageHeaders: Map<String, String>? = null
+
+    /** The config the chrome's view model takes, with an empty stream it never loads. */
+    fun toPresentConfig(): PlayerPresentConfigRecord {
+        val audio = this
+        return PlayerPresentConfigRecord().apply {
+            metadata = audio.metadata
+            ui = audio.ui
+        }
+    }
+
+    internal fun toScreenInput() = AudioScreenInput(
+        kind = kind,
+        loading = loading,
+        durationSec = durationSec,
+        capabilities = AudioCapabilities(
+            shuffle = capabilities.shuffle,
+            shuffleEnabled = capabilities.shuffleEnabled,
+            repeatMode = capabilities.repeat,
+            favorite = capabilities.favorite,
+            queue = capabilities.queue,
+            queueEdit = capabilities.queueEdit,
+            sleepTimer = capabilities.sleepTimer,
+            speed = capabilities.speed?.let { AudioRateRange(it.min, it.max) },
+            bookmark = capabilities.bookmark,
+            bookPanel = capabilities.bookPanel,
+            showsPreviousNext = capabilities.showsPreviousNext,
+            canGoNext = capabilities.canGoNext,
+        ),
+        shuffled = shuffled,
+        repeatMode = AudioRepeat.of(repeat),
+        favorite = favorite,
+        sleepTimerLabel = sleepTimerLabel,
+        outputName = outputName,
+    )
 }

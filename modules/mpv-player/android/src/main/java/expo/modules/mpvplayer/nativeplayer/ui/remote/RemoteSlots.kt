@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -22,9 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
@@ -58,6 +64,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +77,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBarTimes
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBottomItem
+import expo.modules.mpvplayer.nativeplayer.audio.AudioTrailing
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteActive
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteFailureLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteLayout
@@ -76,6 +87,7 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteMetrics
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteMore
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteTopBarEnd
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenModel
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSpeech
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteTransport
 import expo.modules.mpvplayer.nativeplayer.ui.AudioMenu
@@ -140,6 +152,7 @@ private val TitleSize = 22.sp
 @Composable
 internal fun RemoteTitles(
     viewModel: PlayerViewModel,
+    screen: RemoteScreenState,
     capsAtTop: Boolean,
     modifier: Modifier = Modifier,
     onExtraHeight: (Double) -> Unit = {},
@@ -151,26 +164,53 @@ internal fun RemoteTitles(
     var subtitleExtra by remember(metadata?.subtitle) { mutableStateOf(0f) }
     val extraDp = with(density) { (titleExtra + subtitleExtra).toDp().value.toDouble() }
     SideEffect { onExtraHeight(extraDp) }
-    Column(if (capsAtTop) modifier.capsAtTop(TitleSize) else modifier) {
-        Text(
-            text = metadata?.title.orEmpty(),
-            color = Color.White,
-            fontSize = TitleSize,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { titleExtra = it.pastFirstLine() },
-        )
-        metadata?.subtitle?.let { subtitle ->
+    Row(
+        if (capsAtTop) modifier.capsAtTop(TitleSize) else modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PlayerConstants.AUDIO_TRAILING_GAP_DP.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
             Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 15.sp,
+                text = metadata?.title.orEmpty(),
+                color = Color.White,
+                fontSize = TitleSize,
+                fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = { subtitleExtra = it.pastFirstLine() },
+                onTextLayout = { titleExtra = it.pastFirstLine() },
             )
+            metadata?.subtitle?.let { subtitle ->
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { subtitleExtra = it.pastFirstLine() },
+                )
+            }
         }
+        when (val trailing = screen.audio?.trailing) {
+            null -> Unit
+            is AudioTrailing.Favorite -> FavoriteButton(viewModel, trailing.on) { screen.sendAudio(mapOf("type" to "favorite")) }
+        }
+    }
+}
+
+/** The heart on the right of the audio screen's titles: full and in the active color on a favorite. */
+@Composable
+private fun FavoriteButton(viewModel: PlayerViewModel, on: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(RemoteButton)) {
+        Icon(
+            if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            contentDescription = if (on) {
+                viewModel.strings.get("unfavorite", "Remove from favorites")
+            } else {
+                viewModel.strings.get("favorite", "Add to favorites")
+            },
+            tint = if (on) activeColor() else Color.White,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 
@@ -191,16 +231,24 @@ private fun Modifier.capsAtTop(fontSize: TextUnit): Modifier = layout { measurab
 
 /**
  * The bar, the local chrome's: chapter name, the bar with its marks, elapsed on the left, "Ends at" and the duration
- * on the right, the thumbnail bubble while dragging. The segment skip is a band on the artwork, [RemoteSkipBanner].
+ * on the right (or the audio screen's [audioTimes]), the thumbnail bubble while dragging. The segment skip is a band on
+ * the artwork, [RemoteSkipBanner].
  */
 @Composable
-internal fun RemoteBar(viewModel: PlayerViewModel, enabled: Boolean, inkToEdges: Boolean, modifier: Modifier = Modifier) {
+internal fun RemoteBar(
+    viewModel: PlayerViewModel,
+    enabled: Boolean,
+    inkToEdges: Boolean,
+    modifier: Modifier = Modifier,
+    audioTimes: AudioBarTimes? = null,
+) {
     Column(modifier.fillMaxWidth()) {
         PlayerBottomBar(
             viewModel = viewModel,
             enabled = enabled,
             horizontalPadding = if (inkToEdges) 0.dp else PlayerBottomBarHorizontalPadding,
             bubbleHeight = PlayerConstants.REMOTE_TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
+            audioTimes = audioTimes,
         )
     }
 }
@@ -405,10 +453,14 @@ internal fun Modifier.inert(inert: Boolean): Modifier =
             }
         }
 
-/** Previous, back, play, forward, next: the chrome's transport at the remote sizes, play a white disc. */
+/**
+ * Previous, back, play, forward, next, or the audio screen's own buttons: the chrome's transport at the remote sizes,
+ * play a white disc.
+ */
 @Composable
 internal fun RemoteTransportRow(
     viewModel: PlayerViewModel,
+    screen: RemoteScreenState,
     layout: RemoteLayout,
     spinner: Boolean,
     enabled: Boolean,
@@ -423,12 +475,20 @@ internal fun RemoteTransportRow(
         showsSpinner = spinner,
         enabled = enabled,
         showsPreviousNext = showsPreviousNext,
+        audio = screen.audio?.transport,
+        sendAudio = screen.sendAudio,
     )
 }
 
-/** The bottom row: the TV on the left, episodes, audio and subtitles on the right. */
+/** The bottom row: the TV on the left, episodes, audio and subtitles on the right, or the audio screen's buttons. */
 @Composable
-internal fun RemoteBottomRow(viewModel: PlayerViewModel, targetName: String?, model: RemoteScreenModel, modifier: Modifier = Modifier) {
+internal fun RemoteBottomRow(
+    viewModel: PlayerViewModel,
+    screen: RemoteScreenState,
+    targetName: String?,
+    model: RemoteScreenModel,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -436,8 +496,8 @@ internal fun RemoteBottomRow(viewModel: PlayerViewModel, targetName: String?, mo
     ) {
         // Weighted without filling, the TV is measured after the track buttons: a long name ends in an ellipsis
         // instead of taking the row and leaving them no width. The buttons keep together in a row of their own.
-        RemoteTargetButton(viewModel, targetName, Modifier.weight(1f, fill = false))
-        Row(verticalAlignment = Alignment.CenterVertically) { RemoteTrackButtons(viewModel, model) }
+        RemoteTargetButton(viewModel, targetName, screen.playsOnTarget, Modifier.weight(1f, fill = false))
+        Row(verticalAlignment = Alignment.CenterVertically) { RemoteEndButtons(viewModel, screen, model) }
     }
 }
 
@@ -446,9 +506,15 @@ internal fun RemoteBottomRow(viewModel: PlayerViewModel, targetName: String?, mo
  * The bar reaches past the side margins by the air its end buttons have, so their ink meets the margins.
  */
 @Composable
-internal fun RemoteTopBar(viewModel: PlayerViewModel, targetName: String?, model: RemoteScreenModel, modifier: Modifier = Modifier) {
+internal fun RemoteTopBar(
+    viewModel: PlayerViewModel,
+    screen: RemoteScreenState,
+    targetName: String?,
+    model: RemoteScreenModel,
+    modifier: Modifier = Modifier,
+) {
     val showsMore = model.showsMoreMenu && RemoteMore.shows(viewModel.chapters.size, viewModel.qualityMenu.size)
-    val (start, end) = RemoteMetrics.topBarInkInsets(RemoteTopBarEnd.of(showsMore, trackButtons(viewModel, model).count))
+    val (start, end) = RemoteMetrics.topBarInkInsets(RemoteTopBarEnd.of(showsMore, screen.audio?.bottom?.size ?: trackButtons(viewModel, model).count))
     Row(
         modifier.fillMaxWidth().bleed(start.dp, end.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -457,8 +523,8 @@ internal fun RemoteTopBar(viewModel: PlayerViewModel, targetName: String?, model
         RemoteChevron(viewModel)
         // Weighted without filling, as in the bottom row: a long TV name ends in an ellipsis, the buttons keep theirs.
         Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-            RemoteTargetButton(viewModel, targetName, Modifier.weight(1f, fill = false))
-            RemoteTrackButtons(viewModel, model)
+            RemoteTargetButton(viewModel, targetName, screen.playsOnTarget, Modifier.weight(1f, fill = false))
+            RemoteEndButtons(viewModel, screen, model)
             if (showsMore) RemoteMoreButton(viewModel)
         }
     }
@@ -499,15 +565,16 @@ private fun RemoteMoreButton(viewModel: PlayerViewModel) {
 }
 
 /**
- * The TV's name with the Cast icon; opens the Cast sheet, which points at it. In the active color: the screen only
- * stands while a TV plays, so its TV is the connected one.
+ * The TV's name with the Cast icon; opens the Cast sheet, which points at it. In the active color while a TV plays
+ * ([connected]), always the case of a TV's video; the audio session on this device has it white, with no dot.
  */
 @Composable
-private fun RemoteTargetButton(viewModel: PlayerViewModel, targetName: String?, modifier: Modifier = Modifier) {
+private fun RemoteTargetButton(viewModel: PlayerViewModel, targetName: String?, connected: Boolean, modifier: Modifier = Modifier) {
     var anchor by remember { mutableStateOf<Rect?>(null) }
     Row(
         modifier = modifier
-            .heightIn(min = RemoteButton)
+            // With no name, the icon alone is narrower than a target.
+            .sizeIn(minWidth = RemoteButton, minHeight = RemoteButton)
             .clip(RoundedCornerShape(8.dp))
             .clickable { anchor?.let(viewModel::openOutputSheet) }
             .onGloballyPositioned { coordinates ->
@@ -515,12 +582,13 @@ private fun RemoteTargetButton(viewModel: PlayerViewModel, targetName: String?, 
                 anchor = Rect(b.left.roundToInt(), b.top.roundToInt(), b.right.roundToInt(), b.bottom.roundToInt())
             }
             .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ActiveIcon(
             icon = Icons.Default.Cast,
             description = RemoteSpeech.targetButton(targetName, viewModel.castButtonLabel, viewModel.castButtonState),
-            active = true,
+            active = connected,
         )
         targetName?.let { name ->
             Spacer(Modifier.width(8.dp))
@@ -579,16 +647,69 @@ private fun trackButtons(viewModel: PlayerViewModel, model: RemoteScreenModel) =
     subtitles = model.showsTrackMenus && viewModel.subtitleMenu.isNotEmpty(),
 )
 
+/** What ends the bottom row and the top bar: a video's track buttons, or the audio screen's. */
 @Composable
-private fun ActiveIconButton(icon: ImageVector, description: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(RemoteButton), enabled = enabled) {
-        ActiveIcon(icon, description, active)
+private fun RemoteEndButtons(viewModel: PlayerViewModel, screen: RemoteScreenState, model: RemoteScreenModel) {
+    val audio = screen.audio ?: return RemoteTrackButtons(viewModel, model)
+    audio.bottom.forEach { item ->
+        when (item) {
+            is AudioBottomItem.SleepTimer -> Box(contentAlignment = Alignment.BottomCenter) {
+                ActiveIconButton(
+                    Icons.Default.Bedtime,
+                    viewModel.strings.get("sleepTimer", "Sleep timer"),
+                    active = item.on,
+                    // Read in the semantics, not in composition: TalkBack says the time left, and nothing is drawn again.
+                    modifier = Modifier.semantics { screen.audioTimerLabel?.let { stateDescription = it } },
+                    showsDot = false,
+                ) { screen.sendAudio(mapOf("type" to "menu", "id" to "sleepTimer")) }
+                RemoteTimerLabel(screen)
+            }
+            AudioBottomItem.Queue ->
+                ActiveIconButton(Icons.AutoMirrored.Filled.QueueMusic, viewModel.strings.get("queue", "Queue"), active = false) {
+                    screen.sendAudio(mapOf("type" to "listOpen", "list" to "queue"))
+                }
+        }
+    }
+}
+
+/** The time left under the moon, in the room of its dot: the only place that draws the timer, which ticks each second. */
+@Composable
+private fun RemoteTimerLabel(screen: RemoteScreenState) {
+    val text = screen.audioTimerLabel ?: return
+    val largest = PlayerConstants.AUDIO_TIMER_LABEL_SP
+    Box(
+        Modifier.width(RemoteButton).height(PlayerConstants.AUDIO_TIMER_LABEL_HEIGHT_DP.dp).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = activeColor(),
+            autoSize = TextAutoSize.StepBased(minFontSize = (largest / 2f).sp, maxFontSize = largest.sp, stepSize = 0.5.sp),
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 1.em,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+internal fun ActiveIconButton(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    showsDot: Boolean = true,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = modifier.size(RemoteButton), enabled = enabled) {
+        ActiveIcon(icon, description, active, showsDot)
     }
 }
 
 /** An icon in the active color with a dot under it while [active], white otherwise; the dot keeps its room. */
 @Composable
-private fun ActiveIcon(icon: ImageVector, description: String?, active: Boolean) {
+private fun ActiveIcon(icon: ImageVector, description: String?, active: Boolean, showsDot: Boolean = true) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Spacer(Modifier.size(7.dp))
         val accent = activeColor()
@@ -598,7 +719,7 @@ private fun ActiveIcon(icon: ImageVector, description: String?, active: Boolean)
                 .padding(top = 3.dp)
                 .size(4.dp)
                 .clip(CircleShape)
-                .background(if (active) accent else Color.Transparent),
+                .background(if (active && showsDot) accent else Color.Transparent),
         )
     }
 }

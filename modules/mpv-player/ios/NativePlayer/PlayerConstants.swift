@@ -151,4 +151,11 @@ enum PlayerConstants {
 	/// between two positions, so one sent before the seek never brings the bar back. Android: RELAY_SEEK_*.
 	static let relaySeekSettleSec: Double = 0.5
 	static let relaySeekHoldMs: Double = 2000
+
+	// The audio screen's own places. Twins: AUDIO_* in PlayerConstants.kt.
+	/// Between the titles and the heart on their right.
+	static let audioTrailingGap: Double = 8
+	/// The sleep timer's time left, in the room of the dot under the moon: at any text size it stays in this height.
+	static let audioTimerLabelSize: Double = 11
+	static let audioTimerLabelHeight: Double = 13
 }

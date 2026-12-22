@@ -84,6 +84,7 @@ public class CastModule: Module {
         )
       }
       presenter.onDismissed = { self?.sendEvent("onOutputPickerDismissed", [:]) }
+      presenter.openRemote = { self?.sendEvent("onOutputPickerAction", ["action": "remote"]) }
       // The local player's Remote; JS takes the request through consume.
       self?.stopHearingRequests = RemotePlayerRequests.shared.listen {
         self?.sendEvent("onRemotePlayerRequested", [:])
@@ -245,10 +246,9 @@ public class CastModule: Module {
       return presenter.present(
         anchor: Self.anchorRect(options["anchor"]), anchorView: anchorView,
         playingHere: options["playingHere"] as? String,
-        onPlayHere: onPlayHere
-      ) {
-        self.sendEvent("onOutputPickerAction", ["action": "remote"])
-      }
+        onPlayHere: onPlayHere,
+        onRemote: presenter.openRemote
+      )
     }.runOnQueue(.main)
 
     // Its caller opens a player over the sheet (the music player after a queue moved from it): gone without

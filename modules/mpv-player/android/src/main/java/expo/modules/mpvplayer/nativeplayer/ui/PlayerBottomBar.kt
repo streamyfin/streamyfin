@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,9 +63,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBarTimes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** The timeline runs left to right in every language: the bar's touch reads its x from the left edge, and a
@@ -79,9 +82,11 @@ fun PlayerBottomBar(
     horizontalPadding: Dp = PlayerBottomBarHorizontalPadding,
     // The trickplay bubble's height; the remote screen's is a little larger.
     bubbleHeight: Dp = PlayerConstants.TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
+    // The audio screen's right side, in place of "Ends at" and the duration: its note, then the time left.
+    audioTimes: AudioBarTimes? = null
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight)
+        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight, audioTimes)
     }
 }
 
@@ -89,7 +94,9 @@ fun PlayerBottomBar(
 val PlayerBottomBarHorizontalPadding = 16.dp
 
 @Composable
-private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp) {
+private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp,
+    audioTimes: AudioBarTimes?,
+) {
     // A live stream has no timeline: the badge stands where a film has its
     // bar and its times.
     if (viewModel.isLive) {
@@ -166,7 +173,18 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (duration > 0 && position < duration) {
+                if (audioTimes != null) {
+                    audioTimes.note?.let { note ->
+                        Text(
+                            text = note,
+                            color = Color.White.copy(alpha = 0.6f),
+                            autoSize = TextAutoSize.StepBased(minFontSize = 5.5.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                } else if (duration > 0 && position < duration) {
                     val endsAt = calculateEndsAt(duration - position)
                     Text(
                         text = viewModel.strings.formatEndsAt(endsAt),
@@ -176,7 +194,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 }
 
                 Text(
-                    text = formatTimeSec(duration),
+                    text = if (audioTimes != null) "-" + formatTimeSec(max(0.0, duration - position)) else formatTimeSec(duration),
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium

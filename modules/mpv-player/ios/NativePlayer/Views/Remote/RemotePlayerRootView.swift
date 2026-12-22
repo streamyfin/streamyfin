@@ -53,7 +53,7 @@ struct RemotePlayerRootView: View {
 
 			VStack(spacing: 0) {
 				if !arrangement.topBar.isEmpty {
-					RemoteTopBar(viewModel: viewModel, targetName: targetName, model: model)
+					RemoteTopBar(viewModel: viewModel, screen: screen, targetName: targetName, model: model)
 						.background {
 							GeometryReader { bar in
 								Color.clear.preference(key: RemoteTopBarHeightKey.self, value: bar.size.height)
@@ -219,7 +219,7 @@ struct RemotePlayerRootView: View {
 			.frame(maxWidth: .infinity, maxHeight: couched ? .infinity : nil)
 		case .titles:
 			// Couched, the title's capitals start level with the image's top.
-			RemoteTitles(viewModel: viewModel, capsAtTop: couched)
+			RemoteTitles(viewModel: viewModel, screen: screen, capsAtTop: couched)
 				.frame(maxWidth: .infinity, alignment: .leading)
 		case .bar:
 			VStack(alignment: .leading, spacing: 8) {
@@ -227,17 +227,18 @@ struct RemotePlayerRootView: View {
 				if model.nextUpVisible, let next = viewModel.nextEpisode {
 					RemoteNextUpCard(viewModel: viewModel, next: next, onContinue: screen.continueNextUp)
 				}
-				RemoteBar(viewModel: viewModel)
+				RemoteBar(viewModel: viewModel, audioTimes: screen.audio.map { AudioBarTimes(note: $0.barNote) })
 					.remoteInert(!model.seekEnabled)
 			}
 		case .transport:
 			RemoteTransportRow(
-				viewModel: viewModel, layout: layout, spinner: model.playShowsSpinner, showsPreviousNext: model.showsPreviousNext
+				viewModel: viewModel, screen: screen, layout: layout, spinner: model.playShowsSpinner,
+				showsPreviousNext: model.showsPreviousNext
 			)
 				.remoteInert(!model.transportEnabled)
 				.frame(maxWidth: .infinity)
 		case .bottomRow:
-			RemoteBottomRow(viewModel: viewModel, targetName: targetName, model: model)
+			RemoteBottomRow(viewModel: viewModel, screen: screen, targetName: targetName, model: model)
 		}
 	}
 

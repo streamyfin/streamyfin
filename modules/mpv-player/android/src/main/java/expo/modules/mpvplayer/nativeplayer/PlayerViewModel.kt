@@ -198,8 +198,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var duration by mutableDoubleStateOf(0.0)
     var displayPosition by mutableDoubleStateOf(0.0)
     var cacheSeconds by mutableDoubleStateOf(0.0)
+    /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
     var speed by mutableDoubleStateOf(1.0)
-        private set
+        internal set
 
     // MARK: - Mute
     //

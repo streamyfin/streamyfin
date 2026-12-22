@@ -271,6 +271,7 @@ extension View {
 /// capitals, so the capitals start where the slot does.
 struct RemoteTitles: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
 	let capsAtTop: Bool
 	// Dynamic Type: each size grows with the text style it stands for, as Android's sp do.
 	@ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 22
@@ -278,6 +279,25 @@ struct RemoteTitles: View {
 	private static let gap: CGFloat = 4
 
 	var body: some View {
+		HStack(spacing: PlayerConstants.audioTrailingGap) {
+			texts
+			if let trailing = screen.audio?.trailing {
+				Spacer(minLength: 0)
+				RemoteTrailingButton(viewModel: viewModel, trailing: trailing, send: screen.sendAudio)
+			}
+		}
+		// What they take past their first lines: an upright poster gives it up (RemoteMetrics.artworkBox). Under a
+		// point it is the text's rounding, not a line.
+		.background {
+			GeometryReader { box in
+				let extra = box.size.height - firstLines
+				Color.clear.preference(key: RemoteTitlesExtraKey.self, value: extra >= 1 ? extra : 0)
+			}
+		}
+		.padding(.top, capsAtTop ? -capsLift : 0)
+	}
+
+	private var texts: some View {
 		VStack(alignment: .leading, spacing: Self.gap) {
 			Text(viewModel.metadata?.title ?? "")
 				.font(.system(size: titleSize, weight: .bold))
@@ -290,15 +310,6 @@ struct RemoteTitles: View {
 					.lineLimit(2)
 			}
 		}
-		// What they take past their first lines: an upright poster gives it up (RemoteMetrics.artworkBox). Under a
-		// point it is the text's rounding, not a line.
-		.background {
-			GeometryReader { box in
-				let extra = box.size.height - firstLines
-				Color.clear.preference(key: RemoteTitlesExtraKey.self, value: extra >= 1 ? extra : 0)
-			}
-		}
-		.padding(.top, capsAtTop ? -capsLift : 0)
 	}
 
 	/// The first line's box starts the font's ascender above its baseline, its capitals capHeight above it.
@@ -315,6 +326,32 @@ struct RemoteTitles: View {
 	}
 }
 
+/// The heart on the right of the audio screen's titles: full and in the active color on a favorite.
+private struct RemoteTrailingButton: View {
+	let viewModel: PlayerViewModel
+	let trailing: AudioTrailing
+	let send: ([String: Any]) -> Void
+	@Environment(\.remoteAccent) private var accent
+
+	var body: some View {
+		switch trailing {
+		case .favorite(let on):
+			Button {
+				send(["type": "favorite"])
+			} label: {
+				Image(systemName: on ? "heart.fill" : "heart")
+					.font(.system(size: 22, weight: .semibold))
+					.foregroundStyle(on ? accent : .white)
+					.frame(width: remoteButton, height: remoteButton)
+					.contentShape(Rectangle())
+			}
+			.accessibilityLabel(
+				on ? viewModel.str("unfavorite", "Remove from favorites") : viewModel.str("favorite", "Add to favorites")
+			)
+		}
+	}
+}
+
 /// What RemoteTitles take past their first lines, which RemotePlayerRootView hands to RemoteMetrics.artworkBox.
 struct RemoteTitlesExtraKey: PreferenceKey {
 	static let defaultValue: CGFloat = 0
@@ -325,24 +362,29 @@ struct RemoteTitlesExtraKey: PreferenceKey {
 }
 
 /// The bar, the local chrome's: chapter name, the bar with its marks and thumbnail bubble, elapsed on the left,
-/// "Ends at" and the duration on the right. The segment skip is a band on the artwork, RemoteSkipBanner.
+/// "Ends at" and the duration on the right, or the audio screen's times. The segment skip is a band on the artwork,
+/// RemoteSkipBanner.
 struct RemoteBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	/// The audio screen's right side; nil over a TV's video.
+	let audioTimes: AudioBarTimes?
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			CurrentChapterLabel(viewModel: viewModel, time: viewModel.time)
 			PlayerBottomBar(
 				viewModel: viewModel, time: viewModel.time, showsDuration: true,
-				bubbleHeight: CGFloat(PlayerConstants.remoteTrickplayBubbleHeight)
+				bubbleHeight: CGFloat(PlayerConstants.remoteTrickplayBubbleHeight), audioTimes: audioTimes
 			)
 		}
 	}
 }
 
-/// Previous, back, play, forward, next: the chrome's transport at the remote sizes, play a white disc.
+/// Previous, back, play, forward, next, or the audio screen's own buttons: the chrome's transport at the remote sizes,
+/// play a white disc.
 struct RemoteTransportRow: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
 	let layout: RemoteLayout
 	let spinner: Bool
 	let showsPreviousNext: Bool
@@ -350,7 +392,7 @@ struct RemoteTransportRow: View {
 	var body: some View {
 		PlayerCenterControls(
 			viewModel: viewModel, time: viewModel.time, style: TransportStyle(RemoteTransport.of(layout)), showsSpinner: spinner,
-			showsPreviousNext: showsPreviousNext
+			showsPreviousNext: showsPreviousNext, audio: screen.audio?.transport, sendAudio: screen.sendAudio
 		)
 	}
 }
@@ -363,17 +405,18 @@ extension View {
 	}
 }
 
-/// The bottom row: the TV on the left, episodes, audio and subtitles on the right.
+/// The bottom row: the TV on the left, episodes, audio and subtitles on the right, or the audio screen's buttons.
 struct RemoteBottomRow: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
 	let targetName: String?
 	let model: RemoteScreenModel
 
 	var body: some View {
 		HStack(spacing: 0) {
-			RemoteTargetButton(viewModel: viewModel, targetName: targetName)
+			RemoteTargetButton(viewModel: viewModel, targetName: targetName, connected: screen.playsOnTarget)
 			Spacer(minLength: 0)
-			RemoteTrackButtons(viewModel: viewModel, model: model)
+			RemoteEndButtons(viewModel: viewModel, screen: screen, model: model)
 		}
 	}
 }
@@ -382,20 +425,21 @@ struct RemoteBottomRow: View {
 /// The bar reaches past the side margins by the air its end buttons have, so their ink meets the margins.
 struct RemoteTopBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
 	let targetName: String?
 	let model: RemoteScreenModel
 
 	var body: some View {
 		let showsMore = model.showsMoreMenu
 			&& RemoteMore.shows(chapters: viewModel.chapters.count, qualities: viewModel.qualityMenu.count)
-		let trackButtons = RemoteTrackButtons.shown(viewModel: viewModel, model: model).count
+		let trackButtons = screen.audio?.bottom.count ?? RemoteTrackButtons.shown(viewModel: viewModel, model: model).count
 		let ink = RemoteMetrics.topBarInkInsets(end: RemoteTopBarEnd.of(showsMore: showsMore, trackButtons: trackButtons))
 		HStack(spacing: 0) {
 			RemoteChevron(viewModel: viewModel)
 			Spacer(minLength: 0)
 			// A long TV name ends in an ellipsis; the buttons keep their boxes.
-			RemoteTargetButton(viewModel: viewModel, targetName: targetName)
-			RemoteTrackButtons(viewModel: viewModel, model: model)
+			RemoteTargetButton(viewModel: viewModel, targetName: targetName, connected: screen.playsOnTarget)
+			RemoteEndButtons(viewModel: viewModel, screen: screen, model: model)
 			if showsMore { RemoteMoreButton(viewModel: viewModel) }
 		}
 		// Negative padding lays the row out wider than its place, drawn past both margins by as much.
@@ -439,11 +483,12 @@ private struct RemoteMoreButton: View {
 	}
 }
 
-/// The TV's name with the Cast icon; opens the Cast sheet, which points at it. In the active color: the screen
-/// only stands while a TV plays, so its TV is the connected one.
+/// The TV's name with the Cast icon; opens the Cast sheet, which points at it. In the active color while a TV plays,
+/// always the case of a TV's video; the audio session on this device has it white, with no dot.
 private struct RemoteTargetButton: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	let targetName: String?
+	let connected: Bool
 	@ScaledMetric(relativeTo: .footnote) private var nameSize: CGFloat = 14
 	@State private var frame: CGRect = .zero
 	@Environment(\.remoteAccent) private var accent
@@ -454,10 +499,10 @@ private struct RemoteTargetButton: View {
 		} label: {
 			HStack(spacing: 8) {
 				VStack(spacing: 3) {
-					CastGlyph(connected: true)
-						.fill(accent)
+					CastGlyph(connected: connected)
+						.fill(connected ? accent : .white)
 						.frame(width: 20, height: 20)
-					ActiveDot(active: true)
+					ActiveDot(active: connected)
 				}
 				.padding(.top, 7)
 				if let targetName {
@@ -467,8 +512,9 @@ private struct RemoteTargetButton: View {
 						.lineLimit(1)
 				}
 			}
-			.frame(minHeight: remoteButton)
 			.padding(.horizontal, 8)
+			// With no name, the icon alone is narrower than a target.
+			.frame(minWidth: remoteButton, minHeight: remoteButton)
 			.contentShape(Rectangle())
 		}
 		.background(
@@ -480,6 +526,61 @@ private struct RemoteTargetButton: View {
 		)
 		.accessibilityLabel(targetName ?? viewModel.castButtonLabel)
 		.accessibilityValue(viewModel.castButtonState)
+	}
+}
+
+/// What ends the bottom row and the top bar: a video's track buttons, or the audio screen's.
+private struct RemoteEndButtons: View {
+	let viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
+	let model: RemoteScreenModel
+
+	var body: some View {
+		if let audio = screen.audio {
+			ForEach(Array(audio.bottom.enumerated()), id: \.offset) { _, item in audioButton(item) }
+		} else {
+			RemoteTrackButtons(viewModel: viewModel, model: model)
+		}
+	}
+
+	@ViewBuilder
+	private func audioButton(_ item: AudioBottomItem) -> some View {
+		switch item {
+		case .sleepTimer(let on):
+			Button {
+				screen.sendAudio(["type": "menu", "id": "sleepTimer"])
+			} label: {
+				// Named on the icon: VoiceOver reads the time left after it.
+				ActiveIcon(systemName: "moon.fill", active: on, showsDot: false)
+					.accessibilityLabel(viewModel.str("sleepTimer", "Sleep timer"))
+					.overlay(alignment: .bottom) { RemoteTimerLabel(timer: screen.audioTimerLabel) }
+			}
+		case .queue:
+			Button {
+				screen.sendAudio(["type": "listOpen", "list": "queue"])
+			} label: {
+				ActiveIcon(systemName: "music.note.list", active: false)
+			}
+			.accessibilityLabel(viewModel.str("queue", "Queue"))
+		}
+	}
+}
+
+/// The time left under the moon, in the room of its dot: the only view that follows the timer, which ticks each second.
+private struct RemoteTimerLabel: View {
+	@ObservedObject var timer: AudioTimerLabel
+	@ScaledMetric(relativeTo: .caption2) private var size = CGFloat(PlayerConstants.audioTimerLabelSize)
+	@Environment(\.remoteAccent) private var accent
+
+	var body: some View {
+		if let text = timer.text {
+			Text(text)
+				.font(.system(size: size, weight: .semibold).monospacedDigit())
+				.foregroundStyle(accent)
+				.lineLimit(1)
+				.minimumScaleFactor(0.5)
+				.frame(width: remoteButton, height: PlayerConstants.audioTimerLabelHeight)
+		}
 	}
 }
 
@@ -533,9 +634,10 @@ private struct RemoteTrackButtons: View {
 }
 
 /// An icon in the active color with a dot under it while active, white otherwise; the dot keeps its room.
-private struct ActiveIcon: View {
+struct ActiveIcon: View {
 	let systemName: String
 	let active: Bool
+	var showsDot = true
 	@Environment(\.remoteAccent) private var accent
 
 	var body: some View {
@@ -544,7 +646,7 @@ private struct ActiveIcon: View {
 				.font(.system(size: 18, weight: .semibold))
 				.foregroundStyle(active ? accent : .white)
 				.frame(height: 22)
-			ActiveDot(active: active)
+			ActiveDot(active: active && showsDot)
 		}
 		.padding(.top, 7)
 		.frame(width: remoteButton, height: remoteButton)

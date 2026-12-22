@@ -182,4 +182,11 @@ object PlayerConstants {
      *  never brings the bar back. iOS: PlayerConstants.relaySeekSettleSec, relaySeekHoldMs. */
     const val RELAY_SEEK_SETTLE_SEC = 0.5
     const val RELAY_SEEK_HOLD_MS = 2000L
+
+    // The audio screen's own places. Twins: audio* in PlayerConstants.swift.
+    /** Between the titles and the heart on their right. */
+    const val AUDIO_TRAILING_GAP_DP = 8
+    /** The sleep timer's time left, in the room of the dot under the moon: at any text size it stays in this height. */
+    const val AUDIO_TIMER_LABEL_SP = 11
+    const val AUDIO_TIMER_LABEL_HEIGHT_DP = 13
 }

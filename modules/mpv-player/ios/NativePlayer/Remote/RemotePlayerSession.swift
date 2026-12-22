@@ -18,10 +18,20 @@ final class RemoteScreenState: ObservableObject {
 	@Published var failure: RemoteFailure?
 	/// The TV's level while it shows after a change (VolumeIndicatorModel); nil when hidden.
 	@Published var volumeIndicator: VolumeIndicator?
+	/// What the audio session shows, when the screen is its own (AudioPlayerSession); nil over a TV's video.
+	@Published var audio: AudioScreenContent?
+	/// The audio screen's timer. Its label alone follows it: a screen drawn again each second would grey out an open
+	/// menu (see PlaybackTimeModel).
+	let audioTimerLabel = AudioTimerLabel()
+	/// A press on one of the audio screen's own buttons, as JS's AudioPlayerAction; the audio session sets it.
+	var sendAudio: ([String: Any]) -> Void = { _ in }
 	/// The screen's Play here button; the session sets it.
 	var playHere: () -> Void = {}
 	/// Continue on the next episode's card; the session sets it.
 	var continueNextUp: () -> Void = {}
+
+	/// A TV plays: always, for a video; the audio session can play on this device.
+	var playsOnTarget: Bool { audio == nil || audio?.outputName != nil }
 
 	private let viewModel: PlayerViewModel
 
@@ -30,14 +40,19 @@ final class RemoteScreenState: ObservableObject {
 	}
 
 	/// What the screen shows of the TV, from the snapshot, the next episode, the engine's error and the config's
-	/// `reduced`; a view that observes this state and the view model follows them all.
+	/// `reduced`; a view that observes this state and the view model follows them all. The audio screen has its own.
 	var model: RemoteScreenModel {
-		RemoteScreenModel.of(
+		audio?.screenModel ?? RemoteScreenModel.of(
 			snapshot, targetName: targetName, hasNext: viewModel.nextEpisode != nil, reduced: reduced,
 			failure: failure?.message ?? viewModel.errorMessage, canPlayHere: failure?.canPlayHere == true,
 			sawPlayback: sawPlayback
 		)
 	}
+}
+
+/// The time left under the audio screen's moon; nil when no timer runs.
+final class AudioTimerLabel: ObservableObject {
+	@Published var text: String?
 }
 
 /// A failed send as the remote screen says it.

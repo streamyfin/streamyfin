@@ -46,6 +46,16 @@ swiftc -module-cache-path "$test_dir/modules" \
 "$test_dir/remote-screen-model"
 
 swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/PlayerEngineProtocols.swift \
+  modules/mpv-player/ios/Cast/ReceiverProtocol.swift \
+  modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/RemoteScreenModel.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/AudioScreenContent.swift \
+  tests/native/AudioScreenContentTests.swift \
+  -o "$test_dir/audio-screen-content"
+"$test_dir/audio-screen-content"
+
+swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/NativeEngineKind.swift \
   modules/mpv-player/ios/NativePlayer/PresentRefusal.swift \
   modules/mpv-player/ios/NativePlayer/Remote/RemoteEvents.swift \

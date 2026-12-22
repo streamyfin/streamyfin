@@ -732,6 +732,8 @@ struct PlayerBottomBar: View {
 	var showsDuration = false
 	/// The trickplay bubble's height; the remote screen's is a little larger.
 	var bubbleHeight = CGFloat(PlayerConstants.trickplayBubbleHeight)
+	/// The audio screen's right side, in place of both: its note, then the time left.
+	var audioTimes: AudioBarTimes?
 
 	private static let endsAtFormatter: DateFormatter = {
 		let formatter = DateFormatter()
@@ -774,19 +776,14 @@ struct PlayerBottomBar: View {
 			HStack(alignment: .top) {
 				Text(formatTime(position))
 				Spacer()
-				if showsDuration {
+				if let audioTimes {
 					HStack(spacing: 8) {
-						if viewModel.duration > 0 && remaining > 0 {
-							// caption2 is the 11 pt it was at the default size and grows with Dynamic Type, on one
-							// line: a second one would push the remote screen's bottom row off it. It shrinks for
-							// width only; the row is offered less height than its times take.
-							Text(endsAtLabel(remaining: remaining))
-								.font(.caption2.monospacedDigit())
-								.lineLimit(1)
-								.minimumScaleFactor(0.5)
-								.fixedSize(horizontal: false, vertical: true)
-								.foregroundStyle(.white.opacity(0.6))
-						}
+						if let note = audioTimes.note { barNote(note) }
+						Text("-" + formatTime(remaining))
+					}
+				} else if showsDuration {
+					HStack(spacing: 8) {
+						if viewModel.duration > 0 && remaining > 0 { barNote(endsAtLabel(remaining: remaining)) }
 						Text(formatTime(viewModel.duration))
 					}
 				} else {
@@ -808,6 +805,17 @@ struct PlayerBottomBar: View {
 		// The timeline runs left to right in every language: the bar's drag reads its x from the left edge, and
 		// a mirrored layout drew the elapsed part from the right.
 		.environment(\.layoutDirection, .leftToRight)
+	}
+
+	/// caption2 is the 11 pt it was at the default size and grows with Dynamic Type, on one line: a second one would push
+	/// the remote screen's bottom row off it. It shrinks for width only; the row is offered less height than its times take.
+	private func barNote(_ text: String) -> some View {
+		Text(text)
+			.font(.caption2.monospacedDigit())
+			.lineLimit(1)
+			.minimumScaleFactor(0.5)
+			.fixedSize(horizontal: false, vertical: true)
+			.foregroundStyle(.white.opacity(0.6))
 	}
 
 	@ViewBuilder

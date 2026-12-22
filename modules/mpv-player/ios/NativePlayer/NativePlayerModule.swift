@@ -36,6 +36,12 @@ internal final class RemotePlayerUnsupportedException: Exception, @unchecked Sen
 	}
 }
 
+internal final class AudioPlayerUnsupportedException: Exception, @unchecked Sendable {
+	override var reason: String {
+		"This device does not present an audio player"
+	}
+}
+
 /// Module-level (non-view) player: presents a full-screen native
 /// UIViewController with SwiftUI controls over the engine the config names.
 /// Compiles for both iOS and tvOS; the view controller hosts the platform's
@@ -45,7 +51,7 @@ internal final class RemotePlayerUnsupportedException: Exception, @unchecked Sen
 /// JS must attach every event listener BEFORE calling presentPlayer: module
 /// events emitted with no listener are dropped.
 public class NativePlayerModule: Module {
-	/// The player presented, local or remote: one at a time.
+	/// The player presented, local, remote or audio: one at a time.
 	private var presented: PresentedPlayer?
 
 	/// The local player, for its own calls: load, mpv tracks, SyncPlay, technical info, Now Playing.
@@ -61,6 +67,7 @@ public class NativePlayerModule: Module {
 		case let .unsupportedEngine(name): return UnsupportedEngineException(name)
 		case .noRemoteEngine: return NoRemoteEngineException()
 		case .remoteUnsupported: return RemotePlayerUnsupportedException()
+		case .audioUnsupported: return AudioPlayerUnsupportedException()
 		}
 	}
 
@@ -70,7 +77,7 @@ public class NativePlayerModule: Module {
 		RemotePlayback.shared.engine != nil
 	}
 
-	/// tvOS and Catalyst do not cast, so they never present the remote player.
+	/// tvOS and Catalyst do not cast, so they never present the remote player, nor the audio one drawn on its screen.
 	private static var castsFromThisDevice: Bool {
 		#if os(tvOS) || targetEnvironment(macCatalyst)
 		return false
@@ -93,7 +100,8 @@ public class NativePlayerModule: Module {
 			"onEpisodeSelected", "onPlaybackEnded", "onDismiss",
 			"onSubtitleSearchRequested", "onSubtitleDownloadRequested",
 			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
-			"onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed"
+			"onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed",
+			"onAudioPlayerAction"
 		)
 
 		// MARK: - Lifecycle
@@ -195,6 +203,65 @@ public class NativePlayerModule: Module {
 		AsyncFunction("showRemotePlayerFailure") { (failure: RemotePlayerFailureRecord?) in
 			#if os(iOS)
 			(self.presented as? RemotePlayerSession)?.showFailure(failure)
+			#endif
+		}.runOnQueue(.main)
+
+		// The audio player: the remote's screen over the app's audio session, which JS publishes.
+		AsyncFunction("presentAudioPlayer") { (config: AudioPlayerConfigRecord, promise: Promise) in
+			if let refusal = PresentRefusal.audio(presented: self.presented != nil, isTv: !Self.castsFromThisDevice) {
+				promise.reject(Self.exception(for: refusal))
+				return
+			}
+			#if os(iOS)
+			let audio = AudioPlayerSession(
+				emit: { [weak self] name, body in
+					self?.sendEvent(name, body)
+				},
+				onTornDown: { [weak self] in
+					self?.presented = nil
+				},
+				presenterProvider: { [weak self] in
+					self?.appContext?.utilities?.currentViewController()
+				}
+			)
+			self.presented = audio
+			do {
+				try audio.present(config: config) { promise.resolve() }
+			} catch {
+				audio.teardownImmediately()
+				self.presented = nil
+				promise.reject(error)
+			}
+			#else
+			promise.reject(AudioPlayerUnsupportedException())
+			#endif
+		}.runOnQueue(.main)
+
+		// What the session became, its whole config, in place. False when no audio screen is up.
+		AsyncFunction("updateAudioPlayer") { (config: AudioPlayerConfigRecord) -> Bool in
+			#if os(iOS)
+			return (self.presented as? AudioPlayerSession)?.update(config: config) ?? false
+			#else
+			return false
+			#endif
+		}.runOnQueue(.main)
+
+		AsyncFunction("updateAudioPlayerPosition") { (positionSec: Double, durationSec: Double) in
+			#if os(iOS)
+			(self.presented as? AudioPlayerSession)?.updatePosition(positionSec: positionSec, durationSec: durationSec)
+			#endif
+		}.runOnQueue(.main)
+
+		// The audio screen only: dismiss() would close a movie.
+		AsyncFunction("dismissAudioPlayer") { (promise: Promise) in
+			#if os(iOS)
+			guard let audio = self.presented as? AudioPlayerSession else {
+				promise.resolve()
+				return
+			}
+			audio.dismiss(reason: .programmatic) { promise.resolve() }
+			#else
+			promise.resolve()
 			#endif
 		}.runOnQueue(.main)
 
