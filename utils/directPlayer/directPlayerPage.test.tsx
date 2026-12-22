@@ -914,7 +914,7 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.isLive).toBe(true);
   });
 
-  /** MPV announcing the file's tracks, which the first seek waits for. */
+  /** MPV announcing the file's tracks. */
   const announceTracks = () =>
     act(async () => {
       mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
@@ -922,13 +922,17 @@ describe("direct player stop report", () => {
       >[0]);
     });
 
-  test("takes an episode to the route's position once its tracks are in", async () => {
+  // The page also sought there once the tracks were in. On Android that seek
+  // goes to a keyframe, so it cut short the exact start and the episode
+  // resumed seconds, or minutes, early (#2457).
+  test("starts an episode at the route's position, with no second seek there", async () => {
     await openPlayer();
     await announceTracks();
 
-    expect(mockPlayer.seekTo).toHaveBeenCalledWith(
+    expect(mockPlayerProps?.source?.startPosition).toBe(
       RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
     );
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
   });
 
   test.each(["TvChannel", "Program"])(
@@ -1360,7 +1364,6 @@ describe("direct player stop report", () => {
       await announceTracks();
       const source = mockPlayerProps?.source;
       expect(source?.startPosition).toBe(1158);
-      expect(mockPlayer.seekTo).toHaveBeenCalledWith(1158);
 
       await tick(1200);
       const written = mockRouter.setParams.mock.calls.at(-1)?.[0];
@@ -1387,7 +1390,7 @@ describe("direct player stop report", () => {
           12_000_000_000,
         );
         await announceTracks();
-        expect(mockPlayer.seekTo).toHaveBeenCalledTimes(1);
+        expect(mockPlayer.seekTo).not.toHaveBeenCalled();
         await waitFor(() => expect(startReports()).toHaveLength(2));
         expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
           12_000_000_000,
