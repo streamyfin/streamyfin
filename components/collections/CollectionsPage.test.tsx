@@ -1,0 +1,328 @@
+import { FlashList, type FlashListProps } from "@shopify/flash-list";
+import {
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
+import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
+import type { CardData } from "@/components/cards/CardData";
+import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { scaleSize } from "@/utils/scaleSize";
+
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useLocalSearchParams: () => ({ collectionId: "collection-1" }),
+}));
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
+jest.mock("@shopify/flash-list", () => ({
+  FlashList: jest.fn(
+    ({
+      data,
+      renderItem,
+      ListHeaderComponent: Header,
+    }: FlashListProps<CardData>) => (
+      <>
+        {typeof Header === "function" ? <Header /> : Header}
+        {data?.length
+          ? renderItem?.({ item: data[0], index: 0, target: "Cell" })
+          : null}
+      </>
+    ),
+  ),
+}));
+jest.mock("@/components/cards/CardArtwork", () => ({
+  CardArtwork: () => null,
+}));
+jest.mock("@/components/common/ItemActionSheetHost", () => ({
+  ItemActionSheetHost: () => null,
+}));
+let mockWindowWidth = 1552;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({
+    width: mockWindowWidth,
+    height: 900,
+    scale: 1,
+    fontScale: 1,
+  }),
+}));
+jest.mock("@/components/common/TouchableItemRouter", () => ({
+  getItemNavigation: () => ({}),
+}));
+jest.mock("@/components/filters/FilterSheetContent", () => ({
+  FilterSheetContent: () => null,
+}));
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
+jest.mock("@/components/tv", () =>
+  jest.requireActual("@/components/tv/TVFilterButton"),
+);
+jest.mock("@/components/tv/TVPosterCard", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    TVPosterCard: ({ item }: { item: { Name: string } }) => (
+      <Text>{item.Name}</Text>
+    ),
+  };
+});
+jest.mock("@/constants/TVPosterSizes", () => ({
+  useScaledTVPosterSizes: () => ({ poster: 200 }),
+}));
+jest.mock("@/hooks/useTVItemActionModal", () => ({
+  useTVItemActionModal: jest.fn(() => ({ showItemActions: jest.fn() })),
+}));
+jest.mock("@/hooks/useTVOptionModal", () => ({
+  useTVOptionModal: jest.fn(() => ({ showOptions: jest.fn() })),
+}));
+jest.mock("@/hooks/useServerVersion", () => ({
+  useServerVersion: () => undefined,
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 60, bottom: 60, left: 0, right: 0 }),
+}));
+
+afterEach(() => {
+  mockWindowWidth = 1552;
+});
+
+const renderCollection = async (total: number, pageSize?: number) => {
+  const api = makeApi();
+  api.mock.onGet(/\/Items\/collection-1/).reply(200, {
+    Id: "collection-1",
+    Name: "The Collection",
+    Type: "BoxSet",
+  });
+  api.mock.onGet(/\/Items\/Filters/).reply(200, {
+    Genres: ["Drama"],
+    Years: [2021],
+    Tags: ["Family"],
+  });
+  api.mock.onGet(/\/Items\?/).reply(({ url }) => {
+    const params = new URL(url!).searchParams;
+    const offset = Number(params.get("startIndex"));
+    const limit = pageSize ?? Number(params.get("limit"));
+    const items = Array.from(
+      { length: Math.min(limit, total - offset) },
+      (_, index) => ({
+        Id: `item-${offset + index + 1}`,
+        Name: `Movie ${offset + index + 1}`,
+        Type: "Movie",
+      }),
+    );
+    return [200, { Items: items, TotalRecordCount: total }];
+  });
+  const { Wrapper } = createPerfWrapper((store) => {
+    store.set(apiAtom, api);
+    store.set(userAtom, { Id: "viewer" });
+  });
+  await render(
+    <UnderNativeTabs>
+      <CollectionsPage />
+    </UnderNativeTabs>,
+    { wrapper: Wrapper },
+  );
+  return api;
+};
+
+const collectionList = () => {
+  const lists = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView" && !node.props.horizontal,
+  );
+  expect(lists).toHaveLength(1);
+  return lists[0];
+};
+
+const renderTVCollection = async (total: number) => {
+  stubReactNative({ OS: "ios", isTV: true });
+  await renderCollection(total);
+  await screen.findByText("Movie 1");
+  return collectionList();
+};
+
+const measureList = async (contentHeight: number) => {
+  const list = collectionList();
+  await fireEvent(list, "layout", {
+    nativeEvent: {
+      layout: { x: 0, y: 0, width: mockWindowWidth, height: 800 },
+    },
+  });
+  await fireEvent(list, "contentSizeChange", mockWindowWidth, contentHeight);
+};
+
+test("virtualizes collection rows below a scrolling filter header", async () => {
+  const list = await renderTVCollection(36);
+  expect(list.props.data).toHaveLength(6);
+  expect(list.props.data[0].items).toHaveLength(7);
+  expect(list.props.keyExtractor(list.props.data[0], 0)).toBe("item-1");
+  expect(list.props.ListHeaderComponent).toBeTruthy();
+  expect(within(list).getByText("library.filters.genres")).toBeTruthy();
+  expect(list.props.removeClippedSubviews).toBe(false);
+  expect(list).toHaveStyle({ height: 900 });
+  expect(list.props.contentContainerStyle).toMatchObject({
+    paddingTop: scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(24),
+    paddingBottom: 120,
+    paddingHorizontal: 20,
+  });
+  expect(list.props.contentInsetAdjustmentBehavior).toBe("never");
+  expect(screen.queryByText("Movie 36")).toBeNull();
+  expect(screen.root?.props).toMatchObject({
+    trapFocusLeft: true,
+    trapFocusRight: true,
+  });
+  expect(screen.root?.props.trapFocusUp).toBeFalsy();
+  expect(screen.root?.props.trapFocusDown).toBeFalsy();
+});
+
+// Seven 200pt posters with 16pt right margins exactly fill 1552pt minus 40pt padding.
+test.each([37, 42, 43])(
+  "keeps the TV collection poster mounted when appending to %i items",
+  async (total) => {
+    const scrollView = await renderTVCollection(total);
+    const genreFilter = screen.getByText("library.filters.genres");
+    await measureList(2400);
+    const movie = await screen.findByText("Movie 36");
+    const row = movie.parent?.parent;
+    expect(movie.parent).toHaveStyle({ marginRight: 16, marginBottom: 16 });
+    expect(row?.props.autoFocus).toBe(false);
+    expect(screen.queryByText("Movie 37")).toBeNull();
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        layoutMeasurement: { width: 1552, height: 800 },
+        contentOffset: { x: 0, y: 1200 },
+        contentSize: { width: 1552, height: 2400 },
+      },
+    });
+
+    const lastRow = (await screen.findByText(`Movie ${total}`)).parent?.parent;
+    expect(screen.getByText("library.filters.genres")).toBe(genreFilter);
+    expect(screen.getByText("Movie 36")).toBe(movie);
+    expect(screen.getByText("Movie 36").parent?.parent).toBe(row);
+    expect(screen.getByText("Movie 37").parent?.parent).toBe(row);
+    expect(row?.props.autoFocus).toBe(total === 37);
+    expect(lastRow?.props.autoFocus).toBe(total !== 42);
+    expect(lastRow).toHaveStyle({ width: "100%" });
+  },
+);
+
+test("counts the trailing margin when wrapping the last Apple TV poster", async () => {
+  mockWindowWidth = 1551;
+  await renderTVCollection(7);
+  const sixth = screen.getByText("Movie 6").parent?.parent;
+  const seventh = screen.getByText("Movie 7").parent?.parent;
+  expect(seventh).not.toBe(sixth);
+  expect(seventh?.props.autoFocus).toBe(true);
+});
+
+test("keeps Android TV row navigation native and traps horizontal exits", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  await renderCollection(8);
+  const first = (await screen.findByText("Movie 1")).parent?.parent;
+  const last = screen.getByText("Movie 8").parent?.parent;
+  expect(last).not.toBe(first);
+  expect(last?.props.autoFocus).toBeFalsy();
+  expect(collectionList().props.removeClippedSubviews).toBe(false);
+  expect(screen.root?.props).toMatchObject({
+    trapFocusLeft: true,
+    trapFocusRight: true,
+  });
+});
+
+test("keeps paging when three pages fit the same unscrollable row", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const api = await renderCollection(7, 3);
+  await screen.findByText("Movie 3");
+  api.mock.resetHistory();
+  await measureList(800);
+  await screen.findByText("Movie 6");
+  expect(api.mock.history.get).toHaveLength(1);
+  // Jest has no native layout or measure response for the page that just arrived.
+  await fireEvent(collectionList(), "contentSizeChange", mockWindowWidth, 800);
+  expect(await screen.findByText("Movie 7")).toBeTruthy();
+  expect(
+    api.mock.history.get.map(({ url }) =>
+      new URL(url!).searchParams.get("startIndex"),
+    ),
+  ).toEqual(["3", "6"]);
+});
+
+test.each([
+  { hasNextPage: false, isFetching: false, isFetchNextPageError: false },
+  { hasNextPage: true, isFetching: true, isFetchNextPageError: false },
+  { hasNextPage: true, isFetching: false, isFetchNextPageError: true },
+])("guards both list end and underfill paging for %j", async (pagination) => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const fetchNextPage = jest.fn();
+  const { Wrapper } = createPerfWrapper();
+  await render(
+    <TVCollectionContent
+      filterOptions={{ genres: [], years: [], tags: [] }}
+      collection={{ Id: "collection-1", Type: "BoxSet" }}
+      flatData={[{ Id: "item-1", Name: "Movie 1" }]}
+      resultKey='collection-1'
+      pagination={{ ...pagination, fetchNextPage, isFetchingNextPage: false }}
+      isLoading={false}
+    />,
+    { wrapper: Wrapper },
+  );
+  await measureList(800);
+  expect(fetchNextPage).not.toHaveBeenCalled();
+  const retry = screen.queryByRole("button", { name: "home.retry" });
+  if (pagination.isFetchNextPageError) {
+    expect(retry).toBeTruthy();
+    await fireEvent.press(retry!);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+  } else {
+    expect(retry).toBeNull();
+  }
+});
+
+test.each([
+  ["phone", false],
+  ["TV", true],
+])("loads genres, years and tags in one request on %s", async (_, isTV) => {
+  stubReactNative({ OS: "ios", isTV });
+  const api = await renderCollection(4);
+  await screen.findByText("Movie 1");
+  expect(
+    api.mock.history.get.filter(
+      ({ url }) => new URL(url!).pathname === "/Items/Filters",
+    ),
+  ).toHaveLength(1);
+});
+
+test("keeps the phone list and skips TV modal hooks on a phone", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderCollection(4);
+
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  const list = jest.mocked(FlashList<CardData>).mock.lastCall?.[0];
+  const ids = ["item-1", "item-2", "item-3", "item-4"];
+  expect(list?.data?.map((card) => card.id)).toEqual(ids);
+  expect(
+    list?.data?.map((card, index) => list.keyExtractor?.(card, index)),
+  ).toEqual(ids);
+  expect(list).toMatchObject({
+    numColumns: 3,
+    contentInsetAdjustmentBehavior: "automatic",
+    onEndReachedThreshold: 0.5,
+    contentContainerStyle: { paddingBottom: 24 },
+  });
+  expect(useTVItemActionModal).not.toHaveBeenCalled();
+  expect(useTVOptionModal).not.toHaveBeenCalled();
+});

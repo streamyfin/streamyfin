@@ -16,6 +16,7 @@ import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import Poster from "@/components/posters/Poster";
 import { SessionModeControls } from "@/components/sessions/SessionModeControls";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { useInterval } from "@/hooks/useInterval";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -71,7 +72,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
 
   const tick = () => {
     if (session.PlayState?.IsPaused) return;
-    setRemainingTicks(remainingTicks - 10000000);
+    setRemainingTicks(remainingTicks - JELLYFIN_TICKS_PER_SECOND);
   };
 
   const getProgressPercentage = () => {

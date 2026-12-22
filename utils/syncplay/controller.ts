@@ -1,3 +1,4 @@
+import { JELLYFIN_TICKS_PER_MS } from "@/constants/Jellyfin";
 import {
   SYNCPLAY_CLOCK_FAST_INTERVAL_MS,
   SYNCPLAY_CLOCK_FAST_SAMPLES,
@@ -25,8 +26,6 @@ import type {
   SyncPlaySnapshot,
   SyncPlayTransport,
 } from "./types";
-
-const TICKS_PER_MS = 10_000;
 
 const time = (value: unknown): number =>
   typeof value === "string" ? Date.parse(value) : Number.NaN;
@@ -311,7 +310,14 @@ export class SyncPlayController {
       this.leaveOwed = true;
       return;
     }
-    await this.sendLeave();
+    try {
+      await this.sendLeave();
+    } catch (error) {
+      // PiP can keep the socket connected for the rest of the movie. Retry
+      // once now so the group need not wait for our return to the app.
+      if (this.connected && !this.disposed) await this.settleLeave();
+      if (this.leaveOwed) throw error;
+    }
   };
 
   /** Call when the app is in front and connected again. */
@@ -423,7 +429,13 @@ export class SyncPlayController {
     // the join would wait for only one of them.
     this.settling ??= (async () => {
       await this.leaving;
-      if (this.leaveOwed && !this.snapshot.group && !this.expectedGroupId)
+      if (
+        this.leaveOwed &&
+        this.connected &&
+        !this.disposed &&
+        !this.snapshot.group &&
+        !this.expectedGroupId
+      )
         await this.sendLeave().catch(() => {});
     })().finally(() => {
       this.settling = null;
@@ -1197,7 +1209,7 @@ export class SyncPlayController {
         ? Math.max(
             0,
             Date.now() + this.snapshot.clockOffsetMs - time(command.When),
-          ) * TICKS_PER_MS
+          ) * JELLYFIN_TICKS_PER_MS
         : 0)
     );
   }
@@ -1255,8 +1267,14 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
+    // Jellyfin can accept an off-target Ready over HTTP and still send another
+    // Seek, so let the readiness timeout withdraw members that cannot reach the
+    // target. A channel has no runtime: Jellyfin clamps its Ready to 0, which
+    // answers a target of 0 from any position.
     if (
       this.expectedSeek !== null &&
+      (state.canSeek !== false ||
+        this.expectedSeek > SYNCPLAY_READY_TOLERANCE_TICKS) &&
       Math.abs(request.PositionTicks - this.expectedSeek) >
         SYNCPLAY_READY_TOLERANCE_TICKS
     )
@@ -1345,6 +1363,7 @@ export class SyncPlayController {
     const command = this.command;
     if (
       !state ||
+      state.canSeek === false ||
       !command ||
       command.Command !== "Unpause" ||
       command === this.staleDriftCommand ||

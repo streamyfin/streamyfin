@@ -1,3 +1,7 @@
+import {
+  JELLYFIN_TICKS_PER_MS,
+  JELLYFIN_TICKS_PER_SECOND,
+} from "@/constants/Jellyfin";
 import { SyncPlayController } from "./controller";
 import type {
   SyncPlayCommand,
@@ -704,14 +708,14 @@ describe("SyncPlay server-coordinated playback", () => {
     await ready();
     transport.buffering.mockClear();
     state.isPlaying = true;
-    state.positionTicks = 990_000;
+    state.positionTicks = 99 * JELLYFIN_TICKS_PER_MS;
     command("Pause");
     await tick(0);
     expect(player.pause).toHaveBeenCalledTimes(1);
     expect(player.seek).not.toHaveBeenCalled();
     expect(transport.buffering).not.toHaveBeenCalled();
     await tick(1);
-    state.positionTicks = 2_000_000;
+    state.positionTicks = 200 * JELLYFIN_TICKS_PER_MS;
     command("Pause");
     await tick(0);
     expect(player.seek).toHaveBeenCalledTimes(1);
@@ -862,6 +866,27 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).toHaveBeenCalledTimes(calls);
   });
 
+  test("non-seekable progress skips drift correction without starting its cooldown", async () => {
+    await join();
+    queue();
+    state.canSeek = false;
+    await ready();
+    command("Unpause", 0, 0);
+    await tick(0);
+
+    await tick(4000);
+    controller.notifyProgress();
+    await tick(1000);
+    controller.notifyProgress();
+    expect(player.seek).not.toHaveBeenCalled();
+
+    state.canSeek = true;
+    controller.notifyProgress();
+    expect(player.seek).toHaveBeenCalledTimes(1);
+    expect(player.seek).toHaveBeenCalledWith(50_000_000);
+    expect(transport.seek).not.toHaveBeenCalled();
+  });
+
   // Jellyfin re-times the group around a member that stalled and sends the
   // new Unpause to everyone else. The stalled member's own command still
   // describes the old timeline, which is now ahead by the stall.
@@ -872,7 +897,7 @@ describe("SyncPlay server-coordinated playback", () => {
     command("Unpause", 0, 0);
     await tick(0);
     await tick(2000);
-    state.positionTicks = 20_000_000;
+    state.positionTicks = 2 * JELLYFIN_TICKS_PER_SECOND;
     state.isBuffering = true;
     controller.notifyBuffering(true);
     await tick(2000);
@@ -881,11 +906,12 @@ describe("SyncPlay server-coordinated playback", () => {
     await settle();
     const calls = player.seek.mock.calls.length;
     await tick(4000);
-    state.positionTicks = 60_000_000;
+    const resumedPositionTicks = 6 * JELLYFIN_TICKS_PER_SECOND;
+    state.positionTicks = resumedPositionTicks;
     controller.notifyProgress();
     expect(player.seek).toHaveBeenCalledTimes(calls);
     // The next command from the server is a fresh basis.
-    command("Unpause", 0, 60_000_000, { EmittedAt: iso(1) });
+    command("Unpause", 0, resumedPositionTicks, { EmittedAt: iso(1) });
     await tick(0);
     await tick(4000);
     controller.notifyProgress();
@@ -976,6 +1002,28 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(joinedAgain()).toBe(2);
     });
 
+    test("reopens playback at the group's position after a background PiP close", async () => {
+      await join();
+      queue();
+      await ready();
+      await controller.suspendGroup();
+      player.stop();
+      await controller.resumeGroup();
+      expect(joinedAgain()).toBe(2);
+      controller.handleGroupUpdate({
+        GroupId: group.GroupId,
+        Type: "GroupJoined",
+        Data: group,
+      });
+      queue(100_000_000);
+      await ready();
+      expect(launch).toHaveBeenCalledTimes(2);
+      command("Unpause", 0, 100_000_000);
+      await tick(0);
+      expect(state.isPlaying).toBe(true);
+      expect(state.positionTicks).toBe(100_000_000);
+    });
+
     test("a lost socket is rejoined once it is back", async () => {
       await join();
       controller.setConnected(false);
@@ -1017,13 +1065,48 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(joinedAgain()).toBe(1);
     });
 
+    test("a background queue restart retries a failed leave before the app returns", async () => {
+      await join();
+      queue();
+      await ready();
+      transport.leaveGroup.mockRejectedValueOnce(new Error("timeout"));
+      launch.mockImplementationOnce(async () => {
+        void controller.suspendGroup().catch(() => {});
+      });
+      queue(0, "movie-2", "playlist-2");
+      await settle();
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
+      expect(controller.getSnapshot().group).toBeNull();
+      await controller.resumeGroup();
+      expect(joinedAgain()).toBe(2);
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
+    });
+
+    test.each(["dispose", "disconnect"])(
+      "does not retry a failed suspension after %s while Leave settles",
+      async (event) => {
+        await join();
+        transport.leaveGroup.mockRejectedValueOnce(new Error("timeout"));
+        const suspended = controller.suspendGroup();
+        // Let the failed request reach the retry, which waits for the first Leave.
+        await Promise.resolve();
+        await Promise.resolve();
+        if (event === "dispose") controller.dispose();
+        else controller.setConnected(false);
+
+        await expect(suspended).rejects.toThrow("timeout");
+        expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+      },
+    );
+
     test("the leave still owed goes out before the rejoin", async () => {
       await join();
-      transport.leaveGroup.mockRejectedValueOnce(new Error("offline"));
-      await controller.suspendGroup().catch(() => {});
+      transport.leaveGroup.mockRejectedValue(new Error("offline"));
+      await expect(controller.suspendGroup()).rejects.toThrow("offline");
+      transport.leaveGroup.mockResolvedValue(undefined);
       await controller.resumeGroup();
-      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
-      expect(transport.leaveGroup.mock.invocationCallOrder[1]).toBeLessThan(
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(3);
+      expect(transport.leaveGroup.mock.invocationCallOrder[2]).toBeLessThan(
         transport.joinGroup.mock.invocationCallOrder[1],
       );
     });
@@ -1953,7 +2036,7 @@ describe("SyncPlay server-coordinated playback", () => {
     await ready();
     expect(controller.getSnapshot().clockOffsetMs).toBe(4990);
     expect(controller.getSnapshot().pingMs).toBe(90);
-    command("Unpause", 5490, 10_000_000);
+    command("Unpause", 5490, JELLYFIN_TICKS_PER_SECOND);
     await tick(499);
     expect(player.resume).not.toHaveBeenCalled();
     await tick(1);
@@ -1978,7 +2061,7 @@ describe("SyncPlay server-coordinated playback", () => {
     await join();
     queue();
     await ready();
-    command("Unpause", 6000, 288_000_000);
+    command("Unpause", 6000, 28_800 * JELLYFIN_TICKS_PER_MS);
     expect(player.scheduleCommand).toHaveBeenCalledTimes(1);
     expect((player.scheduleCommand as jest.Mock).mock.calls[0][1]).toBe(
       epoch + 1000,
@@ -1989,7 +2072,7 @@ describe("SyncPlay server-coordinated playback", () => {
     await tick(2000);
     expect(player.resume).not.toHaveBeenCalled();
     expect(player.seek).not.toHaveBeenCalled();
-    state.positionTicks = 298_000_000;
+    state.positionTicks = 29_800 * JELLYFIN_TICKS_PER_MS;
     state.isPlaying = true;
     applied();
     await settle();
@@ -2024,6 +2107,61 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(transport.ready).toHaveBeenCalledTimes(1);
     expect(transport.ready.mock.calls[0][0].PositionTicks).toBe(288_000_000);
     expect(player.seek).not.toHaveBeenCalled();
+  });
+
+  test("a nonseekable member with an unreachable Seek target leaves at the readiness timeout", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 288_000_000);
+    await settle();
+
+    expect(transport.ready).not.toHaveBeenCalled();
+    await tick(29_999);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+    await tick(1);
+    expect(transport.ready).not.toHaveBeenCalled();
+    expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().group).toBeNull();
+    expect(controller.getSnapshot().error).toBe("playback_failed");
+  });
+
+  test("a nonseekable member reports Ready within the Seek tolerance", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 500 * JELLYFIN_TICKS_PER_MS);
+    await settle();
+
+    expect(transport.ready).toHaveBeenCalledTimes(1);
+    expect(transport.ready.mock.calls[0][0].PositionTicks).toBe(0);
+    await tick(30_000);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
+  });
+
+  test("a nonseekable member past the start reports Ready after a Seek to 0", async () => {
+    player.scheduleCommand = jest.fn().mockResolvedValue(undefined);
+    await join();
+    queue();
+    await ready();
+    state.canSeek = false;
+    state.positionTicks = 60 * JELLYFIN_TICKS_PER_SECOND;
+    transport.ready.mockClear();
+
+    command("Seek", 1000, 0);
+    await settle();
+
+    expect(transport.ready).toHaveBeenCalledTimes(1);
+    await tick(30_000);
+    expect(transport.leaveGroup).not.toHaveBeenCalled();
   });
 
   test("superseded native seek rejection cannot leave current group", async () => {

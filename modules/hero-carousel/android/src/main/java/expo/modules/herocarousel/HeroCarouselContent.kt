@@ -1,11 +1,10 @@
 package expo.modules.herocarousel
 
 import android.graphics.Bitmap
-import android.os.Build
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,19 +57,22 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -89,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -110,20 +115,23 @@ private object HeroLayout {
   val Parallax = 36.dp
   /** Vertical space reserved under the cards for the page dots. */
   val DotsArea = 24.dp
-  val CardElevation = 12.dp
-  val PanelBlur = 24.dp
+  val DotInactiveWidth = 6.dp
+  val DotActiveWidth = 18.dp
+  val DotHeight = 6.dp
+  val DotGap = 6.dp
+  val DotHorizontalPadding = 12.dp
   /** The filter button, on the snapped card's top-right content corner. */
   val FilterButtonSize = 32.dp
   /** Room the label chip leaves before the filter button. */
   val LabelButtonGap = 8.dp
 }
 
-/**
- * `Modifier.blur` is a no-op below Android 12, so the glass panel falls back
- * to a heavier flat tint there instead of drawing an unblurred copy of the
- * backdrop behind its own text.
- */
-private val BlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+private val CardShape = RoundedCornerShape(HeroLayout.CardCorner)
+private val PanelShape = RoundedCornerShape(HeroLayout.PanelCorner)
+private val PosterShape = RoundedCornerShape(10.dp)
+private val DotSpringSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 350f)
+private const val DOT_INACTIVE_ALPHA = 0.3f
+private const val DOT_ACTIVE_ALPHA = 0.9f
 
 private val PlaceholderBrush = Brush.linearGradient(
   listOf(Color(0xFF292929), Color(0xFF1A1A1A))
@@ -148,6 +156,14 @@ private val TextPrimary = Color.White
 private val TextSecondary = Color.White.copy(alpha = 0.9f)
 private val TextTertiary = Color.White.copy(alpha = 0.75f)
 private val HairlineColor = Color.White.copy(alpha = 0.15f)
+
+private const val PREFETCH_RADIUS = 2
+
+/**
+ * Fraction of a page width a drag must cover to advance on release. Compose
+ * defaults to `0.5f`, which snaps relaxed thumb drags back to the current card.
+ */
+private const val HERO_SNAP_POSITIONAL_THRESHOLD = 0.28f
 
 // MARK: - Root
 
@@ -240,48 +256,83 @@ private fun HeroPager(
   val scope = rememberCoroutineScope()
   var scrollJob by remember { mutableStateOf<Job?>(null) }
 
-  Column(Modifier.fillMaxSize()) {
-    HorizontalPager(
-      state = pagerState,
-      modifier = Modifier
-        .fillMaxWidth()
-        .weight(1f),
-      // Insets the pages so the snapped card sits centered with a neighbor
-      // sliver on each side, matching iOS `contentMargins`.
-      contentPadding = PaddingValues(horizontal = HeroLayout.PageMargin),
-      pageSpacing = HeroLayout.CardSpacing,
-      beyondViewportPageCount = 1,
-      key = { page -> page }
-    ) { page ->
-      val item = items[Math.floorMod(page, count)]
-      BoxWithConstraints(Modifier.fillMaxSize()) {
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val cardWidth = (maxWidth - HeroLayout.PageMargin * 2).coerceAtLeast(1.dp)
+    val dotsHeight = if (count > 1) HeroLayout.DotsArea else 0.dp
+    val cardHeight = (maxHeight - dotsHeight).coerceAtLeast(1.dp)
+    val density = LocalDensity.current
+    val backdropTarget = quantizedHeroImageTarget(
+      widthPx = with(density) { (cardWidth + HeroLayout.Parallax * 2).roundToPx() },
+      heightPx = with(density) { cardHeight.roundToPx() }
+    )
+
+    // HeroCarouselRoot renders HeroSkeleton while payload.items is empty, so
+    // count is always positive here and Math.floorMod cannot divide by zero.
+    LaunchedEffect(pagerState, count, items, headers, backdropTarget) {
+      snapshotFlow { Math.floorMod(pagerState.currentPage, count) }
+        .distinctUntilChanged()
+        .collect { activeIndex ->
+          for (offset in -PREFETCH_RADIUS..PREFETCH_RADIUS) {
+            val prefetchItem = items[Math.floorMod(activeIndex + offset, count)]
+            HeroImageLoader.prefetchBackdrop(
+              prefetchItem.backdropUrl,
+              headers,
+              target = backdropTarget
+            )
+            HeroImageLoader.prefetch(prefetchItem.posterUrl, headers)
+            HeroImageLoader.prefetch(prefetchItem.logoUrl, headers)
+          }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+      HorizontalPager(
+        state = pagerState,
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f),
+        // Insets the pages so the snapped card sits centered with a neighbor
+        // sliver on each side, matching iOS `contentMargins`.
+        contentPadding = PaddingValues(horizontal = HeroLayout.PageMargin),
+        pageSpacing = HeroLayout.CardSpacing,
+        beyondViewportPageCount = 1,
+        // Cap each flick to one card to match iOS `limitBehavior: .always`,
+        // with a lower positional threshold so relaxed drags advance cleanly.
+        flingBehavior = PagerDefaults.flingBehavior(
+          state = pagerState,
+          pagerSnapDistance = PagerSnapDistance.atMost(1),
+          snapPositionalThreshold = HERO_SNAP_POSITIONAL_THRESHOLD
+        ),
+        key = { page -> page }
+      ) { page ->
+        val item = items[Math.floorMod(page, count)]
         HeroCard(
           item = item,
           headers = headers,
-          cardWidth = maxWidth,
-          cardHeight = maxHeight,
+          cardWidth = cardWidth,
+          cardHeight = cardHeight,
+          backdropTarget = backdropTarget,
           // A lambda, not a value: read inside the draw phase so a swipe
           // re-runs the layer instead of recomposing three cards per frame.
           pageOffset = { pagerState.offsetForPage(page) },
           onPress = { onItemPress(item.id) }
         )
       }
-    }
 
-    if (count > 1) {
-      val activeIndex = Math.floorMod(pagerState.currentPage, count)
-      HeroPageDots(
-        count = count,
-        activeIndex = activeIndex,
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(HeroLayout.DotsArea)
-      ) { index ->
-        // Scrubbing fires selections faster than a page animation settles;
-        // the previous fly-through is dropped rather than queued.
-        scrollJob?.cancel()
-        scrollJob = scope.launch {
-          pagerState.animateScrollToPage(nearestPage(pagerState.currentPage, index, count))
+      if (count > 1) {
+        HeroPageDots(
+          count = count,
+          activeIndexProvider = { Math.floorMod(pagerState.currentPage, count) },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(HeroLayout.DotsArea)
+        ) { index ->
+          // Scrubbing fires selections faster than a page animation settles;
+          // the previous fly-through is dropped rather than queued.
+          scrollJob?.cancel()
+          scrollJob = scope.launch {
+            pagerState.animateScrollToPage(nearestPage(pagerState.currentPage, index, count))
+          }
         }
       }
     }
@@ -315,10 +366,10 @@ private fun HeroCard(
   headers: Map<String, String>,
   cardWidth: Dp,
   cardHeight: Dp,
+  backdropTarget: HeroImageTarget,
   pageOffset: () -> Float,
   onPress: () -> Unit
 ) {
-  val shape = RoundedCornerShape(HeroLayout.CardCorner)
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
   val pressScale = animateFloatAsState(
@@ -327,20 +378,35 @@ private fun HeroCard(
     label = "heroCardPress"
   )
   val parallaxPx = with(LocalDensity.current) { HeroLayout.Parallax.toPx() }
-  val backdrop = rememberHeroImage(item.backdropUrl, headers)
+  val backdrop = rememberHeroBackdrop(
+    itemId = item.id,
+    url = item.backdropUrl,
+    headers = headers,
+    target = backdropTarget
+  )
+  val sharpBackdrop = rememberImageBitmap(backdrop?.sharp)
+  val blurredBackdrop = rememberImageBitmap(backdrop?.blurred)
+  val backdropFade = animateFloatAsState(
+    targetValue = if (backdrop != null) 1f else 0f,
+    animationSpec = tween(durationMillis = 250),
+    label = "heroBackdropFade"
+  )
 
   Box(
     Modifier
       .fillMaxSize()
+      // Clip in the same layer as the swipe scale instead of stacking
+      // separate .shadow/.clip modifiers (the black shadow is invisible on
+      // the dark background and adds per-frame tessellation on 3 cards).
       .graphicsLayer {
         val offset = pageOffset().coerceIn(-1f, 1f)
         val scale = lerp(0.95f, 1f, 1f - abs(offset)) * pressScale.value
         scaleX = scale
         scaleY = scale
+        shape = CardShape
+        clip = true
       }
-      .shadow(HeroLayout.CardElevation, shape, clip = false)
-      .clip(shape)
-      .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+      .border(1.dp, Color.White.copy(alpha = 0.12f), CardShape)
       .clickable(
         interactionSource = interactionSource,
         indication = null,
@@ -348,11 +414,12 @@ private fun HeroCard(
       )
   ) {
     HeroBackdrop(
-      image = backdrop,
+      image = sharpBackdrop,
       cardWidth = cardWidth,
       cardHeight = cardHeight,
       parallaxPx = parallaxPx,
-      pageOffset = pageOffset
+      pageOffset = pageOffset,
+      fade = backdropFade
     )
     Box(Modifier.matchParentSize().background(CardScrimBrush))
 
@@ -371,7 +438,8 @@ private fun HeroCard(
       HeroInfoPanel(
         item = item,
         headers = headers,
-        backdrop = backdrop,
+        blurredBackdrop = blurredBackdrop,
+        fade = backdropFade,
         cardWidth = cardWidth,
         cardHeight = cardHeight,
         parallaxPx = parallaxPx,
@@ -394,13 +462,9 @@ private fun HeroBackdrop(
   cardHeight: Dp,
   parallaxPx: Float,
   pageOffset: () -> Float,
+  fade: State<Float>,
   modifier: Modifier = Modifier
 ) {
-  val fade = animateFloatAsState(
-    targetValue = if (image != null) 1f else 0f,
-    animationSpec = tween(durationMillis = 250),
-    label = "heroBackdropFade"
-  )
   Box(
     modifier
       .requiredSize(cardWidth, cardHeight)
@@ -476,44 +540,42 @@ private fun sfSymbolIcon(name: String?): ImageVector? = when (name) {
 private fun HeroInfoPanel(
   item: HeroItem,
   headers: Map<String, String>,
-  backdrop: ImageBitmap?,
+  blurredBackdrop: ImageBitmap?,
+  fade: State<Float>,
   cardWidth: Dp,
   cardHeight: Dp,
   parallaxPx: Float,
   pageOffset: () -> Float
 ) {
-  val shape = RoundedCornerShape(HeroLayout.PanelCorner)
   Box(
     Modifier
       .fillMaxWidth()
-      .clip(shape)
-      .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
+      .clip(PanelShape)
+      .border(1.dp, Color.White.copy(alpha = 0.1f), PanelShape)
   ) {
-    if (BlurSupported) {
-      // SwiftUI's `.ultraThinMaterial` samples whatever is behind it; Compose
-      // has no such material, so the panel re-draws the card art blurred.
-      // The wrapper takes the panel's size (`matchParentSize` keeps it out of
-      // the measure pass) and the copy is pinned by the card's bottom-left
-      // corner — 12dp out and 12dp down from the panel's — so the blur lines
-      // up with the art it is standing on, parallax included.
-      Box(Modifier.matchParentSize()) {
-        HeroBackdrop(
-          image = backdrop,
-          cardWidth = cardWidth,
-          cardHeight = cardHeight,
-          parallaxPx = parallaxPx,
-          pageOffset = pageOffset,
-          modifier = Modifier
-            .align(Alignment.BottomStart)
-            .offset(x = -HeroLayout.CardPadding, y = HeroLayout.CardPadding)
-            .blur(HeroLayout.PanelBlur, BlurredEdgeTreatment.Unbounded)
-        )
-      }
+    // SwiftUI's `.ultraThinMaterial` samples whatever is behind it; Compose
+    // has no such material, so the panel draws the copy of the card art that
+    // was blurred once while the image loaded. The wrapper takes the panel's
+    // size (`matchParentSize` keeps it out of the measure pass) and the copy
+    // is pinned by the card's bottom-left corner — 12dp out and 12dp down
+    // from the panel's — so it lines up with the sharp art, parallax included.
+    Box(Modifier.matchParentSize()) {
+      HeroBackdrop(
+        image = blurredBackdrop,
+        cardWidth = cardWidth,
+        cardHeight = cardHeight,
+        parallaxPx = parallaxPx,
+        pageOffset = pageOffset,
+        fade = fade,
+        modifier = Modifier
+          .align(Alignment.BottomStart)
+          .offset(x = -HeroLayout.CardPadding, y = HeroLayout.CardPadding)
+      )
     }
     Box(
       Modifier
         .matchParentSize()
-        .background(Color.Black.copy(alpha = if (BlurSupported) 0.38f else 0.62f))
+        .background(Color.Black.copy(alpha = 0.38f))
     )
     Box(Modifier.matchParentSize().background(PanelSheenBrush))
 
@@ -526,14 +588,13 @@ private fun HeroInfoPanel(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
       ) {
         if (!item.posterUrl.isNullOrEmpty()) {
-          val poster = rememberHeroImage(item.posterUrl, headers)
-          val posterShape = RoundedCornerShape(10.dp)
+          val poster = rememberHeroImage(item.id, item.posterUrl, headers)
           Box(
             Modifier
               .size(62.dp, 93.dp)
-              .clip(posterShape)
+              .clip(PosterShape)
               .background(PlaceholderBrush)
-              .border(0.5.dp, HairlineColor, posterShape)
+              .border(0.5.dp, HairlineColor, PosterShape)
           ) {
             if (poster != null) {
               Image(
@@ -550,7 +611,7 @@ private fun HeroInfoPanel(
           modifier = Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          HeroLogo(item.logoUrl, headers, item.title)
+          HeroLogo(item.id, item.logoUrl, headers, item.title)
 
           val subtitle = item.subtitle
           if (!subtitle.isNullOrEmpty()) {
@@ -593,8 +654,8 @@ private fun HeroInfoPanel(
  * items without a logo image still get a readable heading.
  */
 @Composable
-private fun HeroLogo(url: String?, headers: Map<String, String>, title: String) {
-  val logo = rememberHeroImage(url, headers)
+private fun HeroLogo(itemId: String, url: String?, headers: Map<String, String>, title: String) {
+  val logo = rememberHeroImage(itemId, url, headers)
   if (logo != null) {
     Image(
       bitmap = logo,
@@ -708,33 +769,51 @@ private fun HeroProgressBar(progress: Float) {
 @Composable
 private fun HeroPageDots(
   count: Int,
-  activeIndex: Int,
+  activeIndexProvider: () -> Int,
   modifier: Modifier = Modifier,
   onSelect: (Int) -> Unit
 ) {
   val haptics = LocalHapticFeedback.current
-  // Read through a holder rather than capturing: keying the gesture detector
+  val activeIndex by remember(activeIndexProvider) { derivedStateOf(activeIndexProvider) }
+  // Read through holders rather than capturing: keying the gesture detector
   // on the active index would tear down a scrub in progress every time the
   // page it selects lands.
   val currentActiveIndex = rememberUpdatedState(activeIndex)
+  val currentOnSelect = rememberUpdatedState(onSelect)
+
+  // Keep the State handles rather than delegating with `by`: reading `.value`
+  // inside the Canvas draw lambda avoids recomposition and layout passes on
+  // every frame of the spring animation.
+  val dotProgress = List(count) { index ->
+    animateFloatAsState(
+      targetValue = if (index == activeIndex) 1f else 0f,
+      animationSpec = DotSpringSpec,
+      label = "heroDotProgress"
+    )
+  }
+
+  val stripWidth = HeroLayout.DotActiveWidth +
+    (HeroLayout.DotInactiveWidth + HeroLayout.DotGap) * (count - 1)
+  val canvasWidth = stripWidth + HeroLayout.DotHorizontalPadding * 2
 
   Box(modifier, contentAlignment = Alignment.Center) {
-    Row(
+    Canvas(
       modifier = Modifier
+        .width(canvasWidth)
         .fillMaxHeight()
-        .padding(horizontal = 12.dp)
         .pointerInput(count) {
+          val padPx = HeroLayout.DotHorizontalPadding.toPx()
           awaitEachGesture {
             var lastIndex = currentActiveIndex.value
-            val step = size.width / count.toFloat()
+            val step = (size.width - padPx * 2f) / count.toFloat()
 
             fun selectAt(x: Float) {
               if (step <= 0f) return
-              val index = (x / step).toInt().coerceIn(0, count - 1)
+              val index = ((x - padPx) / step).toInt().coerceIn(0, count - 1)
               if (index != lastIndex) {
                 lastIndex = index
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSelect(index)
+                currentOnSelect.value(index)
               }
             }
 
@@ -751,29 +830,33 @@ private fun HeroPageDots(
               }
             } while (event.changes.any { it.pressed })
           }
-        },
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        }
     ) {
-      repeat(count) { index ->
-        val active = index == activeIndex
-        val width by animateDpAsState(
-          targetValue = if (active) 18.dp else 6.dp,
-          animationSpec = spring(dampingRatio = 0.8f, stiffness = 350f),
-          label = "heroDotWidth"
+      val inactivePx = HeroLayout.DotInactiveWidth.toPx()
+      val activePx = HeroLayout.DotActiveWidth.toPx()
+      val dotHeightPx = HeroLayout.DotHeight.toPx()
+      val gapPx = HeroLayout.DotGap.toPx()
+      val cornerRadius = CornerRadius(dotHeightPx / 2f, dotHeightPx / 2f)
+
+      var totalWidth = gapPx * (count - 1)
+      for (i in 0 until count) {
+        totalWidth += lerp(inactivePx, activePx, dotProgress[i].value)
+      }
+      var x = (size.width - totalWidth) / 2f
+      val top = (size.height - dotHeightPx) / 2f
+
+      for (i in 0 until count) {
+        val progress = dotProgress[i].value
+        val dotWidth = lerp(inactivePx, activePx, progress)
+        val alpha = lerp(DOT_INACTIVE_ALPHA, DOT_ACTIVE_ALPHA, progress).coerceIn(0f, 1f)
+        drawRoundRect(
+          color = Color.White,
+          topLeft = Offset(x, top),
+          size = Size(dotWidth, dotHeightPx),
+          cornerRadius = cornerRadius,
+          alpha = alpha
         )
-        val alpha by animateFloatAsState(
-          targetValue = if (active) 0.9f else 0.3f,
-          animationSpec = spring(dampingRatio = 0.8f, stiffness = 350f),
-          label = "heroDotAlpha"
-        )
-        Box(
-          Modifier
-            .width(width)
-            .height(6.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = alpha))
-        )
+        x += dotWidth + gapPx
       }
     }
   }
@@ -864,16 +947,15 @@ private fun HeroFilterMenu(
 
 @Composable
 private fun HeroSkeleton() {
-  val shape = RoundedCornerShape(HeroLayout.CardCorner)
   Column(Modifier.fillMaxSize()) {
     Box(
       Modifier
         .fillMaxWidth()
         .weight(1f)
         .padding(horizontal = HeroLayout.PageMargin)
-        .clip(shape)
+        .clip(CardShape)
         .background(Color.White.copy(alpha = 0.06f))
-        .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.08f), CardShape)
     )
     Spacer(Modifier.height(HeroLayout.DotsArea))
   }
@@ -882,19 +964,70 @@ private fun HeroSkeleton() {
 // MARK: - Images
 
 /**
- * Resolves [url] to a bitmap, serving the cache synchronously so a card that
- * pages back into view doesn't fade in again.
+ * Resolves [url] to a sharp/blurred backdrop pair for [target], serving the
+ * cache synchronously and retaining the previous bitmap for [itemId] while a
+ * new crop target decodes so unfolding or resizing never flashes the
+ * placeholder or resets the fade animation.
  */
 @Composable
-private fun rememberHeroImage(url: String?, headers: Map<String, String>): ImageBitmap? {
-  var bitmap by remember(url) {
-    mutableStateOf(url?.takeIf { it.isNotEmpty() }?.let(HeroImageLoader::cached))
-  }
-  LaunchedEffect(url, headers) {
-    if (bitmap == null && !url.isNullOrEmpty()) {
-      bitmap = HeroImageLoader.load(url, headers)
+private fun rememberHeroBackdrop(
+  itemId: String,
+  url: String?,
+  headers: Map<String, String>,
+  target: HeroImageTarget
+): HeroBackdropPair? {
+  val normalizedUrl = url?.takeIf { it.isNotEmpty() }
+  val cached = normalizedUrl?.let { HeroImageLoader.cachedBackdrop(it, target) }
+  var retained by remember(itemId) { mutableStateOf(cached) }
+  val source = normalizedUrl to headers
+  var retainedSource by remember(itemId) { mutableStateOf(source) }
+  LaunchedEffect(itemId, normalizedUrl, headers, target) {
+    if (normalizedUrl == null) {
+      retained = null
+    } else {
+      val loaded = cached ?: HeroImageLoader.loadBackdrop(normalizedUrl, headers, target)
+      if (loaded != null) {
+        retained = loaded
+        retainedSource = source
+      } else if (retainedSource != source) {
+        // Superseded artwork must not outlive a failed replacement.
+        retained = null
+      }
     }
   }
+  return if (normalizedUrl == null) null else cached ?: retained
+}
+
+/**
+ * Resolves [url] to a bitmap, serving the cache synchronously so a card that
+ * pages back into view doesn't fade in again, and retaining the previous bitmap
+ * for [itemId] while a replacement URL loads.
+ */
+@Composable
+private fun rememberHeroImage(
+  itemId: String,
+  url: String?,
+  headers: Map<String, String>
+): ImageBitmap? {
+  val normalizedUrl = url?.takeIf { it.isNotEmpty() }
+  val cached = normalizedUrl?.let(HeroImageLoader::cached)
+  var retained by remember(itemId) { mutableStateOf(cached) }
+  val source = normalizedUrl to headers
+  var retainedSource by remember(itemId) { mutableStateOf(source) }
+  LaunchedEffect(itemId, normalizedUrl, headers) {
+    if (normalizedUrl == null) {
+      retained = null
+    } else {
+      val loaded = cached ?: HeroImageLoader.load(normalizedUrl, headers)
+      if (loaded != null) {
+        retained = loaded
+        retainedSource = source
+      } else if (retainedSource != source) {
+        retained = null
+      }
+    }
+  }
+  val bitmap = if (normalizedUrl == null) null else cached ?: retained
   return rememberImageBitmap(bitmap)
 }
 

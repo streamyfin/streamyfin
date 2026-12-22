@@ -34,28 +34,42 @@ const layers = () => {
 };
 
 describe("TVHomeBackdrop", () => {
+  let parallelStops: jest.Mock[];
+
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ["performance"] });
+    parallelStops = [];
     // A spec that slows the prefetch down must not slow the next one.
     jest.mocked(prefetchServerImage).mockImplementation(async () => true);
     // The native driver runs the fade off the JS thread, and in Jest it would
     // end at once. End it after its duration instead, as on a device.
-    jest.spyOn(Animated, "parallel").mockImplementation(
-      () =>
-        ({
-          start: (done?: (result: { finished: boolean }) => void) => {
-            setTimeout(
-              () => done?.({ finished: true }),
-              TV_BACKDROP_CROSSFADE_MS,
-            );
-          },
-          stop: () => {},
-          reset: () => {},
-        }) as Animated.CompositeAnimation,
-    );
+    jest.spyOn(Animated, "parallel").mockImplementation(() => {
+      let timer: ReturnType<typeof setTimeout>;
+      let onEnd: ((result: { finished: boolean }) => void) | undefined;
+      const end = (finished: boolean) => {
+        const callback = onEnd;
+        onEnd = undefined;
+        callback?.({ finished });
+      };
+      // As in React Native, stopping reports an unfinished end at once.
+      const stop = jest.fn(() => {
+        clearTimeout(timer);
+        end(false);
+      });
+      parallelStops.push(stop);
+      return {
+        start: (done?: (result: { finished: boolean }) => void) => {
+          onEnd = done;
+          timer = setTimeout(() => end(true), TV_BACKDROP_CROSSFADE_MS);
+        },
+        stop,
+        reset: () => {},
+      } as Animated.CompositeAnimation;
+    });
   });
   afterEach(() => {
     jest.restoreAllMocks();
+    jest.clearAllTimers();
     jest.useRealTimers();
   });
 
@@ -74,6 +88,21 @@ describe("TVHomeBackdrop", () => {
       jest.advanceTimersByTime(60);
     });
   };
+
+  it("loads both backdrop layers at high priority with disk caching", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+
+    await focus(ref, "a");
+    await focus(ref, "b");
+
+    const backdrops = screen.getAllByTestId(/\/Images\/Backdrop/);
+    expect(backdrops).toHaveLength(2);
+    for (const backdrop of backdrops) {
+      expect(backdrop).toHaveProp("cachePolicy", "disk");
+      expect(backdrop).toHaveProp("priority", "high");
+    }
+  });
 
   // An image that arrived while the previous one was still fading in used to
   // be put on that same layer: the half-faded image was cut away at once.
@@ -157,6 +186,66 @@ describe("TVHomeBackdrop", () => {
     expect(layers()).toEqual([null, null]);
   });
 
+  it("clears a finished fade-out while the next backdrop is still prefetching", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+    await focus(ref, "a");
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+    expect(layers()).toEqual([null, "a"]);
+
+    await focus(ref, "bare");
+    let resolvePrefetchB!: (value: boolean) => void;
+    jest.mocked(prefetchServerImage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePrefetchB = resolve;
+        }),
+    );
+    await act(async () => {
+      ref.current?.handleItemFocus(item("b"));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+
+    expect(layers()).toEqual([null, null]);
+
+    await act(async () => {
+      resolvePrefetchB(true);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(60);
+    });
+    expect(layers()).toEqual(["b", null]);
+  });
+
+  it("does not brighten a fading backdrop when the next one interrupts", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+    await focus(ref, "a");
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+
+    const setValue = jest.spyOn(Animated.Value.prototype, "setValue");
+    await focus(ref, "bare");
+    await focus(ref, "b");
+
+    // "a" is still there to fade out, from the opacity it had reached.
+    expect(layers()).toEqual(["b", "a"]);
+    expect(setValue).not.toHaveBeenCalledWith(1);
+
+    // An image replacing an image settles the one on screen again.
+    await focus(ref, "c");
+
+    expect(setValue).toHaveBeenCalledWith(1);
+  });
+
   it("fades the next backdrop in after an item with no image", async () => {
     const ref = createRef<TVHomeBackdropRef>();
     await render(<TVHomeBackdrop ref={ref} />);
@@ -169,5 +258,75 @@ describe("TVHomeBackdrop", () => {
     await focus(ref, "b");
 
     expect(layers()).toContain("b");
+  });
+
+  it("lets an in-flight fade run during the next prefetch and hides the incoming layer before swapping URLs", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    await render(<TVHomeBackdrop ref={ref} />);
+
+    // Put A on layer 1 and finish its fade.
+    await focus(ref, "a");
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS);
+    });
+    expect(layers()).toEqual([null, "a"]);
+
+    // Focus B to start A->B crossfade (B on layer 0, A fading out on layer 1).
+    await focus(ref, "b");
+    expect(layers()).toEqual(["b", "a"]);
+    const abStop = parallelStops[parallelStops.length - 1];
+    expect(abStop).toBeDefined();
+    expect(abStop).not.toHaveBeenCalled();
+
+    // Focus C while A->B is mid-fade and hold C's prefetch open.
+    let resolvePrefetchC!: (value: boolean) => void;
+    jest.mocked(prefetchServerImage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePrefetchC = resolve;
+        }),
+    );
+
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_CROSSFADE_MS / 4);
+    });
+    await act(async () => {
+      ref.current?.handleItemFocus(item("c"));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(TV_BACKDROP_DEBOUNCE_MS);
+    });
+
+    // A->B must continue running while C prefetches.
+    expect(abStop).not.toHaveBeenCalled();
+
+    const setValueSpy = jest.spyOn(Animated.Value.prototype, "setValue");
+
+    // Once C finishes prefetching, stop A->B and reset incoming layer opacity to 0
+    // before replacing A's URL on the opposite layer from B.
+    await act(async () => {
+      resolvePrefetchC(true);
+    });
+
+    expect(abStop).toHaveBeenCalledTimes(1);
+    // The retained outgoing layer settles fully visible while the incoming
+    // layer hides before the new fade starts.
+    expect(setValueSpy).toHaveBeenCalledWith(1);
+    expect(setValueSpy).toHaveBeenCalledWith(0);
+    expect(layers()).toEqual(["b", "c"]);
+  });
+
+  it("stops an in-flight crossfade animation on unmount", async () => {
+    const ref = createRef<TVHomeBackdropRef>();
+    const { unmount } = await render(<TVHomeBackdrop ref={ref} />);
+
+    await focus(ref, "a");
+    const activeStop = parallelStops[parallelStops.length - 1];
+    expect(activeStop).toBeDefined();
+    expect(activeStop).not.toHaveBeenCalled();
+
+    await unmount();
+
+    expect(activeStop).toHaveBeenCalledTimes(1);
   });
 });

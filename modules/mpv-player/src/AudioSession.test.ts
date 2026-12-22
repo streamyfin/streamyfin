@@ -22,6 +22,7 @@ const withoutComments = (source: string) => source.replace(/\/\/.*$/gm, "");
 const rendererSource = sourceOf("MPVLayerRenderer.swift");
 const engineSource = withoutComments(sourceOf("PlayerEngine.swift"));
 const sessionSource = withoutComments(sourceOf("PlayerAudioSession.swift"));
+const audioEngineSource = withoutComments(sourceOf("Audio/AudioEngine.swift"));
 
 describe("iOS audio session", () => {
   test("only PlayerAudioSession changes the session", () => {
@@ -96,13 +97,21 @@ describe("iOS audio session", () => {
   // The movie mode's signal processing all but cancels the volume on wired
   // headphones: on an iPhone 13 mini (iOS 27.2.1) with EarPods the system
   // volume went from 5 to 100 % and the sound stayed about as loud.
-  test("only tvOS plays in the movie mode", () => {
-    expect(sessionSource).toMatch(
-      /#if os\(tvOS\)\s*private static let mode: AVAudioSession\.Mode = \.moviePlayback\s*#else\s*private static let mode: AVAudioSession\.Mode = \.default\s*#endif/,
+  test("only a video on tvOS plays in the movie mode", () => {
+    const mode = section(
+      sessionSource,
+      "\tprivate static func mode(for purpose: Purpose) -> AVAudioSession.Mode {",
+      "\n\t}\n",
     );
+
+    expect(mode).toMatch(
+      /case \.video:\s*#if os\(tvOS\)\s*return \.moviePlayback\s*#else\s*return \.default\s*#endif\s*case /,
+    );
+    expect(mode).toMatch(/case \.music: return \.default\s/);
+    expect(mode).toMatch(/case \.spokenAudio: return \.spokenAudio\s/);
     expect(sessionSource.match(/\.moviePlayback/g)).toHaveLength(1);
     expect(sessionSource).toMatch(
-      /setCategory\(\.playback, mode: Self\.mode, policy: \.longFormAudio/,
+      /setCategory\(\.playback, mode: Self\.mode\(for: purpose\), policy: \.longFormAudio/,
     );
   });
 
@@ -140,6 +149,29 @@ describe("iOS audio session", () => {
     expect(play).toMatch(
       /waitForPendingChanges\(\)[\s\S]*setProperty\(name: "pause", value: "no"\)/,
     );
+  });
+
+  // Each time mpv opens its audiounit output, it sets the session up itself:
+  // playback with MixWithOthers, in moviePlayback mode (ao_audiounit.m, mpv
+  // 0.41, as the MPVKit 0.41.0-av5 build ships it). A mixable session never
+  // makes the app the Now Playing app. At the first start after a launch, a
+  // headset press then went to the app that played before, and both played
+  // at once (#442). A book started after a stop and paused in the app left no
+  // player on the lock screen. The engine applied its session before the load
+  // only, and the output undid it. Taken back only while play is asked, so a
+  // load that stays paused does not stop other apps. Not waited on: the
+  // output is already open, and the engine queue carries the lock screen's
+  // commands.
+  test("the audio engine takes the session back when mpv reconfigures its audio while playing", () => {
+    const reconfig = section(
+      audioEngineSource,
+      "case MPV_EVENT_AUDIO_RECONFIG:",
+      "\n\t\tcase ",
+    );
+
+    expect(reconfig).toMatch(/guard core\.playWhenReady else \{ return \}/);
+    expect(reconfig).toMatch(/PlayerAudioSession\.shared\.activate\(for: /);
+    expect(reconfig).not.toMatch(/waitForPendingChanges/);
   });
 
   test("the route log reads the session off the main thread", () => {
