@@ -156,6 +156,21 @@ describe("iOS audio session", () => {
     expect(rendererSource).not.toMatch(/"current-ao"\s*,/);
   });
 
+  // mpv sends the same event when a filter changes (dialogue boost) and the
+  // output stays open. On a paused video that took the session back, and
+  // stopped the app that was playing. play() asks for it again anyway.
+  test("the video engine takes the session back only while play is asked", () => {
+    const didSelect = section(
+      engineSource,
+      "\tfunc renderer(_: MPVLayerRenderer, didSelectAudioOutput ",
+      "\n\t}\n",
+    );
+
+    expect(didSelect).toMatch(
+      /^[^\n]*\{\s*print\("[^"\n]*"\)\s*guard intendedPlayState else \{ return \}\s*activateAudioSession \{ \[weak self\] in\s*guard let self, !self\.isShutDown else \{ return \}\s*self\.syncNowPlaying\(isPlaying: self\.intendedPlayState\)\s*\}\s*$/,
+    );
+  });
+
   test("the session is settled before mpv is told to load", () => {
     const load = section(
       rendererSource,
