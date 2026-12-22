@@ -138,10 +138,16 @@ describe("Video Player Controls Performance", () => {
           });
         }
 
-        // Toggle controls off and back on
+        // Thirty more seconds with the controls hidden. The time feeds are
+        // gated on visibility, so these ticks must not re-render the tree.
         await act(async () => {
           testSetShowControls?.(false);
         });
+        for (let second = 31; second <= 60; second++) {
+          await act(async () => {
+            progress.value = second * 1000;
+          });
+        }
 
         await act(async () => {
           testSetShowControls?.(true);
