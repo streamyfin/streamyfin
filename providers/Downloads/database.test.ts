@@ -285,6 +285,15 @@ describe("an original-file download whose embedded subtitles were labelled burne
     expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
   });
 
+  // isTranscoded comes from the response having no Content-Length, which a proxy that buffers
+  // the transcode adds back: the file is still the mp4, with its subtitles in files.
+  it("keeps the subtitle files of a transcode that came with a length", () => {
+    const item = download({ subtitleStreamIndex: 3, isTranscoded: false });
+    item.mediaSource.TranscodingUrl = "/videos/movie-1/stream.mp4";
+    database.addDownloadedItem(item);
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+  });
+
   // Records from before 0.51 never said whether they were transcoded: nothing to go by.
   it("leaves a download that never recorded whether it was transcoded", () => {
     store(download({}));
