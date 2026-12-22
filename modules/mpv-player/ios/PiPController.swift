@@ -175,9 +175,11 @@ final class PiPController: NSObject {
         }
     }
     
-    /// Main thread, on a progress tick: while PiP plays, the window's progress must stay
-    /// within `PiPClock.driftThreshold` of mpv's position, or the range is sent again. A
-    /// paused window holds the time it last computed, so nothing is sent then.
+    /// Main thread, on a progress tick: while PiP plays, the range is sent again once the
+    /// window's progress is more than `PiPClock.driftThreshold` from mpv's position. Ticks come
+    /// about once a second, so off speed 1 it may stray a further |speed - 1| s in between:
+    /// accepted, as sending more often would only move a thin progress bar. A paused window
+    /// holds the time it last computed, so nothing is sent then.
     func checkRangeDrift(position: Double, playing: Bool) {
         guard playing, isPictureInPictureActive, let tb = timebase else { return }
         rangeLock.lock()

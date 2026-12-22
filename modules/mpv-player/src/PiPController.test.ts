@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const source = readFileSync(
@@ -208,4 +208,44 @@ describe("iOS return to the app", () => {
       /if pictureInPictureStopIsRestore \{\s*renderer\?\.restoreSubtitlesAfterForeground\(\)[\s\S]*pictureInPictureStopIsRestore = false/,
     );
   });
+});
+
+// Regression: the display layer's timebase was rewritten as picture in picture
+// started, backwards, and the frames mpv had already queued froze the picture.
+describe("iOS picture in picture clock", () => {
+  const iosDirectory = join(__dirname, "../ios");
+  const timebaseWrites = (code: string) =>
+    code.match(/CMTimebaseSet\w+(?=\()/g) ?? [];
+
+  test("is written only as it is created", () => {
+    const everyWrite = readdirSync(iosDirectory, {
+      recursive: true,
+      encoding: "utf8",
+    })
+      .filter((file) => file.endsWith(".swift"))
+      .flatMap((file) =>
+        timebaseWrites(readFileSync(join(iosDirectory, file), "utf8")),
+      );
+    const setup =
+      source
+        .split("private func setupTimebase() {", 2)[1]
+        ?.split("\n    }")[0] ?? "";
+
+    expect(timebaseWrites(setup)).toEqual([
+      "CMTimebaseSetTime",
+      "CMTimebaseSetRate",
+    ]);
+    expect(everyWrite).toEqual(timebaseWrites(setup));
+  });
+
+  // The window learns the position from the time range instead, asked again
+  // even before picture in picture counts as active.
+  test.each(["willStartPictureInPicture", "didStartPictureInPicture"])(
+    "hands AVKit the time range at %s",
+    (callback) => {
+      expect(methodSection(`${callback}: Bool) {`, "\n\t}")).toContain(
+        "pipController?.updatePlaybackState(force: true)",
+      );
+    },
+  );
 });
