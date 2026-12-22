@@ -3,6 +3,7 @@ import type * as NotificationsType from "expo-notifications";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
 import { DOWNLOAD_NOTIFICATION_CHANNEL } from "@/constants/Notifications";
+import { episodeCode } from "@/utils/episodeLabel";
 import type { DownloadFailureReason } from "./downloadErrors";
 
 // Conditionally import expo-notifications only on non-TV platforms
@@ -45,13 +46,8 @@ export function getNotificationContent(
 /** An episode with its number and series, a movie with its year. */
 function getNotificationItemName(item: BaseItemDto): string {
   if (item.Type === "Episode") {
-    const season = item.ParentIndexNumber
-      ? String(item.ParentIndexNumber).padStart(2, "0")
-      : "??";
-    const episode = item.IndexNumber
-      ? String(item.IndexNumber).padStart(2, "0")
-      : "??";
-    return `${item.Name} - [S${season}E${episode}] (${item.SeriesName})`;
+    const code = episodeCode(item, "", 2);
+    return `${item.Name}${code && ` - [${code}]`} (${item.SeriesName})`;
   }
 
   if (item.Type === "Movie") {
