@@ -95,6 +95,21 @@ describe("the settings manifest", () => {
     ]);
   });
 
+  // An admin form reads this to offer no unlocked value for them.
+  it("says which settings the app takes from the plugin only when locked", () => {
+    expect(
+      written.settings
+        .filter((one: { onlyLocked: unknown }) => one.onlyLocked !== null)
+        .map((one: { key: string; onlyLocked: unknown }) => [
+          one.key,
+          one.onlyLocked,
+        ]),
+    ).toEqual([
+      ["remotePlaybackQuality", expect.stringMatching(/\w/)],
+      ["sentryEnabled", expect.stringMatching(/\w/)],
+    ]);
+  });
+
   it.each([
     ["autoLoginSeerr", ["autoLoginJellyseerr", "seerr.autoLogin"]],
     ["seerrApiKey", ["jellyseerrApiKey", "seerr.apiKey"]],
