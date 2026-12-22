@@ -272,7 +272,11 @@ describe("Home (mobile)", () => {
     await render(<Home />, { wrapper: QueryWrapper });
 
     expect(await screen.findByText("Airing soon")).toBeTruthy();
-    expect(await screen.findByText("Severance")).toBeTruthy();
+    const labels = await screen.findAllByText(/Severance|Cold Harbor/);
+    expect(labels.map((label) => label.props.children)).toEqual([
+      "Severance",
+      "S2:E10 - Cold Harbor",
+    ]);
     await flushQueryUpdates();
   });
 
