@@ -74,13 +74,14 @@ export const NetworkSettingsPage = () => {
   );
 };
 
-/** The setting that holds an integration's address, and the families of queries that read it. */
+/** The setting that holds an integration's address, the search engine it is, and the families of queries that read it. */
 const URLS = {
   streamystats: {
     key: "streamyStatsServerUrl",
+    engine: "Streamystats",
     readers: ["search", "streamystats"],
   },
-  marlin: { key: "marlinServerUrl", readers: ["search"] },
+  marlin: { key: "marlinServerUrl", engine: "Marlin", readers: ["search"] },
 } as const;
 type UrlIntegration = keyof typeof URLS;
 
@@ -182,29 +183,35 @@ const IntegrationUrlField = ({
   );
 };
 
-/** Emptied, its address takes the searches back to Jellyfin, as Disable does. */
-const StreamystatsUrlField = ({ onChange, ...field }: TextRowProps) => {
+/** Emptied, the address of the engine in use takes the searches back to Jellyfin. */
+const SearchEngineUrlField = ({
+  integration,
+  onChange,
+  ...field
+}: TextRowProps & { readonly integration: UrlIntegration }) => {
   const store = useStore();
   const { updateSettings } = useSettings();
   return (
     <IntegrationUrlField
       {...field}
-      integration='streamystats'
+      integration={integration}
       onChange={(url) => {
         onChange(url);
         // Read after the write, which a lock on the address refuses.
-        const { searchEngine, streamyStatsServerUrl } = store.get(
-          effectiveSettingsAtom,
-        );
-        if (!streamyStatsServerUrl && searchEngine === "Streamystats") {
+        const { key, engine } = URLS[integration];
+        const inForce = store.get(effectiveSettingsAtom);
+        if (!inForce[key] && inForce.searchEngine === engine) {
           updateSettings({ searchEngine: "Jellyfin" });
         }
       }}
     />
   );
 };
+const StreamystatsUrlField = (props: TextRowProps) => (
+  <SearchEngineUrlField {...props} integration='streamystats' />
+);
 const MarlinUrlField = (props: TextRowProps) => (
-  <IntegrationUrlField {...props} integration='marlin' />
+  <SearchEngineUrlField {...props} integration='marlin' />
 );
 
 /** Asks the queries of a family again once what they read has changed. */

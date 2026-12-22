@@ -586,6 +586,7 @@ describe("the integrations page", () => {
     await act(async () => {});
   };
   const ENGINES = ["Jellyfin", "Marlin", "Streamystats"] as const;
+  const BOTH = { streamyStatsServerUrl: STATS, marlinServerUrl: STATS };
   // The engine the menu's trigger shows, its choices left aside.
   const engineShown = () =>
     ENGINES.filter((engine) =>
@@ -695,7 +696,7 @@ describe("the integrations page", () => {
   it.each(ENGINES)(
     "names %s, the engine the searches go to",
     async (engine) => {
-      storeSettings({ searchEngine: engine, streamyStatsServerUrl: STATS });
+      storeSettings({ searchEngine: engine, ...BOTH });
       await renderPage("integrations");
 
       expect(engineShown()).toEqual([engine]);
@@ -709,7 +710,7 @@ describe("the integrations page", () => {
     ["Marlin", "Jellyfin"],
     ["Streamystats", "Jellyfin"],
   ])("sends the searches from %s to %s in one menu", async (from, to) => {
-    storeSettings({ searchEngine: from, streamyStatsServerUrl: STATS });
+    storeSettings({ searchEngine: from, ...BOTH });
     await renderPage("integrations");
 
     await chooseIn("searchEngine", to);
@@ -717,7 +718,10 @@ describe("the integrations page", () => {
     expect(stored().searchEngine).toBe(to);
   });
 
-  describe("Streamystats among the search engines", () => {
+  describe.each([
+    ["Streamystats", "streamyStatsServerUrl", "Marlin", "marlinServerUrl"],
+    ["Marlin", "marlinServerUrl", "Streamystats", "streamyStatsServerUrl"],
+  ] as const)("%s among the search engines", (engine, url, other, otherUrl) => {
     const greyed = () =>
       rowOf("searchEngine")
         .getAllByRole("menuitem")
@@ -725,79 +729,72 @@ describe("the integrations page", () => {
         .map((item) => item.props.children);
 
     // Chosen without an address, every search came back empty.
-    it("cannot be chosen without its address, unlike Marlin", async () => {
+    it("cannot be chosen without its address, the other's in place", async () => {
+      storeSettings({ [otherUrl]: STATS });
       await renderPage("integrations");
-      expect(greyed()).toEqual(["Streamystats"]);
+      expect(greyed()).toEqual([engine]);
 
-      await chooseIn("searchEngine", "Streamystats");
+      await chooseIn("searchEngine", engine);
       expect(stored().searchEngine).toBeUndefined();
 
-      await chooseIn("searchEngine", "Marlin");
-      expect(stored().searchEngine).toBe("Marlin");
+      await chooseIn("searchEngine", other);
+      expect(stored().searchEngine).toBe(other);
     });
 
     it("can be chosen as soon as its address is in place", async () => {
       await renderPage("integrations");
-      await typeInto("streamyStatsServerUrl", "stats.example.com");
-      await waitFor(() => expect(greyed()).toEqual([]));
+      expect(greyed()).toContain(engine);
+      await typeInto(url, "stats.example.com");
+      await waitFor(() => expect(greyed()).toEqual([other]));
 
-      await chooseIn("searchEngine", "Streamystats");
+      await chooseIn("searchEngine", engine);
 
-      expect(stored().searchEngine).toBe("Streamystats");
+      expect(stored().searchEngine).toBe(engine);
     });
 
     it("still reads in the row when it was chosen before, without an address", async () => {
-      storeSettings({ searchEngine: "Streamystats" });
+      storeSettings({ searchEngine: engine, [otherUrl]: STATS });
       await renderPage("integrations");
 
-      expect(engineShown()).toEqual(["Streamystats"]);
-      expect(greyed()).toEqual(["Streamystats"]);
+      expect(engineShown()).toEqual([engine]);
+      expect(greyed()).toEqual([engine]);
     });
 
-    it.each<[Settings["searchEngine"], string, Settings["searchEngine"]]>([
-      ["Streamystats", "goes back to Jellyfin", "Jellyfin"],
-      ["Marlin", "stays", "Marlin"],
+    it.each([
+      [engine, "goes back to Jellyfin", "Jellyfin"],
+      [other, "stays", other],
     ])(
       "with the address emptied, %s %s",
-      async (engine, _outcome, expected) => {
-        storeSettings({ searchEngine: engine, streamyStatsServerUrl: STATS });
+      async (chosen, _outcome, expected) => {
+        storeSettings({ searchEngine: chosen, ...BOTH });
         await renderPage("integrations");
 
-        await typeInto("streamyStatsServerUrl", "");
+        await typeInto(url, "");
 
-        expect(stored()).toMatchObject({
-          streamyStatsServerUrl: "",
-          searchEngine: expected,
-        });
+        expect(stored()).toMatchObject({ [url]: "", searchEngine: expected });
       },
     );
 
     it("stays the engine an administrator locked, with the address emptied", async () => {
-      lock({ searchEngine: "Streamystats" });
-      storeSettings({
-        searchEngine: "Streamystats",
-        streamyStatsServerUrl: STATS,
-      });
+      lock({ searchEngine: engine });
+      storeSettings({ searchEngine: engine, [url]: STATS });
       await renderPage("integrations");
 
-      await typeInto("streamyStatsServerUrl", "");
+      await typeInto(url, "");
 
-      expect(stored()).toMatchObject({
-        streamyStatsServerUrl: "",
-        searchEngine: "Streamystats",
-      });
-      expect(engineShown()).toEqual(["Streamystats"]);
+      expect(stored()).toMatchObject({ [url]: "", searchEngine: engine });
+      expect(engineShown()).toEqual([engine]);
     });
 
     it("stays the engine when an administrator locked its address", async () => {
-      lock({ streamyStatsServerUrl: STATS });
-      storeSettings({ searchEngine: "Streamystats" });
+      lock({ [url]: STATS });
+      storeSettings({ searchEngine: engine, [otherUrl]: STATS });
       await renderPage("integrations");
 
-      await typeInto("streamyStatsServerUrl", "");
+      await typeInto(url, "");
 
       expect(greyed()).toEqual([]);
-      expect(engineShown()).toEqual(["Streamystats"]);
+      expect(engineShown()).toEqual([engine]);
     });
   });
 
@@ -1067,7 +1064,7 @@ describe("the integrations page", () => {
     ],
     ["the search engine", () => chooseIn("searchEngine", "Marlin"), "search"],
   ])("asks again what %s changes", async (_what, change, family) => {
-    storeSettings({ streamyStatsServerUrl: STATS });
+    storeSettings(BOTH);
     const client = new QueryClient({
       defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
     });
