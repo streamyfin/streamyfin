@@ -1,7 +1,9 @@
 import {
   ACQUISITION_FAILURE,
   decideRetry,
+  parseArgs,
   parseNeeds,
+  supersededBy,
   unacquired,
 } from "./retry-runner-acquisition";
 
@@ -258,5 +260,37 @@ describe("decideRetry", () => {
     expect(
       decideRetry(failureRun, jobs, withNotes(new Map()), needs).retry,
     ).toBe(false);
+  });
+});
+
+describe("parseArgs", () => {
+  it("reads the run id and attempt", () => {
+    expect(parseArgs(["10", "1"])).toEqual({
+      runId: "10",
+      attempt: "1",
+      check: false,
+    });
+  });
+
+  it("accepts --check in any position", () => {
+    expect(parseArgs(["--check", "10", "1"]).check).toBe(true);
+    expect(parseArgs(["10", "1", "--check"]).check).toBe(true);
+  });
+
+  it("rejects an unknown option instead of re-running", () => {
+    expect(() => parseArgs(["10", "1", "--chekc"])).toThrow("Unknown option");
+  });
+
+  it("rejects missing positionals", () => {
+    expect(() => parseArgs(["10"])).toThrow("Usage");
+  });
+});
+
+describe("supersededBy", () => {
+  it("is true only for a strictly newer attempt", () => {
+    expect(supersededBy(2, "1")).toBe(true);
+    expect(supersededBy(1, "1")).toBe(false);
+    expect(supersededBy(1, "2")).toBe(false);
+    expect(supersededBy(undefined, "1")).toBe(false);
   });
 });

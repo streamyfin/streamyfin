@@ -214,16 +214,24 @@ const writeRetryOutput = (retry: boolean) => {
   }
 };
 
-const main = () => {
-  const [runId, attempt] = process.argv
-    .slice(2)
-    .filter((arg) => arg[0] !== "-");
-  const check = process.argv.includes("--check");
-  if (!runId || !attempt) {
-    throw new Error(
-      "Usage: retry-runner-acquisition.ts <run id> <attempt> [--check]",
-    );
+const USAGE = "Usage: retry-runner-acquisition.ts <run id> <attempt> [--check]";
+
+export const parseArgs = (args: string[]) => {
+  const unknown = args.filter((arg) => arg[0] === "-" && arg !== "--check");
+  if (unknown.length > 0) {
+    throw new Error(`Unknown option ${unknown.join(", ")}. ${USAGE}`);
   }
+  const [runId, attempt] = args.filter((arg) => arg[0] !== "-");
+  if (!runId || !attempt) throw new Error(USAGE);
+  return { runId, attempt, check: args.includes("--check") };
+};
+
+/** Only a strictly newer attempt owns the result: a missing or lower one must still notify. */
+export const supersededBy = (runAttempt: unknown, attempt: string) =>
+  Number(runAttempt) > Number(attempt);
+
+const main = () => {
+  const { runId, attempt, check } = parseArgs(process.argv.slice(2));
   const repository = process.env.GITHUB_REPOSITORY;
   if (!repository) throw new Error("GITHUB_REPOSITORY is not set");
 
@@ -233,7 +241,7 @@ const main = () => {
     console.log(
       `Run ${runId} is at attempt ${run.run_attempt}, not ${attempt}; nothing to do`,
     );
-    if (check) writeRetryOutput(true);
+    if (check) writeRetryOutput(supersededBy(run.run_attempt, attempt));
     return;
   }
   const jobs = attemptJobs(repository, runId, attempt);
