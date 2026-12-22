@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { NOTIFICATIONS_SETTINGS_ROUTE } from "@/constants/Notifications";
 import { SETTINGS_LAYOUT } from "./layout";
 import { SETTINGS_HOME_ROUTE, settingsPageRoute } from "./routes";
@@ -30,7 +30,7 @@ const urlOfFile = (file: string): string | null => {
     /(\.(tv|ios|android|web))?\.tsx?$/,
     "",
   );
-  const segments = path.split("/");
+  const segments = path.split(sep);
   const name = segments[segments.length - 1];
   if (name.startsWith("_") || name.startsWith("+") || /\.test$/.test(name)) {
     return null;
