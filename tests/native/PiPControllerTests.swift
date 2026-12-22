@@ -1,0 +1,51 @@
+import AVKit
+
+/// Stands in for the module's logger, which needs the app.
+final class Logger {
+	static let shared = Logger()
+	func log(_ message: String, type: String) {}
+}
+
+private final class Host: PiPControllerDelegate {
+	func pipController(_ controller: PiPController, willStartPictureInPicture: Bool) {}
+	func pipController(_ controller: PiPController, didStartPictureInPicture: Bool) {}
+	func pipController(_ controller: PiPController, willStopPictureInPicture: Bool) {}
+	func pipController(_ controller: PiPController, didStopPictureInPicture: Bool) {}
+	func pipController(_ controller: PiPController, didChangeVisibility visible: Bool) {}
+	func pipController(
+		_ controller: PiPController,
+		restoreUserInterfaceForPictureInPictureStop completionHandler: @escaping (Bool) -> Void
+	) {}
+	func pipControllerPlay(_ controller: PiPController) {}
+	func pipControllerPause(_ controller: PiPController) {}
+	func pipController(_ controller: PiPController, skipByInterval interval: CMTime) {}
+	func pipControllerIsPlaying(_ controller: PiPController) -> Bool { true }
+	func pipControllerDuration(_ controller: PiPController) -> Double { 600 }
+	func pipControllerCurrentPosition(_ controller: PiPController) -> Double { 0 }
+}
+
+@main
+enum PiPControllerTests {
+	static func main() {
+		precondition(AVPictureInPictureController.isPictureInPictureSupported(), "The check needs AVKit's controller")
+		let layer = AVSampleBufferDisplayLayer()
+		let host = Host()
+
+		// AVKit ends a session as its controller goes, so one kept alive keeps its window on screen.
+		weak var closed: PiPController?
+		autoreleasepool {
+			let controller = PiPController(sampleBufferDisplayLayer: layer, delegate: host)
+			closed = controller
+			controller.close()
+		}
+		RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+		precondition(closed == nil, "A closed controller must not stay alive")
+		precondition(layer.controlTimebase == nil, "A closed controller takes its timebase off the layer")
+
+		// The JS player loads its next video on the same layer.
+		let next = PiPController(sampleBufferDisplayLayer: layer, delegate: host)
+		precondition(layer.controlTimebase != nil, "The next controller sets its own timebase")
+		withExtendedLifetime(next) {}
+		print("PiP controller: OK")
+	}
+}

@@ -31,7 +31,12 @@ final class PiPController: NSObject {
     
     // Timebase for PiP progress tracking
     private var timebase: CMTimebase?
-    
+
+    /// From AVKit's "will stop" to its "did stop".
+    private var isStopping = false
+    /// Set by `close()`: the engine lets go at once, and still has to hear that the window closed.
+    private var untilWindowCloses: PiPController?
+
     var isPictureInPictureActive: Bool {
         return pipController?.isPictureInPictureActive ?? false
     }
@@ -156,6 +161,21 @@ final class PiPController: NSObject {
     func stopPictureInPicture() {
         pipController?.stopPictureInPicture()
     }
+
+    /// The last call on this controller: closes the window, then lets go of AVKit's controller.
+    ///
+    /// AVKit ignores a stop it cannot animate, without a word: with the app in the background, a remote Stop left
+    /// the window up, black. Taking the content away closes it there too. It also breaks a cycle: AVKit holds this
+    /// object as the content's playback delegate, and never freed either of them.
+    func close() {
+        if isPictureInPictureActive {
+            untilWindowCloses = self
+            // An accepted stop announces itself before this returns. Its animation still needs the content.
+            if !isStopping { pipController?.stopPictureInPicture() }
+            if isStopping { return }
+        }
+        pipController?.contentSource = nil
+    }
     
     func updatePlaybackState() {
         // Only invalidate when PiP is active to avoid "no context menu visible" warnings
@@ -194,7 +214,10 @@ final class PiPController: NSObject {
         if let tb = timebase {
             CMTimebaseSetRate(tb, rate: 0)
         }
-        sampleBufferDisplayLayer?.controlTimebase = nil
+        // The next controller may have put its own on the same layer already.
+        if let layer = sampleBufferDisplayLayer, layer.controlTimebase === timebase {
+            layer.controlTimebase = nil
+        }
         timebase = nil
         pipController?.delegate = nil
         pipController = nil
@@ -205,6 +228,7 @@ final class PiPController: NSObject {
 
 extension PiPController: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isStopping = false
         delegate?.pipController(self, willStartPictureInPicture: true)
     }
     
@@ -218,11 +242,17 @@ extension PiPController: AVPictureInPictureControllerDelegate {
     }
     
     func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isStopping = true
         delegate?.pipController(self, willStopPictureInPicture: true)
     }
     
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isStopping = false
         delegate?.pipController(self, didStopPictureInPicture: true)
+        if untilWindowCloses != nil {
+            pipController?.contentSource = nil
+            untilWindowCloses = nil
+        }
     }
     
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {

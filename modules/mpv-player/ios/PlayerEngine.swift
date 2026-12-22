@@ -406,7 +406,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.stopPictureInPicture()
+		pipController?.close()
 		pipController = nil
 		renderer?.stop()
 
@@ -452,7 +452,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		guard !isShutDown else { return }
 		isShutDown = true
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.stopPictureInPicture()
+		pipController?.close()
 		pipController = nil
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
