@@ -66,18 +66,102 @@ describe("generateDeviceProfile", () => {
     expect(direct?.Container?.split(",")).toContain("hls");
   });
 
-  const hevcLevel = (options: Parameters<typeof generateDeviceProfile>[0]) => {
-    const profile: DeviceProfile = generateDeviceProfile(options);
-    return profile.CodecProfiles?.flatMap((p) => p.Conditions ?? []).find(
-      (c) => c.Property === "VideoLevel",
-    )?.Value;
-  };
+  type Options = Parameters<typeof generateDeviceProfile>[0];
+  const device = (
+    hevcLevel: number | null,
+    max8kFrameRate: { hevc: number; av1: number; vp9: number },
+  ) => ({ decoders: { hevcLevel, max8kFrameRate } });
+  const STOPS_AT_4K = { hevc: 0, av1: 0, vp9: 0 };
 
-  test("MPV claims the HEVC level it is given", () => {
-    expect(hevcLevel({ maxHevcLevel: 186 })).toBe("186");
+  const codecProfiles = (options: Options) =>
+    (generateDeviceProfile(options) as DeviceProfile).CodecProfiles ?? [];
+  const hevcLevel = (options: Options) =>
+    codecProfiles(options)
+      .flatMap((p) => p.Conditions ?? [])
+      .find((c) => c.Property === "VideoLevel")?.Value;
+  const sizeRules = (options: Options) =>
+    codecProfiles(options).filter((p) =>
+      p.Conditions?.some((c) => c.Property === "Width"),
+    );
+  /** `Width>=4097 VideoFramerate>=31`, for one codec's rule. */
+  const appliesTo = (codec: string, options: Options) =>
+    sizeRules(options)
+      .find((p) => p.Codec === codec)
+      ?.ApplyConditions?.map(
+        (c) =>
+          `${c.Property}${c.Condition === "GreaterThanEqual" ? ">=" : "<="}${c.Value}`,
+      )
+      .join(" ");
+
+  test("MPV claims the HEVC level the device reports", () => {
+    expect(hevcLevel(device(186, STOPS_AT_4K))).toBe("186");
   });
 
-  test("MPV claims HEVC level 5.1 when the device cannot be asked", () => {
-    expect(hevcLevel({})).toBe("153");
+  test.each([120, null])("MPV claims level 5.1 when told %s", (level) => {
+    expect(hevcLevel(device(level, STOPS_AT_4K))).toBe("153");
+  });
+
+  const PLAYERS = [
+    ["MPV", {}],
+    ["ExoPlayer", { player: "exoplayer", platform: "android" }],
+  ] satisfies [string, Options][];
+
+  test.each(PLAYERS)(
+    "%s has no size rule when the device cannot be asked",
+    (_, player) => {
+      expect(sizeRules({ ...player, decoders: null })).toEqual([]);
+    },
+  );
+
+  test("MPV claims level 5.1 when the device cannot be asked", () => {
+    expect(hevcLevel({ decoders: null })).toBe("153");
+  });
+
+  test.each(PLAYERS)(
+    "%s has anything wider than 4K converted to 4K when the device stops there",
+    (_, player) => {
+      const options = { ...player, ...device(183, STOPS_AT_4K) };
+      expect(sizeRules(options).map((p) => p.Codec)).toEqual([
+        "hevc,h265",
+        "av1",
+        "vp9",
+        "h264",
+      ]);
+      for (const rule of sizeRules(options)) {
+        expect(rule.Conditions).toEqual(
+          ["Width", "Height"].map((Property) => ({
+            Condition: "LessThanEqual",
+            Property,
+            Value: "3840",
+            IsRequired: false,
+          })),
+        );
+      }
+      for (const codec of ["hevc,h265", "vp9"]) {
+        expect(appliesTo(codec, options)).toBe("Width>=4097");
+      }
+    },
+  );
+
+  test("a device that decodes 8K is only spared the files too fast for it", () => {
+    const options = device(183, { hevc: 60, av1: 30, vp9: 0 });
+    expect(appliesTo("hevc,h265", options)).toBe(
+      "Width>=4097 VideoFramerate>=61",
+    );
+    expect(appliesTo("av1", options)).toBe(
+      "Width>=4097 VideoFramerate>=31 VideoLevel<=31",
+    );
+    expect(appliesTo("vp9", options)).toBe("Width>=4097");
+  });
+
+  // Jellyfin applies a codec's rule to a conversion only when it may convert to
+  // that codec. The level keeps an 8K HEVC file, 180 and up, free to be copied.
+  test("an AV1 or VP9 file is not converted to 8K H.264", () => {
+    expect(appliesTo("h264", device(183, { hevc: 60, av1: 30, vp9: 0 }))).toBe(
+      "Width>=4097 VideoLevel<=31",
+    );
+    expect(appliesTo("h264", device(183, { hevc: 60, av1: 30, vp9: 60 }))).toBe(
+      "Width>=4097 VideoFramerate>=31 VideoLevel<=31",
+    );
   });
 });

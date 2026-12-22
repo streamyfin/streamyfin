@@ -68,9 +68,10 @@ public class MpvPlayerModule: Module {
       return VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
     }
 
-    /// The highest HEVC level the system says it plays, or nil.
-    Function("maxHevcLevel") { () -> Int? in
-      return HevcLevel.highest { AVURLAsset.isPlayableExtendedMIMEType($0) }
+    /// What the device decodes in hardware, for the device profile.
+    Function("videoDecoders") { () -> [String: Any] in
+      return VideoDecoders.support(
+        isPlayable: { AVURLAsset.isPlayableExtendedMIMEType($0) }, opens8k: VideoDecoders.opens8k)
     }
 
     // Defines a JavaScript function that always returns a Promise and whose native code

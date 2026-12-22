@@ -1,6 +1,14 @@
 import { requireOnPlatform } from "@/test-utils/reactNative";
+import type { VideoDecoders } from "./codecSupport";
 
-type NativeModuleDouble = { maxHevcLevel?: () => number | null } | null;
+type NativeModuleDouble = {
+  videoDecoders?: () => VideoDecoders | null;
+} | null;
+
+const DEVICE_8K: VideoDecoders = {
+  hevcLevel: 183,
+  max8kFrameRate: { hevc: 60, av1: 60, vp9: 60 },
+};
 
 // codecSupport caches the answer and the profiles read Platform when they load,
 // so each case gets a module registry of its own.
@@ -14,18 +22,20 @@ const withNative = (
     run();
   });
 
-const maxHevcLevel = () =>
-  (require("./codecSupport") as typeof import("./codecSupport")).maxHevcLevel();
+const videoDecoders = () =>
+  (
+    require("./codecSupport") as typeof import("./codecSupport")
+  ).videoDecoders();
 
 test.each(["ios", "android"] as const)(
   "%s asks the device once and keeps its answer",
   (os) => {
-    const probe = jest.fn(() => 186);
+    const probe = jest.fn(() => DEVICE_8K);
     withNative(
-      () => ({ maxHevcLevel: probe }),
+      () => ({ videoDecoders: probe }),
       () => {
-        expect(maxHevcLevel()).toBe(186);
-        expect(maxHevcLevel()).toBe(186);
+        expect(videoDecoders()).toEqual(DEVICE_8K);
+        expect(videoDecoders()).toEqual(DEVICE_8K);
       },
       os,
     );
@@ -39,44 +49,49 @@ test.each<[string, NativeModuleDouble]>([
   [
     "a probe that throws",
     {
-      maxHevcLevel: () => {
+      videoDecoders: () => {
         throw new Error("no codecs");
       },
     },
   ],
-  ["a device that reports nothing", { maxHevcLevel: () => null }],
-  ["a device that reports less than 5.1", { maxHevcLevel: () => 120 }],
-])("claims level 5.1 with %s", (_, native) => {
+  ["a device that reports nothing", { videoDecoders: () => null }],
+])("has no answer with %s", (_, native) => {
   withNative(
     () => native,
-    () => expect(maxHevcLevel()).toBe(153),
+    () => expect(videoDecoders()).toBeNull(),
   );
 });
 
-test("a fallback is not cached, so a later call reaches the device", () => {
+test("a missing answer is not cached, so a later call reaches the device", () => {
   let native: NativeModuleDouble = null;
   withNative(
     () => native,
     () => {
-      expect(maxHevcLevel()).toBe(153);
-      native = { maxHevcLevel: () => 183 };
-      expect(maxHevcLevel()).toBe(183);
+      expect(videoDecoders()).toBeNull();
+      native = { videoDecoders: () => DEVICE_8K };
+      expect(videoDecoders()).toEqual(DEVICE_8K);
     },
   );
 });
 
-test("downloads claim the device's level too", () => {
+test("downloads follow what the device decodes too", () => {
   withNative(
-    () => ({ maxHevcLevel: () => 186 }),
+    () => ({
+      videoDecoders: () => ({
+        hevcLevel: 186,
+        max8kFrameRate: { hevc: 0, av1: 0, vp9: 0 },
+      }),
+    }),
     () => {
       const { generateDownloadProfile } =
         require("./download") as typeof import("./download");
       const conditions = generateDownloadProfile().CodecProfiles?.flatMap(
         (p) => p.Conditions ?? [],
       );
-      expect(conditions?.find((c) => c.Property === "VideoLevel")?.Value).toBe(
-        "186",
-      );
+      const value = (property: string) =>
+        conditions?.find((c) => c.Property === property)?.Value;
+      expect(value("VideoLevel")).toBe("186");
+      expect(value("Width")).toBe("3840");
     },
   );
 });
@@ -84,7 +99,7 @@ test("downloads claim the device's level too", () => {
 // Every codec probe is a native call on the JS thread: loading the profiles is
 // part of the app's launch and must not make one.
 test("loading the profiles does not ask the device", () => {
-  const native = jest.fn(() => ({ maxHevcLevel: () => 186 }));
+  const native = jest.fn(() => ({ videoDecoders: () => DEVICE_8K }));
   withNative(native, () => {
     require("./download");
   });

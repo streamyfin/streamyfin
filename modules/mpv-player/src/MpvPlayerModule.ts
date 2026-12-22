@@ -1,4 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo";
+import type { VideoDecoders } from "@/utils/profiles/codecSupport";
 
 import { MpvPlayerModuleEvents } from "./MpvPlayer.types";
 
@@ -14,10 +15,10 @@ declare class MpvPlayerModule extends NativeModule<MpvPlayerModuleEvents> {
    */
   supportsAv1HardwareDecode(): boolean;
   /**
-   * The highest HEVC level (level_idc) the device reports, or null. Prefer
-   * `maxHevcLevel` from `@/utils/profiles/codecSupport`.
+   * What the device decodes in hardware, or null. Prefer `videoDecoders` from
+   * `@/utils/profiles/codecSupport`.
    */
-  maxHevcLevel(): number | null;
+  videoDecoders(): VideoDecoders | null;
 }
 
 // This call loads the native module object from the JSI.

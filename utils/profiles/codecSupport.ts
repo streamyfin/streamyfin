@@ -5,16 +5,23 @@
  */
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
-import { MIN_HEVC_LEVEL } from "@/constants/Playback";
+
+/** What the device decodes in hardware. */
+export type VideoDecoders = {
+  /** The highest HEVC level (level_idc), missing when none is reported. */
+  hevcLevel?: number | null;
+  /** The highest frame rate at 8K, by codec: 0 when it stops short of 8K. */
+  max8kFrameRate: { hevc: number; av1: number; vp9: number };
+};
 
 /**
  * Subset of the MpvPlayer native module used for capability probing.
  * `supportsAv1HardwareDecode` asks VideoToolbox on iOS/tvOS and MediaCodec on
- * Android; `maxHevcLevel` asks AVFoundation and MediaCodec.
+ * Android; `videoDecoders` asks AVFoundation, VideoToolbox and MediaCodec.
  */
 type MpvPlayerCapabilities = {
   supportsAv1HardwareDecode?: () => boolean;
-  maxHevcLevel?: () => number | null;
+  videoDecoders?: () => VideoDecoders | null;
 };
 
 /**
@@ -99,24 +106,24 @@ export const supportsAv1Transcode = (): boolean => {
 };
 
 /** Cached once the native module has answered, as `cachedAv1Support` is. */
-let cachedHevcLevel: number | undefined;
+let cachedVideoDecoders: VideoDecoders | null | undefined;
 
 /**
- * The highest HEVC level (level_idc) to claim for this device: what it reports,
- * and never less than 5.1, which is also the answer when it cannot be asked
- * (a JS-only update running on an older binary).
+ * What the device decodes in hardware, or null when it cannot say (a JS-only
+ * update running on an older binary, a codec list that does not load). The first
+ * call opens a decoder on Apple platforms, so it is left to the first playback.
  */
-export const maxHevcLevel = (): number => {
-  if (cachedHevcLevel === undefined) {
+export const videoDecoders = (): VideoDecoders | null => {
+  if (cachedVideoDecoders === undefined) {
     const mpv = requireOptionalNativeModule<MpvPlayerCapabilities>("MpvPlayer");
-    if (typeof mpv?.maxHevcLevel !== "function") return MIN_HEVC_LEVEL;
+    if (typeof mpv?.videoDecoders !== "function") return null;
     try {
-      cachedHevcLevel = Math.max(MIN_HEVC_LEVEL, mpv.maxHevcLevel() ?? 0);
+      cachedVideoDecoders = mpv.videoDecoders() ?? null;
     } catch {
-      return MIN_HEVC_LEVEL;
+      return null;
     }
   }
-  return cachedHevcLevel;
+  return cachedVideoDecoders;
 };
 
 /**
