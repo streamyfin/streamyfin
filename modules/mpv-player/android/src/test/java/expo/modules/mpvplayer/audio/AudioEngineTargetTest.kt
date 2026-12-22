@@ -124,6 +124,22 @@ class AudioEngineTargetTest {
         assertEquals(listOf("seek 42.0", "seek 32.0"), player.calls.takeLast(2))
     }
 
+    // Every arming has an id of its own: a long queue kept each one, headers included, until the next load.
+    @Test
+    fun onlyTheTracksInPlayAreKept() {
+        val engine = playing(engine("music"))
+
+        listOf("b", "c", "d").forEach { engine.core.setNext(track(it)) }
+        assertEquals(setOf("a", "d"), engine.tracks.keys)
+
+        engine.core.onEndFile(true)
+        engine.core.setNext(track("e"))
+        assertEquals("the one opening stays", setOf("a", "d", "e"), engine.tracks.keys)
+        engine.core.onFileStarted("d")
+        engine.core.setNext(null)
+        assertEquals(setOf("d"), engine.tracks.keys)
+    }
+
     @Test
     fun nextAndPreviousAreAskedOfTheApp() {
         val engine = playing(engine("music"))

@@ -105,7 +105,7 @@ class AudioEngine internal constructor(
     private var mpv: MPVLib? = null
     private var mpvVersion: String? = null
     private var ownershipToken: Any? = null
-    private val tracks = mutableMapOf<String, AudioTrack>()
+    internal val tracks = mutableMapOf<String, AudioTrack>()
     private val entryTracks = mutableMapOf<Long, String>()
     private var nextEntryId: Long? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -263,6 +263,8 @@ class AudioEngine internal constructor(
     }
 
     private fun portSetNext(track: AudioTrack?) {
+        // The one playing and the one opening: a long queue would leave every track it armed here.
+        tracks.keys.retainAll(setOfNotNull(core.trackId, core.advancingTrackId))
         track?.let { tracks[it.id] = it }
         if (player != null) return player.setNext(track)
         val lib = mpv ?: return

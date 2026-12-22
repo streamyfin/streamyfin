@@ -191,6 +191,8 @@ final class AudioEngine: AudioPlayerPort {
 
 	func setNext(track: AudioTrack?) {
 		if let track { tracks[track.id] = track }
+		// The one playing and the one opening: a long queue would leave every track it armed here.
+		tracks = tracks.filter { $0.key == core.trackId || $0.key == core.advancingTrackId }
 		guard let handle = mpv else { return }
 		deferredNext = nil
 		if let id = nextEntryId, let index = indexOfEntry(handle, id) {
