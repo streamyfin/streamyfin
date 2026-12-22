@@ -20,7 +20,7 @@ const paramsFor = (api: ReturnType<typeof makeApi>): DownloadRequestParams => ({
 
 describe("getDownloadDecision", () => {
   // The preview is only worth showing if it is the download's own answer.
-  it("sends the download's own PlaybackInfo request", async () => {
+  it("sends the download's own PlaybackInfo request, opening no live stream", async () => {
     const api = makeApi();
     api.mock
       .onPost(PLAYBACK_INFO)
@@ -30,7 +30,13 @@ describe("getDownloadDecision", () => {
     await getDownloadDecision(paramsFor(api));
 
     expect(api.mock.history.post).toHaveLength(2);
-    expect(api.mock.history.post[1].data).toBe(api.mock.history.post[0].data);
+    const [download, check] = api.mock.history.post.map((request) =>
+      JSON.parse(request.data),
+    );
+    // The check downloads nothing, so a source that needs opening would be
+    // opened on the server and never closed.
+    expect(check).toEqual({ ...download, AutoOpenLiveStream: false });
+    expect(download.AutoOpenLiveStream).toBe(true);
   });
 
   it("is direct when the server offers the original file", async () => {

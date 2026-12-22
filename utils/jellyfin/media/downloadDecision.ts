@@ -17,7 +17,11 @@ export async function getDownloadDecision(
   params: DownloadRequestParams,
   signal?: AbortSignal,
 ): Promise<DownloadDecision> {
-  const info = await requestDownloadPlaybackInfo(params, signal);
+  // Nothing is downloaded here, so nothing would close what the server opened.
+  const info = await requestDownloadPlaybackInfo(
+    { ...params, autoOpenLiveStream: false },
+    signal,
+  );
   if (!info) {
     throw new Error("No media source offered for download");
   }

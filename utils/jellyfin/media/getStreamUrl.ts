@@ -317,12 +317,15 @@ export type DownloadRequestParams = {
   subtitleStreamIndex?: number;
   mediaSourceId?: string | null;
   audioMode?: AudioTranscodeModeType;
+  /** Off for the sheet's check, as for {@link getStreamUrl}. */
+  autoOpenLiveStream?: boolean;
 };
 
 /**
  * The PlaybackInfo request a download is made from. The download and the
  * sheet's direct-or-transcode check both send it, so the check can never
- * answer for a request the download would not make.
+ * answer for a request the download would not make. The check only leaves the
+ * source unopened, which changes nothing in the answer.
  */
 export const requestDownloadPlaybackInfo = async (
   {
@@ -334,6 +337,7 @@ export const requestDownloadPlaybackInfo = async (
     subtitleStreamIndex = undefined,
     mediaSourceId,
     audioMode = "auto",
+    autoOpenLiveStream = true,
   }: DownloadRequestParams,
   signal?: AbortSignal,
 ): Promise<{
@@ -351,7 +355,7 @@ export const requestDownloadPlaybackInfo = async (
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: 0,
     isPlayback: true,
-    AutoOpenLiveStream: true,
+    AutoOpenLiveStream: autoOpenLiveStream,
     MaxStreamingBitrate: maxStreamingBitrate,
     AudioStreamIndex: audioStreamIndex,
     MediaSourceId: mediaSourceId,
