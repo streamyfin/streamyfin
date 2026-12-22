@@ -27,10 +27,7 @@ interface UseDownloadReconciliationProps {
 // Once per JS runtime, not per provider mount — remounts must not re-enqueue anything.
 let hasReconciled = false;
 
-function jobFromRecord(
-  record: PendingDownload,
-  status: "queued" | "downloading",
-): JobStatus {
+function jobFromRecord(record: PendingDownload): JobStatus {
   return {
     id: record.itemId,
     inputUrl: record.inputUrl,
@@ -38,7 +35,7 @@ function jobFromRecord(
     itemId: record.itemId,
     deviceId: record.deviceId,
     progress: 0,
-    status,
+    status: record.status,
     timestamp: new Date(),
     mediaSource: record.mediaSource,
     maxBitrate: record.maxBitrate,
@@ -64,8 +61,8 @@ function isCurrent(record: PendingDownload): boolean {
 }
 
 /**
- * Hands a record back to the native queue, with the headers it has to be sent
- * with. Returns whether the record survived — a failed re-enqueue drops it.
+ * Hands a record back to the native queue, to be downloaded from the start, with the headers it
+ * has to be sent with. Returns whether the record survived — a failed re-enqueue drops it.
  */
 async function reEnqueue(
   record: PendingDownload,
@@ -73,6 +70,12 @@ async function reEnqueue(
 ): Promise<boolean> {
   try {
     const destinationPath = uriToFilePath(pendingDownloadFileUri(record));
+    // The task of the earlier transfer is gone. With its id left here, a cancel would aim at it
+    // and leave the download in the queue. Written first: native can start before it answers.
+    updatePendingDownload(record.itemId, {
+      status: "queued",
+      taskId: undefined,
+    });
     const taskId = await BackgroundDownloader.enqueueDownload(
       record.inputUrl,
       destinationPath,
@@ -108,10 +111,13 @@ async function reEnqueue(
  * - still queued natively (iOS persists its queue and re-arms it on launch) → resurrect the UI
  *   process as queued; native starts it when its turn comes. Custom proxy headers don't survive
  *   that persistence, so a download that needs them is re-queued with them
- * - never started (`queued`) and native lost it (Android process death) → re-enqueue as a backstop
  * - video file exists → the download finished while JS was dead; finalize it into the database
- * - started but no task and no file → genuinely lost (e.g. force-quit cancels background
- *   transfers); drop the record
+ * - no task and no file → native lost it, waiting or running (Android process death; on iOS a
+ *   force-quit cancels background transfers); re-enqueue it. One that was running starts again
+ *   from zero. A link the server no longer accepts ends in the usual download error, which drops
+ *   the record, so it is not tried again on every launch
+ *
+ * When native cannot be asked, nothing is settled: the records wait for the next launch.
  */
 export function useDownloadReconciliation({
   setProcesses,
@@ -129,12 +135,13 @@ export function useDownloadReconciliation({
       try {
         active = await BackgroundDownloader.getActiveDownloads();
       } catch (error) {
-        // An empty list here makes the loop below misclassify every
-        // in-flight download as lost or completed.
+        // Without the list a transfer that still runs looks lost, and re-enqueueing it would
+        // start a second copy.
         logAndCaptureError("Querying native downloads failed", error);
+        return;
       }
 
-      const restored: JobStatus[] = [];
+      const restored: string[] = [];
 
       for (const record of pending) {
         // Settled or replaced while an earlier step waited: its files may be another download's.
@@ -158,7 +165,7 @@ export function useDownloadReconciliation({
             console.log(
               `[RECONCILE] Still queued natively: ${record.item.Name}`,
             );
-            restored.push(jobFromRecord(record, "queued"));
+            restored.push(record.itemId);
             continue;
           }
 
@@ -167,7 +174,7 @@ export function useDownloadReconciliation({
           );
           BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
           if (await reEnqueue(record, headers)) {
-            restored.push(jobFromRecord(record, "queued"));
+            restored.push(record.itemId);
           }
           continue;
         }
@@ -178,12 +185,12 @@ export function useDownloadReconciliation({
             status: "downloading",
             taskId: nativeTask.taskId,
           });
-          restored.push(jobFromRecord(record, "downloading"));
+          restored.push(record.itemId);
           continue;
         }
 
-        // A stored name with a path in it is never looked up: the record falls through and is
-        // dropped below.
+        // A stored name with a path in it is never looked up: the record falls through, and
+        // reEnqueue drops it.
         const file = isPlainFileName(record.videoFileName)
           ? new File(Paths.document, record.videoFileName)
           : undefined;
@@ -196,19 +203,10 @@ export function useDownloadReconciliation({
           continue;
         }
 
-        if (record.status === "queued") {
-          // Backstop: native lost the queued item (Android queue dies with the process; on iOS
-          // this only fires if the persisted queue failed to restore).
-          console.log(`[RECONCILE] Re-enqueueing: ${record.item.Name}`);
-          if (await reEnqueue(record, getHeadersForUrl(record.inputUrl, {}))) {
-            restored.push(jobFromRecord(record, "queued"));
-          }
-          continue;
+        console.log(`[RECONCILE] Re-enqueueing: ${record.item.Name}`);
+        if (await reEnqueue(record, getHeadersForUrl(record.inputUrl, {}))) {
+          restored.push(record.itemId);
         }
-
-        console.log(`[RECONCILE] Lost download dropped: ${record.item.Name}`);
-        removePendingDownload(record.itemId);
-        deletePendingDownloadFiles(record);
       }
 
       if (restored.length > 0) {
@@ -216,12 +214,14 @@ export function useDownloadReconciliation({
           const known = new Set(prev.map((process) => process.id));
           return [
             ...prev,
-            // A completion event may have finalized (and removed) a record while the native query
-            // above was in flight — only restore processes whose record still exists.
-            ...restored.filter(
-              (process) =>
-                !known.has(process.id) && getPendingDownload(process.id),
-            ),
+            // Read again: since its turn above, a download may have started, or finished and
+            // left no record.
+            ...restored.flatMap((itemId) => {
+              const record = getPendingDownload(itemId);
+              return record && !known.has(itemId)
+                ? [jobFromRecord(record)]
+                : [];
+            }),
           ];
         });
       }

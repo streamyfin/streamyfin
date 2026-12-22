@@ -1,7 +1,8 @@
-import { renderHook, waitFor } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { File } from "expo-file-system";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { stubReactNative } from "@/test-utils/reactNative";
 
 const mockGetActiveDownloads = jest.fn();
 const mockEnqueueDownload = jest.fn();
@@ -28,6 +29,8 @@ import {
   removePendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
+import type { JobStatus } from "../types";
+import { subtitleFileName } from "../utils";
 import { useDownloadReconciliation } from "./useDownloadReconciliation";
 
 const pending = (
@@ -210,5 +213,220 @@ describe("the downloads a relaunch finds", () => {
       videoFileName: "accepted.source-2.mp4",
     });
     expect(getPendingDownload("accepted")?.taskId).toBeUndefined();
+  });
+});
+
+describe("a download that was running when the app was killed", () => {
+  const lost = (itemId: string, overrides: Partial<PendingDownload> = {}) =>
+    pending(itemId, `${itemId}.source-1.mp4`, {
+      status: "downloading",
+      taskId: 3,
+      ...overrides,
+    });
+
+  type LoadedApp = {
+    disk: typeof import("@/test-utils/fileSystem");
+    database: typeof import("../database");
+    store: typeof import("../pendingDownloads");
+    hook: typeof import("./useDownloadReconciliation");
+  };
+
+  type Relaunch = {
+    isTV?: boolean;
+    files?: string[];
+    /** What native answers for each download handed back to it. One at a time runs, by default. */
+    enqueue?: (destination: string) => number;
+  };
+
+  /**
+   * One launch over `records`. The hook runs once per JS runtime, so each launch loads it, and the
+   * stores it reads, in a registry of its own. Only React is shared, with the renderer.
+   */
+  const relaunch = async (
+    records: PendingDownload[],
+    { isTV = false, files = [], enqueue }: Relaunch = {},
+  ) => {
+    const react = jest.requireActual("react");
+    stubReactNative({ isTV });
+    let app!: LoadedApp;
+    jest.isolateModules(() => {
+      jest.doMock("react", () => react);
+      app = {
+        disk: require("@/test-utils/fileSystem"),
+        database: require("../database"),
+        store: require("../pendingDownloads"),
+        hook: require("./useDownloadReconciliation"),
+      };
+    });
+    Object.defineProperty(app.disk.fileSystemModule.File.prototype, "size", {
+      get: () => 1,
+    });
+    app.disk.fakeFiles.add(...files.map((name) => `${DOCUMENTS}/${name}`));
+    for (const record of records) app.store.savePendingDownload(record);
+
+    const enqueued: { destination: string; headers: unknown }[] = [];
+    mockEnqueueDownload.mockImplementation(
+      async (_url, destination, _metadata, headers) => {
+        enqueued.push({ destination, headers });
+        if (enqueue) return enqueue(destination);
+        return enqueued.length === 1 ? 9 : -1;
+      },
+    );
+
+    let cards: JobStatus[] = [];
+    await renderHook(() =>
+      app.hook.useDownloadReconciliation({
+        setProcesses: (update) => {
+          cards = update(cards);
+        },
+      }),
+    );
+    // The run is not awaited by the hook: let it go through its records.
+    await act(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+
+    return {
+      enqueued,
+      cards: cards.map(({ id, status }) => [id, status]),
+      record: app.store.getPendingDownload,
+      finished: app.database.getAllDownloadedItems().map(({ item }) => item.Id),
+      files: app.disk.fakeFiles
+        .remaining()
+        .map((path) => path.slice(DOCUMENTS.length + 1)),
+    };
+  };
+
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockGetActiveDownloads.mockReset().mockResolvedValue([]);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  // #1701: it was dropped without a word, and its partial file with it.
+  it("is handed back to native and shown as running", async () => {
+    const app = await relaunch([lost("movie")]);
+
+    expect(app.enqueued).toEqual([
+      { destination: "/documents/movie.source-1.mp4", headers: undefined },
+    ]);
+    expect(app.record("movie")).toMatchObject({
+      status: "downloading",
+      taskId: 9,
+    });
+    expect(app.cards).toEqual([["movie", "downloading"]]);
+  });
+
+  it("keeps the subtitles that were written before its video", async () => {
+    const subtitle = {
+      Type: "Subtitle",
+      DeliveryMethod: "External",
+      Index: 2,
+      Codec: "srt",
+    } as const;
+    const name = subtitleFileName("movie.source-1.mp4", subtitle);
+
+    const app = await relaunch(
+      [lost("movie", { mediaSource: { MediaStreams: [subtitle] } })],
+      { files: [name] },
+    );
+
+    expect(app.files).toEqual([name]);
+  });
+
+  it("is sent with the proxy headers of its server", async () => {
+    const app = await relaunch([
+      lost("movie", { inputUrl: "https://proxied.example/movie" }),
+    ]);
+
+    expect(app.enqueued).toMatchObject([{ headers: mockHeaders }]);
+  });
+
+  // A cancel goes by the task id when there is one: with the dead transfer's, it would miss the
+  // download in the queue, which would then start.
+  it("forgets the dead transfer while it waits for its turn", async () => {
+    const app = await relaunch([lost("movie")], { enqueue: () => -1 });
+
+    expect(app.record("movie")).toMatchObject({ status: "queued" });
+    expect(app.record("movie")?.taskId).toBeUndefined();
+    expect(app.cards).toEqual([["movie", "queued"]]);
+  });
+
+  it("goes back in the queue in the order the downloads were started", async () => {
+    const app = await relaunch([
+      lost("first"),
+      pending("second", "second.source-1.mp4"),
+      lost("third"),
+    ]);
+
+    expect(app.enqueued.map(({ destination }) => destination)).toEqual([
+      "/documents/first.source-1.mp4",
+      "/documents/second.source-1.mp4",
+      "/documents/third.source-1.mp4",
+    ]);
+    expect(app.cards).toEqual([
+      ["first", "downloading"],
+      ["second", "queued"],
+      ["third", "queued"],
+    ]);
+  });
+
+  it("is dropped with its files when native refuses it, and the next one still goes", async () => {
+    const app = await relaunch([lost("refused"), lost("movie")], {
+      files: ["refused.source-1.mp4.part"],
+      enqueue: (destination) => {
+        if (destination.includes("refused")) throw new Error("refused");
+        return 9;
+      },
+    });
+
+    expect(app.record("refused")).toBeUndefined();
+    expect(app.files).toEqual([]);
+    expect(app.cards).toEqual([["movie", "downloading"]]);
+  });
+
+  it("is dropped when its stored file name has a path in it", async () => {
+    const app = await relaunch([
+      lost("movie", { videoFileName: "../Library/movie.mp4" }),
+    ]);
+
+    expect(app.enqueued).toEqual([]);
+    expect(app.record("movie")).toBeUndefined();
+    expect(app.cards).toEqual([]);
+  });
+
+  it("is finished, not downloaded again, when its video is on disk", async () => {
+    const app = await relaunch([lost("movie")], {
+      files: ["movie.source-1.mp4"],
+    });
+
+    expect(app.enqueued).toEqual([]);
+    expect(app.finished).toEqual(["movie"]);
+    expect(app.record("movie")).toBeUndefined();
+  });
+
+  // iOS keeps a transfer going without the app, and without the list a live one looks lost.
+  it("is left for the next launch when native cannot say what still runs", async () => {
+    mockGetActiveDownloads.mockRejectedValue(new Error("no list"));
+
+    const app = await relaunch([
+      lost("movie"),
+      pending("waiting", "waiting.source-1.mp4"),
+    ]);
+
+    expect(app.enqueued).toEqual([]);
+    expect(app.record("movie")).toMatchObject({
+      status: "downloading",
+      taskId: 3,
+    });
+    expect(app.record("waiting")).toMatchObject({ status: "queued" });
+  });
+
+  it("is not touched on TV, which has no downloads", async () => {
+    const app = await relaunch([lost("movie")], { isTV: true });
+
+    expect(app.enqueued).toEqual([]);
+    expect(app.record("movie")).toMatchObject({ taskId: 3 });
   });
 });
