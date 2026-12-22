@@ -332,4 +332,32 @@ describe("the Seerr sign-in that follows a Jellyfin password sign-in", () => {
     expect(askedOfSeerr()).toEqual([]);
     expect(seerrPasswords()).toEqual([]);
   });
+
+  // The lock signs in without asking. Keeping the password on the device is
+  // another matter, which the switch names, and the user had said no.
+  test("signs in but keeps no password when the admin locked it on over the user's off", async () => {
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      autoLoginSeerr: { locked: true, value: true },
+    });
+    storedSettings({ autoLoginSeerr: false });
+
+    await signIn();
+
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    await settle();
+    expect(seerrPasswords()).toEqual([]);
+  });
+
+  test("keeps the password when the admin locked it on and the user never turned it off", async () => {
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      autoLoginSeerr: { locked: true, value: true },
+    });
+    storedSettings({});
+
+    await signIn();
+
+    await waitFor(() => expect(seerrPasswords()).toHaveLength(1));
+  });
 });

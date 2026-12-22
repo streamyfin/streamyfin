@@ -636,10 +636,13 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
                 signedIn: setSeerrUser,
                 // Goes to the platform secure store, never MMKV; users who typed
                 // their own URL get nothing stored. Asked again here: the
-                // setting can be turned off while Seerr answers.
+                // setting can be turned off while Seerr answers. The user's own
+                // answer counts too: an admin's lock signs in over it, but does
+                // not keep a password they chose not to leave on the device.
                 rememberPassword: () => {
                   const autoLogin =
-                    store.get(effectiveSettingsAtom).autoLoginSeerr !== false;
+                    store.get(effectiveSettingsAtom).autoLoginSeerr !== false &&
+                    store.get(settingsAtom)?.autoLoginSeerr !== false;
                   if (jellyfinServerUrl && jellyfinUserId && autoLogin) {
                     saveSeerrPassword(
                       jellyfinServerUrl,
