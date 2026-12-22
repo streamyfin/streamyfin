@@ -39,8 +39,14 @@ enum NetworkSessionTests {
 		let defaults = UserDefaults(suiteName: suite)!
 		defer { defaults.removePersistentDomain(forName: suite) }
 
-		ResponseCacheReset.runOnce(cache: .shared, defaults: defaults)
+		// The files go a moment after the call returns, so an app closed right away has to start over.
+		ResponseCacheReset.runOnce(cache: .shared, defaults: defaults, settleTime: 1)
+		check(!defaults.bool(forKey: ResponseCacheReset.doneKey), "the reset is not recorded before it settles")
 		check(try await disappears("from-before", in: directory, within: 10), "the reset empties the disk cache")
+		check(
+			try await waitUntil(10) { defaults.bool(forKey: ResponseCacheReset.doneKey) },
+			"the reset is recorded once it has settled"
+		)
 
 		try await send(URLSession(configuration: .default), server.url("/form"), body: "from-after")
 		check(try await appears("from-after", in: directory, within: 10), "the disk cache still works after the reset")
