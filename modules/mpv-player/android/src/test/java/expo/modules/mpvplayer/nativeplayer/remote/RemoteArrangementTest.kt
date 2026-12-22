@@ -150,4 +150,11 @@ class RemoteArrangementTest {
         assertEquals(true, RemoteMore.shows(chapters = 3, qualities = 0))
         assertEquals(true, RemoteMore.shows(chapters = 0, qualities = 2))
     }
+
+    // The audio screen's holds the technical info at least: always there.
+    @Test
+    fun theAudioScreensMoreButtonAlwaysShows() {
+        assertEquals(true, RemoteMore.shows(chapters = 0, qualities = 0, audio = true))
+        assertEquals(false, RemoteMore.shows(chapters = 0, qualities = 0, audio = false))
+    }
 }

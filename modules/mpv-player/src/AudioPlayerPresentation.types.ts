@@ -36,8 +36,37 @@ export type AudioPlayerCapabilities = {
   canGoNext: boolean;
 };
 
-/** A line of the More menu. No field yet: the menu gives it its own. */
-export type AudioPlayerMenuLine = Record<string, never>;
+/** The button a menu line is under. */
+export type AudioPlayerMenuGroup = "more" | "sleepTimer" | "speed";
+
+export type AudioPlayerMenuIcon =
+  | "playNext"
+  | "addToQueue"
+  | "addToPlaylist"
+  | "download"
+  | "downloaded"
+  | "delete"
+  | "album"
+  | "artist";
+
+/** A line of one of the audio screen's menus, in the order it is drawn. */
+export type AudioPlayerMenuLine = {
+  /** Comes back as `{ type: "menu", id }`. */
+  id: string;
+  group: AudioPlayerMenuGroup;
+  /** A whole sentence, translated. */
+  label: string;
+  /** The menu's heading, not a choice. */
+  role?: "title";
+  icon?: AudioPlayerMenuIcon;
+  /** The choice in effect. */
+  checked?: boolean;
+  /** False draws it greyed, and it does not answer. */
+  enabled?: boolean;
+  destructive?: boolean;
+  /** Starts a group of lines. */
+  separatorBefore?: boolean;
+};
 
 /** The list the panel shows. No field yet: the panel gives it its own. */
 export type AudioPlayerList = Record<string, never>;
@@ -91,11 +120,14 @@ export type AudioPlayerPresentConfig = {
   rate: number;
   /** The TV's name; null on the phone. */
   outputName: string | null;
+  /** The TV's session is coming back: the bar and the transport wait. False on the phone. */
+  reconnecting: boolean;
   /** Null until the artwork's color is known: the screen starts on the neutral, then fades to the tint. */
   tint: RemotePlayerTint | null;
   ui: AudioPlayerUIOptions;
   /** Custom proxy auth headers for the images the screen loads itself; left out when the user has none. */
   imageHeaders?: Record<string, string>;
+  /** The technical info panel's lines, sent while it is open. */
   technicalLines?: RemoteTechnicalLine[];
   menu?: AudioPlayerMenuLine[];
   list?: AudioPlayerList | null;

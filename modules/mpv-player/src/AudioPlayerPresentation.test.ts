@@ -54,6 +54,7 @@ const config: AudioPlayerPresentConfig = {
   sleepTimerLabel: null,
   rate: 1,
   outputName: null,
+  reconnecting: false,
   tint: null,
   ui: { strings: { shuffle: "Shuffle", play: "Play" } },
 };

@@ -31,13 +31,14 @@ private let remoteButton = CGFloat(PlayerConstants.remoteButtonSmall)
 /// Header: the chevron that closes the screen without stopping the TV, and the "more" menu.
 struct RemoteHeader: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
 	let model: RemoteScreenModel
 
 	var body: some View {
 		HStack(spacing: 0) {
 			RemoteChevron(viewModel: viewModel)
 			Spacer(minLength: 0)
-			if model.showsMoreMenu { RemoteMoreButton(viewModel: viewModel) }
+			if model.showsMoreMenu { RemoteMoreButton(viewModel: viewModel, screen: screen) }
 		}
 	}
 }
@@ -430,8 +431,7 @@ struct RemoteTopBar: View {
 	let model: RemoteScreenModel
 
 	var body: some View {
-		let showsMore = model.showsMoreMenu
-			&& RemoteMore.shows(chapters: viewModel.chapters.count, qualities: viewModel.qualityMenu.count)
+		let showsMore = model.showsMoreMenu && RemoteMoreButton.shows(viewModel, screen)
 		let trackButtons = screen.audio?.bottom.count ?? RemoteTrackButtons.shown(viewModel: viewModel, model: model).count
 		let ink = RemoteMetrics.topBarInkInsets(end: RemoteTopBarEnd.of(showsMore: showsMore, trackButtons: trackButtons))
 		HStack(spacing: 0) {
@@ -440,7 +440,7 @@ struct RemoteTopBar: View {
 			// A long TV name ends in an ellipsis; the buttons keep their boxes.
 			RemoteTargetButton(viewModel: viewModel, targetName: targetName, connected: screen.playsOnTarget)
 			RemoteEndButtons(viewModel: viewModel, screen: screen, model: model)
-			if showsMore { RemoteMoreButton(viewModel: viewModel) }
+			if showsMore { RemoteMoreButton(viewModel: viewModel, screen: screen) }
 		}
 		// Negative padding lays the row out wider than its place, drawn past both margins by as much.
 		.padding(.leading, -CGFloat(ink.start))
@@ -465,13 +465,21 @@ private struct RemoteChevron: View {
 	}
 }
 
-/// Quality and chapters: what the remote capabilities leave of the local "more" menu; nothing when it has neither.
+/// Quality and chapters: what the remote capabilities leave of the local "more" menu; nothing when it has neither. On
+/// the audio screen, JS's lines and the technical info.
 private struct RemoteMoreButton: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
+
+	static func shows(_ viewModel: PlayerViewModel, _ screen: RemoteScreenState) -> Bool {
+		RemoteMore.shows(
+			chapters: viewModel.chapters.count, qualities: viewModel.qualityMenu.count, audio: screen.audio != nil
+		)
+	}
 
 	var body: some View {
-		if RemoteMore.shows(chapters: viewModel.chapters.count, qualities: viewModel.qualityMenu.count) {
-			MoreMenu(viewModel: viewModel) {
+		if Self.shows(viewModel, screen) {
+			MoreMenu(viewModel: viewModel, audio: screen.audio?.more, onAudioLine: screen.pickMenuLine) {
 				Image(systemName: "ellipsis")
 					.font(.system(size: 20, weight: .semibold))
 					.foregroundStyle(.white)
@@ -537,24 +545,23 @@ private struct RemoteEndButtons: View {
 
 	var body: some View {
 		if let audio = screen.audio {
-			ForEach(Array(audio.bottom.enumerated()), id: \.offset) { _, item in audioButton(item) }
+			ForEach(Array(audio.bottom.enumerated()), id: \.offset) { _, item in audioButton(item, audio) }
 		} else {
 			RemoteTrackButtons(viewModel: viewModel, model: model)
 		}
 	}
 
 	@ViewBuilder
-	private func audioButton(_ item: AudioBottomItem) -> some View {
+	private func audioButton(_ item: AudioBottomItem, _ audio: AudioScreenContent) -> some View {
 		switch item {
 		case .sleepTimer(let on):
-			Button {
-				screen.sendAudio(["type": "menu", "id": "sleepTimer"])
-			} label: {
-				// Named on the icon: VoiceOver reads the time left after it.
+			AudioLinesMenu(menu: audio.sleepTimer, onPick: screen.pickMenuLine) {
 				ActiveIcon(systemName: "moon.fill", active: on, showsDot: false)
-					.accessibilityLabel(viewModel.str("sleepTimer", "Sleep timer"))
-					.overlay(alignment: .bottom) { RemoteTimerLabel(timer: screen.audioTimerLabel) }
 			}
+			.accessibilityLabel(viewModel.str("sleepTimer", "Sleep timer"))
+			// Over the menu, not in its label: a label that changes each second would redraw the open menu. VoiceOver
+			// reads it after the button.
+			.overlay(alignment: .bottom) { RemoteTimerLabel(timer: screen.audioTimerLabel).allowsHitTesting(false) }
 		case .queue:
 			Button {
 				screen.sendAudio(["type": "listOpen", "list": "queue"])

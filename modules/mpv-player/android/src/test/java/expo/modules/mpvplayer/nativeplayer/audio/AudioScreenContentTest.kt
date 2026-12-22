@@ -105,4 +105,67 @@ class AudioScreenContentTest {
         assertEquals(loading, AudioScreenContent.of(onTv.copy(loading = true, durationSec = 0.0)).screenModel)
         assertEquals(loading.copy(seekEnabled = true, playShowsSpinner = false), AudioScreenContent.of(onTv).screenModel)
     }
+
+    /** A choice of one button's menu, with nothing special about it. */
+    private fun line(id: String, group: AudioMenuGroup, isTitle: Boolean = false) = AudioMenuLine(
+        id = id, group = group, label = id, isTitle = isTitle, icon = null, checked = false, enabled = true,
+        destructive = false, separatorBefore = false,
+    )
+
+    @Test
+    fun theMenuLinesGoToTheirButton() {
+        val shown = AudioScreenContent.of(
+            music.copy(
+                menu = listOf(
+                    line("speed.1", AudioMenuGroup.SPEED), line("playNext", AudioMenuGroup.MORE),
+                    line("sleep.off", AudioMenuGroup.SLEEP_TIMER), line("speed.2", AudioMenuGroup.SPEED),
+                    line("sleep.5", AudioMenuGroup.SLEEP_TIMER), line("addToQueue", AudioMenuGroup.MORE),
+                ),
+            ),
+        )
+        assertEquals(listOf("playNext", "addToQueue"), shown.more.lines.map { it.id })
+        assertEquals(listOf("sleep.off", "sleep.5"), shown.sleepTimer.lines.map { it.id })
+        assertEquals(listOf("speed.1", "speed.2"), shown.speed.lines.map { it.id })
+    }
+
+    @Test
+    fun aTitleLineIsTheMenusHeading() {
+        val off = line("sleep.off", AudioMenuGroup.SLEEP_TIMER)
+        val title = line("sleep.title", AudioMenuGroup.SLEEP_TIMER, isTitle = true)
+        assertEquals(
+            AudioButtonMenu("sleep.title", listOf(off)),
+            AudioScreenContent.of(music.copy(menu = listOf(title, off))).sleepTimer,
+        )
+    }
+
+    @Test
+    fun aMenuWithoutLinesIsEmpty() {
+        val shown = AudioScreenContent.of(music)
+        val empty = AudioButtonMenu(title = null, lines = emptyList())
+        assertEquals(listOf(empty, empty, empty), listOf(shown.more, shown.sleepTimer, shown.speed))
+    }
+
+    @Test
+    fun aReconnectingTvDimsTheControls() {
+        for (reconnecting in listOf(true, false)) {
+            val model = AudioScreenContent.of(
+                music.copy(outputName = "Salon", loading = reconnecting, reconnecting = reconnecting),
+            ).screenModel
+            assertEquals(if (reconnecting) TargetLabel.Reconnecting else TargetLabel.Name("Salon"), model.targetLabel)
+            assertEquals(reconnecting, model.controlsDimmed)
+            assertEquals(!reconnecting, model.transportEnabled)
+            assertEquals(!reconnecting, model.seekEnabled)
+            assertEquals(false, model.playShowsSpinner)
+        }
+    }
+
+    @Test
+    fun reconnectingChangesNothingElse() {
+        val onTv = music.copy(outputName = "Salon")
+        val steady = AudioScreenContent.of(onTv)
+        val shown = AudioScreenContent.of(onTv.copy(reconnecting = true))
+        assertEquals(steady.transport, shown.transport)
+        assertEquals(steady.trailing, shown.trailing)
+        assertEquals(steady.bottom, shown.bottom)
+    }
 }

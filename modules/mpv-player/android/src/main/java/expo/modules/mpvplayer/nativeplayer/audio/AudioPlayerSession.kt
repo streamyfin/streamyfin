@@ -159,6 +159,8 @@ class AudioPlayerSession(
         state.replace(config.outputName, config.imageHeaders, config.tint, reduced = false)
         state.audio = AudioScreenContent.of(config.toScreenInput())
         state.audioTimerLabel = config.sleepTimerLabel
+        // The view model empties them itself as the panel opens and closes.
+        viewModel.technicalLines = config.technicalLines.orEmpty().map { it.label to it.value }
         playingHere = config.metadata?.title?.takeIf { config.playing && config.outputName == null }
         engine.publish(config.playing, config.loading, config.positionSec, config.durationSec, config.rate, itemId)
     }

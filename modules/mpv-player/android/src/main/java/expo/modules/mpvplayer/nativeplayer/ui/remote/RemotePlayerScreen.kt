@@ -232,7 +232,7 @@ private fun Slot(
     val targetName = targetLabel(viewModel, model)
     val couched = layout == RemoteLayout.LANDSCAPE
     when (slot) {
-        RemoteSlot.HEADER -> RemoteHeader(viewModel, model)
+        RemoteSlot.HEADER -> RemoteHeader(viewModel, screen, model)
         RemoteSlot.ARTWORK -> Box(
             contentAlignment = Alignment.Center,
             modifier = when (layout) {

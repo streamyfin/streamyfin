@@ -10,11 +10,14 @@ import androidx.compose.runtime.Composable
 import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerMenuLineRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.RemoteTechnicalLineRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
+import java.util.Locale
 
 // The device proof of the audio screen, in debug builds only: a broadcast opens it on three made up tracks, with no
 // audio session and no TV. The probe stands for the session: it logs each action, then answers it. It goes around the
@@ -27,13 +30,14 @@ object AudioPlayerProbe {
 
     /**
      * What the broadcast may change: the artwork's URL (a `file://` one too), the tint JS would send for it
-     * (`#top,#bottom,#accent`), a TV's name, which plays the queue and can neither shuffle nor sleep, the title, and
-     * how late the answers come.
+     * (`#top,#bottom,#accent`), a TV's name, which plays the queue and can neither shuffle nor sleep, that TV's session
+     * coming back, the title, and how late the answers come.
      */
     data class Look(
         val artwork: String? = null,
         val tint: String? = null,
         val output: String? = null,
+        val reconnecting: Boolean = false,
         val title: String? = null,
         val delayMs: Long = 0,
     )
@@ -60,10 +64,10 @@ object AudioPlayerProbe {
         lateinit var session: AudioPlayerSession
 
         // Later, even with no delay, as JS answers.
-        fun answer(action: Map<String, Any?>) {
+        fun answer(change: () -> Unit) {
             schedule(look.delayMs) {
                 if (current !== session) return@schedule
-                music.apply(action)
+                change()
                 session.update(music.config())
                 log("published ${music.position}, ${if (music.playing) "playing" else "paused"}")
             }
@@ -72,8 +76,12 @@ object AudioPlayerProbe {
         fun tick() {
             cancelClock = schedule(CLOCK_MS) {
                 val track = music.track
-                if (music.tick()) {
-                    if (music.track == track) session.updatePosition(music.position, ProbeMusic.DURATION_SEC) else session.update(music.config())
+                val timed = music.tickTimer()
+                val moved = music.tick()
+                if (timed || music.track != track) {
+                    session.update(music.config())
+                } else if (moved) {
+                    session.updatePosition(music.position, ProbeMusic.DURATION_SEC)
                 }
                 tick()
             }
@@ -82,9 +90,13 @@ object AudioPlayerProbe {
         session = AudioPlayerSession(
             emit = { name, body ->
                 if (name == "onDismiss") log("dismissed: ${body["reason"]}")
+                if (name == "onTechnicalInfoRequested" || name == "onTechnicalInfoClosed") {
+                    log(name)
+                    answer { music.technicalInfo = name == "onTechnicalInfoRequested" }
+                }
                 if (name == "onAudioPlayerAction") {
                     log("action ${listOfNotNull(body["type"], body["positionSec"], body["rate"], body["id"], body["list"]).joinToString(" ")}")
-                    answer(body)
+                    answer { music.apply(body) }
                 }
             },
             onTornDown = {
@@ -112,13 +124,25 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     private var shuffled = false
     private var repeat = AudioRepeat.OFF
     private var favorite = false
-    private var timer: String? = null
+
+    /** What is left of the sleep timer, in seconds; null when it is off. */
+    private var timer: Int? = null
+
+    /** The panel is open: its lines go out with the config. */
+    var technicalInfo = false
 
     /** One second later; false when nothing moved. */
     fun tick(): Boolean {
         if (!playing) return false
         position += 1
         if (position >= DURATION_SEC) go(track + 1)
+        return true
+    }
+
+    /** One second less of the sleep timer, paused or not: the bench reads it without starting a track. False when off. */
+    fun tickTimer(): Boolean {
+        val left = timer ?: return false
+        timer = (left - 1).takeIf { it > 0 }
         return true
     }
 
@@ -132,7 +156,10 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
             "shuffle" -> shuffled = !shuffled
             "repeat" -> repeat = AudioRepeat.entries[(repeat.ordinal + 1) % AudioRepeat.entries.size]
             "favorite" -> favorite = !favorite
-            "menu" -> if (action["id"] == "sleepTimer") timer = if (timer == null) TIMER_LABEL else null
+            "menu" -> when (action["id"]) {
+                "sleep.$RUNNING_MINUTES" -> timer = RUNNING_MINUTES * 60
+                "sleep.off" -> timer = null
+            }
         }
     }
 
@@ -140,6 +167,35 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         track = to.coerceIn(0, TRACKS - 1)
         position = 0.0
     }
+
+    private fun line(group: AudioMenuGroup, id: String, label: String, icon: String? = null, checked: Boolean = false) =
+        AudioPlayerMenuLineRecord().also {
+            it.id = id
+            it.group = group.js
+            it.label = label
+            it.icon = icon
+            it.checked = checked
+        }
+
+    /** The sleep timer's lines, and four of More: one with an icon, one checked, one greyed, one red under a separator. */
+    private fun menu() = buildList {
+        add(line(AudioMenuGroup.SLEEP_TIMER, "sleep.title", "Sleep").also { it.role = "title" })
+        add(line(AudioMenuGroup.SLEEP_TIMER, "sleep.off", "Off", checked = timer == null))
+        SLEEP_MINUTES.forEach {
+            add(line(AudioMenuGroup.SLEEP_TIMER, "sleep.$it", "$it minutes", checked = timer != null && it == RUNNING_MINUTES))
+        }
+        add(line(AudioMenuGroup.SLEEP_TIMER, "sleep.end", "End of track"))
+        add(line(AudioMenuGroup.MORE, "playNext", "Play next", icon = "playNext"))
+        add(line(AudioMenuGroup.MORE, "downloaded", "Downloaded", icon = "downloaded", checked = true))
+        add(line(AudioMenuGroup.MORE, "addToPlaylist", "Add to playlist", icon = "addToPlaylist").also { it.enabled = false })
+        add(line(AudioMenuGroup.MORE, "delete", "Delete download", icon = "delete").also {
+            it.destructive = true
+            it.separatorBefore = true
+        })
+    }
+
+    private fun technicalLines() = listOf("Audio codec" to "AAC", "Bitrate" to "62.81 Kbps", "Play method" to "Direct Play")
+        .map { (label, value) -> RemoteTechnicalLineRecord().also { it.label = label; it.value = value } }
 
     fun config() = AudioPlayerConfigRecord().also {
         val onTv = look.output != null
@@ -156,8 +212,11 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
         it.shuffled = shuffled
         it.repeat = repeat.js
         it.favorite = favorite
-        it.sleepTimerLabel = timer
+        it.sleepTimerLabel = timer?.let { left -> "%d:%02d".format(Locale.ROOT, left / 60, left % 60) }
         it.outputName = look.output
+        it.reconnecting = look.reconnecting
+        it.menu = menu()
+        it.technicalLines = if (technicalInfo) technicalLines() else null
         it.tint = look.tint?.split(",")?.takeIf { parts -> parts.size == 3 }?.let { (top, bottom, accent) ->
             RemoteTintRecord().also { tint -> tint.top = top; tint.bottom = bottom; tint.accent = accent }
         }
@@ -177,14 +236,17 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     companion object {
         const val DURATION_SEC = 240.0
         private const val TRACKS = 3
-        private const val TIMER_LABEL = "12:40"
+        private val SLEEP_MINUTES = listOf(5, 10, 15, 30, 45, 60, 90)
+
+        /** The one length it runs; the others only write their line in the log. */
+        private const val RUNNING_MINUTES = 30
     }
 }
 
 /**
  * `adb shell am broadcast -n <package>/expo.modules.mpvplayer.nativeplayer.audio.AudioPlayerProbeReceiver -a expo.modules.mpvplayer.AUDIO_PLAYER_PROBE`,
- * with `--es artwork <url>`, `--es tint '#top,#bottom,#accent'`, `--es output <TV name>`, `--es title <title>` and
- * `--ei delay <ms>` if wanted.
+ * with `--es artwork <url>`, `--es tint '#top,#bottom,#accent'`, `--es output <TV name>`, `--ez reconnecting true`,
+ * `--es title <title>` and `--ei delay <ms>` if wanted.
  */
 class AudioPlayerProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -193,6 +255,7 @@ class AudioPlayerProbeReceiver : BroadcastReceiver() {
             artwork = intent.getStringExtra("artwork"),
             tint = intent.getStringExtra("tint"),
             output = intent.getStringExtra("output"),
+            reconnecting = intent.getBooleanExtra("reconnecting", false),
             title = intent.getStringExtra("title"),
             delayMs = intent.getIntExtra("delay", 0).toLong(),
         )

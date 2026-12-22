@@ -136,6 +136,12 @@ enum RemoteArrangementTests {
 		check(RemoteMore.shows(chapters: 0, qualities: 2), "theMoreButtonShowsOnlyWithChaptersOrQualities: qualities")
 	}
 
+	// The audio screen's holds the technical info at least: always there.
+	static func theAudioScreensMoreButtonAlwaysShows() {
+		check(RemoteMore.shows(chapters: 0, qualities: 0, audio: true), "theAudioScreensMoreButtonAlwaysShows: audio")
+		check(!RemoteMore.shows(chapters: 0, qualities: 0, audio: false), "theAudioScreensMoreButtonAlwaysShows: a video")
+	}
+
 	static func main() {
 		uprightStacksTheSixSlotsTopToBottom()
 		couchedPutsTheMenusInTheTopBarAndTheRestBesideTheArtwork()
@@ -150,6 +156,7 @@ enum RemoteArrangementTests {
 		theTransportGapNarrowsOnlyUpright()
 		subtitlesLightUpOnlyForARealTrack()
 		theMoreButtonShowsOnlyWithChaptersOrQualities()
+		theAudioScreensMoreButtonAlwaysShows()
 		print("PASS: remote arrangement (\(cases) cases)")
 	}
 }

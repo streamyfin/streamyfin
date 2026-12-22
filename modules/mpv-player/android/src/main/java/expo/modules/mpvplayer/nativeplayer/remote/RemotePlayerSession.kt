@@ -337,6 +337,9 @@ class RemoteScreenState(
     var audioTimerLabel by mutableStateOf<String?>(null)
         internal set
 
+    /** A line chosen in one of the audio screen's menus. */
+    fun pickMenuLine(id: String) = sendAudio(mapOf("type" to "menu", "id" to id))
+
     /** A TV plays: always, for a video; the audio session can play on this device. */
     val playsOnTarget: Boolean get() = audio.let { it == null || it.outputName != null }
 

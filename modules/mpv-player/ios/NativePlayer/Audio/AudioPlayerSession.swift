@@ -110,6 +110,9 @@ final class AudioPlayerSession: PresentedPlayer {
 		let content = AudioScreenContent.of(config.toScreenInput())
 		if screen.audio != content { screen.audio = content }
 		if screen.audioTimerLabel.text != config.sleepTimerLabel { screen.audioTimerLabel.text = config.sleepTimerLabel }
+		// Against what the view model holds: it empties them itself as the panel opens and closes.
+		let technical = (config.technicalLines ?? []).map { (label: $0.label, value: $0.value) }
+		if !technical.elementsEqual(viewModel.technicalLines, by: ==) { viewModel.technicalLines = technical }
 		let tint = AudioTint(top: config.tint?.top, bottom: config.tint?.bottom, accent: config.tint?.accent)
 		if tint != colors {
 			colors = tint

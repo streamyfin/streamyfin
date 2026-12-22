@@ -53,6 +53,32 @@ struct AudioCapabilities: Equatable {
 	var canGoNext: Bool
 }
 
+/// The button a menu line is under. The raw values are JS's (AudioPlayerMenuGroup).
+enum AudioMenuGroup: String {
+	case more, sleepTimer, speed
+}
+
+/// A line of one of the screen's menus, as JS wrote it (AudioPlayerMenuLine).
+struct AudioMenuLine: Equatable, Identifiable {
+	let id: String
+	let group: AudioMenuGroup
+	let label: String
+	/// The menu's heading, not a choice.
+	let isTitle: Bool
+	/// JS's name for it; one the menus do not know draws nothing.
+	let icon: String?
+	let checked: Bool
+	let enabled: Bool
+	let destructive: Bool
+	let separatorBefore: Bool
+}
+
+/// One button's menu: its heading and its choices, in JS's order.
+struct AudioButtonMenu: Equatable {
+	let title: String?
+	let lines: [AudioMenuLine]
+}
+
 /// What JS sent of the audio session, in plain values (AudioPlayerConfigRecord.toScreenInput).
 struct AudioScreenInput: Equatable {
 	/// "music" | "book".
@@ -66,6 +92,10 @@ struct AudioScreenInput: Equatable {
 	var sleepTimerLabel: String?
 	/// The TV's name; nil on this device.
 	var outputName: String?
+	/// The TV's session is coming back.
+	var reconnecting = false
+	/// Every button's lines, mixed.
+	var menu: [AudioMenuLine] = []
 }
 
 /// What each place of the remote screen holds when it shows the audio session instead of a video on the TV. A button
@@ -76,6 +106,9 @@ struct AudioScreenContent: Equatable {
 	let bottom: [AudioBottomItem]
 	let outputName: String?
 	let barNote: String?
+	let more: AudioButtonMenu
+	let sleepTimer: AudioButtonMenu
+	let speed: AudioButtonMenu
 	let screenModel: RemoteScreenModel
 
 	static func of(_ input: AudioScreenInput) -> AudioScreenContent {
@@ -96,19 +129,22 @@ struct AudioScreenContent: Equatable {
 			bottom: bottom,
 			outputName: input.outputName,
 			barNote: nil,
-			// No TV to follow: what a video has and the audio session does not is off, and nothing closes the screen but
-			// JS and the user.
+			more: menu(.more, in: input.menu),
+			sleepTimer: menu(.sleepTimer, in: input.menu),
+			speed: menu(.speed, in: input.menu),
+			// Nothing of the TV to follow but its reconnection, which JS says: what a video has and the audio session does
+			// not is off, and nothing closes the screen but JS and the user.
 			screenModel: RemoteScreenModel(
-				targetLabel: .name(input.outputName),
-				controlsDimmed: false,
-				transportEnabled: true,
-				seekEnabled: input.durationSec > 0,
+				targetLabel: input.reconnecting ? .reconnecting : .name(input.outputName),
+				controlsDimmed: input.reconnecting,
+				transportEnabled: !input.reconnecting,
+				seekEnabled: !input.reconnecting && input.durationSec > 0,
 				trackMenusEnabled: false,
 				showsEpisodes: false,
 				showsTrackMenus: false,
 				showsMoreMenu: true,
 				showsPreviousNext: offers.showsPreviousNext,
-				playShowsSpinner: input.loading,
+				playShowsSpinner: !input.reconnecting && input.loading,
 				nextUpVisible: false,
 				failure: nil,
 				canPlayHere: false,
@@ -116,5 +152,10 @@ struct AudioScreenContent: Equatable {
 				closes: nil
 			)
 		)
+	}
+
+	private static func menu(_ group: AudioMenuGroup, in lines: [AudioMenuLine]) -> AudioButtonMenu {
+		let own = lines.filter { $0.group == group }
+		return AudioButtonMenu(title: own.first(where: \.isTitle)?.label, lines: own.filter { !$0.isTitle })
 	}
 }

@@ -3,6 +3,7 @@ package expo.modules.mpvplayer.nativeplayer.audio
 import androidx.activity.ComponentActivity
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import expo.modules.mpvplayer.nativeplayer.remote.TargetLabel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,17 +116,65 @@ class AudioPlayerProbeTest {
         session.press("type" to "shuffle")
         session.press("type" to "repeat")
         session.press("type" to "favorite")
-        session.press("type" to "menu", "id" to "sleepTimer")
 
         val content = session.screenState!!.audio!!
         assertTrue(AudioTransportSlot.Shuffle(on = true, enabled = true) in content.transport)
         assertTrue(AudioTransportSlot.Repeat(AudioRepeat.ALL) in content.transport)
         assertEquals(AudioTrailing.Favorite(on = true), content.trailing)
-        assertEquals("12:40", session.screenState!!.audioTimerLabel)
-        assertTrue("action menu sleepTimer" in logs)
+    }
 
-        session.press("type" to "menu", "id" to "sleepTimer")
+    private fun AudioPlayerSession.checkedSleep() =
+        screenState!!.audio!!.sleepTimer.lines.filter { it.checked }.map { it.id }
+
+    @Test
+    fun aSleepLengthRunsUntilOff() {
+        val session = open()
+        assertEquals(listOf("sleep.off"), session.checkedSleep())
+
+        session.press("type" to "menu", "id" to "sleep.30")
+        assertTrue("action menu sleep.30" in logs)
+        assertEquals("30:00", session.screenState!!.audioTimerLabel)
+        assertEquals(listOf("sleep.30"), session.checkedSleep())
+
+        // Paused too: the bench reads a countdown without starting a track.
+        scheduler.advance(1_000)
+        assertEquals("29:59", session.screenState!!.audioTimerLabel)
+
+        session.press("type" to "menu", "id" to "sleep.off")
         assertNull(session.screenState!!.audioTimerLabel)
+        assertEquals(listOf("sleep.off"), session.checkedSleep())
+    }
+
+    @Test
+    fun theMoreMenuShowsEachStateOfALine() {
+        val lines = open().screenState!!.audio!!.more.lines
+
+        assertEquals(4, lines.size)
+        assertTrue(lines.first().icon != null)
+        assertEquals(1, lines.count { it.checked })
+        assertEquals(1, lines.count { !it.enabled })
+        assertTrue(lines.single { it.destructive }.separatorBefore)
+    }
+
+    @Test
+    fun theTechnicalInfoFillsWhileItIsOpen() {
+        val session = open()
+
+        session.viewModel.technicalInfoShown(true)
+        scheduler.advance(0)
+        assertEquals(3, session.viewModel.technicalLines.size)
+
+        session.viewModel.technicalInfoShown(false)
+        scheduler.advance(0)
+        assertTrue(session.viewModel.technicalLines.isEmpty())
+    }
+
+    @Test
+    fun aReconnectingTvDimsTheControls() {
+        val model = open(AudioPlayerProbe.Look(output = "Living room TV", reconnecting = true)).screenState!!.audio!!.screenModel
+
+        assertEquals(TargetLabel.Reconnecting, model.targetLabel)
+        assertFalse(model.transportEnabled)
     }
 
     @Test

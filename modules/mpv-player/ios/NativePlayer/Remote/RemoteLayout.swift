@@ -280,10 +280,11 @@ struct RemoteTransport: Equatable {
 }
 
 /// The remote "more" menu: what ChromeCapabilities leaves of the local one, quality and chapters. With neither, its
-/// button is not drawn, as it would open an empty menu. Twin: RemoteMore in RemoteLayout.kt.
+/// button is not drawn, as it would open an empty menu. The audio screen's has the technical info at least. Twin:
+/// RemoteMore in RemoteLayout.kt.
 enum RemoteMore {
-	static func shows(chapters: Int, qualities: Int) -> Bool {
-		chapters > 0 || qualities > 0
+	static func shows(chapters: Int, qualities: Int, audio: Bool = false) -> Bool {
+		audio || chapters > 0 || qualities > 0
 	}
 }
 

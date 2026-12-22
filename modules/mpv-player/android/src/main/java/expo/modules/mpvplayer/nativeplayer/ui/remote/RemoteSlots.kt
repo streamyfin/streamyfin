@@ -90,6 +90,7 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenModel
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSpeech
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteTransport
+import expo.modules.mpvplayer.nativeplayer.ui.AudioLinesMenu
 import expo.modules.mpvplayer.nativeplayer.ui.AudioMenu
 import expo.modules.mpvplayer.nativeplayer.ui.CenterControls
 import expo.modules.mpvplayer.nativeplayer.ui.MoreMenu
@@ -116,11 +117,11 @@ private val RemoteButton = PlayerConstants.REMOTE_BUTTON_SMALL_DP.dp
 
 /** Header: the chevron that closes the screen without stopping the TV, and the "more" menu. */
 @Composable
-internal fun RemoteHeader(viewModel: PlayerViewModel, model: RemoteScreenModel, modifier: Modifier = Modifier) {
+internal fun RemoteHeader(viewModel: PlayerViewModel, screen: RemoteScreenState, model: RemoteScreenModel, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RemoteChevron(viewModel)
         Spacer(Modifier.weight(1f))
-        if (model.showsMoreMenu) RemoteMoreButton(viewModel)
+        if (model.showsMoreMenu) RemoteMoreButton(viewModel, screen)
     }
 }
 
@@ -513,7 +514,7 @@ internal fun RemoteTopBar(
     model: RemoteScreenModel,
     modifier: Modifier = Modifier,
 ) {
-    val showsMore = model.showsMoreMenu && RemoteMore.shows(viewModel.chapters.size, viewModel.qualityMenu.size)
+    val showsMore = model.showsMoreMenu && moreButtonShows(viewModel, screen)
     val (start, end) = RemoteMetrics.topBarInkInsets(RemoteTopBarEnd.of(showsMore, screen.audio?.bottom?.size ?: trackButtons(viewModel, model).count))
     Row(
         modifier.fillMaxWidth().bleed(start.dp, end.dp),
@@ -525,7 +526,7 @@ internal fun RemoteTopBar(
         Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
             RemoteTargetButton(viewModel, targetName, screen.playsOnTarget, Modifier.weight(1f, fill = false))
             RemoteEndButtons(viewModel, screen, model)
-            if (showsMore) RemoteMoreButton(viewModel)
+            if (showsMore) RemoteMoreButton(viewModel, screen)
         }
     }
 }
@@ -553,11 +554,17 @@ private fun RemoteChevron(viewModel: PlayerViewModel) {
     }
 }
 
-/** Quality and chapters: what the remote capabilities leave of the local "more" menu; nothing when it has neither. */
+private fun moreButtonShows(viewModel: PlayerViewModel, screen: RemoteScreenState) =
+    RemoteMore.shows(viewModel.chapters.size, viewModel.qualityMenu.size, audio = screen.audio != null)
+
+/**
+ * Quality and chapters: what the remote capabilities leave of the local "more" menu; nothing when it has neither. On the
+ * audio screen, JS's lines and the technical info.
+ */
 @Composable
-private fun RemoteMoreButton(viewModel: PlayerViewModel) {
-    if (!RemoteMore.shows(viewModel.chapters.size, viewModel.qualityMenu.size)) return
-    MoreMenu(viewModel, compact = false) { open ->
+private fun RemoteMoreButton(viewModel: PlayerViewModel, screen: RemoteScreenState) {
+    if (!moreButtonShows(viewModel, screen)) return
+    MoreMenu(viewModel, compact = false, audio = screen.audio?.more, onAudioLine = screen::pickMenuLine) { open ->
         IconButton(onClick = open, modifier = Modifier.size(RemoteButton)) {
             Icon(Icons.Default.MoreVert, contentDescription = viewModel.strings.get("more", "More"), tint = Color.White)
         }
@@ -654,14 +661,18 @@ private fun RemoteEndButtons(viewModel: PlayerViewModel, screen: RemoteScreenSta
     audio.bottom.forEach { item ->
         when (item) {
             is AudioBottomItem.SleepTimer -> Box(contentAlignment = Alignment.BottomCenter) {
-                ActiveIconButton(
-                    Icons.Default.Bedtime,
-                    viewModel.strings.get("sleepTimer", "Sleep timer"),
-                    active = item.on,
-                    // Read in the semantics, not in composition: TalkBack says the time left, and nothing is drawn again.
-                    modifier = Modifier.semantics { screen.audioTimerLabel?.let { stateDescription = it } },
-                    showsDot = false,
-                ) { screen.sendAudio(mapOf("type" to "menu", "id" to "sleepTimer")) }
+                AudioLinesMenu(audio.sleepTimer, onPick = screen::pickMenuLine) { open ->
+                    ActiveIconButton(
+                        Icons.Default.Bedtime,
+                        viewModel.strings.get("sleepTimer", "Sleep timer"),
+                        active = item.on,
+                        // Read in the semantics, not in composition: TalkBack says the time left, and nothing is drawn
+                        // again.
+                        modifier = Modifier.semantics { screen.audioTimerLabel?.let { stateDescription = it } },
+                        showsDot = false,
+                        onClick = open,
+                    )
+                }
                 RemoteTimerLabel(screen)
             }
             AudioBottomItem.Queue ->

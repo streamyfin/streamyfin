@@ -114,6 +114,69 @@ enum AudioScreenContentTests {
 		check(content { $0.outputName = "Salon" }.screenModel, expected, "theScreenModel: with a duration")
 	}
 
+	/// A choice of one button's menu, with nothing special about it.
+	static func line(_ id: String, _ group: AudioMenuGroup, isTitle: Bool = false) -> AudioMenuLine {
+		AudioMenuLine(
+			id: id, group: group, label: id, isTitle: isTitle, icon: nil, checked: false, enabled: true,
+			destructive: false, separatorBefore: false
+		)
+	}
+
+	static func theMenuLinesGoToTheirButton() {
+		let shown = content {
+			$0.menu = [
+				line("speed.1", .speed), line("playNext", .more), line("sleep.off", .sleepTimer), line("speed.2", .speed),
+				line("sleep.5", .sleepTimer), line("addToQueue", .more),
+			]
+		}
+		check(shown.more.lines.map(\.id), ["playNext", "addToQueue"], "theMenuLinesGoToTheirButton: more")
+		check(shown.sleepTimer.lines.map(\.id), ["sleep.off", "sleep.5"], "theMenuLinesGoToTheirButton: timer")
+		check(shown.speed.lines.map(\.id), ["speed.1", "speed.2"], "theMenuLinesGoToTheirButton: speed")
+	}
+
+	static func aTitleLineIsTheMenusHeading() {
+		let shown = content {
+			$0.menu = [line("sleep.title", .sleepTimer, isTitle: true), line("sleep.off", .sleepTimer)]
+		}
+		check(
+			shown.sleepTimer, AudioButtonMenu(title: "sleep.title", lines: [line("sleep.off", .sleepTimer)]),
+			"aTitleLineIsTheMenusHeading"
+		)
+	}
+
+	static func aMenuWithoutLinesIsEmpty() {
+		let shown = content()
+		let empty = AudioButtonMenu(title: nil, lines: [])
+		check([shown.more, shown.sleepTimer, shown.speed], [empty, empty, empty], "aMenuWithoutLinesIsEmpty")
+	}
+
+	static func aReconnectingTvDimsTheControls() {
+		for reconnecting in [true, false] {
+			let model = content {
+				$0.outputName = "Salon"
+				$0.loading = reconnecting
+				$0.reconnecting = reconnecting
+			}.screenModel
+			let name = "aReconnectingTvDimsTheControls: \(reconnecting)"
+			check(model.targetLabel, reconnecting ? .reconnecting : .name("Salon"), "\(name) target")
+			check(model.controlsDimmed, reconnecting, "\(name) dimmed")
+			check(model.transportEnabled, !reconnecting, "\(name) transport")
+			check(model.seekEnabled, !reconnecting, "\(name) seek")
+			check(model.playShowsSpinner, false, "\(name) spinner")
+		}
+	}
+
+	static func reconnectingChangesNothingElse() {
+		let steady = content { $0.outputName = "Salon" }
+		let shown = content {
+			$0.outputName = "Salon"
+			$0.reconnecting = true
+		}
+		check(shown.transport, steady.transport, "reconnectingChangesNothingElse: transport")
+		check(shown.trailing, steady.trailing, "reconnectingChangesNothingElse: trailing")
+		check(shown.bottom, steady.bottom, "reconnectingChangesNothingElse: bottom")
+	}
+
 	static func main() {
 		musicOnThePhone()
 		musicOnATvThatCannotEdit()
@@ -122,6 +185,11 @@ enum AudioScreenContentTests {
 		aFavorite()
 		whatTheOutputLacksIsNotDrawn()
 		theScreenModel()
+		theMenuLinesGoToTheirButton()
+		aTitleLineIsTheMenusHeading()
+		aMenuWithoutLinesIsEmpty()
+		aReconnectingTvDimsTheControls()
+		reconnectingChangesNothingElse()
 		print("PASS: audio screen content (\(cases) cases)")
 	}
 }

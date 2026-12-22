@@ -2,19 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { View } from "react-native";
 import { Badge } from "@/components/Badge";
+import {
+  formatFileSize,
+  formatSampleRate,
+} from "@/utils/audioPlayer/audioTechnicalInfo";
 import { formatBitrate } from "@/utils/bitrate";
-
-const formatFileSize = (bytes?: number | null) => {
-  if (!bytes) return null;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${Math.round((bytes / 1024 ** i) * 100) / 100} ${sizes[i]}`;
-};
-
-const formatSampleRate = (sampleRate?: number | null) => {
-  if (!sampleRate) return null;
-  return `${(sampleRate / 1000).toFixed(1)} kHz`;
-};
 
 interface Props {
   mediaSource: MediaSourceInfo | null | undefined;

@@ -327,6 +327,31 @@ struct AudioPlayerCapabilitiesRecord: Record {
 	@Field var canGoNext: Bool = false
 }
 
+/// A line of one of the audio screen's menus (JS: AudioPlayerMenuLine).
+struct AudioPlayerMenuLineRecord: Record {
+	@Field var id: String = ""
+	/// "more" | "sleepTimer" | "speed".
+	@Field var group: String = ""
+	@Field var label: String = ""
+	/// "title" for the menu's heading.
+	@Field var role: String?
+	@Field var icon: String?
+	@Field var checked: Bool = false
+	@Field var enabled: Bool = true
+	@Field var destructive: Bool = false
+	@Field var separatorBefore: Bool = false
+
+	/// Nil for a button this version does not have.
+	func toLine() -> AudioMenuLine? {
+		AudioMenuGroup(rawValue: group).map {
+			AudioMenuLine(
+				id: id, group: $0, label: label, isTitle: role == "title", icon: icon, checked: checked, enabled: enabled,
+				destructive: destructive, separatorBefore: separatorBefore
+			)
+		}
+	}
+}
+
 /// What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
 /// session plays, on this device or on a TV.
 struct AudioPlayerConfigRecord: Record {
@@ -347,6 +372,11 @@ struct AudioPlayerConfigRecord: Record {
 	@Field var rate: Double = 1
 	/// The TV's name; nil on this device.
 	@Field var outputName: String?
+	/// The TV's session is coming back.
+	@Field var reconnecting: Bool = false
+	@Field var menu: [AudioPlayerMenuLineRecord]?
+	/// The technical info panel's lines, sent while it is open.
+	@Field var technicalLines: [RemoteTechnicalLineRecord]?
 	/// Nil until JS has the artwork's color: the screen starts on the neutral.
 	@Field var tint: RemoteTintRecord?
 	@Field var ui: UIOptionsRecord = UIOptionsRecord()
@@ -385,7 +415,9 @@ struct AudioPlayerConfigRecord: Record {
 			repeatMode: AudioRepeat(rawValue: repeatMode) ?? .off,
 			favorite: favorite,
 			sleepTimerLabel: sleepTimerLabel,
-			outputName: outputName
+			outputName: outputName,
+			reconnecting: reconnecting,
+			menu: (menu ?? []).compactMap { $0.toLine() }
 		)
 	}
 }

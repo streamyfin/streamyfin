@@ -25,6 +25,8 @@ final class RemoteScreenState: ObservableObject {
 	let audioTimerLabel = AudioTimerLabel()
 	/// A press on one of the audio screen's own buttons, as JS's AudioPlayerAction; the audio session sets it.
 	var sendAudio: ([String: Any]) -> Void = { _ in }
+	/// A line chosen in one of the audio screen's menus.
+	func pickMenuLine(_ id: String) { sendAudio(["type": "menu", "id": id]) }
 	/// The screen's Play here button; the session sets it.
 	var playHere: () -> Void = {}
 	/// Continue on the next episode's card; the session sets it.

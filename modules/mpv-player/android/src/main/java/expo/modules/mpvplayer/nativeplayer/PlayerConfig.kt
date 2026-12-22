@@ -1,6 +1,8 @@
 package expo.modules.mpvplayer.nativeplayer
 
 import expo.modules.mpvplayer.nativeplayer.audio.AudioCapabilities
+import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuGroup
+import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuLine
 import expo.modules.mpvplayer.nativeplayer.audio.AudioRateRange
 import expo.modules.mpvplayer.nativeplayer.audio.AudioRepeat
 import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenInput
@@ -286,6 +288,26 @@ class AudioPlayerCapabilitiesRecord : Record {
     @Field var canGoNext: Boolean = false
 }
 
+/** A line of one of the audio screen's menus (JS: AudioPlayerMenuLine). */
+class AudioPlayerMenuLineRecord : Record {
+    @Field var id: String = ""
+    /** "more" | "sleepTimer" | "speed". */
+    @Field var group: String = ""
+    @Field var label: String = ""
+    /** "title" for the menu's heading. */
+    @Field var role: String? = null
+    @Field var icon: String? = null
+    @Field var checked: Boolean = false
+    @Field var enabled: Boolean = true
+    @Field var destructive: Boolean = false
+    @Field var separatorBefore: Boolean = false
+
+    /** Null for a button this version does not have. */
+    internal fun toLine(): AudioMenuLine? = AudioMenuGroup.of(group)?.let {
+        AudioMenuLine(id, it, label, role == "title", icon, checked, enabled, destructive, separatorBefore)
+    }
+}
+
 /**
  * What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
  * session plays, on this device or on a TV.
@@ -308,6 +330,11 @@ class AudioPlayerConfigRecord : Record {
     @Field var rate: Double = 1.0
     /** The TV's name; null on this device. */
     @Field var outputName: String? = null
+    /** The TV's session is coming back. */
+    @Field var reconnecting: Boolean = false
+    @Field var menu: List<AudioPlayerMenuLineRecord>? = null
+    /** The technical info panel's lines, sent while it is open. */
+    @Field var technicalLines: List<RemoteTechnicalLineRecord>? = null
     /** Null until JS knows the artwork's color: the screen starts on the neutral. */
     @Field var tint: RemoteTintRecord? = null
     @Field var ui: UIOptionsRecord = UIOptionsRecord()
@@ -346,5 +373,7 @@ class AudioPlayerConfigRecord : Record {
         favorite = favorite,
         sleepTimerLabel = sleepTimerLabel,
         outputName = outputName,
+        reconnecting = reconnecting,
+        menu = menu.orEmpty().mapNotNull { it.toLine() },
     )
 }

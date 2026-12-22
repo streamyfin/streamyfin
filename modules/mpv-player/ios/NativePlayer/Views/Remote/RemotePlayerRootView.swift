@@ -164,7 +164,7 @@ struct RemotePlayerRootView: View {
 		let couched = layout == .landscape
 		switch slot {
 		case .header:
-			RemoteHeader(viewModel: viewModel, model: model)
+			RemoteHeader(viewModel: viewModel, screen: screen, model: model)
 		case .artwork:
 			// A failure is said here, whatever the TV does, with Play here when it offers it: over the image, or on a panel
 			// of its own when the image is too small.

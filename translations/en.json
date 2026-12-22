@@ -945,6 +945,8 @@
       "audio_codec": "Audio codec",
       "stream_bitrate": "Bitrate",
       "resolution": "Resolution",
+      "sample_rate": "Sample rate",
+      "size": "Size",
       "transcode_reasons": "Transcode reasons",
       "loading": "Loading..."
     },
@@ -1503,7 +1505,8 @@
       "end_of_chapter": "End of chapter",
       "chapter_short": "Chapter",
       "end_of_track": "End of track",
-      "track_short": "Track"
+      "track_short": "Track",
+      "title_minutes_left": "Sleep, {{count}} min left"
     },
     "settings": {
       "playback_title": "Playback",

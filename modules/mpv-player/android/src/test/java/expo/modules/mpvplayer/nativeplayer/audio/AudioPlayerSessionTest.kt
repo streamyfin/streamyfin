@@ -3,8 +3,10 @@ package expo.modules.mpvplayer.nativeplayer.audio
 import androidx.activity.ComponentActivity
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerMenuLineRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import expo.modules.mpvplayer.nativeplayer.RemoteTechnicalLineRecord
 import expo.modules.mpvplayer.nativeplayer.jsTransportTarget
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,6 +83,35 @@ class AudioPlayerSessionTest {
         assertEquals("12:39", session.screenState?.audioTimerLabel)
         assertSame(metadata, session.viewModel.metadata)
         assertSame(content, session.screenState?.audio)
+    }
+
+    private fun menuLine(id: String, group: String) = AudioPlayerMenuLineRecord().also {
+        it.id = id
+        it.group = group
+    }
+
+    @Test
+    fun aMenuLineOfAnUnknownButtonIsLeftOut() {
+        session.update(config { menu = listOf(menuLine("later", "lyrics"), menuLine("playNext", "more")) })
+        val content = session.screenState!!.audio!!
+        assertEquals(listOf("playNext"), content.more.lines.map { it.id })
+        assertTrue(content.sleepTimer.lines.isEmpty() && content.speed.lines.isEmpty())
+    }
+
+    @Test
+    fun theTechnicalLinesAreThoseOfTheLastConfig() {
+        val codec = RemoteTechnicalLineRecord().also {
+            it.label = "Audio codec"
+            it.value = "AAC"
+        }
+        session.update(config { technicalLines = listOf(codec) })
+        assertEquals(listOf("Audio codec" to "AAC"), session.viewModel.technicalLines)
+        // The view model empties them as the panel opens; the next config fills them again.
+        session.viewModel.technicalInfoShown(true)
+        session.update(config { technicalLines = listOf(codec) })
+        assertEquals(listOf("Audio codec" to "AAC"), session.viewModel.technicalLines)
+        session.update(config())
+        assertTrue(session.viewModel.technicalLines.isEmpty())
     }
 
     @Test

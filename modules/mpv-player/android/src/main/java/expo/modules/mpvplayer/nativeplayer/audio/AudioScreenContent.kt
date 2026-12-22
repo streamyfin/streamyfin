@@ -58,6 +58,36 @@ data class AudioCapabilities(
     val canGoNext: Boolean,
 )
 
+/** The button a menu line is under. [js] is JS's name for it (AudioPlayerMenuGroup). */
+enum class AudioMenuGroup(val js: String) {
+    MORE("more"),
+    SLEEP_TIMER("sleepTimer"),
+    SPEED("speed"),
+    ;
+
+    companion object {
+        fun of(js: String): AudioMenuGroup? = entries.firstOrNull { it.js == js }
+    }
+}
+
+/** A line of one of the screen's menus, as JS wrote it (AudioPlayerMenuLine). */
+data class AudioMenuLine(
+    val id: String,
+    val group: AudioMenuGroup,
+    val label: String,
+    /** The menu's heading, not a choice. */
+    val isTitle: Boolean,
+    /** JS's name for it; one the menus do not know draws nothing. */
+    val icon: String?,
+    val checked: Boolean,
+    val enabled: Boolean,
+    val destructive: Boolean,
+    val separatorBefore: Boolean,
+)
+
+/** One button's menu: its heading and its choices, in JS's order. */
+data class AudioButtonMenu(val title: String?, val lines: List<AudioMenuLine>)
+
 /** What JS sent of the audio session, in plain values (AudioPlayerConfigRecord.toScreenInput). */
 data class AudioScreenInput(
     /** "music" | "book". */
@@ -71,6 +101,10 @@ data class AudioScreenInput(
     val sleepTimerLabel: String?,
     /** The TV's name; null on this device. */
     val outputName: String?,
+    /** The TV's session is coming back. */
+    val reconnecting: Boolean = false,
+    /** Every button's lines, mixed. */
+    val menu: List<AudioMenuLine> = emptyList(),
 )
 
 /**
@@ -83,6 +117,9 @@ data class AudioScreenContent(
     val bottom: List<AudioBottomItem>,
     val outputName: String?,
     val barNote: String?,
+    val more: AudioButtonMenu,
+    val sleepTimer: AudioButtonMenu,
+    val speed: AudioButtonMenu,
     val screenModel: RemoteScreenModel,
 ) {
     companion object {
@@ -104,19 +141,22 @@ data class AudioScreenContent(
                 },
                 outputName = input.outputName,
                 barNote = null,
-                // No TV to follow: what a video has and the audio session does not is off, and nothing closes the
-                // screen but JS and the user.
+                more = menu(AudioMenuGroup.MORE, input.menu),
+                sleepTimer = menu(AudioMenuGroup.SLEEP_TIMER, input.menu),
+                speed = menu(AudioMenuGroup.SPEED, input.menu),
+                // Nothing of the TV to follow but its reconnection, which JS says: what a video has and the audio
+                // session does not is off, and nothing closes the screen but JS and the user.
                 screenModel = RemoteScreenModel(
-                    targetLabel = TargetLabel.Name(input.outputName),
-                    controlsDimmed = false,
-                    transportEnabled = true,
-                    seekEnabled = input.durationSec > 0,
+                    targetLabel = if (input.reconnecting) TargetLabel.Reconnecting else TargetLabel.Name(input.outputName),
+                    controlsDimmed = input.reconnecting,
+                    transportEnabled = !input.reconnecting,
+                    seekEnabled = !input.reconnecting && input.durationSec > 0,
                     trackMenusEnabled = false,
                     showsEpisodes = false,
                     showsTrackMenus = false,
                     showsMoreMenu = true,
                     showsPreviousNext = offers.showsPreviousNext,
-                    playShowsSpinner = input.loading,
+                    playShowsSpinner = !input.reconnecting && input.loading,
                     nextUpVisible = false,
                     failure = null,
                     canPlayHere = false,
@@ -124,6 +164,11 @@ data class AudioScreenContent(
                     closes = null,
                 ),
             )
+        }
+
+        private fun menu(group: AudioMenuGroup, lines: List<AudioMenuLine>): AudioButtonMenu {
+            val (titles, choices) = lines.filter { it.group == group }.partition { it.isTitle }
+            return AudioButtonMenu(titles.firstOrNull()?.label, choices)
         }
     }
 }
