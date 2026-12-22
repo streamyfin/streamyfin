@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import { type ComponentProps, StrictMode } from "react";
+import { StyleSheet } from "react-native";
 import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
 import { FilterSheetContent } from "./FilterSheetContent";
 
@@ -48,6 +49,24 @@ const rows = (role: "checkbox" | "radio" = "checkbox") =>
   screen
     .getAllByRole(role)
     .map((row) => within(row).getByText(/./).props.children);
+
+// The rows by group: a group starts and ends with rounded corners.
+const groups = () => {
+  const labels = rows();
+  const corners = screen
+    .getAllByRole("checkbox")
+    .map((row) => StyleSheet.flatten(row.props.style));
+  const found: string[][] = [];
+  corners.forEach(({ borderTopLeftRadius, borderBottomLeftRadius }, index) => {
+    if (borderTopLeftRadius) found.push([]);
+    found[found.length - 1].push(labels[index]);
+    const next = corners[index + 1];
+    expect(Boolean(borderBottomLeftRadius)).toBe(
+      !next || Boolean(next.borderTopLeftRadius),
+    );
+  });
+  return found;
+};
 
 describe("FilterSheetContent", () => {
   test("offers the search box only past the threshold", async () => {
@@ -108,6 +127,49 @@ describe("FilterSheetContent", () => {
     await press("Drama");
 
     expect(rows()).toEqual(["Drama", "Action", "Comedy"]);
+  });
+
+  test("keeps what was selected at opening in a group of its own", async () => {
+    await renderList({ initialValues: ["Drama"], multiple: true });
+    const opened = [["Drama"], ["Action", "Comedy"]];
+    expect(groups()).toEqual(opened);
+
+    await press("Comedy");
+    await press("Drama");
+    expect(groups()).toEqual(opened);
+  });
+
+  test.each<[string, string[]]>([
+    ["nothing", []],
+    ["everything", ["Action", "Comedy", "Drama"]],
+    ["only what the list does not have", ["Western"]],
+  ])("is one group when it opens with %s selected", async (_, selected) => {
+    await renderList({ initialValues: selected, multiple: true });
+
+    expect(groups()).toEqual([["Action", "Comedy", "Drama"]]);
+  });
+
+  test("shows what a search finds as one group", async () => {
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 12"],
+      multiple: true,
+    });
+    const search = screen.getByPlaceholderText("search.search");
+
+    await act(async () => {
+      fireEvent.changeText(search, "genre 12");
+    });
+    expect(groups()).toEqual([["Genre 12"]]);
+    await act(async () => {
+      fireEvent.changeText(search, "genre 1");
+    });
+    expect(groups()).toHaveLength(1);
+
+    await act(async () => {
+      fireEvent.changeText(search, "");
+    });
+    expect(groups()[0]).toEqual(["Genre 12"]);
   });
 
   test("searches a list that has its selected entries first", async () => {
@@ -273,13 +335,21 @@ describe("FilterSheetContent", () => {
     ]);
   });
 
-  test("counts the entries and the selected ones", async () => {
-    await renderList({ initialValues: ["Action"], multiple: true });
+  test("counts the entries, or the selected ones once there are any", async () => {
+    await renderList({ multiple: true });
     expect(screen.getByText("3 search.x_items")).toBeTruthy();
-    expect(screen.getByText("1 library.filters.selected_count")).toBeTruthy();
+    expect(screen.queryByText(/selected_count/)).toBeNull();
 
     await press("Drama");
-    expect(screen.getByText("2 library.filters.selected_count")).toBeTruthy();
+    expect(screen.getByText("1 library.filters.selected_count")).toBeTruthy();
+    expect(screen.queryByText(/x_items/)).toBeNull();
+  });
+
+  test("counts the entries of a single choice, which always has one", async () => {
+    await renderList({ initialValues: ["Action"] });
+
+    expect(screen.getByText("3 search.x_items")).toBeTruthy();
+    expect(screen.queryByText(/selected_count/)).toBeNull();
   });
 
   test("clears every entry and stays open", async () => {
