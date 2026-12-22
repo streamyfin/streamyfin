@@ -104,13 +104,15 @@ it("ignores a title that has no record", () => {
   expect(detachRequest("episode:gone")).toEqual([]);
 });
 
+const KILLED = "killed";
+
 /** Runs `change` for the app to be killed at its nth write, then starts it again. */
 const killedAtWrite = (nth: number, change: () => void) => {
   const { set, remove } = storage;
   let writes = 0;
   const write = () => {
     writes++;
-    if (writes >= nth) throw new Error("killed");
+    if (writes >= nth) throw new Error(KILLED);
   };
   const spies = [
     jest.spyOn(storage, "set").mockImplementation((key, value) => {
@@ -124,10 +126,11 @@ const killedAtWrite = (nth: number, change: () => void) => {
   ];
   try {
     change();
-  } catch {
-    // Killed.
+  } catch (error) {
+    if ((error as Error).message !== KILLED) throw error;
+  } finally {
+    for (const spy of spies) spy.mockRestore();
   }
-  for (const spy of spies) spy.mockRestore();
   resetStoreCache();
 };
 
@@ -157,6 +160,19 @@ it.each(WRITES)(
     expect(ids(detachRequest("album:A"))).toEqual(isSaved ? [] : ["t1", "t2"]);
   },
 );
+
+// The detach dropped the request but not every mention of it. Asked for again with another
+// title, the request must not take the first one back.
+it("does not take back a title a cut detach had let go", () => {
+  for (const id of ["t1", "t2"]) putRecord(record(id));
+  attachRequest(request("playlist", "P"), ["t1"]);
+  // The removal and the index, so t1 still names the request.
+  killedAtWrite(3, () => detachRequest("playlist:P"));
+  expect(getRecord("t1")?.wantedBy).toEqual(["playlist:P"]);
+  attachRequest(request("playlist", "P"), ["t2"]);
+  expect(ids(listUnwantedRecords())).toEqual(["t1"]);
+  expect(getRecord("t2")?.wantedBy).toEqual(["playlist:P"]);
+});
 
 it("finds nothing unwanted while a request wants every title", () => {
   putRecord(record("t1"));

@@ -107,8 +107,8 @@ function writeIndex(): void {
  * between, and an id without an entry is skipped on load, while an entry without an id would be
  * a download that takes space and shows nowhere.
  *
- * A write throws when the disk is full. The memory changes last, so that it never holds more
- * than the disk and the next try writes everything again.
+ * A write or a removal the storage refuses throws. The memory changes last, so that it never
+ * holds more than the disk and the next try writes everything again.
  */
 function put<T extends { id: string }>(entries: Entries<T>, entry: T): void {
   const { ids, prefix, byId } = entries;
@@ -126,7 +126,11 @@ function put<T extends { id: string }>(entries: Entries<T>, entry: T): void {
 }
 
 function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
-  storage.remove(`${prefix}${id}`);
+  const key = `${prefix}${id}`;
+  // False is also the answer for a key that is not there.
+  if (!storage.remove(key) && storage.contains(key)) {
+    throw new Error(`The storage could not remove ${key}`);
+  }
   byId.delete(id);
   if (ids.delete(id)) writeIndex();
 }

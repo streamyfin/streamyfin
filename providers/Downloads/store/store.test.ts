@@ -164,3 +164,21 @@ it("still names a record it cannot read once another is added", () => {
   const index = JSON.parse(storage.getString(DOWNLOAD_STORE_INDEX_KEY) ?? "{}");
   expect(index.records).toEqual(["a", "b"]);
 });
+
+// MMKV answers false both for a key it does not have and for one it could not remove. Forgotten
+// in the second case, the entry would come back the day the index is rebuilt.
+it("keeps a record the storage refuses to remove", () => {
+  putRecord(record("a"));
+  const remove = jest.spyOn(storage, "remove").mockReturnValue(false);
+  expect(() => deleteRecord("a")).toThrow();
+  remove.mockRestore();
+  expect(getRecord("a")).toEqual(record("a"));
+  relaunch();
+  expect(recordIds()).toEqual(["a"]);
+  deleteRecord("a");
+  expect(recordIds()).toEqual([]);
+});
+
+it("deletes a record that is not there without a word", () => {
+  expect(() => deleteRecord("gone")).not.toThrow();
+});
