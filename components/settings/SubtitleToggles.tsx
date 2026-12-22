@@ -11,6 +11,10 @@ import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Stepper } from "@/components/inputs/Stepper";
 import { SubtitlePreview } from "@/components/settings/SubtitlePreview";
 import {
+  AUDIO_TRANSCODE_MODE_LABEL_KEYS,
+  AUDIO_TRANSCODE_MODES,
+} from "@/constants/Playback";
+import {
   AudioTranscodeMode,
   defaultValues,
   useSettings,
@@ -26,13 +30,6 @@ interface Props extends ViewProps {}
 
 type AlignX = "left" | "center" | "right";
 type AlignY = "top" | "center" | "bottom";
-
-const AUDIO_TRANSCODE_MODES = [
-  AudioTranscodeMode.Auto,
-  AudioTranscodeMode.ForceStereo,
-  AudioTranscodeMode.Allow51,
-  AudioTranscodeMode.AllowAll,
-] as const;
 
 export const SubtitleToggles: React.FC<Props> = React.memo(({ ...props }) => {
   const isTv = Platform.isTV;
@@ -144,20 +141,6 @@ export const SubtitleToggles: React.FC<Props> = React.memo(({ ...props }) => {
     return [{ options }];
   }, [isSubtitleModeLocked, settings?.subtitleMode, t, updateSettings]);
 
-  const audioTranscodeModeLabels = useMemo(
-    (): Record<AudioTranscodeMode, string> => ({
-      [AudioTranscodeMode.Auto]: t("home.settings.audio.transcode_mode.auto"),
-      [AudioTranscodeMode.ForceStereo]: t(
-        "home.settings.audio.transcode_mode.stereo",
-      ),
-      [AudioTranscodeMode.Allow51]: t("home.settings.audio.transcode_mode.5_1"),
-      [AudioTranscodeMode.AllowAll]: t(
-        "home.settings.audio.transcode_mode.passthrough",
-      ),
-    }),
-    [t],
-  );
-
   const isAudioTranscodeModeLocked =
     pluginSettings?.audioTranscodeMode?.locked === true;
   const audioTranscodeModeOptions = useMemo(
@@ -165,20 +148,21 @@ export const SubtitleToggles: React.FC<Props> = React.memo(({ ...props }) => {
       {
         options: AUDIO_TRANSCODE_MODES.map((mode) => ({
           type: "radio" as const,
-          label: audioTranscodeModeLabels[mode],
+          label: t(AUDIO_TRANSCODE_MODE_LABEL_KEYS[mode]),
           value: mode,
           disabled: isAudioTranscodeModeLocked,
           selected:
             settings?.audioTranscodeMode === mode ||
             (mode === AudioTranscodeMode.Auto && !settings?.audioTranscodeMode),
-          onPress: () => updateSettings({ audioTranscodeMode: mode }),
+          onPress: () =>
+            updateSettings({ audioTranscodeMode: mode as AudioTranscodeMode }),
         })),
       },
     ],
     [
-      audioTranscodeModeLabels,
       isAudioTranscodeModeLocked,
       settings?.audioTranscodeMode,
+      t,
       updateSettings,
     ],
   );
@@ -352,11 +336,11 @@ export const SubtitleToggles: React.FC<Props> = React.memo(({ ...props }) => {
             trigger={
               <View className='flex flex-row items-center justify-between py-1.5 pl-3'>
                 <Text className='mr-1 text-[#8E8D91]'>
-                  {
-                    audioTranscodeModeLabels[
+                  {t(
+                    AUDIO_TRANSCODE_MODE_LABEL_KEYS[
                       settings?.audioTranscodeMode || AudioTranscodeMode.Auto
-                    ]
-                  }
+                    ],
+                  )}
                 </Text>
                 <Ionicons
                   name='chevron-expand-sharp'
