@@ -30,6 +30,9 @@ const engineInitializer =
     )[0] ?? "";
 const methodSection = (start: string, end: string) =>
   engineSource.split(start, 2)[1]?.split(end, 1)[0] ?? "";
+// A call that is only commented out must not satisfy a spec.
+const withoutComments = (code: string) =>
+  code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*/g, "");
 const playbackRestartMethod = methodSection(
   "func rendererPlaybackDidRestart(",
   "\n\tfunc rendererDidReachEnd(",
@@ -224,7 +227,8 @@ describe("iOS picture in picture handoff cut short", () => {
       "willStartPictureInPicture: Bool) {",
       "\n\t}",
     );
-    expect(willStart).toMatch(/^\s*(\/\/.*\s*)*endPictureInPictureHandoff\(\)/);
+    const firstCode = withoutComments(willStart).trim();
+    expect(firstCode.startsWith("endPictureInPictureHandoff()")).toBe(true);
     expect(ending).toContain("finishPictureInPictureHandoff()");
   });
 
