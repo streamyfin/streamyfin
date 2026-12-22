@@ -61,7 +61,7 @@ export interface RunContext {
     headRepositoryId: number;
     commits: ReadonlySet<string>;
   };
-  /** Set on a `push` run: the commit that was pushed. */
+  /** Set on a push to `develop`: the commit that was pushed. */
   pushedCommit?: string;
   /**
    * Set on a manual run outside `develop`: the launched commit and those
@@ -175,14 +175,15 @@ const fetchPullRequestCommits = async (
 
 /**
  * The commits reachable from `sha` and not from `develop`, `sha` included. The
- * comparison answers this without the history, which the job does not clone.
+ * comparison answers this without the history, which the job does not clone. It
+ * lists no commit once `develop` contains `sha`, hence the set starting with it.
  */
 const fetchCommitsSinceDevelop = async (
   repository: string,
   sha: string,
   token: string,
 ): Promise<Set<string>> => {
-  const commits = new Set<string>();
+  const commits = new Set([sha]);
   let page = 1;
   for (;;) {
     const body = await github<{ commits: { sha: string }[] }>(
@@ -216,7 +217,10 @@ export const readRunContext = async (
         token,
       ),
     };
-  } else if (env.GITHUB_EVENT_NAME === "push") {
+  } else if (
+    env.GITHUB_EVENT_NAME === "push" &&
+    env.GITHUB_REF_NAME === TRUSTED_BRANCH
+  ) {
     ctx.pushedCommit = sha;
   } else if (
     env.GITHUB_EVENT_NAME === "workflow_dispatch" &&

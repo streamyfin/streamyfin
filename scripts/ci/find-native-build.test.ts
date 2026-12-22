@@ -302,6 +302,17 @@ describe("readRunContext", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("gives a push to master no merge queue build", async () => {
+    expect(
+      await readRunContext({
+        ...env,
+        GITHUB_EVENT_NAME: "push",
+        GITHUB_REF_NAME: "master",
+      }),
+    ).toEqual({ repositoryId: REPO });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("reads nothing more on a merge queue entry", async () => {
     expect(
       await readRunContext({
@@ -322,6 +333,13 @@ describe("readRunContext", () => {
       "https://api.github.com/repos/streamyfin/streamyfin/compare/develop...sha-head?per_page=100&page=1",
       "https://api.github.com/repos/streamyfin/streamyfin/compare/develop...sha-head?per_page=100&page=2",
     ]);
+  });
+
+  it("keeps the launched commit of a branch develop already contains", async () => {
+    // The comparison lists no commit then, not even the launched one.
+    answerWith([]);
+    const ctx = await readRunContext(manualRun);
+    expect(ctx.manualRunCommits).toEqual(new Set(["sha-head"]));
   });
 
   it("gives a manual run on develop no other branch's build", async () => {
