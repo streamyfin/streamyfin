@@ -12,6 +12,7 @@ jest.mock(
 );
 
 import { clearMmkv } from "@/test-utils/mmkv";
+import { MAX_BITRATE, ORIGINAL_BITRATE } from "@/utils/bitrate";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
 import {
   getAdjacentStartTicks,
@@ -771,4 +772,20 @@ describe("the quality", () => {
         .bitrate,
     ).toBe(eight);
   });
+
+  // A programme's page has no quality to pick, and its channel may need a
+  // transcode: live TV follows no default, the original file included.
+  test.each(["Program", "TvChannel"] as const)(
+    "is Max for a %s when the default is the original file",
+    (Type) => {
+      const settings = { defaultBitrate: ORIGINAL_BITRATE } as Settings;
+
+      expect(
+        getDefaultPlaySettings({ Id: "live", Type }, settings).bitrate,
+      ).toEqual(MAX_BITRATE);
+      expect(getDefaultPlaySettings(movie, settings).bitrate).toEqual(
+        ORIGINAL_BITRATE,
+      );
+    },
+  );
 });
