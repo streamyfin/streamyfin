@@ -80,7 +80,6 @@ interface WebSocketProviderProps {
 type WebSocketMessageHandler = (data: any, message: WebSocketMessage) => void;
 
 interface WebSocketContextType {
-  ws: WebSocket | null;
   isConnected: boolean;
   /**
    * Dispatch is live. Only a pending Stop survives for a later player.
@@ -91,7 +90,6 @@ interface WebSocketContextType {
     handler: WebSocketMessageHandler,
   ) => () => void;
   consumePendingStop: () => WebSocketMessage | null;
-  sendMessage: (message: any) => void;
   /** Native playback owns whether backgrounding leaves its SyncPlay group. */
   retainInBackground: () => () => void;
 }
@@ -119,7 +117,6 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   const serverConnectedRef = useRef(serverConnected);
   serverConnectedRef.current = serverConnected;
   const previousServerConnectedRef = useRef(serverConnected);
-  const [ws, setWs] = useState<WebSocket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [socketLifecycle] = useState(
     () =>
@@ -348,7 +345,6 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         logAndCaptureError("Error parsing WebSocket message", error);
       }
     };
-    setWs(newWebSocket);
 
     return () => {
       if (keepAliveInterval) {
@@ -536,35 +532,17 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       subscription.remove();
     };
   }, [socketLifecycle, connectWebSocket]);
-  const sendMessage = useCallback(
-    (message: any) => {
-      if (ws && isConnected) {
-        ws.send(JSON.stringify(message));
-      }
-      // Silently fail when not connected - expected when offline
-    },
-    [ws, isConnected],
-  );
-  // Memoized: only ws/isConnected change the value. Frames go through
+  // Memoized: only isConnected changes the value. Frames go through
   // listenersRef and never pass through here — not even the 30s keep-alive
   // re-renders consumers.
   const value = useMemo<WebSocketContextType>(
     () => ({
-      ws,
       isConnected,
       subscribe,
       consumePendingStop,
-      sendMessage,
       retainInBackground: socketLifecycle.retainInBackground,
     }),
-    [
-      ws,
-      isConnected,
-      subscribe,
-      consumePendingStop,
-      sendMessage,
-      socketLifecycle,
-    ],
+    [isConnected, subscribe, consumePendingStop, socketLifecycle],
   );
   return (
     <WebSocketContext.Provider value={value}>
