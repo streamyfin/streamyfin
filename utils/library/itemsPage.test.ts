@@ -163,6 +163,19 @@ describe("a list the server answers by itself", () => {
     expect(ids(...pages)).toEqual(idsOf(library, ({ Id }) => Id !== "movie-3"));
   });
 
+  test("goes on after the last item it was sent when a page is too long", async () => {
+    const library = movies(80, () => ({}));
+    const server = makeItemsServer(library, { pageSize: 50 });
+
+    const pages = await readList(server, gridRequest(filter()));
+
+    expect(ids(...pages)).toEqual(idsOf(library, () => true));
+    expect(server.seen.map(({ params }) => params.get("startIndex"))).toEqual([
+      "0",
+      "50",
+    ]);
+  });
+
   test("ends an empty list after one request", async () => {
     const server = makeItemsServer([]);
 

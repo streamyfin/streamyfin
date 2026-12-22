@@ -257,9 +257,9 @@ export const fetchItemsPage = async ({
   const items: BaseItemDto[] = [];
   while (startIndex < total && (items.length === 0 || readsAll)) {
     const page = (await ahead?.page) ?? (await read(startIndex, signal));
-    // By what was asked for, not by what came back: the server drops items it
-    // cannot read after it cut the page.
-    startIndex += request.limit;
+    // By what was asked for when less came back: the server drops items it
+    // cannot read after it cut the page. More than that was not dropped.
+    startIndex += Math.max(request.limit, page.length);
     ahead =
       toCheck.length > 0 && startIndex < total
         ? readAhead(startIndex)
