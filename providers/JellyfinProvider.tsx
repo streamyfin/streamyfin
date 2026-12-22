@@ -230,8 +230,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // in itself, so it is the fallback rather than the design.
   //
   // Either way this covers Quick Connect and OIDC logins to Jellyfin, where no
-  // password is ever available. One attempt per server+user per app run, so a
-  // failing server cannot turn into a retry loop.
+  // password is ever available. One attempt per server each time an account
+  // comes in, so a failing server cannot turn into a retry loop.
   const seerrAutoConnectAttempt = useRef<string | null>(null);
   // Null until storage loads: until then `settings` holds the defaults, which
   // turn this on and give the plugin's address in place of the user's own.
@@ -242,12 +242,14 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     settings?.seerrApiKey,
     pluginSettings,
   );
+  // An account switched back to comes in again: leaving it ended its Seerr
+  // session. Its own effect, because an account the plugin gives no key stops
+  // the one below before it gets to the guard.
   useEffect(() => {
-    if (!user?.Id) {
-      // Logout invalidates the guard so the next login may connect again.
-      seerrAutoConnectAttempt.current = null;
-      return;
-    }
+    seerrAutoConnectAttempt.current = null;
+  }, [user?.Id]);
+  useEffect(() => {
+    if (!user?.Id) return;
     if (!settingsLoaded || !autoLoginSeerr) return;
     const serverUrl = settings?.seerrServerUrl;
     // The API-key path. Without a key, the passwordless launch sign-in is

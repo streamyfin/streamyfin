@@ -312,6 +312,48 @@ describe("a Seerr sign-in on its way when its account leaves", () => {
   });
 });
 
+// The plugin gives its key to administrators only, so the account in between
+// may have no sign-in of its own to run.
+describe("an account switched back to", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+
+  test("signs in to Seerr with the plugin's key again", async () => {
+    signedInAtLaunch();
+    storedSettings({ autoLoginSeerr: true });
+    const address = { seerrServerUrl: { locked: false, value: SEERR } };
+    const withKey = {
+      ...address,
+      seerrApiKey: { locked: false, value: "key" },
+    };
+    pluginGives(withKey);
+    const provider = await renderProvider();
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    const switchTo = async (user: typeof NEXT_USER, token: string) => {
+      await saveAccountCredential({
+        serverUrl: JELLYFIN,
+        serverName: "",
+        token,
+        userId: user.Id,
+        username: user.Name,
+        savedAt: Date.now(),
+        securityType: "none",
+      });
+      server.onGet(`${JELLYFIN}/Users/Me`).reply(200, user);
+      server
+        .onGet(/streamyfin\/config/i)
+        .reply(200, { settings: user === NEXT_USER ? address : withKey });
+      await act(() => provider().loginWithSavedCredential(JELLYFIN, user.Id));
+      await settle();
+    };
+
+    await switchTo(NEXT_USER, "fedcba9876543210fedcba9876543210");
+    expect(seerr?.seerrUser).toBeUndefined();
+    await switchTo(USER as typeof NEXT_USER, TOKEN);
+
+    expect(seerr?.seerrUser).toEqual({ id: 7 });
+  });
+});
+
 describe("the Seerr sign-in that follows a Jellyfin password sign-in", () => {
   const signIn = async () => {
     const provider = await renderProvider();
