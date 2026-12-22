@@ -879,7 +879,10 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             val map = mutableMapOf<String, Any>(
                 "id" to entry.id,
                 "title" to (entry.format.label ?: ""),
-                "lang" to (entry.format.language ?: "")
+                "lang" to (entry.format.language ?: ""),
+                // Media3 turns every text and image track into cues and
+                // moves the MIME type of the track in the file to codecs.
+                "codec" to (entry.format.codecs ?: entry.format.sampleMimeType ?: ""),
             )
             // Mirror mpv's external / external-filename fields for side-loaded
             // tracks (stamped into Format.id at build time — see

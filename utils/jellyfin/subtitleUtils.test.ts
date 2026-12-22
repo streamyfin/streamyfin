@@ -372,6 +372,69 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
   });
 });
 
+// A library that hides embedded image subtitles drops them from MediaStreams,
+// but the player still finds them in the file.
+describe("resolveSubtitleTrack — image tracks the library hides", () => {
+  const text = (Index: number) =>
+    emb(Index, { Language: "eng", IsTextSubtitleStream: true });
+  const image = (Index: number) =>
+    emb(Index, { Language: "eng", IsTextSubtitleStream: false });
+
+  test.each([
+    ["ExoPlayer", "application/pgs", "application/x-subrip"],
+    ["mpv", "hdmv_pgs_subtitle", "subrip"],
+  ])("a text pick skips them (%s)", (_, pgs, srt) => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: pgs }),
+      track({ id: 2, language: "eng", codec: srt }),
+      track({ id: 3, language: "eng", codec: srt }),
+    ];
+    const pick = (index: number) =>
+      resolve(
+        [text(3), text(4)],
+        index,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      );
+    expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
+    expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("an image pick counts image tracks only", () => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: "subrip" }),
+      track({ id: 2, language: "eng", codec: "hdmv_pgs_subtitle" }),
+      track({ id: 3, language: "eng", codec: "dvd_subtitle" }),
+    ];
+    expect(
+      resolve(
+        [text(2), image(3), image(4)],
+        4,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      ),
+    ).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("one track without a codec keeps the plain order", () => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: "hdmv_pgs_subtitle" }),
+      track({ id: 2, language: "eng" }),
+    ];
+    expect(
+      resolve(
+        [image(2), text(3)],
+        3,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      ),
+    ).toEqual({ kind: "select", trackId: 2 });
+  });
+});
+
 describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedded path", () => {
   test("resolves by identity against the player's in-stream track", () => {
     const hlsSidecar = sub({

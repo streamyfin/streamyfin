@@ -502,6 +502,10 @@ export const closestLanguageMatches = <T>(
   return closest;
 };
 
+/** A player's codec name for an image track: ffmpeg's in mpv, a MIME type in ExoPlayer. */
+const isImageTrackCodec = (codec: string): boolean =>
+  /pgs|vobsub|dvbsub|dvd_sub|dvb_sub|xsub/i.test(codec);
+
 /** Match an embedded player track to a Jellyfin stream by language/title (codec-agnostic). */
 const embeddedIdentityMatches = (
   track: PlayerSubtitleTrack,
@@ -638,12 +642,25 @@ export const resolveSubtitleTrack = (params: {
   // player's track list, so counting them would shift every ordinal below. In
   // direct play the player demuxes the whole file, those streams included, but
   // never a burned-in sidecar (.sup next to the video): it is not in the file.
-  const embeddedStreams = subtitleStreams.filter(
+  let embeddedStreams = subtitleStreams.filter(
     (s) =>
       !isExternalSubtitle(s) &&
       !(isBurnedInSubtitle(s) && (isTranscoding || s.IsExternal === true)),
   );
-  const playerEmbedded = playerTracks.filter((t) => t.external !== true);
+  let playerEmbedded = playerTracks.filter((t) => t.external !== true);
+
+  // Text and image tracks are counted apart: a library that hides embedded
+  // image subtitles drops them from MediaStreams, not from the file. Only when
+  // the player names every codec, or the two sides would not count the same.
+  if (playerEmbedded.every((t) => t.codec)) {
+    const image = isImageBasedSubtitle(target);
+    embeddedStreams = embeddedStreams.filter(
+      (s) => isImageBasedSubtitle(s) === image,
+    );
+    playerEmbedded = playerEmbedded.filter(
+      (t) => isImageTrackCodec(t.codec ?? "") === image,
+    );
+  }
 
   // 1) Identity by language/title (unique match wins).
   const identityMatches = embeddedIdentityTracks(playerEmbedded, target);

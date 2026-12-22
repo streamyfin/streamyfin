@@ -8,6 +8,7 @@ jest.mock(
 
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
+import { getSubtitleProfiles } from "../../profiles/subtitles";
 import { getDownloadStreamUrl, getStreamUrl } from "./getStreamUrl";
 
 describe("getStreamUrl", () => {
@@ -31,6 +32,74 @@ describe("getStreamUrl", () => {
     const url = new URL(result!.url!);
     expect(url.searchParams.get("container")).toBe("mkv");
     expect(url.searchParams.get("ApiKey")).toBe("SECRET_TOKEN");
+  });
+
+  // The server embeds any text track it could convert as soon as one text format
+  // is embedded, but a direct play converts nothing: ExoPlayer skips WebVTT and
+  // plain text tracks of a Matroska file, and the pick finds no track.
+  describe("text tracks ExoPlayer cannot read in the file", () => {
+    const streamsFor = async (
+      target: "exoplayer" | "mpv",
+      source: Record<string, unknown> = {},
+    ) => {
+      const api = makeApi();
+      const embedded = (Index: number, Codec: string) => ({
+        Type: "Subtitle",
+        Index,
+        Codec,
+        IsExternal: false,
+        IsTextSubtitleStream: true,
+        DeliveryMethod: "Embed",
+      });
+      api.mock
+        .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+        .reply(200, {
+          MediaSources: [
+            {
+              Id: "media-1",
+              Container: "mkv",
+              MediaStreams: [
+                { Type: "Video", Index: 0, Codec: "h264" },
+                embedded(1, "subrip"),
+                embedded(2, "webvtt"),
+                embedded(3, "text"),
+              ],
+              ...source,
+            },
+          ],
+        });
+      const result = await getStreamUrl({
+        api,
+        item: { Id: "item-1", Type: "Movie" },
+        userId: "user-1",
+        startTimeTicks: 0,
+        deviceProfile: { SubtitleProfiles: getSubtitleProfiles({ target }) },
+      });
+      return result!.mediaSource!.MediaStreams!.map((s) => [
+        s.DeliveryMethod,
+        s.DeliveryUrl,
+      ]);
+    };
+
+    test("come as sidecars, SubRip stays in the file", async () => {
+      const sidecar = (index: number) =>
+        `/Videos/item-1/media-1/Subtitles/${index}/0/Stream.srt?ApiKey=SECRET_TOKEN`;
+      expect(await streamsFor("exoplayer")).toEqual([
+        [undefined, undefined],
+        ["Embed", undefined],
+        ["External", sidecar(2)],
+        ["External", sidecar(3)],
+      ]);
+    });
+
+    test("stay in the file for mpv, which reads them", async () => {
+      expect((await streamsFor("mpv")).map(([method]) => method)).toEqual([
+        undefined,
+        "Embed",
+        "Embed",
+        "Embed",
+      ]);
+    });
   });
 
   // A release build's console goes to logcat, where a user copying their logs

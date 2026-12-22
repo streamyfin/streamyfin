@@ -53,33 +53,19 @@ const TEXT_EXTERNAL_FORMATS: readonly string[] = TEXT_BASED_FORMATS.filter(
   (format) => format !== "webvtt",
 );
 
-// Text subtitles Media3 reads from a Matroska file (S_TEXT). Without Embed the
-// server extracts each one as a sidecar, which reads the whole file before the
-// first byte is sent. Transcoding to HLS skips Embed, so the External entries
-// still serve that case and real sidecar files.
-// Not WebM: Media3's Matroska reader skips its WebVTT codec (D_WEBVTT).
+// SubRip is read from the Matroska file itself. Without Embed the server
+// extracts each track as a sidecar, which reads the whole file before the first
+// byte is sent. Transcoding to HLS skips Embed, so the External entries still
+// serve that case and real sidecar files.
+// Not ASS: Media3 drops most of its styling and prints its vector drawings as
+// text, so the server keeps burning it in.
+// Not WebVTT: ffmpeg writes it as D_WEBVTT, which Media3's Matroska reader skips.
 // Not MP4/MOV: the server reports QuickTime "text" tracks as mov_text, like
-// tx3g, but Media3 does not expose them, and the server can pick any Embed text
-// format for a convertible track. shortcut: mp4 tx3g stays a sidecar, add the
-// container back once the server tells the two sample entries apart.
-const EXOPLAYER_EMBEDDED_TEXT_CONTAINERS = "mkv";
-const EXOPLAYER_EMBEDDED_TEXT_FORMATS = [
-  "subrip",
-  "srt",
-  "ass",
-  "ssa",
-  "webvtt",
-  "vtt",
-] as const;
-
+// tx3g, but Media3 does not expose them.
+// The server still answers Embed for any text track it could convert to SubRip:
+// see `withSidecarsForUnreadTracks` in getStreamUrl.ts.
 const EXOPLAYER_SUBTITLE_PROFILES: SubtitleProfile[] = [
-  ...EXOPLAYER_EMBEDDED_TEXT_FORMATS.map(
-    (Format): SubtitleProfile => ({
-      Format,
-      Method: "Embed",
-      Container: EXOPLAYER_EMBEDDED_TEXT_CONTAINERS,
-    }),
-  ),
+  { Format: "subrip", Method: "Embed", Container: "mkv" },
   { Format: "srt", Method: "External" },
   { Format: "vtt", Method: "External" },
   { Format: "ttml", Method: "External" },
