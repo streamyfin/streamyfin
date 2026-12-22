@@ -170,6 +170,25 @@ describe("the theme of a page, on TV", () => {
     expect(mockPlayers[1].playing).toBe(true);
     expect(mockSession.active).toBe(true);
   });
+
+  // Two episodes share the theme of their series, and the second one's answer
+  // comes back while the theme of the first is on its way out.
+  test("comes back when the next page asks for it during its fade-out", async () => {
+    const page = await openPage();
+    await advance(TV_THEME_FADE_IN_MS);
+
+    await page.rerender("episode");
+    await advance(TV_THEME_FADE_OUT_MS / 4);
+    mockThemes = { movie: "theme", episode: "theme" };
+    await page.rerender("episode");
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+
+    expect(mockPlayers.at(-1)).toMatchObject({
+      playing: true,
+      volume: TV_THEME_VOLUME,
+    });
+    expect(mockPlayers.filter((player) => player.playing)).toHaveLength(1);
+  });
 });
 
 // #1784 and #2255: the player opens over the page, which stays mounted

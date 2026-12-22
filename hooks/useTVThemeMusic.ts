@@ -171,8 +171,9 @@ export function useTVThemeMusic(itemId: string | undefined) {
     let mounted = true;
 
     const startPlayback = async () => {
-      // If the same song is already playing, keep it going
-      if (currentSongId === songId && sharedPlayer) {
+      // If the same song is already playing, keep it going, unless it is on
+      // its way out: its last page has left, and nothing would stop the fade.
+      if (currentSongId === songId && sharedPlayer && !cleanupPromise) {
         return;
       }
 
