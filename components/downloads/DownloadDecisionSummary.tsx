@@ -77,9 +77,11 @@ export function DownloadDecisionSummary({
       return (
         <View style={style}>
           <Text className='text-sm text-yellow-400'>
-            {t("item_card.download.decision_transcode", {
-              reasons: reasonsOf(t, only),
-            })}
+            {only.decision.reasons.length > 0
+              ? t("item_card.download.decision_transcode", {
+                  reasons: reasonsOf(t, only),
+                })
+              : t("item_card.download.decision_transcode_no_reason")}
           </Text>
         </View>
       );

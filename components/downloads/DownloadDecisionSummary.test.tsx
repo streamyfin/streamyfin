@@ -74,6 +74,23 @@ describe("DownloadDecisionSummary", () => {
     ).toBeTruthy();
   });
 
+  // The server gives none for a remote stream or a DVD folder: the sentence
+  // stopped at its colon.
+  it("says a single item is transcoded when the server gives no reason", async () => {
+    await render(
+      <DownloadDecisionSummary
+        decisions={decisionsOf([transcode(episode(1, 1), [])])}
+      />,
+    );
+
+    expect(
+      screen.getByText("item_card.download.decision_transcode_no_reason"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("item_card.download.decision_transcode"),
+    ).toBeNull();
+  });
+
   it("shows progress until every episode is checked", async () => {
     const items: ItemDecision[] = Array.from({ length: 22 }, (_, index) =>
       index < 14
