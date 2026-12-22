@@ -47,10 +47,26 @@ let mockTopInset = 0;
 let mockFocused = true;
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
-jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
-  __esModule: true,
-  default: () => ({ width: 1920, height: 1080, scale: 1, fontScale: 1 }),
-}));
+const LANDSCAPE = { width: 1920, height: 1080, scale: 1, fontScale: 1 };
+const PORTRAIT = { width: 1080, height: 1920, scale: 1, fontScale: 1 };
+let mockWindow = LANDSCAPE;
+const mockWindowListeners = new Set<() => void>();
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => {
+  const { useSyncExternalStore } = jest.requireActual("react");
+  const subscribe = (listener: () => void) => {
+    mockWindowListeners.add(listener);
+    return () => mockWindowListeners.delete(listener);
+  };
+  return {
+    __esModule: true,
+    default: () => useSyncExternalStore(subscribe, () => mockWindow),
+  };
+});
+const turnTo = (window: typeof LANDSCAPE) =>
+  act(async () => {
+    mockWindow = window;
+    for (const listener of mockWindowListeners) listener();
+  });
 jest.mock("@/constants/TVPosterSizes", () => ({
   useScaledTVPosterSizes: () => ({ poster: 224 }),
 }));
@@ -67,6 +83,8 @@ afterEach(() => {
   mockTopInset = 0;
   mockFocused = true;
   mockVersion = undefined;
+  mockWindow = LANDSCAPE;
+  mockLoadsAtOnce = true;
   // What a library remembers of its filters.
   clearMmkv();
   jest.restoreAllMocks();
@@ -121,6 +139,8 @@ jest.mock("@/components/filters/FilterSheetContent", () => ({
 // The list renders its header, where the phone keeps the filter bar, and
 // what it shows when empty.
 const mockScrollToIndex = jest.fn();
+/** Whether a list has drawn its first rows as soon as it has any. */
+let mockLoadsAtOnce = true;
 jest.mock("@shopify/flash-list", () => {
   const { useEffect, useImperativeHandle } = jest.requireActual("react");
   return {
@@ -138,8 +158,12 @@ jest.mock("@shopify/flash-list", () => {
         ListHeaderComponent?: ReactNode;
         ListEmptyComponent?: ReactNode;
       }) => {
-        useImperativeHandle(ref, () => ({ scrollToIndex: mockScrollToIndex }));
-        const isDrawn = data.length > 0;
+        useImperativeHandle(ref, () => ({
+          scrollToIndex: mockScrollToIndex,
+          scrollToOffset: () => {},
+          recomputeViewableItems: () => {},
+        }));
+        const isDrawn = mockLoadsAtOnce && data.length > 0;
         useEffect(() => {
           if (isDrawn) onLoad?.();
         }, [isDrawn]);
@@ -158,9 +182,6 @@ jest.mock("@/hooks/useServerVersion", () => ({
 }));
 jest.mock("@/hooks/useRefreshLibraryOnFocus", () => ({
   useRefreshLibraryOnFocus: () => {},
-}));
-jest.mock("@/hooks/useOrientation", () => ({
-  useOrientation: () => ({ orientation: 1 }),
 }));
 jest.mock("@/hooks/useLibraryPlayQueue", () => ({
   useLibraryPlayQueue: () => ({
@@ -499,10 +520,13 @@ test("asks once for a phone list's picks and how they combine", async () => {
   });
 });
 
-/** Two titles for each letter: A1, A2, B1 and so on. */
-const lettered = () =>
+/** Some titles for each letter: A1, A2, B1 and so on. */
+const lettered = (each = 2) =>
   [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
-    ["1", "2"].map((n) => ({ Id: letter + n, Name: letter + n })),
+    Array.from({ length: each }, (_, index) => {
+      const Name = `${letter}${index + 1}`;
+      return { Id: Name, Name };
+    }),
   );
 
 test("opens the phone list at the place a letter has in it", async () => {
@@ -554,6 +578,38 @@ test("opens the phone list at the letter after a jump back", async () => {
   await act(async () => land());
   await waitFor(() => expect(lastPlace()).toBe(26));
   expect(list().data?.[26]).toMatchObject({ Name: "N1" });
+});
+
+// Turned, the list starts over, and shows its top before it can be sent on.
+test("goes back to the letter when the phone is turned", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  await renderLibrary(LIBRARY_ID, lettered(9));
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  const lastPlace = () => mockScrollToIndex.mock.lastCall?.[0].index;
+  await waitFor(() => expect(list().data).toHaveLength(234));
+  await fireEvent.press(screen.getByText("N"));
+  await waitFor(() => expect(lastPlace()).toBe(117));
+  await waitFor(() => expect(list().data?.[116]).toMatchObject({ Name: "M9" }));
+
+  mockScrollToIndex.mockClear();
+  mockLoadsAtOnce = false;
+  await turnTo(PORTRAIT);
+  const top = Array.from({ length: 12 }, (_, index) => ({
+    index,
+    item: null,
+    key: String(index),
+    isViewable: true,
+    timestamp: 0,
+  }));
+  await act(async () =>
+    list().onViewableItemsChanged?.({ viewableItems: top, changed: top }),
+  );
+  expect(mockScrollToIndex).not.toHaveBeenCalled();
+
+  await act(async () => list().onLoad?.({ elapsedTimeInMs: 0 }));
+  expect(lastPlace()).toBe(117);
+  expect(list().data?.[117]).toMatchObject({ Name: "N1" });
 });
 
 test("matches all the genres of a TV library from the card after all", async () => {

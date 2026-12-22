@@ -54,7 +54,6 @@ import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
-import { useOrientation } from "@/hooks/useOrientation";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -143,7 +142,7 @@ const LibraryPage = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const filterOptions = useQueryFilterOptions(libraryId);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const [selectedGenres, setSelectedGenres] = useScreenFilter(
     genreFilterAtom,
@@ -200,8 +199,6 @@ const LibraryPage = () => {
   const [subtitleLanguagePreference, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
   );
-
-  const { orientation } = useOrientation();
 
   // Fallback refresh for newly added content when returning to the library
   // (primary path is the LibraryChanged WebSocket event).
@@ -685,7 +682,17 @@ const LibraryPage = () => {
     enableActionSheet: true,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
-  const listKey = `${orientation}|${filterSignature}`;
+  // From the window, as the columns are: the orientation the device reports
+  // comes later, and the old list would be laid out in the new columns until
+  // then.
+  const isLandscape = windowWidth > windowHeight;
+  // Another number for every list that is started, also for one that was there
+  // before: what is known of that one, its row height, has to be found again.
+  const listOnScreen = useRef({ shows: "", number: 0 });
+  const shows = `${isLandscape}|${filterSignature}`;
+  if (listOnScreen.current.shows !== shows)
+    listOnScreen.current = { shows, number: listOnScreen.current.number + 1 };
+  const listKey = String(listOnScreen.current.number);
   const placedCards = usePlacedCards(grid, places, listKey);
 
   const generalFilters = useFilterOptions();
@@ -913,23 +920,29 @@ const LibraryPage = () => {
   // Only iOS draws the header over the list.
   const coveredByHeader = Platform.OS === "ios" ? headerHeight : 0;
   const listRef = useRef<FlashListRef<(typeof placedCards.data)[number]>>(null);
+  // The list that stands where it should. One that a rotation started over
+  // shows its top first, which is not where the user went.
+  const openedList = useRef<string>(undefined);
   // Goes to the letter once its place is known, and back to it when a rotation
   // has started the list over.
   useLayoutEffect(() => {
     const { serial, openAt } = places;
-    if (!placedCards.isMeasured || (serial === 0 && openAt === 0)) return;
-    if (openAt < nrOfCols) {
-      listRef.current?.scrollToOffset({
-        offset: -coveredByHeader,
-        animated: false,
-      });
-    } else {
+    if (!placedCards.isMeasured) return;
+    if (openAt >= nrOfCols) {
       void listRef.current?.scrollToIndex({
         index: openAt,
         viewOffset: -coveredByHeader - grid.rowGap,
         animated: false,
       });
+    } else if (serial > 0) {
+      listRef.current?.scrollToOffset({
+        offset: -coveredByHeader,
+        animated: false,
+      });
     }
+    openedList.current = listKey;
+    // What it reported before this was not listened to.
+    listRef.current?.recomputeViewableItems();
   }, [listKey, placedCards.isMeasured, places.serial]);
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
@@ -1046,10 +1059,13 @@ const LibraryPage = () => {
         contentInsetAdjustmentBehavior='automatic'
         data={placedCards.data}
         renderItem={placedCards.renderItem}
-        extraData={[orientation, nrOfCols]}
+        extraData={[isLandscape, nrOfCols]}
         keyExtractor={placedCards.keyExtractor}
         numColumns={nrOfCols}
-        onViewableItemsChanged={itemsGrid.onViewableItemsChanged}
+        onViewableItemsChanged={(info) => {
+          if (openedList.current === listKey)
+            itemsGrid.onViewableItemsChanged(info);
+        }}
         ListHeaderComponent={
           <View
             onLayout={(event) =>
