@@ -230,6 +230,10 @@ class CastEngine(
 
         // The rest of a long load's list: it waits, and holds what was enqueued after it, until the receiver took the load.
         var untilLoaded = false
+
+        // Set once that load timed out: the receiver reporting the load's item later took it all the same, and the rest
+        // goes then. It lives with the rest: a newer load the channel refuses leaves both.
+        var lateLoad: ReceiverLoadTracker? = null
     }
     // By id, the order asked: a replay's tail, under the replay's id, goes before what was enqueued meanwhile.
     private val enqueues = sortedMapOf<Long, Enqueue>()
@@ -237,11 +241,6 @@ class CastEngine(
 
     // The replays whose PlayNow the channel has not settled: each holds the enqueues asked before it.
     private val replays = mutableSetOf<Long>()
-
-    // A long list's load that timed out, its rest waiting under [hold]: the receiver reporting the load's item later
-    // took it all the same, and the rest goes then.
-    private class LateRest(val hold: Long, val tracker: ReceiverLoadTracker)
-    private var lateRest: LateRest? = null
 
     // The loads the channel has not settled, by generation, each with the id that holds the enqueues
     // asked before it: taken, its PlayNow replaced what they were for; refused, they go on.
@@ -393,7 +392,6 @@ class CastEngine(
         enqueues.clear()
         replays.clear()
         loads.clear()
-        lateRest = null
         suspended = false
         reclaimPending = false
         // What was reported was reported to this host: the next one starts from nothing.
@@ -537,7 +535,6 @@ class CastEngine(
         // A seek of the old item: the new item's first status does not answer it.
         seekToComplete = null
         cancelEndWait()
-        lateRest = null
         // The rest of the list waits under the load's own id, ahead of what is enqueued while the load is on its way,
         // and goes once the receiver took the load: before, the receiver could put it in the queue it replaces.
         if (later.isNotEmpty()) {
@@ -550,8 +547,7 @@ class CastEngine(
             when ((result as? CastLoadResult.Settled)?.outcome) {
                 ReceiverLoadOutcome.Loaded -> releaseRest(hold)
                 // The receiver can still take it: the rest waits for a status of the load's item.
-                ReceiverLoadOutcome.TimedOut ->
-                    if (enqueues[hold]?.untilLoaded == true) lateRest = LateRest(hold, ReceiverLoadTracker(first, previousPlaySession))
+                ReceiverLoadOutcome.TimedOut -> enqueues[hold]?.lateLoad = ReceiverLoadTracker(first, previousPlaySession)
                 else -> dropRest(hold)
             }
             onResult(result)
@@ -1276,7 +1272,7 @@ class CastEngine(
         if (pendingLoad == null) followQueue(data?.itemId, wentOn)
         // Settled at the end, once this status is the engine's: the host acts on the result from it.
         val loaded = pendingLoad?.let { load -> load.tracker.onMediaStatus(data, status.playerState)?.let { load to it } }
-        val lateLoaded = lateRest?.takeIf { it.tracker.onMediaStatus(data, status.playerState) == ReceiverLoadOutcome.Loaded }
+        val lateLoaded = enqueues.filterValues { it.lateLoad?.onMediaStatus(data, status.playerState) == ReceiverLoadOutcome.Loaded }.keys
         val settled = reload?.let { pending -> pending.tracker.onMediaStatus(data, status.playerState)?.let { pending to it } }
         settled?.let { (pending, outcome) -> settleReload(pending, outcome, recompute = false, publish = false) }
         data?.playSessionId?.let { playSession ->
@@ -1330,10 +1326,7 @@ class CastEngine(
         seekToComplete = null
         completed?.let { delegate?.onSeekCompleted(it, position, itemDuration, 0.0) }
         loaded?.let { (load, outcome) -> settleLoad(load, outcome) }
-        lateLoaded?.let { late ->
-            lateRest = null
-            releaseRest(late.hold)
-        }
+        lateLoaded.forEach { releaseRest(it) }
         // A reload that goes now takes the subtitle waiting with it.
         sendQueuedReload()
         subtitleOnceLoaded?.takeIf { !receiverStarting() }?.let { waiting ->

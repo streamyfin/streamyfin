@@ -252,6 +252,9 @@ final class CastEngine: RemoteEngine {
     var error: String?
     /// The rest of a long load's list: it waits, and holds what was enqueued after it, until the receiver took the load.
     var untilLoaded = false
+    /// Set once that load timed out: the receiver reporting the load's item later took it all the same, and the rest
+    /// goes then. It lives with the rest: a newer load the channel refuses leaves both.
+    var lateLoad: ReceiverLoadTracker?
   }
   private var enqueues: [Int: Enqueue] = [:]
   private var enqueueCount = 0
@@ -262,10 +265,6 @@ final class CastEngine: RemoteEngine {
   // The loads the channel has not settled, by generation, each with the id that holds the enqueues
   // asked before it: taken, its PlayNow replaced what they were for; refused, they go on.
   private var loads: [Int: Int] = [:]
-
-  // A long list's load that timed out, its rest waiting under `hold`: the receiver reporting the load's item later
-  // took it all the same, and the rest goes then.
-  private var lateRest: (hold: Int, tracker: ReceiverLoadTracker)?
 
   // Set once a load went out: the receiver sends its bus to the last sender that spoke, so after a
   // resume this engine speaks first to hear it again (spec §8, risk 6).
@@ -420,7 +419,6 @@ final class CastEngine: RemoteEngine {
     enqueues = [:]
     replays = []
     loads = [:]
-    lateRest = nil
     cancelStopConfirm()
     suspended = false
     media?.listener = nil
@@ -597,7 +595,6 @@ final class CastEngine: RemoteEngine {
     // Another send carries the cap of its own envelope.
     dropQueuedReload()
     endWait(false)
-    lateRest = nil
     // The rest of the list waits under the load's own id, ahead of what is enqueued while the load is on its way,
     // and goes once the receiver took the load: before, the receiver could put it in the queue it replaces.
     if !later.isEmpty {
@@ -614,9 +611,7 @@ final class CastEngine: RemoteEngine {
         self.releaseRest(hold)
       case .settled(.timedOut):
         // The receiver can still take it: the rest waits for a status of the load's item.
-        if self.enqueues[hold]?.untilLoaded == true {
-          self.lateRest = (hold, ReceiverLoadTracker(request: first, previousPlaySessionId: previousPlaySession))
-        }
+        self.enqueues[hold]?.lateLoad = ReceiverLoadTracker(request: first, previousPlaySessionId: previousPlaySession)
       default:
         self.dropRest(hold)
       }
@@ -1430,12 +1425,9 @@ final class CastEngine: RemoteEngine {
     // Settled at the end, once this status is the engine's: the host acts on the result from it.
     let load = pendingLoad
     let loadOutcome = load?.tracker.onMediaStatus(customData: data, playerState: status.playerState)
-    let late = lateRest
-    let lateLoaded: Bool
-    if let late, case .loaded? = late.tracker.onMediaStatus(customData: data, playerState: status.playerState) {
-      lateLoaded = true
-    } else {
-      lateLoaded = false
+    let lateLoaded = enqueues.filter {
+      if case .loaded? = $0.value.lateLoad?.onMediaStatus(customData: data, playerState: status.playerState) { return true }
+      return false
     }
     var reloadOutcome: ReceiverLoadOutcome?
     if let pending = reload, let outcome = pending.tracker.onMediaStatus(customData: data, playerState: status.playerState) {
@@ -1494,10 +1486,7 @@ final class CastEngine: RemoteEngine {
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
     if cancelTick == nil { scheduleTick() }
     if let load, let loadOutcome { settleLoad(load, loadOutcome) }
-    if lateLoaded, let late {
-      lateRest = nil
-      releaseRest(late.hold)
-    }
+    lateLoaded.keys.sorted().forEach { releaseRest($0) }
     // A reload that goes now takes the subtitle waiting with it.
     sendQueuedReload()
     if let waiting = subtitleOnceLoaded, !receiverStarting() {

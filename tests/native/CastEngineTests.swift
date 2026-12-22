@@ -2956,6 +2956,55 @@ enum CastEngineTests {
       )
     }
 
+    // Another send the channel refuses leaves that list where it was, still waiting for the receiver to take it: its
+    // rest and what was queued after it were held for good.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      engine.enqueue(itemIds: ["x-1"])
+      refuseASend(bench, engine, sentAt30)
+      let waiting = playLastWindows(bench).isEmpty
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+      check(
+        "aRefusedSendLeavesALateLongListItsRest",
+        waiting && playLastWindows(bench) == [Array(longIds[100...]), ["x-1"]] && engine.queueItemIds == longIds + ["x-1"]
+      )
+    }
+
+    // The receiver can take the list while that other send is still on its way: the rest goes once it is refused.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.port.holdResults = true
+      refuseASend(bench, engine, sentAt30)
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+      let waiting = playLastWindows(bench).isEmpty
+      bench.port.holdResults = false
+      bench.port.releaseResults()
+      check(
+        "aLongListTakenUnderASendThenRefusedGetsItsRest",
+        waiting && playLastWindows(bench) == [Array(longIds[100...])] && engine.queueItemIds == longIds
+      )
+    }
+
+    // Taken, the other send replaced that list: its rest goes nowhere, even if the receiver reports it late.
+    do {
+      let bench = Bench()
+      let engine = bench.engine()
+      engine.load(server: server, request: ReceiverPlayRequest(items: longList)) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      engine.load(server: server, request: sentAt30) { _ in }
+      bench.media.report(snapshot(customData: ours(["itemId": "e0", "playSessionId": "ps-1"])), position: 0)
+      check(
+        "aLateLongListReplacedByAnotherSendGetsNoRest",
+        playLastWindows(bench).isEmpty && engine.queueItemIds == ["item-2"]
+      )
+    }
+
     // A list the receiver refused plays nothing: its rest goes nowhere, and what is queued after it goes on.
     do {
       let bench = Bench()
