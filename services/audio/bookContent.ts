@@ -282,6 +282,27 @@ export const createBookContent = ({
     );
   };
 
+  // The time a duration timer has left, counted as the engine does: only
+  // while the book is heard. The engine loses its own count when it stops.
+  let sleepLeftMs = 0;
+  let sleepCountedAt: number | null = null;
+  const countSleepTime = () => {
+    if (sleepCountedAt !== null) sleepLeftMs -= now() - sleepCountedAt;
+    sleepCountedAt = session.getSnapshot().state === "playing" ? now() : null;
+  };
+
+  /** Stopped (a video opened), the engine forgot the timer still shown: set again for what it had left. */
+  const rearmSleepTimer = async () => {
+    const { sleepTimer } = state;
+    if (sleepTimer.mode !== "duration") return;
+    if (session.getSnapshot().sleepTimer.mode !== "off") return;
+    await setBookSleepTimer(
+      sleepLeftMs > 0
+        ? { ...sleepTimer, remainingMs: sleepLeftMs }
+        : SLEEP_TIMER_OFF,
+    );
+  };
+
   const remoteControls = (): AudioRemoteControls => {
     const current = settings();
     return {
@@ -366,6 +387,7 @@ export const createBookContent = ({
     armChapterStop(toBookPosition(book, partIndex, partPosition));
     persist();
     void cacheNextPart();
+    await rearmSleepTimer();
   };
 
   const loadAt = (book: Audiobook, position: number, play: boolean) => {
@@ -705,6 +727,10 @@ export const createBookContent = ({
       armChapterStop();
       return;
     }
+    if (timer.mode === "duration") {
+      countSleepTime();
+      sleepLeftMs = timer.remainingMs;
+    }
     await session.setStopAt(null);
     await session.setSleepTimer(
       timer.mode === "duration"
@@ -793,6 +819,7 @@ export const createBookContent = ({
     let wasBook = isBook();
     let wasPlaying = isPlaying();
     const unsubscribeSnapshot = session.subscribe(() => {
+      countSleepTime();
       const snapshot = session.getSnapshot();
       // A pause from outside the app (lock screen, headset, a call) is a
       // pause like the app's: saved there, and Play steps back by its length.
