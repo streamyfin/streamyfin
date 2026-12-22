@@ -201,17 +201,18 @@ final class RemoteTargetMachine {
     case "ending":
       endingWasUp = wasUp
       next = RemoteTargetSnapshot(phase: .ending, target: snapshot.target, reconnecting: false, error: nil)
+    case "startFailed" where snapshot.phase == .ending && endingWasUp, "endRefused":
+      // The SDK kept a session it was asked to end: it stays, with the cause, also when it said it was ending.
+      // Asked again during a Stop's wait, the receiver starts after that end: refused or never come, the start fails.
+      guard snapshot.phase != .none else { return false }
+      var kept = snapshot
+      if kept.phase == .ending { kept.phase = .connected }
+      next = failed(kept.withError(error), error, code, kept.target)
     case "ended", "startFailed":
       // A receiver playing nothing closes its app on its own after a while (Google's idle timeout): an end.
       let cause = event == "ended" && wasUp && receiverIdle ? nil : error
       let ended = RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: cause)
       next = failed(ended, cause, code, target, lost: wasUp)
-    case "endRefused":
-      // The SDK kept a session it was asked to end: it stays, with the cause, also when it said it was ending.
-      guard snapshot.phase != .none else { return false }
-      var kept = snapshot
-      if kept.phase == .ending { kept.phase = .connected }
-      next = failed(kept.withError(error), error, code, kept.target)
     default:
       return false
     }

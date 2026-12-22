@@ -1047,6 +1047,46 @@ enum RemoteTargetTests {
       )
     }
 
+    // The SDK can refuse that end too, or never give it: the session is still there, and so is its receiver.
+    for accepted in [false, true] {
+      let sdk = Sdk()
+      sdk.endAccepted = accepted
+      let hub = RemoteTargetHub()
+      hub.install(playing(sdk, PortEventsRecording()))
+      hub.disconnect(stopPlayback: true)
+      _ = hub.connect(deviceId: chromecast.id)
+      if accepted {
+        sdk.sessionWatches.last??("ending", chromecast, nil, nil)
+        sdk.clock.advance(RemoteTargetConstants.sessionEndWaitMs)
+      }
+      let kept = hub.snapshot
+      sdk.endAccepted = true
+      sdk.running = nil
+      sdk.sessionWatches.last??("ended", chromecast, nil, nil)
+      check(
+        accepted
+          ? "aReceiverAskedAgainWhoseSessionNeverEndsIsKept" : "aReceiverAskedAgainWhoseEndTheSdkRefusesIsKept",
+        kept.phase == .connected && kept.target?.id == chromecast.id
+          && kept.error == (accepted ? GoogleCastTargetPort.endNeverCame : GoogleCastTargetPort.endRefused)
+          && hub.snapshot.phase == .none && sdk.started.isEmpty
+      )
+    }
+
+    // Another receiver asked instead: its start fails on that same refusal, and the first one stays, as before.
+    do {
+      let sdk = Sdk()
+      sdk.endAccepted = false
+      let hub = RemoteTargetHub()
+      hub.install(playing(sdk, PortEventsRecording()))
+      hub.disconnect(stopPlayback: true)
+      _ = hub.connect(deviceId: streamer.id)
+      check(
+        "anotherReceiverAskedWhoseSwitchTheSdkRefusesLeavesTheFirst",
+        hub.snapshot.phase == .connected && hub.snapshot.target?.id == chromecast.id
+          && hub.snapshot.failedTarget?.id == streamer.id && hub.snapshot.error == GoogleCastTargetPort.endRefused
+      )
+    }
+
     // A port let go during the wait (another one installed) still closes the receiver app it was asked to close.
     do {
       let sdk = Sdk()
@@ -2636,6 +2676,19 @@ enum RemoteTargetTests {
       var kept = state(.connected, cast(livingRoom), error: "kept", failedTarget: cast(livingRoom))
       kept.volume = 0.62
       check("aRefusedEndAfterTheStopsWaitGivesTheReceiverBack", changed && machine.snapshot == kept)
+    }
+
+    // A launch the SDK gives up announces its end, then its failure: no session was up, so none is kept.
+    do {
+      let machine = RemoteTargetMachine()
+      _ = machine.connectRequested(livingRoom)
+      _ = machine.sessionEvent("starting", device: livingRoom, error: nil)
+      _ = machine.sessionEvent("ending", device: livingRoom, error: nil)
+      let changed = machine.sessionEvent("startFailed", device: livingRoom, error: "gone")
+      check(
+        "aLaunchThatFailsWhileItEndsKeepsNoReceiver",
+        changed && machine.snapshot == state(.none, nil, error: "gone", failedTarget: cast(livingRoom))
+      )
     }
 
     do {
