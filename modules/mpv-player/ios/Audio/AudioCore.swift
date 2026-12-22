@@ -376,7 +376,8 @@ final class AudioCore {
 
 	/// The native 1 s clock, running only while play is asked. Progress and the sleep timer count played time.
 	func onTick(elapsedMs: Int64) {
-		guard state == .playing, let current = track else { return }
+		// Between two tracks nothing plays, for as long as the next file takes to open.
+		guard state == .playing, !advancing, let current = track else { return }
 		if !seeking {
 			emit(.progress(trackId: current.id, positionSeconds: positionSeconds, durationSeconds: durationSeconds))
 		}

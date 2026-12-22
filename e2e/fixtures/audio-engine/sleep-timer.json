@@ -557,6 +557,71 @@
       }
     },
     {
+      "name": "the wait for the next track's file is not played time",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setSleepTimer",
+            "durationMs": 1000
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 89
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "tick",
+            "ms": 1000
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          }
+        ]
+      },
+      "expected": {
+        "only": ["progress", "advanced", "sleepTimer"],
+        "events": [
+          {
+            "type": "advanced",
+            "from": "a",
+            "to": "b"
+          }
+        ],
+        "port": ["load a 0 playing", "next b"],
+        "final": {
+          "trackId": "b",
+          "state": "playing",
+          "sleepTimerRemainingMs": 1000
+        }
+      }
+    },
+    {
       "name": "a stop at a position ends with its track",
       "input": {
         "steps": [

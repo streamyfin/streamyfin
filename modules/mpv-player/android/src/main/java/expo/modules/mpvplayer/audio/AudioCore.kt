@@ -379,7 +379,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
 
     /** The native 1 s clock, running only while play is asked. Progress and the sleep timer count played time. */
     fun onTick(elapsedMs: Long) {
-        if (state != AudioState.PLAYING) return
+        // Between two tracks nothing plays, for as long as the next file takes to open.
+        if (state != AudioState.PLAYING || advancing) return
         val current = track ?: return
         if (!seeking) emit(AudioEvent.Progress(current.id, positionSeconds, durationSeconds))
         val remaining = sleepRemainingMs ?: return
