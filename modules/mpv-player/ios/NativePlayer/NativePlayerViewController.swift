@@ -374,6 +374,15 @@ final class NativePlayerViewController: UIViewController {
 		#endif
 	}
 
+	override func viewWillAppear(_ animated: Bool) {
+		super.viewWillAppear(animated)
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// Not once in viewDidLoad: the picture in picture button closes this
+		// screen, which lets the display go, and the return presents it again.
+		if rendering != nil { ExternalDisplayCoordinator.shared.attach(self) }
+		#endif
+	}
+
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
 		isViewVisible = true
@@ -861,13 +870,13 @@ extension NativePlayerViewController: UIGestureRecognizerDelegate {
 
 #if os(iOS) && !targetEnvironment(macCatalyst)
 extension NativePlayerViewController: ExternalDisplayClient {
-	/// The video goes to an external display while the player is up, and the
-	/// device keeps the controls. Only a player that draws the video has anything
-	/// to show there; a Cast engine has no layer.
+	/// The video goes to an external display while the player is up
+	/// (viewWillAppear claims it), and the device keeps the controls. Only a
+	/// player that draws the video has anything to show there; a Cast engine has
+	/// no layer.
 	fileprivate func setUpExternalDisplay() {
 		guard rendering != nil else { return }
 		registerExternalDisplayAccessory()
-		ExternalDisplayCoordinator.shared.attach(self)
 		// Picture in picture owns the video while it is up.
 		viewModel.$isPipActive
 			.removeDuplicates()
@@ -908,6 +917,8 @@ extension NativePlayerViewController: ExternalDisplayClient {
 
 	var deviceScene: UIWindowScene? { viewIfLoaded?.window?.windowScene }
 
+	var isPictureInPictureActive: Bool { viewModel.isPipActive }
+
 	var videoState: String {
 		guard let layer = rendering?.displayLayer else { return "layer=none" }
 		let status = switch layer.status {
@@ -946,8 +957,9 @@ extension NativePlayerViewController: ExternalDisplayClient {
 	}
 
 	/// Takes the video back to the device and lets the display go, when the
-	/// player is dismissed. Called by the session before it dismisses, and again
-	/// as the view disappears; the second call finds nothing left to do.
+	/// player is dismissed, for picture in picture too. Called by the session
+	/// before it closes the player, and again as the view disappears; the second
+	/// call finds nothing left to do.
 	func releaseExternalDisplay() {
 		guard rendering != nil else { return }
 		ExternalDisplayCoordinator.shared.detach(self)

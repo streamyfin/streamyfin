@@ -6,6 +6,9 @@ import os
 protocol ExternalDisplayClient: AnyObject {
 	/// The scene the player is in, once its view is in a window.
 	var deviceScene: UIWindowScene? { get }
+	/// Whether the picture in picture window is open: the player's screen comes
+	/// back before the window closes.
+	var isPictureInPictureActive: Bool { get }
 	/// The display layer's status and control timebase, for the log.
 	var videoState: String { get }
 	/// Puts the video where the policy says, with picture in picture and the
@@ -99,14 +102,16 @@ final class ExternalDisplayCoordinator {
 
 	// MARK: - The player
 
+	/// Each time the player's screen comes up, back from picture in picture too.
 	func attach(_ client: ExternalDisplayClient) {
+		guard self.client !== client else { return }
 		self.client = client
 		appliedPlacement = nil
 		if scene == nil {
 			scene = UIApplication.shared.connectedScenes
 				.first { Self.isExternalDisplay($0) } as? UIWindowScene
 		}
-		pictureInPictureActive = false
+		pictureInPictureActive = client.isPictureInPictureActive
 		deviceActive = UIApplication.shared.applicationState == .active
 		updateWindow()
 		update("player attached")
@@ -161,8 +166,8 @@ final class ExternalDisplayCoordinator {
 
 	fileprivate func hostDidLayout() {
 		guard let client else {
-			// The player went without detaching (it was never presented): the
-			// display goes back to mirroring.
+			// The player went without detaching: the display goes back to
+			// mirroring.
 			updateWindow()
 			return
 		}
