@@ -37,7 +37,13 @@ export const LockNotice = ({
 }) => (
   <View style={styles.notice}>
     {locked ? (
-      <Ionicons name='lock-closed' size={12} color={LOCK_GREY} />
+      // An icon keeps its size at any system text size unless told to follow it.
+      <Ionicons
+        name='lock-closed'
+        size={12}
+        color={LOCK_GREY}
+        allowFontScaling
+      />
     ) : null}
     <RowText style={styles.noticeText}>{text}</RowText>
   </View>

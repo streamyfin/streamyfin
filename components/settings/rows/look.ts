@@ -1,3 +1,4 @@
+import type { ViewStyle } from "react-native";
 import type { RowNotice } from "./RowFrame";
 
 /** What every setting row draws besides its control, read from the row model. */
@@ -18,3 +19,15 @@ export interface RowLook {
 /** What a screen reader says after the title: why it is greyed, or what it does. */
 export const hintOf = (look: RowLook): string | undefined =>
   look.notice?.text ?? look.description;
+
+/**
+ * A value and its chevron, side by side. Yoga sizes such a row to its content,
+ * past the space it is given: without the bound, a value that wraps takes all
+ * of it and pushes the chevron over the card's edge.
+ */
+export const VALUE_AND_CHEVRON: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 4,
+  maxWidth: "100%",
+};
