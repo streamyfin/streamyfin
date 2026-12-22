@@ -180,7 +180,11 @@ export function carryOverLegacyVideo(): CarryOverResult {
     }
     // The record goes last: it is what the next run looks for.
     putRequest(request);
-    putRecord(record);
+    const wantedBy = new Set([
+      ...(existing?.wantedBy ?? []),
+      ...record.wantedBy,
+    ]);
+    putRecord({ ...record, wantedBy: [...wantedBy] });
   }
 
   writeInfoLog("Carried finished downloads over to the new store", {
