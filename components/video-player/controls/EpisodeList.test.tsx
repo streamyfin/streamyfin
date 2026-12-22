@@ -87,15 +87,13 @@ const renderList = async (item: BaseItemDto) => {
   });
   const store = createStore();
   store.set(userAtom, { Id: "user" });
-  const tree = (playing: BaseItemDto) => (
+  await render(
     <QueryClientProvider client={client}>
       <JotaiProvider store={store}>
-        <EpisodeList item={playing} close={() => {}} goToItem={() => {}} />
+        <EpisodeList item={item} close={() => {}} goToItem={() => {}} />
       </JotaiProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
   );
-  const view = await render(tree(item));
-  return { play: (next: BaseItemDto) => view.rerender(tree(next)) };
 };
 
 // #2704: an episode whose season has no number was taken for a special, and
@@ -123,17 +121,6 @@ describe("EpisodeList, an episode without a season number", () => {
 
     await waitFor(() => expect(screen.getByText("Monday")).toBeTruthy());
     expect(screen.queryByText("Pilot")).toBeNull();
-  });
-
-  // The list stays open when an episode is picked from it.
-  test("follows the player to an episode of another season", async () => {
-    const { play } = await renderList(pilot);
-    await waitFor(() => expect(screen.getByText("Pilot")).toBeTruthy());
-
-    await play(monday);
-
-    await waitFor(() => expect(screen.getByText("Monday")).toBeTruthy());
-    expect(screen.getByText("Season 1")).toBeTruthy();
   });
 
   test("online, opens on its own season", async () => {

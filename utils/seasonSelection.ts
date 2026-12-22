@@ -51,7 +51,13 @@ export const replacementSeason = (
 ): number | string | undefined => {
   if (remembered === undefined || remembered === null) return undefined;
   if (!seasons?.length) return undefined;
-  if (findRememberedSeason(seasons, remembered)) return undefined;
+  // Only a season without a number is remembered by its name: a numbered one
+  // of the same name is another season.
+  const kept =
+    typeof remembered === "number"
+      ? findRememberedSeason(seasons, remembered)
+      : seasons.find((s) => s.IndexNumber == null && s.Name === remembered);
+  if (kept) return undefined;
 
   let replacement: BaseItemDto | undefined;
   if (typeof remembered === "number") {

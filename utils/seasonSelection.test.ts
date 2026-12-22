@@ -50,6 +50,20 @@ describe("replacementSeason", () => {
     expect(replacementSeason([season(1)], "Extras")).toBe(1);
     expect(replacementSeason([extras], 1)).toBe("Extras");
   });
+
+  // The reverse of the number above: only a season without a number is
+  // remembered by its name.
+  test("a numbered season of the same name does not stand in for one without", () => {
+    const numbered: BaseItemDto = { ...season(2), Name: "Extras" };
+
+    expect(replacementSeason([season(1), numbered], "Extras")).toBe(1);
+    expect(
+      replacementSeason(
+        [season(1), numbered, { Id: "x", Name: "Extras" }],
+        "Extras",
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe("findRememberedSeason", () => {
