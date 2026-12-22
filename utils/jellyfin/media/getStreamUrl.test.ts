@@ -357,6 +357,7 @@ describe("getStreamUrl forcing the original file", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: { TranscodingProfiles: TRANSCODING },
+      player: "mpv",
       forceOriginal,
     });
     const body = JSON.parse(api.mock.history.post[0].data);
