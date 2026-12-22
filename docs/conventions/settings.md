@@ -92,7 +92,7 @@ manifest, with the same names and meaning: `key`, `type` (the member's text in
 `type Settings`), `default`, `hasDefault`, `noDefaultReason` (`none`, or `platform` when
 the default depends on the platform), `wireDefault` and `wireNote` (the form the plugin
 sends, when it is not the app's), and, only where they exist, `wireNames` and `options`.
-`options` stays on the three settings that had it.
+`options` stays on the four settings the plugin lists it for.
 
 Then two families of fields:
 
@@ -115,6 +115,7 @@ Until the plugin's generator reads this manifest, it still reads the app's TypeS
 `utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the two screens that
 offer it (`components/settings/AppLanguageSelector.tsx`,
 `app/(auth)/(tabs)/(more)/settings.tv.tsx`), the label keys of
-`components/home/HomeHeroCarousel.tsx`, and `packages/expo-screen-orientation.ts` with
-its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of
-the three settings' options.
+`components/home/HomeHeroCarousel.tsx` and of
+`components/settings/CastReceiverSettings.tsx`, and
+`packages/expo-screen-orientation.ts` with its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of
+the four settings' options.

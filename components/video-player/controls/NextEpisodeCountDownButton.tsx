@@ -9,6 +9,7 @@ import {
 import Animated, {
   cancelAnimation,
   Easing,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -16,6 +17,7 @@ import Animated, {
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
+import { useVideoTime } from "./hooks/useVideoTime";
 
 interface NextEpisodeCountDownButtonProps extends TouchableOpacityProps {
   onFinish?: () => void;
@@ -26,8 +28,11 @@ interface NextEpisodeCountDownButtonProps extends TouchableOpacityProps {
   // it (e.g. credits-segment metadata) isn't reliable enough to act on
   // without the user confirming.
   autoAdvance?: boolean;
-  /** Media time left in the current item, in milliseconds. */
-  remainingMs: number;
+  /** Live playback position in milliseconds; the remaining time is derived. */
+  playbackProgress: SharedValue<number>;
+  /** Media duration in milliseconds. */
+  max: SharedValue<number>;
+  isSeeking: SharedValue<boolean>;
   isPlaying: boolean;
   /** Id of the item being played, to scope the countdown to it. */
   itemId?: string | null;
@@ -51,12 +56,22 @@ const NextEpisodeCountDownButton: React.FC<NextEpisodeCountDownButtonProps> = ({
   onPress,
   show,
   autoAdvance = true,
-  remainingMs,
+  playbackProgress,
+  max,
+  isSeeking,
   isPlaying,
   itemId,
   nextIsEpisode = true,
   ...props
 }) => {
+  // Media time left, live only while the button is on screen — the per-second
+  // feed would otherwise re-render the controls every second of playback.
+  const { remainingTime: remainingMs } = useVideoTime({
+    progress: playbackProgress,
+    max,
+    isSeeking,
+    enabled: show,
+  });
   const progress = useSharedValue(0);
   // Advancing is one-way per appearance: without this, any re-render inside
   // the end-of-item window would navigate again.

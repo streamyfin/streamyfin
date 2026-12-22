@@ -39,4 +39,20 @@ class MpvEventForwarderTest {
 
         assertEquals(listOf(MPVLib.MPV_EVENT_FILE_LOADED), recorder.events)
     }
+
+    // The audio engine tells an end from an error by the reason.
+    @Test
+    fun anObserverThatAsksGetsTheReason() {
+        val observers = MpvObservers<MPVLib.EventObserver>()
+        val reasons = mutableListOf<Pair<Int, Int>>()
+        observers.add(object : MPVLib.EventObserver by Recorder() {
+            override fun eventEndFile(reason: Int, error: Int) {
+                reasons += reason to error
+            }
+        })
+
+        MpvEventForwarder(observers).eventEndFile(MPVLib.MPV_END_FILE_REASON_ERROR, -13)
+
+        assertEquals(listOf(MPVLib.MPV_END_FILE_REASON_ERROR to -13), reasons)
+    }
 }

@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import { measureAsyncFunction } from "reassure";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 
 // buildNativePlayerConfig resolves stream/artwork headers through the custom
 // header store, and externalSubtitles.ts reads the file system at module
@@ -89,11 +90,12 @@ const item: BaseItemDto = {
   Type: "Movie",
   Name: "Measured Movie",
   ProductionYear: 2025,
-  RunTimeTicks: 7_200 * 10_000_000,
+  RunTimeTicks: 7_200 * JELLYFIN_TICKS_PER_SECOND,
   MediaSources: [mediaSource],
   Chapters: Array.from({ length: CHAPTERS }, (_, index) => ({
     Name: `Chapter ${index + 1}`,
-    StartPositionTicks: (index * (7_200 * 10_000_000)) / CHAPTERS,
+    StartPositionTicks:
+      (index * (7_200 * JELLYFIN_TICKS_PER_SECOND)) / CHAPTERS,
   })),
   Trickplay: {
     "movie-1": {

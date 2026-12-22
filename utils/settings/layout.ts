@@ -265,6 +265,7 @@ export const SETTINGS_LAYOUT: {
               ],
             },
             { id: "remote", rows: ["remotePlaybackQuality"] },
+            { id: "cast-receiver", rows: ["castReceiverChannel"] },
           ],
         },
         {

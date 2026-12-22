@@ -3,7 +3,7 @@ import type {
   BaseItemDtoQueryResult,
   ItemSortBy,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { getFilterApi, getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
@@ -23,6 +23,7 @@ import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
+import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
@@ -56,6 +57,7 @@ const page: React.FC = () => {
 
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
+  const filterOptions = useQueryFilterOptions(collectionId);
   const serverVersion = useServerVersion();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
@@ -255,17 +257,7 @@ const page: React.FC = () => {
               <FilterButton
                 className='mr-1'
                 id={collectionId}
-                queryKey='genreFilter'
-                queryFn={async () => {
-                  if (!api) return null;
-                  const response = await getFilterApi(
-                    api,
-                  ).getQueryFiltersLegacy({
-                    userId: user?.Id,
-                    parentId: collectionId,
-                  });
-                  return response.data.Genres || [];
-                }}
+                options={filterOptions.genres}
                 set={setSelectedGenres}
                 values={selectedGenres}
                 title={t("library.filters.genres")}
@@ -279,17 +271,7 @@ const page: React.FC = () => {
               <FilterButton
                 className='mr-1'
                 id={collectionId}
-                queryKey='yearFilter'
-                queryFn={async () => {
-                  if (!api) return null;
-                  const response = await getFilterApi(
-                    api,
-                  ).getQueryFiltersLegacy({
-                    userId: user?.Id,
-                    parentId: collectionId,
-                  });
-                  return response.data.Years || [];
-                }}
+                options={filterOptions.years}
                 set={setSelectedYears}
                 values={selectedYears}
                 title={t("library.filters.years")}
@@ -303,17 +285,7 @@ const page: React.FC = () => {
               <FilterButton
                 className='mr-1'
                 id={collectionId}
-                queryKey='tagsFilter'
-                queryFn={async () => {
-                  if (!api) return null;
-                  const response = await getFilterApi(
-                    api,
-                  ).getQueryFiltersLegacy({
-                    userId: user?.Id,
-                    parentId: collectionId,
-                  });
-                  return response.data.Tags || [];
-                }}
+                options={filterOptions.tags}
                 set={setSelectedTags}
                 values={selectedTags}
                 title={t("library.filters.tags")}
@@ -362,8 +334,7 @@ const page: React.FC = () => {
     ),
     [
       collectionId,
-      api,
-      user?.Id,
+      filterOptions,
       selectedGenres,
       setSelectedGenres,
       selectedYears,
@@ -382,7 +353,7 @@ const page: React.FC = () => {
   if (Platform.isTV) {
     return (
       <TVCollectionContent
-        collectionId={collectionId}
+        filterOptions={filterOptions}
         collection={collection}
         flatData={flatData}
         pagination={pagination}
