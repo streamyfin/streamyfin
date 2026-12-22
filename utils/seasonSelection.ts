@@ -13,26 +13,23 @@ export type RememberedSeason = number | string | null | undefined;
 export const seasonOfEpisode = (episode: BaseItemDto): number | string =>
   episode.ParentIndexNumber ?? episode.SeasonName ?? "";
 
-const isRemembered = (season: BaseItemDto, remembered: RememberedSeason) =>
-  season.IndexNumber === remembered ||
-  season.Name === remembered ||
-  season.Name === String(remembered);
-
 /**
  * The season among `seasons` that `remembered` names. Nothing remembered names
  * no season: a season without a name or a number would otherwise match it,
- * undefined being equal to undefined.
+ * undefined being equal to undefined. A number is never looked up as a name: a
+ * season can be named "1" and have no number.
  */
 export const findRememberedSeason = <S extends BaseItemDto>(
   seasons: S[] | undefined,
   remembered: RememberedSeason,
 ): S | undefined => {
   if (remembered === undefined || remembered === null) return undefined;
-  // What the pages wrote first: a numbered season can carry the same name.
-  return (
-    seasons?.find((s) => (s.IndexNumber ?? s.Name) === remembered) ??
-    seasons?.find((s) => isRemembered(s, remembered))
-  );
+  if (typeof remembered === "number") {
+    return seasons?.find((season) => season.IndexNumber === remembered);
+  }
+  // A numbered season can carry the name of one without a number.
+  const named = seasons?.filter((season) => season.Name === remembered);
+  return named?.find((season) => season.IndexNumber == null) ?? named?.[0];
 };
 
 /**
@@ -54,9 +51,7 @@ export const replacementSeason = (
 ): number | string | undefined => {
   if (remembered === undefined || remembered === null) return undefined;
   if (!seasons?.length) return undefined;
-  if (seasons.some((season) => isRemembered(season, remembered))) {
-    return undefined;
-  }
+  if (findRememberedSeason(seasons, remembered)) return undefined;
 
   let replacement: BaseItemDto | undefined;
   if (typeof remembered === "number") {

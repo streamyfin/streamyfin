@@ -39,6 +39,10 @@ describe("replacementSeason", () => {
     expect(replacementSeason([season(0)], 1)).toBe(0);
   });
 
+  test("a season named like the number that is gone does not stand in for it", () => {
+    expect(replacementSeason([season(2), { Id: "x", Name: "1" }], 1)).toBe(2);
+  });
+
   test("a season without a number is remembered by its name", () => {
     const extras: BaseItemDto = { Id: "extras", Name: "Extras" };
 
