@@ -434,6 +434,33 @@ describe("what a screen reader hears", () => {
   });
 });
 
+type HostNode = ReturnType<typeof screen.getByTestId>;
+
+/**
+ * The test ids Android's Tab key stops on: every focusable view and every
+ * native switch, but nothing under a view whose descendants are blocked
+ * (`tvFocusable` false, ReactViewManager.setTvFocusable).
+ */
+const tabStops = (node: HostNode): string[] => {
+  const { focusable, testID = "" } = node.props;
+  const own = focusable === true || testID.endsWith("-switch") ? [testID] : [];
+  if (node.props.tvFocusable === false) return own;
+  return node.children.reduce<string[]>(
+    (stops, child) =>
+      typeof child === "string" ? stops : stops.concat(tabStops(child)),
+    own,
+  );
+};
+
+it("stops the keyboard once on a free switch row on Android", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  await renderRow("autoPlayNextEpisode");
+
+  expect(
+    tabStops(screen.getByTestId("setting-row-autoPlayNextEpisode")),
+  ).toEqual(["setting-autoPlayNextEpisode"]);
+});
+
 it("keeps the mention inside its row", async () => {
   lock("skipIntro", "ask");
   await renderRow("skipIntro");
