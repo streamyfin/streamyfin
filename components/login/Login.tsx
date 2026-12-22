@@ -120,12 +120,18 @@ export const Login: React.FC = () => {
   const usableHeaders = usableCustomHeaders(pendingHeaders);
   const connectHeaders = usableHeaders.length > 0 ? usableHeaders : undefined;
 
-  const { showModal, hideModal } = useGlobalModal();
+  const { showModal, hideModal, isVisible: sheetVisible } = useGlobalModal();
+  // A sheet opened before a link still writes its rows as it closes, once the
+  // link has cleared them.
+  const headerDraftRef = useRef(0);
   const openHeaderSheet = useCallback(() => {
+    const draft = headerDraftRef.current;
     showModal(
       <CustomHeaderSheet
         initialHeaders={pendingHeaders}
-        onChange={setPendingHeaders}
+        onChange={(headers) => {
+          if (draft === headerDraftRef.current) setPendingHeaders(headers);
+        }}
         onClose={hideModal}
       />,
     );
@@ -349,8 +355,11 @@ export const Login: React.FC = () => {
     connect: ({ server, username, password }) => {
       removeServer();
       setServerURL(server);
-      // Typed for the address the link replaces.
+      // Typed for the address the link replaces. A sheet that is not up must
+      // not be hidden: it would not open again.
+      headerDraftRef.current++;
       setPendingHeaders([]);
+      if (sheetVisible) hideModal();
       setCredentials({ username: username ?? "", password: password ?? "" });
       return handleConnect(server, undefined, true);
     },

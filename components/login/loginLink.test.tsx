@@ -61,12 +61,13 @@ jest.mock("@/components/PreviousServersList", () => ({
 jest.mock("@/components/settings/CustomHeaderSheet", () => ({
   CustomHeaderSheet: () => null,
 }));
-// Opening the header sheet types one header in it.
 jest.mock("@/providers/GlobalModalProvider", () => ({
   useGlobalModal: () => ({
-    showModal: (sheet: React.ReactElement<HeaderSheetProps>) =>
-      sheet.props.onChange([{ key: "X-Key", value: "secret", enabled: true }]),
-    hideModal: () => {},
+    showModal: (sheet: HeaderSheet) => {
+      mockSheet.open = sheet;
+    },
+    hideModal: mockSheet.hide,
+    isVisible: mockSheet.open !== undefined,
   }),
 }));
 jest.mock("@expo/vector-icons", () => ({
@@ -106,7 +107,14 @@ jest.mock("@/utils/jellyfin/checkServer", () => ({
   ServerTooOldError: class extends Error {},
 }));
 
-type HeaderSheetProps = { onChange: (headers: CustomHeader[]) => void };
+type HeaderSheet = React.ReactElement<{
+  onChange: (headers: CustomHeader[]) => void;
+}>;
+const mockSheet: { open?: HeaderSheet; hide: jest.Mock } = {
+  hide: jest.fn(() => {
+    mockSheet.open = undefined;
+  }),
+};
 type AddServerFormProps = { initialServerURL?: string; onBack: () => void };
 // Reads its address once, as the real form does; a press edits it.
 const MockAddServerForm = (props: AddServerFormProps) => {
@@ -477,10 +485,25 @@ describe("a login link on the phone", () => {
     checkServer.mockResolvedValue(undefined);
     await renderLogin(Login);
     await fireEvent.press(screen.getByText("custom_headers.advanced_title"));
+    const sheet = mockSheet.open;
+    const type = () =>
+      act(async () =>
+        sheet?.props.onChange([{ key: "X-Key", value: "a", enabled: true }]),
+      );
+    await type();
     expect(screen.queryByText("custom_headers.source_none")).toBeNull();
 
     await openLink({ server: "typo.example.com" });
     expect(screen.getByText("custom_headers.source_none")).toBeTruthy();
+    // Its fields write once more as the sheet closes on them.
+    expect(mockSheet.open).toBeUndefined();
+    await type();
+    expect(screen.getByText("custom_headers.source_none")).toBeTruthy();
+
+    // Hidden when it is not up, the sheet would not open again.
+    mockSheet.hide.mockClear();
+    await openLink({ server: "other.example.com" });
+    expect(mockSheet.hide).not.toHaveBeenCalled();
   });
 });
 
