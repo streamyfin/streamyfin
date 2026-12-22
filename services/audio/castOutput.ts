@@ -81,9 +81,13 @@ import type {
  * cast hooks it replaced.
  */
 
+export interface CastAccount extends JellyfinCastSession {
+  serverId?: string | null;
+}
+
 export interface CastOutputDeps {
   /** The account the TV plays for; null when signed out. */
-  session: () => JellyfinCastSession | null;
+  session: () => CastAccount | null;
   load?: typeof castToJellyfinReceiver;
   /** The most entries one load sends; the rest go one by one with PlayLast. */
   maxItems?: number;
@@ -131,8 +135,11 @@ const RECEIVER_FEATURES: OutputFeatures = {
   sleepTimer: false,
 };
 
-const ownerOf = (session: JellyfinCastSession | null): string | null =>
-  session ? `${session.api.basePath}\n${session.userId}` : null;
+/** By the server's id, as in the session: its address changes between home and away. */
+const ownerOf = (session: CastAccount | null): string | null =>
+  session
+    ? `${session.serverId || session.api.basePath}\n${session.userId}`
+    : null;
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
