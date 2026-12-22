@@ -380,9 +380,22 @@ const nativePlayerSubtitleFacade: SubtitleSelectablePlayer = {
 };
 
 /**
+ * True for the subtitle a transcoded download burned in: it is the picture
+ * itself, its row is the menu's only one, and picking it changes nothing.
+ */
+const isBurnedInRow = (session: NativeSession, jellyfinIndex: number) =>
+  session.offline &&
+  session.downloadedItem?.userData?.isTranscoded === true &&
+  burnedInDownloadSubtitle(
+    session.stream.mediaSource.MediaStreams,
+    session.downloadedItem.userData.subtitleStreamIndex,
+  )?.Index === jellyfinIndex;
+
+/**
  * Persist a deliberate in-player track pick as the series preference (stored
  * by language — indexes differ between episode files). Client-side sidecar
- * selections carry no server-side identity and are skipped.
+ * selections carry no server-side identity and are skipped, and so is the
+ * burned-in row, as in the JS player's menu.
  */
 const rememberSeriesSelection = (
   session: NativeSession,
@@ -393,6 +406,7 @@ const rememberSeriesSelection = (
   // A sidecar has no server-side stream to read a language off, so there is
   // nothing to remember for the next episode.
   if (isLocalSubtitleIndex(jellyfinIndex)) return;
+  if (kind === "subtitle" && isBurnedInRow(session, jellyfinIndex)) return;
   const stream = session.stream.mediaSource.MediaStreams?.find(
     (s) =>
       s.Index === jellyfinIndex &&
@@ -2103,19 +2117,8 @@ const NativePlayerProviderInner: React.FC<{
         }
         return;
       }
-      // The subtitle a transcoded download burned in is the picture itself:
-      // its row is the menu's only one, and picking it changes nothing. Read
-      // as a transcode, it would reopen the same file.
-      if (
-        session.offline &&
-        session.downloadedItem?.userData?.isTranscoded &&
-        burnedInDownloadSubtitle(
-          session.stream.mediaSource.MediaStreams,
-          session.downloadedItem.userData.subtitleStreamIndex,
-        )?.Index === jellyfinIndex
-      ) {
-        return;
-      }
+      // Read as a transcode, the pick would reopen the same file.
+      if (isBurnedInRow(session, jellyfinIndex)) return;
       const subs = session.stream.mediaSource.MediaStreams?.filter(
         (s) => s.Type === "Subtitle",
       );

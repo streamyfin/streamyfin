@@ -1250,6 +1250,24 @@ describe("a subtitle pick in the player", () => {
   );
 });
 
+// The pick changes nothing: remembered, its forced flag would steer the next episode.
+test("a pick of the subtitle a download burned in is not remembered for the series", async () => {
+  mockSeed.subtitleIndex = 3;
+  mockSeed.burnedInDownload = true;
+  await mount();
+  await open("item-1");
+
+  await act(async () =>
+    mockNative.emit("onTrackSelectionRequested", {
+      kind: "subtitle",
+      jellyfinIndex: 3,
+      positionSec: 30,
+    }),
+  );
+
+  expect(mockRememberSeriesTrackFromRow).not.toHaveBeenCalled();
+});
+
 // The next download plays its own file: another version than the server's first here, without its .sup.
 test("the next download's subtitle is chosen among those its menu lists", async () => {
   const stream = (Index: number, extra: object) => ({
