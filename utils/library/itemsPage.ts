@@ -336,11 +336,11 @@ export const fetchItemsPage = async ({
   let items: BaseItemDto[] = [];
   while (hasMore() && (items.length === 0 || readsAll)) {
     const page = (await ahead?.page) ?? (await read(startIndex, signal));
-    // By what was asked for, not by what came back: the server drops items it
-    // cannot read after it cut the page.
+    // By what was asked for when less came back: the server drops items it
+    // cannot read after it cut the page. More than that was not dropped.
     startIndex = backwards
       ? Math.max(0, startIndex - request.limit)
-      : startIndex + request.limit;
+      : startIndex + Math.max(request.limit, page.length);
     ahead = toCheck.length > 0 && hasMore() ? readAhead(startIndex) : undefined;
     const found = page.filter((item) => hasEveryPick(item, toCheck));
     items = backwards ? [...found, ...items] : [...items, ...found];

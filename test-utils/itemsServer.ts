@@ -27,7 +27,8 @@ const hasAnyOf = (wanted: string[], own: string[] | null | undefined) =>
  * way Jellyfin does: genres and tags each match any of the names given, an
  * optional field is only there when asked for, a random order is a new one on
  * every request, and an item in `unreadable` is dropped after the page was cut,
- * which leaves that page short.
+ * which leaves that page short. With a `pageSize` it does what Jellyfin does
+ * not: its pages have that many items whatever the limit.
  *
  * `seen` lists the requests in order. After `hold()`, answers wait for the
  * function it returned (only those it is given a test for), and a request
@@ -35,7 +36,10 @@ const hasAnyOf = (wanted: string[], own: string[] | null | undefined) =>
  */
 export const makeItemsServer = (
   library: BaseItemDto[],
-  { unreadable = [] }: { unreadable?: string[] } = {},
+  {
+    unreadable = [],
+    pageSize,
+  }: { unreadable?: string[]; pageSize?: number } = {},
 ) => {
   const api = makeApi();
   const seen: SeenItemsRequest[] = [];
@@ -63,7 +67,7 @@ export const makeItemsServer = (
     }
 
     const start = Number(params.get("startIndex") ?? 0);
-    const limit = Number(params.get("limit") ?? found.length);
+    const limit = pageSize ?? Number(params.get("limit") ?? found.length);
     const fields = params.getAll("fields");
     const page = found
       .slice(start, start + limit)
