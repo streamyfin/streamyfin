@@ -151,6 +151,14 @@
           "settings": [
             "remotePlaybackQuality"
           ]
+        },
+        {
+          "id": "cast-receiver",
+          "title": null,
+          "description": null,
+          "settings": [
+            "castReceiverChannel"
+          ]
         }
       ]
     },
@@ -1435,6 +1443,66 @@
       "dependsOn": null,
       "internal": null,
       "scope": "account"
+    },
+    {
+      "key": "castReceiverChannel",
+      "type": "CastReceiverChannel | null",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "options": [
+        {
+          "value": "beta",
+          "label": "Beta"
+        },
+        {
+          "value": "stable",
+          "label": "Stable"
+        }
+      ],
+      "value": {
+        "kind": "enum",
+        "name": null,
+        "members": [
+          "stable",
+          "beta"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "title": "Cast receiver",
+      "description": "Beta gets every change first and can break.",
+      "page": "quality",
+      "group": "cast-receiver",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV does not cast to another screen",
+        "androidtv": "A TV does not cast to another screen"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "stable",
+            "label": "Stable"
+          },
+          {
+            "value": "beta",
+            "label": "Beta"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
     },
     {
       "key": "confirmBeforeStoppingPlayback",

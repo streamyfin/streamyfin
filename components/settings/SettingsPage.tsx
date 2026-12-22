@@ -52,9 +52,10 @@ const customOf = (row: string): CustomControl | null => {
   const key = settingRowKey(row as never);
   if (key === null) return null;
   const entry = SETTINGS_REGISTRY[key];
-  return !isInternal(entry) && entry.control.kind === "custom"
+  if (isInternal(entry)) return null;
+  return entry.control.kind === "custom"
     ? entry.control.component
-    : null;
+    : (entry.drawnBy ?? null);
 };
 
 const NO_PROFILE_WRITER: SettingRowEnv["updateMediaSettings"] = () => {
@@ -66,6 +67,7 @@ const OWN_GROUP: ReadonlySet<CustomControl | KeylessRowId> = new Set<
   CustomControl | KeylessRowId
 >([
   "remotePlaybackQuality",
+  "castReceiver",
   "custom-headers",
   "local-network",
   "streamystats-headers",

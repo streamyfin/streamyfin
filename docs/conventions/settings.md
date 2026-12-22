@@ -35,6 +35,8 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    `multiselectOf`, which make the compiler ask for every member of the type. A choice of
    a select that needs another setting carries an `enabledWhen` of its own: the menu
    greys it until then.
+   A setting with declared choices whose row is drawn by hand names its piece in
+   `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
 4. **The texts.** Add the title, the description and the labels of the choices to
    `translations/en.json`, one key per whole sentence. The other catalogues come from
@@ -95,7 +97,7 @@ manifest, with the same names and meaning: `key`, `type` (the member's text in
 `type Settings`), `default`, `hasDefault`, `noDefaultReason` (`none`, or `platform` when
 the default depends on the platform), `wireDefault` and `wireNote` (the form the plugin
 sends, when it is not the app's), and, only where they exist, `wireNames` and `options`.
-`options` stays on the three settings that had it.
+`options` stays on the four settings the plugin lists it for.
 
 Then two families of fields:
 
@@ -118,6 +120,7 @@ Until the plugin's generator reads this manifest, it still reads the app's TypeS
 `utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the two screens that
 offer it (`components/settings/AppLanguageSelector.tsx`,
 `app/(auth)/(tabs)/(more)/settings.tv.tsx`), the label keys of
-`components/home/HomeHeroCarousel.tsx`, and `packages/expo-screen-orientation.ts` with
-its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of
-the three settings' options.
+`components/home/HomeHeroCarousel.tsx` and of
+`components/settings/CastReceiverSettings.tsx`, and
+`packages/expo-screen-orientation.ts` with its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of
+the four settings' options.

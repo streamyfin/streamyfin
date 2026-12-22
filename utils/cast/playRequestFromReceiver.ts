@@ -12,8 +12,8 @@ import { secondsToTicks } from "@/utils/time";
 
 /**
  * The subtitles the receiver shows now. Picked there (the Cast controls' captions), they switch its text track and
- * leave the custom data at the index it was loaded with; the Jellyfin receiver names each text track by its stream
- * index. The server hands it every text subtitle as a track, so a loaded index with no track of its own is an image
+ * leave the custom data at the index it was loaded with; the receiver names each text track by its stream index.
+ * The server hands it every text subtitle as a track, so a loaded index with no track of its own is an image
  * subtitle burned in at the load, which the custom data names; otherwise none active is subtitles off. Media without
  * text tracks has nothing to read here.
  */
@@ -31,7 +31,7 @@ const shownSubtitleIndex = (
 };
 
 /**
- * What the Jellyfin receiver plays, as a request to play it on this device: its item, media source and streams,
+ * What the receiver plays, as a request to play it on this device: its item, media source and streams,
  * at the position it reached. Nothing for media another sender loaded (no item), for live TV, whose position
  * means nothing here, nor for a receiver that stopped, whose idle status keeps its media at 0.
  */

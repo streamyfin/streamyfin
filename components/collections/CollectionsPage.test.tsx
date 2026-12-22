@@ -26,10 +26,19 @@ jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
 jest.mock("@shopify/flash-list", () => ({
-  FlashList: jest.fn(({ data, renderItem }: FlashListProps<CardData>) =>
-    data?.length
-      ? renderItem?.({ item: data[0], index: 0, target: "Cell" })
-      : null,
+  FlashList: jest.fn(
+    ({
+      data,
+      renderItem,
+      ListHeaderComponent: Header,
+    }: FlashListProps<CardData>) => (
+      <>
+        {typeof Header === "function" ? <Header /> : Header}
+        {data?.length
+          ? renderItem?.({ item: data[0], index: 0, target: "Cell" })
+          : null}
+      </>
+    ),
   ),
 }));
 jest.mock("@/components/cards/CardArtwork", () => ({
@@ -54,6 +63,10 @@ jest.mock("@/components/common/TouchableItemRouter", () => ({
 jest.mock("@/components/filters/FilterSheetContent", () => ({
   FilterSheetContent: () => null,
 }));
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
 jest.mock("@/components/tv", () =>
   jest.requireActual("@/components/tv/TVFilterButton"),
 );
@@ -92,7 +105,11 @@ const renderCollection = async (total: number, pageSize?: number) => {
     Name: "The Collection",
     Type: "BoxSet",
   });
-  api.mock.onGet(/\/Items\/Filters/).reply(200, {});
+  api.mock.onGet(/\/Items\/Filters/).reply(200, {
+    Genres: ["Drama"],
+    Years: [2021],
+    Tags: ["Family"],
+  });
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const offset = Number(params.get("startIndex"));
@@ -252,7 +269,7 @@ test.each([
   const { Wrapper } = createPerfWrapper();
   await render(
     <TVCollectionContent
-      collectionId='collection-1'
+      filterOptions={{ genres: [], years: [], tags: [] }}
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
@@ -274,10 +291,24 @@ test.each([
   }
 });
 
-test("keeps the phone list and skips TV filters and modal hooks on a phone", async () => {
+test.each([
+  ["phone", false],
+  ["TV", true],
+])("loads genres, years and tags in one request on %s", async (_, isTV) => {
+  stubReactNative({ OS: "ios", isTV });
+  const api = await renderCollection(4);
+  await screen.findByText("Movie 1");
+  expect(
+    api.mock.history.get.filter(
+      ({ url }) => new URL(url!).pathname === "/Items/Filters",
+    ),
+  ).toHaveLength(1);
+});
+
+test("keeps the phone list and skips TV modal hooks on a phone", async () => {
   mockWindowWidth = 430;
   stubReactNative({ OS: "ios", isTV: false });
-  const api = await renderCollection(4);
+  await renderCollection(4);
 
   expect(await screen.findByText("Movie 1")).toBeTruthy();
   const list = jest.mocked(FlashList<CardData>).mock.lastCall?.[0];
@@ -294,7 +325,4 @@ test("keeps the phone list and skips TV filters and modal hooks on a phone", asy
   });
   expect(useTVItemActionModal).not.toHaveBeenCalled();
   expect(useTVOptionModal).not.toHaveBeenCalled();
-  expect(
-    api.mock.history.get.some(({ url }) => url?.includes("/Items/Filters")),
-  ).toBe(false);
 });

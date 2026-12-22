@@ -4,11 +4,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { Platform } from "react-native";
+import type { TestInstance } from "test-renderer";
 import { TVAutoQualitySettings } from "./TVAutoQualitySettings";
 
 const mockUpdateSettings = jest.fn();
 const mockShowOptions = jest.fn();
 const mockMeasure = jest.fn(async () => {});
+let mockMeasuring = false;
 
 jest.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -22,7 +25,7 @@ jest.mock("@/hooks/useTVOptionModal", () => ({
 jest.mock("@/hooks/useAutoBitrateMeasure", () => ({
   useAutoBitrateMeasure: () => ({
     last: { bitrate: 36_400_000 },
-    measuring: false,
+    measuring: mockMeasuring,
     measure: mockMeasure,
   }),
 }));
@@ -81,12 +84,22 @@ type Options = {
 };
 const opened = () => mockShowOptions.mock.calls.at(-1)?.[0] as Options;
 
+const optionRow = (label: string) => {
+  let node: TestInstance | null = screen.getByText(label);
+  while (node && !("focusable" in node.props)) node = node.parent;
+  if (!node) throw new Error(`No option row for ${label}`);
+  return node;
+};
+
 beforeEach(() => {
+  mockMeasuring = false;
   mockPluginSettings = undefined;
   mockUpdateSettings.mockClear();
   mockShowOptions.mockClear();
   mockMeasure.mockClear();
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 describe("the Auto quality settings on TV", () => {
   test("show the admin's lock on adapting Auto during playback", async () => {
@@ -113,6 +126,7 @@ describe("the Auto quality settings on TV", () => {
       expect(
         screen.getAllByText("home.settings.disabled_by_admin"),
       ).toHaveLength(1);
+      expect(optionRow(label).props.accessibilityState.disabled).toBe(true);
       await fireEvent.press(screen.getByText(label));
       expect(mockShowOptions).not.toHaveBeenCalled();
 
@@ -192,6 +206,25 @@ describe("the Auto quality settings on TV", () => {
       autoBitrateInNetworkMin: 0,
     });
   });
+
+  test.each(["android", "ios"] as const)(
+    "keep the measuring row focusable and inert on %s",
+    async (os) => {
+      jest.replaceProperty(Platform, "OS", os);
+      mockMeasuring = true;
+      await render(<TVAutoQualitySettings />);
+
+      const label = "home.settings.quality.measure_now";
+      const row = optionRow(label);
+      expect(row.props.focusable).toBe(true);
+      expect(row.props.disabled).toBeUndefined();
+      expect(row.props.accessibilityState.disabled).toBe(
+        os === "ios" ? true : undefined,
+      );
+      await fireEvent.press(screen.getByText(label));
+      expect(mockMeasure).not.toHaveBeenCalled();
+    },
+  );
 
   test("measure the server on demand", async () => {
     await render(<TVAutoQualitySettings />);
