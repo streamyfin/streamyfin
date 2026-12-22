@@ -11,6 +11,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import {
+  DOWNLOAD_NOTIFICATION_CHANNEL,
   EXPO_PROJECT_ID,
   NOTIFICATION_PERMISSIONS,
   PERMISSION_ASKED_KEY,
@@ -195,12 +196,15 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
         });
 
         // Create dedicated channel for download notifications
-        await notifications.setNotificationChannelAsync("downloads", {
-          name: "Downloads",
-          importance: notifications.AndroidImportance.DEFAULT,
-          vibrationPattern: [0, 250, 250, 250],
-          lightColor: "#FF231F7C",
-        });
+        await notifications.setNotificationChannelAsync(
+          DOWNLOAD_NOTIFICATION_CHANNEL,
+          {
+            name: "Downloads",
+            importance: notifications.AndroidImportance.DEFAULT,
+            vibrationPattern: [0, 250, 250, 250],
+            lightColor: "#FF231F7C",
+          },
+        );
       }
 
       const granted = await checkAndRequestPermissions(notifications);
