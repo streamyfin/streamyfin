@@ -188,6 +188,24 @@ export const TVLogin: React.FC = () => {
   // Handle connecting to a new server. Resolves to the server it selected, or
   // undefined when it did not answer or a later link took its place.
   const connectAttemptRef = useRef(0);
+  const dropPendingConnect = () => {
+    connectAttemptRef.current++;
+    setLoadingServerCheck(false);
+  };
+
+  // A user signed in, another way than the link, has the server they signed
+  // in to: a check finishing later would select another one without their
+  // token. The same once the screen is gone.
+  useEffect(() => {
+    if (user) dropPendingConnect();
+  }, [user]);
+  useEffect(
+    () => () => {
+      connectAttemptRef.current++;
+    },
+    [],
+  );
+
   const handleConnect = useCallback(
     async (
       url: string,
@@ -634,8 +652,7 @@ export const TVLogin: React.FC = () => {
             onConnect={handleConnect}
             onBack={() => {
               // A check still running no longer counts, nor does its link.
-              connectAttemptRef.current++;
-              setLoadingServerCheck(false);
+              dropPendingConnect();
               setCurrentScreen("server-selection");
             }}
             loading={loadingServerCheck}

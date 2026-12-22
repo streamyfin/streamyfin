@@ -349,6 +349,8 @@ export const Login: React.FC = () => {
     connect: ({ server, username, password }) => {
       removeServer();
       setServerURL(server);
+      // Typed for the address the link replaces.
+      setPendingHeaders([]);
       setCredentials({ username: username ?? "", password: password ?? "" });
       return handleConnect(server, undefined, true);
     },

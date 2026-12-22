@@ -15,6 +15,7 @@ import { JellyfinProvider, useJellyfin } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore } from "@/test-utils/secureStore";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import type { CustomHeader } from "@/utils/customHeaders";
 import { checkJellyfinServer } from "@/utils/jellyfin/checkServer";
 import { store } from "@/utils/store";
 import { Login } from "./Login";
@@ -60,8 +61,13 @@ jest.mock("@/components/PreviousServersList", () => ({
 jest.mock("@/components/settings/CustomHeaderSheet", () => ({
   CustomHeaderSheet: () => null,
 }));
+// Opening the header sheet types one header in it.
 jest.mock("@/providers/GlobalModalProvider", () => ({
-  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+  useGlobalModal: () => ({
+    showModal: (sheet: React.ReactElement<HeaderSheetProps>) =>
+      sheet.props.onChange([{ key: "X-Key", value: "secret", enabled: true }]),
+    hideModal: () => {},
+  }),
 }));
 jest.mock("@expo/vector-icons", () => ({
   Ionicons: () => null,
@@ -100,6 +106,7 @@ jest.mock("@/utils/jellyfin/checkServer", () => ({
   ServerTooOldError: class extends Error {},
 }));
 
+type HeaderSheetProps = { onChange: (headers: CustomHeader[]) => void };
 type AddServerFormProps = { initialServerURL?: string; onBack: () => void };
 // Reads its address once, as the real form does; a press edits it.
 const MockAddServerForm = (props: AddServerFormProps) => {
@@ -427,6 +434,32 @@ describe.each([
     expect(store.get(routeAtom)).toEqual({ key: "login-1", name: "login" });
   });
 
+  // A saved account's sign-in, started before the link, can be the first over.
+  test.each(["signed in", "gone from the screen"])(
+    "selects no server for a user %s during its check",
+    async (how) => {
+      let answer: () => void = () => {};
+      checkServer.mockImplementation(
+        (address) =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve({ url: `https://${address}`, name: address });
+          }),
+      );
+      await renderLogin(Screen);
+      await openLink({ server: "slow.example.com", ...CREDENTIALS });
+      if (how === "signed in") {
+        await act(async () => store.set(userAtom, { Id: "user-1" }));
+      } else {
+        await screen.unmount();
+      }
+      await act(async () => answer());
+
+      expect(selectedServer()).toBeUndefined();
+      expect(signIns()).toEqual([]);
+    },
+  );
+
   test("changes nothing for a user who is signed in", async () => {
     await renderLogin(Screen);
     await act(async () => store.set(userAtom, { Id: "user-1" }));
@@ -435,6 +468,19 @@ describe.each([
     expect(checkServer).not.toHaveBeenCalled();
     expect(selectedServer()).toBeUndefined();
     expect(signIns()).toEqual([]);
+  });
+});
+
+describe("a login link on the phone", () => {
+  // Connect, pressed again after a failure, would send them to the link's.
+  test("drops the proxy headers typed for another address", async () => {
+    checkServer.mockResolvedValue(undefined);
+    await renderLogin(Login);
+    await fireEvent.press(screen.getByText("custom_headers.advanced_title"));
+    expect(screen.queryByText("custom_headers.source_none")).toBeNull();
+
+    await openLink({ server: "typo.example.com" });
+    expect(screen.getByText("custom_headers.source_none")).toBeTruthy();
   });
 });
 
