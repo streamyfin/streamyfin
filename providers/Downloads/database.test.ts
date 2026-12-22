@@ -260,16 +260,18 @@ describe("an original-file download whose embedded subtitles were labelled burne
       .getDownloadedItemById("movie-1")
       ?.mediaSource.MediaStreams?.map((stream) => stream.DeliveryMethod);
 
+  const textSubtitleFile = () =>
+    database.getDownloadedItemById("movie-1")?.mediaSource.MediaStreams?.[2]
+      .DeliveryUrl;
+  const keptFile = `${mockDocuments}some_movie_1999_subtitle_5.subrip`;
+
   // The text subtitle too: the player counts the container's tracks among the streams labelled
   // Embed, so leaving it External while the image one became Embed pointed a pick of the image
   // subtitle at the text track before it.
   it("reads every subtitle inside the file as embedded", () => {
     store(download({ subtitleStreamIndex: 3, isTranscoded: false }));
     expect(deliveryMethods()).toEqual(["Embed", "Encode", "Embed"]);
-    expect(
-      database.getDownloadedItemById("movie-1")?.mediaSource.MediaStreams?.[2]
-        .DeliveryUrl,
-    ).toBeUndefined();
+    expect(textSubtitleFile()).toBeUndefined();
   });
 
   // A download started before the update and finished after it is added, not read back.
@@ -283,6 +285,7 @@ describe("an original-file download whose embedded subtitles were labelled burne
   it("keeps the subtitle a transcoded download burned in", () => {
     store(download({ subtitleStreamIndex: 3, isTranscoded: true }));
     expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
   });
 
   // isTranscoded comes from the response having no Content-Length, which a proxy that buffers
@@ -292,6 +295,7 @@ describe("an original-file download whose embedded subtitles were labelled burne
     item.mediaSource.TranscodingUrl = "/videos/movie-1/stream.mp4";
     database.addDownloadedItem(item);
     expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
   });
 
   // Records from before 0.51 never said whether they were transcoded: nothing to go by.
