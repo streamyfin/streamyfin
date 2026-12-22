@@ -10,6 +10,7 @@ import { useAtom } from "jotai";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import {
+  TV_THEME_AFTER_VIDEO_MS,
   TV_THEME_CACHE_MS,
   TV_THEME_FADE_IN_MS,
   TV_THEME_FADE_OUT_MS,
@@ -21,6 +22,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import {
   isVideoSessionOpen,
+  msSinceVideoSession,
   useIsVideoSessionOpen,
 } from "@/utils/videoSession";
 
@@ -171,6 +173,12 @@ export function useTVThemeMusic(itemId: string | undefined) {
     let mounted = true;
 
     const startPlayback = async () => {
+      const wait = TV_THEME_AFTER_VIDEO_MS - msSinceVideoSession();
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (!mounted) return;
+      }
+
       // Checked again after each wait: another page may have waited too, and
       // started its own theme first.
       while (sharedPlayer || cleanupPromise) {

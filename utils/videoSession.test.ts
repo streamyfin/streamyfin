@@ -2,10 +2,29 @@ import { act, renderHook } from "@testing-library/react-native";
 import {
   enterVideoSession,
   isVideoSessionOpen,
+  msSinceVideoSession,
   useIsVideoSessionOpen,
 } from "./videoSession";
 
 describe("the video session", () => {
+  test("counts the time since the last player left", () => {
+    jest.useFakeTimers();
+    expect(msSinceVideoSession()).toBe(Number.POSITIVE_INFINITY);
+
+    const leavePage = enterVideoSession();
+    const leaveNative = enterVideoSession();
+    jest.advanceTimersByTime(300);
+    leavePage();
+    jest.advanceTimersByTime(300);
+    expect(msSinceVideoSession()).toBe(0);
+
+    leaveNative();
+    expect(msSinceVideoSession()).toBe(0);
+    jest.advanceTimersByTime(300);
+    expect(msSinceVideoSession()).toBe(300);
+    jest.useRealTimers();
+  });
+
   test("is open from the moment a player enters until it leaves", () => {
     expect(isVideoSessionOpen()).toBe(false);
     const leave = enterVideoSession();

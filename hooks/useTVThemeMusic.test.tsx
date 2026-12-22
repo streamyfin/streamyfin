@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react-native";
 import {
+  TV_THEME_AFTER_VIDEO_MS,
   TV_THEME_FADE_IN_MS,
   TV_THEME_FADE_OUT_MS,
   TV_THEME_FADE_STEP_MS,
@@ -10,6 +11,9 @@ import { useTVThemeMusic } from "./useTVThemeMusic";
 
 /** Expo's own delay between the end of a player and the release of the session. */
 const mockExpoDeactivationMs = 100;
+
+/** The video player gives the session back this long after it says it closed. */
+const PLAYER_TEARDOWN_MS = 600;
 
 /** What the shared audio session went through; the video player relies on it. */
 const mockSession = { active: false, changes: [] as boolean[] };
@@ -174,8 +178,15 @@ const openPage = async (itemId = "movie") => {
   return { ...page, render: () => page.rerender(itemId) };
 };
 
-beforeEach(() => {
+// One clock for the whole file: the hook remembers when the last video closed.
+beforeAll(() => {
   jest.useFakeTimers();
+});
+afterAll(() => {
+  jest.useRealTimers();
+});
+
+beforeEach(() => {
   mockPlayers.length = 0;
   mockSession.active = false;
   mockSession.changes = [];
@@ -188,8 +199,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => leaveVideo());
   // The hook keeps one player for the whole app: let its teardown finish.
-  await advance(TV_THEME_FADE_OUT_MS * 2);
-  jest.useRealTimers();
+  await advance(TV_THEME_AFTER_VIDEO_MS + TV_THEME_FADE_OUT_MS);
 });
 
 describe("the theme of a page, on TV", () => {
@@ -384,18 +394,22 @@ describe("a video opened over the page", () => {
     expect(mockSetAudioMode).not.toHaveBeenCalled();
   });
 
-  test("brings the theme back once it is closed", async () => {
+  // The player says it closed, fades its screen out, then gives the session
+  // back: what plays in it by then is cut off.
+  test("brings the theme back once the player has given the session up", async () => {
     await openPage();
     await advance(TV_THEME_FADE_IN_MS);
     await startVideo();
 
     await act(async () => leaveVideo());
-    await advance(TV_THEME_FADE_IN_MS);
+    await advance(PLAYER_TEARDOWN_MS);
+    mockSetSession(false);
+    for (const player of mockPlayers) player.playing = false;
+
+    await advance(TV_THEME_AFTER_VIDEO_MS + TV_THEME_FADE_IN_MS);
     expect(mockPlayers).toHaveLength(2);
-    expect(mockPlayers[1]).toMatchObject({
-      playing: true,
-      volume: TV_THEME_VOLUME,
-    });
+    expectOnlyTheme("theme");
+    expect(mockSession.active).toBe(true);
   });
 
   // Nothing follows the theme any more, and it still has most of its fade to go.

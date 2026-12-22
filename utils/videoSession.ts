@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 // player and the native one can overlap for a moment while one hands over to
 // the other, and the first to leave must not clear it for both.
 let openSessions = 0;
+let lastClosedAt = Number.NEGATIVE_INFINITY;
 
 const listeners = new Set<() => void>();
 
@@ -11,6 +12,7 @@ const countSessions = (change: 1 | -1) => {
   const wasOpen = isVideoSessionOpen();
   openSessions += change;
   if (isVideoSessionOpen() === wasOpen) return;
+  if (wasOpen) lastClosedAt = performance.now();
   for (const listener of listeners) listener();
 };
 
@@ -44,6 +46,13 @@ export const enterVideoSession = (): (() => void) => {
  * that has to follow it uses useIsVideoSessionOpen.
  */
 export const isVideoSessionOpen = (): boolean => openSessions > 0;
+
+/**
+ * Milliseconds since a video was last open, Infinity when none was. The player
+ * is still closing for a moment after its session ends, audio included.
+ */
+export const msSinceVideoSession = (): number =>
+  isVideoSessionOpen() ? 0 : performance.now() - lastClosedAt;
 
 /**
  * isVideoSessionOpen, for a component. The native player opens its session
