@@ -15,7 +15,8 @@ export const seerrProbe: ServerProbe = async (url, signal, headers) => {
       headers,
     });
 
-    if (status < 200 || status >= 300) return { status: "unreachable" };
+    if (status < 200 || status >= 300)
+      return { status: "unreachable", answered: true };
 
     // A JSON body carrying version/commitTag identifies a real seerr.
     const looksLikeSeerr =
@@ -25,7 +26,11 @@ export const seerrProbe: ServerProbe = async (url, signal, headers) => {
     if (!looksLikeSeerr) return { status: "wrong-service" };
 
     return { status: "ok", meta: { version: data.version } };
-  } catch {
-    return { status: "unreachable" };
+  } catch (error) {
+    // axios throws on a 4xx or 5xx too, with the response attached.
+    return {
+      status: "unreachable",
+      answered: !!(error as { response?: unknown })?.response,
+    };
   }
 };

@@ -1,3 +1,4 @@
+import { hasHeaders } from "@/utils/customHeaders/optionalHeaders";
 import { getServerUrlCandidates } from "./candidates";
 import type { ServerProbe, ServerProbeOutcome } from "./types";
 
@@ -18,7 +19,10 @@ export interface ResolveOptions {
   timeoutMs?: number;
   /** Abort the whole resolution (cancels every in-flight probe). */
   signal?: AbortSignal;
-  /** Custom proxy auth headers to send with each probe. */
+  /**
+   * Custom proxy auth headers to send with each probe. They are secrets, so
+   * setting any keeps http untried unless https gives no answer at all.
+   */
   headers?: Record<string, string>;
 }
 
@@ -32,9 +36,10 @@ const FAILURE_PRIORITY = [
 /**
  * Resolve loose user input to a single working, canonical server URL.
  *
- * Generates candidates (https-first), probes them in parallel with a per-candidate
- * timeout, and returns the first candidate (in preference order) the probe
- * accepted. When none work, the most actionable failure is returned.
+ * Generates candidates (https-first), probes them with a per-candidate timeout,
+ * and returns the first candidate (in preference order) the probe accepted.
+ * They are probed in parallel, or one after the other when there are headers
+ * to protect. When none work, the most actionable failure is returned.
  */
 export async function resolveServerUrl(
   input: string,
@@ -49,22 +54,33 @@ export async function resolveServerUrl(
   const candidates = getServerUrlCandidates(input);
   if (candidates.length === 0) return { ok: false, reason: "invalid" };
 
+  const launch = (url: string) =>
+    runProbe(url, probe, timeoutMs, signal, headers);
+  const guarded = hasHeaders(headers);
+
   // Launch every probe in parallel but await them in preference order
   // (https first): as soon as a preferred candidate validates, adopt it
   // without waiting for lower-priority probes still in flight (a blackholed
   // http fallback would otherwise add its full timeout to a successful
-  // https resolution).
-  const probes = candidates.map((url) =>
-    runProbe(url, probe, timeoutMs, signal, headers),
-  );
+  // https resolution). With headers, each probe waits for its turn instead:
+  // launched together, the http one would send them in clear text.
+  const probes = guarded ? [] : candidates.map(launch);
   const outcomes: ServerProbeOutcome[] = [];
-  for (let i = 0; i < probes.length; i++) {
-    const outcome = await probes[i];
+  for (let i = 0; i < candidates.length; i++) {
+    const outcome = await (guarded ? launch(candidates[i]) : probes[i]);
     // An abort that lands while a probe is completing must win over its
     // result: a cancelled resolution never reports success.
     if (signal?.aborted) return { ok: false, reason: "cancelled" };
     if (outcome.status === "ok") {
       return { ok: true, url: candidates[i], meta: outcome.meta };
+    }
+    // Something answered, even if only to refuse: the headers stay off http,
+    // and the failure to report is this one.
+    if (
+      guarded &&
+      (outcome.status === "wrong-service" || outcome.answered === true)
+    ) {
+      return { ok: false, reason: "wrong-service" };
     }
     outcomes.push(outcome);
   }
