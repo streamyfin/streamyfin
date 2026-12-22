@@ -23,11 +23,12 @@ export const hintOf = (look: RowLook): string | undefined =>
 /**
  * A value and its chevron, side by side. Yoga sizes such a row to its content,
  * past the space it is given: without the bound, a value that wraps takes all
- * of it and pushes the chevron over the card's edge.
+ * of it and pushes the chevron over the card's edge. The gap is small because
+ * the chevron's glyph has its own blank sides.
  */
 export const VALUE_AND_CHEVRON: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
-  gap: 4,
+  gap: 2,
   maxWidth: "100%",
 };
