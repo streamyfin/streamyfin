@@ -2,7 +2,7 @@
  * The pages of the "Connections" section, drawn from the settings layout.
  */
 import { useAtomValue } from "jotai";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, StyleSheet, View } from "react-native";
 import { toast } from "sonner-native";
@@ -73,36 +73,83 @@ export const NetworkSettingsPage = () => {
   );
 };
 
+type UrlIntegration = Extract<IntegrationKey, "streamystats" | "marlin">;
+
+/** The families of queries that read an integration's address. */
+const URL_READERS: Record<UrlIntegration, readonly string[]> = {
+  streamystats: ["search", "streamystats"],
+  marlin: ["search"],
+};
+
+/**
+ * The last save of each integration's address. Kept outside the field: a page
+ * left while its address resolves, then opened again, has another field, and
+ * the address saved there wins over the one still on its way.
+ */
+const lastSave: Partial<Record<UrlIntegration, symbol>> = {};
+
 /**
  * An integration's address, written as its server answers: the scheme and
  * port that reached it. Typed while the server is down, it is written as
  * typed, without its last slash. What the resolver found shows under the row.
+ * Written once, after the answer, even with the page left by then: the address
+ * as typed may lack its scheme, and every query that reads it would run twice.
  */
 const IntegrationUrlField = ({
   integration,
+  value,
   onChange,
   ...field
-}: TextRowProps & { readonly integration: IntegrationKey }) => {
+}: TextRowProps & { readonly integration: UrlIntegration }) => {
+  const queryClient = useNetworkAwareQueryClient();
   // Without the integration's headers, a server behind a gateway answers 403.
   const { resolveOptions } = useIntegrationHeaders(integration);
-  const resolver = useServerUrlResolver(reachabilityProbe, resolveOptions);
+  const resolver = useServerUrlResolver(
+    reachabilityProbe,
+    resolveOptions,
+    true,
+  );
+  // The address typed, shown until the one that answers replaces it.
+  const [resolving, setResolving] = useState<string | null>(null);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
 
   const write = async (typed: string) => {
+    const save = Symbol(integration);
+    lastSave[integration] = save;
     const raw = typed.trim();
     if (!raw) {
       resolver.reset();
+      setResolving(null);
       onChange("");
       return;
     }
+    setResolving(typed);
     const result = await resolver.resolve(raw);
-    // A newer address is being resolved: it writes, not this one.
-    if (!result.ok && result.reason === "cancelled") return;
+    // A newer address was saved, here or on the page opened again: it writes.
+    if (lastSave[integration] !== save) return;
+    setResolving(null);
     onChange(result.ok ? result.url : raw.replace(/\/$/, ""));
+    // The page asks its readers again itself, while it is there.
+    if (!left.current) return;
+    for (const family of URL_READERS[integration]) {
+      queryClient.invalidateQueries({ queryKey: [family] });
+    }
   };
 
   return (
     <View>
-      <TextRow {...field} keyboardType='url' onChange={write} />
+      <TextRow
+        {...field}
+        value={resolving ?? value}
+        keyboardType='url'
+        onChange={write}
+      />
       <ServerUrlStatusText state={resolver} style={styles.status} />
     </View>
   );

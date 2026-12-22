@@ -795,6 +795,105 @@ describe("the integrations page", () => {
     ).toBeTruthy();
   });
 
+  describe("while an address is being resolved", () => {
+    const KEY = "streamyStatsServerUrl";
+    const OLD = "https://old.example.com";
+    const field = () => screen.getByTestId(`setting-${KEY}`);
+    // The probes left waiting, by the host they ask.
+    const waiting = new Map<string, () => void>();
+    const answer = (host: string) =>
+      act(async () => {
+        for (const [url, reply] of waiting) if (url.includes(host)) reply();
+      });
+
+    beforeEach(() => {
+      waiting.clear();
+      storeSettings({ [KEY]: OLD });
+      mockProbe.mockImplementation(
+        (url) =>
+          new Promise((resolve) =>
+            waiting.set(url, () =>
+              resolve({
+                status: url.startsWith("https://") ? "ok" : "unreachable",
+              }),
+            ),
+          ),
+      );
+    });
+    afterEach(async () => {
+      // No probe may outlive its test: each holds a timer.
+      await answer("");
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
+    it("shows the address typed, and writes nothing yet", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+
+      expect(field().props.value).toBe("stats.example.com");
+      expect(stored()[KEY]).toBeUndefined();
+
+      await answer("stats.example.com");
+      expect(field().props.value).toBe(STATS);
+    });
+
+    it("keeps the address when the page is left before the answer, and asks again what it changes", async () => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+      });
+      client.setQueryData(["search", "answer"], 1);
+      client.setQueryData(["streamystats", "answer"], 1);
+      await render(<connections.IntegrationsSettingsPage />, {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      await typeInto(KEY, "stats.example.com");
+      await screen.unmount();
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe(STATS);
+      expect(
+        ["search", "streamystats"].map(
+          (family) => client.getQueryState([family, "answer"])?.isInvalidated,
+        ),
+      ).toEqual([true, true]);
+      client.clear();
+    });
+
+    it("shows the address in force on a page opened again", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await screen.unmount();
+      await renderPage("integrations");
+      expect(field().props.value).toBe(OLD);
+
+      await answer("stats.example.com");
+      expect(field().props.value).toBe(STATS);
+    });
+
+    it.each([
+      ["first", ["first.example.com", "second.example.com"]],
+      ["last", ["second.example.com", "first.example.com"]],
+    ])(
+      "writes the address saved on the page opened again, the older one answering %s",
+      async (_when, order) => {
+        await renderPage("integrations");
+        await typeInto(KEY, "first.example.com");
+        await screen.unmount();
+        await renderPage("integrations");
+        await typeInto(KEY, "second.example.com");
+
+        for (const host of order) await answer(host);
+
+        expect(stored()[KEY]).toBe("https://second.example.com");
+        expect(field().props.value).toBe("https://second.example.com");
+      },
+    );
+  });
+
   it.each<[string, () => Promise<void>, string]>([
     [
       "a Streamystats row",
