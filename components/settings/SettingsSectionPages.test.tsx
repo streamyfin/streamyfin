@@ -121,7 +121,7 @@ jest.mock("@/components/settings/LocalNetworkSettings", () => ({
 stubReactNative({ OS: "ios", isTV: false });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-const { apiAtom } =
+const { apiAtom, userAtom } =
   require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
 const personalization =
   require("./PersonalizationPages") as typeof import("./PersonalizationPages");
@@ -983,6 +983,47 @@ describe("the integrations page", () => {
 
       expect(stored()[KEY]).toBe("");
     });
+
+    describe.each(["streamyStatsServerUrl", "marlinServerUrl"] as const)(
+      "%s, its page left",
+      (key) => {
+        const SIGNED_IN = { ServerId: "server-1", Id: "user-1" };
+        afterEach(() => store.set(userAtom, SIGNED_IN));
+        const leaveWhileResolving = async () => {
+          await act(async () => store.set(userAtom, SIGNED_IN));
+          await renderPage("integrations");
+          await typeInto(key, "stats.example.com");
+          await screen.unmount();
+        };
+
+        // The settings are shared by the accounts: written now, the address
+        // would be sent the next account's token.
+        it.each([
+          ["another user", { ServerId: "server-1", Id: "user-2" }],
+          [
+            "the same user id on another server",
+            { ServerId: "server-2", Id: "user-1" },
+          ],
+          ["nobody", null],
+        ])("is dropped with %s signed in at the answer", async (_who, user) => {
+          await leaveWhileResolving();
+          await act(async () => store.set(userAtom, user));
+          await answer("stats.example.com");
+
+          expect(stored()[key]).toBeUndefined();
+        });
+
+        it("is written with the same account, its profile read again", async () => {
+          await leaveWhileResolving();
+          await act(async () =>
+            store.set(userAtom, { ...SIGNED_IN, Name: "Ada" }),
+          );
+          await answer("stats.example.com");
+
+          expect(stored()[key]).toBe(STATS);
+        });
+      },
+    );
 
     it("shows the address in force on a page opened again", async () => {
       await renderPage("integrations");
