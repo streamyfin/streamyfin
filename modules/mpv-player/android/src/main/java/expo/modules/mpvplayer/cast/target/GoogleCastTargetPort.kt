@@ -69,7 +69,10 @@ internal class GoogleCastTargetPort(
     /** [stopWhenUp] is the stop asked, null once none is due: sent already, or another route ends the session. */
     private class EndedEarly(val device: TargetDevice, var stopWhenUp: Boolean?)
 
-    private class StoppingMedia(val device: TargetDevice?, val cancelWait: () -> Unit)
+    /** [lostAs] is the event the wait keeps from the hub while its session is lost, null once it is back. */
+    private class StoppingMedia(val device: TargetDevice?, val cancelWait: () -> Unit) {
+        var lostAs: String? = null
+    }
 
     override fun start(events: TargetPortEvents) {
         this.events = events
@@ -138,10 +141,16 @@ internal class GoogleCastTargetPort(
     }
 
     override fun connect(device: TargetDevice) {
-        if (stoppingMedia?.device?.id == device.id) {
+        stoppingMedia?.takeIf { it.device?.id == device.id }?.let { stopping ->
             // Asked during a Stop's wait: the same receiver comes back once its session has ended, as for a switch back.
             dropStoppingMedia()
-            if (runningSession()?.connected == true) leaving = device
+            val connected = runningSession()?.connected == true
+            // Lost meanwhile, it is the SDK's to bring back or end: the hub hears it is reconnecting, as it is.
+            stopping.lostAs?.takeIf { !connected }?.let { lost ->
+                events?.sessionEvent(lost, device, null)
+                return
+            }
+            if (connected) leaving = device
             endRunning(stopPlayback = true)
         }
         endedEarly?.takeIf { it.device.id == device.id }?.let { early ->
@@ -218,6 +227,7 @@ internal class GoogleCastTargetPort(
         val stopping = stoppingMedia ?: return false
         if (device != null && device.id != stopping.device?.id) return false
         if (event == "ended" || event == "startFailed") dropStoppingMedia()
+        stopping.lostAs = event.takeIf { it == "suspended" || it == "resuming" }
         return event in LOST_OR_BACK
     }
 

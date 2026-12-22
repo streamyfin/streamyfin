@@ -967,6 +967,27 @@ enum RemoteTargetTests {
       )
     }
 
+    // The SDK already brings that session back when the receiver is asked again: it reads reconnecting all the same.
+    do {
+      let sdk = Sdk()
+      let hub = RemoteTargetHub()
+      hub.install(playing(sdk, PortEventsRecording()))
+      hub.disconnect(stopPlayback: true)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false, suspended: true)
+      sdk.sessionWatches.last??("suspended", chromecast, nil, nil)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false)
+      sdk.sessionWatches.last??("resuming", chromecast, nil, nil)
+      _ = hub.connect(deviceId: chromecast.id)
+      let resuming = hub.snapshot
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.sessionWatches.last??("resumed", chromecast, nil, nil)
+      check(
+        "aReceiverAskedAgainWhileItsSessionComesBackReadsReconnecting",
+        resuming.phase == .connecting && resuming.reconnecting && hub.snapshot.phase == .connected
+          && sdk.asked == ["stop media"]
+      )
+    }
+
     // Another receiver asked during the wait: the session ends now, with the stop, and that receiver starts once the
     // end has come, as for any switch.
     do {

@@ -571,6 +571,30 @@ class GoogleCastTargetPortTest {
         assertEquals(listOf("resumed", "ending", "ended"), events.sessions.map { it.first })
     }
 
+    // Asked again while its session is lost, the receiver is the SDK's to bring back: told that session ended, the hub
+    // showed no receiver, then one connected out of nowhere.
+    @Test
+    fun aReceiverAskedAgainWhileItsSessionIsLostReadsReconnecting() {
+        for (lost in listOf(listOf("suspended"), listOf("suspended", "resuming"))) {
+            val sdk = Sdk()
+            val hub = RemoteTargetHub()
+            hub.install(playing(sdk, Events()))
+            hub.disconnect(stopPlayback = true)
+            sdk.running = RunningSession(livingRoom, connected = false)
+            lost.forEach { sdk.report(it, livingRoom) }
+            hub.connect(livingRoom.id)
+            val asked = hub.snapshot
+            sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+            sdk.running = RunningSession(livingRoom, connected = true)
+            sdk.report("resumed", livingRoom)
+
+            assertEquals(TargetPhase.CONNECTING, asked.phase)
+            assertTrue(asked.reconnecting)
+            assertEquals(TargetPhase.CONNECTED, hub.snapshot.phase)
+            assertEquals(listOf("stop media"), sdk.asked)
+        }
+    }
+
     // Another receiver asked during the wait is selected at once: its route ends this session, with the stop.
     @Test
     fun anotherReceiverAskedDuringTheWaitIsSelectedAtOnce() {

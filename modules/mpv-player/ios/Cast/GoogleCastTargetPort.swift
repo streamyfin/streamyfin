@@ -79,9 +79,11 @@ final class GoogleCastTargetPort: TargetPort {
     var stopWhenUp: Bool?
   }
 
+  /// `lostAs` is the event the wait keeps from the hub while its session is lost, nil once it is back.
   private struct StoppingMedia {
     let device: TargetDevice?
     let cancelWait: () -> Void
+    var lostAs: String?
   }
 
   init(
@@ -176,6 +178,7 @@ final class GoogleCastTargetPort: TargetPort {
   func connect(_ device: TargetDevice) {
     // Asked during a Stop's wait: the session ends now, with the stop, and this receiver starts once that end has
     // come, as after a switch's end.
+    let lostAs = stoppingMedia?.lostAs
     if dropStoppingMedia(), let running = runningSession() {
       if running.connected {
         pendingSwitch = device
@@ -183,7 +186,7 @@ final class GoogleCastTargetPort: TargetPort {
         return
       }
       // Lost during the wait, which kept it from the hub.
-      if running.suspended { events?.sessionEvent("suspended", device: running.device, error: nil) }
+      if let lostAs { events?.sessionEvent(lostAs, device: running.device, error: nil) }
     }
     var switching = pendingSwitch != nil
     pendingSwitch = nil
@@ -273,6 +276,7 @@ final class GoogleCastTargetPort: TargetPort {
   private func stoppingSessionEvent(_ event: String, device: TargetDevice?) -> Bool {
     guard let stopping = stoppingMedia, device == nil || device?.id == stopping.device?.id else { return false }
     if event == "ended" || event == "startFailed" { dropStoppingMedia() }
+    stoppingMedia?.lostAs = ["suspended", "resuming"].contains(event) ? event : nil
     return ["suspended", "resuming", "resumed"].contains(event)
   }
 
