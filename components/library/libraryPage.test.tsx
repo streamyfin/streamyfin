@@ -18,6 +18,7 @@ import {
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode, Ref } from "react";
 import { BackHandler, FlatList } from "react-native";
+import { toast } from "sonner-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -465,8 +466,7 @@ test.each([
       .map(({ url }) => new URL(url!))
       .filter(({ pathname }) => pathname === "/Items")
       .map(({ searchParams }) => searchParams.getAll(filter));
-    // Once for the list, and once for how long it is.
-    expect(asked).toEqual([picks, picks]);
+    expect(asked).toEqual([picks]);
   },
 );
 
@@ -646,6 +646,30 @@ test("goes back to the letter when the phone is turned", async () => {
   await act(async () => list().onLoad?.({ elapsedTimeInMs: 0 }));
   expect(list().data).toHaveLength(234);
   expect(lastPlace()).toBe(117);
+});
+
+test("offers to try again when the phone list cannot read on", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  const { api } = await renderLibrary(LIBRARY_ID, lettered(9));
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  await waitFor(() => expect(list().data).toHaveLength(234));
+  expect(toast.error).not.toHaveBeenCalled();
+
+  answerPages(api, lettered(9), failFirst);
+  await fireEvent.press(screen.getByText("N"));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+  expect(mockScrollToIndex).not.toHaveBeenCalled();
+
+  const { action } = jest.mocked(toast.error).mock.lastCall![1] as {
+    action: { label: string; onClick: () => void };
+  };
+  expect(action.label).toBe("home.retry");
+  await act(async () => action.onClick());
+  await waitFor(() =>
+    expect(mockScrollToIndex.mock.lastCall?.[0].index).toBe(117),
+  );
+  expect(toast.error).toHaveBeenCalledTimes(1);
 });
 
 test("matches all the genres of a TV library from the card after all", async () => {

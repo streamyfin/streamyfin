@@ -21,6 +21,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, useWindowDimensions, View } from "react-native";
+import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { usePlacedCards } from "@/components/cards/usePlacedCards";
@@ -610,6 +611,14 @@ const LibraryPage = () => {
         : null,
   });
   const places = itemsGrid.shown ?? NO_PLACES;
+  // On TV the grid has a button for it.
+  useEffect(() => {
+    if (Platform.isTV || !itemsGrid.failedAt) return;
+    toast.error(t("common.something_went_wrong"), {
+      id: "library-grid",
+      action: { label: t("home.retry"), onClick: itemsGrid.retry },
+    });
+  }, [itemsGrid.failedAt]);
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that

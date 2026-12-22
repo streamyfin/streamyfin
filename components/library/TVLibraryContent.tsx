@@ -152,7 +152,7 @@ export function TVLibraryContent({
   const { tabs, activeTab, setActiveTab } = tabState;
   const hasTabs = tabs.length > 1;
   const hasFilterBar = libraryTabUsesFilterBar(activeTab);
-  const { shown, isLoading, hasFailed, retry, onViewableItemsChanged } =
+  const { shown, isLoading, failedAt, retry, onViewableItemsChanged } =
     itemsGrid;
   const {
     genres: [selectedGenres, setGenres],
@@ -908,7 +908,7 @@ export function TVLibraryContent({
         }
         // The loading indicator uses the same space as the bottom padding.
         ListFooterComponent={
-          hasFailed ? (
+          failedAt > 0 ? (
             <TVGridRetry onRetry={retry} />
           ) : isReading ? (
             <Loader style={{ height: TV_BOTTOM_PADDING }} />

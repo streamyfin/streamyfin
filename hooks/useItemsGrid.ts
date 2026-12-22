@@ -23,7 +23,7 @@ export const isCountable = ({ matchAll = [], ...request }: ItemsRequest) =>
     1,
   ) <= MATCH_ALL_MAX_COUNTS;
 
-/** How many items a list has. Undefined until that is known, or if it is not. */
+/** How many items a list has. Undefined until that is known. */
 const useItemCount = ({ request, options }: GridSource) => {
   const api = useAtomValue(apiAtom);
   const terms = request && isCountable(request) ? itemCountTerms(request) : [];
@@ -32,16 +32,23 @@ const useItemCount = ({ request, options }: GridSource) => {
       ...countQuery({ api: api!, request: term.request, options }),
       enabled: !!api,
     })),
-    combine: (counts) => ({
-      isPending: counts.some(({ isPending }) => isPending),
-      count:
-        counts.length > 0 && counts.every(({ data }) => data !== undefined)
-          ? counts.reduce(
-              (sum, { data = 0 }, index) => sum + terms[index].sign * data,
-              0,
-            )
-          : undefined,
-    }),
+    combine: (counts) => {
+      const failed = counts.filter(({ isError }) => isError);
+      return {
+        count:
+          counts.length > 0 && counts.every(({ data }) => data !== undefined)
+            ? counts.reduce(
+                (sum, { data = 0 }, index) => sum + terms[index].sign * data,
+                0,
+              )
+            : undefined,
+        failedAt: Math.max(
+          0,
+          ...failed.map(({ errorUpdatedAt }) => errorUpdatedAt),
+        ),
+        retries: failed.map(({ refetch }) => refetch),
+      };
+    },
   });
 };
 
@@ -105,12 +112,11 @@ export const useItemsGrid = ({
       : undefined;
   const start: ListStart = before ? { before } : { index };
 
-  const total = useItemCount({ request, options }).count;
   const jumpedTo = useItemCount({
     request: request && before ? { ...request, ...before } : null,
     options,
   });
-  const position = before ? (jumpedTo.count ?? 0) : index;
+  const position = before ? jumpedTo.count : index;
 
   const below = useItemsPages({
     queryKey: [...queryKey, start, "below"],
@@ -126,9 +132,17 @@ export const useItemsGrid = ({
     backwards: true,
   });
 
-  const isLanding = below.isPending || jumpedTo.isPending;
+  // The first page of a list tells how long it is, unless the app has to find
+  // the items that have every pick. Without a page after it, that is known.
+  const isMatchAll = !!request?.matchAll?.length;
+  const counted = useItemCount({
+    request: isMatchAll ? request : null,
+    options,
+  }).count;
+  const total = isMatchAll ? counted : below.data?.pages[0]?.next?.total;
+
   const landed = useMemo((): Shown | null => {
-    if (isLanding || !below.data) return null;
+    if (!below.data || position === undefined) return null;
     // Read backwards, the nearest page comes first.
     const itemsAbove = itemsOf([...(above.data?.pages ?? [])].reverse());
     const itemsBelow = itemsOf(below.data.pages);
@@ -151,7 +165,6 @@ export const useItemsGrid = ({
       isWhole: !below.hasNextPage || total !== undefined,
     };
   }, [
-    isLanding,
     above.data,
     above.hasNextPage,
     below.data,
@@ -168,10 +181,13 @@ export const useItemsGrid = ({
   const shown = last.current?.listKey === listKey ? last.current : null;
 
   const screen = useRef<{ grid: string; from: number; to: number }>(undefined);
-  const fill = (isScroll: boolean) => {
-    // What failed is only asked for again as the grid is scrolled.
-    if (isScroll && below.isLoadingError) void below.refetch();
-    if (isScroll && above.isLoadingError) void above.refetch();
+  const fill = (isAsked: boolean) => {
+    // What failed is only asked for again as the grid is scrolled, or by hand.
+    if (isAsked) {
+      for (const countAgain of jumpedTo.retries) void countAgain();
+      for (const pages of [below, above])
+        if (pages.isLoadingError) void pages.refetch();
+    }
     // The places on the screen are those of the grid that was there then.
     if (!landed || !request || screen.current?.grid !== gridOf(landed)) return;
     const { from, to } = screen.current;
@@ -179,7 +195,7 @@ export const useItemsGrid = ({
     // Too far to read everything in between. Any place of a list can be asked
     // for, but of one whose picks must all match only its top.
     const gap = Math.max(from - end, landed.first - to);
-    const nearest = request.matchAll?.length ? 0 : from;
+    const nearest = isMatchAll ? 0 : from;
     if (gap > request.limit && from - nearest < gap) {
       setSpot({ scope, index: nearest });
       return;
@@ -191,7 +207,7 @@ export const useItemsGrid = ({
     ] as const) {
       // A refresh is let through first: asked for more, it would be dropped.
       if (!isNear || !pages.hasNextPage || pages.isFetching) continue;
-      if (!pages.isFetchNextPageError || isScroll) void pages.fetchNextPage();
+      if (!pages.isFetchNextPageError || isAsked) void pages.fetchNextPage();
     }
   };
   const latestFill = useRef(fill);
@@ -203,6 +219,10 @@ export const useItemsGrid = ({
   }, [landed, isReading]);
 
   const retry = useCallback(() => latestFill.current(true), []);
+  // The same letter tapped again asks again for what it did not get.
+  useEffect(() => {
+    if (serial > 0) retry();
+  }, [serial, retry]);
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
       const from = viewableItems[0]?.index;
@@ -214,18 +234,26 @@ export const useItemsGrid = ({
     [],
   );
 
+  const failedAt = Math.max(
+    jumpedTo.failedAt,
+    ...[below, above].map((pages) =>
+      pages.isFetchNextPageError || pages.isLoadingError
+        ? pages.errorUpdatedAt
+        : 0,
+    ),
+  );
+
   return {
     shown,
     /** Nothing to show yet: not the same as a list without items. */
     isLoading: !shown && below.isLoading,
     /** A letter was tapped, and the grid still shows what it leaves. */
-    isJumping: !!shown && shown.serial !== serial && !below.isError,
-    /** Something is missing that scrolling, or `retry`, asks for again. */
-    hasFailed:
-      !!shown &&
-      [below, above].some(
-        (pages) => pages.isFetchNextPageError || pages.isLoadingError,
-      ),
+    isJumping: !!shown && shown.serial !== serial && failedAt === 0,
+    /**
+     * When something the grid is missing failed last, or 0. Scrolling asks for
+     * it again, as `retry` does.
+     */
+    failedAt: shown ? failedAt : 0,
     retry,
     onViewableItemsChanged,
   };

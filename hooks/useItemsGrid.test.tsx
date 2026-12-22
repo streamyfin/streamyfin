@@ -128,7 +128,8 @@ test("is as long as the list before the rest of it is read", async () => {
 
   expect(grid.places().slice(0, 36)).toEqual(all.slice(0, 36));
   expect(grid.places().slice(36)).toEqual(Array(484).fill(null));
-  expect(server.lists()).toHaveLength(1);
+  // One request: the first page tells how long the list is.
+  expect(server.seen).toHaveLength(1);
 });
 
 test("reads on as the screen comes near what is empty", async () => {
@@ -194,6 +195,44 @@ test("keeps what a jump leaves until the letter is there", async () => {
   await act(async () => release());
   await waitFor(() => expect(grid.result.current.isJumping).toBe(false));
   expect(grid.places()[260]).toBe("N00");
+});
+
+test("stays as it is when the place of a letter cannot be told", async () => {
+  const server = makeItemsServer(movies);
+  const grid = await renderGrid(server, both);
+  await waitFor(() => expect(grid.places()).toHaveLength(260));
+  // The list itself arrives. Only the films of either genre are not counted.
+  const recover = server.fail(
+    (params) => params.has("nameLessThan") && params.getAll("genres").length > 1,
+  );
+
+  await grid.rerender({ ...both, jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.result.current.failedAt).toBeGreaterThan(0));
+  expect(grid.result.current.shown?.serial).toBe(0);
+  expect(grid.result.current.isJumping).toBe(false);
+  expectInPlace(grid, crimes);
+
+  recover();
+  await act(async () => grid.result.current.retry());
+  await waitFor(() => expect(grid.places()[130]).toBe("N00"));
+  expect(grid.result.current.failedAt).toBe(0);
+  expectInPlace(grid, crimes);
+});
+
+test("asks again when a letter that failed is tapped again", async () => {
+  const server = makeItemsServer(movies);
+  const grid = await renderGrid(server);
+  await waitFor(() => expect(grid.places()).toHaveLength(520));
+  const recover = server.fail((params) => params.get("startIndex") === "260");
+
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.result.current.failedAt).toBeGreaterThan(0));
+  expect(grid.places()[0]).toBe("A00");
+
+  recover();
+  await grid.rerender({ jump: { letter: "N", serial: 2 } });
+  await waitFor(() => expect(grid.places()[260]).toBe("N00"));
+  expect(grid.result.current.failedAt).toBe(0);
 });
 
 test("starts over from a screen that is far from what was read", async () => {
