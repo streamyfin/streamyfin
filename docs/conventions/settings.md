@@ -35,7 +35,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    sends it under another name or form, or does not declare it. A `secret` is never
    logged or seeded. Write `tsType`, the member's text in `type Settings`, when the kind
    does not say it: an enum, a list or an object. Choices go through `selectOf` and
-   `multiselectOf`, which make the compiler ask for every member of the type.
+   `multiselectOf`, which make the compiler ask for every member of the type. A choice of
+   a select that needs another setting carries an `enabledWhen` of its own: the menu
+   greys it until then.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
 4. **The texts.** Add the title, the description and the labels of the choices to
    `translations/en.json`, one key per whole sentence. The other catalogues come from

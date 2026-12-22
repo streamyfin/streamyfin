@@ -85,6 +85,7 @@ export const SettingRowView = ({
         <SelectRow
           look={look}
           options={options}
+          closedChoices={row.closedChoices}
           value={value}
           valueLabel={labelOf(control, value, words, options)}
           onSelect={set}

@@ -717,6 +717,90 @@ describe("the integrations page", () => {
     expect(stored().searchEngine).toBe(to);
   });
 
+  describe("Streamystats among the search engines", () => {
+    const greyed = () =>
+      rowOf("searchEngine")
+        .getAllByRole("menuitem")
+        .filter((item) => item.props.accessibilityState?.disabled)
+        .map((item) => item.props.children);
+
+    // Chosen without an address, every search came back empty.
+    it("cannot be chosen without its address, unlike Marlin", async () => {
+      await renderPage("integrations");
+      expect(greyed()).toEqual(["Streamystats"]);
+
+      await chooseIn("searchEngine", "Streamystats");
+      expect(stored().searchEngine).toBeUndefined();
+
+      await chooseIn("searchEngine", "Marlin");
+      expect(stored().searchEngine).toBe("Marlin");
+    });
+
+    it("can be chosen as soon as its address is in place", async () => {
+      await renderPage("integrations");
+      await typeInto("streamyStatsServerUrl", "stats.example.com");
+      await waitFor(() => expect(greyed()).toEqual([]));
+
+      await chooseIn("searchEngine", "Streamystats");
+
+      expect(stored().searchEngine).toBe("Streamystats");
+    });
+
+    it("still reads in the row when it was chosen before, without an address", async () => {
+      storeSettings({ searchEngine: "Streamystats" });
+      await renderPage("integrations");
+
+      expect(engineShown()).toEqual(["Streamystats"]);
+      expect(greyed()).toEqual(["Streamystats"]);
+    });
+
+    it.each<[Settings["searchEngine"], string, Settings["searchEngine"]]>([
+      ["Streamystats", "goes back to Jellyfin", "Jellyfin"],
+      ["Marlin", "stays", "Marlin"],
+    ])(
+      "with the address emptied, %s %s",
+      async (engine, _outcome, expected) => {
+        storeSettings({ searchEngine: engine, streamyStatsServerUrl: STATS });
+        await renderPage("integrations");
+
+        await typeInto("streamyStatsServerUrl", "");
+
+        expect(stored()).toMatchObject({
+          streamyStatsServerUrl: "",
+          searchEngine: expected,
+        });
+      },
+    );
+
+    it("stays the engine an administrator locked, with the address emptied", async () => {
+      lock({ searchEngine: "Streamystats" });
+      storeSettings({
+        searchEngine: "Streamystats",
+        streamyStatsServerUrl: STATS,
+      });
+      await renderPage("integrations");
+
+      await typeInto("streamyStatsServerUrl", "");
+
+      expect(stored()).toMatchObject({
+        streamyStatsServerUrl: "",
+        searchEngine: "Streamystats",
+      });
+      expect(engineShown()).toEqual(["Streamystats"]);
+    });
+
+    it("stays the engine when an administrator locked its address", async () => {
+      lock({ streamyStatsServerUrl: STATS });
+      storeSettings({ searchEngine: "Streamystats" });
+      await renderPage("integrations");
+
+      await typeInto("streamyStatsServerUrl", "");
+
+      expect(greyed()).toEqual([]);
+      expect(engineShown()).toEqual(["Streamystats"]);
+    });
+  });
+
   it.each<[string, keyof Settings]>([
     ["the Streamystats address", "streamyStatsServerUrl"],
     ["the Marlin address", "marlinServerUrl"],

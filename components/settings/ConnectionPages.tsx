@@ -177,9 +177,27 @@ const IntegrationUrlField = ({
   );
 };
 
-const StreamystatsUrlField = (props: TextRowProps) => (
-  <IntegrationUrlField {...props} integration='streamystats' />
-);
+/** Emptied, its address takes the searches back to Jellyfin, as Disable does. */
+const StreamystatsUrlField = ({ onChange, ...field }: TextRowProps) => {
+  const store = useStore();
+  const { updateSettings } = useSettings();
+  return (
+    <IntegrationUrlField
+      {...field}
+      integration='streamystats'
+      onChange={(url) => {
+        onChange(url);
+        // Read after the write, which a lock on the address refuses.
+        const { searchEngine, streamyStatsServerUrl } = store.get(
+          effectiveSettingsAtom,
+        );
+        if (!streamyStatsServerUrl && searchEngine === "Streamystats") {
+          updateSettings({ searchEngine: "Jellyfin" });
+        }
+      }}
+    />
+  );
+};
 const MarlinUrlField = (props: TextRowProps) => (
   <IntegrationUrlField {...props} integration='marlin' />
 );
