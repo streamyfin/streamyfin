@@ -62,10 +62,12 @@ const contextOf = ({
   serverVersion = "10.11.5",
 }: Scene = {}): RowContext => {
   const served = plugin as PluginLockableSettings | undefined;
+  const own = { ...defaultValues, ...stored } as Settings;
   return {
     platform,
+    stored: own,
     settings: resolveEffectiveSettings(
-      { ...defaultValues, ...stored } as Settings,
+      own,
       served,
       defaultValues,
       normalizePluginValue,
@@ -521,11 +523,41 @@ describe("the reference a row resets to", () => {
       false,
     ],
     [
-      "empty for a secret, even one the server offers",
+      "empty for a secret of the user's",
+      "seerrApiKey",
+      { stored: { seerrApiKey: "my-key" } },
+      undefined,
+      true,
+    ],
+    [
+      "empty for a secret of the user's over the one the server offers",
+      "seerrApiKey",
+      {
+        stored: { seerrApiKey: "my-key" },
+        plugin: { seerrApiKey: offered("served-key") },
+      },
+      undefined,
+      true,
+    ],
+    // The user's own copy is in storage, and a reset has to clear it.
+    [
+      "empty for a secret of the user's equal to the one the server offers",
+      "seerrApiKey",
+      {
+        stored: { seerrApiKey: "served-key" },
+        plugin: { seerrApiKey: offered("served-key") },
+      },
+      undefined,
+      true,
+    ],
+    // Never a copy of it to store: the key would stay for the next account.
+    // It shows again after a reset, so it is no change to mark.
+    [
+      "empty for a secret the server offers and the user left alone",
       "seerrApiKey",
       { plugin: { seerrApiKey: offered("served-key") } },
       undefined,
-      true,
+      false,
     ],
     // Crash-report consent changes only by the user's hand or a lock.
     [

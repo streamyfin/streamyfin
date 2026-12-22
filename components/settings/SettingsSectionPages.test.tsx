@@ -45,6 +45,11 @@ jest.mock(
   "@/hooks/useAppRouter",
   () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
 );
+const mockParams: { current: Record<string, unknown> } = { current: {} };
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useLocalSearchParams: () => mockParams.current,
+}));
 jest.mock("@/providers/GlobalModalProvider", () => ({
   useGlobalModal: () => ({
     showModal: () => undefined,
@@ -118,6 +123,11 @@ const connections =
   require("./ConnectionPages") as typeof import("./ConnectionPages");
 const advanced = require("./AdvancedPages") as typeof import("./AdvancedPages");
 
+const { default: IntegrationsRoute } =
+  require("@/app/(auth)/(tabs)/(more)/settings/integrations/index") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/index");
+const { default: WatchlistsPage } =
+  require("@/app/(auth)/(tabs)/(more)/watchlists/index") as typeof import("@/app/(auth)/(tabs)/(more)/watchlists/index");
+
 const PAGES: Partial<Record<PageId, React.ComponentType>> = {
   home: personalization.HomeSettingsPage,
   interface: personalization.InterfaceSettingsPage,
@@ -143,6 +153,7 @@ beforeAll(() =>
 
 beforeEach(() => {
   clearMmkv();
+  mockParams.current = {};
   jest.clearAllMocks();
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
@@ -511,6 +522,64 @@ describe("the integrations page", () => {
     expect(existsSync(join(SETTINGS_SCREENS, "integrations/index.tsx"))).toBe(
       true,
     );
+  });
+
+  describe("opened on a group", () => {
+    // Every card, a header's one included: it has no title to say whose it is.
+    const cards = () =>
+      screen
+        .getAllByTestId(/^(settings-group-|setting-row-.*-headers$)/)
+        .map((card) =>
+          card.props.testID.replace(/^(settings-group|setting-row)-/, ""),
+        );
+    const USUAL = [
+      "seerr",
+      "streamystats",
+      "streamystats-headers",
+      "search",
+      "marlin-headers",
+      "kefintweaks",
+      "wikidata",
+      "plugin",
+    ];
+    const openRoute = async (params: Record<string, unknown>) => {
+      mockParams.current = params;
+      await render(<IntegrationsRoute />, { wrapper: QueryWrapper });
+      await act(async () => {});
+    };
+
+    // It opened on Seerr: on an iPhone SE the tab bar hid Streamystats.
+    it("starts at Streamystats from the lists' link", async () => {
+      await render(<WatchlistsPage />, { wrapper: QueryWrapper });
+      await fireEvent.press(screen.getByText(en.watchlists.go_to_settings));
+      const [{ pathname, params }] = appRouter.push.mock.calls[0];
+      expect(pathname).toBe("/settings/integrations");
+
+      await openRoute(params);
+
+      expect(cards()).toEqual([
+        "streamystats",
+        "streamystats-headers",
+        "seerr",
+        "search",
+        "marlin-headers",
+        "kefintweaks",
+        "wikidata",
+        "plugin",
+      ]);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ["from the settings, with no group", {}],
+      ["on a group it does not know", { group: "gone" }],
+      ["on an empty group", { group: "" }],
+      ["on a group given twice", { group: ["streamystats", "search"] }],
+      ["on its first group", { group: "seerr" }],
+    ])("keeps its usual order %s", async (_how, params) => {
+      await openRoute(params);
+
+      expect(cards()).toEqual(USUAL);
+    });
   });
 
   it("draws Seerr's sign-in in its group", async () => {

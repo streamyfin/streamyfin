@@ -8,6 +8,7 @@ import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {
   type KeylessRowId,
+  type LayoutGroup,
   type LayoutPage,
   rowsOf,
   SETTINGS_LAYOUT,
@@ -81,6 +82,8 @@ type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 
 interface PageProps {
   readonly page: PageId;
+  /** The id of the group a link is about: drawn first, so it needs no scroll. */
+  readonly firstGroup?: string;
   readonly sources?: OptionSources;
   readonly pieces?: Pieces;
   /**
@@ -146,8 +149,32 @@ export const SettingsPage = (props: PageProps) =>
     <PageBody {...props} profile={NO_PROFILE} />
   );
 
+/**
+ * The groups with the asked one first, and with it the untitled cards that
+ * follow: a card of headers does not say whose they are, so it stays under its
+ * group. The others keep their order. No group asked, or one the page does not
+ * show, changes nothing.
+ */
+const startingAt = <T extends { readonly group: LayoutGroup }>(
+  groups: readonly T[],
+  id: string | undefined,
+): readonly T[] => {
+  const start = groups.findIndex(({ group }) => group.id === id);
+  if (start < 0) return groups;
+  const next = groups.findIndex(
+    ({ group }, index) => index > start && (group.titleKey ?? group.name),
+  );
+  const end = next < 0 ? groups.length : next;
+  return [
+    ...groups.slice(start, end),
+    ...groups.slice(0, start),
+    ...groups.slice(end),
+  ];
+};
+
 const PageBody = ({
   page,
+  firstGroup,
   sources: given,
   pieces,
   groupPieces,
@@ -206,7 +233,7 @@ const PageBody = ({
         gap: SETTINGS_GROUP_GAP,
       }}
     >
-      {groups.map(({ group, rows }) => {
+      {startingAt(groups, firstGroup).map(({ group, rows }) => {
         const title = group.titleKey ? t(group.titleKey) : group.name;
         const footer = group.descriptionKey
           ? t(group.descriptionKey)

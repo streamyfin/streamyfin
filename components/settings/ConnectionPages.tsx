@@ -178,7 +178,11 @@ const RefreshPluginSettings = () => {
   );
 };
 
-export const IntegrationsSettingsPage = () => {
+export const IntegrationsSettingsPage = ({
+  firstGroup,
+}: {
+  readonly firstGroup?: string;
+}) => {
   // Addresses, a key and a password are typed here.
   useDismissKeyboardOnLeave();
   const { t } = useTranslation();
@@ -211,6 +215,7 @@ export const IntegrationsSettingsPage = () => {
   return (
     <SettingsPage
       page='integrations'
+      firstGroup={firstGroup}
       groupPieces={{ seerr: <SeerrSettings /> }}
       textFields={{
         streamyStatsServerUrl: StreamystatsUrlField,
