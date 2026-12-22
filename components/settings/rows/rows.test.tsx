@@ -10,7 +10,7 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
-import { Platform } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -34,6 +34,20 @@ jest.mock("@/utils/atoms/api", () => ({
   apiAtom: jest.requireActual("jotai").atom(null),
   userAtom: jest.requireActual("jotai").atom(null),
 }));
+// The icons of a row, found by name, with what decides their size.
+jest.mock("@expo/vector-icons", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    Ionicons: ({
+      name,
+      ...props
+    }: {
+      name: string;
+      size: number;
+      allowFontScaling?: boolean;
+    }) => <Text testID={`icon-${name}`} {...props} />,
+  };
+});
 // Android's dropdown opens a sheet through the global modal: the spec keeps
 // what it was handed, the way the sheet holds it while it is open.
 const mockSheets: React.ReactElement[] = [];
@@ -429,6 +443,55 @@ it("keeps the mention inside its row", async () => {
       en.home.settings.disabled_by_admin,
     ),
   ).toBeTruthy();
+});
+
+describe("at the largest text size of the system", () => {
+  // Hidden elements too: on iOS an unseen copy of the trigger sizes the menu.
+  const icons = (name: string) =>
+    screen.getAllByTestId(`icon-${name}`, { includeHiddenElements: true });
+
+  // The icon font leaves the system's text size out unless told otherwise: the
+  // lock stayed at 12 pt next to a mention three times as large.
+  it("grows the lock with the mention next to it", async () => {
+    lock("skipIntro", "ask");
+    await renderRow("skipIntro");
+    const [padlock] = icons("lock-closed");
+    const mention = screen.getByText(en.home.settings.disabled_by_admin);
+
+    expect(padlock.props.allowFontScaling).toBe(true);
+    expect(padlock.props.size).toBe(
+      StyleSheet.flatten(mention.props.style).fontSize,
+    );
+  });
+
+  // Yoga sizes a row of its own width to its content, past the space it is
+  // given: a value that wraps took all of it and pushed the chevron over the
+  // card's edge, where it is cut. Jest has no layout, so the bound is what
+  // the spec can read.
+  it.each<[string, string, () => Promise<unknown>]>([
+    ["select", "chevron-expand-sharp", () => renderRow("skipIntro")],
+    [
+      "multiselect",
+      "chevron-expand-sharp",
+      () => renderRow("hiddenHomeHeroSections"),
+    ],
+    [
+      "link",
+      "chevron-forward",
+      () => render(<LinkRow id='l' title='Logs' value='12' href='/settings' />),
+    ],
+  ])(
+    "keeps the chevron of a %s row inside the card",
+    async (_kind, chevron, renderIt) => {
+      await renderIt();
+
+      for (const icon of icons(chevron)) {
+        expect(StyleSheet.flatten(icon.parent?.props.style)).toMatchObject({
+          maxWidth: "100%",
+        });
+      }
+    },
+  );
 });
 
 describe("rows without a setting", () => {
