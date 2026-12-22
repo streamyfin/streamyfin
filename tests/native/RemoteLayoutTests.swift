@@ -364,6 +364,61 @@ enum RemoteLayoutTests {
 		check(near(image.width, couched.width) && near(image.height, couched.height), "\(name): couched \(image)")
 	}
 
+	// A failure is said on a veil over the image; under an image too narrow or too short for the message and its
+	// capsule, on a panel as wide as the image's place.
+	static func theFailureVeilNeedsRoom() {
+		let cases: [(Double, Double, RemoteFailureLayout)] = [
+			(280, 220, .veil), (279, 420, .panel), (420, 219, .panel), (96, 96, .panel), (420, 420, .veil), (280, 420, .veil),
+		]
+		for (width, height, expected) in cases {
+			let given = RemoteFailureLayout.of(imageWidth: width, imageHeight: height)
+			check(given == expected, "theFailureVeilNeedsRoom: \(width) x \(height) gives \(given)")
+		}
+	}
+
+	// A long title at the largest text sizes: the panel gives the message as many lines as the veil, or it would cut what
+	// says the send failed.
+	static func thePanelSaysAsMuchAsTheVeil() {
+		check(PlayerConstants.remoteFailurePanelMessageMaxLines == 3, "thePanelSaysAsMuchAsTheVeil: panel")
+		check(PlayerConstants.remoteFailureMessageMaxLines == 3, "thePanelSaysAsMuchAsTheVeil: veil")
+	}
+
+	// Still too long, the message shrinks, but never under its size at 100 %: there, and below it, nothing shrinks.
+	static func theFailureMessageNeverShrinksUnderItsPlainSize() {
+		let cases: [(Double, Double)] = [(15, 1), (30, 0.5), (20, 0.75), (13, 1)]
+		for (scaled, expected) in cases {
+			let share = RemoteFailureLayout.messageMinShare(size: 15, scaled: scaled)
+			check(share == expected, "theFailureMessageNeverShrinksUnderItsPlainSize: \(scaled) gives \(share)")
+		}
+	}
+
+	// Without Play here the skip band stays on the image's bottom edge: the veil's text keeps clear of it, and the panel,
+	// at the bottom of a square box a wide image does not fill, also clears the space under the image.
+	static func theFailureKeepsClearOfTheSkipBand() {
+		let cases: [(RemoteFailureLayout, Double, Double)] = [(.veil, 312, 44), (.panel, 312, 44), (.panel, 176, 112)]
+		for (layout, image, expected) in cases {
+			let room = layout.skipBandRoom(artworkHeight: 312, imageHeight: image)
+			check(room == expected, "theFailureKeepsClearOfTheSkipBand: \(layout) over \(image) gives \(room)")
+		}
+	}
+
+	// The technical info card waits under the veil, its text would mix with the message's, and is back by itself once the
+	// failure goes. The panel leaves it where it is; not asked for, it never shows.
+	static func theTechnicalInfoWaitsUnderTheVeilAndComesBack() {
+		let failures: [RemoteFailureLayout?] = [nil, .veil, .panel, nil]
+		let shown = failures.map { RemoteFailureLayout.showsTechnicalInfo(asked: true, failure: $0) }
+		check(shown == [true, false, true, true], "theTechnicalInfoWaitsUnderTheVeilAndComesBack: \(shown)")
+		check(!RemoteFailureLayout.showsTechnicalInfo(asked: false, failure: nil), "theTechnicalInfoWaitsUnderTheVeilAndComesBack: not asked")
+	}
+
+	// The veil alone holds the contrast, WCAG's 4.5 for text, over a white image: before Android 12 nothing blurs it.
+	static func theVeilKeepsWhiteTextReadableOnAWhiteImage() {
+		let pixel = (255 * (1 - PlayerConstants.remoteFailureVeilOpacity)).rounded() / 255
+		let contrast = 1.05 / (pow((pixel + 0.055) / 1.055, 2.4) + 0.05)
+		check(contrast >= 4.5, "theVeilKeepsWhiteTextReadableOnAWhiteImage: \(contrast)")
+		check(abs(contrast - 6.19) <= 0.01, "theVeilKeepsWhiteTextReadableOnAWhiteImage: \(contrast), not 6.19")
+	}
+
 	// The top bar's ink meets the margins, as measured on a couched iPhone 17 (19/11): the chevron's 44 box has 12.33
 	// of air on its left, the dots of "more" 12.67 on their right; SF Symbols are not Android's icons, so these are
 	// iOS's own. A track button's 22 icon keeps 11, not measured yet; the TV button's pill ends at its box.
@@ -407,6 +462,12 @@ enum RemoteLayoutTests {
 		uprightAPosterGrowsTallerThanItsSquare()
 		uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare()
 		theBandsLieOnTheImageNotOnItsSquare()
+		theFailureVeilNeedsRoom()
+		thePanelSaysAsMuchAsTheVeil()
+		theFailureMessageNeverShrinksUnderItsPlainSize()
+		theFailureKeepsClearOfTheSkipBand()
+		theTechnicalInfoWaitsUnderTheVeilAndComesBack()
+		theVeilKeepsWhiteTextReadableOnAWhiteImage()
 		couchedTheTopBarsInkMeetsTheMargins()
 		aTintFromJsGivesTheScreenItsColors()
 		aMissingOrUnreadableTintFallsBackToTheNeutral()

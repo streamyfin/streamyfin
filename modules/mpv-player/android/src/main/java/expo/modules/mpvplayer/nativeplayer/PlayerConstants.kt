@@ -75,10 +75,38 @@ object PlayerConstants {
     // The segment skip's band across the bottom of the remote artwork, at least this tall.
     // iOS: PlayerConstants.remoteSkipBannerHeight.
     const val REMOTE_SKIP_BANNER_HEIGHT_DP = 44
-    // Play here's band wraps to this many lines: whole at the largest text sizes. iOS: remotePlayHereMaxLines.
+    // A failure said on the image: a veil this dark over it, the image blurred under it from Android 12 (the veil
+    // alone keeps the text readable before), the message in its middle and Play here under it in a white capsule. An
+    // image smaller than this has no room for them: a panel as wide as the image's place says it instead. A
+    // message past its lines shrinks, never under its size at 100 % (RemoteFailureLayout.messageMinShare). Text in sp. iOS: PlayerConstants.remoteFailure*.
+    const val REMOTE_FAILURE_VEIL_MIN_WIDTH_DP = 280.0
+    const val REMOTE_FAILURE_VEIL_MIN_HEIGHT_DP = 220.0
+    const val REMOTE_FAILURE_VEIL_ALPHA = 0.62f
+    const val REMOTE_FAILURE_BLUR_RADIUS_DP = 7
+    const val REMOTE_FAILURE_VEIL_GAP_DP = 16
+    const val REMOTE_FAILURE_MESSAGE_SP = 17
+    const val REMOTE_FAILURE_MESSAGE_LINE_SP = 22
+    const val REMOTE_FAILURE_MESSAGE_MAX_LINES = 3
+    const val REMOTE_FAILURE_MESSAGE_MAX_WIDTH_DP = 300
+    const val REMOTE_FAILURE_PANEL_ALPHA = 0.85f
+    const val REMOTE_FAILURE_PANEL_RADIUS_DP = 14
+    const val REMOTE_FAILURE_PANEL_PADDING_DP = 12
+    const val REMOTE_FAILURE_PANEL_GAP_DP = 10
+    const val REMOTE_FAILURE_PANEL_MESSAGE_SP = 15
+    const val REMOTE_FAILURE_PANEL_MESSAGE_LINE_SP = 20
+    const val REMOTE_FAILURE_PANEL_MESSAGE_MAX_LINES = 3
+    // Play here's capsule, at least the small button's height: its corners, its margins, the gap after the triangle,
+    // and its label, which shrinks on one line down to the minimum before it wraps to REMOTE_PLAY_HERE_MAX_LINES.
+    // iOS: PlayerConstants.remotePlayHere*.
+    const val REMOTE_PLAY_HERE_RADIUS_DP = 24
+    const val REMOTE_PLAY_HERE_START_DP = 18
+    const val REMOTE_PLAY_HERE_END_DP = 22
+    const val REMOTE_PLAY_HERE_ICON_GAP_DP = 9
+    const val REMOTE_PLAY_HERE_LABEL_SP = 16
+    const val REMOTE_PLAY_HERE_LABEL_MIN_SP = 8
     const val REMOTE_PLAY_HERE_MAX_LINES = 2
-    // The Continue pill under the next episode, at least the small button's height: white at this opacity over
-    // the tint. iOS: PlayerConstants.remotePlayHereFillOpacity.
+    // The Continue pill under the next episode, at least the small button's height, and Play here's capsule on the
+    // panel: white at this opacity. iOS: PlayerConstants.remotePlayHereFillOpacity.
     const val REMOTE_PLAY_HERE_FILL_ALPHA = 0.18f
     // The next episode's card at the end of the list the TV got: its 16:9 image is this wide.
     // iOS: PlayerConstants.remoteNextUpImageWidth.

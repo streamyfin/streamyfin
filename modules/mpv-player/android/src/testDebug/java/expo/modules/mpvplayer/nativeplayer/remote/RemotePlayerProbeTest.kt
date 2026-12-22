@@ -42,8 +42,11 @@ class RemotePlayerProbeTest {
     }
 
     // Robolectric cannot idle the screen's endless spinner: the probe draws nothing here.
-    private fun probe(holder: RemotePlayback = RemotePlayback()): RemotePlayerSession? =
-        RemotePlayerProbe.run(activity, scheduler.schedule, logs::add, holder = holder) { _, _ -> }
+    private fun probe(
+        holder: RemotePlayback = RemotePlayback(),
+        look: RemotePlayerProbe.Look = RemotePlayerProbe.Look(),
+    ): RemotePlayerSession? =
+        RemotePlayerProbe.run(activity, scheduler.schedule, logs::add, look, holder) { _, _ -> }
             .also { shadowOf(getMainLooper()).idle() }
 
     private fun everyView(root: View): List<View> =
@@ -139,6 +142,23 @@ class RemotePlayerProbeTest {
         assertEquals("Living room Chromecast with Google TV", config.targetName)
         assertEquals(listOf(2), config.episodeList.filter { it.isCurrent }.map { it.indexNumber })
         assertTrue(config.chapters.isEmpty())
+    }
+
+    // The label of Play here is the only thing a bench gives: the send fails on the fake TV as a refused one does.
+    @Test
+    fun aPlayHereLabelFailsASendUnderThatLabel() {
+        val label = "Auf diesem Gerät wiedergeben"
+        val look = RemotePlayerProbe.Look(title = "Film", artworkShape = 2.0 / 3.0, playHereLabel = label)
+        val config = RemotePlayerProbe.config(look)
+        assertEquals("Film", config.metadata?.title)
+        assertEquals(2.0 / 3.0, config.metadata?.artworkAspectRatio)
+        assertEquals(mapOf("playHere" to label), config.ui.strings)
+
+        session = probe(look = look)
+        runFor(PlayerConstants.FAKE_REMOTE_LOAD_MS + 1_000)
+        shadowOf(getMainLooper()).idle()
+
+        assertTrue(logs.contains("send failed"))
     }
 
     // With a Cast session the probe shows the session's engine, the one the bench proof follows: closing it leaves

@@ -62,6 +62,7 @@ import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteArrangement
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteBox
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteFailureLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteGestures
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteMetrics
@@ -234,20 +235,31 @@ private fun Slot(
         RemoteSlot.ARTWORK -> Box(
             contentAlignment = Alignment.Center,
             modifier = when (layout) {
-                RemoteLayout.PORTRAIT -> Modifier.fillMaxWidth()
+                RemoteLayout.PORTRAIT, RemoteLayout.WIDE -> Modifier.fillMaxWidth()
                 // The whole half: the panel centers on the image within it, wider than a poster.
                 RemoteLayout.LANDSCAPE -> Modifier.fillMaxSize()
-                RemoteLayout.WIDE -> Modifier
             },
         ) {
             // On the image, not its square: a poster is narrower, a wide image shorter.
             val box = RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble())
             val image = RemoteMetrics.imageSize(box, viewModel.metadata?.artworkAspectRatio).let { DpSize(it.widthDp.dp, it.heightDp.dp) }
+            // A failure is said here, whatever the TV does, with Play here when it offers it: over the image, or on a
+            // panel of its own when the image is too small.
+            val failure = model.failure
+            val playHere = viewModel.strings.get("playHere", "Play on this device").takeIf { model.canPlayHere }
+            val failureLayout = failure?.let { RemoteFailureLayout.of(image.width.value.toDouble(), image.height.value.toDouble()) }
+            val veiled = failureLayout == RemoteFailureLayout.VEIL
+            val skipRoom = failureLayout?.takeIf { model.showsSkip && skipBannerShows(viewModel) }
+                ?.skipBandRoom(artwork.height.value.toDouble(), image.height.value.toDouble()) ?: 0.0
+            // A panel taller than the artwork's box grows the slot upwards while the skip band shows: around its middle, the
+            // image and its band would come under the panel.
+            val place = if (skipRoom > 0 && !couched) Alignment.BottomCenter else Alignment.Center
             // The artwork's double tap seeks like the bar, so it rests when the bar does.
-            RemoteArtwork(viewModel, artwork, image, screen.imageHeaders, if (model.seekEnabled) Modifier.seekOnDoubleTap(viewModel) else Modifier)
+            val taps = if (model.seekEnabled) Modifier.seekOnDoubleTap(viewModel) else Modifier
+            RemoteArtwork(viewModel, artwork, image, veiled, screen.imageHeaders, Modifier.align(place).then(taps))
             // Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
-            // over it. Touches on the card stay on it.
-            if (viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo) {
+            // over it. Touches on the card stay on it. It waits under a failure's veil.
+            if (RemoteFailureLayout.showsTechnicalInfo(viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo, failureLayout)) {
                 Box(
                     (if (couched) Modifier.matchParentSize() else Modifier.size(artwork))
                         .padding(PlayerConstants.REMOTE_TECHNICAL_INFO_INSET_DP.dp),
@@ -262,25 +274,35 @@ private fun Slot(
                     )
                 }
             }
-            Box(Modifier.size(image).clip(RoundedCornerShape(8.dp))) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    // A failure is said on the image, whatever the TV does, with Play here when it offers it.
-                    model.failure?.let { message ->
-                        val playHere = viewModel.strings.get("playHere", "Play on this device").takeIf { model.canPlayHere }
-                        // Within the artwork, however small it is and however long the message: the button stays whole.
-                        RemoteFailureCard(message, playHere, screen::playHere, Modifier.weight(1f, fill = false))
-                    }
+            Box(Modifier.align(place).size(artwork), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(image).clip(RoundedCornerShape(8.dp))) {
+                    if (failure != null && veiled) RemoteFailureVeil(failure, playHere, skipRoom, screen::playHere, Modifier.matchParentSize())
                     // The segment skip rests with the bar too, as it did above it, and waits while Play here is there.
-                    RemoteSkipBanner(viewModel, enabled = model.seekEnabled, allowed = model.showsSkip)
-                }
-                // The chrome's pill, on the half that was tapped.
-                viewModel.doubleTapSeekForward?.let { forward ->
-                    Box(Modifier.matchParentSize(), contentAlignment = seekPillAlignment(forward)) {
-                        DoubleTapSeekPill(
-                            forward = forward,
-                            seconds = if (forward) viewModel.uiOptions.seekForwardSec else viewModel.uiOptions.seekBackwardSec,
-                        )
+                    RemoteSkipBanner(viewModel, enabled = model.seekEnabled, allowed = model.showsSkip, Modifier.align(Alignment.BottomCenter))
+                    // The chrome's pill, on the half that was tapped.
+                    viewModel.doubleTapSeekForward?.let { forward ->
+                        Box(Modifier.matchParentSize(), contentAlignment = seekPillAlignment(forward)) {
+                            DoubleTapSeekPill(
+                                forward = forward,
+                                seconds = if (forward) viewModel.uiOptions.seekForwardSec else viewModel.uiOptions.seekBackwardSec,
+                            )
+                        }
                     }
+                }
+            }
+            if (failure != null && !veiled) {
+                // At the bottom of the artwork's box, over the skip band when it shows; taller than the box, it grows
+                // the slot rather than losing its button.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = artwork.height)
+                        // Wide, the box beside the column has no gutter: the panel keeps the artwork's margin.
+                        .padding(horizontal = if (layout == RemoteLayout.WIDE) PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP.dp else 0.dp)
+                        .padding(bottom = skipRoom.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    RemoteFailurePanel(failure, playHere, screen::playHere)
                 }
             }
         }

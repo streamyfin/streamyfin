@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Cast
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -38,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,6 +53,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -60,10 +65,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteActive
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteFailureLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteMetrics
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteMore
@@ -107,16 +114,18 @@ internal fun RemoteHeader(viewModel: PlayerViewModel, model: RemoteScreenModel, 
 
 /**
  * The artwork, whole, in the box RemoteMetrics gives (a square, or couched the image's own shape), asked for with the
- * user's proxy headers; the image at [image], its own size in the box, with its own corners.
+ * user's proxy headers; the image at [image], its own size in the box, with its own corners. [blurred] under the veil
+ * of a failure; before Android 12, which has no blur, the image stays sharp under it.
  */
 @Composable
-internal fun RemoteArtwork(viewModel: PlayerViewModel, size: DpSize, image: DpSize, imageHeaders: Map<String, String>?, modifier: Modifier = Modifier) {
+internal fun RemoteArtwork(viewModel: PlayerViewModel, size: DpSize, image: DpSize, blurred: Boolean, imageHeaders: Map<String, String>?, modifier: Modifier = Modifier) {
+    val blur = if (blurred) Modifier.blur(PlayerConstants.REMOTE_FAILURE_BLUR_RADIUS_DP.dp) else Modifier
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         RemoteImage(
             url = viewModel.metadata?.artworkUri,
             headers = remoteImageHeaders(viewModel.metadata?.artworkHeaders, imageHeaders),
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(image).clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(image).clip(RoundedCornerShape(8.dp)).then(blur),
         )
     }
 }
@@ -200,12 +209,11 @@ internal fun RemoteBar(viewModel: PlayerViewModel, enabled: Boolean, inkToEdges:
  * Skip the segment the TV is in, as a band across the bottom of the artwork: the artwork's whole width, so a long
  * label in any language stays on one line (cut with an ellipsis past it; TalkBack reads it whole). Hidden in auto
  * mode, where the TV skips by itself, and while [allowed] is false. It fades in and out without moving the screen, the
- * artwork being there in every layout; a failure said above it moves with it. The last segment shown is kept for the
- * fade out.
+ * artwork being there in every layout. The last segment shown is kept for the fade out.
  */
 @Composable
 internal fun RemoteSkipBanner(viewModel: PlayerViewModel, enabled: Boolean, allowed: Boolean, modifier: Modifier = Modifier) {
-    val active = viewModel.activeSegment?.takeIf { allowed && it.skipMode != "auto" }
+    val active = viewModel.activeSegment?.takeIf { allowed && skipBannerShows(viewModel) }
     var shown by remember { mutableStateOf(active) }
     if (active != null && active != shown) shown = active
     AnimatedVisibility(visible = active != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier.fillMaxWidth()) {
@@ -214,34 +222,144 @@ internal fun RemoteSkipBanner(viewModel: PlayerViewModel, enabled: Boolean, allo
     }
 }
 
+/** Whether the TV is in a segment [RemoteSkipBanner] offers to skip. */
+internal fun skipBannerShows(viewModel: PlayerViewModel): Boolean = viewModel.activeSegment.let { it != null && it.skipMode != "auto" }
+
 /**
- * A failure said on the artwork, its message over Play here when it offers it: the message stays with its button in
- * every layout. Play here never rests with the bar: a failed send often leaves the TV stopped, the bar resting. The
- * button is laid out first and the message takes what height is left, cut with an ellipsis on a small artwork.
+ * A failure said over the image: the veil, the message in its middle and Play here under it when it offers it, in every
+ * layout. Play here never rests with the bar: a failed send often leaves the TV stopped, the bar resting. The capsule
+ * is laid out first and the message takes what height is left, cut with an ellipsis. [bottomRoomDp] stays free under
+ * them, for the skip band. Twin: RemoteFailureVeil in RemoteSlots.swift.
  */
 @Composable
-internal fun RemoteFailureCard(message: String, playHere: String?, onPlayHere: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
-        Text(
-            text = message,
-            color = Color.White,
-            fontSize = 14.sp,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .fillMaxWidth()
-                .background(RemoteSkipBannerBackground)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+internal fun RemoteFailureVeil(
+    message: String,
+    playHere: String?,
+    bottomRoomDp: Double,
+    onPlayHere: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .background(Color.Black.copy(alpha = PlayerConstants.REMOTE_FAILURE_VEIL_ALPHA))
+            .padding(PlayerConstants.REMOTE_FAILURE_VEIL_GAP_DP.dp)
+            .padding(bottom = bottomRoomDp.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(PlayerConstants.REMOTE_FAILURE_VEIL_GAP_DP.dp, Alignment.CenterVertically),
+    ) {
+        FailureMessage(
+            message,
+            size = PlayerConstants.REMOTE_FAILURE_MESSAGE_SP,
+            line = PlayerConstants.REMOTE_FAILURE_MESSAGE_LINE_SP,
+            weight = FontWeight.SemiBold,
+            maxLines = PlayerConstants.REMOTE_FAILURE_MESSAGE_MAX_LINES,
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = PlayerConstants.REMOTE_FAILURE_MESSAGE_MAX_WIDTH_DP.dp),
+        )
+        if (playHere != null) PlayHereCapsule(playHere, fill = Color.White, ink = Color.Black, onClick = onPlayHere)
+    }
+}
+
+/**
+ * The same failure where the image is too small for the veil (RemoteFailureLayout): a panel of its own, as wide as the
+ * place it is given. Twin: RemoteFailurePanel in RemoteSlots.swift.
+ */
+@Composable
+internal fun RemoteFailurePanel(message: String, playHere: String?, onPlayHere: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            // Upright, the scrolling column gives no height limit, and the message's weight needs one or it gets nothing.
+            .heightIn(max = LocalConfiguration.current.screenHeightDp.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PlayerConstants.REMOTE_FAILURE_PANEL_RADIUS_DP.dp))
+            .background(Color.Black.copy(alpha = PlayerConstants.REMOTE_FAILURE_PANEL_ALPHA))
+            .padding(PlayerConstants.REMOTE_FAILURE_PANEL_PADDING_DP.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(PlayerConstants.REMOTE_FAILURE_PANEL_GAP_DP.dp),
+    ) {
+        FailureMessage(
+            message,
+            size = PlayerConstants.REMOTE_FAILURE_PANEL_MESSAGE_SP,
+            line = PlayerConstants.REMOTE_FAILURE_PANEL_MESSAGE_LINE_SP,
+            weight = null,
+            maxLines = PlayerConstants.REMOTE_FAILURE_PANEL_MESSAGE_MAX_LINES,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (playHere != null) {
-            ArtworkBand(playHere, enabled = true, icon = null, maxLines = PlayerConstants.REMOTE_PLAY_HERE_MAX_LINES, onClick = onPlayHere)
+            PlayHereCapsule(
+                playHere,
+                fill = Color.White.copy(alpha = PlayerConstants.REMOTE_PLAY_HERE_FILL_ALPHA),
+                ink = Color.White,
+                onClick = onPlayHere,
+            )
         }
     }
 }
 
-/** A band across the artwork's width, the skip's and Play here's: [maxLines] lines, cut with an ellipsis past them. */
+/** A failure's message: [size] in sp, shrunk to fit [maxLines] but never under its size at 100 %, then cut with an ellipsis. */
 @Composable
-private fun ArtworkBand(label: String, enabled: Boolean, icon: ImageVector?, maxLines: Int = 1, onClick: () -> Unit) {
+private fun FailureMessage(message: String, size: Int, line: Int, weight: FontWeight?, maxLines: Int, modifier: Modifier = Modifier) {
+    val scaled = with(LocalDensity.current) { size.sp.toDp().value.toDouble() }
+    val minShare = RemoteFailureLayout.messageMinShare(size.toDouble(), scaled)
+    Text(
+        text = message,
+        color = Color.White,
+        autoSize = TextAutoSize.StepBased(minFontSize = (size * minShare).sp, maxFontSize = size.sp, stepSize = 0.5.sp),
+        // A share of the size, so the lines close up as it shrinks.
+        lineHeight = (line.toFloat() / size).em,
+        fontWeight = weight,
+        textAlign = TextAlign.Center,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+// The play triangle, and the air its drawing keeps in its box on each side, which the capsule's margins do not add to.
+private val PlayHereIconSize = 24.dp
+private val PlayHereIconStartAir = 8.dp
+private val PlayHereIconEndAir = 5.dp
+
+/** Play here: a triangle and its label, on one line, shrunk to half its size before it takes a second one. */
+@Composable
+private fun PlayHereCapsule(label: String, fill: Color, ink: Color, onClick: () -> Unit) {
+    // Only once the smallest size is still too long for one line.
+    var wraps by remember(label) { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .heightIn(min = RemoteButton)
+            .clip(RoundedCornerShape(PlayerConstants.REMOTE_PLAY_HERE_RADIUS_DP.dp))
+            .background(fill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(
+                start = PlayerConstants.REMOTE_PLAY_HERE_START_DP.dp - PlayHereIconStartAir,
+                end = PlayerConstants.REMOTE_PLAY_HERE_END_DP.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
+    ) {
+        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ink, modifier = Modifier.size(PlayHereIconSize))
+        Spacer(Modifier.width(PlayerConstants.REMOTE_PLAY_HERE_ICON_GAP_DP.dp - PlayHereIconEndAir))
+        Text(
+            text = label,
+            color = ink,
+            fontWeight = FontWeight.SemiBold,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = PlayerConstants.REMOTE_PLAY_HERE_LABEL_MIN_SP.sp,
+                maxFontSize = PlayerConstants.REMOTE_PLAY_HERE_LABEL_SP.sp,
+                stepSize = 0.5.sp,
+            ),
+            maxLines = if (wraps) PlayerConstants.REMOTE_PLAY_HERE_MAX_LINES else 1,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!wraps && it.hasVisualOverflow) wraps = true },
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+/** The skip's band across the artwork's width: one line, cut with an ellipsis past it. */
+@Composable
+private fun ArtworkBand(label: String, enabled: Boolean, icon: ImageVector, onClick: () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -253,8 +371,7 @@ private fun ArtworkBand(label: String, enabled: Boolean, icon: ImageVector?, max
             .background(RemoteSkipBannerBackground)
             // TalkBack reaches the button through enabled, not through inert.
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            // Wrapped, the lines keep the message's air above and below.
-            .padding(horizontal = 12.dp, vertical = if (maxLines > 1) 8.dp else 0.dp),
+            .padding(horizontal = 12.dp),
     ) {
         Text(
             text = label,
@@ -262,14 +379,12 @@ private fun ArtworkBand(label: String, enabled: Boolean, icon: ImageVector?, max
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
-            maxLines = maxLines,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (icon != null) {
-            Spacer(Modifier.width(6.dp))
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        }
+        Spacer(Modifier.width(6.dp))
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
 }
 

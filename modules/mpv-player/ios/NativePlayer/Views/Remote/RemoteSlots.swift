@@ -43,11 +43,13 @@ struct RemoteHeader: View {
 }
 
 /// The artwork, whole, in the box RemoteMetrics gives (a square, or couched the image's own shape); the image at
-/// `image`, its own size in the box, with its own corners. Twin: RemoteArtwork in RemoteSlots.kt.
+/// `image`, its own size in the box, with its own corners; `blurred` under the veil of a failure. Twin: RemoteArtwork
+/// in RemoteSlots.kt.
 struct RemoteArtwork: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	let size: CGSize
 	let image: CGSize
+	let blurred: Bool
 
 	var body: some View {
 		ZStack {
@@ -60,6 +62,8 @@ struct RemoteArtwork: View {
 				}
 				.scaledToFit()
 				.frame(width: image.width, height: image.height)
+				// Opaque: the blur would fade the image's edges otherwise.
+				.blur(radius: blurred ? PlayerConstants.remoteFailureBlurRadius : 0, opaque: blurred)
 				.clipShape(RoundedRectangle(cornerRadius: 8))
 			}
 		}
@@ -72,13 +76,18 @@ struct RemoteArtwork: View {
 /// Skip the segment the TV is in, as a band across the bottom of the artwork: the artwork's whole width, so a long
 /// label in any language stays on one line (cut with an ellipsis past it; VoiceOver reads it whole). Hidden in auto
 /// mode, where the TV skips by itself, and while `allowed` is false. It fades in and out without moving the screen, the
-/// artwork being there in every layout; a failure said above it moves with it.
+/// artwork being there in every layout.
 struct RemoteSkipBanner: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	let allowed: Bool
 
+	/// Whether the TV is in a segment the band offers to skip.
+	static func shows(_ viewModel: PlayerViewModel) -> Bool {
+		viewModel.activeSegment.map { $0.skipMode != "auto" } ?? false
+	}
+
 	var body: some View {
-		let segment = allowed ? viewModel.activeSegment.flatMap { $0.skipMode == "auto" ? nil : $0 } : nil
+		let segment = allowed && Self.shows(viewModel) ? viewModel.activeSegment : nil
 		ZStack {
 			if let segment {
 				RemoteArtworkBand(label: viewModel.skipLabel(for: segment.type), icon: "forward.fill") {
@@ -91,39 +100,141 @@ struct RemoteSkipBanner: View {
 	}
 }
 
-/// A failure said on the artwork, its message over Play here when it offers it: the message stays with its button in
+/// A failure said over the image: the veil, the message in its middle and Play here under it when it offers it, in
 /// every layout. Play here never rests with the bar: a failed send often leaves the TV stopped, the bar resting. The
-/// bands are laid out first and the message takes what height is left, cut with an ellipsis on a small artwork.
-struct RemoteFailureCard: View {
+/// capsule is laid out first and the message takes what height is left, cut with an ellipsis. Twin: RemoteFailureVeil
+/// in RemoteSlots.kt.
+struct RemoteFailureVeil: View {
 	let message: String
 	let playHere: String?
+	/// Kept free under the text, for the skip band.
+	let bottomRoom: CGFloat
 	let onPlayHere: () -> Void
+	@ScaledMetric(relativeTo: .headline) private var size = CGFloat(PlayerConstants.remoteFailureMessageSize)
 
 	var body: some View {
-		VStack(spacing: 0) {
-			Text(message)
-				.font(.subheadline)
-				.foregroundStyle(.white)
-				.truncationMode(.tail)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 12)
-				.padding(.vertical, 8)
-				.remoteSmokedGlass()
-				.layoutPriority(-1)
-			if let playHere {
-				RemoteArtworkBand(
-					label: playHere, icon: nil, lines: PlayerConstants.remotePlayHereMaxLines, action: onPlayHere
-				)
+		ZStack {
+			// The double tap on the artwork goes through it.
+			Color.black.opacity(PlayerConstants.remoteFailureVeilOpacity)
+				.allowsHitTesting(false)
+			VStack(spacing: PlayerConstants.remoteFailureVeilGap) {
+				Text(message)
+					.font(.system(size: size, weight: .semibold))
+					.lineSpacing(remoteLeading(
+						size, .semibold, PlayerConstants.remoteFailureMessageLine / PlayerConstants.remoteFailureMessageSize
+					))
+					.foregroundStyle(.white)
+					.multilineTextAlignment(.center)
+					.lineLimit(PlayerConstants.remoteFailureMessageMaxLines)
+					.minimumScaleFactor(CGFloat(RemoteFailureLayout.messageMinShare(
+						size: PlayerConstants.remoteFailureMessageSize, scaled: Double(size)
+					)))
+					.frame(maxWidth: PlayerConstants.remoteFailureMessageMaxWidth)
+					.allowsHitTesting(false)
+				if let playHere {
+					RemotePlayHereCapsule(label: playHere, fill: .white, ink: .black, action: onPlayHere)
+						.layoutPriority(1)
+				}
 			}
+			.padding(PlayerConstants.remoteFailureVeilGap)
+			.padding(.bottom, bottomRoom)
 		}
 	}
 }
 
-/// A band across the artwork's width, the skip's and Play here's: `lines` lines, cut with an ellipsis past them.
+/// The same failure where the image is too small for the veil (RemoteFailureLayout): a panel of its own, as wide as the
+/// place it is given. Twin: RemoteFailurePanel in RemoteSlots.kt.
+struct RemoteFailurePanel: View {
+	let message: String
+	let playHere: String?
+	let onPlayHere: () -> Void
+	@ScaledMetric(relativeTo: .subheadline) private var size = CGFloat(PlayerConstants.remoteFailurePanelMessageSize)
+
+	var body: some View {
+		VStack(spacing: PlayerConstants.remoteFailurePanelGap) {
+			Text(message)
+				.font(.system(size: size))
+				.lineSpacing(remoteLeading(
+					size, .regular, PlayerConstants.remoteFailurePanelMessageLine / PlayerConstants.remoteFailurePanelMessageSize
+				))
+				.foregroundStyle(.white)
+				.multilineTextAlignment(.center)
+				.lineLimit(PlayerConstants.remoteFailurePanelMessageMaxLines)
+				.minimumScaleFactor(CGFloat(RemoteFailureLayout.messageMinShare(
+					size: PlayerConstants.remoteFailurePanelMessageSize, scaled: Double(size)
+				)))
+			if let playHere {
+				RemotePlayHereCapsule(
+					label: playHere, fill: .white.opacity(PlayerConstants.remotePlayHereFillOpacity), ink: .white, action: onPlayHere
+				)
+				.layoutPriority(1)
+			}
+		}
+		.padding(PlayerConstants.remoteFailurePanelPadding)
+		.frame(maxWidth: .infinity)
+		.background(
+			Color.black.opacity(PlayerConstants.remoteFailurePanelOpacity),
+			in: RoundedRectangle(cornerRadius: PlayerConstants.remoteFailurePanelRadius)
+		)
+	}
+}
+
+/// What to add between two lines of the system font at `size` so each takes `share` of its size.
+private func remoteLeading(_ size: CGFloat, _ weight: UIFont.Weight, _ share: Double) -> CGFloat {
+	max(size * CGFloat(share) - UIFont.systemFont(ofSize: size, weight: weight).lineHeight, 0)
+}
+
+/// Play here: a triangle and its label, on one line, shrunk to half its size before it takes a second one.
+private struct RemotePlayHereCapsule: View {
+	let label: String
+	let fill: Color
+	let ink: Color
+	let action: () -> Void
+	@ScaledMetric(relativeTo: .callout) private var size = CGFloat(PlayerConstants.remotePlayHereLabelSize)
+
+	var body: some View {
+		Button(action: action) {
+			HStack(spacing: PlayerConstants.remotePlayHereIconGap) {
+				Image(systemName: "play.fill")
+					.font(.system(size: 13, weight: .semibold))
+					.accessibilityHidden(true)
+				ViewThatFits(in: .horizontal) {
+					text(size)
+					// As wide as the capsule lets it be, and there only if the label fits it at its smallest size.
+					text(size * PlayerConstants.remotePlayHereLabelMinShare)
+						.hidden()
+						.frame(maxWidth: .infinity, minHeight: UIFont.systemFont(ofSize: size, weight: .semibold).lineHeight)
+						.overlay(text(size).minimumScaleFactor(PlayerConstants.remotePlayHereLabelMinShare))
+					text(size, lines: PlayerConstants.remotePlayHereMaxLines)
+						// A word longer than its line still shrinks rather than being cut.
+						.minimumScaleFactor(PlayerConstants.remotePlayHereLabelMinShare)
+				}
+			}
+			.foregroundStyle(ink)
+			.padding(.leading, PlayerConstants.remotePlayHereStart)
+			.padding(.trailing, PlayerConstants.remotePlayHereEnd)
+			.padding(.vertical, 8)
+			.frame(minHeight: remoteButton)
+			.background(fill, in: RoundedRectangle(cornerRadius: PlayerConstants.remotePlayHereRadius))
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel(label)
+	}
+
+	private func text(_ size: CGFloat, lines: Int = 1) -> some View {
+		Text(label)
+			.font(.system(size: size, weight: .semibold))
+			.lineLimit(lines)
+			.multilineTextAlignment(.center)
+			.truncationMode(.tail)
+	}
+}
+
+/// The skip's band across the artwork's width: one line, cut with an ellipsis past it.
 private struct RemoteArtworkBand: View {
 	let label: String
-	let icon: String?
-	var lines = 1
+	let icon: String
 	let action: () -> Void
 
 	var body: some View {
@@ -131,26 +242,19 @@ private struct RemoteArtworkBand: View {
 			HStack(spacing: 6) {
 				Text(label)
 					.font(.subheadline.weight(.semibold))
-					.lineLimit(lines)
-					.multilineTextAlignment(.center)
+					.lineLimit(1)
 					.truncationMode(.tail)
-				if let icon {
-					Image(systemName: icon)
-						.font(.system(size: 12, weight: .semibold))
-						.accessibilityHidden(true)
-				}
+				Image(systemName: icon)
+					.font(.system(size: 12, weight: .semibold))
+					.accessibilityHidden(true)
 			}
 			.foregroundStyle(.white)
 			.padding(.horizontal, 12)
-			// Wrapped, the lines keep the message's air above and below.
-			.padding(.vertical, lines > 1 ? 8 : 0)
 			.frame(maxWidth: .infinity, minHeight: PlayerConstants.remoteSkipBannerHeight)
 			.remoteSmokedGlass()
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
-		// Whole, whatever the message above it leaves.
-		.fixedSize(horizontal: false, vertical: true)
 	}
 }
 

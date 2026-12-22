@@ -126,8 +126,8 @@ object RemoteMetrics {
     }
 
     /**
-     * The image itself in [box], scaled to fit: the failure and skip bands lie on it, never past it. An unknown or
-     * impossible [aspectRatio] fills the box; couched, the box has the image's shape already.
+     * The image itself in [box], scaled to fit: the failure's veil and the skip band lie on it, never past it. An
+     * unknown or impossible [aspectRatio] fills the box; couched, the box has the image's shape already.
      */
     fun imageSize(box: RemoteBox, aspectRatio: Double?): RemoteBox {
         val ratio = aspectRatio?.takeIf { it.isFinite() && it > 0 } ?: return box
@@ -167,6 +167,41 @@ object RemoteMetrics {
             RemoteTopBarEnd.TRACK_BUTTON -> PlayerConstants.REMOTE_TRACK_BUTTON_INK_INSET_DP
             RemoteTopBarEnd.TARGET -> 0.0
         }
+}
+
+/**
+ * Where a failure is said: on a veil over the image, or, under an image too small for the message and its capsule, on
+ * a panel as wide as the image's place. Twin: RemoteFailureLayout in RemoteLayout.swift.
+ */
+enum class RemoteFailureLayout {
+    VEIL, PANEL;
+
+    /**
+     * What the failure leaves free at its bottom while the skip band shows on the image's bottom edge: the band, and for
+     * the panel, at the bottom of the artwork's box, the space under an image shorter than the box.
+     */
+    fun skipBandRoom(artworkHeightDp: Double, imageHeightDp: Double): Double =
+        PlayerConstants.REMOTE_SKIP_BANNER_HEIGHT_DP + if (this == PANEL) (artworkHeightDp - imageHeightDp) / 2 else 0.0
+
+    companion object {
+        fun of(imageWidthDp: Double, imageHeightDp: Double): RemoteFailureLayout =
+            if (imageWidthDp < PlayerConstants.REMOTE_FAILURE_VEIL_MIN_WIDTH_DP ||
+                imageHeightDp < PlayerConstants.REMOTE_FAILURE_VEIL_MIN_HEIGHT_DP
+            ) {
+                PANEL
+            } else {
+                VEIL
+            }
+
+        /** The technical info card, once [asked] for, waits under a veil: the two texts would mix. [failure]: null when none. */
+        fun showsTechnicalInfo(asked: Boolean, failure: RemoteFailureLayout?): Boolean = asked && failure != VEIL
+
+        /**
+         * How far a message too long for its lines shrinks: from [scaled], its size at the phone's text size, down to
+         * [size], its size at 100 %. 1 at 100 % and under: it keeps its size.
+         */
+        fun messageMinShare(size: Double, scaled: Double): Double = minOf(1.0, size / scaled)
+    }
 }
 
 /**

@@ -115,8 +115,8 @@ enum RemoteMetrics {
 		return RemoteBox(width: maxHeight * ratio, height: maxHeight)
 	}
 
-	/// The image itself in `box`, scaled to fit: the failure and skip bands lie on it, never past it. An unknown or
-	/// impossible `aspectRatio` fills the box; couched, the box has the image's shape already.
+	/// The image itself in `box`, scaled to fit: the failure's veil and the skip band lie on it, never past it. An
+	/// unknown or impossible `aspectRatio` fills the box; couched, the box has the image's shape already.
 	static func imageSize(box: RemoteBox, aspectRatio: Double?) -> RemoteBox {
 		guard let ratio = aspectRatio, ratio.isFinite, ratio > 0 else { return box }
 		// Narrower than the box's shape, the height binds; otherwise the width does.
@@ -157,6 +157,36 @@ enum RemoteMetrics {
 		case .target: trailing = 0
 		}
 		return (PlayerConstants.remoteChevronInkInset, trailing)
+	}
+}
+
+/// Where a failure is said: on a veil over the image, or, under an image too small for the message and its capsule, on
+/// a panel as wide as the image's place. Twin: RemoteFailureLayout in RemoteLayout.kt.
+enum RemoteFailureLayout: Equatable {
+	case veil
+	case panel
+
+	/// What the failure leaves free at its bottom while the skip band shows on the image's bottom edge: the band, and for
+	/// the panel, at the bottom of the artwork's box, the space under an image shorter than the box.
+	func skipBandRoom(artworkHeight: Double, imageHeight: Double) -> Double {
+		PlayerConstants.remoteSkipBannerHeight + (self == .panel ? (artworkHeight - imageHeight) / 2 : 0)
+	}
+
+	static func of(imageWidth: Double, imageHeight: Double) -> RemoteFailureLayout {
+		let roomy = imageWidth >= PlayerConstants.remoteFailureVeilMinWidth
+			&& imageHeight >= PlayerConstants.remoteFailureVeilMinHeight
+		return roomy ? .veil : .panel
+	}
+
+	/// The technical info card, once `asked` for, waits under a veil: the two texts would mix. `failure`: nil when none.
+	static func showsTechnicalInfo(asked: Bool, failure: RemoteFailureLayout?) -> Bool {
+		asked && failure != .veil
+	}
+
+	/// How far a message too long for its lines shrinks: from `scaled`, its size at the phone's text size, down to
+	/// `size`, its size at 100 %. 1 at 100 % and under: it keeps its size.
+	static func messageMinShare(size: Double, scaled: Double) -> Double {
+		min(1, size / scaled)
 	}
 }
 

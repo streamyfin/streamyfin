@@ -18,6 +18,10 @@ import UIKit
 /// `-RemotePlayerProbeTintDelay <s>` opens the screen neutral and sends the tint that many seconds later, as JS
 /// does once it has the artwork's colors, so the fade can be watched. `-RemotePlayerProbeNoChapters YES` plays an
 /// item without chapters (the remote "more" menu with nothing in it), as Android's `--ez chapters false`.
+/// `-RemotePlayerProbeTitle <title>` and `-RemotePlayerProbeArtworkShape <width over height>` give the item another
+/// title and its artwork's shape, as JS sends it. `-RemotePlayerProbePlayHereLabel <label>` fails a send and shows it
+/// with Play here under that label; empty, the message alone. `-RemotePlayerProbeIntro YES` makes the whole item an
+/// intro, for the skip band.
 enum RemotePlayerProbe {
 	static let launchArgument = "RemotePlayerProbe"
 	static let notification = "expo.modules.mpvplayer.REMOTE_PLAYER_PROBE"
@@ -34,7 +38,15 @@ enum RemotePlayerProbe {
 	static let headerNameArgument = "RemotePlayerProbeHeaderName"
 	static let headerValueArgument = "RemotePlayerProbeHeaderValue"
 	static let noChaptersArgument = "RemotePlayerProbeNoChapters"
+	static let titleArgument = "RemotePlayerProbeTitle"
+	static let artworkShapeArgument = "RemotePlayerProbeArtworkShape"
+	static let playHereLabelArgument = "RemotePlayerProbePlayHereLabel"
+	static let introArgument = "RemotePlayerProbeIntro"
+	private static let introEndSec: Double = 3_600
 
+	private static let server = ReceiverServer(
+		serverAddress: "https://probe.invalid", accessToken: "probe", userId: "probe", receiverName: target
+	)
 	private static var current: RemotePlayerSession?
 	private static var cancelPositionLog: (() -> Void)?
 	private static let log: (String) -> Void = { Logger.shared.log($0, type: "RemotePlayerProbe") }
@@ -56,6 +68,7 @@ enum RemotePlayerProbe {
 		let onSession = RemotePlayback.shared.engine
 		let playback: RemotePlayback
 		let engine: ChromeEngine
+		var fakeTV: RemoteEngine?
 		if let onSession {
 			playback = .shared
 			engine = onSession
@@ -68,9 +81,8 @@ enum RemotePlayerProbe {
 			// A holder of its own, its session made up: the screen borrows the fake as it would the Cast engine, and
 			// the fake stops only when that session ends, after the screen handed it back.
 			playback = RemotePlayback(engineFactory: { _ in logging })
-			playback.setServer(
-				ReceiverServer(serverAddress: "https://probe.invalid", accessToken: "probe", userId: "probe", receiverName: target)
-			)
+			playback.setServer(server)
+			fakeTV = logging
 			playback.targetChanged(connected: true, suspended: false)
 			engine = logging
 		}
@@ -93,13 +105,18 @@ enum RemotePlayerProbe {
 		// Every slot the screen draws from its config is filled, so the proof can hold each layout to the mockups
 		// (same config as Android's RemotePlayerProbe.config()). The artwork comes from the bench's server.
 		let metadata = MetadataRecord()
-		metadata.title = title
+		let itemTitle = UserDefaults.standard.string(forKey: titleArgument) ?? title
+		metadata.title = itemTitle
 		metadata.subtitle = "S1 E1, Bench"
 		// The item the TV holds, as every config of ours says: the screen counts only its own item's playback.
 		metadata.itemId = onSession?.currentItemId ?? (ending ? "fake-short" : FakeRemoteEngine.defaultItems.first?.id)
 		let defaults = UserDefaults.standard
 		metadata.artworkUri = defaults.string(forKey: artworkArgument)
+		let shape = defaults.double(forKey: artworkShapeArgument)
+		if shape > 0 { metadata.artworkAspectRatio = shape }
 		config.metadata = metadata
+		let playHereLabel = defaults.string(forKey: playHereLabelArgument)
+		if let playHereLabel, !playHereLabel.isEmpty { config.ui.strings = ["playHere": playHereLabel] }
 		let tintDelay = defaults.double(forKey: tintDelayArgument)
 		var lateTint: RemoteTintRecord?
 		if let parts = defaults.string(forKey: tintArgument)?.split(separator: ","), parts.count == 3 {
@@ -119,6 +136,12 @@ enum RemotePlayerProbe {
 			chapter.name = name
 			chapter.startSec = start
 			return chapter
+		}
+		if defaults.bool(forKey: introArgument) {
+			let intro = MediaSegmentRecord()
+			intro.type = "Intro"
+			intro.endSec = introEndSec
+			config.segments = [intro]
 		}
 		let tracks = TrackMenusRecord()
 		tracks.audio = [track("English", 1, selected: true), track("French", 2, selected: false)]
@@ -143,6 +166,15 @@ enum RemotePlayerProbe {
 		do {
 			try session.present(config: config) {
 				log("presented: \(title) on \(onSession == nil ? target : "the session's engine")")
+				guard let playHereLabel, let fakeTV else { return }
+				let refused = ReceiverPlayRequest(items: [ReceiverItem(id: PlayerConstants.fakeRemoteFailId)])
+				fakeTV.load(server: server, request: refused) { _ in
+					log("send failed")
+					let failure = RemotePlayerFailureRecord()
+					failure.message = "\(itemTitle) could not play there."
+					failure.canPlayHere = !playHereLabel.isEmpty
+					session.showFailure(failure)
+				}
 			}
 		} catch {
 			session.teardownImmediately()

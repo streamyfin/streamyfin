@@ -52,10 +52,38 @@ enum PlayerConstants {
 	/// The segment skip's band across the bottom of the remote artwork, at least this tall.
 	/// Android: REMOTE_SKIP_BANNER_HEIGHT_DP.
 	static let remoteSkipBannerHeight: Double = 44
-	/// Play here's band wraps to this many lines: whole at the largest text sizes. Android: REMOTE_PLAY_HERE_MAX_LINES.
+	/// A failure said on the image: a veil this dark over it, the image blurred under it, the message in its middle and
+	/// Play here under it in a white capsule. An image smaller than this has no room for them: a panel as wide as the
+	/// image's place says it instead. A message past its lines shrinks, never under its size at 100 %
+	/// (RemoteFailureLayout.messageMinShare). Android: REMOTE_FAILURE_*.
+	static let remoteFailureVeilMinWidth: Double = 280
+	static let remoteFailureVeilMinHeight: Double = 220
+	static let remoteFailureVeilOpacity: Double = 0.62
+	static let remoteFailureBlurRadius: Double = 7
+	static let remoteFailureVeilGap: Double = 16
+	static let remoteFailureMessageSize: Double = 17
+	static let remoteFailureMessageLine: Double = 22
+	static let remoteFailureMessageMaxLines = 3
+	static let remoteFailureMessageMaxWidth: Double = 300
+	static let remoteFailurePanelOpacity: Double = 0.85
+	static let remoteFailurePanelRadius: Double = 14
+	static let remoteFailurePanelPadding: Double = 12
+	static let remoteFailurePanelGap: Double = 10
+	static let remoteFailurePanelMessageSize: Double = 15
+	static let remoteFailurePanelMessageLine: Double = 20
+	static let remoteFailurePanelMessageMaxLines = 3
+	/// Play here's capsule, at least the small button's height: its corners, its margins, the gap after the triangle,
+	/// and its label, which shrinks on one line down to this share before it wraps to remotePlayHereMaxLines.
+	/// Android: REMOTE_PLAY_HERE_*.
+	static let remotePlayHereRadius: Double = 24
+	static let remotePlayHereStart: Double = 18
+	static let remotePlayHereEnd: Double = 22
+	static let remotePlayHereIconGap: Double = 9
+	static let remotePlayHereLabelSize: Double = 16
+	static let remotePlayHereLabelMinShare: Double = 0.5
 	static let remotePlayHereMaxLines = 2
-	/// The Continue pill under the next episode, at least the small button's height: white at this opacity over
-	/// the tint. Android: REMOTE_PLAY_HERE_FILL_ALPHA.
+	/// The Continue pill under the next episode, at least the small button's height, and Play here's capsule on the
+	/// panel: white at this opacity. Android: REMOTE_PLAY_HERE_FILL_ALPHA.
 	static let remotePlayHereFillOpacity: Double = 0.18
 	/// The next episode's card at the end of the list the TV got: its 16:9 image is this wide.
 	/// Android: REMOTE_NEXT_UP_IMAGE_WIDTH_DP.

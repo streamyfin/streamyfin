@@ -166,42 +166,57 @@ struct RemotePlayerRootView: View {
 		case .header:
 			RemoteHeader(viewModel: viewModel, model: model)
 		case .artwork:
-			ZStack {
+			// A failure is said here, whatever the TV does, with Play here when it offers it: over the image, or on a panel
+			// of its own when the image is too small.
+			let failure = model.failure
+			let playHere = model.canPlayHere ? viewModel.str("playHere", "Play on this device") : nil
+			let failureLayout = failure.map { _ in
+				RemoteFailureLayout.of(imageWidth: slots.image.width, imageHeight: slots.image.height)
+			}
+			let veiled = failureLayout == .veil
+			let skipRoom = model.showsSkip && RemoteSkipBanner.shows(viewModel)
+				? failureLayout?.skipBandRoom(artworkHeight: artwork.height, imageHeight: slots.image.height) ?? 0 : 0
+			// A panel taller than the artwork's box grows the slot upwards while the skip band shows: around its middle, the
+			// image and its band would come under the panel.
+			ZStack(alignment: skipRoom > 0 && !couched ? .bottom : .center) {
 				// The artwork's double tap seeks like the bar, so it rests when the bar does.
-				RemoteArtwork(viewModel: viewModel, size: artwork, image: slots.image)
+				RemoteArtwork(viewModel: viewModel, size: artwork, image: slots.image, blurred: veiled)
 					.overlay { if model.seekEnabled { artworkTaps } }
 				// Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
-				// over it.
-				if technicalInfoVisible {
+				// over it. It waits under a failure's veil.
+				if RemoteFailureLayout.showsTechnicalInfo(asked: technicalInfoVisible, failure: failureLayout) {
 					TechnicalInfoOverlay(viewModel: viewModel, compactWidth: slots.infoWidth, reportsShown: false)
 						.padding(Self.infoInset)
 						.frame(width: couched ? nil : artwork.width, height: couched ? nil : artwork.height)
 				}
 				Color.clear
+					.overlay {
+						if let failure, veiled {
+							RemoteFailureVeil(message: failure, playHere: playHere, bottomRoom: skipRoom, onPlayHere: screen.playHere)
+						}
+					}
 					.overlay { if model.seekEnabled { seekPill } }
 					.overlay(alignment: .bottom) {
-						VStack(spacing: 0) {
-							// A failure is said on the image, whatever the TV does, with Play here when it offers it. Within
-							// the artwork however small it is and however long the message: the bands keep their height.
-							if let failure = model.failure {
-								RemoteFailureCard(
-									message: failure,
-									playHere: model.canPlayHere ? viewModel.str("playHere", "Play on this device") : nil,
-									onPlayHere: screen.playHere
-								)
-								.layoutPriority(-1)
-							}
-							// The segment skip rests with the bar too, as it did above it, and waits while Play here is there.
-							RemoteSkipBanner(viewModel: viewModel, allowed: model.showsSkip)
-								.remoteInert(!model.seekEnabled)
-						}
+						// The segment skip rests with the bar too, as it did above it, and waits while Play here is there.
+						RemoteSkipBanner(viewModel: viewModel, allowed: model.showsSkip)
+							.remoteInert(!model.seekEnabled)
 					}
 					// On the image, not its square: a poster is narrower, a wide image shorter.
 					.frame(width: slots.image.width, height: slots.image.height)
 					.clipShape(RoundedRectangle(cornerRadius: 8))
+					.frame(width: artwork.width, height: artwork.height)
+				if let failure, !veiled {
+					// At the bottom of the artwork's box, over the skip band when it shows; taller than the box, it grows the
+					// slot rather than losing its button.
+					RemoteFailurePanel(message: failure, playHere: playHere, onPlayHere: screen.playHere)
+						.padding(.bottom, skipRoom)
+						// Wide, the box beside the column has no gutter: the panel keeps the artwork's margin.
+						.padding(.horizontal, layout == .wide ? Self.padding : 0)
+						.frame(minHeight: artwork.height, alignment: .bottom)
+				}
 			}
 			// Couched, the whole half: the panel centers on the image within it, wider than a poster.
-			.frame(maxWidth: layout == .portrait || couched ? .infinity : nil, maxHeight: couched ? .infinity : nil)
+			.frame(maxWidth: .infinity, maxHeight: couched ? .infinity : nil)
 		case .titles:
 			// Couched, the title's capitals start level with the image's top.
 			RemoteTitles(viewModel: viewModel, capsAtTop: couched)

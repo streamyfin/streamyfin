@@ -4,6 +4,8 @@ import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 // The remote screen picks its layout from the window's size class, never from the device model, and the
 // artwork gives up its height before any text or control is cut. Same cases as iOS's RemoteLayoutTests.
@@ -331,6 +333,70 @@ class RemoteLayoutTest {
         val image = RemoteMetrics.imageSize(couched, 2.0 / 3.0)
         assertEquals(couched.widthDp, image.widthDp, 1e-9)
         assertEquals(couched.heightDp, image.heightDp, 1e-9)
+    }
+
+    // A failure is said on a veil over the image; under an image too narrow or too short for the message and its
+    // capsule, on a panel as wide as the image's place.
+    @Test
+    fun theFailureVeilNeedsRoom() {
+        for ((size, expected) in listOf(
+            (280.0 to 220.0) to RemoteFailureLayout.VEIL,
+            (279.0 to 420.0) to RemoteFailureLayout.PANEL,
+            (420.0 to 219.0) to RemoteFailureLayout.PANEL,
+            (96.0 to 96.0) to RemoteFailureLayout.PANEL,
+            (420.0 to 420.0) to RemoteFailureLayout.VEIL,
+            (280.0 to 420.0) to RemoteFailureLayout.VEIL,
+        )) {
+            assertEquals("$size", expected, RemoteFailureLayout.of(size.first, size.second))
+        }
+    }
+
+    // A long title at the largest text sizes: the panel gives the message as many lines as the veil, or it would cut what
+    // says the send failed.
+    @Test
+    fun thePanelSaysAsMuchAsTheVeil() {
+        assertEquals(3, PlayerConstants.REMOTE_FAILURE_PANEL_MESSAGE_MAX_LINES)
+        assertEquals(3, PlayerConstants.REMOTE_FAILURE_MESSAGE_MAX_LINES)
+    }
+
+    // Still too long, the message shrinks, but never under its size at 100 %: there, and below it, nothing shrinks.
+    @Test
+    fun theFailureMessageNeverShrinksUnderItsPlainSize() {
+        for ((scaled, expected) in listOf(15.0 to 1.0, 30.0 to 0.5, 20.0 to 0.75, 13.0 to 1.0)) {
+            assertEquals("$scaled", expected, RemoteFailureLayout.messageMinShare(15.0, scaled), 0.0)
+        }
+    }
+
+    // Without Play here the skip band stays on the image's bottom edge: the veil's text keeps clear of it, and the
+    // panel, at the bottom of a square box a wide image does not fill, also clears the space under the image.
+    @Test
+    fun theFailureKeepsClearOfTheSkipBand() {
+        for ((layout, image, expected) in listOf(
+            Triple(RemoteFailureLayout.VEIL, 312.0, 44.0),
+            Triple(RemoteFailureLayout.PANEL, 312.0, 44.0),
+            Triple(RemoteFailureLayout.PANEL, 176.0, 112.0),
+        )) {
+            assertEquals("$layout over $image", expected, layout.skipBandRoom(312.0, image), 0.0)
+        }
+    }
+
+    // The technical info card waits under the veil, its text would mix with the message's, and is back by itself once
+    // the failure goes. The panel leaves it where it is; not asked for, it never shows.
+    @Test
+    fun theTechnicalInfoWaitsUnderTheVeilAndComesBack() {
+        val shown = listOf(null, RemoteFailureLayout.VEIL, RemoteFailureLayout.PANEL, null)
+            .map { RemoteFailureLayout.showsTechnicalInfo(asked = true, failure = it) }
+        assertEquals(listOf(true, false, true, true), shown)
+        assertEquals(false, RemoteFailureLayout.showsTechnicalInfo(asked = false, failure = null))
+    }
+
+    // The veil alone holds the contrast, WCAG's 4.5 for text, over a white image: before Android 12 nothing blurs it.
+    @Test
+    fun theVeilKeepsWhiteTextReadableOnAWhiteImage() {
+        val pixel = (255 * (1 - PlayerConstants.REMOTE_FAILURE_VEIL_ALPHA.toDouble())).roundToInt() / 255.0
+        val contrast = 1.05 / (((pixel + 0.055) / 1.055).pow(2.4) + 0.05)
+        assertTrue("contrast $contrast", contrast >= 4.5)
+        assertEquals(6.19, contrast, 0.01)
     }
 
     // The top bar's ink meets the margins: the chevron's 48 box has 16 of air on its left, the dots of "more" 22 on
