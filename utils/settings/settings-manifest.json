@@ -2603,7 +2603,13 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "player",
+          "is": "native"
+        }
+      },
       "internal": null,
       "scope": "device"
     },
@@ -4586,7 +4592,13 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
       "internal": null,
       "scope": "deviceType"
     },

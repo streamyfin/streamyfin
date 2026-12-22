@@ -423,8 +423,12 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey: "home.settings.remote_quality.description",
     platforms: phoneOnly(NO_CAST_SENDER),
     scope: "device",
-    // The plugin declares its byKind.cast alone (plugin #320), and the app applies it only locked (#2580).
+    // The plugin declares its byKind.cast alone (plugin #320).
     lockable: true,
+    plugin: {
+      onlyLocked:
+        "It also holds the receivers this device met, which an unlocked value would be written over (#2580)",
+    },
   },
   castReceiverChannel: {
     kind: "enum",
@@ -592,6 +596,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     ]),
     titleKey: "home.settings.subtitles.subtitle_align_x",
     platforms: EVERYWHERE,
+    // ExoPlayer follows the alignment the subtitle file sets.
+    visibleWhen: MPV_ONLY,
     scope: "deviceType",
     lockable: true,
   },
@@ -1355,6 +1361,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       tvos: "Apple TV matches the frame rate in its own settings",
       androidtv: true,
     },
+    // Only the native player reads the content's frame rate.
+    visibleWhen: { kind: "player", is: "native" },
     scope: "device",
     lockable: true,
   },
@@ -1369,6 +1377,10 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     platforms: EVERYWHERE,
     scope: "device",
     lockable: true,
+    plugin: {
+      onlyLocked:
+        "Crash reports are the user's consent: only the user or an admin lock changes it",
+    },
   },
 
   // Account
