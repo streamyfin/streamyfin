@@ -3462,6 +3462,33 @@ describe("a player whose screen closed for picture in picture", () => {
     expect(showNativePlayer).not.toHaveBeenCalled();
   });
 
+  // The server answers a play in a group before the group starts it: the
+  // window came back with the film it was already playing.
+  test("comes back for the film the viewer starts in its group, once it is loaded", async () => {
+    await mount();
+    await openInWindow();
+    const launch = (itemId: string) =>
+      act(async () => {
+        await player.presentFromRequest(
+          { itemId, offline: false },
+          { staysInWindow: true },
+        );
+      });
+
+    player.returnToPlayer("item-3", { whenLoaded: true });
+    await launch("item-4");
+    expect(showNativePlayer).not.toHaveBeenCalled();
+    await launch("item-3");
+    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+
+    // Asked for once: another member starting it later leaves the window be.
+    await screenIs(true);
+    await screenIs(false);
+    await launch("item-4");
+    await launch("item-3");
+    expect(showNativePlayer).toHaveBeenCalledTimes(1);
+  });
+
   // Loading it again would start it over from the page's saved position.
   test("comes back for a Play on the film it plays, without loading it again", async () => {
     await mount();

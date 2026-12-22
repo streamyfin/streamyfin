@@ -355,9 +355,14 @@ interface NativePlayerContextValue {
   ) => Promise<boolean>;
   /**
    * Brings back a player whose screen closed for picture in picture, where it
-   * is: with an item, only the one it plays. False with nothing to bring back.
+   * is, if it plays this item. False with nothing to bring back.
+   * `whenLoaded`: the viewer started the item in their SyncPlay group, which
+   * may not have launched it yet: the player comes back once it plays it.
    */
-  returnToPlayer: (itemId?: string) => boolean;
+  returnToPlayer: (
+    itemId: string | undefined,
+    options?: { whenLoaded?: boolean },
+  ) => boolean;
   /** Closes a player whose screen closed for picture in picture, and only that one. */
   closePictureInPicture: () => Promise<void>;
   isActive: boolean;
@@ -656,6 +661,8 @@ const NativePlayerProviderInner: React.FC<{
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
   const screenAwayRef = useRef(false);
+  // The item returnToPlayer still waits for, to bring that screen back.
+  const returnForItemRef = useRef<string | null>(null);
   // The orientation the player holds: the setting's, or its rotate button's.
   const playerOrientationRef =
     useRef<Settings["defaultVideoOrientation"]>(undefined);
@@ -1677,6 +1684,7 @@ const NativePlayerProviderInner: React.FC<{
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
           screenAwayRef.current = false;
+          returnForItemRef.current = null;
           setSession(session);
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
@@ -1765,7 +1773,10 @@ const NativePlayerProviderInner: React.FC<{
       if (!aliveRef.current || sessionRef.current !== session) return true;
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
-      if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
+      const awaited = returnForItemRef.current === session.item.Id;
+      if (awaited) returnForItemRef.current = null;
+      if ((options.opensPlayer || awaited) && screenAwayRef.current)
+        void showNativePlayer();
       // Empty the legacy single-slot state before playback starts: it is
       // still read by hooks/useWebsockets, and a stale coalesced "Stop" or
       // "Seek" left over from browsing must not fire at the player.
@@ -1843,13 +1854,19 @@ const NativePlayerProviderInner: React.FC<{
     [beginSession],
   );
 
-  const returnToPlayer = useCallback((itemId?: string) => {
-    const session = sessionRef.current;
-    if (!session || !screenAwayRef.current) return false;
-    if (itemId !== undefined && itemId !== session.item.Id) return false;
-    void showNativePlayer();
-    return true;
-  }, []);
+  const returnToPlayer = useCallback(
+    (itemId: string | undefined, options?: { whenLoaded?: boolean }) => {
+      const session = sessionRef.current;
+      if (!session || !screenAwayRef.current) return false;
+      if (itemId !== session.item.Id) {
+        if (options?.whenLoaded) returnForItemRef.current = itemId ?? null;
+        return false;
+      }
+      void showNativePlayer();
+      return true;
+    },
+    [],
+  );
 
   const closePictureInPicture = useCallback(async () => {
     if (!sessionRef.current || !screenAwayRef.current) return;
@@ -3017,6 +3034,7 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onPlayerScreenChange", ({ isShown }) => {
         if (!sessionRef.current) return;
         screenAwayRef.current = !isShown;
+        if (isShown) returnForItemRef.current = null;
         // The page turns freely while the player is away, and the player takes
         // its own orientation back with its screen.
         if (!isShown) void unlockOrientation();

@@ -110,8 +110,9 @@ export const usePlayMedia = () => {
             );
           }
           // The group's launch leaves a player in its picture in picture
-          // window: this play is the viewer's, who wants to see it.
-          returnToPlayer();
+          // window: this play is the viewer's, who wants to see it. It may
+          // come after this answer, with the window still on another film.
+          returnToPlayer(req.itemId, { whenLoaded: true });
           return true;
         } catch {
           Alert.alert(t("syncplay.title"), t("syncplay.errors.request_failed"));
