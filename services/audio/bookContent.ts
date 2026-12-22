@@ -290,6 +290,16 @@ export const createBookContent = ({
     sleepCountedAt = session.getSnapshot().state === "playing" ? now() : null;
   };
 
+  /** The time left as the screens show it, told as the book plays on. */
+  const showSleepTime = () => {
+    const { sleepTimer } = state;
+    if (sleepTimer.mode !== "duration") return;
+    countSleepTime();
+    const remainingMs = Math.max(0, sleepLeftMs);
+    if (remainingMs !== sleepTimer.remainingMs)
+      setState({ sleepTimer: { ...sleepTimer, remainingMs } });
+  };
+
   /** Stopped (a video opened), the engine forgot the timer still shown: set again for what it had left. */
   const rearmSleepTimer = async () => {
     const { sleepTimer } = state;
@@ -787,6 +797,7 @@ export const createBookContent = ({
       // Another chapter, whatever moved there (the lock screen's bar too): the
       // end of chapter timer follows it.
       if (showChapter()) armChapterStop();
+      showSleepTime();
       if (now() - lastSaveAt >= AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS) persist();
     });
     // What the server heard from this device: another device's point is

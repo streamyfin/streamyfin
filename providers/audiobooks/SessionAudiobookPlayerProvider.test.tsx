@@ -4,6 +4,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import type React from "react";
 import { toast } from "sonner-native";
+import { AudiobookSleepMenu } from "@/components/audiobooks/AudiobookPlayerMenus";
 import type { createAudioSession } from "@/services/audio/AudioSession";
 import type { OutputEvent } from "@/services/audio/output";
 import type { FakeAudioOutput } from "@/test-utils/fakeAudioOutput";
@@ -13,6 +14,7 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import type { Audiobook } from "@/utils/audiobooks/books";
+import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
 import {
   getLocalProgress,
   loadSession,
@@ -20,6 +22,7 @@ import {
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
 import { store } from "@/utils/store";
+import { enterVideoSession } from "@/utils/videoSession";
 import { useAudiobookPlayer } from "./AudiobookPlayerContext";
 import { SessionAudiobookPlayerProvider } from "./SessionAudiobookPlayerProvider";
 
@@ -109,6 +112,15 @@ jest.mock("@/services/audio/bookContent", () => {
     },
   };
 });
+
+/** What the sleep menu shows, as a screen reader says it. */
+let mockShownTimer: string | undefined;
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: (props: { accessibilityValue?: string }) => {
+    mockShownTimer = props.accessibilityValue;
+    return null;
+  },
+}));
 
 const mockNetwork = { isConnected: true, serverConnected: true };
 jest.mock("@/providers/NetworkStatusProvider", () => ({
@@ -434,6 +446,151 @@ test("once the screens are gone, the lock screen title still follows the chapter
   expect(
     mockSession.current.output.argsOf("setNowPlaying").at(-1),
   ).toMatchObject({ title: "Two" });
+});
+
+// Found on the bench: "3:34" stayed on screen for a minute while the book played.
+describe("the sleep timer on screen", () => {
+  const FIVE_MINUTES = {
+    mode: "duration",
+    remainingMs: 300_000,
+    totalMs: 300_000,
+  } as const;
+  let clock = 0;
+  let clockSpy: jest.SpyInstance;
+  beforeEach(() => {
+    clock = 1_000_000;
+    clockSpy = jest.spyOn(Date, "now").mockImplementation(() => clock);
+  });
+  afterEach(() => clockSpy.mockRestore());
+
+  const SleepMenu = () => {
+    const { sleepTimer, setSleepTimer } = useAudiobookPlayer();
+    return (
+      sleepTimer && (
+        <AudiobookSleepMenu
+          timer={sleepTimer}
+          onSelect={setSleepTimer}
+          accent='white'
+        />
+      )
+    );
+  };
+  const mountWithMenu = () =>
+    renderHook(() => useAudiobookPlayer(), {
+      wrapper: ({ children }: { children: React.ReactNode }) =>
+        wrapper({
+          children: (
+            <>
+              <SleepMenu />
+              {children}
+            </>
+          ),
+        }),
+    });
+  /** `seconds` later, the engine tells where the book is. */
+  const later = async (
+    seconds: number,
+    positionSeconds: number,
+    key = "k0",
+  ) => {
+    clock += seconds * 1000;
+    await emit({
+      type: "progress",
+      key,
+      positionSeconds,
+      durationSeconds: 1000,
+    });
+  };
+  const pausedAt = (positionSeconds: number) =>
+    emit({
+      type: "state",
+      key: "k0",
+      state: "paused",
+      playWhenReady: false,
+      positionSeconds,
+      durationSeconds: 1000,
+      cause: "app",
+    } as OutputEvent);
+  const playingWith = async (timer: SleepTimer) => {
+    const hook = await mountWithMenu();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    await playingAt("k0", 100);
+    await run(hook, (player) => player.setSleepTimer(timer));
+    return hook;
+  };
+
+  test("counts down while the book plays, stands still while it is paused", async () => {
+    await playingWith(FIVE_MINUTES);
+    expect(mockShownTimer).toBe("5:00");
+
+    await later(1, 101);
+    expect(mockShownTimer).toBe("4:59");
+    await later(29, 130);
+    expect(mockShownTimer).toBe("4:30");
+
+    await pausedAt(130);
+    // A move of the bar while paused tells a place too.
+    await later(60, 200);
+    expect(mockShownTimer).toBe("4:30");
+
+    await playingAt("k0", 200);
+    await later(10, 210);
+    expect(mockShownTimer).toBe("4:20");
+  });
+
+  test("starts over when the same time is picked again", async () => {
+    const hook = await playingWith(FIVE_MINUTES);
+    await later(30, 130);
+    expect(mockShownTimer).toBe("4:30");
+
+    await run(hook, (player) => player.setSleepTimer(FIVE_MINUTES));
+    expect(mockShownTimer).toBe("5:00");
+    await later(5, 135);
+    expect(mockShownTimer).toBe("4:55");
+  });
+
+  test("after a video, goes on from what was left", async () => {
+    const hook = await playingWith(FIVE_MINUTES);
+    clock += 86_000;
+    await act(async () => enterVideoSession()());
+    await flush();
+    clock += 3_600_000;
+
+    await run(hook, (player) => player.play());
+    expect(mockShownTimer).toBe("3:34");
+    // Loaded again, the parts have new keys.
+    await playingAt("k3", 186);
+    await later(56, 242, "k3");
+    expect(mockShownTimer).toBe("2:38");
+  });
+
+  test("never shows less than zero, then is off once the engine stopped the book", async () => {
+    await playingWith(FIVE_MINUTES);
+    await later(301, 401);
+    expect(mockShownTimer).toBe("0:00");
+
+    await emit({
+      type: "sleepTimer",
+      reason: "elapsed",
+      positionSeconds: 401,
+    });
+    expect(mockShownTimer).toBe("audiobooks.sleep.off");
+  });
+
+  test("to the end of the chapter, names the chapter and no time", async () => {
+    await playingWith({ mode: "chapter" });
+    await later(30, 130);
+    expect(mockShownTimer).toBe("audiobooks.sleep.end_of_chapter");
+  });
+
+  test("is right when the screens come back on a book that played on", async () => {
+    const hook = await playingWith(FIVE_MINUTES);
+    await hook.unmount();
+    await later(30, 130);
+
+    await mountWithMenu();
+    expect(mockShownTimer).toBe("4:30");
+  });
 });
 
 describe("the review of the book provider", () => {
