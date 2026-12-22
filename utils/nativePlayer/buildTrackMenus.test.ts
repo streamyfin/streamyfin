@@ -1,4 +1,5 @@
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client";
+import type { DownloadedItem } from "@/providers/Downloads/types";
 import type { Jellyfin12MediaStream } from "@/utils/jellyfin/trackLabel";
 import { buildTrackMenus } from "./buildNativePlayerConfig";
 
@@ -19,6 +20,7 @@ const menus = (streams: Jellyfin12MediaStream[]) =>
     downloadedItem: null,
     offLabel: "None",
     originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
     bitrateValue: "max",
@@ -95,6 +97,93 @@ describe("buildTrackMenus", () => {
     ]);
     expect(quality[0].jellyfinIndex).toBe(-2);
     expect(quality.every((entry) => entry.requiresReload)).toBe(true);
+  });
+
+  test("shows the subtitle a transcoded download burned in as its only row, as the JS player does", () => {
+    // The download keeps its transcode URL, so the stream reads as a
+    // transcode; the menu listed "None" and every track instead, each a
+    // reload of the same file.
+    const { subtitles } = buildTrackMenus({
+      mediaSource: {
+        TranscodingUrl: "/Videos/item-1/stream.mp4",
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 3,
+            IsTextSubtitleStream: false,
+            DisplayTitle: "English - PGSSUB",
+            DeliveryMethod: "Encode",
+          },
+          {
+            Type: "Subtitle",
+            Index: 4,
+            IsTextSubtitleStream: true,
+            DisplayTitle: "English - SUBRIP",
+            DeliveryMethod: "External",
+            DeliveryUrl: "file:///downloads/item-1.srt",
+          },
+        ],
+      } as MediaSourceInfo,
+      audioIndex: 1,
+      subtitleIndex: 3,
+      offline: true,
+      downloadedItem: {
+        userData: { isTranscoded: true, subtitleStreamIndex: 3 },
+      } as DownloadedItem,
+      offLabel: "None",
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) => bitrate.key,
+      bitrateValue: "max",
+    });
+    expect(subtitles).toEqual([
+      {
+        label: "English - PGSSUB (burned in)",
+        jellyfinIndex: 3,
+        selected: true,
+        requiresReload: false,
+      },
+    ]);
+  });
+
+  test("lists only the subtitles a download holds", () => {
+    // The server's .sup was not downloaded with the original file: the row
+    // was listed, and picking it reopened the file with no subtitle.
+    const { subtitles } = buildTrackMenus({
+      mediaSource: {
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 2,
+            IsExternal: true,
+            IsTextSubtitleStream: false,
+            DisplayTitle: "English - PGSSUB - External",
+            DeliveryMethod: "Encode",
+          },
+          {
+            Type: "Subtitle",
+            Index: 6,
+            IsTextSubtitleStream: true,
+            DisplayTitle: "Chinese - SUBRIP",
+            DeliveryMethod: "Embed",
+          },
+        ],
+      } as MediaSourceInfo,
+      audioIndex: 1,
+      subtitleIndex: 6,
+      offline: true,
+      downloadedItem: {
+        userData: { isTranscoded: false, subtitleStreamIndex: 6 },
+      } as DownloadedItem,
+      offLabel: "None",
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) => bitrate.key,
+      bitrateValue: "max",
+    });
+    expect(subtitles.map((s) => s.label)).toEqual(["None", "Chinese - SUBRIP"]);
   });
 
   // Jellyfin 12 resolves the language to a name; the rest of the title moves to a second line.

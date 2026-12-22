@@ -97,6 +97,7 @@ const hwdec = async (
         : undefined,
     strings,
     originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
     trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
   });

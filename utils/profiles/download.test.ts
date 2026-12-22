@@ -7,6 +7,7 @@ jest.mock(
 );
 
 import { generateDownloadProfile } from "./download";
+import { getSubtitleProfiles } from "./subtitles";
 
 describe("generateDownloadProfile", () => {
   test("leaves the bitrate uncapped so Max means Max", () => {
@@ -16,35 +17,25 @@ describe("generateDownloadProfile", () => {
     expect(profile.MaxStaticBitrate).toBe(999_999_999);
   });
 
-  test("text subtitles are delivered externally, image subtitles burned in", () => {
-    const profile = generateDownloadProfile("auto");
+  // The 2024 download profile was written for downloads that were always transcoded to mp4,
+  // which cannot hold an image subtitle, so it told the server the player could only have one
+  // burned in. Once the same profile negotiated original-file downloads too, every embedded PGS
+  // track of an original file was labelled burned in, could not be selected offline, and picking
+  // one at full quality transcoded the whole video.
+  test("lets the server keep image subtitles in an original file", () => {
+    const profiles = generateDownloadProfile("auto").SubtitleProfiles ?? [];
 
-    expect(profile.SubtitleProfiles).toEqual([
-      // "webvtt" is absent on purpose — see TEXT_EXTERNAL_FORMATS (#1892).
-      ...[
-        "vtt",
-        "srt",
-        "subrip",
-        "ttml",
-        "ass",
-        "ssa",
-        "microdvd",
-        "mov_text",
-        "mpl2",
-        "pjs",
-        "realtext",
-        "scc",
-        "smi",
-        "stl",
-        "sub",
-        "subviewer",
-        "text",
-        "vplayer",
-      ].map((Format) => ({ Format, Method: "External" as const })),
-      ...["dvdsub", "idx", "pgs", "pgssub", "teletext", "vobsub", "xsub"].map(
-        (Format) => ({ Format, Method: "Encode" as const }),
-      ),
-    ]);
+    expect(profiles).toEqual(getSubtitleProfiles({ target: "mpv" }));
+    for (const Format of ["pgssub", "vobsub", "dvdsub"]) {
+      const embed = profiles.findIndex(
+        (p) => p.Format === Format && p.Method === "Embed",
+      );
+      const encode = profiles.findIndex(
+        (p) => p.Format === Format && p.Method === "Encode",
+      );
+      expect(embed).toBeGreaterThanOrEqual(0);
+      expect(embed).toBeLessThan(encode);
+    }
   });
 
   test("video transcoding profile requests a progressive http fmp4 stream", () => {

@@ -24,8 +24,11 @@ export const generateDownloadProfile = (
     // No bitrate cap of its own: "Max" in the quality picker has to mean the
     // source bitrate, and any lower choice is already sent as
     // maxStreamingBitrate on the PlaybackInfo request.
-    // Text subtitles come down as sidecar files, image ones are burned in.
-    SubtitleProfiles: getSubtitleProfiles({ target: "download" }),
+    // The offline player is the same mpv, so a download states the same
+    // subtitle capabilities: the server keeps every subtitle in an original
+    // file ("Embed"); an mp4 transcode cannot hold them, so there it sends text
+    // as files and burns in the picked image subtitle.
+    SubtitleProfiles: getSubtitleProfiles({ target: "mpv" }),
     // Update transcoding profiles with download-specific settings
     TranscodingProfiles: baseProfile.TranscodingProfiles.map((profile) => {
       if (profile.Type === "Video") {
