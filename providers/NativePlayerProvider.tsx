@@ -3218,9 +3218,16 @@ const NativePlayerProviderInner: React.FC<{
           // The remote player is no player of this phone, and native presents one at a time: it goes first, as for
           // Play here, its play forgotten so that nothing on its way opens it again.
           if (store.get(remotePlayAtom) || store.get(remoteForeignAtom)) {
+            const token = playRequestTokenRef.current;
             forgetRemotePlay(store);
             await dismissNativePlayer();
             await waitForClosingNativePlayer();
+            // Stopped, or overtaken by a later play, while the remote player closed.
+            if (
+              token !== playRequestTokenRef.current ||
+              !isLatestPlayChoice(choice)
+            )
+              return;
           }
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);

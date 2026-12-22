@@ -4297,6 +4297,43 @@ describe("a Play command from another client", () => {
     expect(mockNative.session).not.toBe(remoteScreen);
     expect(mockNative.session).not.toBeNull();
   });
+
+  // The remote player takes its closing animation to go: what comes meanwhile found the play already on its way, and
+  // the play then opened on what was stopped, or over what was chosen since (review of #2648).
+  const playWhileTheRemoteCloses = async (meanwhile: () => void) => {
+    await mount();
+    mockNative.session = { closing: false };
+    mockNative.holdDismiss = true;
+    getDefaultStore().set(remotePlayAtom, {
+      play: { item: { Id: "item-1" }, positionTicks: 0 },
+      loaded: true,
+    });
+    await act(async () => socketMessage("Play", { ItemIds: ["item-3"] }));
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+    await act(async () => meanwhile());
+    await act(async () => {
+      for (const finish of mockNative.pendingDismisses.splice(0)) finish();
+    });
+    await settle();
+  };
+
+  test("gives way to a Stop sent while the remote player closes", async () => {
+    await playWhileTheRemoteCloses(() =>
+      socketMessage("Playstate", { Command: "Stop" }),
+    );
+
+    expect(mockNative.presented).toEqual([]);
+    expect(mockNative.session).toBeNull();
+  });
+
+  test("gives way to a play chosen while the remote player closes", async () => {
+    await playWhileTheRemoteCloses(() => {
+      choosePlay();
+    });
+
+    expect(mockNative.presented).toEqual([]);
+    expect(mockNative.session).toBeNull();
+  });
 });
 
 // Sign-out after inactivity is a TV setting. Only the JS player held the
