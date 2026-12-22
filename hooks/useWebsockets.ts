@@ -7,6 +7,7 @@ import {
   blockRemotePlayForDownload,
   canHandleRemoteCommand,
 } from "@/utils/directPlayer/remoteCommands";
+import { onAppForeground } from "@/utils/onAppForeground";
 
 interface UseWebSocketProps {
   isPlaying: () => boolean;
@@ -68,15 +69,16 @@ export const useWebSocket = (props: UseWebSocketProps) => {
   }, [offline, isPlaybackStopped, retainInBackground]);
 
   const dismissOnReturn = useRef(false);
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active" || !dismissOnReturn.current) return;
-      dismissOnReturn.current = false;
-      const { router } = latest.current;
-      if (router.canGoBack()) router.back();
-    });
-    return () => subscription.remove();
-  }, []);
+  useEffect(
+    () =>
+      onAppForeground(() => {
+        if (!dismissOnReturn.current) return;
+        dismissOnReturn.current = false;
+        const { router } = latest.current;
+        if (router.canGoBack()) router.back();
+      }),
+    [],
+  );
 
   useEffect(() => {
     const handleMessage: Parameters<typeof subscribe>[1] = (data, message) => {
