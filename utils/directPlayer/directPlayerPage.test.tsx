@@ -1158,6 +1158,22 @@ describe("direct player stop report", () => {
     },
   );
 
+  // The debounced mute can fire while a stopped page is still up: the route it
+  // replaced was no longer the player's, and the stopped film came back.
+  test("automatic subtitles after a remote Stop ask for no new stream", async () => {
+    mockMediaStreams = [
+      { Type: "Subtitle", Index: 3, DeliveryMethod: "Encode" },
+    ];
+    try {
+      await openPlayer();
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockAutoSelect(3));
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    } finally {
+      mockMediaStreams = [];
+    }
+  });
+
   test.each(["inactive", "background"] as const)(
     "a Stop while %s retires the socket hold without updating the route",
     async (appState) => {

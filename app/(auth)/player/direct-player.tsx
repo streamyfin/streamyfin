@@ -1638,8 +1638,10 @@ export default function DirectPlayerPage() {
       audioIndex?: string;
       bitrateValue?: string;
     }) => {
-      // A remote mute can trigger automatic subtitles after the app leaves.
-      if (AppState.currentState !== "active") return;
+      // A remote mute can trigger automatic subtitles after the app leaves,
+      // or on a page a Stop is taking down: neither may start a stream.
+      if (AppState.currentState !== "active" || isPlaybackStoppedRef.current)
+        return;
       const queryParams = new URLSearchParams({
         itemId: item?.Id ?? "",
         audioIndex: params.audioIndex ?? String(currentAudioIndex ?? ""),
