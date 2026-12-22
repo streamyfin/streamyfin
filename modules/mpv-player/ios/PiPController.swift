@@ -22,7 +22,7 @@ final class PiPController: NSObject {
     private static weak var automaticStartOwner: PiPController?
 
     private var pipController: AVPictureInPictureController?
-    /// Kept for the controller's lifetime and only ever attached again, never
+    /// Kept until `close()` lets it go, and only ever attached again, never
     /// replaced: AVKit's association from the layer to its controller is cleared
     /// when any content source for that layer is deallocated.
     private var contentSource: AVPictureInPictureController.ContentSource?
@@ -194,9 +194,15 @@ final class PiPController: NSObject {
     func close() {
         if isPictureInPictureActive, !isStopping { pipController?.stopPictureInPicture() }
         // An accepted stop has announced itself by now, and its animation still needs the content.
-        if !isStopping { pipController?.contentSource = nil }
+        if !isStopping { releaseContent() }
         // So has a window closed by losing its content, even one still opening.
         if isStopping { untilWindowCloses = self }
+    }
+
+    /// Both references go: the content retains this object, so either one left keeps the cycle.
+    private func releaseContent() {
+        pipController?.contentSource = nil
+        contentSource = nil
     }
     
     func updatePlaybackState() {
@@ -272,7 +278,7 @@ extension PiPController: AVPictureInPictureControllerDelegate {
         isStopping = false
         delegate?.pipController(self, didStopPictureInPicture: true)
         if untilWindowCloses != nil {
-            pipController?.contentSource = nil
+            releaseContent()
             untilWindowCloses = nil
         }
     }
