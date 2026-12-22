@@ -535,6 +535,11 @@ final class AudioEngine: AudioPlayerPort {
 	private func onCoreEvent(_ event: AudioEvent) {
 		// What the app set ends with its track: once another one plays, opening the first again shows its own title.
 		if case let .advanced(_, _, toTrackId) = event, nowPlayingOverride?.trackId != toTrackId { nowPlayingOverride = nil }
+		// Over without a stop: a video can take the lock screen from here, so the next load takes it back.
+		switch event {
+		case .ended, .error: commandsReady = false
+		default: break
+		}
 		emit(event)
 		scheduleSync()
 	}
