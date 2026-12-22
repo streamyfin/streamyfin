@@ -537,10 +537,11 @@ jobs:
 
             // Try to find existing bot comment to update (with permission check)
             try {
-              const { data: comments } = await github.rest.issues.listComments({
+              const comments = await github.paginate(github.rest.issues.listComments, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                issue_number: pr.number
+                issue_number: pr.number,
+                per_page: 100
               });
 
               const botComment = comments.find(comment => 
@@ -577,10 +578,11 @@ jobs:
                     if (!transient || attempt === 3) throw createError;
                     console.log(`⚠️ Comment creation failed (${createError.status ?? createError.message}), attempt ${attempt} of 3`);
                     await new Promise(resolve => setTimeout(resolve, attempt * 2000));
-                    const { data: current } = await github.rest.issues.listComments({
+                    const current = await github.paginate(github.rest.issues.listComments, {
                       owner: context.repo.owner,
                       repo: context.repo.repo,
-                      issue_number: pr.number
+                      issue_number: pr.number,
+                      per_page: 100
                     });
                     const created = current.find(comment =>
                       comment.user.type === 'Bot' &&
