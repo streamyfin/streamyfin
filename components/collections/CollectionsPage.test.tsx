@@ -18,9 +18,12 @@ import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
+  filterOwnerAtom,
   genreFilterAtom,
   SortOrderOption,
   sortOrderAtom,
+  tagsFilterAtom,
+  yearFilterAtom,
 } from "@/utils/atoms/filters";
 import { ALL_OPTION } from "@/utils/library/librarySheet";
 import { scaleSize } from "@/utils/scaleSize";
@@ -106,7 +109,22 @@ afterEach(() => {
   mockWindowWidth = 1552;
 });
 
-const renderCollection = async (total: number, pageSize?: number) => {
+/** The page over a server that answers its lists of items already. */
+const renderPage = async (api: ReturnType<typeof makeApi>) => {
+  const { Wrapper, getStore } = createPerfWrapper((store) => {
+    store.set(apiAtom, api);
+    store.set(userAtom, { Id: "viewer" });
+  });
+  await render(
+    <UnderNativeTabs>
+      <CollectionsPage />
+    </UnderNativeTabs>,
+    { wrapper: Wrapper },
+  );
+  return getStore();
+};
+
+const collectionServer = (total: number, pageSize?: number) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\/collection-1/).reply(200, {
     Id: "collection-1",
@@ -132,16 +150,12 @@ const renderCollection = async (total: number, pageSize?: number) => {
     );
     return [200, { Items: items, TotalRecordCount: total }];
   });
-  const { Wrapper } = createPerfWrapper((store) => {
-    store.set(apiAtom, api);
-    store.set(userAtom, { Id: "viewer" });
-  });
-  await render(
-    <UnderNativeTabs>
-      <CollectionsPage />
-    </UnderNativeTabs>,
-    { wrapper: Wrapper },
-  );
+  return api;
+};
+
+const renderCollection = async (total: number, pageSize?: number) => {
+  const api = collectionServer(total, pageSize);
+  await renderPage(api);
   return api;
 };
 
@@ -380,6 +394,30 @@ test.each([
     .map(({ searchParams }) => searchParams.getAll(filter));
   expect(asked).toEqual([picks]);
 });
+
+// The list is drawn over the app, so it is still open when a link or a
+// notification brings another collection or a library to the front.
+test.each([
+  ["genres", genreFilterAtom, ["Drama"]],
+  ["years", yearFilterAtom, ["2021"]],
+  ["tags", tagsFilterAtom, ["Family"]],
+] as const)(
+  "leaves the %s of another screen alone when a list closes over it",
+  async (filter, filterAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const store = await renderPage(collectionServer(4));
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+
+    await act(async () => {
+      store.set(filterOwnerAtom, "other");
+      store.set(filterAtom, ["Theirs"]);
+    });
+    await act(async () => list.set([...picks]));
+
+    expect(store.get(filterAtom)).toEqual(["Theirs"]);
+  },
+);
 
 test("keeps the phone list and skips TV modal hooks on a phone", async () => {
   mockWindowWidth = 430;
