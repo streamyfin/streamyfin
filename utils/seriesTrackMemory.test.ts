@@ -33,6 +33,21 @@ describe("rememberSeriesTrackFromRow", () => {
     expect(getSeriesTrackMemory("s1")?.subtitleLang).toBe("swe");
   });
 
+  // A forced track and a full one share a language: the next episode can only
+  // pick the same kind if the memory says which one it was.
+  test.each([
+    [true, true],
+    [undefined, false],
+  ])("stores whether the subtitle row was forced (%s)", (forced, stored) => {
+    rememberSeriesTrackFromRow({
+      item: episode,
+      kind: "subtitle",
+      row: row({ language: "fra", forced }),
+      settings: on,
+    });
+    expect(getSeriesTrackMemory("s1")?.subtitleForced).toBe(stored);
+  });
+
   test("stores an explicit off", () => {
     rememberSeriesTrackFromRow({
       item: episode,
