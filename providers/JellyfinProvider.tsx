@@ -315,9 +315,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     const jellyfinUrl = storage.getString("serverUrl");
     const jellyfinUserId = store.get(userAtom)?.Id;
 
-    // All synchronous teardown first: if the async Seerr cleanup below
-    // fails or resolves late (user may already be re-authenticating), the
-    // session/cache state is already gone.
+    // All synchronous teardown first: if the Seerr cleanup below fails or
+    // ends late (user may already be re-authenticating), the session/cache
+    // state is already gone.
     storage.remove("token");
     storage.remove("user");
     storage.remove("REACT_QUERY_OFFLINE_CACHE");
@@ -327,17 +327,21 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     setPluginSettings(undefined);
     queryClient.clear();
 
-    if (jellyfinUrl && jellyfinUserId) {
-      await deleteSeerrPassword(jellyfinUrl, jellyfinUserId).catch((e) =>
-        writeErrorLog(`Failed to clear Seerr password: ${e}`),
-      );
-    }
-
+    // Before the first wait: it clears the Seerr data and cuts the requests of
+    // whoever is signed in when it runs, and the next account can be in by the
+    // time the keychain answers below.
     try {
       await clearAllSeerrData();
     } catch (e) {
       writeErrorLog(
         `Failed to clear Seerr data: ${e instanceof Error ? e.message : e}`,
+      );
+    }
+
+    // Filed under the account that left, so it can end late.
+    if (jellyfinUrl && jellyfinUserId) {
+      await deleteSeerrPassword(jellyfinUrl, jellyfinUserId).catch((e) =>
+        writeErrorLog(`Failed to clear Seerr password: ${e}`),
       );
     }
   }, [setUser, setApi, setPluginSettings, clearAllSeerrData, queryClient]);

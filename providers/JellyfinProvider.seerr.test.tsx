@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react-native";
 import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
+import * as SecureStore from "expo-secure-store";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
+import { SEERR_USER_STORAGE_KEY } from "@/constants/Seerr";
 import { useSeerr } from "@/hooks/useSeerr";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
@@ -11,6 +13,7 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
 import { saveAccountCredential } from "@/utils/secureCredentials";
+import { saveSeerrPassword } from "@/utils/seerrPassword";
 import { store } from "@/utils/store";
 import { JellyfinProvider, useJellyfin } from "./JellyfinProvider";
 
@@ -359,5 +362,70 @@ describe("the Seerr sign-in that follows a Jellyfin password sign-in", () => {
     await signIn();
 
     await waitFor(() => expect(seerrPasswords()).toHaveLength(1));
+  });
+});
+
+// The sign-out clears the account first, then what it left in Seerr. The
+// keychain can be slow, and the next account can be in by the time it answers.
+describe("a sign-out whose password is still being dropped", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+
+  beforeEach(() => {
+    signedInAtLaunch();
+    storedSettings({ autoLoginSeerr: true });
+    pluginGives({ seerrServerUrl: { locked: false, value: SEERR } });
+    server.onPost(/AuthenticateByName/).reply(200, {
+      AccessToken: "fedcba9876543210fedcba9876543210",
+      User: NEXT_USER,
+    });
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test("leaves the next account's Seerr sign-in alone", async () => {
+    const provider = await renderProvider();
+    const { promise: keychain, resolve: keychainAnswers } =
+      Promise.withResolvers<void>();
+    const dropping = jest
+      .spyOn(SecureStore, "deleteItemAsync")
+      .mockImplementationOnce(() => keychain);
+    const { promise: answer, resolve: seerrAnswers } =
+      Promise.withResolvers<[number, unknown]>();
+    server.onPost(/\/api\/v1\/auth\/jellyfin$/).reply(() => answer);
+
+    let signedOut: Promise<unknown> | undefined;
+    await act(async () => {
+      signedOut = provider().logout();
+    });
+    await waitFor(() => expect(dropping).toHaveBeenCalled());
+    expect(store.get(userAtom)).toBeNull();
+    await act(() => provider().setServer({ address: JELLYFIN }));
+    await act(() => provider().login("bob", "secret"));
+    const signIn = () =>
+      server.history.post.find(({ url }) => url?.endsWith("/auth/jellyfin"));
+    await waitFor(() => expect(signIn()).toBeDefined());
+
+    await act(async () => {
+      keychainAnswers();
+      await signedOut;
+    });
+
+    expect(signIn()?.signal?.aborted).toBe(false);
+    seerrAnswers([200, { id: 9 }]);
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 9 }));
+  });
+
+  test("still drops the password when the Seerr data cannot be cleared", async () => {
+    await saveSeerrPassword(JELLYFIN, USER.Id, "secret");
+    const provider = await renderProvider();
+    const remove = storage.remove.bind(storage);
+    jest.spyOn(storage, "remove").mockImplementation((key) => {
+      if (key === SEERR_USER_STORAGE_KEY) throw new Error("storage failed");
+      return remove(key);
+    });
+
+    await act(() => provider().logout());
+
+    expect(seerrPasswords()).toEqual([]);
   });
 });
