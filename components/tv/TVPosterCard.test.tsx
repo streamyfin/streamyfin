@@ -195,3 +195,47 @@ test("showProgress={false} hides the progress bar", async () => {
   );
   expect(bars(hidden.root!)).toHaveLength(0);
 });
+
+// The number was left out for an episode of a "Season Unknown", which has no
+// season number, and read "Snull:E1100" when the server sent null.
+describe("the episode number of a card", () => {
+  const renderEpisode = (
+    ParentIndexNumber: number | null | undefined,
+    IndexNumber: number | null | undefined,
+  ) =>
+    render(
+      <TVPosterCard
+        item={{
+          Id: "e1",
+          Name: "Pilot",
+          Type: "Episode",
+          ParentIndexNumber,
+          IndexNumber,
+        }}
+        orientation='horizontal'
+        onPress={() => {}}
+      />,
+    );
+
+  test.each([
+    ["both numbers", 1, 2, "S1:E2"],
+    ["a special", 0, 2, "S0:E2"],
+    ["no season", undefined, 1100, "E1100"],
+    ["a null season", null, 1100, "E1100"],
+  ])("with %s", async (_name, season, episode, expected) => {
+    await renderEpisode(season, episode);
+
+    expect(screen.getByText(expected)).toBeTruthy();
+  });
+
+  test.each([
+    ["no episode", 1, undefined],
+    ["a null episode", 1, null],
+    ["neither", undefined, undefined],
+  ])("is left out with %s", async (_name, season, episode) => {
+    await renderEpisode(season, episode);
+
+    expect(screen.getByText("Pilot")).toBeTruthy();
+    expect(screen.queryByText(/^S|E\d|null|undefined/)).toBeNull();
+  });
+});

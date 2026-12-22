@@ -77,6 +77,7 @@ import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { bitrateLabel, toBitrateRequest } from "@/utils/bitrate";
+import { episodeCode } from "@/utils/episodeLabel";
 import {
   getItemImageUrl,
   getRelatedPosterUrl,
@@ -771,7 +772,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                       marginTop: scaleSize(6),
                     }}
                   >
-                    S{item.ParentIndexNumber} E{item.IndexNumber} · {item.Name}
+                    {[episodeCode(item, " "), item.Name]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
                 </View>
               )}

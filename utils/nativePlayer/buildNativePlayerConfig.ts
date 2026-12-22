@@ -41,6 +41,7 @@ import {
   hasHeaders,
 } from "@/utils/customHeaders";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { episodeCode } from "@/utils/episodeLabel";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -438,11 +439,7 @@ export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
   const isEpisode = item.Type === "Episode";
   let subtitle: string | undefined;
   if (isEpisode) {
-    const epNumber =
-      item.ParentIndexNumber !== undefined && item.IndexNumber !== undefined
-        ? `S${item.ParentIndexNumber}E${item.IndexNumber}`
-        : undefined;
-    subtitle = [item.SeriesName, epNumber].filter(Boolean).join(" · ");
+    subtitle = [item.SeriesName, episodeCode(item)].filter(Boolean).join(" · ");
   } else if (item.ProductionYear) {
     subtitle = String(item.ProductionYear);
   }

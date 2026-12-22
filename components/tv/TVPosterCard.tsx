@@ -19,6 +19,7 @@ import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
@@ -244,10 +245,7 @@ const TVPosterCardContentComponent: React.FC<
 
     // Episode: S#:E# • duration
     if (item.Type === "Episode") {
-      const season = item.ParentIndexNumber;
-      const ep = item.IndexNumber;
-      const episodeLabel =
-        season !== undefined && ep !== undefined ? `S${season}:E${ep}` : null;
+      const episodeLabel = episodeCode(item, ":");
       const duration = item.RunTimeTicks
         ? runtimeTicksToMinutes(item.RunTimeTicks)
         : null;
@@ -268,7 +266,7 @@ const TVPosterCardContentComponent: React.FC<
             gap: scaleSize(8),
           }}
         >
-          {episodeLabel && (
+          {!!episodeLabel && (
             <Text
               style={{
                 fontSize: resolvedCalloutFontSize,
