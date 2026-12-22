@@ -8,6 +8,7 @@ import type {
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
 import { redactCredentials } from "@/utils/redactCredentials";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
 import type { AudioTranscodeModeType } from "../../profiles/native";
@@ -134,15 +135,14 @@ const getDownloadUrl = (
 };
 
 /**
- * A forced original is asked for with no transcode to come, so a subtitle the server still
- * labels to be burned in (a picture subtitle) would never be drawn: it is left out of the
- * source. With a TranscodingUrl all the same (a server policy), the transcode burns it in.
+ * A forced original is asked for with no transcode to come and no subtitle to draw into it, so
+ * one the server still labels to be burned in would never show: it is left out of the source.
  */
 const withoutUndrawableSubtitles = (
   mediaSource: MediaSourceInfo,
   forceOriginal: boolean,
 ): MediaSourceInfo => {
-  if (!forceOriginal || mediaSource.TranscodingUrl) return mediaSource;
+  if (!forceOriginal) return mediaSource;
   return {
     ...mediaSource,
     MediaStreams: mediaSource.MediaStreams?.filter(
@@ -275,7 +275,10 @@ export const getStreamUrl = async ({
   const playbackInfoDto: PlaybackInfoRequest = {
     UserId: userId,
     DeviceProfile: profile,
-    SubtitleStreamIndex: subtitleStreamIndex,
+    // Asked for a subtitle it can only burn in, the server gives up on direct
+    // play and labels every picture subtitle of the file to be burned in too:
+    // the original file is asked for with none, and the player picks its own.
+    SubtitleStreamIndex: forceOriginal ? SUBTITLES_OFF : subtitleStreamIndex,
     StartTimeTicks: startTimeTicks,
     isPlayback: true,
     AutoOpenLiveStream: autoOpenLiveStream,

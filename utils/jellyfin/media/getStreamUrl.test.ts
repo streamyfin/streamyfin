@@ -243,11 +243,13 @@ describe("getStreamUrl forcing the original file", () => {
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: { TranscodingProfiles: TRANSCODING },
+      subtitleStreamIndex: 2,
       forceOriginal,
     });
     const body = JSON.parse(api.mock.history.post[0].data);
     return {
       profiles: body.DeviceProfile.TranscodingProfiles,
+      subtitleAskedFor: body.SubtitleStreamIndex,
       listed: result!.mediaSource?.MediaStreams?.map((s) => s.Index),
     };
   };
@@ -266,15 +268,23 @@ describe("getStreamUrl forcing the original file", () => {
     expect((await negotiate(item, false)).listed).toEqual([0, 1, 2]);
   });
 
-  // A server policy can hand out a TranscodingUrl all the same.
-  test("keeps it when a transcode comes after all", async () => {
+  // Asked for one it can only burn in, the server gives up on direct play and
+  // labels every other picture subtitle of the file to be burned in too.
+  test("does not tell the server which subtitle is picked", async () => {
+    expect((await negotiate(ITEMS[0], true)).subtitleAskedFor).toBe(-1);
+    expect((await negotiate(ITEMS[0], false)).subtitleAskedFor).toBe(2);
+  });
+
+  // A server policy can hand out a TranscodingUrl all the same. It draws no
+  // subtitle either: none was asked for.
+  test("lists none when a transcode comes after all", async () => {
     const { listed } = await negotiate(
       ITEMS[0],
       true,
       "/videos/item-1/master.m3u8",
     );
 
-    expect(listed).toEqual([0, 1, 2]);
+    expect(listed).toEqual([0, 1]);
   });
 });
 
