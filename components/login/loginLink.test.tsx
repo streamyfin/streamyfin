@@ -267,26 +267,76 @@ describe.each([
     ]);
   });
 
-  test("sends no credentials by itself to a server that redirects to http", async () => {
+  // A hop on the way may have been http, whatever the last one is.
+  test("sends no credentials by itself to a server that redirects", async () => {
     checkServer.mockImplementation(async (address) => ({
       url: address,
       name: address,
-      redirectedToHttp: true,
+      redirected: true,
     }));
     await renderLogin(Screen);
     await openLink({ server: "https://first.example.com", ...CREDENTIALS });
-
     expect(selectedServer()).toBe("https://first.example.com");
     expect(signIns()).toEqual([]);
 
-    checkServer.mockImplementation(async (address) => ({
-      url: address,
-      name: address,
-    }));
-    await openLink({ server: "https://second.example.com", ...CREDENTIALS });
+    // Nothing to keep off http when the link asks for it, as with a proxy
+    // that takes http://… to https.
+    await openLink({ server: "http://second.example.com", ...CREDENTIALS });
     expect(signIns()).toEqual([
-      "https://second.example.com/Users/AuthenticateByName",
+      "http://second.example.com/Users/AuthenticateByName",
     ]);
+  });
+
+  // The check itself is the real one here: which address it picks matters.
+  describe("to an address under /emby", () => {
+    const realFetch = globalThis.fetch;
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+    /** A Jellyfin server at each address, 404 anywhere else. */
+    const serve = (servers: Record<string, string>) => {
+      checkServer.mockImplementation(
+        jest.requireActual("@/utils/jellyfin/checkServer").checkJellyfinServer,
+      );
+      globalThis.fetch = (async (url: string) => {
+        const id = servers[url.replace("/System/Info/Public", "")];
+        return {
+          ok: id !== undefined,
+          status: id === undefined ? 404 : 200,
+          url,
+          json: async () => ({
+            Id: id,
+            Version: "10.11.0",
+            ProductName: "Jellyfin Server",
+          }),
+        };
+      }) as unknown as typeof fetch;
+    };
+    const link = { server: "https://host.example/emby", ...CREDENTIALS };
+
+    test("signs in there, not on another server at the root", async () => {
+      serve({
+        "https://host.example": "root",
+        "https://host.example/emby": "typed",
+      });
+      await renderLogin(Screen);
+      await openLink(link);
+
+      expect(selectedServer()).toBe("https://host.example/emby");
+      expect(signIns()).toEqual([
+        "https://host.example/emby/Users/AuthenticateByName",
+      ]);
+    });
+
+    // Jellyfin 12, or another server while the one meant is down.
+    test("connects to the root when only it answers, and sends it nothing", async () => {
+      serve({ "https://host.example": "root" });
+      await renderLogin(Screen);
+      await openLink(link);
+
+      expect(selectedServer()).toBe("https://host.example");
+      expect(signIns()).toEqual([]);
+    });
   });
 
   test("never sends its credentials to the server selected before it", async () => {
@@ -420,7 +470,7 @@ describe("a login link on the TV", () => {
     await openLink({ server: "slow.example.com", ...CREDENTIALS });
     await fireEvent.press(screen.getByText("leave the form"));
     // The check itself is told, and saves no proxy headers.
-    expect(checkServer.mock.lastCall?.[3]?.()).toBe(false);
+    expect(checkServer.mock.lastCall?.[3]?.isWanted?.()).toBe(false);
     await act(async () => answer());
 
     expect(selectedServer()).toBeUndefined();

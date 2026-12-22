@@ -563,7 +563,7 @@ describe("Login link", () => {
       "jellyfin.example.com",
       undefined,
       undefined,
-      expect.any(Function),
+      { isWanted: expect.any(Function), typedFirst: true },
     );
     expect(mockJellyfin.setServer).toHaveBeenCalledWith({
       address: "https://jellyfin.example.com",
@@ -585,7 +585,7 @@ describe("Login link", () => {
       "jellyfin.example.com",
       undefined,
       undefined,
-      expect.any(Function),
+      { isWanted: expect.any(Function), typedFirst: true },
     );
     expect(mockJellyfin.setServer).toHaveBeenCalledWith({
       address: "https://jellyfin.example.com",
@@ -605,7 +605,7 @@ describe("Login link", () => {
       "new.example.com",
       undefined,
       undefined,
-      expect.any(Function),
+      { isWanted: expect.any(Function), typedFirst: true },
     );
   });
 

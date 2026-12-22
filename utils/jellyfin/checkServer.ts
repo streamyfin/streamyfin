@@ -28,8 +28,19 @@ export interface CheckedServer {
   name: string;
   /** The server's own id, which stays the same whatever address reaches it. */
   id?: string;
-  /** An https address whose answer came over http, by a redirect. */
-  redirectedToHttp?: boolean;
+  /** The root answered in place of the address as typed, under /emby or
+   * /mediabrowser. It can be another server. */
+  isRoot?: boolean;
+  /** The answer came through a redirect, which may have gone over http. */
+  redirected?: boolean;
+}
+
+interface CheckOptions {
+  /** Asked before the headers are saved: a check its caller has dropped saves
+   * nothing and resolves to undefined. */
+  isWanted?: () => boolean;
+  /** Tries an address under /emby or /mediabrowser before its root. */
+  typedFirst?: boolean;
 }
 
 /** LAN probes either answer near-instantly or never; don't let one candidate
@@ -44,6 +55,16 @@ function isSupportedVersion(version?: string | null): boolean {
   if (!Number.isFinite(major) || !Number.isFinite(minor)) return true;
   return major > 10 || (major === 10 && minor >= 10);
 }
+
+/** Whether two spellings (case, default port) are the same address. */
+const isSameUrl = (a: string, b: string): boolean => {
+  if (a === b) return true;
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+};
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -98,16 +119,13 @@ function describeProbeFailure(error: unknown, host: string): string {
  * replace whatever is saved and are persisted once the server answers. Omit it
  * to reuse the headers already stored for the server.
  *
- * `isWanted` is asked before the headers are saved: a check its caller has
- * dropped saves nothing and resolves to undefined.
- *
  * @throws ServerTooOldError when the server is reachable but unsupported.
  */
 export async function checkJellyfinServer(
   input: string,
   customHeaders?: CustomHeader[],
   probeTimeoutMs: number = PROBE_TIMEOUT_MS,
-  isWanted: () => boolean = () => true,
+  { isWanted = () => true, typedFirst = false }: CheckOptions = {},
 ): Promise<CheckedServer | undefined> {
   const trimmed = input.trim();
   const typedScheme = /^(https?):\/\//i.exec(trimmed)?.[1]?.toLowerCase();
@@ -115,9 +133,15 @@ export async function checkJellyfinServer(
   const protocols = typedScheme ? [typedScheme] : ["https", "http"];
   // Jellyfin 12 no longer answers under /emby or /mediabrowser, and older
   // servers answer at the root as well, so the root goes first. The address
-  // as typed stays a fallback, for a proxy that serves Jellyfin there.
+  // as typed stays a fallback, for a proxy that serves Jellyfin there, unless
+  // the caller wants it first.
   const rootHost = stripLegacyRoutePrefix(host);
-  const hosts = rootHost === host ? [host] : [rootHost, host];
+  const hosts =
+    rootHost === host
+      ? [host]
+      : typedFirst
+        ? [host, rootHost]
+        : [rootHost, host];
   const candidates = protocols.flatMap((protocol) =>
     hosts.map((candidate) => ({
       url: `${protocol}://${candidate}`,
@@ -149,8 +173,9 @@ export async function checkJellyfinServer(
         customHeaders === undefined && isRoot && saved.length === 0;
       const sentHeaders = borrowed ? getServerCustomHeaders(typedUrl) : saved;
       const headers = normalizeCustomHeaders(sentHeaders);
+      const infoUrl = `${url}/System/Info/Public`;
       const response = await fetch(
-        `${url}/System/Info/Public`,
+        infoUrl,
         optionsWithOptionalHeaders(
           { mode: "cors" as const, signal: abort.signal },
           headers,
@@ -199,9 +224,10 @@ export async function checkJellyfinServer(
         url,
         name: data.ServerName || "",
         id: data.Id ?? undefined,
-        redirectedToHttp:
-          (/^https:/i.test(url) && /^http:/i.test(response.url ?? "")) ||
-          undefined,
+        isRoot: isRoot || undefined,
+        // Not response.redirected: Android leaves it false once followed.
+        redirected:
+          (!!response.url && !isSameUrl(response.url, infoUrl)) || undefined,
       };
     } catch (e) {
       if (e instanceof ServerTooOldError) throw e;

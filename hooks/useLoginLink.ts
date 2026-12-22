@@ -23,8 +23,9 @@ export type LoginLink = {
 
 type Options = {
   /**
-   * Leaves the server selected so far and connects to the link's. Resolves to
-   * the server it selected, or undefined when it selected none.
+   * Leaves the server selected so far and connects to the link's, trying its
+   * address as written first. Resolves to the server it selected, or undefined
+   * when it selected none.
    */
   connect: (link: LoginLink) => Promise<CheckedServer | undefined>;
   /** Signs in on the selected server, and says so when it is refused. */
@@ -34,7 +35,8 @@ type Options = {
 /**
  * Follows a login link: streamyfin://login?server=…, or apiUrl, its older
  * name, with an optional username and password to sign in with. They are sent
- * over http only when the link says http:// itself.
+ * by themselves to the address the link gives and no other, and over http only
+ * when it says http:// itself.
  */
 export function useLoginLink({ connect, signIn }: Options) {
   const api = useAtomValue(apiAtom);
@@ -70,11 +72,13 @@ export function useLoginLink({ connect, signIn }: Options) {
     if (user) return;
     void connect({ server, username, password }).then((selected) => {
       if (!selected || !username || !password) return;
-      // https gave way to http, which someone on the network can bring about
-      // to read the password: signing in is left to the user.
-      const overHttp =
-        /^http:/i.test(selected.url) || selected.redirectedToHttp;
-      if (overHttp && !/^http:/i.test(server)) return;
+      // Signing in is left to the user when the root stood in for the link's
+      // address, as another server may live there, and when https gave way to
+      // http, which someone on the network can bring about to read the
+      // password.
+      if (selected.isRoot) return;
+      const maybeHttp = /^http:/i.test(selected.url) || selected.redirected;
+      if (maybeHttp && !/^http:/i.test(server)) return;
       // Spelled as the provider selects it, to compare with api.basePath.
       setPending({
         address: normalizeHttpBaseUrl(selected.url),

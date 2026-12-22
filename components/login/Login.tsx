@@ -302,6 +302,7 @@ export const Login: React.FC = () => {
     async (
       url: string,
       headers?: CustomHeader[],
+      typedFirst?: boolean,
     ): Promise<CheckedServer | undefined> => {
       const attempt = ++connectAttemptRef.current;
       const isCurrent = () => attempt === connectAttemptRef.current;
@@ -311,7 +312,7 @@ export const Login: React.FC = () => {
           url.trim().replace(/\/$/, ""),
           headers,
           undefined,
-          isCurrent,
+          { isWanted: isCurrent, typedFirst },
         );
         if (!isCurrent()) return;
         if (!result) {
@@ -349,7 +350,7 @@ export const Login: React.FC = () => {
       removeServer();
       setServerURL(server);
       setCredentials({ username: username ?? "", password: password ?? "" });
-      return handleConnect(server);
+      return handleConnect(server, undefined, true);
     },
     signIn: performLogin,
   });
