@@ -14,6 +14,7 @@ import type {
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
 import {
   classifyDownloadError,
   downloadFailureReason,
@@ -81,7 +82,7 @@ export function useDownloadEventHandlers({
           // The record is saved before the download is handed to native, so a video download
           // that starts without one was cancelled while native was starting it. That cancel
           // only had the queue to try, and the download was no longer in it.
-          BackgroundDownloader.cancelDownload(event.taskId);
+          cancelTransfer(event.taskId);
           return;
         }
 
@@ -211,10 +212,11 @@ export function useDownloadEventHandlers({
         const record = getPendingDownload(itemId);
         // The record belongs to another transfer when it is waiting on a different task or file:
         // the item was cancelled and started again before the first transfer reported back. A
-        // record still in the queue has no task id, only the file tells then.
+        // record still in the queue has no task id, only the cancel and the file tell then.
         const isStale =
           !!record &&
-          ((record.taskId !== undefined && record.taskId !== event.taskId) ||
+          (isCancelledTransfer(event.taskId) ||
+            (record.taskId !== undefined && record.taskId !== event.taskId) ||
             !isTransferOf(record, event.filePath));
         if (!record || isStale) {
           // Either the download was finalized before this event arrived (reconciliation does

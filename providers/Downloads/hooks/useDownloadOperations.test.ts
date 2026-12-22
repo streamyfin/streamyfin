@@ -46,6 +46,7 @@ jest.mock("@/utils/customHeaders", () =>
 
 import { File } from "expo-file-system";
 import { toast } from "sonner-native";
+import { isCancelledTransfer } from "../cancelledTransfers";
 import {
   addDownloadedItem,
   clearAllDownloadedItems,
@@ -287,10 +288,12 @@ describe("cancelDownload", () => {
       );
       await act(() => operations.cancelDownload("item-1"));
       expect(mockDownloader.cancelDownload).not.toHaveBeenCalled();
-      enqueue.release(7);
+      enqueue.release(8);
       await act(() => started);
 
-      expect(mockDownloader.cancelDownload).toHaveBeenCalledWith(7);
+      expect(mockDownloader.cancelDownload).toHaveBeenCalledWith(8);
+      // A completion of it that still arrives is told apart from the next start's by this.
+      expect(isCancelledTransfer(8)).toBe(true);
       expect(getPendingDownload("item-1")).toBeUndefined();
       expect(fakeFiles.remaining()).toEqual([]);
       expect(toast.success).not.toHaveBeenCalled();
