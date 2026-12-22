@@ -2443,6 +2443,20 @@ describe("direct player, a pick the stream does not list", () => {
     expect(JSON.parse(startReports()[0].data).SubtitleStreamIndex).toBe(-1);
   });
 
+  // ExoPlayer otherwise shows a default text track of the file by itself.
+  test("tells the player there is none", async () => {
+    await openPlayer();
+    mockPlayer.disableSubtitles.mockClear();
+
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    expect(mockPlayer.disableSubtitles).toHaveBeenCalled();
+  });
+
   test("asks for the pick again at another quality", async () => {
     await openPlayer();
 

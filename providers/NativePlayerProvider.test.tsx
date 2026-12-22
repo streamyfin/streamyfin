@@ -1306,6 +1306,32 @@ describe("a picked subtitle the stream does not list", () => {
     );
   });
 
+  // ExoPlayer otherwise shows a default text track of the file by itself.
+  test("is told to the player as off", async () => {
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+  });
+
+  test("leaves a listed sidecar still on its way as it is", async () => {
+    mockSeed.unlisted = false;
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(
+      nativePlayerMock.nativePlayerDisableSubtitles,
+    ).not.toHaveBeenCalled();
+  });
+
   test("counts as off for subtitles on mute", async () => {
     const sidecar = "file:///cache/subtitles/4.srt";
     mockSeed.subtitleDeliveryUrls = { 4: sidecar };

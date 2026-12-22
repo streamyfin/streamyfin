@@ -1779,6 +1779,12 @@ export default function DirectPlayerPage() {
     );
   }, [stream?.mediaSource, currentAudioIndex]);
 
+  // The pick as in effect: what the player and the automation are told.
+  const listedSubtitle = listedSubtitleIndex(
+    stream?.mediaSource?.MediaStreams,
+    currentSubtitleIndex,
+  );
+
   const { notice: autoSubtitleNotice, clearNotice: clearAutoSubtitleNotice } =
     useAutoSubtitlesOnMute({
       enabled: settings.subtitlesOnMute,
@@ -1787,10 +1793,7 @@ export default function DirectPlayerPage() {
       tracksReady,
       isPipMode,
       itemId: item?.Id ?? undefined,
-      currentSubtitleIndex: listedSubtitleIndex(
-        stream?.mediaSource?.MediaStreams,
-        currentSubtitleIndex,
-      ),
+      currentSubtitleIndex: listedSubtitle,
       subtitleStreams,
       isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       preferredLanguage:
@@ -2214,7 +2217,9 @@ export default function DirectPlayerPage() {
                   // list) selects the right track by identity.
                   if (isLocalSubtitleIndex(currentSubtitleIndex))
                     void reselectSavedSubtitle(currentSubtitleIndex);
-                  else void applySubtitleSelection(currentSubtitleIndex);
+                  // Off for a pick the source does not list, or ExoPlayer
+                  // shows a default text track of the file by itself.
+                  else void applySubtitleSelection(listedSubtitle);
                 }}
               />
               <AutoSubtitleNotice

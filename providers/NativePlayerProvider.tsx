@@ -2765,7 +2765,15 @@ const NativePlayerProviderInner: React.FC<{
           // attached here.
           void (async () => {
             const index = session.currentSubtitleIndex;
-            const result = await applySubtitleSelection(session, index);
+            // A pick the source does not list is off: the player is told so, or
+            // ExoPlayer shows a default text track of the file by itself.
+            const result = await applySubtitleSelection(
+              session,
+              listedSubtitleIndex(
+                session.stream.mediaSource.MediaStreams,
+                index,
+              ),
+            );
             if (
               result.kind !== "notFound" ||
               sessionRef.current !== session ||
