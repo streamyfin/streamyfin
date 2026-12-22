@@ -1225,9 +1225,9 @@ export const useSettings = () => {
       if (!stillCurrent()) {
         return undefined;
       }
-      // A response equal to what is already applied must not produce a new
-      // object: every useSettings() consumer would re-render (including on the
-      // 30s foreground keep-alive) with nothing actually changed.
+      // This runs at launch and on every return to the foreground: an answer
+      // equal to what is applied would render every useSettings() consumer
+      // again for nothing.
       if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
         setPluginSettings(newPluginSettings);
       }

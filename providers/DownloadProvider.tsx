@@ -1,3 +1,4 @@
+import * as Application from "expo-application";
 import { Directory, Paths } from "expo-file-system";
 import { atom, useAtom } from "jotai";
 import {
@@ -57,13 +58,9 @@ function useDownloadProvider() {
     return api?.accessToken;
   }, [api]);
 
-  // Lazy: expo-application does not exist on TV and this hook never runs there.
+  // Once per mount, not at every progress update.
   const APP_CACHE_DOWNLOAD_DIRECTORY = useMemo(
-    () =>
-      new Directory(
-        Paths.cache,
-        `${require("expo-application").applicationId}/Downloads/`,
-      ),
+    () => new Directory(Paths.cache, `${Application.applicationId}/Downloads/`),
     [],
   );
 

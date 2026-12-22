@@ -13,9 +13,11 @@ import {
   QueryClient,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { BackgroundTaskResult } from "expo-background-task";
 import { Image } from "expo-image";
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { defineTask } from "expo-task-manager";
 import { Provider as JotaiProvider, useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { type FC, type ReactNode, useEffect } from "react";
@@ -204,12 +206,8 @@ function useNotificationObserver() {
 }
 
 if (!Platform.isTV) {
-  // Requires inside the guard: namespace imports bypass Metro's inlineRequires
-  // and would load these modules on TV too.
-  const TaskManager = require("expo-task-manager");
-  const BackgroundTask = require("expo-background-task");
-
-  TaskManager.defineTask(BACKGROUND_FETCH_TASK_SESSIONS, async () => {
+  // Named imports, which Metro loads on first use: a TV never loads these two.
+  defineTask(BACKGROUND_FETCH_TASK_SESSIONS, async () => {
     console.log("TaskManager ~ sessions trigger");
 
     const api = store.get(apiAtom);
@@ -222,13 +220,13 @@ if (!Platform.isTV) {
     const result = response.data.filter((s) => s.NowPlayingItem);
     Notifications?.setBadgeCountAsync(result.length);
 
-    return BackgroundTask.BackgroundTaskResult.Success;
+    return BackgroundTaskResult.Success;
   });
 
-  TaskManager.defineTask(BACKGROUND_FETCH_TASK, async () => {
+  defineTask(BACKGROUND_FETCH_TASK, async () => {
     console.log("TaskManager ~ trigger");
     // Background fetch task placeholder - currently unused
-    return BackgroundTask.BackgroundTaskResult.Success;
+    return BackgroundTaskResult.Success;
   });
 }
 

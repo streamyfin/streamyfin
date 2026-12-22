@@ -1,3 +1,4 @@
+import * as Device from "expo-device";
 import type { EventSubscription } from "expo-modules-core";
 import type {
   Notification,
@@ -175,7 +176,6 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
   useEffect(() => {
     if (Platform.isTV || !Notifications) return;
     const notifications = Notifications;
-    const Device = require("expo-device");
 
     const registerNotifications = async () => {
       const run = ++registrationRunRef.current;
