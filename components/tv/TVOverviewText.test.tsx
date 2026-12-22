@@ -27,6 +27,7 @@ jest.mock("expo-router", () => ({
 jest.mock("expo-router/react-navigation", () => ({
   NavigationContext: jest.requireActual("react").createContext({
     isFocused: () => mockFocused,
+    getParent: () => ({}),
     addListener: (event: string, listener: () => void) => {
       if (event === "focus") mockFocusListeners.add(listener);
       return () => mockFocusListeners.delete(listener);
