@@ -12,7 +12,10 @@ import {
   View,
   type ViewProps,
 } from "react-native";
-import { SETTINGS_ROW_STACKS_FROM_FONT_SCALE } from "@/constants/Settings";
+import {
+  SETTINGS_LOCK_MAX_FONT_SCALE,
+  SETTINGS_ROW_STACKS_FROM_FONT_SCALE,
+} from "@/constants/Settings";
 
 /**
  * Text that follows the system's text size. The app's shared Text turns font
@@ -43,6 +46,7 @@ export const LockNotice = ({
         size={12}
         color={LOCK_GREY}
         allowFontScaling
+        maxFontSizeMultiplier={SETTINGS_LOCK_MAX_FONT_SCALE}
       />
     ) : null}
     <RowText style={styles.noticeText}>{text}</RowText>
