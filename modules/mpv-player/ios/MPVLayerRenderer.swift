@@ -677,6 +677,23 @@ final class MPVLayerRenderer {
         }
     }
 
+    /// Gives the layer a new run of decoder resets. Called when the
+    /// app comes back to the foreground: iOS fails the layer when decoding is not
+    /// allowed (Apple, AVSampleBufferVideoRenderer.requiresFlushToResumeDecoding),
+    /// so failures from a locked or backgrounded device say nothing about the
+    /// stream, and each lock would otherwise spend the budget meant for a codec
+    /// the hardware cannot decode, leaving the file on software decoding.
+    /// Queued behind any reset in flight, which reads and writes the budget in
+    /// two steps and would otherwise overwrite the refill.
+    func resetDecoderRecoveryBudget() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var budget = self.decoderResetBudget
+            budget.startNewRun()
+            self.decoderResetBudget = budget
+        }
+    }
+
     #if os(iOS)
     func retryVideoToolboxAfterWake(_ context: VideoToolboxRecovery.Wake) {
         queue.async { [weak self] in

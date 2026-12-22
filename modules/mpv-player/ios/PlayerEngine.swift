@@ -62,6 +62,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
 	private var pictureInPictureAutoStartEnabled = false
+	private let pictureInPictureAvailability = PictureInPictureAvailability()
 	/// From willEnterForeground to the next didBecomeActive.
 	private var isReturningFromBackground = false
 	#endif
@@ -120,6 +121,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	#if os(iOS)
 	@objc private func handleDidBecomeActive() {
 		guard !isShutDown else { return }
+		// A layer that failed in the background failed because decoding was not
+		// allowed there, not because of the stream: the next failure starts a
+		// new run of decoder resets.
+		renderer?.resetDecoderRecoveryBudget()
 		renderer?.retryVideoToolboxAfterWake(.foreground)
 		let returning = isReturningFromBackground
 		isReturningFromBackground = false
@@ -560,6 +565,16 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		#endif
 	}
 
+	/// Off while an external display shows the video: picture in picture is
+	/// impossible then, its content source detached. The controller, its
+	/// delegate and the layer's timebase stay for the whole playback.
+	func setPictureInPictureAvailable(_ available: Bool) {
+		#if os(iOS)
+		pictureInPictureAvailability.set(available)
+		reconcilePictureInPictureState()
+		#endif
+	}
+
 	func setPictureInPictureHostVisible(_ visible: Bool) {
 		#if os(iOS)
 		isPictureInPictureHostVisible = visible
@@ -655,6 +670,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				"PiP: controller prepared after hosted playback became ready "
 					+ "(position=\(cachedPosition) duration=\(cachedDuration))",
 				type: "Info")
+			// Created while the display already shows the video: detached at once.
+			pictureInPictureAvailability.controllerCreated(controller)
 		}
 		pipController?.setAutoStartEnabled(pictureInPictureAutoStartEnabled)
 	}
