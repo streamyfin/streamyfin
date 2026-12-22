@@ -70,4 +70,17 @@ describe("audioTechnicalLines", () => {
   ])("describes %s", (_, played, lines) => {
     expect(audioTechnicalLines(played, t)).toEqual(lines);
   });
+
+  // A book's file on the device: no server gave it an address.
+  it("needs the file and how it plays, no more", () => {
+    const { mediaSource, isTranscoding } = media();
+
+    expect(audioTechnicalLines({ mediaSource, isTranscoding }, t)).toEqual([
+      codec,
+      bitrate,
+      sampleRate,
+      size,
+      method("Direct Play"),
+    ]);
+  });
 });

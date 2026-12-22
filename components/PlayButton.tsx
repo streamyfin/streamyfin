@@ -16,7 +16,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { useActionSheet } from "@/hooks/useActionSheet";
-import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
@@ -96,7 +95,6 @@ export const PlayButton: React.FC<Props> = ({
   const inGroupRef = useRef(inSyncPlayGroup);
   inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
-  const router = useRouter();
   // One remote opening at a time: a second press while it opens would be refused natively and reported.
   const openingRemote = useRef(false);
   // The press waiting for a connection: one at a time, dropped with the button.
@@ -394,7 +392,6 @@ export const PlayButton: React.FC<Props> = ({
           userId: user.Id,
           store,
           t,
-          router,
         };
         const remote = target.target;
         // Another film in its picture in picture window is still the player native presents: the remote would be
@@ -467,7 +464,6 @@ export const PlayButton: React.FC<Props> = ({
       api,
       user,
       store,
-      router,
     ],
   );
 

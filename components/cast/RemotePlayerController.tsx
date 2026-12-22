@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { Alert, type AlertButton, AppState } from "react-native";
 import { RECEIVER_PLAYBACK_ERROR } from "@/constants/Cast";
 import { REMOTE_PLAYER_REQUEST_HOLD_MS } from "@/constants/RemotePlayer";
-import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   consumePendingRemotePlayerRequest,
@@ -113,7 +112,6 @@ export function RemotePlayerController() {
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
   const { updateSettings } = useSettings();
-  const router = useRouter();
   // Read when the screen asks: set at the commit, so an event arriving before the passive effects reads it.
   const castTarget = target?.kind === "cast" ? target : null;
   const latest = useRef({
@@ -122,7 +120,6 @@ export function RemotePlayerController() {
     t,
     castTarget,
     updateSettings,
-    router,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -131,9 +128,8 @@ export function RemotePlayerController() {
       t,
       castTarget,
       updateSettings,
-      router,
     };
-  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings, router]);
+  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings]);
 
   // On each write of the held play (a send the TV took, a new item, the TV reporting another track) and each mute
   // change: the TV's tracks, then subtitles while it is muted. Subscribed again with the mute it reads.
@@ -240,7 +236,6 @@ export function RemotePlayerController() {
           userId: user,
           store,
           t: latest.current.t,
-          router: latest.current.router,
         },
         { tv: remote },
       )

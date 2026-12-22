@@ -100,7 +100,11 @@ class AudioPlayerSession(
             OutputPickerPresenter.strings = OutputPickerStrings(viewModel.uiOptions.outputPickerStrings)
             OutputPickerPresenter.present(activity, anchor, playingHere = playingHere, onRemote = OutputPickerPresenter.openRemote)
         }
-        val state = RemoteScreenState(config.outputName, config.imageHeaders, config.tint, viewModel, sendAudio = ::send)
+        // With what the bar shows, which moves on by itself: a bookmark goes where it was read.
+        val state = RemoteScreenState(
+            config.outputName, config.imageHeaders, config.tint, viewModel,
+            sendAudio = { send(it + ("barSec" to viewModel.displayPosition)) },
+        )
         screenState = state
         // Before the screen composes, which happens as it is attached: it starts on the session, not on nothing.
         apply(state, config)

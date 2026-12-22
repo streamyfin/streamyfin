@@ -168,7 +168,7 @@ const bookPane = (id: (typeof BOOK_LISTS)[number], t: TFunction) => ({
   offset: 0,
 });
 
-const chapterName = (
+export const chapterName = (
   chapter: AudiobookChapter,
   index: number,
   t: TFunction,

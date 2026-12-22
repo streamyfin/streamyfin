@@ -261,3 +261,6 @@ export type AudioPlayerAction =
   | { type: "listRemove"; list: string; id: string }
   /** The name typed in the list's field, trimmed. */
   | { type: "listSubmit"; list: string; text: string };
+
+/** An action as it arrives: `barSec` is what the bar showed, left out by the bar's own and the transport's. */
+export type AudioPlayerPress = AudioPlayerAction & { barSec?: number };

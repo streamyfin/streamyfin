@@ -153,7 +153,7 @@ class AudioPlayerSessionTest {
 
         screen.dropDraggedOrder()
         assertEquals(listOf("a", "b", "c"), screen.audioList.rows.map { it.id })
-        assertEquals(listOf(mapOf("type" to "listMove", "list" to "queue", "from" to 2, "to" to 1, "audio" to true)), actions)
+        assertEquals(listOf(mapOf("type" to "listMove", "list" to "queue", "from" to 2, "to" to 1, "barSec" to 10.0, "audio" to true)), actions)
     }
 
     @Test
@@ -193,7 +193,7 @@ class AudioPlayerSessionTest {
                 mapOf("type" to "play", "audio" to true),
                 mapOf("type" to "seek", "positionSec" to 90.0, "audio" to true),
                 mapOf("type" to "next", "audio" to true),
-                mapOf("type" to "favorite", "audio" to true),
+                mapOf("type" to "favorite", "barSec" to 90.0, "audio" to true),
             ),
             actions,
         )

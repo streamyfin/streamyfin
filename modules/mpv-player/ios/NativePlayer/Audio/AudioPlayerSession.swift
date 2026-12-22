@@ -47,10 +47,11 @@ final class AudioPlayerSession: PresentedPlayer {
 			self?.dismiss(reason: reason)
 		}
 		screen.sendAudio = { [weak self, weak viewModel] body in
-			guard let self, !self.closed else { return }
+			guard let self, let viewModel, !self.closed else { return }
 			// Rows asked for by a scroll, and a panel swiped away, are no press.
-			if body["around"] == nil, body["type"] as? String != "listClose" { viewModel?.haptic() }
-			send(body)
+			if body["around"] == nil, body["type"] as? String != "listClose" { viewModel.haptic() }
+			// What the bar shows, which moves on by itself: a bookmark goes where it was read.
+			send(body.merging(["barSec": viewModel.displayPosition]) { own, _ in own })
 		}
 	}
 

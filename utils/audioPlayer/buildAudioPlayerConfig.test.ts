@@ -3,6 +3,14 @@ import type { TFunction } from "i18next";
 import type { AudioPlayerPresentConfig } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import type { AudioSessionSnapshot } from "@/services/audio/AudioSession";
 import type { OutputFeatures } from "@/services/audio/output";
+import {
+  BOOK_SEC,
+  makeAudiobook,
+  makeAudiobookPlayer,
+  makeBookmark,
+  placeAt,
+  tenMinuteChapters,
+} from "@/test-utils/audiobooks";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import en from "@/translations/en.json";
 import { defaultValues } from "@/utils/atoms/settings";
@@ -10,7 +18,9 @@ import {
   SLEEP_TIMER_OFF,
   type SleepTimer,
 } from "@/utils/audiobooks/sleepTimer";
+import { BOOKMARK_ADD_ID } from "./audioPlayerList";
 import {
+  type AudioPlayerBookInput,
   type AudioPlayerConfigInput,
   type AudioPlayerScreenState,
   buildAudioPlayerConfig,
@@ -21,6 +31,10 @@ import {
 jest.mock("@/providers/AudioStorage", () => ({}));
 
 const t = ((key: string) => key) as unknown as TFunction;
+
+/** The key and its values, so a case reads both. */
+const withValues = ((key: string, values?: Record<string, unknown>) =>
+  values ? `${key} ${JSON.stringify(values)}` : key) as unknown as TFunction;
 
 /** The English sentence of a key, undefined when it has none. */
 const english = ((key: string) =>
@@ -98,6 +112,7 @@ const input = (
     { Id: "p1", Name: "Calm", ChildCount: 12 },
     { Id: "p2", Name: "Road trip", ChildCount: 3 },
   ],
+  book: null,
   api: makeApi(),
   settings: defaultValues,
   t,
@@ -354,7 +369,7 @@ test("each of the screen's own buttons is named by a sentence", () => {
 
 it.each<[string, Partial<AudioSessionSnapshot>]>([
   ["an empty session", { kind: null, entries: [], index: 0 }],
-  ["a book", { kind: "book" }],
+  ["a book no player holds", { kind: "book" }],
 ])("%s has nothing to show here", (_, snapshot) => {
   expect(buildAudioPlayerConfig(input(snapshot))).toBeNull();
 });
@@ -365,4 +380,374 @@ it.each([
   ["one", "off"],
 ] as const)("repeat goes from %s to %s", (mode, next) => {
   expect(nextRepeat(mode)).toBe(next);
+});
+
+describe("a book", () => {
+  const book = makeAudiobook("1");
+  /** In the sixth of twelve chapters, 7:27 in, at 1.25. */
+  const reading: AudioPlayerBookInput = {
+    book,
+    player: makeAudiobookPlayer({
+      book,
+      chapters: tenMinuteChapters(),
+      isPlaying: true,
+      rate: 1.25,
+    }),
+    place: placeAt(3_447),
+    bookmarks: [],
+    bookmarked: false,
+  };
+  type Case = {
+    player?: Partial<AudioPlayerBookInput["player"]>;
+    book?: Partial<Omit<AudioPlayerBookInput, "player">>;
+    snapshot?: Partial<AudioSessionSnapshot>;
+    overrides?: Partial<AudioPlayerConfigInput>;
+  };
+  const buildBook = ({ player, book, snapshot, overrides }: Case = {}) =>
+    build(
+      { kind: "book", ...snapshot },
+      {
+        t: withValues,
+        book: { ...reading, ...book, player: { ...reading.player, ...player } },
+        ...overrides,
+      },
+    );
+  const lines = (config: AudioPlayerPresentConfig, group: string) =>
+    (config.menu ?? []).filter((line) => line.group === group);
+  const checked = (config: AudioPlayerPresentConfig) =>
+    (config.menu ?? []).filter((line) => line.checked).map(({ id }) => id);
+  const open = (id: string) => ({
+    screen: { ...NOTHING_OPEN, list: { id, around: null } },
+  });
+
+  test("the book playing, its bar the chapter's", () => {
+    const config = buildBook();
+
+    expect(config).toMatchObject({
+      kind: "book",
+      metadata: { itemId: "1", title: "Book 1", subtitle: "A, B" },
+      playing: true,
+      loading: false,
+      positionSec: 447,
+      durationSec: 600,
+      rate: 1.25,
+      shuffled: false,
+      repeat: "off",
+      favorite: false,
+      sleepTimerLabel: null,
+      sleepTimerSpoken: null,
+      list: null,
+      book: {
+        chapterTitle: "Chapter F",
+        chapterCount: 'audiobooks.chapter_of {"current":6,"total":12}',
+        note: 'audiobooks.book_left_percent {"left":"audiobooks.time_left_minutes {\\"minutes\\":50}","percent":48}',
+        speedLabel: "1.25×",
+        speedOn: true,
+        bookmarked: false,
+      },
+      capabilities: {
+        bookmark: true,
+        bookPanel: true,
+        showsPreviousNext: true,
+        canGoNext: true,
+        speed: { min: 0.5, max: 3 },
+        shuffle: false,
+        favorite: false,
+      },
+    });
+    expect(config.metadata.artworkUri).toContain("/Items/cover-1/Images/");
+    expect(lines(config, "more")).toEqual([]);
+    expect(
+      lines(config, "sleepTimer").find(({ id }) => id === "sleep.end")?.label,
+    ).toBe("audiobooks.sleep.end_of_chapter");
+    expect(checked(config)).toEqual(["sleep.off", "speed.1.25"]);
+  });
+
+  // Kept from one launch to the next, the book is on screen before the session has it.
+  test.each<[string, Partial<AudioSessionSnapshot>]>([
+    ["is empty", { kind: null, entries: [], index: 0, media: {} }],
+    ["keeps a queue of music", { kind: "music", live: false }],
+  ])("shows over a session that %s", (_, snapshot) => {
+    expect(buildBook({ snapshot, player: { isPlaying: false } })).toMatchObject(
+      {
+        kind: "book",
+        metadata: { title: "Book 1" },
+        playing: false,
+        positionSec: 447,
+        durationSec: 600,
+      },
+    );
+  });
+
+  test("without a cover or an author, says neither", () => {
+    const { metadata } = buildBook({
+      book: { book: makeAudiobook("1", { imageItemId: null, authors: [] }) },
+    });
+
+    expect(metadata.artworkUri).toBeUndefined();
+    expect(metadata.subtitle).toBeUndefined();
+  });
+
+  const finished = { player: { isFinished: true } };
+  const running28: Case = { player: { sleepTimer: running } };
+  const chapterTimer: Case = { player: { sleepTimer: { mode: "chapter" } } };
+  const noSpeed: Case = {
+    snapshot: onTv,
+    player: { rateRange: null, sleepTimer: null },
+    overrides: { tvName: "Living Room" },
+  };
+  const bounded: Case = {
+    snapshot: { output: "cast" },
+    player: { rateRange: { min: 0.5, max: 2 }, rate: 2 },
+  };
+  test.each<
+    [string, Case, (config: AudioPlayerPresentConfig) => unknown, unknown]
+  >([
+    [
+      "one chapter needs no line and no previous",
+      {
+        player: { chapters: tenMinuteChapters(1) },
+        book: { place: { position: 47, duration: 600, chapterIndex: 0 } },
+      },
+      ({ book, capabilities }) => [
+        book?.chapterTitle,
+        book?.chapterCount,
+        capabilities.showsPreviousNext,
+      ],
+      [null, null, false],
+    ],
+    [
+      "no chapter: the bar is the whole book",
+      {
+        player: { chapters: [] },
+        book: { place: { ...placeAt(3_447), chapterIndex: -1 } },
+      },
+      ({ book, capabilities, positionSec, durationSec }) => [
+        book?.chapterTitle,
+        book?.chapterCount,
+        capabilities.showsPreviousNext,
+        positionSec,
+        durationSec,
+      ],
+      [null, null, false, 3_447, BOOK_SEC],
+    ],
+    [
+      "the last chapter has no next",
+      { book: { place: placeAt(BOOK_SEC - 1) } },
+      ({ capabilities }) => capabilities.canGoNext,
+      false,
+    ],
+    [
+      "a finished book says so",
+      finished,
+      ({ book }) => book?.note,
+      "audiobooks.finished",
+    ],
+    [
+      "a chapter that is only a number is named by it",
+      {
+        player: {
+          chapters: tenMinuteChapters().map((chapter) => ({
+            ...chapter,
+            title: "006",
+          })),
+        },
+      },
+      ({ book }) => book?.chapterTitle,
+      'chapters.chapter_number {"number":6}',
+    ],
+    [
+      "the usual speed is not marked",
+      { player: { rate: 1 } },
+      ({ book }) => [book?.speedLabel, book?.speedOn],
+      ["1.0×", false],
+    ],
+    [
+      "a TV with one speed and no timer has neither",
+      noSpeed,
+      (config) => [
+        config.outputName,
+        config.capabilities.speed,
+        config.sleepTimerLabel,
+        config.sleepTimerSpoken,
+        config.menu,
+      ],
+      ["Living Room", null, null, null, []],
+    ],
+    [
+      "a TV offers the speeds it plays",
+      bounded,
+      (config) => [
+        lines(config, "speed").at(-1)?.id,
+        checked(config),
+        config.book?.speedLabel,
+      ],
+      ["speed.2", ["sleep.off", "speed.2"], "2.0×"],
+    ],
+    [
+      "the timer stops at the end of the chapter",
+      chapterTimer,
+      (config) => [
+        config.sleepTimerLabel,
+        config.sleepTimerSpoken,
+        checked(config),
+      ],
+      [
+        "audiobooks.sleep.chapter_short",
+        "audiobooks.sleep.end_of_chapter",
+        ["sleep.end", "speed.1.25"],
+      ],
+    ],
+    [
+      "the timer counts down",
+      running28,
+      (config) => [
+        config.sleepTimerLabel,
+        config.sleepTimerSpoken,
+        checked(config),
+      ],
+      [
+        "28:10",
+        'audiobooks.sleep.minutes {"count":29}',
+        ["sleep.30", "speed.1.25"],
+      ],
+    ],
+    [
+      "a book on its way waits",
+      { player: { isLoading: true, isPlaying: false } },
+      ({ loading }) => loading,
+      true,
+    ],
+    [
+      "a book short of data waits",
+      { player: { isBuffering: true } },
+      ({ loading }) => loading,
+      true,
+    ],
+    [
+      "a paused one short of data does not",
+      { player: { isBuffering: true, isPlaying: false } },
+      ({ loading }) => loading,
+      false,
+    ],
+    [
+      "a bookmark just added",
+      { book: { bookmarked: true } },
+      ({ book }) => book?.bookmarked,
+      true,
+    ],
+    [
+      "the chapters open",
+      { overrides: open("chapters") },
+      ({ list }) => [list?.id, list?.rows.length, list?.currentId],
+      ["chapters", 12, "5"],
+    ],
+    [
+      "the bookmarks open",
+      {
+        book: { bookmarks: [makeBookmark("m1", 60), makeBookmark("m2", 700)] },
+        overrides: open("bookmarks"),
+      },
+      ({ list }) => [
+        list?.id,
+        list?.rows.map(({ id }) => id),
+        list?.action?.id,
+      ],
+      ["bookmarks", ["m1", "m2"], BOOKMARK_ADD_ID],
+    ],
+    [
+      "the books waiting open",
+      {
+        player: { queue: [makeAudiobook("2")] },
+        overrides: open("upNext"),
+      },
+      ({ list }) => [list?.id, list?.rows.map(({ id }) => id)],
+      ["upNext", ["1", "2"]],
+    ],
+    [
+      "a list of music is not a book's",
+      { overrides: open("queue") },
+      ({ list }) => list,
+      null,
+    ],
+  ])("%s", (_, args, read, expected) => {
+    expect(read(buildBook(args))).toEqual(expected);
+  });
+
+  test("a row's cover is its own book's, smaller than the screen's", () => {
+    const { list, metadata } = buildBook({
+      player: { queue: [makeAudiobook("2")] },
+      overrides: open("upNext"),
+    });
+
+    expect(list?.rows[1].imageUri).toContain("/Items/cover-2/Images/");
+    // 240, on the images' steps.
+    expect(list?.rows[1].imageUri).toContain("fillWidth=300");
+    expect(metadata.artworkUri).toContain("fillWidth=900");
+  });
+
+  const source = { Id: "source-1", Size: 80_613_376 };
+  const size = "player.technical_info.size";
+  const method = "player.technical_info.play_method";
+  test.each<[string, Case, [string, string][]]>([
+    [
+      "the file the server sends",
+      {
+        player: { partMedia: { mediaSource: source, method: "Transcode" } },
+      },
+      [
+        [size, "76.88 MB"],
+        [method, "Transcoding"],
+      ],
+    ],
+    // A file on the device needs no server to describe it: the book's page did.
+    [
+      "the file on the device",
+      {
+        book: {
+          book: makeAudiobook("1", { parts: [{ MediaSources: [source] }] }),
+        },
+      },
+      [
+        [size, "76.88 MB"],
+        [method, "Direct Play"],
+      ],
+    ],
+    ["nothing known of it", {}, []],
+  ])("the technical info: %s", (_, args, expected) => {
+    const { technicalLines } = buildBook({
+      ...args,
+      overrides: { screen: technicalOpen },
+    });
+
+    expect(technicalLines?.map(({ label, value }) => [label, value])).toEqual(
+      expected,
+    );
+  });
+
+  test("the book's buttons say what they do, the seconds with them", () => {
+    const { ui } = buildBook();
+
+    expect(ui).toMatchObject({ seekBackwardSec: 15, seekForwardSec: 30 });
+    expect(ui.strings).toMatchObject({
+      skipBack: 'audiobooks.skip_back_seconds {"seconds":15}',
+      skipForward: 'audiobooks.skip_forward_seconds {"seconds":30}',
+    });
+  });
+
+  test("each of the book's buttons is named by a sentence", () => {
+    const { strings } = buildBook({ overrides: { t: english } }).ui;
+
+    expect(strings).toMatchObject({
+      previousChapter: "Previous chapter",
+      nextChapter: "Next chapter",
+      bookmark: "Add a bookmark here",
+      bookmarkAdded: "Bookmark added",
+      speed: "Playback speed",
+      bookPanel: "Chapters, bookmarks and up next",
+      openChapters: "Open chapters",
+      listRemove: "Remove",
+      listPlaying: "Now playing",
+    });
+  });
 });

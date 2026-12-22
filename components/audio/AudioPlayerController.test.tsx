@@ -1,14 +1,28 @@
 import { act, render } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
-import { AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS } from "@/constants/AudioPlayer";
+import {
+  AUDIO_PLAYER_BOOKMARK_SHOWN_MS,
+  AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS,
+} from "@/constants/AudioPlayer";
 import type {
   AudioPlayerAction,
   AudioPlayerPresentConfig,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import { NativePlayerNativeModule } from "@/modules/mpv-player/src/NativePlayerModule";
 import { deleteTrack, isPermanentlyDownloaded } from "@/providers/AudioStorage";
+import {
+  AudiobookPlayerContext,
+  type AudiobookPlayerContextType,
+} from "@/providers/audiobooks/AudiobookPlayerContext";
 import { audioSession } from "@/services/audio/AudioSession";
 import { musicContent } from "@/services/audio/musicContent";
+import {
+  makeAudiobook,
+  makeAudiobookPlayer,
+  makeBookmark,
+  placeAt,
+  tenMinuteChapters,
+} from "@/test-utils/audiobooks";
 import {
   type CastDoubleState,
   castDoubleTarget,
@@ -99,6 +113,16 @@ jest.mock("@/services/audio/musicContent", () => ({
     sleepGeneration: () => 0,
   },
 }));
+const mockBookPosition = jest.fn();
+jest.mock("@/services/audio/bookContent", () => ({
+  bookContent: { bookPosition: () => mockBookPosition() },
+}));
+// The values with the key: a book's note and its chapter's number are told by them.
+jest.mock("react-i18next", () => {
+  const t = (key: string, values?: object) =>
+    values ? `${key} ${JSON.stringify(values)}` : key;
+  return { useTranslation: () => ({ t }) };
+});
 jest.mock(
   "@/hooks/useAppRouter",
   () => require("@/test-utils/stubModules").appRouterModule,
@@ -196,6 +220,8 @@ const readOnly = { ...playing, features: { ...features, queueEdit: false } };
 const empty = { ...playing, kind: null, entries: [], index: 0 };
 
 let store: ReturnType<typeof createStore>;
+/** The books' player: it holds none until a test gives it one. */
+let bookPlayer: AudiobookPlayerContextType;
 const isOpen = () => store.get(audioPlayerOpenAtom);
 const setOpen = (open: boolean) =>
   act(async () => store.set(audioPlayerOpenAtom, open));
@@ -203,7 +229,9 @@ const setSession = (snapshot: object) =>
   act(async () => session.setSnapshot(snapshot));
 const tree = () => (
   <Provider store={store}>
-    <AudioPlayerController />
+    <AudiobookPlayerContext.Provider value={bookPlayer}>
+      <AudioPlayerController />
+    </AudiobookPlayerContext.Provider>
   </Provider>
 );
 const mount = async (snapshot: object = playing) => {
@@ -218,6 +246,7 @@ const openOn = async (snapshot: object = playing) => {
 const press = (action: AudioPlayerAction) =>
   act(async () =>
     emitNativePlayerEvent(mockPlayer, "onAudioPlayerAction", {
+      barSec: 448.9,
       ...action,
       audio: true,
     }),
@@ -240,6 +269,7 @@ beforeEach(() => {
   mockPlayer = createNativePlayerDoubleState();
   mockCast = createCastDoubleState();
   mockFavorite.isFavorite = false;
+  bookPlayer = makeAudiobookPlayer();
   store = createStore();
   store.set(apiAtom, makeApi());
   store.set(userAtom, { Id: "user-1" });
@@ -308,7 +338,7 @@ describe("the screen goes up and down with its atom", () => {
   // Left true, the screen would come up by itself at the next track played.
   test.each([
     ["an empty session", empty],
-    ["a book", { ...playing, kind: "book" }],
+    ["a book no player holds", { ...playing, kind: "book" }],
   ])("asked over %s, it does not wait for a track", async (_, snapshot) => {
     await openOn(snapshot);
     expect(isOpen()).toBe(false);
@@ -786,5 +816,398 @@ describe("adding the track to a playlist", () => {
 
     await submit("Road trip");
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a book", () => {
+  const book = makeAudiobook("1");
+  const queue = [makeAudiobook("2"), makeAudiobook("3")];
+  const bookmark = makeBookmark("m1", 1_234);
+  const bookInSession = { ...playing, kind: "book" };
+  type View = Awaited<ReturnType<typeof openOn>>;
+
+  const holdBook = (overrides: Partial<AudiobookPlayerContextType> = {}) => {
+    bookPlayer = makeAudiobookPlayer({
+      book,
+      chapters: tenMinuteChapters(),
+      isPlaying: true,
+      rate: 1.25,
+      queue,
+      addBookmark: jest.fn(() => bookmark),
+      getBookmarks: jest.fn(() => [bookmark]),
+      ...overrides,
+    });
+  };
+  /** The player's value changes, its commands kept. */
+  const change = async (
+    view: View,
+    overrides: Partial<AudiobookPlayerContextType>,
+  ) => {
+    bookPlayer = { ...bookPlayer, ...overrides };
+    await view.rerender(tree());
+  };
+  /** The book moves to `position`, and the session says so. */
+  const moveTo = (position: number) =>
+    act(async () => {
+      mockBookPosition.mockReturnValue(placeAt(position));
+      session.movePosition(position);
+    });
+  const asked = () =>
+    Object.entries(bookPlayer).flatMap(([name, command]) =>
+      jest.isMockFunction(command) && name !== "getBookmarks"
+        ? command.mock.calls.map((args) => [name, ...args])
+        : [],
+    );
+
+  beforeEach(() => {
+    // The sixth chapter, 7:27 in.
+    mockBookPosition.mockReturnValue(placeAt(3_447));
+    holdBook();
+  });
+
+  test("goes up on the audio screen", async () => {
+    await openOn(bookInSession);
+
+    expect(presented()).toEqual([
+      expect.objectContaining({ kind: "book", positionSec: 447 }),
+    ]);
+  });
+
+  // Kept from the last launch, over the queue of music the session kept too.
+  test("the tint is its cover's, not the kept track's", async () => {
+    await openOn({ ...playing, live: false });
+    const { metadata } = presented()[0];
+
+    expect(metadata.artworkUri).toContain("cover-1");
+    expect(mockUseTint).toHaveBeenLastCalledWith(
+      metadata.artworkUri,
+      metadata.artworkHeaders,
+      null,
+    );
+  });
+
+  /** What waits while the book loads: the load has its own place, one picked meanwhile is lost. */
+  const moves: [AudioPlayerAction, unknown[]][] = [
+    [{ type: "skip", direction: "back" }, ["skipBackward"]],
+    [{ type: "skip", direction: "forward" }, ["skipForward"]],
+    [{ type: "next" }, ["nextChapter"]],
+    [{ type: "previous" }, ["previousChapter"]],
+    [{ type: "seek", positionSec: 300 }, ["seekTo", 3_300]],
+    [{ type: "listPlay", list: "chapters", id: "7" }, ["jumpToChapter", 7]],
+    [{ type: "listPlay", list: "bookmarks", id: "m1" }, ["seekTo", 1_234]],
+  ];
+  const others: [AudioPlayerAction, unknown[]][] = [
+    [{ type: "play" }, ["play"]],
+    [{ type: "pause" }, ["pause"]],
+    // Where the bar was at the press: it moves on by itself between two places.
+    [{ type: "bookmark" }, ["addBookmark", 3_448.9]],
+    [{ type: "rate", rate: 1.5 }, ["setRate", 1.5]],
+    [{ type: "menu", id: "speed.1.5" }, ["setRate", 1.5]],
+    [{ type: "menu", id: "sleep.end" }, ["setSleepTimer", { mode: "chapter" }]],
+    [
+      { type: "listPlay", list: "bookmarks", id: "bookmark.add" },
+      ["addBookmark", 3_448.9],
+    ],
+    [
+      { type: "listRemove", list: "bookmarks", id: "m1" },
+      ["removeBookmark", "1", "m1"],
+    ],
+    [{ type: "listPlay", list: "upNext", id: "3" }, ["playFromQueue", 1]],
+    [{ type: "listRemove", list: "upNext", id: "3" }, ["removeFromQueue", 1]],
+    [
+      { type: "listMove", list: "upNext", from: 2, to: 1 },
+      ["moveInQueue", 1, 0],
+    ],
+    // Above the book playing, which stays first: the first of those waiting.
+    [
+      { type: "listMove", list: "upNext", from: 2, to: 0 },
+      ["moveInQueue", 1, 0],
+    ],
+  ];
+
+  test.each([...moves, ...others])(
+    "%j is one command of the book's",
+    async (action, command) => {
+      await openOn(bookInSession);
+      await press(action);
+
+      expect(asked()).toEqual([command]);
+      expect(called()).toEqual([]);
+    },
+  );
+
+  test.each<AudioPlayerAction>([
+    { type: "shuffle" },
+    { type: "repeat" },
+    { type: "favorite" },
+    { type: "menu", id: "track.playNext" },
+    { type: "menu", id: "speed.title" },
+    { type: "listSubmit", list: "playlists", text: "Mix" },
+    { type: "listMove", list: "upNext", from: 0, to: 2 },
+    { type: "listPlay", list: "upNext", id: "1" },
+    { type: "listRemove", list: "upNext", id: "1" },
+    { type: "listPlay", list: "upNext", id: "gone" },
+    { type: "listRemove", list: "upNext", id: "gone" },
+    { type: "listPlay", list: "bookmarks", id: "gone" },
+    { type: "listPlay", list: "queue", id: "key-2" },
+    { type: "listRemove", list: "queue", id: "key-2" },
+    { type: "listMove", list: "queue", from: 2, to: 1 },
+  ])("%j asks nothing", async (action) => {
+    await openOn(bookInSession);
+    await press(action);
+
+    expect(asked()).toEqual([]);
+    expect(called()).toEqual([]);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  describe("while it loads", () => {
+    test.each(moves)("%j waits", async (action, command) => {
+      holdBook({ isLoading: true });
+      const view = await openOn(bookInSession);
+      await press(action);
+      expect(asked()).toEqual([]);
+
+      await change(view, { isLoading: false });
+      await press(action);
+      expect(asked()).toEqual([command]);
+    });
+
+    test.each(others)("%j does not", async (action, command) => {
+      holdBook({ isLoading: true });
+      await openOn(bookInSession);
+      await press(action);
+
+      expect(asked()).toEqual([command]);
+    });
+  });
+
+  describe("its place", () => {
+    test("goes alone, in the chapter, with no render", async () => {
+      await openOn(bookInSession);
+      const renders = mockUseTint.mock.calls.length;
+      for (const position of [3_447, 3_448, 3_449]) await moveTo(position);
+
+      expect(mockPlayer.audioPositions).toEqual([
+        [447, 600],
+        [448, 600],
+        [449, 600],
+      ]);
+      expect(updates()).toEqual([]);
+      expect(mockUseTint).toHaveBeenCalledTimes(renders);
+    });
+
+    test("the next chapter, in the same file, is a new screen", async () => {
+      await openOn(bookInSession);
+      await moveTo(3_600);
+
+      expect(mockPlayer.audioPositions).toEqual([[0, 600]]);
+      expect(updates()).toHaveLength(1);
+      expect(lastUpdate()).toMatchObject({
+        positionSec: 0,
+        durationSec: 600,
+        book: {
+          chapterCount: 'audiobooks.chapter_of {"current":7,"total":12}',
+        },
+      });
+    });
+
+    test("a seek after it lands in that chapter", async () => {
+      await openOn(bookInSession);
+      await moveTo(3_600);
+      await press({ type: "seek", positionSec: 300 });
+
+      expect(asked()).toEqual([["seekTo", 3_900]]);
+    });
+
+    test("the note goes again only when it reads otherwise", async () => {
+      await openOn(bookInSession);
+      const note = presented()[0].book?.note;
+      await moveTo(3_500);
+
+      expect(updates()).toHaveLength(1);
+      expect(lastUpdate().book?.note).not.toBe(note);
+      await moveTo(3_501);
+      expect(updates()).toHaveLength(1);
+    });
+  });
+
+  describe("a bookmark added", () => {
+    const wait = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    const shown = () => lastUpdate().book?.bookmarked;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    test("fills the button, for a while", async () => {
+      await openOn(bookInSession);
+      await press({ type: "bookmark" });
+      expect(shown()).toBe(true);
+
+      await wait(AUDIO_PLAYER_BOOKMARK_SHOWN_MS - 1);
+      expect(shown()).toBe(true);
+      await wait(1);
+      expect(shown()).toBe(false);
+      expect(updates()).toHaveLength(2);
+    });
+
+    test("a second one counts from its own press", async () => {
+      await openOn(bookInSession);
+      await press({ type: "bookmark" });
+      await wait(2_000);
+      await press({ type: "bookmark" });
+      expect(asked()).toHaveLength(2);
+
+      await wait(AUDIO_PLAYER_BOOKMARK_SHOWN_MS - 1);
+      expect(shown()).toBe(true);
+      await wait(1);
+      expect(shown()).toBe(false);
+    });
+
+    test.each<[string, AudioPlayerAction, () => null | typeof bookmark]>([
+      ["not added", { type: "bookmark" }, () => null],
+      // Its row in the panel says it.
+      [
+        "added from the panel",
+        { type: "listPlay", list: "bookmarks", id: "bookmark.add" },
+        () => bookmark,
+      ],
+    ])("%s, it fills nothing", async (_, action, addBookmark) => {
+      holdBook({ addBookmark });
+      await openOn(bookInSession);
+      await press(action);
+
+      expect(updates()).toEqual([]);
+    });
+
+    test("the screen closed meanwhile, nothing goes out, and it opens again empty", async () => {
+      await openOn(bookInSession);
+      await press({ type: "bookmark" });
+      await setOpen(false);
+      const sent = updates().length;
+      await wait(AUDIO_PLAYER_BOOKMARK_SHOWN_MS);
+      expect(updates()).toHaveLength(sent);
+
+      await setOpen(true);
+      expect(presented()[1].book?.bookmarked).toBe(false);
+    });
+
+    test("another book starts with it empty", async () => {
+      const view = await openOn(bookInSession);
+      await press({ type: "bookmark" });
+      await change(view, { book: queue[0] });
+
+      expect(lastUpdate().metadata.itemId).toBe("2");
+      expect(shown()).toBe(false);
+    });
+  });
+
+  test("the bookmarks are read while their pane is open, and again when they change", async () => {
+    const view = await openOn(bookInSession);
+    await press({ type: "listOpen", list: "chapters" });
+    expect(lastUpdate().list?.id).toBe("chapters");
+    expect(bookPlayer.getBookmarks).not.toHaveBeenCalled();
+
+    await press({ type: "listOpen", list: "bookmarks" });
+    expect(bookPlayer.getBookmarks).toHaveBeenCalledWith("1");
+    expect(lastUpdate().list?.rows.map(({ id }) => id)).toEqual(["m1"]);
+    const sent = updates().length;
+
+    jest
+      .mocked(bookPlayer.getBookmarks)
+      .mockReturnValue([bookmark, makeBookmark("m2", 60)]);
+    await change(view, { bookmarksRevision: 1 });
+    expect(updates()).toHaveLength(sent + 1);
+    expect(lastUpdate().list?.rows).toHaveLength(2);
+  });
+
+  test.each<[string, Partial<AudiobookPlayerContextType>]>([
+    ["its speed", { rate: 1.5 }],
+    ["its timer", { sleepTimer: { mode: "chapter" } }],
+    ["the books waiting", { queue: [] }],
+  ])("%s changed goes out", async (_, overrides) => {
+    const view = await openOn(bookInSession);
+    await change(view, overrides);
+
+    expect(updates()).toHaveLength(1);
+  });
+
+  test("let go for a track, the screen stays and shows it", async () => {
+    const view = await openOn(bookInSession);
+    await setSession(playing);
+    await change(view, { book: null });
+
+    expect(lastUpdate()).toMatchObject({
+      kind: "music",
+      metadata: { title: "Track 1" },
+    });
+    expect(isOpen()).toBe(true);
+    expect(mockPlayer.audioDismissals).toBe(0);
+  });
+
+  // A track has no chapters, nor a book a queue of tracks: the panel closes on screen, and must not come back by itself.
+  // In the order the books' player has it: a book is there before the session plays it, and goes once music has it.
+  test("its pane left open for a track does not come back with the next book", async () => {
+    const view = await openOn(bookInSession);
+    await press({ type: "listOpen", list: "chapters" });
+    expect(lastUpdate().list?.id).toBe("chapters");
+
+    await setSession(playing);
+    await change(view, { book: null });
+    expect(lastUpdate()).toMatchObject({ kind: "music", list: null });
+
+    await change(view, { book });
+    await setSession(bookInSession);
+    expect(lastUpdate()).toMatchObject({ kind: "book", list: null });
+    expect(isOpen()).toBe(true);
+  });
+
+  test("the queue left open for a book does not come back with the next track", async () => {
+    bookPlayer = makeAudiobookPlayer();
+    const view = await openOn();
+    await press({ type: "listOpen", list: "queue" });
+    expect(lastUpdate().list?.id).toBe("queue");
+
+    await change(view, { book, chapters: tenMinuteChapters() });
+    await setSession(bookInSession);
+    expect(lastUpdate()).toMatchObject({ kind: "book", list: null });
+
+    await setSession(playing);
+    await change(view, { book: null });
+    expect(lastUpdate()).toMatchObject({ kind: "music", list: null });
+  });
+
+  test("its pane stays open on the next book", async () => {
+    const view = await openOn(bookInSession);
+    await press({ type: "listOpen", list: "upNext" });
+    await change(view, { book: queue[0], queue: queue.slice(1) });
+
+    expect(lastUpdate().metadata.itemId).toBe("2");
+    expect(lastUpdate().list?.id).toBe("upNext");
+  });
+
+  test("let go with nothing after it, the screen closes", async () => {
+    const view = await openOn(bookInSession);
+    await setSession(empty);
+    await change(view, { book: null });
+
+    expect(mockPlayer.audioDismissals).toBe(1);
+    expect(isOpen()).toBe(false);
+  });
+
+  // The provider's value changes for the books' lists too.
+  test("with no book, the books' player changes nothing on the track's screen", async () => {
+    bookPlayer = makeAudiobookPlayer();
+    const view = await openOn();
+    await change(view, { progressRevision: 1 });
+
+    expect(updates()).toEqual([]);
   });
 });

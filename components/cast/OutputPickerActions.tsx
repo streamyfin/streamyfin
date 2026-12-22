@@ -7,7 +7,6 @@ import {
   RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
   RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
-import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   castClientFor,
@@ -187,13 +186,12 @@ export function OutputPickerActions() {
   const store = useStore();
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
-  const router = useRouter();
   // Read when the sheet answers: a group joined while it was open (a SyncPlay rejoin) counts then. Set at the
   // commit, so an answer arriving before the passive effects already reads it.
-  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t, router });
+  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t });
   useLayoutEffect(() => {
-    latest.current = { playMedia, inGroup: syncPlay.enabled, t, router };
-  }, [playMedia, syncPlay.enabled, t, router]);
+    latest.current = { playMedia, inGroup: syncPlay.enabled, t };
+  }, [playMedia, syncPlay.enabled, t]);
   // One Continue here at a time: a second tap while one runs would open a second player.
   const continuing = useRef(false);
   // One Remote at a time: a second answer while the first opens would be refused natively and reported.
@@ -215,7 +213,6 @@ export function OutputPickerActions() {
             userId,
             store,
             t: latest.current.t,
-            router: latest.current.router,
           },
           { tv: target },
         )

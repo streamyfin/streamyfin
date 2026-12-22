@@ -3,7 +3,6 @@ import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS } from "@/constants/Audiobooks";
 import { MINI_PLAYER_ARTWORK_SIZE } from "@/constants/MiniPlayer";
-import useRouter from "@/hooks/useAppRouter";
 import {
   remotePlayback,
   useCastClient,
@@ -60,7 +59,6 @@ const getSession = () => audioSession.getSnapshot();
  */
 export const useMiniPlayerSource = (): MiniPlayerView | null => {
   const api = useAtomValue(apiAtom);
-  const router = useRouter();
   const { t } = useTranslation();
   const { settings } = useSettings();
   const music = useMusicPlayer();
@@ -84,8 +82,8 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
 
   // The players' functions change with the position, each second: read at the
   // press, they leave the view alone.
-  const controls = useRef({ router, music, audiobook });
-  controls.current = { router, music, audiobook };
+  const controls = useRef({ music, audiobook });
+  controls.current = { music, audiobook };
   // One screen at a time: a second press while the first opens would be refused
   // natively and reported.
   const opening = useRef(false);
@@ -102,10 +100,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     const open = () => {
       if (!api || !userId || opening.current) return;
       opening.current = true;
-      openPlayerScreen(
-        { api, userId, store, t, router: controls.current.router },
-        { shown: source.kind },
-      )
+      openPlayerScreen({ api, userId, store, t }, { shown: source.kind })
         .catch((error) =>
           logAndCaptureError("The player's screen failed to open", error),
         )

@@ -32,7 +32,6 @@ jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
 }));
 
 const tv = castDoubleTarget("connected").target as RemoteTarget;
-const push = jest.fn();
 let store = createStore();
 const isAudioOpen = () => store.get(audioPlayerOpenAtom);
 const open = (request: PlayerScreenRequest) =>
@@ -42,7 +41,6 @@ const open = (request: PlayerScreenRequest) =>
       userId: "user-1",
       store,
       t: ((key: string) => key) as unknown as TFunction,
-      router: { push },
     },
     request,
   );
@@ -63,19 +61,15 @@ beforeEach(() => {
 });
 
 describe("a press on the bar opens what it shows", () => {
-  test("music: the audio screen", async () => {
-    await expect(open({ shown: "music" })).resolves.toBe("audio");
+  test.each(["music", "book"] as const)(
+    "a %s: the audio screen",
+    async (shown) => {
+      await expect(open({ shown })).resolves.toBe("audio");
 
-    expect(isAudioOpen()).toBe(true);
-    expect(openRemotePlayer).not.toHaveBeenCalled();
-  });
-
-  test("a book: its own screen", async () => {
-    await expect(open({ shown: "book" })).resolves.toBe("book");
-
-    expect(push.mock.calls).toEqual([["/(auth)/audiobook-player"]]);
-    expect(isAudioOpen()).toBe(false);
-  });
+      expect(isAudioOpen()).toBe(true);
+      expect(openRemotePlayer).not.toHaveBeenCalled();
+    },
+  );
 
   test("a film: the remote of the TV connected", async () => {
     await expect(open({ shown: "remoteVideo" })).resolves.toBe("known");
@@ -92,21 +86,16 @@ describe("a press on the bar opens what it shows", () => {
 });
 
 describe("Remote opens what the TV plays", () => {
-  test("the session's music: the audio screen, without asking the server", async () => {
-    sessionHolds("music", true);
+  test.each(["music", "book"] as const)(
+    "the session's %s: the audio screen, without asking the server",
+    async (kind) => {
+      sessionHolds(kind, true);
 
-    await expect(open({ tv })).resolves.toBe("audio");
-    expect(isAudioOpen()).toBe(true);
-    expect(openRemotePlayer).not.toHaveBeenCalled();
-  });
-
-  test("the session's book: its own screen", async () => {
-    sessionHolds("book", true);
-
-    await expect(open({ tv })).resolves.toBe("book");
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(isAudioOpen()).toBe(false);
-  });
+      await expect(open({ tv })).resolves.toBe("audio");
+      expect(isAudioOpen()).toBe(true);
+      expect(openRemotePlayer).not.toHaveBeenCalled();
+    },
+  );
 
   // The remote followed the film; the album sent to the same TV afterwards is the session's.
   test("a film, then an album on the same TV: the remote, then the audio screen", async () => {
@@ -139,12 +128,9 @@ describe("Remote opens what the TV plays", () => {
 
   // #2721, kept as it is: the app relaunched does not pick up the album the TV still plays, and the screen opens
   // on the queue it kept, paused.
-  test.each([
-    ["music", true, []],
-    ["book", false, [["/(auth)/audiobook-player"]]],
-  ] as const)(
-    "audio the session does not play, a %s kept: that one's screen",
-    async (kind, audio, pushed) => {
+  test.each(["music", "book"] as const)(
+    "audio the session does not play, a %s kept: the audio screen",
+    async (kind) => {
       sessionHolds(kind);
       jest.mocked(openRemotePlayer).mockImplementation(async (deps) => {
         deps.openMusicPlayer();
@@ -152,8 +138,7 @@ describe("Remote opens what the TV plays", () => {
       });
 
       await expect(open({ tv })).resolves.toBe("music");
-      expect(isAudioOpen()).toBe(audio);
-      expect(push.mock.calls).toEqual(pushed);
+      expect(isAudioOpen()).toBe(true);
     },
   );
 

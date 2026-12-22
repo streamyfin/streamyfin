@@ -96,7 +96,7 @@ export interface AudiobookPlayerContextType extends AudiobookPlayerState {
   markFinished: (book: Audiobook) => Promise<void>;
   markUnfinished: (book: Audiobook) => Promise<void>;
 
-  addBookmark: () => AudiobookBookmark | null;
+  addBookmark: (position?: number) => AudiobookBookmark | null;
   removeBookmark: (bookId: string, bookmarkId: string) => void;
   getBookmarks: (bookId: string) => AudiobookBookmark[];
 }

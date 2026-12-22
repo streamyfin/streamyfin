@@ -18,7 +18,7 @@ export const formatSampleRate = (sampleRate?: number | null) => {
 
 /** The file playing, as the audio screen's technical info lists it; nothing until the server has described it. */
 export const audioTechnicalLines = (
-  media: SessionMedia | undefined,
+  media: Pick<SessionMedia, "mediaSource" | "isTranscoding"> | undefined,
   t: TFunction,
 ): RemoteTechnicalLine[] => {
   const source = media?.mediaSource;

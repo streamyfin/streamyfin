@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useAtomValue, useStore } from "jotai";
 import {
   useEffect,
@@ -8,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { AUDIO_PLAYER_BOOKMARK_SHOWN_MS } from "@/constants/AudioPlayer";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudioPlayerPlaylists } from "@/hooks/useAudioPlayerPlaylists";
 import { useFavorite } from "@/hooks/useFavorite";
@@ -17,28 +19,42 @@ import {
   addAudioPlayerListener,
   updateAudioPlayerPosition,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation";
-import type { AudioPlayerAction } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
+import type {
+  AudioPlayerAction,
+  AudioPlayerPress,
+} from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
 import { audioStorageEvents, deleteTrack } from "@/providers/AudioStorage";
+import {
+  type AudiobookProgressState,
+  initialProgress,
+  useAudiobookPlayer,
+} from "@/providers/audiobooks/AudiobookPlayerContext";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
+import { bookContent } from "@/services/audio/bookContent";
 import { musicContent } from "@/services/audio/musicContent";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { useSettings } from "@/utils/atoms/settings";
+import type { AudiobookBookmark } from "@/utils/audiobooks/storage";
 import { PLAYLISTS_LIST_ID } from "@/utils/audioPlayer/audioPlayerList";
 import {
   audioMenuCommand,
   type TrackOption,
+  type TrackOptionState,
 } from "@/utils/audioPlayer/audioPlayerMenu";
 import { createAudioPlayerScreen } from "@/utils/audioPlayer/audioPlayerScreen";
 import {
   type AudioPlayerScreenState,
   audioPlayerArtwork,
+  audioPlayerCover,
   buildAudioPlayerConfig,
   LIST_CLOSED,
   NOTHING_OPEN,
   nextRepeat,
 } from "@/utils/audioPlayer/buildAudioPlayerConfig";
+import { bookNote, chapterBar } from "@/utils/audioPlayer/chapterBar";
+import { runOnBook } from "@/utils/audioPlayer/runOnBook";
 import { logAndCaptureError } from "@/utils/log";
 import {
   downloadTrackPermanently,
@@ -51,6 +67,15 @@ const subscribeSession = (listener: () => void) =>
   audioSession.subscribe(listener);
 const getSession = () => audioSession.getSnapshot();
 
+const NO_BOOKMARKS: AudiobookBookmark[] = [];
+/** A book has no track to offer anything about. */
+const NO_TRACK_OPTIONS: TrackOptionState = {
+  download: "none",
+  cached: false,
+  hasAlbum: false,
+  hasArtist: false,
+};
+
 /** The entry of a queue row, by its key; undefined for another list, or a row that left the queue. */
 const queueIndexOf = (list: string, id: string): number | undefined => {
   if (list !== "queue") return undefined;
@@ -60,7 +85,27 @@ const queueIndexOf = (list: string, id: string): number | undefined => {
   return index < 0 ? undefined : index;
 };
 
-/** What a press asks of the session; what the screen or the app answers itself is the controller's. */
+type Books = ReturnType<typeof useAudiobookPlayer>;
+
+const barOf = (
+  { chapters }: Books,
+  { chapterIndex, position, duration }: AudiobookProgressState,
+) => chapterBar(chapters, chapterIndex, position, duration);
+
+const noteOf = (
+  { rate, isFinished }: Books,
+  { position, duration }: AudiobookProgressState,
+  t: TFunction,
+) =>
+  bookNote({
+    bookPositionSec: position,
+    bookDurationSec: duration,
+    rate,
+    finished: isFinished,
+    t,
+  });
+
+/** What a press on music asks of the session; what the screen or the app answers itself is the controller's. */
 const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
   const { features, shuffled, repeat } = audioSession.getSnapshot();
   switch (action.type) {
@@ -107,7 +152,7 @@ const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
     case "listClose":
     case "listSubmit":
       return;
-    // A book's.
+    // A book's, which `runOnBook` answers.
     case "skip":
     case "rate":
     case "bookmark":
@@ -119,9 +164,10 @@ const runOnSession = (action: AudioPlayerAction): void | Promise<void> => {
 
 /**
  * Drives the native audio screen: presents it when `audioPlayerOpenAtom` asks
- * for it, keeps it on what the audio session holds, and turns each press into a
- * command of the session. The screen plays nothing and decides nothing. Closing
- * it stops nothing. Mounted once, at the root, off TV; renders nothing.
+ * for it, keeps it on the book or on what the audio session holds, and turns
+ * each press into a command of the books' player or of the session. The screen
+ * plays nothing and decides nothing. Closing it stops nothing. Mounted once, at
+ * the root under the books' player, off TV; renders nothing.
  */
 export function AudioPlayerController() {
   const store = useStore();
@@ -132,8 +178,12 @@ export function AudioPlayerController() {
   const { target, reconnecting } = useRemoteTarget();
   // Not `useMusicPlayer`: it changes with the position, each second.
   const snapshot = useSyncExternalStore(subscribeSession, getSession);
+  // Its place is not in it: that one changes each second too, and is read from `bookContent`.
+  const books = useAudiobookPlayer();
+  const { book } = books;
+  // A book goes before what the session keeps, as in the mini player.
   const item =
-    snapshot.kind === "music"
+    !book && snapshot.kind === "music"
       ? snapshot.entries[snapshot.index]?.item
       : undefined;
   const { isFavorite = false, toggleFavorite } = useFavorite(
@@ -145,10 +195,11 @@ export function AudioPlayerController() {
     musicContent.sleepGeneration(),
   );
   // Read while the screen is up only: the artwork is larger than the bar's.
-  const artwork = useMemo(
-    () => (open && api && item ? audioPlayerArtwork(api, item) : null),
-    [open, api, item],
-  );
+  const artwork = useMemo(() => {
+    if (!open || !api) return null;
+    if (book) return audioPlayerCover(api, book);
+    return item ? audioPlayerArtwork(api, item) : null;
+  }, [open, api, book, item]);
   const tint = useMiniPlayerTint(
     artwork?.artworkUri ?? null,
     artwork?.artworkHeaders,
@@ -165,6 +216,14 @@ export function AudioPlayerController() {
       setScreenState(latestState.current);
     },
   }));
+  // A book's panes are not a track's: the one left open goes, or it would come back with its kind.
+  const kind = book ? "book" : item ? "music" : null;
+  const shownKind = useRef(kind);
+  useEffect(() => {
+    if (!kind || kind === shownKind.current) return;
+    shownKind.current = kind;
+    if (state.get().list) state.change(LIST_CLOSED);
+  }, [kind, state]);
   const { playlists, ...playlistActions } = useAudioPlayerPlaylists(
     state,
     screenState.list?.id === PLAYLISTS_LIST_ID,
@@ -194,11 +253,37 @@ export function AudioPlayerController() {
     [open, item, storageVersion],
   );
 
-  // A timer's countdown is a new object at each render.
-  const timerKey = JSON.stringify(sleepTimer);
-  const config = useMemo(
-    () =>
-      open && api && trackOptions
+  // Counts the places of the book that change more than the bar.
+  const [placeVersion, setPlaceVersion] = useState(0);
+  const bookmarksOpen = screenState.list?.id === "bookmarks";
+  const { bookmarksRevision, getBookmarks } = books;
+  const bookmarks = useMemo(
+    () => (book && bookmarksOpen ? getBookmarks(book.id) : NO_BOOKMARKS),
+    [book, bookmarksOpen, bookmarksRevision],
+  );
+  /** The book a bookmark was just added to. */
+  const [bookmarkedIn, setBookmarkedIn] = useState<string | null>(null);
+  const bookmarkTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const bookId = book?.id;
+  const bookmarked = bookmarkedIn !== null && bookmarkedIn === bookId;
+  useEffect(
+    () => () => {
+      clearTimeout(bookmarkTimer.current);
+      setBookmarkedIn(null);
+    },
+    [open, bookId],
+  );
+
+  // A timer's countdown is a new object at each render. A book's is in its player.
+  const timerKey = book ? null : JSON.stringify(sleepTimer);
+  // The books' player changes for their lists too: with none on screen, it is not read.
+  const bookPlayer = book ? books : null;
+  /** The book's place in the config below, which the next ones are compared to. */
+  const sentPlace = useRef(initialProgress);
+  const { config, place } = useMemo(() => {
+    const place = bookPlayer ? bookContent.bookPosition() : initialProgress;
+    const config =
+      open && api && (bookPlayer || trackOptions)
         ? buildAudioPlayerConfig({
             snapshot,
             positionSec: audioSession.getPosition(),
@@ -208,55 +293,84 @@ export function AudioPlayerController() {
             tvName,
             reconnecting,
             screen: screenState,
-            trackOptions,
+            trackOptions: trackOptions ?? NO_TRACK_OPTIONS,
             playlists,
+            book: bookPlayer?.book
+              ? {
+                  book: bookPlayer.book,
+                  player: bookPlayer,
+                  place,
+                  bookmarks,
+                  bookmarked,
+                }
+              : null,
             api,
             settings,
             t,
           })
-        : null,
-    [
-      open,
-      api,
-      snapshot,
-      isFavorite,
-      timerKey,
-      tint,
-      tvName,
-      reconnecting,
-      screenState,
-      trackOptions,
-      playlists,
-      settings,
-      t,
-    ],
-  );
+        : null;
+    return { config, place };
+  }, [
+    open,
+    api,
+    snapshot,
+    isFavorite,
+    timerKey,
+    tint,
+    tvName,
+    reconnecting,
+    screenState,
+    trackOptions,
+    playlists,
+    bookPlayer,
+    placeVersion,
+    bookmarks,
+    bookmarked,
+    settings,
+    t,
+  ]);
 
   useEffect(() => {
     // Nothing to show: left wanted, the screen would come up by itself at the
     // next play. A session that changed since this render gets another one.
     if (open && !config && snapshot === audioSession.getSnapshot())
       store.set(audioPlayerOpenAtom, false);
+    sentPlace.current = place;
     screen.show(config);
-  }, [open, config, snapshot, screen, store]);
+  }, [open, config, place, snapshot, screen, store]);
+
+  const router = useRouter();
+  // Read at the press: set at the commit, so an event before the passive effects reads it.
+  const latest = useRef({ toggleFavorite, router, playlistActions, books, t });
+  useLayoutEffect(() => {
+    latest.current = { toggleFavorite, router, playlistActions, books, t };
+  });
 
   // Straight to native: a state would render this each second.
   useEffect(() => {
     if (!open) return;
     return audioSession.subscribePosition((seconds) => {
+      const { books } = latest.current;
+      if (books.book) {
+        const place = bookContent.bookPosition();
+        const bar = barOf(books, place);
+        void updateAudioPlayerPosition(bar.positionSec, bar.durationSec);
+        // Its chapter and its note are not the bar's: they need the whole screen sent again.
+        const sent = sentPlace.current;
+        if (
+          place.chapterIndex !== sent.chapterIndex ||
+          noteOf(books, place, latest.current.t) !==
+            noteOf(books, sent, latest.current.t)
+        )
+          setPlaceVersion((version) => version + 1);
+        return;
+      }
       void updateAudioPlayerPosition(
         seconds,
         audioSession.getSnapshot().durationSeconds,
       );
     });
   }, [open]);
-
-  const router = useRouter();
-  // Read at the press: set at the commit, so an event before the passive effects reads it.
-  const latest = useRef({ toggleFavorite, router, playlistActions });
-  useLayoutEffect(() => {
-    latest.current = { toggleFavorite, router, playlistActions };
-  });
 
   useEffect(() => {
     const runTrackOption = async (option: TrackOption) => {
@@ -316,10 +430,16 @@ export function AudioPlayerController() {
           option satisfies never;
       }
     };
-    const run = (action: AudioPlayerAction): void | Promise<void> => {
+    const showBookmarked = (bookId: string) => {
+      clearTimeout(bookmarkTimer.current);
+      setBookmarkedIn(bookId);
+      bookmarkTimer.current = setTimeout(
+        () => setBookmarkedIn(null),
+        AUDIO_PLAYER_BOOKMARK_SHOWN_MS,
+      );
+    };
+    const run = (action: AudioPlayerPress): void | Promise<void> => {
       switch (action.type) {
-        case "favorite":
-          return latest.current.toggleFavorite();
         case "listOpen":
           // Out of the name field, back to the playlists.
           if (action.list === PLAYLISTS_LIST_ID && state.get().playlistTrack)
@@ -330,6 +450,21 @@ export function AudioPlayerController() {
           });
         case "listClose":
           return state.change(LIST_CLOSED);
+      }
+      const { books } = latest.current;
+      const { book } = books;
+      if (!book) return runOnTrack(action);
+      return runOnBook(action, {
+        book,
+        player: books,
+        bar: barOf(books, sentPlace.current),
+        onBookmarkAdded: () => showBookmarked(book.id),
+      });
+    };
+    const runOnTrack = (action: AudioPlayerAction): void | Promise<void> => {
+      switch (action.type) {
+        case "favorite":
+          return latest.current.toggleFavorite();
         case "listSubmit":
           if (action.list === PLAYLISTS_LIST_ID)
             return latest.current.playlistActions.create(action.text);
