@@ -6,7 +6,7 @@ import { getRecord, putRecord, putRequest } from "./store";
 export interface CarryOverResult {
   read: number;
   created: number;
-  /** Titles that were already in the store. */
+  /** Titles that were already in the store, or deleted before they could be. */
   skipped: number;
   /** Titles without an item id, or too damaged to read. */
   invalid: number;
@@ -22,9 +22,12 @@ export interface CarryOverResult {
  *
  * A title already in the store is skipped, so a run that was cut in the middle, or that threw
  * because the storage refused a write, is finished by another. Once a run returns, the caller
- * must not start one again: a title deleted since is still in the previous database.
+ * must not start one again: a title deleted since is still in the previous database. Those
+ * deleted before it could return are named in `deleted`, and count as skipped.
  */
-export function carryOverLegacyVideo(): CarryOverResult {
+export function carryOverLegacyVideo(
+  deleted: ReadonlySet<string> = new Set(),
+): CarryOverResult {
   const counts = { read: 0, created: 0, skipped: 0, invalid: 0 };
   const missing = new Set<string>();
   const now = Date.now();
@@ -34,6 +37,10 @@ export function carryOverLegacyVideo(): CarryOverResult {
     const itemId = download.item.Id;
     if (!itemId) {
       counts.invalid++;
+      continue;
+    }
+    if (deleted.has(itemId)) {
+      counts.skipped++;
       continue;
     }
 

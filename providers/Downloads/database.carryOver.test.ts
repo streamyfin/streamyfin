@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import {
   DOWNLOAD_RECORD_KEY_PREFIX,
+  DOWNLOAD_STORE_INDEX_KEY,
   DOWNLOAD_VIDEO_CARRIED_KEY,
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
@@ -99,6 +100,14 @@ const seed = (movies: Record<string, unknown> = {}) =>
 const relaunch = () => resetStoreCache();
 const listedIds = () => getAllDownloadedItems().map(({ item }) => item.Id);
 
+const watched = (item: DownloadedItem): DownloadedItem => ({
+  ...item,
+  item: {
+    ...item.item,
+    UserData: { Key: "", ItemId: "", PlaybackPositionTicks: 42 },
+  },
+});
+
 const refuseWrites = () =>
   jest.spyOn(storage, "set").mockImplementation(() => {
     throw new Error("disk full");
@@ -111,6 +120,9 @@ beforeEach(() => {
   fakeFiles.add(...ALL.map(({ videoFilePath }) => videoFilePath));
   seed();
 });
+
+// A failed expectation must not leave the storage refusing writes for the specs after it.
+afterEach(() => jest.restoreAllMocks());
 
 describe("downloads made before the store", () => {
   it("shows them exactly as it did", () => {
@@ -212,11 +224,64 @@ describe("a carry-over the storage refuses", () => {
     expect(getDownloadedItemById("clip")).toEqual(other);
   });
 
-  it("gives back the title being deleted, so that its files can go", () => {
+  // Deleting is how room is made, so it has to work there, and the room made is what lets the
+  // carry-over finish: it must not bring back what was deleted to get it.
+  it("keeps a title deleted meanwhile deleted", () => {
     const set = refuseWrites();
+    expect(listedIds()).toContain("movie");
     const removed = removeDownloadedItem("movie");
-    set.mockRestore();
     expect(removed).toEqual(movie);
+    deleteAllAssociatedFiles(removed as DownloadedItem);
+    expect(fakeFiles.deleted()).toContain(movie.videoFilePath);
+    expect(listedIds()).toEqual(["episode", "special", "clip"]);
+    set.mockRestore();
+
+    removeDownloadedItem("clip");
+    relaunch();
+    expect(listedIds()).toEqual(["episode", "special"]);
+    expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+  });
+
+  it("shows nothing once all are deleted", () => {
+    const set = refuseWrites();
+    expect(listedIds()).toHaveLength(4);
+    set.mockRestore();
+    clearAllDownloadedItems();
+    expect(getAllDownloadedItems()).toEqual([]);
+  });
+
+  it("saves the progress of a title it has not reached", () => {
+    const write = storage.set;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.includes("episode-source")) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    updateDownloadedItem("clip", watched(other));
+    expect(getDownloadedItemById("clip")).toEqual(watched(other));
+    set.mockRestore();
+    relaunch();
+    expect(getDownloadedItemById("clip")).toEqual(watched(other));
+    expect(listedIds()).toHaveLength(4);
+  });
+});
+
+describe("a phone too full to rewrite the index", () => {
+  const refuseIndex = () => {
+    const write = storage.set;
+    return jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === DOWNLOAD_STORE_INDEX_KEY) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+  };
+
+  // The entry is gone by then: thrown, the error would leave its video with nothing to show it.
+  it("still hands over the title being deleted", () => {
+    getAllDownloadedItems();
+    const set = refuseIndex();
+    expect(removeDownloadedItem("movie")).toEqual(movie);
+    set.mockRestore();
+    relaunch();
+    expect(listedIds()).toEqual(["episode", "special", "clip"]);
   });
 });
 
@@ -265,6 +330,20 @@ describe("a new download", () => {
     expect(listedIds()).toEqual(["movie", "rescanned", "special", "clip"]);
   });
 
+  // Reported as failed, a download that is stored would lose its notification and its refresh.
+  it("is added even when the one it replaces cannot be removed", () => {
+    getAllDownloadedItems();
+    const remove = jest.spyOn(storage, "remove").mockReturnValue(false);
+    expect(() =>
+      addDownloadedItem({ ...movie, mediaSource: { Id: "4k" } }),
+    ).not.toThrow();
+    remove.mockRestore();
+    relaunch();
+    expect(
+      getAllDownloadedItems().map(({ mediaSource }) => mediaSource.Id),
+    ).toContain("4k");
+  });
+
   it("leaves alone another episode that has no season number either", () => {
     addDownloadedItem(
       download(episodeItem("special-2", null, 3), "series_s00e03.mp4"),
@@ -295,14 +374,6 @@ describe("a new download", () => {
 });
 
 describe("watch progress", () => {
-  const watched = (item: DownloadedItem): DownloadedItem => ({
-    ...item,
-    item: {
-      ...item.item,
-      UserData: { Key: "", ItemId: "", PlaybackPositionTicks: 42 },
-    },
-  });
-
   it("survives a relaunch and changes nothing else", () => {
     updateDownloadedItem("movie", watched(movie));
     expect(getDownloadedItemById("movie")).toEqual(watched(movie));

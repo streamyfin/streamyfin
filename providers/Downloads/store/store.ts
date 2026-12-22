@@ -138,7 +138,14 @@ function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
   }
   byId.delete(id);
   version++;
-  if (ids.delete(id)) writeIndex();
+  if (!ids.delete(id)) return;
+  try {
+    writeIndex();
+  } catch (error) {
+    // The entry is gone, and an id that stands for nothing is dropped on load. Thrown, this would
+    // stop the caller before it deletes the files of what it can no longer find.
+    writeErrorLog("Could not take a removed entry off the index", error);
+  }
 }
 
 /**
