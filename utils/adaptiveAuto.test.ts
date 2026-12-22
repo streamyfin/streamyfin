@@ -113,6 +113,40 @@ describe("stepping down", () => {
     expect(auto.check(14_600)).toEqual({ kind: "stepDown", cap: 4 * MB });
   });
 
+  // The player says it is loading until the first image, so a stream the link
+  // cannot carry never counts as started.
+  test("step down when a start shows no image for too long", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+
+    expect(auto.check(15_900)).toBeNull();
+    expect(auto.check(16_000)).toEqual({ kind: "stepDown", cap: 4 * MB });
+    expect(auto.check(17_000)).toBeNull();
+  });
+
+  test("not count a start the user paused", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    auto.state(3_000, false, true);
+    expect(auto.check(20_000)).toBeNull();
+
+    auto.state(30_000, true, true);
+    expect(auto.check(40_000)).toBeNull();
+    expect(auto.check(45_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("count a start again from a seek", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    auto.seeked(14_000);
+
+    expect(auto.check(20_000)).toBeNull();
+    expect(auto.check(29_000)).toMatchObject({ kind: "stepDown" });
+  });
+
   test("count nothing during the grace that follows a start", () => {
     const auto = started();
     auto.state(2_000, true, true);

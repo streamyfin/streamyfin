@@ -13,6 +13,7 @@ import {
   ADAPTIVE_RETRY_AFTER_FAILURE_MS,
   ADAPTIVE_STALL_BUDGET_MS,
   ADAPTIVE_STALL_WINDOW_MS,
+  ADAPTIVE_START_BUDGET_MS,
   ADAPTIVE_STEP_DOWN_FACTOR,
   ADAPTIVE_STEP_UP_MARGIN,
   ADAPTIVE_THROUGHPUT_MIN_SPAN_MS,
@@ -108,6 +109,8 @@ export class AdaptiveAuto {
   private playing = false;
   private loading = false;
   private loadingSince: number | undefined;
+  /** Since when a stream that has shown no image yet loads. */
+  private startingSince: number | undefined;
   private lowSince: number | undefined;
   /** In the last seconds of a file, where the cache empties by itself. */
   private nearEnd = false;
@@ -132,6 +135,7 @@ export class AdaptiveAuto {
     this.playing = false;
     this.loading = false;
     this.loadingSince = undefined;
+    this.startingSince = undefined;
     this.lowSince = undefined;
     this.nearEnd = false;
     this.busy = false;
@@ -148,6 +152,7 @@ export class AdaptiveAuto {
     this.lowSince = undefined;
     this.nearEnd = false;
     this.loadingSince = this.playing && this.loading ? now : undefined;
+    if (this.startingSince !== undefined) this.startingSince = now;
   }
 
   /**
@@ -177,6 +182,8 @@ export class AdaptiveAuto {
     }
     this.playing = playing;
     this.loading = loading;
+    if (!this.started && playing) this.startingSince ??= now;
+    else this.startingSince = undefined;
     if (this.started && playing && loading) {
       this.loadingSince ??= now;
     } else {
@@ -261,8 +268,13 @@ export class AdaptiveAuto {
   private evaluate(now: number): AdaptiveAction | null {
     // Nothing to replace while paused, nor while the end of the file drains
     // the cache by itself.
-    if (this.busy || !this.started || !this.playing || this.nearEnd) {
-      return null;
+    if (this.busy || !this.playing || this.nearEnd) return null;
+    if (!this.started) {
+      return this.startingSince !== undefined &&
+        now >= this.graceUntil &&
+        now - this.startingSince >= ADAPTIVE_START_BUDGET_MS
+        ? this.stepDown(now)
+        : null;
     }
     // A load that outlasts the grace counts from its end.
     if (
