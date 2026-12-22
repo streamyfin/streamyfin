@@ -3,6 +3,7 @@ import {
   remotePlayback,
 } from "@/modules/mpv-player/src/cast";
 import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.types";
+import { userAtom } from "@/utils/atoms/api";
 import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import {
   type RemotePlayDeps,
@@ -13,9 +14,14 @@ import { type RemoteItem, resolveRemoteItem } from "./resolveRemoteItem";
 
 /**
  * `moved`: the TV went on to another item while the server answered. `sending`: a send of this phone owns the
- * screen; it presents its own once the TV takes it, and showing anything over it would supersede it.
+ * screen; it presents its own once the TV takes it, and showing anything over it would supersede it. `otherAccount`:
+ * the app signed out, or in elsewhere, while the server answered.
  */
-export type ShownRemoteItem = RemoteItem["kind"] | "moved" | "sending";
+export type ShownRemoteItem =
+  | RemoteItem["kind"]
+  | "moved"
+  | "sending"
+  | "otherAccount";
 
 const sending = (deps: RemotePlayDeps) =>
   deps.store.get(remotePlayAtom)?.loaded === false;
@@ -30,7 +36,12 @@ export const showWhatTheTvPlays = async (
   remote: RemoteTarget,
   state: RemotePlaybackState,
 ): Promise<ShownRemoteItem> => {
+  // By the server's id, not the api: its address may change between home and away.
+  const serverId = deps.store.get(userAtom)?.ServerId;
   const resolved = await resolveRemoteItem(deps, state);
+  const now = deps.store.get(userAtom);
+  if (now?.Id !== deps.userId || now.ServerId !== serverId)
+    return "otherAccount";
   if (remotePlayback().itemId !== state.itemId) return "moved";
   if (sending(deps)) return "sending";
   switch (resolved.kind) {
