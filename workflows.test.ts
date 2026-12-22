@@ -1042,7 +1042,10 @@ describe("conflict.yml", () => {
     expect(evaluate(condition, follows("pull_request"))).toBe(true);
     expect(evaluate(condition, follows("merge_group"))).toBe(false);
 
-    const shared = evaluate(group, push);
+    // The literal name: a group of `github.run_id` alone would also be equal on
+    // both events here, and never shared on GitHub.
+    const shared = "merge-conflict-labeler";
+    expect(evaluate(group, push)).toBe(shared);
     expect(evaluate(group, follows("pull_request"))).toBe(shared);
     expect(evaluate(group, follows("merge_group"))).toBe(42);
   });

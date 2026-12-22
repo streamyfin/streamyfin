@@ -20,10 +20,11 @@ export const REREADS = 5;
 const ATTEMPTS = 4;
 const PAUSE_MS = 5_000;
 
+// 100 labels is all a pull request can hold, and all one read can ask for.
 const QUERY = `query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 50, after: $endCursor) {
-      nodes { number mergeable isInMergeQueue labels(first: 50) { nodes { name } } }
+      nodes { number mergeable isInMergeQueue labels(first: 100) { nodes { name } } }
       pageInfo { hasNextPage endCursor }
     }
   }
