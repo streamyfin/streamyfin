@@ -2,6 +2,7 @@ import {
   type Artifact,
   pickSource,
   type RunContext,
+  readRunContext,
 } from "./find-native-build";
 
 const REPO = 1000;
@@ -50,6 +51,13 @@ const onPullRequest = (
 });
 
 const onMergeQueue: RunContext = { repositoryId: REPO };
+
+const QUEUE_BRANCH = "gh-readonly-queue/develop/pr-1-abc";
+
+const onManualRun = (history: string[]): RunContext => ({
+  repositoryId: REPO,
+  manualRunCommits: new Set(history),
+});
 
 describe("pickSource", () => {
   it("prefers the pull request's own earlier build over develop", () => {
@@ -146,14 +154,198 @@ describe("pickSource", () => {
   });
 
   it("skips merge queue builds, which are not develop", () => {
-    const queue = artifact(
-      "gh-readonly-queue/develop/pr-1-abc",
-      "2026-11-04T12:00:00Z",
-    );
+    const queue = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z");
     expect(pickSource([queue], onMergeQueue)).toBeUndefined();
+    expect(
+      pickSource(
+        [queue],
+        onPullRequest("feat/thing", [queue.workflow_run.head_sha]),
+      ),
+    ).toBeUndefined();
+  });
+
+  describe("on a manual run", () => {
+    it("takes a build of an earlier commit, whatever its branch", () => {
+      // A layer of a stack holds the commits of the layers below it.
+      const lower = artifact("feat/lower-layer", "2026-11-04T12:00:00Z");
+      expect(
+        pickSource(
+          [lower],
+          onManualRun(["sha-head", lower.workflow_run.head_sha]),
+        ),
+      ).toBe(lower);
+    });
+
+    it("prefers a develop build, even an older one", () => {
+      const develop = artifact("develop", "2026-11-03T12:00:00Z");
+      const own = artifact("feat/thing", "2026-11-04T12:00:00Z");
+      expect(
+        pickSource([own, develop], onManualRun([own.workflow_run.head_sha])),
+      ).toBe(develop);
+    });
+
+    it("never takes a build of a commit outside its history", () => {
+      const upper = artifact("feat/upper-layer", "2026-11-04T12:00:00Z");
+      const develop = artifact("develop", "2026-11-03T12:00:00Z");
+      const ctx = onManualRun(["sha-head"]);
+      expect(pickSource([upper], ctx)).toBeUndefined();
+      expect(pickSource([upper, develop], ctx)).toBe(develop);
+    });
+
+    it("never takes a fork's build, even of a commit in its history", () => {
+      // A fork's commit can be merged into the branch; its binary still comes
+      // from the fork's own copy of the workflow.
+      const fork = artifact("feat/thing", "2026-11-04T12:00:00Z", {
+        headRepositoryId: FORK,
+      });
+      expect(
+        pickSource([fork], onManualRun([fork.workflow_run.head_sha])),
+      ).toBeUndefined();
+    });
   });
 
   it("finds nothing in an empty list", () => {
     expect(pickSource([], onMergeQueue)).toBeUndefined();
+  });
+});
+
+describe("readRunContext", () => {
+  const env = {
+    GITHUB_REPOSITORY: "streamyfin/streamyfin",
+    GITHUB_SHA: "sha-head",
+    REPOSITORY_ID: String(REPO),
+  };
+  const manualRun = {
+    ...env,
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF_NAME: "feat/thing",
+  };
+
+  let fetchMock: jest.SpiedFunction<typeof fetch>;
+  beforeEach(() => {
+    fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected request"));
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const answerWith = (...pages: string[][]) => {
+    for (const shas of pages) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ commits: shas.map((sha) => ({ sha })) }),
+      );
+    }
+  };
+
+  it("gives a push to develop no merge queue build, even of its commit", async () => {
+    // Only a full build on develop saves the caches the pull requests restore.
+    const ctx = await readRunContext({
+      ...env,
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF_NAME: "develop",
+    });
+    const queue = artifact(QUEUE_BRANCH, "2026-11-04T12:00:00Z", {
+      headSha: "sha-head",
+    });
+    expect(pickSource([queue], ctx)).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing more on a merge queue entry", async () => {
+    expect(
+      await readRunContext({
+        ...env,
+        GITHUB_EVENT_NAME: "merge_group",
+        GITHUB_REF_NAME: QUEUE_BRANCH,
+      }),
+    ).toEqual({ repositoryId: REPO });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads every page of a manual run's commits since develop", async () => {
+    const first = Array.from({ length: 100 }, (_, i) => `sha-${i}`);
+    answerWith(first, ["sha-last"]);
+    const ctx = await readRunContext(manualRun);
+    expect(ctx.manualRunCommits).toEqual(
+      new Set(["sha-head", ...first, "sha-last"]),
+    );
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.github.com/repos/streamyfin/streamyfin/compare/develop...sha-head?per_page=100&page=1",
+      "https://api.github.com/repos/streamyfin/streamyfin/compare/develop...sha-head?per_page=100&page=2",
+    ]);
+  });
+
+  it("keeps the launched commit of a branch develop already contains", async () => {
+    // The comparison lists no commit then, not even the launched one.
+    answerWith([]);
+    const ctx = await readRunContext(manualRun);
+    expect(ctx.manualRunCommits).toEqual(new Set(["sha-head"]));
+  });
+
+  it("gives a manual run on develop no other branch's build", async () => {
+    // Every pull request reuses what this run uploads.
+    answerWith(["sha-head"]);
+    expect(
+      await readRunContext({ ...manualRun, GITHUB_REF_NAME: "develop" }),
+    ).toEqual({ repositoryId: REPO });
+  });
+
+  it("keeps develop's builds for a manual run when the comparison fails", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+    const ctx = await readRunContext(manualRun);
+    const develop = artifact("develop", "2026-11-03T12:00:00Z");
+    const own = artifact("feat/thing", "2026-11-04T12:00:00Z", {
+      headSha: "sha-head",
+    });
+    expect(ctx).toEqual({ repositoryId: REPO });
+    expect(pickSource([own, develop], ctx)).toBe(develop);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("503"));
+  });
+
+  it("fails when a pull request's commits cannot be read", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+    await expect(
+      readRunContext({
+        ...env,
+        GITHUB_EVENT_NAME: "pull_request",
+        PR_NUMBER: "12",
+        PR_HEAD_REF: "feat/thing",
+        PR_HEAD_REPO_ID: String(REPO),
+      }),
+    ).rejects.toThrow("503");
+  });
+
+  it("reads a pull request's branch and commits", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json([{ sha: "sha-mine" }]));
+    expect(
+      await readRunContext({
+        ...env,
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_REF_NAME: "12/merge",
+        PR_NUMBER: "12",
+        PR_HEAD_REF: "feat/thing",
+        PR_HEAD_REPO_ID: String(REPO),
+      }),
+    ).toEqual(onPullRequest("feat/thing", ["sha-mine"]));
+  });
+
+  it("reads every page of a pull request's commits", async () => {
+    const first = Array.from({ length: 100 }, (_, i) => `sha-${i}`);
+    for (const shas of [first, ["sha-last"]]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(shas.map((sha) => ({ sha }))),
+      );
+    }
+    const ctx = await readRunContext({
+      ...env,
+      GITHUB_EVENT_NAME: "pull_request",
+      PR_NUMBER: "12",
+      PR_HEAD_REF: "feat/thing",
+      PR_HEAD_REPO_ID: String(REPO),
+    });
+    expect(ctx.pullRequest?.commits).toEqual(new Set([...first, "sha-last"]));
   });
 });
