@@ -403,10 +403,17 @@ useEffect(() => {
 `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
 TV, back returns to the cards before closing the route. On tvOS the Menu press never
 reaches JavaScript inside a modal route and pops it natively in one press; see
-`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`. While the picker is open,
-`settings.tv.tsx` blocks background focus with `TVFocusGuideView`. The atom clears
-before the route pops, so Settings waits for navigation focus before handing focus
-back to the Switch user row.
+`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+
+While the picker is open, `settings.tv.tsx` blocks background focus with
+`TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
+installs a native guide that can survive dismissal when the layout stays the same.
+Without `autoFocus`, restoring `focusable` leaves that guide nonselectable and blocks
+Select and directional navigation throughout Settings.
+
+The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
+it instead. Settings waits for both a cleared atom and navigation focus before
+handing focus back to the Switch user row.
 
 ---
 
@@ -428,6 +435,8 @@ import { TVFocusGuideView } from "react-native";
 ```
 
 **Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
+This warning applies to wrappers containing bidirectional guides, while a guide that
+toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ---
 

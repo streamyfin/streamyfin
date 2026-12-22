@@ -317,6 +317,8 @@ implementation: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`.
    ```
 
    **Warning**: Don't use `autoFocus` on a wrapper when you also have bidirectional focus guides - it can interfere with upward navigation.
+   This warning applies to wrappers containing bidirectional guides, while a guide that
+   toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ## Common Mistakes
 

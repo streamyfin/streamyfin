@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { appRouter } from "@/test-utils/stubModules";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
@@ -226,6 +227,41 @@ describe("TV settings tab", () => {
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  test("tvOS accepts Select again after Menu dismisses the user picker", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const page = () => (
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>
+    );
+    const { getByText, rerender, container } = await render(page(), {
+      wrapper: QueryWrapper,
+    });
+    const row = () => getByText("home.settings.switch_user.switch_user");
+    const guide = () =>
+      container.queryAll((node) => node.props.tvFocusable !== undefined)[0];
+
+    await fireEvent.press(row());
+    mockFocused = false;
+    await rerender(page());
+    expect(guide().props.isTVSelectable).toBe(false);
+
+    // Menu pops natively. Only the picker's unmount clears the atom.
+    mockFocused = true;
+    await rerender(page());
+    await act(async () => {
+      store.set(tvUserSwitchModalAtom, null);
+    });
+    // The native guide installed while blocked survives a prop-only update.
+    // tvOS gates interaction with every row on the guide's isTVSelectable.
+    expect(guide().props.isTVSelectable).toBe(true);
+    await fireEvent.press(row());
+    expect(appRouter.push).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      store.set(tvUserSwitchModalAtom, null);
+    });
   });
 
   test("submits the password for the selected user on the current server", async () => {

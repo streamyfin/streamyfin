@@ -224,6 +224,10 @@ const MyCard = React.forwardRef<View, Props>((props, ref) => (
 ))}
 ```
 
+When a `TVFocusGuideView` toggles `focusable` at runtime, keep
+[`autoFocus` on tvOS](../../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md)
+and [verify focus on both TV platforms](testing.md#tv-modal-focus-checklist).
+
 Bidirectional navigation and the rest of the API live in
 [tv-focus-guide.md](../tv-focus-guide.md). Reference implementation:
 `components/ItemContent.tv.tsx`.

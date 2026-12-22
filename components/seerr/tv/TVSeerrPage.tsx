@@ -631,6 +631,9 @@ export const TVSeerrPage: React.FC = () => {
               </View>
             )}
 
+            {/* Not part of the modal recovery effect above: the overview
+                opener stays mounted and takes its focus back itself
+                (useTVModalOpener), so closing the dialog never strands it. */}
             <OverviewText
               text={details?.overview || result.overview}
               style={{ marginBottom: 32 }}
