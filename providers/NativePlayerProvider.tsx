@@ -2366,10 +2366,19 @@ const NativePlayerProviderInner: React.FC<{
       session: NativeSession,
       result: SubtitleSearchResult,
     ): Promise<number | undefined> => {
+      // A forced original leaves out the subtitles it cannot draw: the item's
+      // own version still lists them, and they are not new.
+      const { mediaSource } = session.stream;
       const before = new Set(
-        session.stream.mediaSource.MediaStreams?.filter(
-          (s) => s.Type === "Subtitle",
-        ).map((s) => s.Index),
+        [
+          mediaSource,
+          session.item.MediaSources?.find((s) => s.Id === mediaSource.Id),
+        ].flatMap(
+          (source) =>
+            source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(
+              (s) => s.Index,
+            ) ?? [],
+        ),
       );
       for (let attempt = 0; attempt < 8; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 1500));

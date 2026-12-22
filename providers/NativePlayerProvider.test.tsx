@@ -484,12 +484,13 @@ jest.mock("@/constants/Playback", () => ({
 jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => mockPlayback,
 }));
+const mockRemoteSubtitles = {
+  searchAsync: async (): Promise<object[]> => [],
+  downloadAsync: async (): Promise<object> => ({}),
+  hasOpenSubtitlesApiKey: false,
+};
 jest.mock("@/hooks/useRemoteSubtitles", () => ({
-  useRemoteSubtitles: () => ({
-    searchAsync: async () => [],
-    downloadAsync: async () => ({}),
-    hasOpenSubtitlesApiKey: false,
-  }),
+  useRemoteSubtitles: () => mockRemoteSubtitles,
 }));
 jest.mock("@/hooks/useRevalidatePlaybackProgressCache", () => ({
   useInvalidatePlaybackProgressCache: () => mockNoop,
@@ -1330,6 +1331,55 @@ describe("a picked subtitle the stream does not list", () => {
     expect(
       nativePlayerMock.nativePlayerDisableSubtitles,
     ).not.toHaveBeenCalled();
+  });
+
+  // Left out of the stream, 3 is no new subtitle: the one downloaded is 5.
+  test("is not taken for the subtitle just downloaded to the server", async () => {
+    const plain = { ...mockRemoteSubtitles };
+    mockRemoteSubtitles.searchAsync = async () => [
+      { id: "found", language: "fre" },
+    ];
+    mockRemoteSubtitles.downloadAsync = async () => ({ type: "server" });
+    api.mock.resetHandlers();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      MediaSources: [
+        {
+          Id: "source-item-1",
+          MediaStreams: [3, 4, 5].map((Index) => ({
+            Type: "Subtitle",
+            Index,
+            Language: "fre",
+          })),
+        },
+      ],
+    });
+    api.mock.onAny().reply(200, {});
+    try {
+      await mount();
+      await open("item-1");
+      await act(async () =>
+        mockNative.emit("onSubtitleSearchRequested", { language: "fre" }),
+      );
+      await settle();
+      jest.useFakeTimers();
+      await act(async () =>
+        mockNative.emit("onSubtitleDownloadRequested", {
+          resultId: "found",
+          positionSec: 60,
+        }),
+      );
+      await settle();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_500);
+      });
+      await settle();
+
+      expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(5);
+    } finally {
+      jest.useRealTimers();
+      Object.assign(mockRemoteSubtitles, plain);
+    }
   });
 
   test("counts as off for subtitles on mute", async () => {
