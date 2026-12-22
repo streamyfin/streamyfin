@@ -21,6 +21,7 @@ import {
 } from "@/utils/audiobooks/storage";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { store } from "@/utils/store";
+import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createBookContent } from "./bookContent";
 import type { OutputEvent, OutputStart } from "./output";
@@ -430,6 +431,78 @@ describe("the sleep timer", () => {
     expect(context.content.getState().sleepTimer.mode).toBe("off");
     expect(context.sent.at(-1)).toMatchObject({ isPaused: true });
     expect(getLocalProgress(ACCOUNT, "p1")?.partPosition).toBe(600);
+  });
+});
+
+describe("a duration timer the engine lost", () => {
+  const TIMER = { mode: "duration", remainingMs: 600_000, totalMs: 600_000 };
+  const timed = async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 30 });
+    await flush();
+    playing(context, "k0", 30);
+    await context.content.setBookSleepTimer({ ...TIMER, mode: "duration" });
+    context.reset();
+    return context;
+  };
+  const armed = (context: Awaited<ReturnType<typeof timed>>) =>
+    context.output.argsOf("setSleepTimer").filter((timer) => timer !== null);
+
+  // The screen went on showing it, and nothing stopped the book.
+  it("goes on after a video, with the playing time it had left", async () => {
+    const context = await timed();
+    context.advance(150_000);
+    paused(context, "k0", 180);
+    context.advance(500_000);
+    playing(context, "k0", 180);
+    context.advance(50_000);
+    enterVideoSession()();
+    context.advance(3_600_000);
+
+    await context.content.play();
+    await flush();
+    expect(armed(context)).toEqual([
+      { durationMs: 400_000, fadeMs: AUDIOBOOK_SLEEP_FADE_MS },
+    ]);
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("duration");
+    expect(context.content.getState().sleepTimer).toEqual({
+      ...TIMER,
+      remainingMs: 400_000,
+    });
+  });
+
+  it("is off when no time was left", async () => {
+    const context = await timed();
+    context.advance(600_000);
+    enterVideoSession()();
+
+    await context.content.play();
+    await flush();
+    expect(armed(context)).toEqual([]);
+    expect(context.content.getState().sleepTimer.mode).toBe("off");
+  });
+
+  it("does not come back with a book closed, then opened again", async () => {
+    const context = await timed();
+    await context.content.stop();
+    await context.content.resumeBook(bookWith(), { position: 30 });
+    await flush();
+    expect(armed(context)).toEqual([]);
+    expect(context.content.getState().sleepTimer.mode).toBe("off");
+  });
+
+  // The engine keeps its timer from one book to the next.
+  it("is not set twice when it still runs", async () => {
+    const context = await timed();
+    context.advance(50_000);
+    await context.content.resumeBook({
+      ...bookWith(),
+      id: "q1",
+      parts: [part("q1", [["Q", 0]])],
+    });
+    await flush();
+    expect(armed(context)).toEqual([]);
+    expect(context.content.getState().sleepTimer.mode).toBe("duration");
   });
 });
 
