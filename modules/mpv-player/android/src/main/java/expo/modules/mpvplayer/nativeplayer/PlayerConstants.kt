@@ -75,8 +75,10 @@ object PlayerConstants {
     // The segment skip's band across the bottom of the remote artwork, at least this tall.
     // iOS: PlayerConstants.remoteSkipBannerHeight.
     const val REMOTE_SKIP_BANNER_HEIGHT_DP = 44
-    // The Play here pill under a failed send and the Continue one under the next episode, at least the small
-    // button's height: white at this opacity over the tint. iOS: PlayerConstants.remotePlayHereFillOpacity.
+    // Play here's band wraps to this many lines: whole at the largest text sizes. iOS: remotePlayHereMaxLines.
+    const val REMOTE_PLAY_HERE_MAX_LINES = 2
+    // The Continue pill under the next episode, at least the small button's height: white at this opacity over
+    // the tint. iOS: PlayerConstants.remotePlayHereFillOpacity.
     const val REMOTE_PLAY_HERE_FILL_ALPHA = 0.18f
     // The next episode's card at the end of the list the TV got: its 16:9 image is this wide.
     // iOS: PlayerConstants.remoteNextUpImageWidth.
@@ -101,7 +103,8 @@ object PlayerConstants {
     // the text, counted one line each at the font scale asked for. Measured at the probe on a 1080x2400 phone with
     // every slot filled, at font scales 1 and 1.3 (RemoteLayoutTest.theUprightChromeMatchesTheMeasuredScreen);
     // taller than iOS's 305 + 73 (Compose line heights).
-    const val REMOTE_PORTRAIT_FIXED_DP = 326.0
+    // Then +16 for the transport's two wider gaps (REMOTE_TRANSPORT_SLOT_GAP_DP, 09/12), fixed in dp.
+    const val REMOTE_PORTRAIT_FIXED_DP = 342.0
     const val REMOTE_PORTRAIT_TEXT_DP = 83.0
 
     /** The remote transport (RemoteTransport): the chrome's three button sizes, and the gap between them,
@@ -111,6 +114,15 @@ object PlayerConstants {
     const val REMOTE_BUTTON_PLAY_DP = 68.0
     const val REMOTE_TRANSPORT_GAP_PORTRAIT_DP = 20.0
     const val REMOTE_TRANSPORT_GAP_DP = 28.0
+    /** The remote screen's column: the gap between two slots, and the wider one above and below the transport, which
+     *  keeps the pause and skip buttons a little apart from the bar's times and the TV's row (Gauvain, 09/12).
+     *  iOS: PlayerConstants.remoteSlotGap, remoteTransportSlotGap. */
+    const val REMOTE_SLOT_GAP_DP = 16.0
+    const val REMOTE_TRANSPORT_SLOT_GAP_DP = 24.0
+    /** The trickplay bubble's height over the bar: the local player's, and the remote screen's, a little larger
+     *  (Gauvain, 09/12). iOS: PlayerConstants.trickplayBubbleHeight, remoteTrickplayBubbleHeight. */
+    const val TRICKPLAY_BUBBLE_HEIGHT_DP = 84.0
+    const val REMOTE_TRICKPLAY_BUBBLE_HEIGHT_DP = 100.0
 
     /** What is active or connected on the remote screen (the TV's name, subtitles on, the current episode, the
      *  chosen track), ARGB: a light violet, 6:1 on the screen's darkest tones where the app's violet gives 2.2. */
