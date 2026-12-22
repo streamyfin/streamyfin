@@ -103,6 +103,35 @@ describe("the phone output", () => {
     expect(loaded("setNext").map((track) => track?.url)).toEqual(["stream:c"]);
   });
 
+  // Left in the slot, the track removed played while the new one resolved.
+  it("a track no longer next leaves the slot before the new one resolves", async () => {
+    let open = () => {};
+    const { output, loaded } = setup((target) =>
+      target.key === "k1"
+        ? Promise.resolve(resolvedFor(target))
+        : new Promise((resolve) => {
+            open = () => resolve(resolvedFor(target));
+          }),
+    );
+    const slot = () => loaded("setNext").map((track) => track?.url ?? null);
+    await output.setUpcoming([entry("k1", "b")]);
+
+    const replacing = output.setUpcoming([entry("k2", "c")]);
+    await flush();
+    expect(slot()).toEqual(["stream:b", null]);
+    open();
+    await replacing;
+    expect(slot()).toEqual(["stream:b", null, "stream:c"]);
+
+    // The same entry opened again (another address) stays until it is ready.
+    const again = output.setUpcoming([entry("k2", "c")]);
+    await flush();
+    expect(slot()).toHaveLength(3);
+    open();
+    await again;
+    expect(slot()).toEqual(["stream:b", null, "stream:c", "stream:c"]);
+  });
+
   it("a resolved track is announced before it plays", async () => {
     const { output, events, calls } = setup();
     let callsAtResolved: string[] = [];
@@ -128,6 +157,28 @@ describe("the phone output", () => {
       isTranscoding: false,
       url: "stream:a",
     });
+  });
+
+  it("a stop asked as a track is announced keeps it off the engine", async () => {
+    const { output, calls } = setup();
+    let stopOn = "k0";
+    output.subscribe((event) => {
+      if (event.type === "resolved" && event.key === stopOn) void output.stop();
+    });
+    const start = () =>
+      output.start({
+        current: entry("k0", "a"),
+        upcoming: [entry("k1", "b")],
+        startSeconds: 0,
+        play: true,
+        rate: 1,
+      });
+    await start();
+    expect(calls()).toEqual(["stop"]);
+
+    stopOn = "k1";
+    await start();
+    expect(calls()).toEqual(["stop", "load", "stop"]);
   });
 
   it("a track that cannot be resolved is an error of its entry", async () => {
