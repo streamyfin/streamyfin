@@ -45,13 +45,15 @@ export const makeItemsServer = (
   const answer = (params: URLSearchParams) => {
     const ids = params.get("ids") ? params.getAll("ids") : [];
     const from = params.get("nameStartsWithOrGreater")?.toLowerCase();
+    const below = params.get("nameLessThan")?.toLowerCase();
     const found = library.filter(
       (item) =>
         (ids.length === 0 || ids.includes(item.Id ?? "")) &&
         hasAnyOf(params.getAll("genres"), item.Genres) &&
         hasAnyOf(params.getAll("tags"), item.Tags) &&
         hasAnyOf(params.getAll("years"), [String(item.ProductionYear)]) &&
-        (!from || (item.Name ?? "").toLowerCase() >= from),
+        (!from || (item.Name ?? "").toLowerCase() >= from) &&
+        (!below || (item.Name ?? "").toLowerCase() < below),
     );
     if (params.get("sortBy") === "Random") {
       const turn = (seen.length * 7) % Math.max(found.length, 1);

@@ -3,11 +3,17 @@ import { QueryClient } from "@tanstack/react-query";
 import { MATCH_ALL_SCAN_PAGE_SIZE } from "@/constants/Library";
 import { PLAY_QUEUE_MAX_ITEMS } from "@/constants/Playback";
 import { makeItemsServer } from "@/test-utils/itemsServer";
-import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
 import {
+  alphabetJumpParams,
+  beforeLetterParams,
+} from "@/utils/jellyfin/alphabetJump";
+import {
+  countQuery,
   fetchItemsPage,
   fetchQueueItems,
   type ItemsPage,
+  itemCountTerms,
+  type ListStart,
   pickCountQuery,
 } from "./itemsPage";
 import {
@@ -641,5 +647,99 @@ describe("the play queue", () => {
     expect(queue).toHaveLength(PLAY_QUEUE_MAX_ITEMS);
     expect(server.seen).toHaveLength(1);
     expect(server.seen[0].params.get("sortBy")).toBe("Random");
+  });
+});
+
+describe("a list read from a place in it", () => {
+  /** Ten titles for each letter, the odd ones without the second genre. */
+  const byLetter = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
+    Array.from({ length: 10 }, (_, index) => ({
+      Id: `${letter}${index}`,
+      Name: `${letter}${index}`,
+      Genres: index % 2 === 0 ? ["Drama", "Crime"] : ["Drama"],
+    })),
+  );
+  const ids = (pages: ItemsPage[]) =>
+    pages.flatMap(({ Items }) => Items.map(({ Id }) => Id));
+
+  const readFrom = async (
+    server: Server,
+    request: ItemsRequest,
+    start: ListStart,
+    backwards: boolean,
+  ) => {
+    const pages: ItemsPage[] = [];
+    do {
+      pages.push(
+        await fetchItemsPage({
+          api: server.api,
+          client,
+          request,
+          start,
+          backwards,
+          cursor: pages.at(-1)?.next,
+        }),
+      );
+    } while (pages.at(-1)?.next);
+    // The nearest page comes first when it is read backwards.
+    return ids(backwards ? pages.reverse() : pages);
+  };
+
+  test.each([
+    ["any item", { index: 100 }, 100],
+    ["the first item", { index: 0 }, 0],
+    ["a letter", { before: beforeLetterParams("N", false) }, 130],
+    ["the first letter", { before: beforeLetterParams("#", false) }, 0],
+  ])("reads both ways from %s", async (_where, start, index) => {
+    const server = makeItemsServer(byLetter);
+    const request = gridRequest(filter());
+    const whole = byLetter.map(({ Id }) => Id);
+
+    expect(await readFrom(server, request, start, false)).toEqual(
+      whole.slice(index),
+    );
+    expect(await readFrom(server, request, start, true)).toEqual(
+      whole.slice(0, index),
+    );
+  });
+
+  test("reads both ways from a letter when all picks must match", async () => {
+    const server = makeItemsServer(byLetter);
+    const request = gridRequest(matchingAll({ genres: ["Drama", "Crime"] }));
+    const start = { before: beforeLetterParams("N", false) };
+    const matches = byLetter
+      .filter(({ Genres }) => Genres.includes("Crime"))
+      .map(({ Id }) => Id);
+
+    expect(await readFrom(server, request, start, false)).toEqual(
+      matches.slice(65),
+    );
+    expect(await readFrom(server, request, start, true)).toEqual(
+      matches.slice(0, 65),
+    );
+  });
+
+  test.each([
+    [{ genres: ["Drama", "Crime"] }],
+    [{ genres: ["Drama", "Crime", "War"] }],
+    [{ genres: ["Drama", "Crime"], tags: ["Oscar", "Noir"] }],
+  ])("adds up the counts to what matches %j", async (picks) => {
+    const library = movies(300, (index) => ({
+      Genres: everyNth(index, { Drama: 2, Crime: 3, War: 5 }),
+      Tags: everyNth(index, { Oscar: 1, Noir: 7 }),
+    }));
+    const server = makeItemsServer(library);
+    const request = gridRequest(matchingAll(picks));
+
+    const counts = await Promise.all(
+      itemCountTerms(request).map(async (term) => {
+        const query = countQuery({ api: server.api, request: term.request });
+        return term.sign * (await client.fetchQuery(query));
+      }),
+    );
+
+    expect(counts.reduce((sum, count) => sum + count)).toBe(
+      ids(await readList(server, request)).length,
+    );
   });
 });

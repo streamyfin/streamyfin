@@ -8,6 +8,13 @@
 export const MATCH_ALL_SCAN_PAGE_SIZE = 200;
 
 /**
+ * The most counts one list may take to tell how many items match all its
+ * picks, see `itemCountTerms`. Every further pick doubles them: five genres
+ * take 31. A list with more does not know its length and offers no letters.
+ */
+export const MATCH_ALL_MAX_COUNTS = 31;
+
+/**
  * How long, in ms, the number of items a genre or a tag has is reused. The
  * filter sheet asks for it when a pick is ticked, ahead of the list that needs
  * it once the sheet closes.

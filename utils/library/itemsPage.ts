@@ -10,6 +10,7 @@ import {
   PICK_COUNT_STALE_TIME,
 } from "@/constants/Library";
 import { PLAY_QUEUE_MAX_ITEMS } from "@/constants/Playback";
+import type { AlphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
 import {
   buildLibraryQueueQuery,
   type ItemsRequest,
@@ -36,6 +37,17 @@ interface PageAhead {
   cancel: () => void;
 }
 
+/** Where in a list reading starts. Without either, at its first item. */
+export interface ListStart {
+  /**
+   * This many items in. A list whose picks must all match has no such place on
+   * the server, so there it can only be 0.
+   */
+  index?: number;
+  /** After everything within these name bounds, see `beforeLetterParams`. */
+  before?: AlphabetJumpParams;
+}
+
 /**
  * Where the next page of a list starts. The page read ahead is a promise, so a
  * cursor lives in memory only: the query families of the grids are not
@@ -45,7 +57,10 @@ export interface ItemsCursor {
   /** The request being paged. Kept, since an offset only means something in it. */
   request: LibraryApiGetItemsRequest & { limit: number };
   toCheck: PicksToCheck[];
-  /** The server's own offset, which counts the items the app dropped too. */
+  /**
+   * The server's own offset, which counts the items the app dropped too. A
+   * list read backwards goes on with what is before it.
+   */
   startIndex: number;
   total: number;
   ahead?: PageAhead;
@@ -83,15 +98,10 @@ const hasEveryPick = (item: BaseItemDto, toCheck: PicksToCheck[]): boolean =>
   });
 
 /**
- * How many items of a list one genre or tag has, with the rest of the list's
- * filter applied. Prefetch it when a pick is ticked: the list waits for these
- * counts before it can ask for anything.
+ * How many items the server finds for a request. It reads the picks of a list
+ * as "any of these", whatever `matchAll` says.
  */
-export const pickCountQuery = (
-  { api, request, options }: ListSource,
-  list: MatchList,
-  pick: string,
-) => {
+export const countQuery = ({ api, request, options }: ListSource) => {
   // Only what decides which items there are, so the count is shared by every
   // order and page size of the list.
   const {
@@ -105,7 +115,6 @@ export const pickCountQuery = (
   } = request;
   const counted: LibraryApiGetItemsRequest = {
     ...filter,
-    [list]: [pick],
     limit: 0,
     enableTotalRecordCount: true,
     enableImages: false,
@@ -137,36 +146,92 @@ export const pickCountQuery = (
 };
 
 /**
+ * How many items of a list one genre or tag has, with the rest of the list's
+ * filter applied. Prefetch it when a pick is ticked: the list waits for these
+ * counts before it can ask for anything.
+ */
+export const pickCountQuery = (
+  source: ListSource,
+  list: MatchList,
+  pick: string,
+) =>
+  countQuery({ ...source, request: { ...source.request, [list]: [pick] } });
+
+/** Every way to choose at least one of the picks. */
+const choicesOf = (picks: string[]): string[][] =>
+  picks
+    .reduce<string[][]>(
+      (choices, pick) => [
+        ...choices,
+        ...choices.map((choice) => [...choice, pick]),
+      ],
+      [[]],
+    )
+    .slice(1);
+
+/**
+ * The counts that add up to the number of items in a list. The server cannot
+ * count the items that have every pick, but it can count those that have any,
+ * and one follows from the other: with both A and B are those with A, plus
+ * those with B, less those with A or B. More picks go on in the same way,
+ * taking turns to add and take away.
+ */
+export const itemCountTerms = ({
+  matchAll = [],
+  ...request
+}: ItemsRequest): { request: ItemsRequest; sign: 1 | -1 }[] =>
+  matchAll.reduce<{ request: ItemsRequest; sign: 1 | -1 }[]>(
+    (terms, list) =>
+      terms.flatMap((term) =>
+        choicesOf(request[list] ?? []).map((picks) => ({
+          request: { ...term.request, [list]: picks },
+          sign: (picks.length % 2 === 1 ? term.sign : -term.sign) as 1 | -1,
+        })),
+      ),
+    [{ request, sign: 1 }],
+  );
+
+/**
  * What to ask the server for a list, or null when it cannot hold anything. Of
  * picks that must all match, the server gets the one with the fewest items.
  */
 const startList = async (
   source: ListSource,
   client: QueryClient,
+  { index = 0, before = {} }: ListStart,
   signal?: AbortSignal,
 ): Promise<ItemsCursor | null> => {
   const { matchAll = [], ...request } = source.request;
-  const start = { startIndex: 0, total: Number.POSITIVE_INFINITY };
-  if (matchAll.length === 0) {
-    return {
-      ...start,
-      request: { ...request, limit: request.limit ?? MATCH_ALL_SCAN_PAGE_SIZE },
-      toCheck: [],
-    };
-  }
-
-  const countPick = (list: MatchList, pick: string) => {
-    const query = pickCountQuery(source, list, pick);
+  const count = (counted: ItemsRequest) => {
+    const query = countQuery({ ...source, request: counted });
+    // Unless the grid shows that count as well: it still wants it.
     signal?.addEventListener("abort", () => {
-      void client.cancelQueries({ queryKey: query.queryKey, exact: true });
+      void client.cancelQueries({
+        queryKey: query.queryKey,
+        exact: true,
+        type: "inactive",
+      });
     });
     return client.fetchQuery(query);
   };
+  const startAt = async (sent: ItemsCursor["request"]) => ({
+    request: sent,
+    startIndex:
+      Object.keys(before).length > 0
+        ? await count({ ...sent, ...before })
+        : index,
+    total: Number.POSITIVE_INFINITY,
+  });
+  if (matchAll.length === 0) {
+    const limit = request.limit ?? MATCH_ALL_SCAN_PAGE_SIZE;
+    return { ...(await startAt({ ...request, limit })), toCheck: [] };
+  }
+
   const lists = await Promise.all(
     matchAll.map(async (list) => {
       const picks = request[list] ?? [];
       const counts = await Promise.all(
-        picks.map((pick) => countPick(list, pick)),
+        picks.map((pick) => count({ ...request, [list]: [pick] })),
       );
       const fewest = Math.min(...counts);
       return { list, picks, fewest, sent: counts.indexOf(fewest) };
@@ -175,8 +240,7 @@ const startList = async (
   if (lists.some(({ fewest }) => fewest === 0)) return null;
 
   return {
-    ...start,
-    request: {
+    ...(await startAt({
       ...request,
       ...Object.fromEntries(
         lists.map(({ list, picks, sent }) => [list, [picks[sent]]]),
@@ -189,7 +253,7 @@ const startList = async (
       ],
       limit: MATCH_ALL_SCAN_PAGE_SIZE,
       sortBy: isRandom(request) ? ["SortName"] : request.sortBy,
-    },
+    })),
     toCheck: lists.map(({ list, picks, sent }) => ({
       field: ITEM_FIELD[list],
       names: picks.filter((_, index) => index !== sent).map(cleanName),
@@ -211,33 +275,49 @@ const isRandom = ({ sortBy }: LibraryApiGetItemsRequest) =>
  * grid asks for more until its screen is full. The page after is requested
  * before the items of this one are looked at, and handed over in the cursor;
  * whoever drops the cursor cancels it.
+ *
+ * A list can be read from anywhere in it, see `ListStart`. Read `backwards`,
+ * its pages are what comes before that place, the nearest first, each one in
+ * the order of the list.
  */
 export const fetchItemsPage = async ({
   client,
   cursor,
+  start = {},
+  backwards = false,
   signal,
   ...source
 }: ListSource & {
   client: QueryClient;
   cursor?: ItemsCursor | null;
+  start?: ListStart;
+  backwards?: boolean;
   signal?: AbortSignal;
 }): Promise<ItemsPage> => {
-  const list = cursor ?? (await startList(source, client, signal));
+  const list = cursor ?? (await startList(source, client, start, signal));
   if (!list) return { Items: [] };
 
   const { request, toCheck } = list;
   let { startIndex, total, ahead } = list;
+  const hasMore = () => (backwards ? startIndex > 0 : startIndex < total);
   const read = async (from: number, signal?: AbortSignal) => {
+    // Counting is a good part of what a page costs the server, and a list read
+    // backwards ends at its first item, however many there are.
+    const counts = !backwards && total === Number.POSITIVE_INFINITY;
     const response = await getLibraryApi(source.api).getItems(
       {
         ...request,
-        startIndex: from,
-        // Counting is a good part of what a page costs the server.
-        enableTotalRecordCount: from === 0,
+        ...(backwards
+          ? {
+              startIndex: Math.max(0, from - request.limit),
+              limit: Math.min(from, request.limit),
+            }
+          : { startIndex: from }),
+        enableTotalRecordCount: counts,
       },
       { ...source.options, signal },
     );
-    if (from === 0) total = response.data.TotalRecordCount ?? 0;
+    if (counts) total = response.data.TotalRecordCount ?? 0;
     return response.data.Items ?? [];
   };
   const readAhead = (from: number): PageAhead => {
@@ -254,22 +334,23 @@ export const fetchItemsPage = async ({
   // Every request draws a new random order, which cannot be read in pages:
   // the whole list is read in a fixed one and shuffled here.
   const readsAll = toCheck.length > 0 && isRandom(source.request);
-  const items: BaseItemDto[] = [];
-  while (startIndex < total && (items.length === 0 || readsAll)) {
+  let items: BaseItemDto[] = [];
+  while (hasMore() && (items.length === 0 || readsAll)) {
     const page = (await ahead?.page) ?? (await read(startIndex, signal));
     // By what was asked for, not by what came back: the server drops items it
     // cannot read after it cut the page.
-    startIndex += request.limit;
+    startIndex = backwards
+      ? Math.max(0, startIndex - request.limit)
+      : startIndex + request.limit;
     ahead =
-      toCheck.length > 0 && startIndex < total
-        ? readAhead(startIndex)
-        : undefined;
-    items.push(...page.filter((item) => hasEveryPick(item, toCheck)));
+      toCheck.length > 0 && hasMore() ? readAhead(startIndex) : undefined;
+    const found = page.filter((item) => hasEveryPick(item, toCheck));
+    items = backwards ? [...found, ...items] : [...items, ...found];
   }
 
   return {
     Items: readsAll ? shuffled(items) : items,
-    ...(startIndex < total && {
+    ...(hasMore() && {
       next: { ...list, startIndex, total, ahead },
     }),
   };

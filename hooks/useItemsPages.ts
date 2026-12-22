@@ -13,6 +13,7 @@ import {
   fetchItemsPage,
   type ItemsCursor,
   type ItemsPage,
+  type ListStart,
   pickCountQuery,
 } from "@/utils/library/itemsPage";
 import type {
@@ -26,7 +27,7 @@ type Pages = InfiniteData<ItemsPage | null, ItemsCursor | null>;
 export type GridRequest = ItemsRequest &
   Required<Pick<LibraryApiGetItemsRequest, "limit">>;
 
-interface GridSource {
+export interface GridSource {
   /** Null while the page cannot tell yet: nothing is asked for before that. */
   request: GridRequest | null;
   /** The language filters, see `libraryLanguageOptions`. */
@@ -35,15 +36,20 @@ interface GridSource {
 
 /**
  * The pages of a library's or a collection's grid, "match all" included. The
- * key has to name everything the request depends on, its `matchAll` as well.
+ * key has to name everything the request depends on, its `matchAll` as well,
+ * and where the pages start and which way they go.
  */
 export const useItemsPages = ({
   queryKey,
   request,
   options,
+  start,
+  backwards,
   placeholderData,
 }: GridSource & {
   queryKey: QueryKey;
+  start?: ListStart;
+  backwards?: boolean;
   placeholderData?: (previous: Pages | undefined) => Pages | undefined;
 }) => {
   const api = useAtomValue(apiAtom);
@@ -58,6 +64,8 @@ export const useItemsPages = ({
         request,
         options,
         cursor: pageParam,
+        start,
+        backwards,
         signal,
       }),
     initialPageParam: null as ItemsCursor | null,

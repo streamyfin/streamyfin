@@ -1,6 +1,7 @@
 // Spec for app/(auth)/(tabs)/(libraries)/[libraryId].tsx. It lives here rather
 // than next to the page because Expo Router turns every file under app/ into a
 // route. The TV list and toolbar render through the native component doubles.
+import { FlashList } from "@shopify/flash-list";
 import {
   QueryCache,
   QueryClient,
@@ -120,17 +121,19 @@ jest.mock("@/components/filters/FilterSheetContent", () => ({
 // The list renders its header, where the phone keeps the filter bar, and
 // what it shows when empty.
 jest.mock("@shopify/flash-list", () => ({
-  FlashList: ({
-    ListHeaderComponent,
-    ListEmptyComponent,
-  }: {
-    ListHeaderComponent?: ReactNode;
-    ListEmptyComponent?: ReactNode;
-  }) => (
-    <>
-      {ListHeaderComponent}
-      {ListEmptyComponent}
-    </>
+  FlashList: jest.fn(
+    ({
+      ListHeaderComponent,
+      ListEmptyComponent,
+    }: {
+      ListHeaderComponent?: ReactNode;
+      ListEmptyComponent?: ReactNode;
+    }) => (
+      <>
+        {ListHeaderComponent}
+        {ListEmptyComponent}
+      </>
+    ),
   ),
 }));
 jest.mock("@/hooks/useServerVersion", () => ({
@@ -156,9 +159,10 @@ jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: jest.fn(() => ({ openSheet: mockOpenSheet })),
 }));
 jest.mock("@/components/cards/useCardGrid", () => ({
-  useCardGrid: () => ({
-    data: [],
+  useCardGrid: ({ items }: { items: unknown[] }) => ({
+    data: items,
     renderItem: () => null,
+    renderEmpty: () => null,
     keyExtractor: () => "",
     rowGap: 0,
     actionSheet: null,
@@ -173,9 +177,14 @@ jest.mock("@/components/common/HeaderButton", () => ({
 jest.mock("@/components/filters/ResetFiltersButton", () => ({
   ResetFiltersButton: () => null,
 }));
-jest.mock("@/components/library/AlphabetRail", () => ({
-  AlphabetRail: () => null,
-}));
+jest.mock("@/components/library/AlphabetRail", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    AlphabetRail: ({ onSelect }: { onSelect: (letter: string) => void }) => (
+      <Text onPress={() => onSelect("N")}>N</Text>
+    ),
+  };
+});
 jest.mock("@/components/library/LibraryPlayButtons", () => ({
   LibraryPlayButtons: () => null,
 }));
@@ -222,11 +231,13 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
     const params = new URL(url!).searchParams;
     const start = Number(params.get("startIndex"));
     const limit = Number(params.get("limit"));
+    const before = params.get("nameLessThan");
+    const found = items.filter(({ Name }) => !before || Name < before);
     return [
       200,
       {
-        Items: items.slice(start, start + limit),
-        TotalRecordCount: items.length,
+        Items: found.slice(start, start + limit),
+        TotalRecordCount: found.length,
       },
     ];
   });
@@ -385,7 +396,8 @@ test.each([
       .map(({ url }) => new URL(url!))
       .filter(({ pathname }) => pathname === "/Items")
       .map(({ searchParams }) => searchParams.getAll(filter));
-    expect(asked).toEqual([picks]);
+    // Once for the list, and once for how long it is.
+    expect(asked).toEqual([picks, picks]);
   },
 );
 
@@ -416,6 +428,7 @@ test.each([
   },
 );
 
+/** The requests for items, those that only count them among them. */
 const itemRequests = (api: ReturnType<typeof makeApi>) =>
   api.mock.history.get
     .map(({ url }) => new URL(url!))
@@ -447,17 +460,42 @@ test("asks once for a phone list's picks and how they combine", async () => {
 
   api.mock.resetHistory();
   await act(async () => list.set(["Drama", "Comedy"], true));
-  await waitFor(() => expect(itemRequests(api)).toHaveLength(1));
+  const listed = () =>
+    itemRequests(api).filter((params) => params.get("limit") !== "0");
+  await waitFor(() => expect(listed()).toHaveLength(1));
   await waitFor(() => expect(client.isFetching()).toBe(0));
 
-  expect(itemRequests(api)).toHaveLength(1);
-  const [request] = itemRequests(api);
+  // The counts of the picks are reused; only that of both at once is new.
+  expect(itemRequests(api)).toHaveLength(2);
+  expect(listed()).toHaveLength(1);
+  const [request] = listed();
   expect(request.getAll("genres")).toHaveLength(1);
   expect(request.getAll("fields")).toContain("Genres");
   expect(store.get(matchAllPreferenceAtom)).toEqual({
     other: ["tags"],
     [LIBRARY_ID]: ["genres"],
   });
+});
+
+test("opens the phone list at the place a letter has in it", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  const movies = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
+    ["1", "2"].map((n) => ({ Id: letter + n, Name: letter + n })),
+  );
+  await renderLibrary(LIBRARY_ID, movies);
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  await waitFor(() => expect(list().data).toHaveLength(52));
+  expect(list().initialScrollIndex).toBeUndefined();
+
+  await fireEvent.press(screen.getByText("N"));
+  await waitFor(() => expect(list().initialScrollIndex).toBe(26));
+
+  expect(list().data).toHaveLength(52);
+  expect(list().data?.[26]).toMatchObject({ Name: "N1" });
+  await waitFor(() =>
+    expect(list().data?.[25]).toMatchObject({ Name: "M2" }),
+  );
 });
 
 test("matches all the genres of a TV library from the card after all", async () => {

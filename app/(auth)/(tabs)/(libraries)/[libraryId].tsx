@@ -27,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import { FlatList, Platform, useWindowDimensions, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
+import { usePlacedCards } from "@/components/cards/usePlacedCards";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
@@ -42,6 +43,7 @@ import {
 } from "@/components/library/TVLibraryContent";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
+import { isCountable, useItemsGrid } from "@/hooks/useItemsGrid";
 import {
   type GridRequest,
   useItemsPages,
@@ -90,7 +92,10 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
-import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
+import {
+  alphabetJumpParams,
+  beforeLetterParams,
+} from "@/utils/jellyfin/alphabetJump";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import {
   getLanguageFilterLabel,
@@ -121,6 +126,8 @@ const OUTGOING_LIST_OPACITY = 0.4;
  * brings it as its own padding; a tab without one has to leave it itself.
  */
 const LIST_HEADER_GAP = 16;
+/** Nothing is placed yet, or it is TV, whose grid is not made of places. */
+const NO_PLACES = { items: [], first: 0, length: 0, openAt: 0, serial: 0 };
 
 const LibraryPage = () => {
   const searchParams = useLocalSearchParams() as {
@@ -539,13 +546,10 @@ const LibraryPage = () => {
       })),
     [filterSignature],
   );
+  const isDescending = ownFilters?.sortOrder[0] === SortOrderOption.Descending;
   const jumpParams = useMemo(
-    () =>
-      alphabetJumpParams(
-        jumpLetter,
-        ownFilters?.sortOrder[0] === SortOrderOption.Descending,
-      ),
-    [jumpLetter, ownFilters?.sortOrder],
+    () => alphabetJumpParams(jumpLetter, isDescending),
+    [jumpLetter, isDescending],
   );
 
   // What the filter bar selects. The grid and the Play All / Shuffle queue
@@ -606,21 +610,37 @@ const LibraryPage = () => {
     libraryId,
     activeTab,
     ...filterKey,
-    jumpParams,
     // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
-  const pagination = useItemsPages({
+  // On a phone the grid is as long as the list, and a letter is a place in it.
+  const itemsGrid = useItemsGrid({
     queryKey: itemsQueryKey,
-    request: listRequest && { ...listRequest, ...jumpParams },
+    listKey: filterSignature,
+    request: Platform.isTV ? null : listRequest,
+    options: listOptions,
+    jump:
+      jump && jumpLetter
+        ? {
+            before: beforeLetterParams(jumpLetter, isDescending),
+            serial: jump.serial,
+          }
+        : null,
+  });
+  const places = itemsGrid.shown ?? NO_PLACES;
+
+  // On TV a letter cuts off what comes before it.
+  const pagination = useItemsPages({
+    queryKey: [...itemsQueryKey, jumpParams],
+    request:
+      Platform.isTV && listRequest ? { ...listRequest, ...jumpParams } : null,
     options: listOptions,
     // A jump moves within the list already on screen, so that list stays up
     // until the new page lands. Falling back to the loader would unmount the
     // page, and on TV take the focus off the letter that was just pressed.
     placeholderData: jumpLetter ? keepPreviousData : undefined,
   });
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
-    pagination;
+  const { data } = pagination;
 
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
@@ -634,7 +654,9 @@ const LibraryPage = () => {
         query.state.data === undefined &&
         !isLibraryTabCountQueryKey(query.queryKey),
     }) > 0;
-  const isJumpLanding = jumpLetter !== null && isFirstFetch;
+  const isJumpLanding = Platform.isTV
+    ? jumpLetter !== null && isFirstFetch
+    : itemsGrid.isJumping;
 
   const flatData = useMemo(() => {
     return (
@@ -657,11 +679,12 @@ const LibraryPage = () => {
   );
 
   const grid = useCardGrid({
-    items: Platform.isTV ? [] : flatData,
+    items: places.items,
     columns: nrOfCols,
     enableActionSheet: true,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
+  const placedCards = usePlacedCards(grid, places);
 
   const generalFilters = useFilterOptions();
   // The two language filters, described once for the mobile chips and the TV
@@ -894,7 +917,7 @@ const LibraryPage = () => {
   // containers, which no player opens one after another.
   const canQueue =
     hasFilterBar && !!library && isQueueableLibrary(library.CollectionType);
-  const isEmpty = flatData.length === 0;
+  const isEmpty = places.length === 0;
   // The header has one right-hand slot, so everything that goes there is set
   // in one place. A show library gets Upcoming and is never queueable, so the
   // two do not compete. TV has no header: its buttons sit by the filter bar.
@@ -941,7 +964,11 @@ const LibraryPage = () => {
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
-        resultKey={JSON.stringify([...itemsQueryKey, jump?.serial ?? 0])}
+        resultKey={JSON.stringify([
+          ...itemsQueryKey,
+          jumpParams,
+          jump?.serial ?? 0,
+        ])}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
@@ -965,7 +992,7 @@ const LibraryPage = () => {
 
   // Keep tabs mounted while their new list loads. Without its own filters
   // the query has not started, which is not an empty library.
-  if (isLibraryLoading || !ownFilters || (isLoading && !hasTabs))
+  if (isLibraryLoading || !ownFilters || (itemsGrid.isLoading && !hasTabs))
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -975,11 +1002,21 @@ const LibraryPage = () => {
   return (
     <>
       <FlashList
-        key={`${orientation}|${filterSignature}|${jump?.serial ?? 0}`}
+        // A letter starts the list over at its place, once that is known.
+        key={`${orientation}|${filterSignature}|${places.serial}`}
+        // The first row stays below the header, where the list opens by itself.
+        initialScrollIndex={
+          places.openAt >= nrOfCols ? places.openAt : undefined
+        }
+        // Only iOS draws the header over the list.
+        initialScrollIndexParams={{
+          viewOffset:
+            -grid.rowGap - (Platform.OS === "ios" ? headerHeight : 0),
+        }}
         style={{ opacity: posterOpacity }}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
-            {isLoading ? (
+            {itemsGrid.isLoading ? (
               <Loader />
             ) : (
               <Text className='font-bold text-xl text-neutral-500'>
@@ -989,18 +1026,12 @@ const LibraryPage = () => {
           </View>
         }
         contentInsetAdjustmentBehavior='automatic'
-        data={grid.data}
-        renderItem={grid.renderItem}
+        data={placedCards.data}
+        renderItem={placedCards.renderItem}
         extraData={[orientation, nrOfCols]}
-        keyExtractor={grid.keyExtractor}
+        keyExtractor={placedCards.keyExtractor}
         numColumns={nrOfCols}
-        onEndReached={() => {
-          // Asked twice, it would start over what it is still looking for.
-          if (hasNextPage && !isFetchingNextPage) {
-            fetchNextPage();
-          }
-        }}
-        onEndReachedThreshold={1}
+        onViewableItemsChanged={itemsGrid.onViewableItemsChanged}
         ListHeaderComponent={
           <View
             onLayout={(event) =>
@@ -1028,7 +1059,7 @@ const LibraryPage = () => {
         }}
         ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
       />
-      {canJumpToLetter && (
+      {canJumpToLetter && listRequest && isCountable(listRequest) && (
         <AlphabetRail
           active={jumpLetter}
           onSelect={jumpTo}
