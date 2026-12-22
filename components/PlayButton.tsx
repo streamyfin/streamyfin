@@ -24,13 +24,13 @@ import {
   PLAY_STARTING_SWEEP_DURATION,
 } from "@/constants/Playback";
 import { useActionSheet } from "@/hooks/useActionSheet";
+import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   CastMediaPlayerState,
   type RemoteTarget,
-  showExpandedControls,
   useCastMediaStatus,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
@@ -52,10 +52,10 @@ import {
   resolvePlay,
   waitForTarget,
 } from "@/utils/cast/playTarget";
-import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
-import { sendToReceiver } from "@/utils/cast/sendToReceiver";
+import { logAndCaptureError } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
+import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -77,7 +77,7 @@ const MIN_PLAYBACK_WIDTH = 15;
 /** The light band's width, in percent of the button. */
 const SWEEP_BAND_WIDTH = 40;
 
-/** One press that is starting playback, from its first work to the player on screen. */
+/** One press that is starting playback, from its first work to the player on screen, or to the TV's answer. */
 interface StartingRun {
   /** The play choice the press holds: a newer one takes over. */
   choice: number;
@@ -156,7 +156,11 @@ export const PlayButton: React.FC<Props> = ({
   const playMedia = usePlayMedia();
   const { returnToPlayer, closePictureInPicture } = useNativePlayer();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
+  // Read when a failure comes back, which can be after a group was joined.
+  const inGroupRef = useRef(inSyncPlayGroup);
+  inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
+  const router = useRouter();
   // The press waiting for a connection: one at a time, dropped with the button.
   const pendingWait = useRef<AbortController | null>(null);
   useEffect(() => () => pendingWait.current?.abort(), []);
@@ -265,7 +269,13 @@ export const PlayButton: React.FC<Props> = ({
             now?.ServerId !== user.ServerId
           );
         };
-        const deps = { api, userId: user.Id, store, t };
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          inGroup: () => inGroupRef.current,
+        };
         const play = {
           // The item page loads its item without media sources; the remote menus read the one chosen here.
           item:
@@ -279,21 +289,11 @@ export const PlayButton: React.FC<Props> = ({
         };
         // A film left in its picture in picture window would play on beside the TV.
         await closePictureInPicture();
-        if (remotePlayerRouted()) {
-          // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
-          // screen that could not open is said here.
-          const result = await playOnRemote(deps, play, remote, isStale);
-          if (result.status === "failed") {
-            Alert.alert(t("player.client_error"), result.message);
-          }
-          return;
-        }
-        const result = await sendToReceiver(deps, play, remote, isStale);
-        if (isStale()) return;
-        if (result.status === "notStarted" || result.status === "failed") {
+        // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
+        // screen that could not open is said here.
+        const result = await playOnRemote(deps, play, remote, isStale);
+        if (result.status === "failed") {
           Alert.alert(t("player.client_error"), result.message);
-        } else if (result.status === "loaded") {
-          showExpandedControls();
         }
       } finally {
         sending.current = false;
@@ -516,7 +516,26 @@ export const PlayButton: React.FC<Props> = ({
         where === "target" &&
         target.target?.kind === "cast"
       ) {
-        showExpandedControls();
+        if (!api || !user?.Id) return;
+        // One remote opening at a time: a second press while it opens would be refused natively and reported.
+        const run = beginStarting(currentPlayChoice(), false);
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          // The route the music mini player opens.
+          openMusicPlayer: () => router.push("/(auth)/now-playing"),
+        };
+        const remote = target.target;
+        // Another film in its picture in picture window is still the player native presents: the remote would be
+        // refused over it.
+        closePictureInPicture()
+          .then(() => openRemotePlayer(deps, remote))
+          .catch((error) => {
+            logAndCaptureError("The remote player failed to open", error);
+          })
+          .finally(() => endStarting(run));
         return;
       }
 
@@ -569,10 +588,17 @@ export const PlayButton: React.FC<Props> = ({
       target,
       isOffline,
       returnToPlayer,
+      closePictureInPicture,
       dropReceiverPress,
       startPlayback,
       t,
       settings.showResumeDialog,
+      api,
+      user,
+      store,
+      router,
+      beginStarting,
+      endStarting,
     ],
   );
 
