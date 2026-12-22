@@ -14,7 +14,7 @@ import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
 
 /**
- * The official receiver only reports /Sessions/Playing/Stopped from its
+ * The Jellyfin receiver only reports /Sessions/Playing/Stopped from its
  * MEDIA_FINISHED handler. Ending the Cast session from the phone (the native
  * "Stop casting" button, the notification) closes the receiver app outright,
  * so that report never goes out: the server keeps the item "playing" until its
