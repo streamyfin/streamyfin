@@ -216,18 +216,16 @@ describe("iOS return to the app", () => {
 // The handoff holds a snapshot over the hidden display layer: whatever takes the
 // video away before it finishes has to end it.
 describe("iOS picture in picture handoff cut short", () => {
-  const ending = methodSection(
-    "private func endPictureInPictureHandoff() {",
-    "\n\t}",
+  const ending = withoutComments(
+    methodSection("private func endPictureInPictureHandoff() {", "\n\t}"),
   );
 
   // AVKit takes the video from the layer, under the old snapshot.
   test("ends it first when a new picture in picture starts", () => {
-    const willStart = methodSection(
-      "willStartPictureInPicture: Bool) {",
-      "\n\t}",
+    const willStart = withoutComments(
+      methodSection("willStartPictureInPicture: Bool) {", "\n\t}"),
     );
-    const firstCode = withoutComments(willStart).trim();
+    const firstCode = willStart.trim();
     expect(firstCode.startsWith("endPictureInPictureHandoff()")).toBe(true);
     expect(ending).toContain("finishPictureInPictureHandoff()");
   });
@@ -235,7 +233,7 @@ describe("iOS picture in picture handoff cut short", () => {
   // The controller is gone, so a "did stop" still to come never arrives, and the
   // snapshot would sit over the next item until the backstop.
   test("ends it when a teardown drops the controller", () => {
-    const destroy = methodSection("func destroy() {", "\n\t}");
+    const destroy = withoutComments(methodSection("func destroy() {", "\n\t}"));
     expect(destroy).toMatch(
       /endPictureInPictureHandoff\(\)[\s\S]*pipController = nil/,
     );
