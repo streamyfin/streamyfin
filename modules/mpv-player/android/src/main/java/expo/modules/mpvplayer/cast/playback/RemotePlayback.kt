@@ -31,6 +31,7 @@ class RemotePlayback(
     private var suspended = false
     private var screen: TransportEngine.Delegate? = null
     private val listeners = mutableListOf<(RemotePlaybackSnapshot) -> Unit>()
+    private val errorListeners = mutableListOf<(String) -> Unit>()
 
     // What the engine last said, for a screen that attaches later.
     private var paused = true
@@ -119,6 +120,12 @@ class RemotePlayback(
         return { listeners.remove(listener) }
     }
 
+    /** The TV's failures while no screen is attached: the module says them to JS, as nothing else would. */
+    fun addErrorListener(listener: (String) -> Unit): () -> Unit {
+        errorListeners += listener
+        return { errorListeners.remove(listener) }
+    }
+
     // A session that is connected and a server make an engine; a suspended session keeps the one it had but
     // makes none, as the engine binds only to a connected session.
     private fun reconcile() {
@@ -169,6 +176,8 @@ class RemotePlayback(
             title = engine?.mediaTitle,
             imageUrl = engine?.mediaImageUrl,
             playMethod = engine?.playMethod,
+            stopRequested = engine?.stopRequested == true,
+            afterFailedLoad = engine?.afterFailedLoad == true,
         )
         if (next.itemId == null) readyToSeek = false
         if (next == state) return
@@ -211,7 +220,9 @@ class RemotePlayback(
     }
 
     override fun onError(message: String) {
-        screen?.onError(message)
+        // The screen attached says it; once it closed, only JS can.
+        val screen = screen ?: return errorListeners.toList().forEach { it(message) }
+        screen.onError(message)
     }
 
     override fun onVideoDimensionsChanged(width: Int, height: Int) {
