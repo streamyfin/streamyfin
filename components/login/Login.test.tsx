@@ -630,6 +630,28 @@ describe("Login link", () => {
     alert.mockRestore();
   });
 
+  // What was typed for one server must not wait in another one's form.
+  test("empties the sign-in fields when the link holds no credentials", async () => {
+    checkServer.mockResolvedValue({
+      url: "https://jellyfin.example.com",
+      name: "Home",
+    });
+
+    const view = await render(<Login />);
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("login.password_placeholder"),
+      "secret",
+    );
+    mockLinkParams = { server: "jellyfin.example.com" };
+    await act(async () => {
+      await view.rerender(<Login />);
+    });
+
+    expect(
+      screen.getByPlaceholderText("login.password_placeholder").props.value,
+    ).toBe("");
+  });
+
   // The link only onboards: a user who is signed in keeps the server they
   // are on, the app takes them Home.
   test("leaves a signed-in user's server alone", async () => {
@@ -673,7 +695,7 @@ describe("Login link", () => {
       await render(<Login />);
     });
 
-    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret");
+    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret", "Home");
   });
 
   // The credentials are for the server the link names. Another one may be
@@ -696,7 +718,7 @@ describe("Login link", () => {
     await act(async () => {
       check.resolve({ url: "https://jellyfin.example.com", name: "Home" });
     });
-    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret");
+    expect(mockJellyfin.login).toHaveBeenCalledWith("alice", "secret", "Home");
   });
 
   test("sends the credentials nowhere when the server does not answer", async () => {

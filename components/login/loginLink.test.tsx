@@ -1,0 +1,321 @@
+// Login links on the phone's and the TV's login screens, with the real
+// provider: a double of it cannot show which server a sign-in is sent to.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import axios from "axios";
+import MockAdapter from "axios-mock-adapter";
+import { atom, Provider as JotaiProvider, useAtomValue } from "jotai";
+import { Alert, Text } from "react-native";
+import { JellyfinProvider, useJellyfin } from "@/providers/JellyfinProvider";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { clearSecureStore } from "@/test-utils/secureStore";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { checkJellyfinServer } from "@/utils/jellyfin/checkServer";
+import { store } from "@/utils/store";
+import { Login } from "./Login";
+import { TVLogin } from "./TVLogin";
+
+jest.mock("@/utils/atoms/settings", () => {
+  const settingsModule = jest
+    .requireActual("@/test-utils/settings")
+    .makeSettingsModule();
+  const handles = {
+    setPluginSettings: () => {},
+    forgetPluginSignIns: () => {},
+    refreshStreamyfinPluginSettings: async () => undefined,
+  };
+  return {
+    ...settingsModule,
+    useSettings: () => ({ ...settingsModule.useSettings(), ...handles }),
+  };
+});
+jest.mock("@/hooks/useSeerr", () => {
+  const seerr = {
+    clearAllSeerrData: async () => {},
+    seerrUser: undefined,
+    setSeerrUser: () => {},
+  };
+  return { SeerrApi: class {}, useSeerr: () => seerr };
+});
+jest.mock("@/utils/tvDiscovery/sync", () => ({
+  clearTVDiscoverySafely: () => {},
+}));
+jest.mock("@/components/login/QuickConnectCodeModal", () => ({
+  QuickConnectCodeModal: () => null,
+}));
+jest.mock("@/components/Button", () => ({ Button: () => null }));
+jest.mock("@/components/common/Input", () => ({ Input: () => null }));
+jest.mock("@/components/JellyfinServerDiscovery", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("@/components/PreviousServersList", () => ({
+  PreviousServersList: () => null,
+}));
+jest.mock("@/components/settings/CustomHeaderSheet", () => ({
+  CustomHeaderSheet: () => null,
+}));
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+}));
+jest.mock("@expo/vector-icons", () => ({
+  Ionicons: () => null,
+  MaterialCommunityIcons: () => null,
+}));
+jest.mock("expo-web-browser", () => ({ dismissBrowser: async () => {} }));
+jest.mock("@/constants/TVTypography", () => ({
+  useScaledTVTypography: () => ({}),
+}));
+jest.mock("@/components/login/TVAddServerForm", () => ({
+  TVAddServerForm: (props: { initialServerURL?: string }) =>
+    MockAddServerForm(props),
+}));
+jest.mock("@/components/login/TVAddUserForm", () => ({
+  TVAddUserForm: (props: AddUserFormProps) => MockAddUserForm(props),
+}));
+jest.mock("@/components/login/TVServerSelectionScreen", () => ({
+  TVServerSelectionScreen: () => null,
+}));
+jest.mock("@/components/login/TVUserSelectionScreen", () => ({
+  TVUserSelectionScreen: () => null,
+}));
+jest.mock("@/components/login/TVQRCodeDisplay", () => ({
+  TVQRCodeDisplay: () => null,
+}));
+jest.mock("@/components/login/TVSaveAccountModal", () => ({
+  TVSaveAccountModal: (props: { visible: boolean }) => MockSaveModal(props),
+}));
+jest.mock("@/components/login/TVPINEntryModal", () => ({
+  TVPINEntryModal: () => null,
+}));
+jest.mock("@/components/login/TVPasswordEntryModal", () => ({
+  TVPasswordEntryModal: () => null,
+}));
+jest.mock("@/utils/jellyfin/checkServer", () => ({
+  checkJellyfinServer: jest.fn(),
+  ServerTooOldError: class extends Error {},
+}));
+
+const MockAddServerForm = (props: { initialServerURL?: string }) => (
+  <Text>{`address: ${props.initialServerURL}`}</Text>
+);
+type AddUserFormProps = {
+  onLogin: (username: string, password: string, save: boolean) => void;
+};
+const MockAddUserForm = ({ onLogin }: AddUserFormProps) => (
+  <Text onPress={() => onLogin("bob", "hunter2", true)}>sign in and save</Text>
+);
+const MockSaveModal = ({ visible }: { visible: boolean }) =>
+  visible ? <Text>protect the account</Text> : null;
+
+type Params = Record<string, string | undefined>;
+type Route = { key: string; name: string; params?: Params; path?: string };
+// The login route as Expo Router holds it: a link sets its params and its path.
+const routeAtom = atom<Route>({ key: "login-1", name: "login" });
+const mockRoute = {
+  getState: () => ({ index: 0, routes: [store.get(routeAtom)] }),
+  reset: (state: { routes: Route[] }) => store.set(routeAtom, state.routes[0]),
+  useParams: () => useAtomValue(routeAtom, { store }).params ?? {},
+};
+jest.mock("expo-router", () => {
+  const { expoRouterModule } = jest.requireActual("@/test-utils/expoRouter");
+  const navigation = {
+    ...expoRouterModule.useNavigation(),
+    getState: () => mockRoute.getState(),
+    reset: (state: { routes: Route[] }) => mockRoute.reset(state),
+  };
+  return {
+    ...expoRouterModule,
+    useNavigation: () => navigation,
+    useLocalSearchParams: () => mockRoute.useParams(),
+  };
+});
+
+const CREDENTIALS = { username: "alice", password: "secret" };
+const checkServer = jest.mocked(checkJellyfinServer);
+const alert = jest.spyOn(Alert, "alert");
+let server: MockAdapter;
+const signIns = () =>
+  server.history.post
+    .map((request) => request.url)
+    .filter((url) => url?.endsWith("/Users/AuthenticateByName"));
+const selectedServer = () => store.get(apiAtom)?.basePath;
+
+const setLink = (params: Record<string, string>) =>
+  store.set(routeAtom, (route) => ({
+    ...route,
+    params,
+    path: `/login?${new URLSearchParams(params)}`,
+  }));
+const openLink = (params: Record<string, string>) =>
+  act(async () => setLink(params));
+
+const renderLogin = async (Screen: React.FC) => {
+  let provider: ReturnType<typeof useJellyfin> | undefined;
+  const Probe = () => {
+    provider = useJellyfin();
+    return null;
+  };
+  const client = new QueryClient({
+    defaultOptions: { mutations: { gcTime: Number.POSITIVE_INFINITY } },
+  });
+  await render(
+    <JotaiProvider store={store}>
+      <QueryClientProvider client={client}>
+        <JellyfinProvider>
+          <Screen />
+          <Probe />
+        </JellyfinProvider>
+      </QueryClientProvider>
+    </JotaiProvider>,
+  );
+  return { changeServer: () => act(async () => provider?.removeServer()) };
+};
+
+beforeEach(() => {
+  clearMmkv();
+  clearSecureStore();
+  store.set(routeAtom, { key: "login-1", name: "login" });
+  store.set(apiAtom, null);
+  store.set(userAtom, null);
+  alert.mockImplementation(() => {});
+  // Every server answers, over https.
+  checkServer.mockImplementation(async (address) => ({
+    url: `https://${address}`,
+    name: address,
+  }));
+  server = new MockAdapter(axios);
+  server.onPost(/AuthenticateByName/).reply(401);
+});
+
+afterEach(() => {
+  server.restore();
+});
+
+afterAll(() => {
+  alert.mockRestore();
+});
+
+describe.each([
+  ["phone", Login],
+  ["TV", TVLogin],
+])("a login link on the %s", (_device, Screen) => {
+  test.each(["server", "apiUrl"])(
+    "connects to the server %s names, and signs in on it",
+    async (name) => {
+      setLink({ [name]: "first.example.com", ...CREDENTIALS });
+      await renderLogin(Screen);
+
+      expect(selectedServer()).toBe("https://first.example.com");
+      expect(signIns()).toEqual([
+        "https://first.example.com/Users/AuthenticateByName",
+      ]);
+    },
+  );
+
+  test("says so when the server refuses its credentials", async () => {
+    await renderLogin(Screen);
+    await openLink({ server: "first.example.com", ...CREDENTIALS });
+
+    expect(alert).toHaveBeenCalledWith(
+      "login.connection_failed",
+      "login.invalid_username_or_password",
+    );
+  });
+
+  test("never sends its credentials to the server selected before it", async () => {
+    await renderLogin(Screen);
+    await openLink({ server: "first.example.com" });
+    await openLink({ server: "second.example.com", ...CREDENTIALS });
+
+    expect(signIns()).toEqual([
+      "https://second.example.com/Users/AuthenticateByName",
+    ]);
+  });
+
+  // That server's sign-in form would take what the user types for the link's.
+  test("leaves the server selected before it while it checks its own", async () => {
+    await renderLogin(Screen);
+    await openLink({ server: "first.example.com" });
+    checkServer.mockImplementation(() => new Promise(() => {}));
+    await openLink({ server: "slow.example.com" });
+
+    expect(selectedServer()).toBeUndefined();
+  });
+
+  // The user turns their Wi-Fi back on and taps the same link again.
+  test("tries again when opened again after a failure", async () => {
+    checkServer.mockResolvedValueOnce(undefined);
+    await renderLogin(Screen);
+    await openLink({ server: "first.example.com" });
+    expect(selectedServer()).toBeUndefined();
+
+    await openLink({ server: "first.example.com" });
+    expect(selectedServer()).toBe("https://first.example.com");
+  });
+
+  test("connects again when opened again after Change server", async () => {
+    const { changeServer } = await renderLogin(Screen);
+    await openLink({ server: "first.example.com" });
+    await changeServer();
+    expect(selectedServer()).toBeUndefined();
+
+    await openLink({ server: "first.example.com" });
+    expect(selectedServer()).toBe("https://first.example.com");
+  });
+
+  test("counts over an earlier link whose server answers later", async () => {
+    let answer: () => void = () => {};
+    checkServer.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ url: "https://slow.example.com", name: "" });
+        }),
+    );
+    await renderLogin(Screen);
+    await openLink({ server: "slow.example.com" });
+    await openLink({ server: "second.example.com" });
+    await act(async () => answer());
+
+    expect(selectedServer()).toBe("https://second.example.com");
+  });
+
+  test("does not leave its password in the navigation state", async () => {
+    await renderLogin(Screen);
+    await openLink({ server: "first.example.com", ...CREDENTIALS });
+
+    // The same key: another would mount the screen again.
+    expect(store.get(routeAtom)).toEqual({ key: "login-1", name: "login" });
+  });
+
+  test("changes nothing for a user who is signed in", async () => {
+    await renderLogin(Screen);
+    await act(async () => store.set(userAtom, { Id: "user-1" }));
+    await openLink({ server: "first.example.com", ...CREDENTIALS });
+
+    expect(checkServer).not.toHaveBeenCalled();
+    expect(selectedServer()).toBeUndefined();
+    expect(signIns()).toEqual([]);
+  });
+});
+
+describe("a login link on the TV", () => {
+  test("leaves its address in the form to correct when nothing answers", async () => {
+    checkServer.mockResolvedValue(undefined);
+    await renderLogin(TVLogin);
+    await openLink({ server: "typo.example.com" });
+
+    expect(screen.getByText("address: typo.example.com")).toBeTruthy();
+  });
+
+  // Answered later, the sheet would send that password to the link's server.
+  test("closes the save sheet of a sign-in on the server before it", async () => {
+    await renderLogin(TVLogin);
+    await openLink({ server: "first.example.com" });
+    await fireEvent.press(screen.getByText("sign in and save"));
+    expect(screen.getByText("protect the account")).toBeTruthy();
+
+    await openLink({ server: "second.example.com" });
+    expect(screen.queryByText("protect the account")).toBeNull();
+  });
+});

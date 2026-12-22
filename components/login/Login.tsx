@@ -1,7 +1,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import axios from "axios";
 import { Image } from "expo-image";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
 import { t } from "i18next";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +29,7 @@ import { PreviousServersList } from "@/components/PreviousServersList";
 import { CustomHeaderSheet } from "@/components/settings/CustomHeaderSheet";
 import { Colors } from "@/constants/Colors";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
+import { useLoginLink } from "@/hooks/useLoginLink";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import {
   apiAtom,
@@ -80,23 +81,10 @@ const browserClosedByUser = async (
   return true;
 };
 
-/**
- * The server a login link names: streamyfin://login?server=…, or apiUrl, its
- * older name. A key given twice arrives as a list; the first one counts.
- */
-const linkedServer = (
-  params: Record<string, string | string[] | undefined>,
-): string | undefined => {
-  const value = params.server ?? params.apiUrl;
-  const first = Array.isArray(value) ? value[0] : value;
-  return first?.trim() || undefined;
-};
-
 export const Login: React.FC = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const navigation = useNavigation();
-  const params = useLocalSearchParams();
   const {
     setServer,
     login,
@@ -110,22 +98,16 @@ export const Login: React.FC = () => {
   } = useJellyfin();
   const setPendingAccountSave = useSetAtom(pendingAccountSaveAtom);
 
-  const { username: _username, password: _password } = params as {
-    username: string;
-    password: string;
-  };
-  const linkServer = linkedServer(params);
-
   const [loadingServerCheck, setLoadingServerCheck] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
-  const [serverURL, setServerURL] = useState<string>(linkServer ?? "");
+  const [serverURL, setServerURL] = useState<string>("");
   const [serverName, setServerName] = useState<string>("");
   const [credentials, setCredentials] = useState<{
     username: string;
     password: string;
   }>({
-    username: _username || "",
-    password: _password || "",
+    username: "",
+    password: "",
   });
 
   // Custom proxy auth headers entered before connecting. Passing `undefined`
@@ -226,25 +208,6 @@ export const Login: React.FC = () => {
     [],
   );
 
-  // The address a link's server check settled on, with the link it came
-  // from. A link's credentials go to its own server only: another may be
-  // selected while the check runs, an earlier link's one among them.
-  const [linked, setLinked] = useState<{ link: string; basePath: string }>();
-
-  // Handle auto-login when api is ready and credentials are provided via URL params
-  useEffect(() => {
-    if (
-      linked &&
-      linked.link === linkServer &&
-      api?.basePath === linked.basePath &&
-      _username &&
-      _password
-    ) {
-      setCredentials({ username: _username, password: _password });
-      login(_username, _password);
-    }
-  }, [api?.basePath, linked, linkServer, _username, _password]);
-
   useEffect(() => {
     navigation.setOptions({
       headerTitle: serverName,
@@ -330,15 +293,15 @@ export const Login: React.FC = () => {
   };
 
   /**
-   * Connects to the server at `url` once it answers. Says what came of it:
-   * the address it connected to, "failed" when the user was told it did
-   * not answer, or "superseded" when a later choice took its place.
+   * Connects to the server at `url` once it answers. Resolves to the address
+   * it selected, or undefined when it did not answer or a later choice took
+   * its place.
    */
   const handleConnect = useCallback(
     async (
       url: string,
       headers?: CustomHeader[],
-    ): Promise<string | "failed" | "superseded"> => {
+    ): Promise<string | undefined> => {
       const attempt = ++connectAttemptRef.current;
       const isCurrent = () => attempt === connectAttemptRef.current;
       setLoadingServerCheck(true);
@@ -347,26 +310,25 @@ export const Login: React.FC = () => {
           url.trim().replace(/\/$/, ""),
           headers,
         );
-        if (!isCurrent()) return "superseded";
+        if (!isCurrent()) return;
         if (!result) {
           Alert.alert(
             t("login.connection_failed"),
             t("login.could_not_connect_to_server"),
           );
-          return "failed";
+          return;
         }
         setServerName(result.name);
         await setServer({ address: result.url });
         return result.url;
       } catch (e) {
-        if (!isCurrent()) return "superseded";
+        if (!isCurrent()) return;
         if (e instanceof ServerTooOldError) {
           Alert.alert(
             t("login.too_old_server_text"),
             t("login.too_old_server_description"),
           );
         }
-        return "failed";
       } finally {
         if (isCurrent()) setLoadingServerCheck(false);
       }
@@ -374,27 +336,19 @@ export const Login: React.FC = () => {
     [setServer],
   );
 
-  // A login link connects as the Connect button does: the server check adds
-  // the protocol a bare domain lacks and says when nothing answers. Once per
-  // link, so "Change server" afterwards stays where the user put it. A user
-  // already signed in is on their way Home and keeps their server. The field
-  // takes the address too: a link opened while the app runs finds this screen
-  // already on, and the user corrects it there when nothing answered. A
-  // server selected before the link would hide that field behind its sign-in
-  // form, so a failed link leaves it.
-  useEffect(() => {
-    if (!linkServer || user) return;
-    setLinked(undefined);
-    setServerURL(linkServer);
-    handleConnect(linkServer).then((outcome) => {
-      if (outcome === "superseded") return;
-      if (outcome === "failed") {
-        if (api?.basePath) removeServer();
-        return;
-      }
-      setLinked({ link: linkServer, basePath: outcome });
-    });
-  }, [linkServer]);
+  // A login link connects as the Connect button does. The server selected
+  // before it is left first: its sign-in form would hide the check's progress,
+  // and take what the user types for the link's server. The address and the
+  // credentials go in their fields, to correct when nothing answers.
+  useLoginLink({
+    connect: ({ server, username, password }) => {
+      removeServer();
+      setServerURL(server);
+      setCredentials({ username: username ?? "", password: password ?? "" });
+      return handleConnect(server);
+    },
+    signIn: performLogin,
+  });
 
   // One start at a time, and only the latest counts, as on TV: closing the
   // sheet while a new code is on its way leaves that start behind.

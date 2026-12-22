@@ -1,0 +1,85 @@
+import { useLocalSearchParams, useNavigation } from "expo-router";
+import type {
+  NavigationProp,
+  ParamListBase,
+} from "expo-router/react-navigation";
+import { useAtomValue } from "jotai";
+import { useEffect, useState } from "react";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { normalizeHttpBaseUrl } from "@/utils/customHeaders";
+
+type LinkParam = string | string[] | undefined;
+
+// A key given twice arrives as a list; the first one counts.
+const first = (value: LinkParam): string | undefined =>
+  Array.isArray(value) ? value[0] : value;
+
+export type LoginLink = {
+  server: string;
+  username?: string;
+  password?: string;
+};
+
+type Options = {
+  /**
+   * Leaves the server selected so far and connects to the link's. Resolves to
+   * the address it selected, or undefined when it selected none.
+   */
+  connect: (link: LoginLink) => Promise<string | undefined>;
+  /** Signs in on the selected server, and says so when it is refused. */
+  signIn: (username: string, password: string) => void;
+};
+
+/**
+ * Follows a login link: streamyfin://login?server=…, or apiUrl, its older
+ * name, with an optional username and password to sign in with.
+ */
+export function useLoginLink({ connect, signIn }: Options) {
+  const api = useAtomValue(apiAtom);
+  const user = useAtomValue(userAtom);
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
+  const params = useLocalSearchParams<Record<string, string | string[]>>();
+  const server = first(params.server ?? params.apiUrl)?.trim();
+
+  // A link's credentials, with the address its server check settled on. They
+  // go to that server only: another one may be selected by then.
+  const [pending, setPending] = useState<{
+    address: string;
+    username: string;
+    password: string;
+  }>();
+
+  useEffect(() => {
+    if (!server) return;
+    const username = first(params.username);
+    const password = first(params.password);
+    // Taken off the route once read: the same link opened again is then a new
+    // one, and the password does not stay in the navigation state. Reset, as
+    // setParams would leave the whole link in the route's path.
+    const state = navigation.getState();
+    navigation.reset({
+      ...state,
+      routes: state.routes.map((route) =>
+        route.name === "login" ? { key: route.key, name: "login" } : route,
+      ),
+    });
+    setPending(undefined);
+    // Already signed in: on their way Home, with the server they have.
+    if (user) return;
+    void connect({ server, username, password }).then((address) => {
+      if (!address || !username || !password) return;
+      // Spelled as the provider selects it, to compare with api.basePath.
+      setPending({
+        address: normalizeHttpBaseUrl(address),
+        username,
+        password,
+      });
+    });
+  }, [server]);
+
+  useEffect(() => {
+    if (!pending || api?.basePath !== pending.address) return;
+    setPending(undefined);
+    signIn(pending.username, pending.password);
+  }, [api?.basePath, pending]);
+}

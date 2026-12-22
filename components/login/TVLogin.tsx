@@ -1,6 +1,6 @@
 import { getSystemApi } from "@jellyfin/sdk/lib/utils/api";
 import axios from "axios";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
 import { t } from "i18next";
 import { useAtom, useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
 import { QUICK_CONNECT_REQUEST_TIMEOUT_MS } from "@/constants/QuickConnect";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useLoginLink } from "@/hooks/useLoginLink";
 import { useTVMenuKeyInterception } from "@/hooks/useTVBackPress";
 import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
 import { selectedTVServerAtom } from "@/utils/atoms/selectedTVServer";
@@ -48,7 +49,6 @@ export const TVLogin: React.FC = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const navigation = useNavigation();
-  const params = useLocalSearchParams();
   const {
     setServer,
     login,
@@ -61,12 +61,6 @@ export const TVLogin: React.FC = () => {
     saveCurrentAccount,
     removeSavedServer,
   } = useJellyfin();
-
-  const {
-    apiUrl: _apiUrl,
-    username: _username,
-    password: _password,
-  } = params as { apiUrl: string; username: string; password: string };
 
   // Selected server persistence
   const [selectedTVServer, setSelectedTVServer] = useAtom(selectedTVServerAtom);
@@ -91,6 +85,9 @@ export const TVLogin: React.FC = () => {
   // Current selected server for user selection screen
   const [currentServer, setCurrentServer] = useState<SavedServer | null>(null);
   const [serverName, setServerName] = useState<string>("");
+
+  // The address a login link asked for, in the server form to correct.
+  const [linkedServer, setLinkedServer] = useState("");
 
   // Loading states
   const [loadingServerCheck, setLoadingServerCheck] = useState<boolean>(false);
@@ -177,22 +174,6 @@ export const TVLogin: React.FC = () => {
     };
   }, [stopQuickConnectPolling]);
 
-  // Handle URL params for server connection
-  useEffect(() => {
-    (async () => {
-      if (_apiUrl) {
-        await setServer({ address: _apiUrl });
-      }
-    })();
-  }, [_apiUrl]);
-
-  // Handle auto-login when api is ready and credentials are provided via URL params
-  useEffect(() => {
-    if (api?.basePath && _apiUrl && _username && _password) {
-      login(_username, _password);
-    }
-  }, [api?.basePath, _apiUrl, _username, _password]);
-
   // Update header
   useEffect(() => {
     navigation.setOptions({
@@ -201,15 +182,23 @@ export const TVLogin: React.FC = () => {
     });
   }, [serverName, navigation]);
 
-  // Handle connecting to a new server
+  // Handle connecting to a new server. Resolves to the address it selected, or
+  // undefined when it did not answer or a later link took its place.
+  const connectAttemptRef = useRef(0);
   const handleConnect = useCallback(
-    async (url: string, headers?: CustomHeader[]) => {
+    async (
+      url: string,
+      headers?: CustomHeader[],
+    ): Promise<string | undefined> => {
+      const attempt = ++connectAttemptRef.current;
+      const isCurrent = () => attempt === connectAttemptRef.current;
       setLoadingServerCheck(true);
       try {
         const result = await checkJellyfinServer(
           url.trim().replace(/\/$/, ""),
           headers,
         );
+        if (!isCurrent()) return;
         if (!result) {
           Alert.alert(
             t("login.connection_failed"),
@@ -232,7 +221,9 @@ export const TVLogin: React.FC = () => {
           setSelectedTVServer({ address: result.url, name: result.name });
           setCurrentScreen("user-selection");
         }
+        return result.url;
       } catch (error) {
+        if (!isCurrent()) return;
         if (error instanceof ServerTooOldError) {
           Alert.alert(
             t("login.too_old_server_text"),
@@ -242,7 +233,7 @@ export const TVLogin: React.FC = () => {
         }
         if (__DEV__) console.error("[TVLogin] Error in handleConnect:", error);
       } finally {
-        setLoadingServerCheck(false);
+        if (isCurrent()) setLoadingServerCheck(false);
       }
     },
     [setServer, setSelectedTVServer],
@@ -439,6 +430,30 @@ export const TVLogin: React.FC = () => {
     }
   };
 
+  // A login link connects as the server form does, and shows on it. Whatever
+  // was open for the server selected before is left behind: a password or a
+  // code meant for that one must not reach the link's.
+  useLoginLink({
+    connect: ({ server }) => {
+      startRef.current++;
+      setQuickConnectCode(null);
+      setQuickConnectServerIdPending(false);
+      setQuickConnectSave(null);
+      setQuickConnectSaveAsked(false);
+      setShowSaveModal(false);
+      setPendingLogin(null);
+      setPinModalVisible(false);
+      setPasswordModalVisible(false);
+      setSelectedAccount(null);
+      setCurrentServer(null);
+      removeServer();
+      setLinkedServer(server);
+      setCurrentScreen("add-server");
+      return handleConnect(server);
+    },
+    signIn: performLogin,
+  });
+
   const handleSaveAccountConfirm = async (
     securityType: AccountSecurityType,
     pinCode?: string,
@@ -575,7 +590,10 @@ export const TVLogin: React.FC = () => {
         return (
           <TVServerSelectionScreen
             onServerSelect={handleServerSelect}
-            onAddServer={() => setCurrentScreen("add-server")}
+            onAddServer={() => {
+              setLinkedServer("");
+              setCurrentScreen("add-server");
+            }}
             onDeleteServer={handleDeleteServer}
             disabled={isAnyModalOpen}
           />
@@ -603,6 +621,8 @@ export const TVLogin: React.FC = () => {
       case "add-server":
         return (
           <TVAddServerForm
+            key={linkedServer}
+            initialServerURL={linkedServer}
             onConnect={handleConnect}
             onBack={() => setCurrentScreen("server-selection")}
             loading={loadingServerCheck}

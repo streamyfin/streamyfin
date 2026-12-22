@@ -11,20 +11,23 @@ import { scaleSize } from "@/utils/scaleSize";
 import { TVInput } from "./TVInput";
 
 interface TVAddServerFormProps {
-  onConnect: (url: string, headers?: CustomHeader[]) => Promise<void>;
+  /** What the field starts with. */
+  initialServerURL?: string;
+  onConnect: (url: string, headers?: CustomHeader[]) => Promise<unknown>;
   onBack: () => void;
   loading?: boolean;
   disabled?: boolean;
 }
 
 export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
+  initialServerURL = "",
   onConnect,
   onBack,
   loading = false,
   disabled = false,
 }) => {
   const typography = useScaledTVTypography();
-  const [serverURL, setServerURL] = useState("");
+  const [serverURL, setServerURL] = useState(initialServerURL);
   // An editor with nothing usable in it passes `undefined` so it keeps whatever
   // is already saved for the server instead of clearing it (see
   // checkJellyfinServer).
