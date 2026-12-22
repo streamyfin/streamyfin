@@ -592,6 +592,23 @@ describe("the integrations page", () => {
     ).toBeTruthy();
   });
 
+  // With no Seerr address either, the password shows until Jellyfin says
+  // whether it has Quick Connect. It took the focus, which scrolled the page
+  // down to it, and then went away.
+  it("gives no field the focus while Quick Connect has not answered", async () => {
+    api()
+      .onGet(/QuickConnect\/Enabled/)
+      .reply(() => new Promise(() => {}));
+    await renderPage("integrations");
+
+    expect(
+      screen.getByText(en.home.settings.plugins.seerr.password),
+    ).toBeTruthy();
+    expect(
+      screen.container.queryAll((node) => node.props.autoFocus === true),
+    ).toEqual([]);
+  });
+
   it.each(ENGINES)(
     "names %s, the engine the searches go to",
     async (engine) => {
