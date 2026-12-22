@@ -16,6 +16,7 @@ import { estimateDownloadActivitySize } from "@/utils/downloadSize";
 import { logAndCaptureError } from "@/utils/log";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { downloadAdditionalAssets } from "../additionalDownloads";
+import { cancelTransfer } from "../cancelledTransfers";
 import {
   clearAllDownloadedItems,
   getAllDownloadedItems,
@@ -267,7 +268,7 @@ export function useDownloadOperations({
         // yet, or no longer.
         if (start.cancelled) {
           if (taskId !== -1) {
-            BackgroundDownloader.cancelDownload(taskId);
+            cancelTransfer(taskId);
           } else {
             BackgroundDownloader.cancelQueuedDownload(downloadUrl);
           }
@@ -350,7 +351,7 @@ export function useDownloadOperations({
 
       if (record?.status === "downloading" && record.taskId !== undefined) {
         // Cancel active download by taskId
-        BackgroundDownloader.cancelDownload(record.taskId);
+        cancelTransfer(record.taskId);
       } else if (record) {
         // Still queued natively — cancel by URL
         BackgroundDownloader.cancelQueuedDownload(record.inputUrl);

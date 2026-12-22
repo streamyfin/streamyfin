@@ -35,6 +35,15 @@ jest.mock("@/modules", () => ({
     },
   },
 }));
+// useDownloadOperations is here for its real cancel; the test starts nothing through it.
+jest.mock("@/hooks/useImageStorage", () => ({
+  __esModule: true,
+  default: () => ({ saveImage: jest.fn() }),
+}));
+jest.mock("@/utils/download", () => ({
+  __esModule: true,
+  default: () => ({ saveSeriesPrimaryImage: jest.fn() }),
+}));
 const mockGetNotificationContent = jest.fn(() => ({ title: "", body: "" }));
 const mockSendDownloadNotification = jest.fn(async () => true);
 jest.mock("../notifications", () => ({
@@ -58,6 +67,7 @@ import {
 } from "../pendingDownloads";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
+import { useDownloadOperations } from "./useDownloadOperations";
 
 const VIDEO = `${DOCUMENTS}/show_s01e01.mp4`;
 
@@ -200,6 +210,102 @@ describe("a completed download whose record waits on another task", () => {
 
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(getDownloadedItemById("item-1")).toBeDefined();
+  });
+});
+
+// The same version again writes to the same file, and a record that waits in the queue has no task
+// id: neither tells the two transfers apart. Taken for the new download's completion, the event
+// finished it with the old bytes and removed the files of the copy it was going to replace.
+describe("a completed download that was cancelled, then started again", () => {
+  const FINISHED_COPY = `${DOCUMENTS}/item-2.source-9.mp4`;
+  const CANCELLED_VIDEO = `${DOCUMENTS}/item-1.source-1.mp4`;
+  const first: PendingDownload = {
+    ...record,
+    videoFileName: "item-1.source-1.mp4",
+    item: { ...item, SeriesId: "series-1" },
+  };
+  const again: PendingDownload = {
+    ...first,
+    status: "queued",
+    enqueuedAt: "2026-10-04T12:00:01.000Z",
+    taskId: undefined,
+  };
+  const lateFrom = (taskId: number): DownloadCompleteEvent => ({
+    ...completed,
+    taskId,
+    filePath: "/documents/item-1.source-1.mp4",
+  });
+
+  /** The same episode in another library, downloaded before. */
+  const addFinishedCopy = () => {
+    fakeFiles.add(FINISHED_COPY);
+    finalizePendingDownload(
+      {
+        ...first,
+        itemId: "item-2",
+        videoFileName: "item-2.source-9.mp4",
+        item: { ...first.item, Id: "item-2" },
+      },
+      1024,
+    );
+  };
+
+  const expectStillWaiting = () => {
+    expect(getPendingDownload("item-1")).toEqual(again);
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-2")).toBeDefined();
+    expect(fakeFiles.remaining()).toContain(FINISHED_COPY);
+  };
+
+  // Each test has a task id of its own: a cancelled one stays cancelled for the whole session.
+  it("leaves the new one waiting when the user cancelled the first", async () => {
+    addFinishedCopy();
+    savePendingDownload({ ...first, taskId: 21 });
+    const { result } = await renderHook(() =>
+      useDownloadOperations({
+        processes: [],
+        setProcesses: jest.fn(),
+        removeProcess: jest.fn(),
+        api: undefined,
+      }),
+    );
+    await result.current.cancelDownload("item-1");
+    expect(mockCancelDownload).toHaveBeenCalledWith(21);
+
+    fakeFiles.add(CANCELLED_VIDEO);
+    savePendingDownload(again);
+    await complete(lateFrom(21));
+
+    expectStillWaiting();
+  });
+
+  it("leaves the new one waiting when the first was cancelled as it started", async () => {
+    addFinishedCopy();
+    await start({ ...started, taskId: 22 });
+    expect(mockCancelDownload).toHaveBeenCalledWith(22);
+
+    fakeFiles.add(CANCELLED_VIDEO);
+    savePendingDownload(again);
+    await complete(lateFrom(22));
+
+    expectStillWaiting();
+  });
+
+  it("still finishes the new one with its own transfer", async () => {
+    addFinishedCopy();
+    await start({ ...started, taskId: 23 });
+    fakeFiles.add(CANCELLED_VIDEO);
+    savePendingDownload(again);
+    await complete(lateFrom(23));
+    jest.useFakeTimers();
+
+    await complete(lateFrom(24));
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-1")).toBeDefined();
+    expect(fakeFiles.remaining()).toEqual([CANCELLED_VIDEO]);
   });
 });
 
