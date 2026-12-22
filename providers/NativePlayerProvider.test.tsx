@@ -27,7 +27,7 @@ import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay } from "@/utils/cast/playTarget";
-import { registerPlayerPage } from "@/utils/directPlayer/playerPage";
+import * as playerPage from "@/utils/directPlayer/playerPage";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
   localSubtitleIndex,
@@ -1574,25 +1574,27 @@ describe("a remote play the native player declines", () => {
   );
 });
 
-// The film on screen kept playing under the new one, in a page of its own, and
-// its Stop was reported only once the new one closed.
+// Pushed from here, the page left the film on screen playing under it. What
+// openPlayerPage does with that film is in playerPage.test.tsx.
 describe("a remote play on the Classic player", () => {
-  const remotePlay = (command: Record<string, unknown>) =>
-    act(async () => mockSocketHandlers.get("Play")?.(command));
-  const film = { ItemIds: ["item-2"], StartPositionTicks: 900 };
-  const route = expect.stringMatching(
-    /direct-player\?itemId=item-2&.*playbackPosition=900/,
-  );
-
-  const giveWay = jest.fn(() => true);
-  let leave: () => void;
+  const playFilm = async () => {
+    await mount();
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({
+        ItemIds: ["item-2"],
+        StartPositionTicks: 900,
+      }),
+    );
+    await settle();
+  };
+  let openPlayerPage: jest.SpyInstance;
 
   beforeEach(() => {
     mockNativeChrome = false;
-    leave = registerPlayerPage(giveWay);
+    openPlayerPage = jest.spyOn(playerPage, "openPlayerPage");
   });
   afterEach(() => {
-    leave();
+    openPlayerPage.mockRestore();
     mockNativeChrome = true;
     mockSyncPlay.enabled = false;
   });
@@ -1603,27 +1605,25 @@ describe("a remote play on the Classic player", () => {
       jest
         .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
         .mockReturnValue(available);
-      await mount();
-      await remotePlay(film);
-      await settle();
+      await playFilm();
 
-      expect(giveWay).toHaveBeenCalledTimes(1);
-      expect(router.replace.mock.calls).toEqual([[route]]);
+      expect(openPlayerPage).toHaveBeenCalledTimes(1);
+      expect(openPlayerPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "item-2",
+          playbackPositionTicks: 900,
+        }),
+      );
       expect(router.push).not.toHaveBeenCalled();
-      expect(router.navigate).not.toHaveBeenCalled();
     },
   );
 
   test("leaves the page to the group in SyncPlay", async () => {
     mockSyncPlay.enabled = true;
-    await mount();
-    await remotePlay(film);
-    await settle();
+    await playFilm();
 
     expect(mockSyncPlay.playItems).toHaveBeenCalledWith(["item-2"], 0, 900);
-    expect(giveWay).not.toHaveBeenCalled();
-    expect(router.replace).not.toHaveBeenCalled();
-    expect(router.navigate).not.toHaveBeenCalled();
+    expect(openPlayerPage).not.toHaveBeenCalled();
   });
 });
 

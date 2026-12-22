@@ -1,13 +1,8 @@
-import {
-  router,
-  Stack,
-  useLocalSearchParams,
-  usePreventRemove,
-} from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { act, renderRouter, screen } from "expo-router/testing-library";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text } from "react-native";
-import { openPlayerPage, registerPlayerPage } from "./playerPage";
+import { openPlayerPage, useStopBeforeLeaving } from "./playerPage";
 
 // Which pages stay mounted is the router's answer: the unit config's stub of
 // it would pass whatever is called.
@@ -17,7 +12,7 @@ jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
 const log: string[] = [];
 let stopPage: () => void;
 
-/** Stops and leaves as the player page does (app/(auth)/player/direct-player.tsx). */
+/** The player page (app/(auth)/player/direct-player.tsx), down to how it leaves. */
 function PlayerPage() {
   const params = useLocalSearchParams<{
     itemId: string;
@@ -30,23 +25,7 @@ function PlayerPage() {
     if (!stopped.current) log.push(`stop ${openedOn}`);
     stopped.current = true;
   };
-  const [leaving, setLeaving] = useState(false);
-  const allowRemoval = usePreventRemove(!leaving, ({ repeat }) => {
-    stop();
-    setLeaving(true);
-    repeat();
-  });
-  useLayoutEffect(
-    () =>
-      registerPlayerPage(() => {
-        if (stopped.current) return false;
-        stop();
-        setLeaving(true);
-        allowRemoval();
-        return true;
-      }),
-    [allowRemoval],
-  );
+  useStopBeforeLeaving(useRef(stop), stopped);
   useEffect(() => {
     stopPage = stop;
     log.push(`open ${openedOn}`);
@@ -129,6 +108,10 @@ test("stops a film left playing under another screen", async () => {
 
   expect(log).toEqual(["open a@0", "stop a@0", "open b@0"]);
   expect(screen.getByText("b@0")).toBeTruthy();
+
+  // The stopped film is not a screen to come back to.
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
 });
 
 test("opens nothing when the film on screen is left right after", async () => {
@@ -162,4 +145,9 @@ test("opens over a stopped page that stayed up", async () => {
   await act(async () => play("b"));
   expect(screen.getByText("b@0")).toBeTruthy();
   expect(log).toEqual(["open a@0", "stop a@0", "open b@0"]);
+
+  // Still not one to take once it is on screen again: it would never load.
+  await back();
+  await act(async () => play("c"));
+  expect(log.at(-1)).toBe("open c@0");
 });

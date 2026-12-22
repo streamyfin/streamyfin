@@ -35,6 +35,7 @@ jest.mock("@/providers/WebSocketProvider", () => ({
 const props = {
   isPlaying: true,
   isPlaybackStopped: false,
+  leaving: false,
   togglePlay: jest.fn(),
   stopPlayback: jest.fn(),
   seekPlayback: jest.fn(),
@@ -207,6 +208,20 @@ test("ordinary GeneralCommand pause still controls the player", async () => {
   await renderHook(() => useWebSocket(props));
   expect(props.togglePlay).toHaveBeenCalledTimes(1);
   expect(mockClear).toHaveBeenCalledTimes(1);
+});
+
+// The film on screen gives way to a play from another client: a Stop sent
+// right after it was taken by the old page, and the new film played on.
+test("a page on its way out leaves a Stop to the one that takes its place", async () => {
+  mockMessage = { MessageType: "Playstate", Data: { Command: "Stop" } };
+  await renderHook(() =>
+    useWebSocket({ ...props, isPlaybackStopped: true, leaving: true }),
+  );
+  expect(mockMessage).not.toBeNull();
+
+  await renderHook(() => useWebSocket(props));
+  expect(props.stopPlayback).toHaveBeenCalledTimes(1);
+  expect(mockMessage).toBeNull();
 });
 
 test("a foreground Stop still returns to the previous page", async () => {
