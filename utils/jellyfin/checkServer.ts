@@ -4,6 +4,7 @@ import { JELLYFIN_PRODUCT_NAME } from "@/constants/Jellyfin";
 import { REDACTED_SERVER } from "@/constants/Sentry";
 import {
   type CustomHeader,
+  hasHeaders,
   normalizeCustomHeaders,
   optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
@@ -19,6 +20,17 @@ export class ServerTooOldError extends Error {
   constructor() {
     super("Server too old");
     this.name = "ServerTooOldError";
+  }
+}
+
+/**
+ * Thrown when https answered, but not as a usable Jellyfin server, and http was
+ * left out because the custom headers would have crossed it in clear text.
+ */
+export class HttpNotTriedError extends Error {
+  constructor() {
+    super("https answered, http not tried");
+    this.name = "HttpNotTriedError";
   }
 }
 
@@ -96,7 +108,11 @@ function describeProbeFailure(error: unknown, host: string): string {
  * replace whatever is saved and are persisted once the server answers. Omit it
  * to reuse the headers already stored for the server.
  *
+ * The headers are secrets: with any set, a schemeless address goes on to http
+ * only when https gives no answer at all (refused, timed out, TLS error).
+ *
  * @throws ServerTooOldError when the server is reachable but unsupported.
+ * @throws HttpNotTriedError when https answered wrong and http was left out.
  */
 export async function checkJellyfinServer(
   input: string,
@@ -129,6 +145,8 @@ export async function checkJellyfinServer(
     typed,
   );
 
+  let httpsAnswered = false;
+  let withHeaders = false;
   for (const { url, typedUrl } of candidates) {
     const isRoot = url !== typedUrl;
     // A dead HTTPS port on a LAN IP can leave the connection hanging instead
@@ -143,6 +161,17 @@ export async function checkJellyfinServer(
         customHeaders === undefined && isRoot && saved.length === 0;
       const sentHeaders = borrowed ? getServerCustomHeaders(typedUrl) : saved;
       const headers = normalizeCustomHeaders(sentHeaders);
+      withHeaders ||= hasHeaders(headers);
+      // https answered, even if only to refuse: the headers stay off http. A
+      // typed http:// never stops here, as no https probe came before it.
+      if (httpsAnswered && withHeaders && url.startsWith("http://")) {
+        writeToLog(
+          "WARN",
+          "Server check: https answered, http not tried with custom headers",
+          typed,
+        );
+        throw new HttpNotTriedError();
+      }
       const response = await fetch(
         `${url}/System/Info/Public`,
         optionsWithOptionalHeaders(
@@ -150,6 +179,7 @@ export async function checkJellyfinServer(
           headers,
         ),
       );
+      if (url.startsWith("https://")) httpsAnswered = true;
       if (!response.ok) {
         // WARN, not ERROR: probe failures are routine (http probe against an
         // https-only server, typos, offline) and must not become Sentry
@@ -190,7 +220,8 @@ export async function checkJellyfinServer(
       });
       return { url, name: data.ServerName || "", id: data.Id ?? undefined };
     } catch (e) {
-      if (e instanceof ServerTooOldError) throw e;
+      if (e instanceof ServerTooOldError || e instanceof HttpNotTriedError)
+        throw e;
       // The error as it came goes with the entry as data: the lines cut
       // from the message are what a user fixing their certificate reads.
       writeToLog(

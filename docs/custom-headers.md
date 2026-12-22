@@ -77,12 +77,13 @@ them.
 
 ## Rules worth knowing
 
-- **https goes first when an integration has headers.** `resolveServerUrl` tries
-  a Seerr, Marlin or Streamystats address typed without a scheme over http only
-  when https gives no answer at all (refused, timed out, TLS error). A refusal
-  or a login page over https is an answer. Without headers, it tries both at
-  once. The Jellyfin sign-in has its own check, `checkJellyfinServer`: https
-  first too, but it goes on to http after any https failure, a refusal included.
+- **https goes first when there are headers.** An address typed without a scheme
+  is tried over http only when https gives no answer at all (refused, timed out,
+  TLS error). A refusal or a login page over https is an answer. This holds for
+  Seerr, Marlin and Streamystats (`resolveServerUrl`) and for the Jellyfin
+  sign-in (`checkJellyfinServer`), which then says to type `http://` if that is
+  what the server uses. Without headers, `resolveServerUrl` tries both at once,
+  and the sign-in goes on to http after any https failure, a refusal included.
 - **`Authorization` is dropped.** Jellyfin and Streamystats authenticate with
   that header themselves; a custom one would replace the session token. It is
   filtered out in `normalizeCustomHeaders`, so no preset offers it.

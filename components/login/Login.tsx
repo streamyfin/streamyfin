@@ -39,6 +39,7 @@ import {
 import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
 import {
   checkJellyfinServer,
+  HttpNotTriedError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
@@ -311,6 +312,11 @@ export const Login: React.FC = () => {
           Alert.alert(
             t("login.too_old_server_text"),
             t("login.too_old_server_description"),
+          );
+        } else if (e instanceof HttpNotTriedError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.https_answered_http_not_tried"),
           );
         }
       } finally {

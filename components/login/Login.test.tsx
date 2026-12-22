@@ -6,12 +6,20 @@ import { Alert } from "react-native";
 import { type ToastAction, toast } from "sonner-native";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
-import { pendingAccountSaveAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  apiAtom,
+  pendingAccountSaveAtom,
+  userAtom,
+} from "@/providers/JellyfinProvider";
 import {
   appStateRemovalCount,
   emitAppState,
   stubReactNative,
 } from "@/test-utils/reactNative";
+import {
+  checkJellyfinServer,
+  HttpNotTriedError,
+} from "@/utils/jellyfin/checkServer";
 import { Login } from "./Login";
 
 const mockStopPolling = jest.fn();
@@ -111,6 +119,7 @@ jest.mock("@/providers/GlobalModalProvider", () => ({
 jest.mock("@/utils/jellyfin/checkServer", () => ({
   checkJellyfinServer: jest.fn(),
   ServerTooOldError: class extends Error {},
+  HttpNotTriedError: class extends Error {},
 }));
 const mockOpenBrowser = jest.fn(
   async (_url: string): Promise<{ type: string }> => ({ type: "cancel" }),
@@ -486,5 +495,39 @@ describe("Login with a password", () => {
     await fireEvent.press(screen.getByText("login.login_button"));
 
     expect(mockJellyfin.login).not.toHaveBeenCalled();
+  });
+});
+
+describe("Login server address", () => {
+  const store = getDefaultStore();
+  const connected = store.get(apiAtom);
+  beforeEach(() => {
+    store.set(userAtom as never, null as never);
+    store.set(apiAtom as never, null as never);
+  });
+  afterEach(() => {
+    store.set(apiAtom as never, connected as never);
+    jest.restoreAllMocks();
+  });
+
+  test("says how to use http when it was left out to protect the headers", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest
+      .mocked(checkJellyfinServer)
+      .mockRejectedValueOnce(new HttpNotTriedError());
+    await render(<Login />);
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("server.server_url_placeholder"),
+      "media.example.com",
+    );
+    await act(async () => {
+      await fireEvent.press(screen.getByText("server.connect_button"));
+    });
+
+    expect(alert.mock.calls).toEqual([
+      ["login.connection_failed", "login.https_answered_http_not_tried"],
+    ]);
+    expect(mockJellyfin.setServer).not.toHaveBeenCalled();
   });
 });

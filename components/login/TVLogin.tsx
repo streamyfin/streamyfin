@@ -16,6 +16,7 @@ import { selectedTVServerAtom } from "@/utils/atoms/selectedTVServer";
 import type { CustomHeader } from "@/utils/customHeaders";
 import {
   checkJellyfinServer,
+  HttpNotTriedError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { writeErrorLog } from "@/utils/log";
@@ -237,6 +238,13 @@ export const TVLogin: React.FC = () => {
           Alert.alert(
             t("login.too_old_server_text"),
             t("login.too_old_server_description"),
+          );
+          return;
+        }
+        if (error instanceof HttpNotTriedError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.https_answered_http_not_tried"),
           );
           return;
         }
