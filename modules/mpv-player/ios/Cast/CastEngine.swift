@@ -131,6 +131,13 @@ final class CastEngine: RemoteEngine {
   // the load or after it failed (the bench, 09/12: a send that timed out showed 5:00, the end of the item before).
   private var sentAwaitsStatus = false
 
+  // Where that item before really is, and its duration, while the item sent shows its own: a command after a send the TV
+  // did not take acts on what the TV plays, from there, and not from where the item sent would have started.
+  private var displacedPosition = 0.0
+  private var displacedDuration = 0.0
+  private var tvPosition: Double { sentAwaitsStatus ? displacedPosition : position }
+  private var tvDuration: Double { sentAwaitsStatus ? displacedDuration : itemDuration }
+
   // A NextTrack or PreviousTrack the receiver runs: it stops the item it plays before it loads the one asked for, an idle
   // cancelled status a stop from the TV's remote gives too. Until another item or play session reports, or the load's
   // time runs out, the skip counts as a load, or the remote player closes on Next (review of #2646).
@@ -540,6 +547,10 @@ final class CastEngine: RemoteEngine {
     playingIndex = receiverRequest.startIndex ?? 0
     // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
     // plays, nor that one's duration (the bench, 09/12: a load the receiver never answered showed 1:59).
+    if !sentAwaitsStatus {
+      displacedPosition = position
+      displacedDuration = itemDuration
+    }
     position = Double(first.startPositionTicks ?? 0) / ReceiverProtocol.ticksPerSecond
     itemDuration = 0
     sentAwaitsStatus = true
@@ -835,7 +846,10 @@ final class CastEngine: RemoteEngine {
   // A stop from the TV leaves an idle status that still carries the media, with no media session left
   // to resume: the item plays again where it stopped, or from its start once it ended.
   private func playStopped(_ data: ReceiverCustomData) {
-    if idleReason == Reason.finished { position = 0 }
+    if idleReason == Reason.finished {
+      position = 0
+      displacedPosition = 0
+    }
     // Played again: what ended is not the end.
     endWait(false)
     let state = read { $0 }
@@ -856,7 +870,7 @@ final class CastEngine: RemoteEngine {
 
   func seekBy(offset: Double) {
     onMain()
-    seek(position + offset)
+    seek(tvPosition + offset)
   }
 
   // The system's requests (lock screen, Control Center) go to the host, which keeps its own
@@ -879,7 +893,7 @@ final class CastEngine: RemoteEngine {
     let data = ours
     // Nothing loaded, stopped, or live: a Seek by reload would restart a stopped item.
     guard hasMedia, playerState != State.idle, data?.canSeek != false else { return }
-    let target = itemDuration > 0 ? min(max(seconds, 0), itemDuration) : max(seconds, 0)
+    let target = tvDuration > 0 ? min(max(seconds, 0), tvDuration) : max(seconds, 0)
     guard let data, data.canClientSeek == false else {
       log("seek \(target) path=media")
       // The receiver's answer is the place now, not the target a reload started at.
@@ -958,7 +972,7 @@ final class CastEngine: RemoteEngine {
       return
     }
     // The receiver always reloads for an audio change, under a new play session.
-    startReload(target: position, data: data, undo: undo) { failed in
+    startReload(target: tvPosition, data: data, undo: undo) { failed in
       self.send("SetAudioStreamIndex", ["index": trackId], failed: failed)
     }
   }
@@ -1021,7 +1035,7 @@ final class CastEngine: RemoteEngine {
     let items = index == nil ? [ReceiverItem(id: data.itemId)] : queue + unsent.map { ReceiverItem(id: $0) }
     let window = ReceiverProtocol.queueWindow(items, selectedIndex: index ?? 0, maxItems: CastEngineConstants.maxQueueItems)
     // A start offset the receiver reported can put the position past what ticks hold.
-    guard let startPositionTicks = Int64(exactly: (position * ReceiverProtocol.ticksPerSecond).rounded()) else {
+    guard let startPositionTicks = Int64(exactly: (tvPosition * ReceiverProtocol.ticksPerSecond).rounded()) else {
       undo()
       publishState()
       delegate?.engine(self, didFailWithError: Self.positionError)
@@ -1050,7 +1064,7 @@ final class CastEngine: RemoteEngine {
     enqueueCount += 1
     let replay = enqueueCount
     if index != nil { replays.insert(replay) }
-    startReload(target: position, data: data, undo: undo, completion: completion, releaseCap: releaseCap) { failed in
+    startReload(target: tvPosition, data: data, undo: undo, completion: completion, releaseCap: releaseCap) { failed in
       self.sendMessage(
         "PlayNow", message,
         sent: { [weak self] in
@@ -1094,7 +1108,7 @@ final class CastEngine: RemoteEngine {
   func skipToPrevious() {
     onMain()
     guard let data = loadedItem() else { return }
-    if position > PlayerConstants.chapterRestartThreshold, data.canSeek != false {
+    if tvPosition > PlayerConstants.chapterRestartThreshold, data.canSeek != false {
       seek(0)
     } else {
       skip("PreviousTrack", from: data)
@@ -1421,8 +1435,9 @@ final class CastEngine: RemoteEngine {
     guard hasMedia, let port = media, let status = port.status, status.hasMedia else { return }
     // A load on its way, or one with no status since: the media still there is the item before, the position stays
     // where the load was sent.
-    if !holdsPosition(playerState), pendingLoad == nil, !sentAwaitsStatus {
-      position = currentPosition(of: status, port: port, data: ours)
+    if !holdsPosition(playerState) {
+      let played = currentPosition(of: status, port: port, data: ours)
+      if sentAwaitsStatus { displacedPosition = played } else if pendingLoad == nil { position = played }
     }
     publishState()
     delegate?.engine(self, didUpdateProgress: position, duration: itemDuration, cacheSeconds: 0)
@@ -1628,6 +1643,9 @@ final class CastEngine: RemoteEngine {
       releaseCap: releaseCap
     )
     failedLoadLeft = false
+    // The TV's item is the one shown again.
+    itemDuration = tvDuration
+    sentAwaitsStatus = false
     position = target
     setLoading(true)
     publishState()

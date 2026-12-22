@@ -136,6 +136,15 @@ class CastEngine(
     // the load or after it failed (the bench, 09/12: a send that timed out showed 5:00, the end of the item before).
     private var sentAwaitsStatus = false
 
+    // Where that item before really is, and its duration, while the item sent shows its own: a command after a send the
+    // TV did not take acts on what the TV plays, from there, and not from where the item sent would have started.
+    private var displacedPosition = 0.0
+    private var displacedDuration = 0.0
+    private val tvPosition: Double
+        get() = if (sentAwaitsStatus) displacedPosition else position
+    private val tvDuration: Double
+        get() = if (sentAwaitsStatus) displacedDuration else itemDuration
+
     // A NextTrack or PreviousTrack the receiver runs: it stops the item it plays before it loads the one asked for, an
     // idle cancelled status a stop from the TV's remote gives too. Until another item or play session reports, or the
     // load's time runs out, the skip counts as a load, or the remote player closes on Next (review of #2646).
@@ -494,6 +503,10 @@ class CastEngine(
         playingIndex = receiverRequest.startIndex ?: 0
         // The item sent shows where it was sent until a status of its own: not where the one before stopped or still
         // plays, nor that one's duration (the bench, 09/12: a load the receiver never answered showed 1:59).
+        if (!sentAwaitsStatus) {
+            displacedPosition = position
+            displacedDuration = itemDuration
+        }
         position = (first.startPositionTicks ?: 0L).toDouble() / ReceiverProtocol.TICKS_PER_SECOND
         itemDuration = 0.0
         sentAwaitsStatus = true
@@ -748,7 +761,10 @@ class CastEngine(
     // A stop from the TV leaves an idle status that still carries the media, with no media session
     // left to resume: the item plays again where it stopped, or from its start once it ended.
     private fun playStopped(data: ReceiverCustomData) {
-        if (idleReason == FINISHED) position = 0.0
+        if (idleReason == FINISHED) {
+            position = 0.0
+            displacedPosition = 0.0
+        }
         // Played again: what ended is not the end.
         cancelEndWait()
         playAgain(data, currentAudio.takeIf { it >= 0 }, currentSubtitle)
@@ -758,7 +774,7 @@ class CastEngine(
 
     override fun seekToTracked(seconds: Double, exact: Boolean, requestId: Long) = runOnMain { seek(seconds, requestId) }
 
-    override fun seekBy(seconds: Double) = runOnMain { seek(position + seconds, null) }
+    override fun seekBy(seconds: Double) = runOnMain { seek(tvPosition + seconds, null) }
 
     private fun seek(seconds: Double, requestId: Long?) {
         // A load on its way replaces the item: a seek would reach the old one.
@@ -767,7 +783,7 @@ class CastEngine(
         val data = ours
         // Nothing loaded, stopped, or live: a Seek by reload would restart a stopped item.
         if (!hasMedia || playerState == IDLE || data?.canSeek == false) return refuseSeek(requestId)
-        val target = if (itemDuration > 0) seconds.coerceIn(0.0, itemDuration) else seconds.coerceAtLeast(0.0)
+        val target = if (tvDuration > 0) seconds.coerceIn(0.0, tvDuration) else seconds.coerceAtLeast(0.0)
         if (data == null || data.canClientSeek != false) {
             log("seek $target path=media")
             // The receiver's answer is the place now, not the target a reload started at.
@@ -842,7 +858,7 @@ class CastEngine(
             return@runOnMain
         }
         // The receiver always reloads for an audio change, under a new play session.
-        startReload(position, null, data, undo = undo) {
+        startReload(tvPosition, null, data, undo = undo) {
             send("SetAudioStreamIndex", JSONObject().put("index", trackId), it)
         }
     }
@@ -901,7 +917,7 @@ class CastEngine(
         val items = if (index >= 0) queue + unsent.map { ReceiverItem(id = it) } else listOf(ReceiverItem(id = data.itemId))
         val window = ReceiverProtocol.queueWindow(items, index.coerceAtLeast(0), CastEngineConstants.MAX_QUEUE_ITEMS)
         // A start offset the receiver reported can put the position past what ticks hold.
-        val ticks = position * ReceiverProtocol.TICKS_PER_SECOND
+        val ticks = tvPosition * ReceiverProtocol.TICKS_PER_SECOND
         if (!(ticks >= Long.MIN_VALUE.toDouble() && ticks < Long.MAX_VALUE.toDouble())) {
             undo()
             updateTracks()
@@ -927,7 +943,7 @@ class CastEngine(
         // This PlayNow replaces the one on its way whole, its cap with it: a quality pick that one claimed goes back. A
         // Seek or a track message leaves that PlayNow to the receiver, under its cap.
         reload?.releaseCap?.invoke()
-        startReload(position, null, data, undo, onResult, releaseCap) { failed ->
+        startReload(tvPosition, null, data, undo, onResult, releaseCap) { failed ->
             val refused = { error: String ->
                 // Refused: the receiver keeps the windows taken before it, and the enqueues go on.
                 if (replays.remove(replay)) resumeEnqueues()
@@ -1019,7 +1035,7 @@ class CastEngine(
     // the engine seeks there instead, when the item can seek.
     override fun skipToPrevious() = runOnMain {
         val data = loadedItem() ?: return@runOnMain
-        if (position > PlayerConstants.CHAPTER_RESTART_THRESHOLD_SEC && data.canSeek != false) {
+        if (tvPosition > PlayerConstants.CHAPTER_RESTART_THRESHOLD_SEC && data.canSeek != false) {
             seek(0.0, null)
         } else {
             skip("PreviousTrack", data)
@@ -1265,8 +1281,9 @@ class CastEngine(
         if (!hasMedia) return
         // A load on its way, or one with no status since: the media still there is the item before, the position stays
         // where the load was sent.
-        if (!holdsPosition(playerState) && pendingLoad == null && !sentAwaitsStatus) {
-            position = ReceiverProtocol.positionInItem(positionMs / 1000.0, ours ?: ReceiverCustomData())
+        if (!holdsPosition(playerState)) {
+            val played = ReceiverProtocol.positionInItem(positionMs / 1000.0, ours ?: ReceiverCustomData())
+            if (sentAwaitsStatus) displacedPosition = played else if (pendingLoad == null) position = played
         }
         delegate?.onPositionChanged(position, itemDuration, 0.0)
     }
@@ -1419,6 +1436,9 @@ class CastEngine(
         }
         reload = Reload(tracker, target, requestId, cancelTimer, undoAll, data.itemId, onResult, releaseCap)
         failedLoadLeft = false
+        // The TV's item is the one shown again.
+        itemDuration = tvDuration
+        sentAwaitsStatus = false
         position = target
         setLoading(true)
         notifyState()

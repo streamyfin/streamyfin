@@ -2654,6 +2654,93 @@ enum CastEngineTests {
       )
     }
 
+    // A send the TV did not take shows where it was sent, under its own title: where the item before plays on is not
+    // shown there. The first command acts on that item, so it starts from where the TV really is (review of #2648).
+    let sentAt30 = ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")], startPositionTicks: 300_000_000)
+    /// A send the channel refuses, over what the TV has.
+    func refuseASend(_ bench: Bench, _ engine: CastEngine, _ request: ReceiverPlayRequest) {
+      bench.port.sendError = "down"
+      engine.load(server: server, request: request) { _ in }
+      bench.port.sendError = nil
+    }
+    /// Our item playing at 119 s, a send the channel refused over it, then the TV on at 125 s.
+    func playingUnderARefusedSend(_ bench: Bench) -> CastEngine {
+      let engine = bench.playing(119)
+      refuseASend(bench, engine, sentAt30)
+      bench.media.approximatePosition = 125
+      bench.clock.advance(CastEngineConstants.progressIntervalMs)
+      return engine
+    }
+    func lastStartTicks(_ bench: Bench) -> Int64? {
+      ((bench.sentMessages().last?["options"] as? [String: Any])?["startPositionTicks"] as? NSNumber)?.int64Value
+    }
+
+    do {
+      let bench = Bench()
+      let engine = playingUnderARefusedSend(bench)
+      check(
+        "aRefusedSendNeverShowsWhereTheItemBeforePlays",
+        close(engine.getCurrentPosition(), 30) && engine.getDuration() == 0
+          && bench.delegate.positions.last.map { close($0, 30) } == true
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = playingUnderARefusedSend(bench)
+      engine.reloadCurrentItem(server: server)
+      check(
+        "aReloadAfterARefusedSendStartsWhereTheTvPlays",
+        lastStartTicks(bench) == 1_250_000_000 && close(engine.getCurrentPosition(), 125) && engine.getDuration() == 6000
+      )
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      engine.load(server: server, request: sentAt30) { _ in }
+      bench.clock.advance(CastEngineConstants.loadTimeoutMs)
+      bench.media.approximatePosition = 150
+      bench.clock.advance(CastEngineConstants.progressIntervalMs)
+      engine.setAudioTrack(2)
+      check("anAudioChangeAfterASendThatTimedOutHoldsWhereTheTvPlays", close(engine.getCurrentPosition(), 150))
+    }
+
+    do {
+      let bench = Bench()
+      let engine = playingUnderARefusedSend(bench)
+      engine.seekBy(offset: 10)
+      engine.seekBy(offset: 9_000)
+      check("aSkipOfSecondsAfterARefusedSendStartsWhereTheTvPlays", bench.media.seeks == [135, 6000])
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      refuseASend(bench, engine, ReceiverPlayRequest(items: [ReceiverItem(id: "item-2")]))
+      engine.skipToPrevious()
+      check("previousAfterARefusedSendGoesBackToTheStartOfWhatTheTvPlays", bench.media.seeks == [0])
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled"), position: 0)
+      refuseASend(bench, engine, sentAt30)
+      engine.play()
+      check("playAfterARefusedSendTakesAStoppedItemWhereItStopped", lastStartTicks(bench) == 1_190_000_000)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = bench.playing(119)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "finished"), position: 0)
+      bench.clock.advance(CastEngineConstants.nextItemWaitMs)
+      refuseASend(bench, engine, sentAt30)
+      engine.play()
+      check("playAfterARefusedSendTakesAnEndedItemFromItsStart", lastStartTicks(bench) == 0)
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     do {
       let bench = Bench()

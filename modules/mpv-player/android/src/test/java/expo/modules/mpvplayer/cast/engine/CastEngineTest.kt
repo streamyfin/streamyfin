@@ -1887,6 +1887,92 @@ class CastEngineTest {
         assertEquals(30.0, delegate.positions.last(), 0.0)
     }
 
+    // A send the TV did not take shows where it was sent, under its own title: where the item before plays on is not
+    // shown there. The first command acts on that item, so it starts from where the TV really is (review of #2648).
+
+    private val sentAt30 = ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")), startPositionTicks = 300_000_000)
+
+    /** Our item playing at 119 s, a send the channel refused over it, then the TV on at 125 s. */
+    private fun playingUnderARefusedSend(vararg overrides: Pair<String, Any?>): CastEngine {
+        val engine = playing(119_000, *overrides)
+        port.sendError = "down"
+        engine.load(SERVER, sentAt30) {}
+        port.sendError = null
+        media.tick(125_000)
+        return engine
+    }
+
+    private fun lastStartTicks() = JSONObject(port.sent.last().second).getJSONObject("options").getLong("startPositionTicks")
+
+    @Test
+    fun aRefusedSendNeverShowsWhereTheItemBeforePlays() {
+        val engine = playingUnderARefusedSend()
+        assertEquals(30.0, engine.currentPosition, 0.0)
+        assertEquals(0.0, engine.duration, 0.0)
+        assertEquals(30.0, delegate.positions.last(), 0.0)
+    }
+
+    @Test
+    fun aReloadAfterARefusedSendStartsWhereTheTvPlays() {
+        val engine = playingUnderARefusedSend()
+        engine.reloadCurrentItem(SERVER) {}
+        assertEquals(1_250_000_000L, lastStartTicks())
+        assertEquals(125.0, engine.currentPosition, 0.0)
+        assertEquals(6000.0, engine.duration, 0.0)
+    }
+
+    @Test
+    fun anAudioChangeAfterASendThatTimedOutHoldsWhereTheTvPlays() {
+        val engine = playing(119_000)
+        engine.load(SERVER, sentAt30) {}
+        media.tick(121_000)
+        scheduler.advance(CastEngineConstants.LOAD_TIMEOUT_MS)
+        media.tick(150_000)
+        engine.setAudioTrack(2)
+        assertEquals(150.0, engine.currentPosition, 0.0)
+    }
+
+    @Test
+    fun aSkipOfSecondsAfterARefusedSendStartsWhereTheTvPlays() {
+        val engine = playingUnderARefusedSend()
+        engine.seekBy(10.0)
+        engine.seekBy(9_000.0)
+        assertEquals(listOf(135_000L, 6_000_000L), media.seeks)
+    }
+
+    @Test
+    fun previousAfterARefusedSendGoesBackToTheStartOfWhatTheTvPlays() {
+        val engine = playing(119_000)
+        port.sendError = "down"
+        engine.load(SERVER, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-2")))) {}
+        port.sendError = null
+        engine.skipToPrevious()
+        assertEquals(listOf(0L), media.seeks)
+    }
+
+    @Test
+    fun playAfterARefusedSendTakesAStoppedItemWhereItStopped() {
+        val engine = playing(119_000)
+        media.report(snapshot(playerState = "idle", idleReason = "cancelled"), 0)
+        port.sendError = "down"
+        engine.load(SERVER, sentAt30) {}
+        port.sendError = null
+        engine.play()
+        assertEquals(1_190_000_000L, lastStartTicks())
+    }
+
+    @Test
+    fun playAfterARefusedSendTakesAnEndedItemFromItsStart() {
+        val engine = playing(119_000)
+        media.report(snapshot(playerState = "idle", idleReason = "finished"), 0)
+        scheduler.advance(CastEngineConstants.NEXT_ITEM_WAIT_MS)
+        port.sendError = "down"
+        engine.load(SERVER, sentAt30) {}
+        port.sendError = null
+        engine.play()
+        assertEquals(0L, lastStartTicks())
+    }
+
     // An item queued while the first window loads goes after the list, as the receiver plays them.
     @Test
     fun anItemQueuedWhileALongListLoadsGoesAfterTheList() {
