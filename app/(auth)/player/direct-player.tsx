@@ -1038,7 +1038,7 @@ export default function DirectPlayerPage() {
     };
   }, [itemId, item?.Id, stream?.sessionId, mediaSourceId]);
 
-  const leaving = useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
+  const handedOver = useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
@@ -1479,7 +1479,7 @@ export default function DirectPlayerPage() {
   useWebSocket({
     isPlaying: isPlaying,
     isPlaybackStopped,
-    leaving,
+    handedOver,
     togglePlay: togglePlay,
     stopPlayback: stop,
     offline,

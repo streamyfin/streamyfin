@@ -2,15 +2,47 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { act, renderRouter, screen } from "expo-router/testing-library";
 import { useEffect, useRef, useState } from "react";
 import { Text } from "react-native";
+import { useWebSocket } from "@/hooks/useWebsockets";
 import { openPlayerPage, useStopBeforeLeaving } from "./playerPage";
 
 // Which pages stay mounted is the router's answer: the unit config's stub of
 // it would pass whatever is called.
 jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
 
+type SocketMessage = { MessageType: string; Data: unknown } | null;
+/** The socket's slot: one message, kept until a page takes it. */
+const mockSlot = {
+  message: null as SocketMessage,
+  readers: new Set<() => void>(),
+  set(message: SocketMessage) {
+    mockSlot.message = message;
+    for (const read of mockSlot.readers) read();
+  },
+};
+jest.mock("@/providers/WebSocketProvider", () => {
+  const { useSyncExternalStore } = jest.requireActual("react");
+  const subscribe = (read: () => void) => {
+    mockSlot.readers.add(read);
+    return () => mockSlot.readers.delete(read);
+  };
+  const clearLastMessage = () => mockSlot.set(null);
+  const retainInBackground = () => () => {};
+  return {
+    useWebSocketContext: () => ({
+      lastMessage: useSyncExternalStore(subscribe, () => mockSlot.message),
+      clearLastMessage,
+      retainInBackground,
+    }),
+  };
+});
+const sendStop = () =>
+  mockSlot.set({ MessageType: "Playstate", Data: { Command: "Stop" } });
+
 /** What the player pages did, in order. */
 const log: string[] = [];
 let stopPage: () => void;
+/** Runs once, as a page stops: it is on its way out and still mounted. */
+let onStop: (() => void) | undefined;
 
 /** The player page (app/(auth)/player/direct-player.tsx), down to how it leaves. */
 function PlayerPage() {
@@ -21,11 +53,16 @@ function PlayerPage() {
   const film = `${params.itemId}@${params.playbackPosition}`;
   const [openedOn] = useState(film);
   const stopped = useRef(false);
+  const [isPlaybackStopped, setPlaybackStopped] = useState(false);
   const stop = () => {
     if (!stopped.current) log.push(`stop ${openedOn}`);
     stopped.current = true;
+    setPlaybackStopped(true);
+    const run = onStop;
+    onStop = undefined;
+    run?.();
   };
-  useStopBeforeLeaving(useRef(stop), stopped);
+  const handedOver = useStopBeforeLeaving(useRef(stop), stopped);
   useEffect(() => {
     stopPage = stop;
     log.push(`open ${openedOn}`);
@@ -33,6 +70,14 @@ function PlayerPage() {
       log.push(`close ${openedOn}`);
     };
   }, [openedOn]);
+  useWebSocket({
+    isPlaying: true,
+    isPlaybackStopped,
+    handedOver,
+    togglePlay: () => {},
+    stopPlayback: stop,
+    offline: false,
+  });
   return <Text>{film}</Text>;
 }
 
@@ -53,6 +98,8 @@ const back = () => act(async () => router.back());
 
 beforeEach(() => {
   log.length = 0;
+  mockSlot.message = null;
+  onStop = undefined;
 });
 
 test("opens over the screen in use, and goes back to it", async () => {
@@ -184,6 +231,81 @@ test("opens over a stopped page after a play that never came up", async () => {
     router.back();
   });
   expect(log).toEqual(["open a@0", "stop a@0"]);
+
+  await act(async () => play("c"));
+  expect(log.at(-1)).toBe("open c@0");
+});
+
+// Who a Stop is for when it comes in between two pages.
+test("a Stop sent while Back closes a film is not kept for the next one", async () => {
+  await start();
+  await act(async () => play("a"));
+  onStop = sendStop;
+  await back();
+  expect(mockSlot.message).toBeNull();
+
+  await act(async () => play("b"));
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0", "open b@0"]);
+});
+
+test.each([
+  ["a play from another client", () => play("b")],
+  [
+    "the next episode",
+    () =>
+      router.replace(
+        "/player/direct-player?itemId=b&playbackPosition=0" as any,
+      ),
+  ],
+])("a Stop sent right after %s stops the new film", async (_, openNext) => {
+  await start();
+  await act(async () => play("a"));
+  onStop = sendStop;
+  await act(async () => openNext());
+  expect(log.filter((entry) => entry.endsWith("b@0"))).toEqual([
+    "open b@0",
+    "stop b@0",
+    "close b@0",
+  ]);
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("a Stop sent right after a play over a stopped page stops the new film", async () => {
+  await start("/player/direct-player?itemId=a&playbackPosition=0");
+  await act(async () => stopPage());
+  await act(async () => {
+    play("b");
+    sendStop();
+  });
+  expect(log).toEqual([
+    "open a@0",
+    "stop a@0",
+    "open b@0",
+    "stop b@0",
+    "close b@0",
+  ]);
+});
+
+test("a stopped page under the film on screen does not take the Stop of the next one", async () => {
+  await start("/player/direct-player?itemId=a&playbackPosition=0");
+  await act(async () => stopPage());
+  await act(async () => play("b"));
+  await act(async () => {
+    play("c");
+    sendStop();
+  });
+  expect(log.slice(-3)).toEqual(["open c@0", "stop c@0", "close c@0"]);
+});
+
+test("a Stop for a play that never came up is not kept for the next one", async () => {
+  await start("/player/direct-player?itemId=a&playbackPosition=0");
+  await act(async () => stopPage());
+  await act(async () => {
+    play("b");
+    sendStop();
+    router.back();
+  });
+  expect(mockSlot.message).toBeNull();
 
   await act(async () => play("c"));
   expect(log.at(-1)).toBe("open c@0");

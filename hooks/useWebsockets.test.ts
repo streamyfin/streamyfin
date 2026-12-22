@@ -35,7 +35,7 @@ jest.mock("@/providers/WebSocketProvider", () => ({
 const props = {
   isPlaying: true,
   isPlaybackStopped: false,
-  leaving: false,
+  handedOver: false,
   togglePlay: jest.fn(),
   stopPlayback: jest.fn(),
   seekPlayback: jest.fn(),
@@ -215,7 +215,7 @@ test("ordinary GeneralCommand pause still controls the player", async () => {
 test("a page on its way out leaves a Stop to the one that takes its place", async () => {
   mockMessage = { MessageType: "Playstate", Data: { Command: "Stop" } };
   await renderHook(() =>
-    useWebSocket({ ...props, isPlaybackStopped: true, leaving: true }),
+    useWebSocket({ ...props, isPlaybackStopped: true, handedOver: true }),
   );
   expect(mockMessage).not.toBeNull();
 

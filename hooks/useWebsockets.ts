@@ -11,8 +11,8 @@ import {
 interface UseWebSocketProps {
   isPlaying: boolean;
   isPlaybackStopped: boolean;
-  /** On its way out: a command is for the page that takes its place. */
-  leaving?: boolean;
+  /** Another player page takes over: a command is for that one. */
+  handedOver?: boolean;
   togglePlay: () => void;
   stopPlayback: () => void;
   offline: boolean;
@@ -53,7 +53,7 @@ interface UseWebSocketProps {
 export const useWebSocket = ({
   isPlaying,
   isPlaybackStopped,
-  leaving,
+  handedOver,
   togglePlay,
   stopPlayback,
   offline,
@@ -112,7 +112,7 @@ export const useWebSocket = ({
 
   useEffect(() => {
     // A Stop sent right after a play is left for the player it opens.
-    if (!lastMessage || leaving) return;
+    if (!lastMessage || handedOver) return;
 
     // SyncPlay commands are scheduled by its coordinator. Handling them as
     // ordinary remote commands would echo pause/seek back into the group.
@@ -323,7 +323,7 @@ export const useWebSocket = ({
     lastMessage,
     offline,
     isPlaybackStopped,
-    leaving,
+    handedOver,
     isPlaying,
     togglePlay,
     stopPlayback,

@@ -149,7 +149,7 @@ let mockAutoSelect: (index: number) => Promise<void>;
 let mockSocketCommands: {
   seekPlayback?: (ticks: number) => void;
   isPlaybackStopped?: boolean;
-  leaving?: boolean;
+  handedOver?: boolean;
   volumeUp?: () => Promise<void>;
   volumeDown?: () => Promise<void>;
   stopPlayback?: () => void;
@@ -165,7 +165,7 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
   usePreventRemove: (held: boolean, onRemove?: MockRemoval) => {
     mockPreventRemove = { held, onRemove };
-    return () => {};
+    return mockNoop; // The same one at every render, as the router's.
   },
   unstable_useIsNavigating: () => false,
   useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
@@ -757,7 +757,7 @@ describe("direct player stop report", () => {
       mockRouter.replace.mock.invocationCallOrder[0],
     );
     expect(mockPreventRemove.held).toBe(false);
-    expect(mockSocketCommands.leaving).toBe(true);
+    expect(mockSocketCommands.handedOver).toBe(true);
   });
 
   test("leaves its place to no play once a remote Stop ended it", async () => {
