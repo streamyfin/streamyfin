@@ -1,4 +1,4 @@
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { useCallback } from "react";
 import {
   audioLanguageFilterAtom,
@@ -7,6 +7,8 @@ import {
   filterByAtom,
   genreFilterAtom,
   genrePreferenceAtom,
+  matchAllAtom,
+  matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
@@ -30,7 +32,8 @@ import {
  * the reset (X) never reflected a changed sort.
  *
  * A reset clears the active filters AND the library's saved preferences (sort,
- * order, filterBy, genres, official ratings, years, tags, audio and subtitle languages);
+ * order, filterBy, genres, official ratings, years, tags, their "match all",
+ * audio and subtitle languages);
  * otherwise the stored preference resurfaces when the screen's focus effect
  * re-applies it the next time the screen gains focus.
  */
@@ -41,6 +44,7 @@ export const useFilterReset = (libraryId: string) => {
   );
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
   const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
+  const setMatchAll = useSetAtom(matchAllAtom);
   const [selectedAudioLanguages, setSelectedAudioLanguages] = useAtom(
     audioLanguageFilterAtom,
   );
@@ -57,6 +61,7 @@ export const useFilterReset = (libraryId: string) => {
   const [, setOfficialRatingPreference] = useAtom(officialRatingPreferenceAtom);
   const [, setYearPreference] = useAtom(yearPreferenceAtom);
   const [, setTagPreference] = useAtom(tagPreferenceAtom);
+  const setMatchAllPreference = useSetAtom(matchAllPreferenceAtom);
   const [, setAudioLanguagePreference] = useAtom(audioLanguagePreferenceAtom);
   const [, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
@@ -64,6 +69,7 @@ export const useFilterReset = (libraryId: string) => {
 
   // SortName / Ascending is the baseline a library opens with (the mount-effect
   // fallback), so any other value counts as an active, resettable sort.
+  // "Match all" on its own changes nothing on screen, so it does not count.
   const hasActiveFilters =
     selectedGenres.length > 0 ||
     selectedOfficialRatings.length > 0 ||
@@ -80,6 +86,7 @@ export const useFilterReset = (libraryId: string) => {
     setSelectedOfficialRatings([]);
     setSelectedYears([]);
     setSelectedTags([]);
+    setMatchAll([]);
     setSelectedAudioLanguages([]);
     setSelectedSubtitleLanguages([]);
     setFilterBy([]);
@@ -99,6 +106,7 @@ export const useFilterReset = (libraryId: string) => {
     setOfficialRatingPreference(forget);
     setYearPreference(forget);
     setTagPreference(forget);
+    setMatchAllPreference(forget);
     setAudioLanguagePreference(forget);
     setSubtitleLanguagePreference(forget);
   }, [
@@ -107,6 +115,7 @@ export const useFilterReset = (libraryId: string) => {
     setSelectedOfficialRatings,
     setSelectedYears,
     setSelectedTags,
+    setMatchAll,
     setSelectedAudioLanguages,
     setSelectedSubtitleLanguages,
     setFilterBy,
@@ -119,6 +128,7 @@ export const useFilterReset = (libraryId: string) => {
     setOfficialRatingPreference,
     setYearPreference,
     setTagPreference,
+    setMatchAllPreference,
     setAudioLanguagePreference,
     setSubtitleLanguagePreference,
   ]);

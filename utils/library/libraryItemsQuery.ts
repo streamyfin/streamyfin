@@ -13,6 +13,33 @@ import { sortsSeriesDatePlayedQuickly } from "@/utils/jellyfin/serverVersion";
 
 type CollectionType = BaseItemDto["CollectionType"];
 
+/** The lists of picks that can be asked to match all at once, in key order. */
+const MATCH_LISTS = ["genres", "tags"] as const;
+export type MatchList = (typeof MATCH_LISTS)[number];
+
+/**
+ * An items request, and which of its lists must match with every pick. The
+ * server reads each list as "any of these" and knows no other way, so this
+ * part never reaches it: `fetchItemsPage` does the rest in the app, and every
+ * request that can carry it goes through there.
+ */
+export interface ItemsRequest extends LibraryApiGetItemsRequest {
+  matchAll?: MatchList[];
+}
+
+/**
+ * The lists set to "match all" that have something to intersect. With fewer
+ * than two picks both modes describe the same items, so they give the same
+ * request and the same query key.
+ */
+export const matchAllLists = (
+  matchAll: readonly MatchList[],
+  picks: Record<MatchList, string[]>,
+): MatchList[] =>
+  MATCH_LISTS.filter(
+    (list) => matchAll.includes(list) && picks[list].length > 1,
+  );
+
 /** What the filter bar of a library page currently selects. */
 export interface LibraryItemsFilter {
   userId?: string;
@@ -25,6 +52,8 @@ export interface LibraryItemsFilter {
   officialRatings: string[];
   years: string[];
   tags: string[];
+  /** Which of genres and tags must all match, from `matchAllLists`. */
+  matchAll?: MatchList[];
   audioLanguages?: string[];
   subtitleLanguages?: string[];
   /** The Jellyfin server's version, for the keys only some versions handle well. */
@@ -93,8 +122,9 @@ export const buildLibraryItemsQuery = ({
   officialRatings,
   years,
   tags,
+  matchAll,
   serverVersion,
-}: LibraryItemsFilter): LibraryApiGetItemsRequest => {
+}: LibraryItemsFilter): ItemsRequest => {
   return {
     userId,
     parentId: libraryId,
@@ -110,6 +140,7 @@ export const buildLibraryItemsQuery = ({
     genres,
     officialRatings,
     tags,
+    matchAll,
     years: years.map((year) => Number.parseInt(year, 10)),
     includeItemTypes: getLibraryItemTypes(collectionType),
   };
@@ -148,7 +179,7 @@ export const isQueueableLibrary = (collectionType: CollectionType): boolean =>
 export const buildLibraryQueueQuery = (
   filter: LibraryItemsFilter,
   { shuffle }: { shuffle: boolean },
-): LibraryApiGetItemsRequest => {
+): ItemsRequest => {
   const query = buildLibraryItemsQuery(filter);
 
   return {
