@@ -19,13 +19,10 @@ import {
 } from "@/test-utils/cast";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
-import type {
-  JellyfinCastSession,
-  ReceiverLoadOutcome,
-} from "@/utils/cast/jellyfinReceiver";
+import type { ReceiverLoadOutcome } from "@/utils/cast/jellyfinReceiver";
 import { receiverCapabilities } from "@/utils/cast/receiverCapabilities";
 import { createAudioSession } from "./AudioSession";
-import { createCastOutput } from "./castOutput";
+import { type CastAccount, createCastOutput } from "./castOutput";
 import type { AudioOutput, OutputEvent, SessionEntry } from "./output";
 
 let mockCast: CastDoubleState = createCastDoubleState();
@@ -59,7 +56,7 @@ const track = (id: string, seconds = 150): BaseItemDto => ({
 
 const apiA = { basePath: "https://a.example", accessToken: "token-a" } as Api;
 const apiB = { basePath: "https://b.example", accessToken: "token-b" } as Api;
-let castAccount: JellyfinCastSession | null;
+let castAccount: CastAccount | null;
 
 let sessions = 0;
 let loads: {
@@ -782,6 +779,41 @@ test("a command still waiting when the account switched sends nothing", async ()
   await Promise.all(pending);
   await flush();
   expect(sentCommands()).toEqual([]);
+});
+
+test("a track added as the same server changes address still reaches the TV", async () => {
+  castAccount = { api: apiA, userId: "user-a", serverId: "server-1" };
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  let release = () => {};
+  mockCast.holdAdd = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = output.setUpcoming([queue[1], ...entries("n")]);
+  castAccount = { api: apiB, userId: "user-a", serverId: "server-1" };
+  release();
+  await pending;
+  await flush();
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["PlayLast"]);
+});
+
+test("the TV plays on, asked nothing, when the same server changes address", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  const account = { api: apiA, userId: "user-a", serverId: "server-1" };
+  session.configure(account);
+  await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 10);
+
+  session.configure({ ...account, api: apiB });
+  await flush();
+
+  expect(loads).toHaveLength(1);
+  expect(sentCommands()).toEqual([]);
+  expect(session.getSnapshot().entries).toHaveLength(2);
 });
 
 test("tracks appended reach the receiver once, for the queue it plays", async () => {

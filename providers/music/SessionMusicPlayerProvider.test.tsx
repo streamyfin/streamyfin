@@ -712,6 +712,26 @@ describe("SessionMusicPlayerProvider", () => {
   });
 });
 
+// Bench, 22/12: leaving the home Wi-Fi stopped the music and emptied the queue.
+test("the signed-in server at its other address keeps the music playing", async () => {
+  store.set(userAtom, { Id: "user-a", ServerId: "server-1" });
+  const { result } = await render();
+  const { session, output } = test$();
+  await act(async () => {
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+  });
+  await emit(playing("k0", 10));
+
+  await act(async () =>
+    store.set(apiAtom, { basePath: "https://away.example" } as Api),
+  );
+  await flush();
+
+  expect(output.callNames()).not.toContain("stop");
+  expect(idsOf(result.current.queue)).toEqual(["a", "b"]);
+  expect(result.current.isPlaying).toBe(true);
+});
+
 test("once the screens are gone, the lock screen's next still moves the queue", async () => {
   const hook = await render();
   const { session } = test$();
