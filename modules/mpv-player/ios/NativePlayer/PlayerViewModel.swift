@@ -213,12 +213,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	@Published var showSyncPlayQueue = false
 	private let syncPlayScheduler = SyncPlayCommandScheduler()
 	private var pendingSeekTarget: Double?
-	private var openingGate = OpeningGate()
 	/// A user seek or scrub waits for the load's file to open; see OpeningGate.
 	var canSeek: Bool { canSeekNow && duration > 0 }
-	/// A remote engine opens no file and guards its own seeks, so only a local one waits.
 	private var canSeekNow: Bool {
-		openingGate.canSeek(isLive: isLive, isRemote: isRemoteEngine(engine))
+		OpeningGate.canSeek(
+			isLive: isLive, isRemote: isRemoteEngine(engine), inGroup: isSyncPlayActive,
+			isFileLoaded: isReadyToSeek)
 	}
 	var isSyncPlayActive: Bool { syncPlay != nil }
 	@Published var showSubtitleScaleControl = false
@@ -688,7 +688,6 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func prepareForReload() {
 		cancelSyncPlayCommands()
 		pendingSeekTarget = nil
-		openingGate.reload()
 		// Drop before the swap: startStream rewrites the engine speed from the
 		// new config, and a release after that must not restore a stale one.
 		isHoldSpeedActive = false
@@ -2033,7 +2032,6 @@ extension PlayerViewModel: PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) {
 		guard !isTearingDown else { return }
 		isReadyToSeek = ready
-		if ready { openingGate.fileLoaded() }
 		emit?("onPlaybackStateChange", ["isReadyToSeek": ready])
 	}
 

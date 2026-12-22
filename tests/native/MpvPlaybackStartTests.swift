@@ -33,7 +33,6 @@ enum MpvPlaybackStartTests {
         start.loadRequested()
         expect(start.isLoading, true, "a load reads as loading from load()")
 
-        expect(start.fileLoaded(), nil, "FILE_LOADED leaves the loading")
         expect(start.seekStarted(), nil, "the start seek keeps the loading")
         for timePos in [0.0, 1096.0] {
             let followed = start.timePosChanged(timePos)

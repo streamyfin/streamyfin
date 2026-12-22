@@ -8,8 +8,8 @@ protocol MPVLayerRendererDelegate: AnyObject {
     /// `loadGeneration` names the load whose file produced the position.
     func renderer(_ renderer: MPVLayerRenderer, didUpdatePosition position: Double, duration: Double, cacheSeconds: Double, loadGeneration: UInt)
     func renderer(_ renderer: MPVLayerRenderer, didChangePause isPaused: Bool)
-    func renderer(_ renderer: MPVLayerRenderer, didChangeLoading isLoading: Bool)
-    func renderer(_ renderer: MPVLayerRenderer, didBecomeReadyToSeek: Bool)
+    func renderer(_ renderer: MPVLayerRenderer, didChangeLoading isLoading: Bool, loadGeneration: UInt)
+    func renderer(_ renderer: MPVLayerRenderer, didBecomeReadyToSeek: Bool, loadGeneration: UInt)
     func renderer(_ renderer: MPVLayerRenderer, didBecomeTracksReady: Bool, loadGeneration: UInt)
     func renderer(_ renderer: MPVLayerRenderer, didDetectHDRMode mode: HDRMode, fps: Double)
     func renderer(_ renderer: MPVLayerRenderer, didSelectAudioOutput audioOutput: String)
@@ -917,7 +917,7 @@ final class MPVLayerRenderer {
             self.decoderResetBudget = DecoderResetBudget()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.requestedLoadGeneration == loadGeneration else { return }
-                self.delegate?.renderer(self, didChangeLoading: true)
+                self.delegate?.renderer(self, didChangeLoading: true, loadGeneration: loadGeneration)
             }
 
             // The audio session is applied off the main thread, and mpv must
@@ -1203,18 +1203,21 @@ final class MPVLayerRenderer {
         playbackStart.loadFailed()
         DispatchQueue.main.async { [weak self] in
             guard let self, self.requestedLoadGeneration == generation else { return }
-            self.delegate?.renderer(self, didChangeLoading: false)
+            self.delegate?.renderer(self, didChangeLoading: false, loadGeneration: generation)
             self.delegate?.renderer(self, didFailToLoad: MpvLoadFailure.message, loadGeneration: generation)
         }
     }
 
     /// Tells the delegate the loading an event changed, as `playbackStart`
-    /// answered it; nil when it did not change.
+    /// answered it; nil when it did not change. Named by its load: the end of
+    /// the replaced file's stall can land after load() was asked for, and
+    /// nothing would raise the loading again during the new open.
     private func reportLoading(_ loading: Bool?) {
         guard let loading else { return }
+        let generation = activeLoadGeneration
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.delegate?.renderer(self, didChangeLoading: loading)
+            self.delegate?.renderer(self, didChangeLoading: loading, loadGeneration: generation)
         }
     }
 
@@ -1332,14 +1335,12 @@ final class MPVLayerRenderer {
             if !isReadyToSeek {
                 isReadyToSeek = true
                 DispatchQueue.main.async { [weak self] in
-                    // A load() that replaced this file meanwhile closed the view
-                    // model's seek gate; this readiness is the old file's.
-                    guard let self, self.requestedLoadGeneration == generation else { return }
-                    self.delegate?.renderer(self, didBecomeReadyToSeek: true)
+                    guard let self else { return }
+                    self.delegate?.renderer(self, didBecomeReadyToSeek: true, loadGeneration: generation)
                 }
             }
-            // The loading goes on until the load's first playback restart.
-            reportLoading(playbackStart.fileLoaded())
+            // The loading goes on until the load's first playback restart: the
+            // first frame can wait seconds more for the server.
 
             // Detect HDR mode for tvOS display switching
             detectHDRMode()

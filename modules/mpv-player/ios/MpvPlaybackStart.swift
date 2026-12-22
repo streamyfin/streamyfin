@@ -33,13 +33,6 @@ struct MpvPlaybackStart {
         isLoading = false
     }
 
-    /// MPV_EVENT_FILE_LOADED: the demuxer is open, but the first frame can wait
-    /// seconds more for the server. Ended here, the loading ran the clock over
-    /// an empty screen and Auto quality took the rest of the open for a stall.
-    func fileLoaded() -> Bool? {
-        nil
-    }
-
     /// MPV_EVENT_SEEK: loading until the seek's playback restart.
     mutating func seekStarted() -> Bool? {
         setLoading(true)

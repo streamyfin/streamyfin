@@ -29,21 +29,14 @@ enum OpeningLengthTests {
 
 		// The scrubber shows the length while the stream opens, but mpv takes no
 		// seek before the file is loaded, and does not queue it.
-		var gate = OpeningGate()
-		expect(gate.canSeek(isLive: false, isRemote: false) ? 1 : 0, 0, "a stream that is opening takes no seek, hint or not")
-		gate.fileLoaded()
-		expect(gate.canSeek(isLive: false, isRemote: false) ? 1 : 0, 1, "a seek is taken once the file is loaded, before the first frame")
-		expect(gate.canSeek(isLive: true, isRemote: false) ? 1 : 0, 0, "a live channel takes no seek")
-		expect(gate.canSeek(isLive: false, isRemote: false) ? 1 : 0, 1, "loading for a seek or a stall does not close it")
-		gate.reload()
-		expect(gate.canSeek(isLive: false, isRemote: false) ? 1 : 0, 0, "the same item reloading (an audio track) opens again")
-		gate.fileLoaded()
-		expect(gate.canSeek(isLive: false, isRemote: false) ? 1 : 0, 1, "the reload's file load opens seeking again")
-		gate.reload()
-		expect(gate.canSeek(isLive: false, isRemote: true) ? 1 : 0, 1,
-		       "a remote engine seeks before any readiness, as media another sender loaded never reports it")
-		expect(gate.canSeek(isLive: true, isRemote: true) ? 1 : 0, 0, "a remote live stream takes no seek")
-		expect(gate.canSeek(isLive: false, isRemote: false) ? 1 : 0, 0, "a local engine still waits for the file")
+		func gate(isLive: Bool = false, isRemote: Bool = false, inGroup: Bool = false, isFileLoaded: Bool = false) -> Bool {
+			OpeningGate.canSeek(isLive: isLive, isRemote: isRemote, inGroup: inGroup, isFileLoaded: isFileLoaded)
+		}
+		precondition(!gate(), "a stream that is opening takes no seek, hint or not")
+		precondition(gate(isFileLoaded: true), "a seek is taken once the file is loaded, before the first frame")
+		precondition(gate(isRemote: true), "a remote engine seeks before any readiness")
+		precondition(gate(inGroup: true), "a group member still opening asks the server for the group's seek")
+		precondition(!gate(isLive: true, isRemote: true, inGroup: true, isFileLoaded: true), "a live channel takes no seek")
 		print("OpeningLengthTests passed")
 	}
 }
