@@ -10,6 +10,8 @@ enum VideoDecoders {
   private static let hevcRates = [186: 120, 183: 60, 180: 30]
   /// AV1 numbers its levels from 0: 16 is 6.0.
   private static let av1Rates = [(level: 18, rate: 120), (level: 17, rate: 60), (level: 16, rate: 30)]
+  /// The system names no level for VP9: this is the first rate of 8K, and the one it is trusted for.
+  private static let vp9Rate8k = 30
 
   /// `VideoDecoders` in utils/profiles/codecSupport.ts, or nil when a decoder cannot be asked for now.
   static func support(
@@ -20,14 +22,14 @@ enum VideoDecoders {
     let av1Rate = av1Rates.first { isPlayable("video/mp4; codecs=\"av01.0.\($0.level)M.10\"") }?.rate
     // No level holds 8K: no decoder is opened to ask.
     guard let hevcOpens = hevcRate == nil ? false : opens8k(kCMVideoCodecType_HEVC),
-      let av1Opens = av1Rate == nil ? false : opens8k(kCMVideoCodecType_AV1)
+      let av1Opens = av1Rate == nil ? false : opens8k(kCMVideoCodecType_AV1),
+      let vp9Opens = opens8k(kCMVideoCodecType_VP9)
     else { return nil }
     var support: [String: Any] = [
       "max8kFrameRate": [
         "hevc": hevcOpens ? hevcRate ?? 0 : 0,
         "av1": av1Opens ? av1Rate ?? 0 : 0,
-        // FFmpeg only turns on the system's VP9 decoder on macOS: mpv decodes VP9 in software here.
-        "vp9": 0,
+        "vp9": vp9Opens ? vp9Rate8k : 0,
       ]
     ]
     support["hevcLevel"] = hevcLevel
@@ -37,6 +39,10 @@ enum VideoDecoders {
   /// Whether the chip takes 8K, asked as the player does: by opening a decoder. Nil when the
   /// system has none to give for now, which says nothing of the chip.
   static func opens8k(_ codec: CMVideoCodecType) -> Bool? {
+    // No level stands guard for VP9: a device without the decoder opens nothing.
+    if codec == kCMVideoCodecType_VP9 {
+      guard SupplementalDecoders.registered, VTIsHardwareDecodeSupported(codec) else { return false }
+    }
     // A software decoder opens at any size, and older systems cannot be told to refuse it.
     guard #available(iOS 17.0, tvOS 17.0, *), let format = format8k(codec) else { return false }
     var session: VTDecompressionSession?
@@ -72,13 +78,23 @@ enum VideoDecoders {
           formatDescriptionOut: &format)
       }
     case kCMVideoCodecType_AV1:
-      let atoms = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": Data(av1Configuration)]]
-      CMVideoFormatDescriptionCreate(
-        allocator: nil, codecType: codec, width: 7680, height: 4320,
-        extensions: atoms as CFDictionary, formatDescriptionOut: &format)
+      format = format8k(codec, atom: "av1C", av1Configuration)
+    case kCMVideoCodecType_VP9:
+      format = format8k(codec, atom: "vpcC", vp9Configuration)
     default:
       break
     }
+    return format
+  }
+
+  private static func format8k(
+    _ codec: CMVideoCodecType, atom: String, _ configuration: [UInt8]
+  ) -> CMFormatDescription? {
+    let atoms = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: [atom: Data(configuration)]]
+    var format: CMFormatDescription?
+    CMVideoFormatDescriptionCreate(
+      allocator: nil, codecType: codec, width: 7680, height: 4320,
+      extensions: atoms as CFDictionary, formatDescriptionOut: &format)
     return format
   }
 
@@ -102,5 +118,10 @@ enum VideoDecoders {
   private static let av1Configuration: [UInt8] = [
     0x81, 0x10, 0x4c, 0x00, 0x0a, 0x0d, 0x02, 0x00, 0x00, 0x82, 0x99, 0x9d, 0xff, 0x86, 0xf8, 0x05,
     0xf0, 0x80, 0x80,
+  ]
+
+  /// The `vpcC` box: profile 2, level 6.0, 10-bit 4:2:0, BT.2020 PQ.
+  private static let vp9Configuration: [UInt8] = [
+    0x01, 0x00, 0x00, 0x00, 0x02, 0x3c, 0xa2, 0x09, 0x10, 0x09, 0x00, 0x00,
   ]
 }
