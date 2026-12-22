@@ -31,8 +31,39 @@ jobs:
   notify-on-failure:
     runs-on: ubuntu-26.04
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+    permissions:
+      contents: read
+      actions: read # the run and its attempt's jobs
+      checks: read # job annotations prove an acquisition failure
     steps:
+      # retry-runner-acquisition.yml re-runs a Build Apps attempt that only lost
+      # its runner. That attempt is not a failure worth a ping: the retry reports
+      # its own result. Code comes from the default branch, never the triggering ref.
+      - name: 📥 Checkout default branch
+        if: github.event.workflow_run.name == '🏗️ Build Apps'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        if: github.event.workflow_run.name == '🏗️ Build Apps'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 🔁 Check whether a retry will follow
+        id: retry
+        if: github.event.workflow_run.name == '🏗️ Build Apps'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/retry-runner-acquisition.ts "${{ github.event.workflow_run.id }}" "${{ github.event.workflow_run.run_attempt }}" --check
+
       - name: 🚨 Notify Discord on Failure
+        # A failed check still notifies: a missed alert costs more than a duplicate.
+        if: ${{ !cancelled() && steps.retry.outputs.retry != 'true' }}
         uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
         env:
           DISCORD_WEBHOOK: ${{ secrets.WEBHOOK_FAILED_JOB_URL }}
