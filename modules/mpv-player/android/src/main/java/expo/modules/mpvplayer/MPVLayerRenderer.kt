@@ -357,10 +357,8 @@ class MPVLayerRenderer(
                 else -> mpv?.setOptionString("hwdec", "mediacodec-copy")
             }
             
-            // Seeking optimization - faster seeking at the cost of less precision
-            // Use keyframe seeking by default (much faster for network streams)
-            mpv?.setOptionString("hr-seek", "no")
-            // Drop frames during seeking for faster response
+            applyMpvSeekPrecision(mpv::setOptionString) { Log.w(TAG, it) }
+            // Drop the frames before an exact seek's target, for a faster response
             mpv?.setOptionString("hr-seek-framedrop", "yes")
             
             // Subtitle settings. Keep libass anchored to the viewport's fit
@@ -881,13 +879,11 @@ class MPVLayerRenderer(
     private fun seekToInternal(seconds: Double, exact: Boolean) {
         val clamped = maxOf(0.0, seconds)
         cachedPosition = clamped
-        mpv?.command(arrayOf("seek", clamped.toString(), if (exact) "absolute+exact" else "absolute"))
+        mpv?.command(mpvSeekTo(clamped, exact))
     }
 
     override fun seekToExact(seconds: Double) {
         seekReportRequestId = null
-        // Override hr-seek=no for SyncPlay. Repeated drift corrections to a
-        // keyframe before the target can otherwise keep playback from EOF.
         seekToInternal(seconds, exact = true)
     }
 
@@ -907,7 +903,7 @@ class MPVLayerRenderer(
         seekReportRequestId = null
         val newPosition = maxOf(0.0, cachedPosition + seconds)
         cachedPosition = newPosition
-        mpv?.command(arrayOf("seek", seconds.toString(), "relative"))
+        mpv?.command(mpvSeekBy(seconds))
     }
     
     override fun setSpeed(speed: Double) {
