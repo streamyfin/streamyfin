@@ -6,9 +6,6 @@ import type { useCardGrid } from "./useCardGrid";
 /** A card, or the number of a place that has none yet. */
 type Place = CardData | number;
 
-/** How many places a list gets until it has measured a row: about a screen. */
-const PLACES_TO_MEASURE = 36;
-
 /** Named by the place, which never changes hands. */
 const keyExtractor = (_place: Place, index: number) => String(index);
 
@@ -33,23 +30,21 @@ export const usePlacedCards = (
   // FlashList takes a row for 200 points high until it has measured one, and
   // works out where every row stands from that. Thousands of rows later the
   // difference is many screens, and it only corrects part of them at a time.
-  // So a list starts with its first places only, and gets the others once it
-  // knows the height, which all rows share.
+  // So the empty places wait until it knows the height, which all rows share.
   const [measured, setMeasured] = useState<string>();
   const isMeasured = measured === listKey;
   const onLoad = useCallback(() => setMeasured(listKey), [listKey]);
-  const drawn = isMeasured ? length : Math.min(length, PLACES_TO_MEASURE);
+  const drawn = isMeasured ? length : Math.min(length, first + cards.length);
 
-  // An empty place is its own number: the list draws a cell again for another
-  // place only when its item is another one, and the columns differ.
-  const data = useMemo(
-    () =>
-      Array.from(
-        { length: drawn },
-        (_, index): Place => cards[index - first] ?? index,
-      ),
-    [cards, first, drawn],
-  );
+  const data = useMemo(() => {
+    // An empty place is its own number: the list draws a cell again for
+    // another place only when its item is another one, and the columns differ.
+    const places = Array.from({ length: drawn }, (_, index): Place => index);
+    cards.forEach((card, index) => {
+      places[first + index] = card;
+    });
+    return places;
+  }, [cards, first, drawn]);
 
   // The gap is part of every row. A separator is not drawn below the last one,
   // which would make that row lower than the others.

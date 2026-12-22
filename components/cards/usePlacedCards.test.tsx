@@ -14,11 +14,11 @@ const grid = {
   rowGap: 12,
 };
 
-const renderPlaces = async (first: number, length: number) => {
+const renderPlaces = async (listKey: string) => {
   const hook = await renderHook(
     (props: { listKey: string }) =>
-      usePlacedCards(grid, { first, length }, props.listKey),
-    { initialProps: { listKey: "list" } },
+      usePlacedCards(grid, { first: 2, length: 5 }, props.listKey),
+    { initialProps: { listKey } },
   );
   const drawn = async () => {
     const { data, renderItem } = hook.result.current;
@@ -39,7 +39,8 @@ const renderPlaces = async (first: number, length: number) => {
 };
 
 test("stands the cards where they belong and leaves the rest empty", async () => {
-  const { result, drawn } = await renderPlaces(2, 5);
+  const { result, drawn } = await renderPlaces("list");
+  await act(async () => result.current.onLoad());
 
   expect(await drawn()).toEqual(["nothing", "nothing", "a", "b", "nothing"]);
   const { data, keyExtractor } = result.current;
@@ -55,18 +56,14 @@ test("stands the cards where they belong and leaves the rest empty", async () =>
   expect(new Set(data).size).toBe(5);
 });
 
-test("starts a list with a screen of places until it has measured a row", async () => {
-  const { result, rerender } = await renderPlaces(50, 100);
-  // Far from the cards, which a list opened at a letter has to get to.
-  expect(result.current.data).toEqual(
-    Array.from({ length: 36 }, (_, index) => index),
-  );
+test("adds the places after the cards once a list has measured a row", async () => {
+  const { result, rerender } = await renderPlaces("list");
+  expect(result.current.data).toHaveLength(4);
 
   await act(async () => result.current.onLoad());
-  expect(result.current.data).toHaveLength(100);
-  expect(result.current.data[50]).toEqual(card("a"));
+  expect(result.current.data).toHaveLength(5);
 
   // Another list has measured nothing yet.
   await rerender({ listKey: "other" });
-  expect(result.current.data).toHaveLength(36);
+  expect(result.current.data).toHaveLength(4);
 });
