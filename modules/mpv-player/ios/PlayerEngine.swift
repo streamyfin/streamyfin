@@ -410,6 +410,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
+		// No "did stop" reaches a dropped controller's engine: the snapshot would stay over the next item.
+		endPictureInPictureHandoff()
 		pipController?.stopPictureInPicture()
 		pipController = nil
 		renderer?.stop()
@@ -455,9 +457,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	func shutdown() {
 		guard !isShutDown else { return }
 		isShutDown = true
-		#if os(iOS)
-		if pictureInPictureHandoffLink != nil { finishPictureInPictureHandoff() }
-		#endif
+		endPictureInPictureHandoff()
 		setPictureInPictureAutoStartEnabled(false)
 		pipController?.stopPictureInPicture()
 		pipController = nil
@@ -472,6 +472,13 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	deinit {
 		shutdown()
+	}
+
+	/// Cuts short a picture in picture handoff still in progress, if there is one.
+	private func endPictureInPictureHandoff() {
+		#if os(iOS)
+		if pictureInPictureHandoffLink != nil { finishPictureInPictureHandoff() }
+		#endif
 	}
 
 	func seekTo(position: Double, exact: Bool = false) {
@@ -894,6 +901,8 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 
 extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, willStartPictureInPicture: Bool) {
+		// AVKit takes the video from the layer: it must not be hidden under an old snapshot.
+		endPictureInPictureHandoff()
 		let isRequested = isPictureInPictureRequested
 		isPictureInPictureRequested = false
 		Logger.shared.log("PiP: will start (requested=\(isRequested))", type: "Info")
