@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import {
+  type LayoutChangeEvent,
   Platform,
   TVFocusGuideView,
   View,
@@ -17,8 +18,8 @@ import { scaleSize } from "@/utils/scaleSize";
 // rendering bug on TV, and the labels differ in length in every language.
 const ACTION_WIDTH = scaleSize(210);
 const DISABLED_OPACITY = 0.4;
-// Long enough for the sheet's route to have left the screen.
-const FOCUS_RESTORE_DELAY_MS = 300;
+/** Long enough, in ms, for a sheet's route to have left the screen. */
+export const FOCUS_RESTORE_DELAY_MS = 300;
 
 export interface TVLibraryToolbarAction {
   key: string;
@@ -48,6 +49,7 @@ interface Props {
    * again.
    */
   focusRequest?: { key: string } | null;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
 /**
@@ -63,6 +65,7 @@ export const TVLibraryToolbar: React.FC<Props> = ({
   actionsHidden = false,
   summary,
   focusRequest,
+  onLayout,
 }) => {
   const typography = useScaledTVTypography();
   const buttons = useRef<Record<string, ViewInstance | null>>({});
@@ -87,7 +90,7 @@ export const TVLibraryToolbar: React.FC<Props> = ({
   }, [focusRequest]);
 
   return (
-    <View style={{ paddingBottom: scaleSize(24) }}>
+    <View style={{ paddingBottom: scaleSize(24) }} onLayout={onLayout}>
       <TVFocusGuideView
         autoFocus
         style={{

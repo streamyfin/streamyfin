@@ -57,12 +57,14 @@ export interface GridJump {
 interface Shown {
   listKey: string;
   serial: number;
-  /** Where reading started, which is where the grid opens. */
+  /** Where reading started, which is where the grid opens: a place it has. */
   openAt: number;
   items: BaseItemDto[];
   /** The place of the first of `items`. */
   first: number;
   length: number;
+  /** Whether `length` is that of the whole list, read or not. */
+  isWhole: boolean;
 }
 
 /** A grid keeps its place on the screen for as long as this is the same. */
@@ -135,15 +137,18 @@ export const useItemsGrid = ({
     // and no empty place is left there.
     const isTopRead = !!above.data && !above.hasNextPage;
     const first = isTopRead ? 0 : Math.max(0, position - itemsAbove.length);
-    const openAt = first + itemsAbove.length;
-    const end = openAt + itemsBelow.length;
+    const seam = first + itemsAbove.length;
+    const end = seam + itemsBelow.length;
+    const length = below.hasNextPage ? Math.max(total ?? 0, end) : end;
     return {
       listKey,
       serial,
-      openAt,
+      // A letter behind the last item has nothing at its place.
+      openAt: Math.max(0, Math.min(seam, length - 1)),
       items: [...itemsAbove, ...itemsBelow],
       first,
-      length: below.hasNextPage ? Math.max(total ?? 0, end) : end,
+      length,
+      isWhole: !below.hasNextPage || total !== undefined,
     };
   }, [
     isLanding,
@@ -184,17 +189,20 @@ export const useItemsGrid = ({
       [below, to + screenful >= end],
       [above, from - screenful < landed.first],
     ] as const) {
-      if (!isNear || !pages.hasNextPage || pages.isFetchingNextPage) continue;
+      // A refresh is let through first: asked for more, it would be dropped.
+      if (!isNear || !pages.hasNextPage || pages.isFetching) continue;
       if (!pages.isFetchNextPageError || isScroll) void pages.fetchNextPage();
     }
   };
   const latestFill = useRef(fill);
   latestFill.current = fill;
   // What has just been read may not reach the end of the screen yet.
+  const isReading = below.isFetching || above.isFetching;
   useEffect(() => {
-    if (landed) latestFill.current(false);
-  }, [landed]);
+    if (landed && !isReading) latestFill.current(false);
+  }, [landed, isReading]);
 
+  const retry = useCallback(() => latestFill.current(true), []);
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
       const from = viewableItems[0]?.index;
@@ -212,6 +220,13 @@ export const useItemsGrid = ({
     isLoading: !shown && below.isLoading,
     /** A letter was tapped, and the grid still shows what it leaves. */
     isJumping: !!shown && shown.serial !== serial && !below.isError,
+    /** Something is missing that scrolling, or `retry`, asks for again. */
+    hasFailed:
+      !!shown &&
+      [below, above].some(
+        (pages) => pages.isFetchNextPageError || pages.isLoadingError,
+      ),
+    retry,
     onViewableItemsChanged,
   };
 };

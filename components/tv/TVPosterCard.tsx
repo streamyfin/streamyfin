@@ -90,6 +90,22 @@ export interface TVPosterCardProps {
 
 const POSTER_IMAGE_STYLE = { width: "100%", height: "100%" } as const;
 
+const DEFAULT_TITLE_LINES = 3;
+/** The room a line of text takes, in font sizes, also in taller scripts. */
+export const TV_LINE_HEIGHT = 1.3;
+
+/**
+ * The most room a portrait card takes, with its longest title and a line below
+ * it. For a list that has to know how high its rows are before it draws them.
+ */
+export const tvPosterCardHeight = (width: number, fontSize: number): number =>
+  Math.ceil(
+    width * 1.5 +
+      scaleSize(12) +
+      2 * scaleSize(4) +
+      (DEFAULT_TITLE_LINES + 1) * fontSize * TV_LINE_HEIGHT,
+  );
+
 /**
  * The artwork a card draws. Memoized so focus border and glow changes never
  * re-render ServerImage or useHeadersForUrl.
@@ -165,7 +181,7 @@ const TVPosterCardContentComponent: React.FC<
   imageUrlGetter,
   preferEpisodeImage = false,
   overlay,
-  titleLines = 3,
+  titleLines = DEFAULT_TITLE_LINES,
 }) => {
   const api = useAtomValue(apiAtom);
   const { t } = useTranslation();

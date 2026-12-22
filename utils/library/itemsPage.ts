@@ -122,8 +122,7 @@ export const countQuery = ({ api, request, options }: ListSource) => {
   };
 
   return queryOptions({
-    // With the tab counts, so a library change refreshes it with the grid and
-    // the grid does not take it for a page of its own.
+    // With the tab counts, so a library change refreshes it with the grid.
     queryKey: [
       "library-items",
       request.parentId,

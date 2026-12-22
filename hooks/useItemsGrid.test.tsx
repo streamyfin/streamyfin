@@ -168,6 +168,18 @@ test.each<[string, Selection, unknown[], number]>([
   }
 });
 
+test("opens at the last item for a letter behind it", async () => {
+  const server = makeItemsServer(movies.slice(0, 300));
+  const grid = await renderGrid(server);
+  await waitFor(() => expect(grid.places()).toHaveLength(300));
+
+  await grid.rerender({ jump: { letter: "Z", serial: 1 } });
+  await waitFor(() => expect(grid.places()[299]).toBe(all[299]));
+
+  expect(grid.result.current.shown?.openAt).toBe(299);
+  expect(grid.places()).toHaveLength(300);
+});
+
 test("keeps what a jump leaves until the letter is there", async () => {
   const server = makeItemsServer(movies);
   const grid = await renderGrid(server);

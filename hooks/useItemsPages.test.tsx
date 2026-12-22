@@ -1,15 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import {
-  keepPreviousData,
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { PropsWithChildren } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItemsServer } from "@/test-utils/itemsServer";
-import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
 import {
   buildLibraryItemsQuery,
   type MatchList,
@@ -38,16 +33,14 @@ interface Selection {
   genres: string[];
   /** The mode of the control, whatever the number of picks. */
   mode?: MatchList[];
-  letter?: string;
 }
 
 /** What the filter list calls as picks are made. */
 let prefetchPickCounts: ReturnType<typeof usePrefetchPickCounts>;
 
 /** What a page does with the selection of its filter bar. */
-const usePage = ({ genres, mode = [], letter }: Selection) => {
+const usePage = ({ genres, mode = [] }: Selection) => {
   const matchAll = matchAllLists(mode, { genres, tags: [] });
-  const jump = alphabetJumpParams(letter ?? null, false);
   const request = {
     ...buildLibraryItemsQuery({
       userId: "user-1",
@@ -66,9 +59,8 @@ const usePage = ({ genres, mode = [], letter }: Selection) => {
   };
   prefetchPickCounts = usePrefetchPickCounts({ request });
   return useItemsPages({
-    queryKey: ["library-items", "library-1", genres, matchAll, jump],
-    request: { ...request, ...jump },
-    placeholderData: letter ? keepPreviousData : undefined,
+    queryKey: ["library-items", "library-1", genres, matchAll],
+    request,
   });
 };
 
@@ -181,23 +173,6 @@ test("cancels every request when the page is left", async () => {
   expect(server.lists()).toHaveLength(2);
 });
 
-// The list being left stays on screen until the one from the letter lands.
-test("cancels the page read ahead when jumping to a letter", async () => {
-  const server = makeItemsServer(movies(900));
-  server.hold(at(200));
-  const { rerender, shown } = await renderPage(server, bothGenres);
-  await waitFor(() => expect(shown()).toHaveLength(200));
-  await waitFor(() => expect(server.lists()).toHaveLength(2));
-  const release = server.hold();
-
-  await rerender({ ...bothGenres, letter: "N" });
-
-  await waitFor(() => expect(server.lists()[1].aborted).toBe(true));
-  expect(shown()).toHaveLength(200);
-  await act(async () => release());
-  await waitFor(() => expect(shown()).toEqual([]));
-});
-
 test("asks nothing before the page knows what it lists", async () => {
   const server = makeItemsServer(movies(3));
   const store = createStore();
@@ -221,14 +196,10 @@ test("asks nothing before the page knows what it lists", async () => {
   expect(server.seen).toHaveLength(0);
 });
 
-// The filter list applies as it closes. A letter chosen before does not
-// outlive the change, so its bounds are no part of the counts either.
+// The filter list applies as it closes.
 test("has the counts ready when the picks made in the list are applied", async () => {
   const server = makeItemsServer(movies(30));
-  const { rerender, shown } = await renderPage(server, {
-    genres: ["War"],
-    letter: "M",
-  });
+  const { rerender, shown } = await renderPage(server, { genres: ["War"] });
   await waitFor(() => expect(shown()).toHaveLength(30));
 
   await act(async () => {

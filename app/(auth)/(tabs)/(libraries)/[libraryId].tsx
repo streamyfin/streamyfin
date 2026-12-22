@@ -4,11 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import {
-  keepPreviousData,
-  useIsFetching,
-  useQuery,
-} from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -45,11 +41,7 @@ import {
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { isCountable, useItemsGrid } from "@/hooks/useItemsGrid";
-import {
-  type GridRequest,
-  useItemsPages,
-  usePrefetchPickCounts,
-} from "@/hooks/useItemsPages";
+import { type GridRequest, usePrefetchPickCounts } from "@/hooks/useItemsPages";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
@@ -92,10 +84,7 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
-import {
-  alphabetJumpParams,
-  beforeLetterParams,
-} from "@/utils/jellyfin/alphabetJump";
+import { beforeLetterParams } from "@/utils/jellyfin/alphabetJump";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import {
   getLanguageFilterLabel,
@@ -113,7 +102,6 @@ import {
 import {
   getLibraryTabFilters,
   getLibraryTabQuery,
-  isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
 import { writeToLog } from "@/utils/log";
@@ -126,7 +114,7 @@ const OUTGOING_LIST_OPACITY = 0.4;
  * brings it as its own padding; a tab without one has to leave it itself.
  */
 const LIST_HEADER_GAP = 16;
-/** Nothing is placed yet, or it is TV, whose grid is not made of places. */
+/** Nothing is placed yet. */
 const NO_PLACES = { items: [], first: 0, length: 0, openAt: 0, serial: 0 };
 
 const LibraryPage = () => {
@@ -545,10 +533,6 @@ const LibraryPage = () => {
     [filterSignature],
   );
   const isDescending = ownFilters?.sortOrder[0] === SortOrderOption.Descending;
-  const jumpParams = useMemo(
-    () => alphabetJumpParams(jumpLetter, isDescending),
-    [jumpLetter, isDescending],
-  );
 
   // What the filter bar selects. The grid and the Play All / Shuffle queue
   // are both built from it, so they cannot drift apart. Null until the
@@ -611,11 +595,11 @@ const LibraryPage = () => {
     // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
-  // On a phone the grid is as long as the list, and a letter is a place in it.
+  // The grid is as long as the list, and a letter is a place in it.
   const itemsGrid = useItemsGrid({
     queryKey: itemsQueryKey,
     listKey: filterSignature,
-    request: Platform.isTV ? null : listRequest,
+    request: listRequest,
     options: listOptions,
     jump:
       jump && jumpLetter
@@ -626,42 +610,6 @@ const LibraryPage = () => {
         : null,
   });
   const places = itemsGrid.shown ?? NO_PLACES;
-
-  // On TV a letter cuts off what comes before it.
-  const pagination = useItemsPages({
-    queryKey: [...itemsQueryKey, jumpParams],
-    request:
-      Platform.isTV && listRequest ? { ...listRequest, ...jumpParams } : null,
-    options: listOptions,
-    // A jump moves within the list already on screen, so that list stays up
-    // until the new page lands. Falling back to the loader would unmount the
-    // page, and on TV take the focus off the letter that was just pressed.
-    placeholderData: jumpLetter ? keepPreviousData : undefined,
-  });
-  const { data } = pagination;
-
-  // A list of this library on its way for the first time. With a letter
-  // chosen and a list still on screen that is a jump landing, and the list
-  // being left is dimmed until then. A tab loading for the first time is not:
-  // it has no list to dim, only its loader. The tab counts share the key
-  // prefix and are no list at all.
-  const isFirstFetch =
-    useIsFetching({
-      queryKey: ["library-items", libraryId],
-      predicate: (query) =>
-        query.state.data === undefined &&
-        !isLibraryTabCountQueryKey(query.queryKey),
-    }) > 0;
-  const isJumpLanding = Platform.isTV
-    ? jumpLetter !== null && isFirstFetch
-    : itemsGrid.isJumping;
-
-  const flatData = useMemo(() => {
-    return (
-      (data?.pages.flatMap((p) => p?.Items).filter(Boolean) as BaseItemDto[]) ||
-      []
-    );
-  }, [data]);
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that
@@ -677,7 +625,7 @@ const LibraryPage = () => {
   );
 
   const grid = useCardGrid({
-    items: places.items,
+    items: Platform.isTV ? NO_PLACES.items : places.items,
     columns: nrOfCols,
     enableActionSheet: true,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
@@ -988,7 +936,11 @@ const LibraryPage = () => {
     isStarting,
   ]);
 
-  const posterOpacity = isJumpLanding ? OUTGOING_LIST_OPACITY : 1;
+  // The list a letter leaves is dimmed until the one it leads to is there.
+  const posterOpacity = itemsGrid.isJumping ? OUTGOING_LIST_OPACITY : 1;
+  // Of too many picks that must all match, no letter's place can be told.
+  const canShowLetters =
+    canJumpToLetter && !!listRequest && isCountable(listRequest);
   if (Platform.isTV) {
     return (
       <TVLibraryContent
@@ -998,13 +950,7 @@ const LibraryPage = () => {
         fromSeeAll={fromSeeAll}
         ready={!isLibraryLoading && !!ownFilters}
         tabState={tabState}
-        flatData={flatData}
-        pagination={pagination}
-        resultKey={JSON.stringify([
-          ...itemsQueryKey,
-          jumpParams,
-          jump?.serial ?? 0,
-        ])}
+        itemsGrid={itemsGrid}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
@@ -1020,7 +966,7 @@ const LibraryPage = () => {
         queue={canQueue ? { playAll, shuffle } : undefined}
         openUpcoming={showUpcoming ? openUpcoming : undefined}
         jumpLetter={jumpLetter}
-        jumpTo={canJumpToLetter ? jumpTo : undefined}
+        jumpTo={canShowLetters ? jumpTo : undefined}
         posterOpacity={posterOpacity}
       />
     );
@@ -1092,7 +1038,7 @@ const LibraryPage = () => {
           paddingRight: insets.right,
         }}
       />
-      {canJumpToLetter && listRequest && isCountable(listRequest) && (
+      {canShowLetters && (
         <AlphabetRail
           active={jumpLetter}
           onSelect={jumpTo}

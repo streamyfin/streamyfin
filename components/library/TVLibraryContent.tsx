@@ -1,5 +1,4 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
@@ -18,6 +17,7 @@ import {
   TVFocusGuideView,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -25,27 +25,28 @@ import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { Loader } from "@/components/Loader";
 import { TVLibraryTabs } from "@/components/library/TVLibraryTabs";
 import {
+  FOCUS_RESTORE_DELAY_MS,
   TVLibraryToolbar,
   type TVLibraryToolbarAction,
 } from "@/components/library/TVLibraryToolbar";
 import { TVFocusablePoster } from "@/components/tv";
-import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
-import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import {
+  TV_LINE_HEIGHT,
+  TVPosterCard,
+  tvPosterCardHeight,
+} from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useFilterReset } from "@/hooks/useFilterReset";
+import type { useItemsGrid } from "@/hooks/useItemsGrid";
 import type { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import type { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import type { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import {
-  type TVGridPagination,
-  useTVGridPaging,
-} from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -75,12 +76,16 @@ import {
 } from "@/utils/library/librarySheet";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
 import { withSelectedRatings } from "@/utils/library/officialRatings";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
 const TV_HORIZONTAL_PADDING = 60;
 const TV_PLAYLIST_SQUARE_SIZE = 180;
+const TV_PLAYLIST_TITLE_GAP = 12;
 const TV_BOTTOM_PADDING = 60;
+/** What an empty place shows: the card of an item nothing is known of yet. */
+const NO_ITEM: BaseItemDto = {};
 type TVSheetKind = "filters" | "sort" | "letters";
 
 /** A filter's picks after one more press: "all" clears, a pick toggles. */
@@ -108,10 +113,7 @@ interface Props {
   fromSeeAll?: string;
   ready: boolean;
   tabState: ReturnType<typeof useLibraryTabs>;
-  flatData: BaseItemDto[];
-  pagination: TVGridPagination &
-    Pick<UseInfiniteQueryResult, "isLoading" | "isPlaceholderData">;
-  resultKey: string;
+  itemsGrid: ReturnType<typeof useItemsGrid>;
   filters: {
     genres: FilterControl;
     years: FilterControl;
@@ -139,9 +141,7 @@ export function TVLibraryContent({
   fromSeeAll,
   ready,
   tabState,
-  flatData,
-  pagination,
-  resultKey,
+  itemsGrid,
   filters,
   queue,
   openUpcoming,
@@ -152,13 +152,8 @@ export function TVLibraryContent({
   const { tabs, activeTab, setActiveTab } = tabState;
   const hasTabs = tabs.length > 1;
   const hasFilterBar = libraryTabUsesFilterBar(activeTab);
-  const {
-    isLoading,
-    isFetching,
-    hasNextPage,
-    isFetchNextPageError,
-    isPlaceholderData,
-  } = pagination;
+  const { shown, isLoading, hasFailed, retry, onViewableItemsChanged } =
+    itemsGrid;
   const {
     genres: [selectedGenres, setGenres],
     years: [selectedYears, setYears],
@@ -182,6 +177,15 @@ export function TVLibraryContent({
   const router = useRouter();
   const { openSheet } = useTVLibrarySheet();
 
+  const listRef = useRef<FlatList<number>>(null);
+  // The place of the card that has the focus, while one does.
+  const focusedPlace = useRef<number>(undefined);
+  // Since a letter was gone to, and until the list is back at its top.
+  const isPastLetter = useRef(false);
+
+  // After a letter the toolbar can be hundreds of rows up. Back goes there
+  // first, to the button that opens the letters.
+  //
   // When this library detail was opened from the home "See All" button, its
   // libraries stack is just [detail], so the default TV Back would exit to home.
   // Intercept Back (scoped to while this screen is focused via useFocusEffect) and
@@ -189,8 +193,14 @@ export function TVLibraryContent({
   // entries from the list keep their native pop-to-list behavior.
   useFocusEffect(
     useCallback(() => {
-      if (fromSeeAll !== "true") return;
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (isPastLetter.current && focusedPlace.current !== undefined) {
+          isPastLetter.current = false;
+          listRef.current?.scrollToOffset({ offset: 0, animated: false });
+          setTVFocusRequest({ key: "letters" });
+          return true;
+        }
+        if (fromSeeAll !== "true") return false;
         router.replace("/(auth)/(tabs)/(libraries)");
         return true;
       });
@@ -235,9 +245,24 @@ export function TVLibraryContent({
     [officialRatingOptions, selectedOfficialRatings],
   );
 
+  // Playlists are listed by themselves, so all the cards of a list are of one
+  // width, and a place is always in the same column.
+  const listsPlaylists =
+    activeTab === "playlists" || library?.CollectionType === "playlists";
   const renderTVItem = useCallback(
-    (item: BaseItemDto) => {
+    (
+      item: BaseItemDto,
+      place: number,
+      column: number,
+      refSetter?: (ref: ViewInstance | null) => void,
+    ) => {
+      // An empty place takes the focus too, and keeps it as its item arrives:
+      // it is the same card, named by its column.
       const handlePress = () => {
+        if (!item.Id) {
+          retry();
+          return;
+        }
         if (item.Type === "Playlist") {
           router.push({
             pathname: "/(auth)/(tabs)/(libraries)/[libraryId]",
@@ -249,15 +274,24 @@ export function TVLibraryContent({
         router.push(navTarget as any);
       };
 
+      const handleLongPress = item.Id ? () => showItemActions(item) : undefined;
+      const handleFocus = () => {
+        focusedPlace.current = place;
+      };
+      // The next card can have the focus before this one tells that it lost it.
+      const handleBlur = () => {
+        if (focusedPlace.current === place) focusedPlace.current = undefined;
+      };
+
       // Special rendering for Playlist items (square thumbnails)
-      if (item.Type === "Playlist") {
+      if (listsPlaylists || item.Type === "Playlist") {
         const playlistImageUrl = getItemImageUrl(api, item, "primary", {
           width: TV_PLAYLIST_SQUARE_SIZE,
         });
 
         return (
           <View
-            key={item.Id}
+            key={column}
             style={{
               width: TV_PLAYLIST_SQUARE_SIZE,
               alignItems: "center",
@@ -265,7 +299,10 @@ export function TVLibraryContent({
           >
             <TVFocusablePoster
               onPress={handlePress}
-              onLongPress={() => showItemActions(item)}
+              onLongPress={handleLongPress}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+              refSetter={refSetter}
             >
               <View
                 style={{
@@ -284,7 +321,9 @@ export function TVLibraryContent({
                 />
               </View>
             </TVFocusablePoster>
-            <View style={{ marginTop: 12, alignItems: "center" }}>
+            <View
+              style={{ marginTop: TV_PLAYLIST_TITLE_GAP, alignItems: "center" }}
+            >
               <Text
                 numberOfLines={1}
                 style={{
@@ -302,16 +341,27 @@ export function TVLibraryContent({
 
       return (
         <TVPosterCard
-          key={item.Id}
+          key={column}
           item={item}
           orientation='vertical'
           onPress={handlePress}
-          onLongPress={() => showItemActions(item)}
+          onLongPress={handleLongPress}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          refSetter={refSetter}
           width={posterSizes.poster}
         />
       );
     },
-    [router, showItemActions, api, typography, posterSizes.poster],
+    [
+      router,
+      showItemActions,
+      api,
+      typography,
+      posterSizes.poster,
+      listsPlaylists,
+      retry,
+    ],
   );
 
   // Filter bar reset and its visibility, shared with the mobile
@@ -621,7 +671,7 @@ export function TVLibraryContent({
     [openSheet, buildTVSheet],
   );
 
-  const isEmpty = flatData.length === 0;
+  const isEmpty = !shown?.length;
   const tvActiveFilters = tvFilterGroups.filter((group) =>
     group.options.some(isPicked),
   );
@@ -684,40 +734,67 @@ export function TVLibraryContent({
   ];
 
   const tvHorizontalPadding = insets.left + TV_HORIZONTAL_PADDING;
+  const contentTop = getTVContentTop(insets.top);
+  const cardWidth = listsPlaylists
+    ? TV_PLAYLIST_SQUARE_SIZE
+    : posterSizes.poster;
+  const columns = Math.max(
+    1,
+    Math.floor(
+      (windowWidth - 2 * tvHorizontalPadding + TV_ITEM_GAP) /
+        (cardWidth + TV_ITEM_GAP),
+    ),
+  );
+  // Every row is as high as the highest can be, so that the place of a row far
+  // down is known before the rows above it are drawn.
+  const rowHeight = listsPlaylists
+    ? TV_PLAYLIST_SQUARE_SIZE +
+      TV_PLAYLIST_TITLE_GAP +
+      Math.ceil(typography.callout * TV_LINE_HEIGHT)
+    : tvPosterCardHeight(cardWidth, typography.callout);
+  const rowStep = rowHeight + TV_ITEM_GAP;
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const length = shown?.length ?? 0;
   const rows = useMemo(
-    () =>
-      packTVRows(
-        flatData,
-        windowWidth - 2 * tvHorizontalPadding,
-        (item) =>
-          item.Type === "Playlist"
-            ? TV_PLAYLIST_SQUARE_SIZE
-            : posterSizes.poster,
-        TV_ITEM_GAP,
-      ),
-    [flatData, windowWidth, tvHorizontalPadding, posterSizes.poster],
+    () => Array.from({ length: Math.ceil(length / columns) }, (_, row) => row),
+    [length, columns],
   );
 
-  const readyResults = ready && !isLoading && !isPlaceholderData;
-  const listRef = useRef<FlatList<(typeof rows)[number]>>(null);
-  const previousResultKey = useRef<string | undefined>(undefined);
+  // The list stays mounted, and its toolbar with it, so it is sent to where
+  // the next one opens: to the row of a letter, right below the tab bar, or to
+  // its top.
+  const [letter, setLetter] = useState({ serial: 0, place: -1 });
+  const opened = useRef<{ listKey: string; serial: number }>(undefined);
   useLayoutEffect(() => {
-    if (!readyResults || !listRef.current) return;
-    if (
-      previousResultKey.current !== undefined &&
-      previousResultKey.current !== resultKey
-    ) {
-      listRef.current.scrollToOffset({ offset: 0, animated: false });
-    }
-    previousResultKey.current = resultKey;
-  }, [readyResults, resultKey]);
+    if (!shown) return;
+    const previous = opened.current;
+    opened.current = { listKey: shown.listKey, serial: shown.serial };
+    if (!previous) return;
+    const row = Math.floor(shown.openAt / columns);
+    const isPastTop = shown.serial > 0 && row > 0;
+    isPastLetter.current = isPastTop;
+    listRef.current?.scrollToOffset({
+      offset: isPastTop ? toolbarHeight + row * rowStep : 0,
+      animated: false,
+    });
+    if (shown.serial === 0 || shown.length === 0) return;
+    // The focus goes to the letter's card now, not back to its button.
+    setTVFocusRequest(null);
+    setLetter({ serial: shown.serial, place: shown.openAt });
+  }, [shown?.listKey, shown?.serial]);
 
-  const { retry, ...pagingEvents } = useTVGridPaging(
-    pagination,
-    resultKey,
-    flatData.length,
-    readyResults,
-  );
+  // Once for every letter gone to, when its first card is on the page and the
+  // sheet is gone.
+  const [letterCard, setLetterCard] = useState<ViewInstance | null>(null);
+  const focusedLetter = useRef(0);
+  useEffect(() => {
+    if (!letterCard || focusedLetter.current === letter.serial) return;
+    const timer = setTimeout(() => {
+      focusedLetter.current = letter.serial;
+      requestTVFocus(letterCard);
+    }, FOCUS_RESTORE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [letterCard, letter]);
 
   if (!ready)
     return (
@@ -726,6 +803,8 @@ export function TVLibraryContent({
       </View>
     );
 
+  // At the end of the list: elsewhere the empty places tell.
+  const isReading = isLoading || shown?.isWhole === false;
   const toolbar = (
     <TVLibraryToolbar
       title={library?.Name ?? ""}
@@ -741,6 +820,9 @@ export function TVLibraryContent({
       actions={tvActions}
       actionsHidden={!hasFilterBar}
       focusRequest={tvFocusRequest}
+      onLayout={({ nativeEvent }) =>
+        setToolbarHeight(nativeEvent.layout.height)
+      }
       summary={tvActiveFilters
         .map((group) => `${group.label}: ${group.summary}`)
         .join("  ·  ")}
@@ -756,26 +838,56 @@ export function TVLibraryContent({
       <FlatList
         ref={listRef}
         data={rows}
-        keyExtractor={(row) => row.items[0].Id!}
-        renderItem={({ item: row }) => (
-          <TVFocusGuideView
-            autoFocus={
-              Platform.OS === "ios" &&
-              !hasNextPage &&
-              (rows.length === 1 || row.isShortFinalRow)
-            }
-            style={{
-              width: "100%",
-              flexDirection: "row",
-              justifyContent: "center",
-              gap: TV_ITEM_GAP,
-              overflow: "visible",
-              opacity: posterOpacity,
-            }}
-          >
-            {row.items.map(renderTVItem)}
-          </TVFocusGuideView>
-        )}
+        keyExtractor={String}
+        getItemLayout={(_, index) => ({
+          index,
+          length: rowStep,
+          offset: contentTop + toolbarHeight + index * rowStep,
+        })}
+        renderItem={({ item: row }) => {
+          const first = row * columns;
+          const count = Math.min(columns, length - first);
+          return (
+            <TVFocusGuideView
+              autoFocus={
+                Platform.OS === "ios" &&
+                !!shown?.isWhole &&
+                row === rows.length - 1 &&
+                (row === 0 || count < columns)
+              }
+              style={{
+                width: "100%",
+                height: rowHeight,
+                flexDirection: "row",
+                justifyContent: "center",
+                gap: TV_ITEM_GAP,
+                overflow: "visible",
+                opacity: posterOpacity,
+              }}
+            >
+              {Array.from({ length: count }, (_, column) => {
+                const place = first + column;
+                return renderTVItem(
+                  shown?.items[place - shown.first] ?? NO_ITEM,
+                  place,
+                  column,
+                  place === letter.place ? setLetterCard : undefined,
+                );
+              })}
+            </TVFocusGuideView>
+          );
+        }}
+        onViewableItemsChanged={({ viewableItems }) => {
+          const from = viewableItems[0]?.index;
+          const to = viewableItems.at(-1)?.index;
+          if (from == null || to == null) return;
+          onViewableItemsChanged({
+            viewableItems: [
+              { index: from * columns },
+              { index: Math.min((to + 1) * columns, length) - 1 },
+            ],
+          });
+        }}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={toolbar}
         ListEmptyComponent={
@@ -796,9 +908,9 @@ export function TVLibraryContent({
         }
         // The loading indicator uses the same space as the bottom padding.
         ListFooterComponent={
-          isFetchNextPageError ? (
+          hasFailed ? (
             <TVGridRetry onRetry={retry} />
-          ) : isFetching ? (
+          ) : isReading ? (
             <Loader style={{ height: TV_BOTTOM_PADDING }} />
           ) : undefined
         }
@@ -810,11 +922,10 @@ export function TVLibraryContent({
         style={{ height: windowHeight }}
         contentInsetAdjustmentBehavior='never'
         contentContainerStyle={{
-          paddingTop: getTVContentTop(insets.top),
-          paddingBottom: insets.bottom + (isFetching ? 0 : TV_BOTTOM_PADDING),
+          paddingTop: contentTop,
+          paddingBottom: insets.bottom + (isReading ? 0 : TV_BOTTOM_PADDING),
           paddingHorizontal: tvHorizontalPadding,
         }}
-        {...pagingEvents}
       />
     </TVFocusGuideView>
   );
