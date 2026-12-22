@@ -543,6 +543,31 @@ class GoogleCastTargetPortTest {
         assertTrue(sdk.ended.isEmpty())
     }
 
+    // A receiver MediaRouter refuses, busy or gone, ends no session: the Stop asked before still closes the receiver app,
+    // at the receiver's own stop or once the wait is over. Without it that session stayed Ending for good.
+    @Test
+    fun aReceiverRefusedDuringTheWaitLeavesTheStopDue() {
+        for (refuse in listOf<Sdk.() -> Unit>({ disabled = setOf(bedroom.id) }, { routes = listOf(livingRoom) })) {
+            val reported = Sdk()
+            val port = playing(reported, Events())
+            port.disconnect(stopPlayback = true)
+            reported.refuse()
+            port.connect(bedroom)
+            assertEquals(listOf("stop media"), reported.asked)
+            port.receiverStopReported(livingRoom.id)
+            assertEquals(listOf("stop media", "end true"), reported.asked)
+
+            val silent = Sdk()
+            val other = playing(silent, Events())
+            other.disconnect(stopPlayback = true)
+            silent.refuse()
+            other.connect(bedroom)
+            silent.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+            assertEquals(listOf("stop media", "end true"), silent.asked)
+            assertTrue(silent.selected.isEmpty())
+        }
+    }
+
     // The same receiver asked again during the wait: its session ends now, and its route is selected again once that
     // end has come, as for a switch back.
     @Test

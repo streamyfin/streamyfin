@@ -139,14 +139,11 @@ internal class GoogleCastTargetPort(
     }
 
     override fun connect(device: TargetDevice) {
-        stoppingMedia?.let { stopping ->
-            // Asked during a Stop's wait: the same receiver comes back once its session has ended, as for a switch
-            // back; another receiver's route ends that session itself, with the stop.
+        if (stoppingMedia?.device?.id == device.id) {
+            // Asked during a Stop's wait: the same receiver comes back once its session has ended, as for a switch back.
             dropStoppingMedia()
-            if (stopping.device?.id == device.id) {
-                if (runningSession()?.connected == true) leaving = device
-                endRunning(stopPlayback = true)
-            }
+            if (runningSession()?.connected == true) leaving = device
+            endRunning(stopPlayback = true)
         }
         endedEarly?.takeIf { it.device.id == device.id }?.let { early ->
             // Asked again before it was up, the session goes on and the hub follows it again; asked again while it is
@@ -174,6 +171,9 @@ internal class GoogleCastTargetPort(
             events?.sessionEvent("startFailed", device, RECEIVER_BUSY)
             return
         }
+        // Asked during a Stop's wait, this route ends that session itself, with the stop. A refused one ends nothing, and
+        // the Stop stays due.
+        dropStoppingMedia()
         from?.let { leaving = it }
         // Another receiver's route ends a session ended early: no stop is due once it is selected, and that session's
         // end still stays away from the hub. A refused route selects nothing, and the stop stays due.
