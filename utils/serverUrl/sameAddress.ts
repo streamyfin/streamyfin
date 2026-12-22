@@ -1,10 +1,12 @@
-import { getExplicitServerUrl } from "./candidates";
+import { getExplicitServerUrl, isHttpUrl } from "./candidates";
 
 /** One text per address: host in lower case, no default port, no last slash. */
 const canonical = (address: string): string => {
-  const url = getExplicitServerUrl(address);
-  // Not one the parser reads, such as an IPv6 host: compared as written.
-  if (!url) return address.trim();
+  const typed = address.trim();
+  // The parser reads no IPv6 host.
+  const ipv6 = /^https?:\/\/\[/i.test(typed) && isHttpUrl(typed);
+  const url = ipv6 ? typed : getExplicitServerUrl(typed);
+  if (!url) return typed;
   const { protocol, host, pathname } = new URL(url);
   return `${protocol}//${host}${pathname.replace(/\/+$/, "")}`;
 };

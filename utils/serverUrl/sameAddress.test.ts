@@ -15,6 +15,12 @@ describe("sameServerAddress", () => {
       "https://nas.test/seerr",
     ],
     ["the same IPv6 text", "http://[fd00::1]:5055", "http://[fd00::1]:5055"],
+    [
+      "a slash after an IPv6 host",
+      "http://[fd00::1]:5055/",
+      "http://[fd00::1]:5055",
+    ],
+    ["an IPv6 host's case", "http://[FD00::1]", "http://[fd00::1]:80"],
   ])("takes %s for the same server", (_what, a, b) => {
     expect(sameServerAddress(a, b)).toBe(true);
     expect(sameServerAddress(b, a)).toBe(true);
@@ -36,6 +42,7 @@ describe("sameServerAddress", () => {
       "https://seerr.test@own.test",
       "https://seerr.test",
     ],
+    ["another IPv6 host", "http://[fd00::2]:5055", "http://[fd00::1]:5055"],
     ["no scheme", "seerr.test", "https://seerr.test"],
   ])("takes %s for another server", (_what, a, b) => {
     expect(sameServerAddress(a, b)).toBe(false);
