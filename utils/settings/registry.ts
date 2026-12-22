@@ -111,6 +111,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   stillWatchingPreset: {
     kind: "enum",
+    tsType: "StillWatchingPreset",
     default: DEFAULT_STILL_WATCHING_PRESET,
     control: selectOf<Settings["stillWatchingPreset"]>()([
       { value: "disabled", labelKey: "home.settings.other.disabled" },
@@ -185,6 +186,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   defaultVideoOrientation: {
     kind: "enum",
+    tsType:
+      "(typeof ScreenOrientation.OrientationLock)[keyof typeof ScreenOrientation.OrientationLock]",
     default: 0,
     // The shim types the setting as any; the expo enum holds the choices to its members.
     control: selectOf<OrientationLock>()(
@@ -346,6 +349,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   // Video and audio > Quality
   defaultBitrate: {
     kind: "object",
+    tsType: "Bitrate",
     default: AUTO_BITRATE,
     control: { kind: "select", source: "bitrates" },
     titleKey: "home.settings.other.default_quality",
@@ -412,6 +416,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   remotePlaybackQuality: {
     kind: "object",
+    tsType: "RemotePlaybackQuality",
     default: NO_REMOTE_QUALITY,
     control: { kind: "custom", component: "remotePlaybackQuality" },
     titleKey: "home.settings.remote_quality.title",
@@ -423,6 +428,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   castReceiverChannel: {
     kind: "enum",
+    tsType: "CastReceiverChannel | null",
     // No choice: the build's own channel applies.
     default: null,
     control: selectOf<NonNullable<Settings["castReceiverChannel"]>>()([
@@ -439,6 +445,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   // Video and audio > Audio and subtitles
   defaultAudioLanguage: {
     kind: "object",
+    tsType: "CultureDto | null",
     default: null,
     control: { kind: "select", source: "cultures" },
     titleKey: "home.settings.audio.audio_language",
@@ -469,6 +476,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   audioTranscodeMode: {
     kind: "enum",
+    tsType: "AudioTranscodeMode",
     default: "auto",
     control: selectOf<Plain<AudioTranscodeMode>>()([
       { value: "auto", labelKey: "home.settings.audio.transcode_mode.auto" },
@@ -490,6 +498,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   defaultSubtitleLanguage: {
     kind: "object",
+    tsType: "CultureDto | null",
     default: null,
     control: { kind: "select", source: "cultures" },
     titleKey: "home.settings.subtitles.subtitle_language",
@@ -500,6 +509,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   subtitleMode: {
     kind: "enum",
+    tsType: "SubtitlePlaybackMode",
     default: "Default",
     control: selectOf<Settings["subtitleMode"]>()([
       { value: "Default", labelKey: "home.settings.subtitles.modes.Default" },
@@ -573,6 +583,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   subtitleAlignX: {
     kind: "enum",
+    tsType: '"left" | "center" | "right"',
     default: "center",
     control: selectOf<NonNullable<Settings["subtitleAlignX"]>>()([
       { value: "left", labelKey: "home.settings.subtitles.align.left" },
@@ -586,6 +597,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   subtitleAlignY: {
     kind: "enum",
+    tsType: '"top" | "center" | "bottom"',
     default: "bottom",
     control: selectOf<NonNullable<Settings["subtitleAlignY"]>>()([
       { value: "top", labelKey: "home.settings.subtitles.align.top" },
@@ -674,6 +686,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   // Video and audio > Segment skip
   skipIntro: {
     kind: "enum",
+    tsType: "SegmentSkipMode",
     default: "ask",
     control: SEGMENT_SKIP,
     titleKey: "home.settings.other.skip_intro",
@@ -684,6 +697,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   skipOutro: {
     kind: "enum",
+    tsType: "SegmentSkipMode",
     default: "ask",
     control: SEGMENT_SKIP,
     titleKey: "home.settings.other.skip_outro",
@@ -694,6 +708,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   skipRecap: {
     kind: "enum",
+    tsType: "SegmentSkipMode",
     default: "ask",
     control: SEGMENT_SKIP,
     titleKey: "home.settings.other.skip_recap",
@@ -704,6 +719,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   skipCommercial: {
     kind: "enum",
+    tsType: "SegmentSkipMode",
     default: "ask",
     control: SEGMENT_SKIP,
     titleKey: "home.settings.other.skip_commercial",
@@ -714,6 +730,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   skipPreview: {
     kind: "enum",
+    tsType: "SegmentSkipMode",
     default: "ask",
     control: SEGMENT_SKIP,
     titleKey: "home.settings.other.skip_preview",
@@ -735,6 +752,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   musicNormalizationMode: {
     kind: "enum",
+    tsType: "MusicNormalizationMode",
     default: DEFAULT_MUSIC_NORMALIZATION_MODE,
     control: selectOf<Settings["musicNormalizationMode"]>()([
       { value: "off", labelKey: "home.settings.music.normalization_off" },
@@ -858,6 +876,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   hiddenHomeHeroSections: {
     kind: "list",
+    tsType: "HomeHeroSection[]",
     default: [],
     control: multiselectOf<HomeHeroSection[]>()([
       { value: "continueWatching", labelKey: "home.continue_watching" },
@@ -871,6 +890,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   hiddenHomeHeroMediaTypes: {
     kind: "list",
+    tsType: "HomeHeroMediaType[]",
     default: [],
     control: multiselectOf<HomeHeroMediaType[]>()([
       { value: "movie", labelKey: "common.movies" },
@@ -934,6 +954,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   hiddenLibraries: {
     kind: "list",
+    tsType: "string[]",
     default: [],
     control: { kind: "multiselect", source: "libraries" },
     titleKey: "home.settings.other.hide_libraries",
@@ -974,6 +995,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   tvTypographyScale: {
     kind: "enum",
+    tsType: "TVTypographyScale",
     default: "default",
     control: selectOf<Plain<TVTypographyScale>>()([
       {
@@ -1137,6 +1159,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   searchEngine: {
     kind: "enum",
+    tsType: '"Marlin" | "Jellyfin" | "Streamystats"',
     default: "Jellyfin",
     control: selectOf<Settings["searchEngine"]>()([
       { value: "Jellyfin", name: "Jellyfin" },
@@ -1171,6 +1194,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   // Advanced > Video player
   videoPlayer: {
     kind: "enum",
+    tsType: "VideoPlayer",
     // Unset on purpose: getActiveVideoPlayer resolves it, so installs that
     // never chose keep following the platform's default.
     default: undefined,
@@ -1242,6 +1266,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   mpvCacheEnabled: {
     kind: "enum",
+    tsType: "MpvCacheMode",
     default: "auto",
     control: selectOf<MpvCacheMode>()([
       { value: "auto", labelKey: "home.settings.buffer.cache_auto" },
@@ -1301,6 +1326,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   mpvVoDriver: {
     kind: "enum",
+    tsType: "MpvVoDriver",
     default: "gpu-next",
     control: selectOf<MpvVoDriver>()([
       { value: "gpu-next", labelKey: "home.settings.vo_driver.gpu_next" },
@@ -1348,6 +1374,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   // Account
   inactivityTimeout: {
     kind: "enum",
+    tsType: "InactivityTimeout",
     default: 0,
     control: selectOf<InactivityTimeout>()([
       {
@@ -1392,6 +1419,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   // Internal: kept in the settings, set somewhere else than a settings row.
   home: {
     kind: "object",
+    tsType: "Home | null",
     default: null,
     internal: "The home layout the admin sets in the plugin, not the user",
     scope: "account",
@@ -1399,6 +1427,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   libraryOptions: {
     kind: "object",
+    tsType: "LibraryOptions",
     default: {
       display: "list",
       cardStyle: "detailed",
@@ -1412,6 +1441,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   playbackSpeedPerMedia: {
     kind: "object",
+    tsType: "Record<string, number>",
     default: {},
     internal: "The player fills it when the speed changes for one item",
     scope: "account",
@@ -1420,6 +1450,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   playbackSpeedPerShow: {
     kind: "object",
+    tsType: "Record<string, number>",
     default: {},
     internal: "The player fills it when the speed changes for one show",
     scope: "account",
