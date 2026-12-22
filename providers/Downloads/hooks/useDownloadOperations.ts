@@ -21,6 +21,7 @@ import {
   getAllDownloadedItems,
   removeDownloadedItem,
 } from "../database";
+import { withDownloadAuthorization } from "../downloadHeaders";
 import {
   calculateTotalDownloadedSize,
   deleteAllAssociatedFiles,
@@ -250,7 +251,11 @@ export function useDownloadOperations({
           downloadUrl,
           destinationPath,
           activityMetadata,
-          getJellyfinHeadersForUrl(downloadUrl, api?.basePath),
+          withDownloadAuthorization(
+            downloadUrl,
+            api,
+            getJellyfinHeadersForUrl(downloadUrl, api?.basePath),
+          ),
         );
 
         // A cancel while native was taking the download found the record, so the files are

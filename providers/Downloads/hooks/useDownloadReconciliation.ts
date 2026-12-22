@@ -3,8 +3,11 @@ import { useEffect } from "react";
 import { Platform } from "react-native";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
+import { apiAtom } from "@/utils/atoms/api";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { logAndCaptureError } from "@/utils/log";
+import { store } from "@/utils/store";
+import { withDownloadAuthorization } from "../downloadHeaders";
 import { deletePendingDownloadFiles } from "../fileOperations";
 import {
   finalizePendingDownload,
@@ -59,15 +62,24 @@ function jobFromRecord(
  */
 async function reEnqueue(
   record: PendingDownload,
-  headers?: Record<string, string>,
+  proxyHeaders?: Record<string, string>,
 ): Promise<boolean> {
   try {
     const destinationPath = uriToFilePath(pendingDownloadFileUri(record));
+    // The account can have changed since the download was started. The header
+    // would win over the token in the link, so only its own session adds one.
+    const api = store.get(apiAtom);
+    const isOwnSession =
+      !!api?.accessToken && record.inputUrl.includes(api.accessToken);
     const taskId = await BackgroundDownloader.enqueueDownload(
       record.inputUrl,
       destinationPath,
       record.activityMetadata,
-      headers,
+      withDownloadAuthorization(
+        record.inputUrl,
+        isOwnSession ? api : null,
+        proxyHeaders,
+      ),
     );
     if (taskId !== -1) {
       updatePendingDownload(record.itemId, { status: "downloading", taskId });
@@ -136,7 +148,9 @@ export function useDownloadReconciliation({
           // A queued task hasn't sent its request yet, and the headers it was
           // enqueued with are gone (they must not be written to the App Group
           // container). Behind a gateway it would start and 403, so it is
-          // re-armed with them; without headers it can simply carry on.
+          // re-armed with them; without headers it can simply carry on. The
+          // Authorization that reEnqueue adds does not count: every session
+          // has one, so every queue would be rebuilt on each launch.
           const headers = getHeadersForUrl(record.inputUrl, {});
           if (!headers) {
             console.log(

@@ -14,6 +14,7 @@ The downloads module is structured with a clean separation of concerns:
 - **`additionalDownloads.ts`** - Pure functions for downloading additional assets
 - **`notifications.ts`** - Pure functions for notification handling
 - **`types.ts`** - TypeScript type definitions
+- **`downloadHeaders.ts`** - Headers a video is downloaded with
 
 ### Hooks
 
@@ -131,6 +132,7 @@ providers/Downloads/
 ├── database.ts                # MMKV operations
 ├── fileOperations.ts          # File system operations
 ├── notifications.ts           # Notification helpers
+├── downloadHeaders.ts         # Headers a video is downloaded with
 ├── types.ts                   # TypeScript types
 ├── utils.ts                   # Utility functions
 ├── index.ts                   # Module exports
