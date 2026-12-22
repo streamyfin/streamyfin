@@ -1,7 +1,10 @@
 // Spec for app/(auth)/player/direct-player.tsx. It lives here rather than next
 // to the page because Expo Router turns every file under app/ into a route.
 
-import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
+import type {
+  BaseItemDto,
+  MediaStream,
+} from "@jellyfin/sdk/lib/generated-client";
 import {
   act,
   fireEvent,
@@ -106,6 +109,7 @@ type ControlsProps = {
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
+  goToNextItem?: () => void;
   subtitleDelay?: number;
   onSubtitleDelayChange?: (seconds: number) => void;
   subtitleIndex?: number;
@@ -135,10 +139,12 @@ const mockStreamHold: {
 const mockAskedBitrates: (number | undefined)[] = [];
 const mockSettings: {
   defaultBitrate?: { key: string; value?: number };
+  rememberSubtitleSelections?: boolean;
   videoPlayer?: VideoPlayer;
   nativeVideoPlayerAndroidTV?: boolean;
 } = {};
 let mockDownloads: Record<string, unknown> = {};
+let mockNextItem: BaseItemDto | null = null;
 /** The subtitles saved on this device for the item, as the item page lists them. */
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
@@ -212,7 +218,7 @@ jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => ({
     saveLocalPlaybackProgress: mockSaveLocalProgress,
     reportRemotePlaybackProgress: mockReportProgress,
-    nextItem: null,
+    nextItem: mockNextItem,
     previousItem: null,
   }),
 }));
@@ -2383,5 +2389,84 @@ describe("a player left while its stream is negotiated", () => {
       ),
     );
     expect(startReports()).toHaveLength(0);
+  });
+});
+
+// A forced original leaves out what it cannot draw: the stream lists subtitle
+// 3 of the item's source, not 2, the French one the route picks.
+describe("direct player, a pick the stream does not list", () => {
+  const subtitle = (Index: number, Language: string): MediaStream => ({
+    Type: "Subtitle",
+    Index,
+    Language,
+    Codec: "subrip",
+    DeliveryMethod: "Embed",
+  });
+
+  beforeEach(() => {
+    stubReactNative({ isTV: true });
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockRouter.replace.mockClear();
+    mockParams.subtitleIndex = "2";
+    mockParams.bitrateValue = "original";
+    mockMediaStreams = [subtitle(3, "eng")];
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Movie",
+      RunTimeTicks: RUNTIME_TICKS,
+      MediaSources: [
+        {
+          Id: "source-1",
+          MediaStreams: [subtitle(2, "fre"), subtitle(3, "eng")],
+        },
+      ],
+    });
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    stubReactNative();
+    mockParams.subtitleIndex = "";
+    mockParams.bitrateValue = "";
+    mockMediaStreams = [];
+    mockNextItem = null;
+    delete mockSettings.rememberSubtitleSelections;
+    jest.restoreAllMocks();
+  });
+
+  test("reports no subtitle", async () => {
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).SubtitleStreamIndex).toBe(-1);
+  });
+
+  test("asks for the pick again at another quality", async () => {
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
+
+    expect(restartParam("subtitleIndex")).toBe("2");
+  });
+
+  test("carries the pick to the next item", async () => {
+    mockSettings.rememberSubtitleSelections = true;
+    mockNextItem = {
+      Id: "item-2",
+      Type: "Movie",
+      MediaSources: [
+        {
+          Id: "source-2",
+          MediaStreams: [subtitle(5, "fre"), subtitle(6, "eng")],
+        },
+      ],
+    };
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.goToNextItem?.());
+
+    expect(restartParam("subtitleIndex")).toBe("5");
   });
 });

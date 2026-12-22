@@ -124,7 +124,9 @@ import {
   getMpvAudioId,
   isBurnedInSubtitle,
   isImageBasedSubtitle,
+  listedSubtitleIndex,
   resolveAudioSwitch,
+  sourceListingSubtitle,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
@@ -1061,7 +1063,10 @@ export default function DirectPlayerPage() {
       // mid-playback track changes. Note: index 0 is valid (don't treat as
       // falsy); -1 means "off" and is reported as-is.
       AudioStreamIndex: currentAudioIndex,
-      SubtitleStreamIndex: currentSubtitleIndex,
+      SubtitleStreamIndex: listedSubtitleIndex(
+        stream.mediaSource?.MediaStreams,
+        currentSubtitleIndex,
+      ),
       MediaSourceId: mediaSourceId,
       PositionTicks: getSessionPositionTicks(),
       // Read through the ref, not the isPlaying state: this is called from
@@ -1782,7 +1787,10 @@ export default function DirectPlayerPage() {
       tracksReady,
       isPipMode,
       itemId: item?.Id ?? undefined,
-      currentSubtitleIndex,
+      currentSubtitleIndex: listedSubtitleIndex(
+        stream?.mediaSource?.MediaStreams,
+        currentSubtitleIndex,
+      ),
       subtitleStreams,
       isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       preferredLanguage:
@@ -1833,7 +1841,11 @@ export default function DirectPlayerPage() {
         subtitleIndex: currentSubtitleIndex,
         audioIndex: currentAudioIndex,
       },
-      source: stream?.mediaSource ?? undefined,
+      source: sourceListingSubtitle(
+        item,
+        stream?.mediaSource,
+        currentSubtitleIndex,
+      ),
       offline,
     });
 
@@ -1863,6 +1875,7 @@ export default function DirectPlayerPage() {
     currentSubtitleIndex,
     currentAudioIndex,
     stream?.mediaSource,
+    item,
     bitrateValue,
     router,
     offline,
@@ -1927,7 +1940,11 @@ export default function DirectPlayerPage() {
         subtitleIndex: currentSubtitleIndex,
         audioIndex: currentAudioIndex,
       },
-      source: stream?.mediaSource ?? undefined,
+      source: sourceListingSubtitle(
+        item,
+        stream?.mediaSource,
+        currentSubtitleIndex,
+      ),
       offline,
     });
 
@@ -1962,6 +1979,7 @@ export default function DirectPlayerPage() {
     currentSubtitleIndex,
     currentAudioIndex,
     stream?.mediaSource,
+    item,
     bitrateValue,
     router,
     isPlaybackStopped,

@@ -149,9 +149,11 @@ import {
   findSubtitleTrackIdentity,
   getExternalSubtitleUrl,
   isImageBasedSubtitle,
+  listedSubtitleIndex,
   pickAutoSubtitleTrack,
   resolveAudioSwitch,
   type SubtitleSelectablePlayer,
+  sourceListingSubtitle,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeErrorLog, writeToLog } from "@/utils/log";
 import { applyLoadEvent } from "@/utils/nativePlayer/applyLoadEvent";
@@ -830,7 +832,10 @@ const NativePlayerProviderInner: React.FC<{
       // Live selections so server-side session/resume state reflects
       // mid-playback track changes; 0 is valid, -1 means "off".
       AudioStreamIndex: session.currentAudioIndex,
-      SubtitleStreamIndex: session.currentSubtitleIndex,
+      SubtitleStreamIndex: listedSubtitleIndex(
+        session.stream.mediaSource.MediaStreams,
+        session.currentSubtitleIndex,
+      ),
       MediaSourceId: session.mediaSourceId,
       PositionTicks: msToTicks(session.positionMs),
       IsPaused: !session.isPlaying,
@@ -1050,7 +1055,11 @@ const NativePlayerProviderInner: React.FC<{
             subtitleIndex: session.currentSubtitleIndex,
             audioIndex: session.currentAudioIndex,
           },
-          source: session.stream.mediaSource,
+          source: sourceListingSubtitle(
+            session.item,
+            session.stream.mediaSource,
+            session.currentSubtitleIndex,
+          ),
           offline: session.offline,
         });
         void warmUpcomingSubtitles({
@@ -1916,7 +1925,11 @@ const NativePlayerProviderInner: React.FC<{
           subtitleIndex: session.currentSubtitleIndex,
           audioIndex: session.currentAudioIndex,
         },
-        source: session.stream.mediaSource,
+        source: sourceListingSubtitle(
+          session.item,
+          session.stream.mediaSource,
+          session.currentSubtitleIndex,
+        ),
         offline: session.offline,
       });
 
@@ -2208,7 +2221,7 @@ const NativePlayerProviderInner: React.FC<{
       // than "off", exactly like the JS player does.
       const currentSubtitleIndex = session.localSubtitle?.active
         ? localSubtitleIndex(0)
-        : session.currentSubtitleIndex;
+        : listedSubtitleIndex(streams, session.currentSubtitleIndex);
 
       const audioStreams = streams.filter((s) => s.Type === "Audio");
       const audioLanguage = (
@@ -2258,7 +2271,8 @@ const NativePlayerProviderInner: React.FC<{
         // the mute transition so foregrounding can retry it.
         if (
           current === session &&
-          current.currentSubtitleIndex === currentSubtitleIndex
+          listedSubtitleIndex(streams, current.currentSubtitleIndex) ===
+            currentSubtitleIndex
         ) {
           session.autoSubtitle = autoSubtitle;
           session.autoSubtitleWasMuted = autoSubtitleWasMuted;

@@ -13,6 +13,7 @@ import {
   compareTracksForMenu,
   isBurnedInSubtitle,
   isImageBasedSubtitle,
+  listedSubtitleIndex,
 } from "@/utils/jellyfin/subtitleUtils";
 import {
   audioDisplayTitle,
@@ -144,7 +145,8 @@ export const buildSubtitleMenu = (
     {
       index: SUBTITLES_OFF,
       label: offLabel,
-      selected: selectedIndex === SUBTITLES_OFF,
+      selected:
+        listedSubtitleIndex(subtitleStreams, selectedIndex) === SUBTITLES_OFF,
       kind: "off",
       requiresReload: isTranscoding && needsReprocessing(current),
     },

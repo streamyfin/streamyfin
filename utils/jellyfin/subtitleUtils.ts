@@ -13,10 +13,12 @@
  */
 
 import type {
+  BaseItemDto,
   MediaSourceInfo,
   MediaStream,
   SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 
 // "External" is the value of SubtitleDeliveryMethod.External. Compared as a typed
 // literal so this util needs no *runtime* import of the SDK barrel — which pulls in
@@ -26,6 +28,42 @@ const ENCODE_DELIVERY = "Encode" as SubtitleDeliveryMethod;
 // "Hls" is the value of SubtitleDeliveryMethod.Hls: the caption is a rendition
 // inside the stream, not a file the player side-loads.
 const HLS_DELIVERY = "Hls" as SubtitleDeliveryMethod;
+
+/**
+ * The subtitle in effect for a pick: off when the source being played does not
+ * list the server stream picked, as a forced original leaves out what it cannot
+ * draw. It is what a menu marks and a report names. The pick itself stays the
+ * player's, for the same item at another quality and for the next one.
+ */
+export const listedSubtitleIndex = (
+  streams: MediaStream[] | null | undefined,
+  index: number,
+): number => {
+  // Off and a client-side sidecar have no server stream to look for.
+  if (index < 0 || !streams) return index;
+  return streams.some((s) => s.Type === "Subtitle" && s.Index === index)
+    ? index
+    : SUBTITLES_OFF;
+};
+
+/**
+ * The source to carry `item`'s pick from: the one played or, when that one does
+ * not list the pick, the item's own version of it, which does.
+ */
+export const sourceListingSubtitle = (
+  item: BaseItemDto | null | undefined,
+  played: MediaSourceInfo | null | undefined,
+  index: number | undefined,
+): MediaSourceInfo | undefined => {
+  if (!played) return undefined;
+  if (
+    index === undefined ||
+    listedSubtitleIndex(played.MediaStreams, index) === index
+  ) {
+    return played;
+  }
+  return item?.MediaSources?.find((s) => s.Id === played.Id) ?? played;
+};
 
 /** Check if subtitle is image-based (PGS, VOBSUB, etc.) */
 export const isImageBasedSubtitle = (sub: MediaStream): boolean =>

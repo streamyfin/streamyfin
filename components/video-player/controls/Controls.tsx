@@ -45,6 +45,7 @@ import {
   getDefaultPlaySettings,
 } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
+import { sourceListingSubtitle } from "@/utils/jellyfin/subtitleUtils";
 import { SEGMENT_SKIP_KEY, useSegments } from "@/utils/segments";
 import {
   decideStillWatchingOnce,
@@ -616,6 +617,9 @@ export const Controls: FC<Props> = ({
     item.Id,
   ]);
 
+  // goToItemCommon's `item` is the one it goes to; this one is playing.
+  const playingItem = item;
+
   const goToItemCommon = useCallback(
     (item: BaseItemDto) => {
       if (!item || !settings) {
@@ -648,7 +652,11 @@ export const Controls: FC<Props> = ({
         settings,
         {
           indexes: previousIndexes,
-          source: mediaSource ?? undefined,
+          source: sourceListingSubtitle(
+            playingItem,
+            mediaSource,
+            previousIndexes.subtitleIndex,
+          ),
           offline,
         },
       );
@@ -687,6 +695,7 @@ export const Controls: FC<Props> = ({
       audioIndex,
       downloadedItem,
       getDownloadedItemById,
+      playingItem,
       mediaSource,
       bitrateValue,
       router,

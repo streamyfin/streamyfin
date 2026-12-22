@@ -1,4 +1,5 @@
 import type {
+  MediaSourceInfo,
   MediaStream,
   SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client";
@@ -9,12 +10,14 @@ import {
   getMpvAudioId,
   isExternalSubtitle,
   langEq,
+  listedSubtitleIndex,
   type PlayerSubtitleTrack,
   pickAutoSubtitleTrack,
   requiresStreamRestart,
   resolveAudioSwitch,
   resolveSubtitleTrack,
   sameSubtitleTrack,
+  sourceListingSubtitle,
 } from "@/utils/jellyfin/subtitleUtils";
 
 // String-enum values as typed literals — avoids a runtime SDK import (see subtitleUtils.ts).
@@ -1092,5 +1095,36 @@ describe("resolveAudioSwitch", () => {
         4,
       ),
     ).toEqual({ reload: true });
+  });
+});
+
+// A forced original leaves out of its source what it cannot draw.
+describe("a pick the source does not list", () => {
+  const source = (Id: string, indexes: number[]): MediaSourceInfo => ({
+    Id,
+    MediaStreams: indexes.map((Index) => sub({ Index })),
+  });
+  const item = { MediaSources: [source("source-1", [2, 3])] };
+
+  test("is off, unlike off and a sidecar, which have no stream to list", () => {
+    const streams = source("source-1", [3]).MediaStreams;
+
+    expect(listedSubtitleIndex(streams, 2)).toBe(-1);
+    expect(listedSubtitleIndex(streams, 3)).toBe(3);
+    expect(listedSubtitleIndex(streams, -1)).toBe(-1);
+    expect(listedSubtitleIndex(streams, -100)).toBe(-100);
+    // Nothing is known about the source: the pick is not called off.
+    expect(listedSubtitleIndex(undefined, 2)).toBe(2);
+  });
+
+  test("is carried from the item's own version of the source", () => {
+    const played = source("source-1", [3]);
+    // A source the item does not have, a tuner's say, stays the one.
+    const tuner = source("tuner-1", []);
+
+    expect(sourceListingSubtitle(item, played, 2)).toBe(item.MediaSources[0]);
+    expect(sourceListingSubtitle(item, played, 3)).toBe(played);
+    expect(sourceListingSubtitle(item, played, undefined)).toBe(played);
+    expect(sourceListingSubtitle(item, tuner, 2)).toBe(tuner);
   });
 });

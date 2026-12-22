@@ -215,6 +215,11 @@ const mockSeed = {
   forcedSubtitleIndices: [] as number[],
   /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
   subtitleDeliveryUrls: {} as Record<number, string>,
+  /**
+   * The stream leaves the picked subtitle out, as a forced original does with
+   * one it cannot draw; the item's own source still lists it.
+   */
+  unlisted: false,
 };
 /** Undelivered sidecars the mocked config build reports. */
 const mockDeliveryPlan: { remoteUrls: Record<number, string> } = {
@@ -265,6 +270,17 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           ...(mockNegotiation.live
             ? { Type: "TvChannel" }
             : { Type: "Episode", SeriesId: "series-1" }),
+          ...(mockSeed.unlisted && {
+            MediaSources: [
+              {
+                Id: `source-${req.itemId}`,
+                MediaStreams: [
+                  mockSeed.subtitleIndex,
+                  ...mockSeed.extraSubtitleIndices,
+                ].map((Index) => ({ Type: "Subtitle", Index })),
+              },
+            ],
+          }),
         },
         offline: req.offline,
         downloadedItem: null,
@@ -275,7 +291,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             Id: mockNegotiation.tunerSourceId ?? `source-${req.itemId}`,
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
-                mockSeed.subtitleIndex,
+                ...(mockSeed.unlisted ? [] : [mockSeed.subtitleIndex]),
                 ...mockSeed.extraSubtitleIndices,
               ].map((Index) => ({
                 Type: "Subtitle",
@@ -737,6 +753,7 @@ beforeEach(() => {
   mockSeed.extraSubtitleIndices = [];
   mockSeed.forcedSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
+  mockSeed.unlisted = false;
   mockDeliveryPlan.remoteUrls = {};
   fakeFiles.clear();
   nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
@@ -1222,6 +1239,94 @@ describe("a subtitle pick in the player", () => {
       );
     },
   );
+});
+
+// The pick is 3, the stream lists 4 alone.
+describe("a picked subtitle the stream does not list", () => {
+  beforeEach(() => {
+    mockSeed.subtitleIndex = 3;
+    mockSeed.extraSubtitleIndices = [4];
+    mockSeed.unlisted = true;
+  });
+
+  test("is reported as off", async () => {
+    const progress = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isPlaying: true }),
+    );
+    await settle();
+
+    expect(progress.mock.calls.at(-1)?.[0].SubtitleStreamIndex).toBe(
+      SUBTITLES_OFF,
+    );
+  });
+
+  test("is asked for again at another quality", async () => {
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(3);
+  });
+
+  test("is carried to the next episode from a source that lists it", async () => {
+    await mount();
+    await open("item-1");
+    mockDefaultPlaySettings.mockClear();
+
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    expect(mockDefaultPlaySettings).toHaveBeenCalledWith(
+      expect.objectContaining({ Id: "item-2" }),
+      mockSettings,
+      expect.objectContaining({
+        indexes: expect.objectContaining({ subtitleIndex: 3 }),
+        source: expect.objectContaining({
+          MediaStreams: expect.arrayContaining([
+            expect.objectContaining({ Index: 3 }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  test("counts as off for subtitles on mute", async () => {
+    const sidecar = "file:///cache/subtitles/4.srt";
+    mockSeed.subtitleDeliveryUrls = { 4: sidecar };
+    mockSettings.subtitlesOnMute = true;
+    try {
+      await mount();
+      await open("item-1");
+      nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
+
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted: true, positionSec: 5 }),
+      );
+      await settle();
+
+      expect(
+        nativePlayerMock.nativePlayerAddExternalSubtitle,
+      ).toHaveBeenCalledWith(sidecar);
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+    }
+  });
 });
 
 describe("a track change that needs another stream", () => {

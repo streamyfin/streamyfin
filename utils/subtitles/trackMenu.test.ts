@@ -43,6 +43,13 @@ describe("buildSubtitleMenu", () => {
     expect(rows[0].selected).toBe(true);
   });
 
+  // A forced original leaves out what it cannot draw, the pick with it.
+  test("marks off when the source does not list the pick", () => {
+    const rows = buildSubtitleMenu([sub(0)], { ...base, selectedIndex: 2 });
+
+    expect(rows.filter((r) => r.selected).map((r) => r.kind)).toEqual(["off"]);
+  });
+
   test("carries the stream language onto the row", () => {
     // The row is what a per-series memory write reads, so the language must
     // travel with it rather than be re-derived from a possibly-stale list.
