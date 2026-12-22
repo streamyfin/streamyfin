@@ -205,8 +205,8 @@
         "display_size_default": "Default",
         "display_size_large": "Large",
         "display_size_extra_large": "Extra large",
-        "hero_sections": "Sections in the hero carousel",
-        "hero_media_types": "Media in the hero carousel"
+        "hero_sections": "Hide sections in the hero carousel",
+        "hero_media_types": "Hide media in the hero carousel"
       },
       "network": {
         "title": "Network",
