@@ -1,11 +1,13 @@
 import Foundation
 
 /// What every message carries: the receiver re-reads the server and the token on each one.
-struct ReceiverServer {
+struct ReceiverServer: Equatable {
   let serverAddress: String
   let accessToken: String
   let userId: String
   var receiverName: String? = nil
+  /// The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name.
+  var receiverId: String? = nil
   /// Bit/s; none sends `ReceiverProtocol.uncappedBitrate`.
   var maxBitrate: Int64? = nil
 }
@@ -55,11 +57,11 @@ enum ReceiverMessage {
 
 /// Why the receiver failed a load, named after what its bus message means.
 enum ReceiverLoadError: String {
-  /// connectionerror: its PlaybackInfo request failed (network, 401, 400, 500).
+  /// connectionerror: its PlaybackInfo request or the item lookups before it failed, an unreachable server included.
   case playbackInfoFailed = "playback_info_failed"
   /// playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded.
   case playbackFailed = "playback_failed"
-  /// error: the message lacked a required field.
+  /// error: the message lacked a required field, or named a command the receiver does not know.
   case rejected
 }
 
@@ -78,9 +80,10 @@ struct ReceiverCustomData {
   var liveStreamId: String? = nil
 }
 
-/// The Jellyfin receiver's protocol (F007D354, receiver 1.3.2), as utils/cast/jellyfinReceiver.ts
-/// speaks it: both replay e2e/fixtures/receiver-protocol, so they cannot drift apart. No SDK import
-/// and no platform guard, so scripts/ios/test-receiver-protocol.sh compiles it alone.
+/// The Streamyfin receiver's protocol, kept from the Jellyfin receiver 1.3.2 it forks, as
+/// utils/cast/jellyfinReceiver.ts speaks it: both replay e2e/fixtures/receiver-protocol, so they
+/// cannot drift apart. No SDK import and no platform guard, so scripts/ios/test-receiver-protocol.sh
+/// compiles it alone.
 enum ReceiverProtocol {
   static let namespace = "urn:x-cast:com.connectsdk"
   static let fallbackName = "Chromecast"
@@ -90,6 +93,13 @@ enum ReceiverProtocol {
   /// Same value as RECEIVER_UNCAPPED_BITRATE in constants/Cast.ts.
   static let uncappedBitrate: Int64 = 120_000_000
   static let ticksPerSecond = 10_000_000.0
+
+  /// A whole count JS sent as a number (a cap, ticks): none for no number, an infinity or one below zero, which a
+  /// cap of zero would not say. Int64(Double) traps on those and past Int64, which gives the largest Int64 here.
+  static func whole(fromJs value: Double?) -> Int64? {
+    guard let value, value.isFinite, value >= 0 else { return nil }
+    return value >= Double(Int64.max) ? Int64.max : Int64(value)
+  }
 
   /// A playlist, an artist or a genre sent first plays through its children, as any folder does.
   private static let containerTypes: Set<String> = ["Playlist", "MusicArtist", "MusicGenre"]
@@ -121,6 +131,7 @@ enum ReceiverProtocol {
       "options": sent,
     ]
     if let name = server.receiverName, !name.isEmpty { message["receiverName"] = name }
+    if let id = server.receiverId, !id.isEmpty { message["receiverId"] = id }
     return message
   }
 
@@ -279,6 +290,27 @@ enum ReceiverProtocol {
   static func isContainer(_ item: ReceiverItem) -> Bool {
     containerTypes.contains(item.type ?? "") || item.isFolder
   }
+
+  /// The phase of what the TV plays (phases.json), from the media status in CastMapping's names and
+  /// what the engine holds: a load or reload on its way, the wait for the next item after an end, and
+  /// a list it can play again. An interrupted item is loading: the SDK names that idle reason for a
+  /// stream another load replaces.
+  static func phase(
+    hasMedia: Bool, playerState: String, idleReason: String, loadPending: Bool, waitingForNext: Bool, hasQueue: Bool
+  ) -> RemotePhase {
+    if loadPending || playerState == "buffering" || playerState == "loading" { return .loading }
+    switch playerState {
+    case "playing": return .playing
+    case "paused": return .paused
+    case "idle": break
+    default: return .none
+    }
+    switch idleReason {
+    case "finished": return waitingForNext ? .between : .ended
+    case "interrupted": return .loading
+    default: return hasMedia || hasQueue ? .stopped : .none
+    }
+  }
 }
 
 /// A request holding a container, refused before anything is sent: the receiver plays children it
@@ -309,6 +341,12 @@ enum ReceiverLoadOutcome {
     case .superseded: return "superseded"
     }
   }
+}
+
+/// How a load ended: settled by what the receiver reported, or never sent.
+enum CastLoadResult {
+  case settled(ReceiverLoadOutcome)
+  case notSent(String)
 }
 
 /// Settles one PlayNow from what the receiver reports, the first event winning. Sending only means

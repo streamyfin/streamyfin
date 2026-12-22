@@ -16,10 +16,12 @@ import * as BackgroundTask from "expo-background-task";
 import { Image } from "expo-image";
 import { Platform } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
+import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
+import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
 import i18n from "@/i18n";
@@ -42,6 +44,7 @@ import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
+import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -58,21 +61,27 @@ const Notifications = !Platform.isTV ? require("expo-notifications") : null;
 const JellyfinCastStopReporter = Platform.isTV
   ? null
   : require("@/components/JellyfinCastStopReporter").JellyfinCastStopReporter;
+const CastReceiverChannelSync = Platform.isTV
+  ? null
+  : require("@/components/CastReceiverChannelSync").CastReceiverChannelSync;
 const JellyfinCastSwitchCarry = Platform.isTV
   ? null
   : require("@/components/JellyfinCastSwitchCarry").JellyfinCastSwitchCarry;
 const RemoteTargetMemory = Platform.isTV
   ? null
   : require("@/components/cast/RemoteTargetMemory").RemoteTargetMemory;
+const RemotePlayerController = Platform.isTV
+  ? null
+  : require("@/components/cast/RemotePlayerController").RemotePlayerController;
 const OutputPickerActions = Platform.isTV
   ? null
   : require("@/components/cast/OutputPickerActions").OutputPickerActions;
-const CastFailureNotice = Platform.isTV
-  ? null
-  : require("@/components/cast/CastFailureNotice").CastFailureNotice;
+const isAndroidTV = Platform.isTV && Platform.OS === "android";
+const TVLaunchCover = isAndroidTV
+  ? require("@/components/tv/TVLaunchCover").TVLaunchCover
+  : null;
 
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
-import { getLocales } from "expo-localization";
 import { DarkTheme, Stack, ThemeProvider, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as TaskManager from "expo-task-manager";
@@ -234,7 +243,14 @@ function RootLayout() {
   Appearance.setColorScheme("dark");
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView
+      style={{
+        flex: 1,
+        // Keep the root view opaque on Android TV so the native launch logo in
+        // DecorView's windowBackground can never peek through after dismissal.
+        ...(isAndroidTV && { backgroundColor: TV_LAUNCH_BACKGROUND_COLOR }),
+      }}
+    >
       <JotaiProvider store={jotaiStore}>
         <ActionSheetProvider>
           <I18nextProvider i18n={i18n}>
@@ -243,6 +259,7 @@ function RootLayout() {
             <Layout />
           </I18nextProvider>
         </ActionSheetProvider>
+        {TVLaunchCover && <TVLaunchCover />}
       </JotaiProvider>
     </GestureHandlerRootView>
   );
@@ -316,8 +333,7 @@ function Layout() {
 
   // What the app is shown in, and what the plugin writes this device's
   // notifications in.
-  const language =
-    settings?.preferedLanguage ?? getLocales()[0].languageCode ?? "en";
+  const language = settings?.preferedLanguage ?? deviceAppLanguage();
 
   useAppLanguage(language, settingsLoaded, queryClient, Notifications);
 
@@ -364,17 +380,20 @@ function Layout() {
                                         {JellyfinCastStopReporter && (
                                           <JellyfinCastStopReporter />
                                         )}
+                                        {CastReceiverChannelSync && (
+                                          <CastReceiverChannelSync />
+                                        )}
                                         {JellyfinCastSwitchCarry && (
                                           <JellyfinCastSwitchCarry />
                                         )}
                                         {RemoteTargetMemory && (
                                           <RemoteTargetMemory />
                                         )}
+                                        {RemotePlayerController && (
+                                          <RemotePlayerController />
+                                        )}
                                         {OutputPickerActions && (
                                           <OutputPickerActions />
-                                        )}
-                                        {CastFailureNotice && (
-                                          <CastFailureNotice />
                                         )}
                                         <Stack>
                                           <Stack.Screen
@@ -389,14 +408,7 @@ function Layout() {
                                             name='(auth)/player'
                                             options={playerRouteOptions()}
                                           />
-                                          <Stack.Screen
-                                            name='(auth)/now-playing'
-                                            options={{
-                                              headerShown: false,
-                                              presentation: "modal",
-                                              gestureEnabled: true,
-                                            }}
-                                          />
+                                          <Stack.Screen {...nowPlayingScreen} />
                                           <Stack.Screen
                                             name='(auth)/audiobook-player'
                                             options={{

@@ -3,10 +3,16 @@ import type {
   CastDevice,
   CastMediaStatus,
   CastNativeEvents,
+  CastReceiverChannel,
   CastSessionInfo,
   CastStateValue,
   OutputPickerOptions,
   PlayServicesStateValue,
+  ReceiverChannelState,
+  ReceiverPlayRequest,
+  ReceiverServerRecord,
+  RemoteLoadResult,
+  RemotePlaybackState,
   RemoteTargetState,
   UnansweredMediaStatus,
 } from "./Cast.types";
@@ -16,6 +22,13 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   isAvailable(): boolean;
   getCastState(): CastStateValue | null;
   getPlayServicesState(): PlayServicesStateValue | null;
+  /** Null on a TV. */
+  getReceiverChannel(): ReceiverChannelState | null;
+  /** Keeps the choice natively, null to follow the build's default again. iOS applies it at the next launch;
+   * Android at once, which ends a cast in progress when the receiver changes. */
+  setReceiverChannel(
+    channel: CastReceiverChannel | null,
+  ): Promise<ReceiverChannelState | null>;
   /** Absent from the tvOS stub, and called without isAvailable() first. */
   showPlayServicesErrorDialog?(state: PlayServicesStateValue): Promise<void>;
   getDevices(): CastDevice[];
@@ -30,9 +43,31 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   /** The connected receiver's own volume, 0 to 1; the state follows what the SDK reports back. */
   setTargetVolume(level: number): Promise<void>;
   setTargetMuted(muted: boolean): Promise<void>;
-  showExpandedControls(): Promise<boolean>;
+  /** What the TV plays, as the native holder of the remote engine publishes it. */
+  getRemotePlayback(): RemotePlaybackState;
+  /** The account's server for the remote engine; null drops the engine, sending nothing to the TV. */
+  setRemoteServer(server: ReceiverServerRecord | null): Promise<void>;
+  /** Loads on the TV through the session's engine; resolves when the load settles. */
+  loadOnReceiver(
+    server: ReceiverServerRecord,
+    request: ReceiverPlayRequest,
+  ): Promise<RemoteLoadResult>;
+  /** Reloads what the TV plays under this server, from where it is; resolves once it settles, as a load. */
+  reloadOnReceiver(
+    server: ReceiverServerRecord,
+    subtitleStreamIndex: number | null,
+  ): Promise<RemoteLoadResult>;
+  /** Next or previous inside the receiver's queue, through the session's engine. */
+  skipOnReceiver(direction: "next" | "previous"): Promise<void>;
+  /** The audio track the TV plays, by Jellyfin index, through the session's engine. */
+  setRemoteAudioTrack(index: number): Promise<void>;
+  /** The subtitle the TV shows, by Jellyfin index, -1 for none, through the session's engine. */
+  setRemoteSubtitleTrack(index: number): Promise<void>;
+  /** True once for a remote player request native kept (the app started from the notification), then false. */
+  consumePendingRemotePlayerRequest(): boolean;
   /** The output sheet: true once on screen, false on a TV or a Mac, which have none. */
   presentOutputPicker(options: OutputPickerOptions): Promise<boolean>;
+  /** Closes the output sheet at once, for a player about to open over it. */
   dismissOutputPicker(): Promise<void>;
   addChannel(
     namespace: string,

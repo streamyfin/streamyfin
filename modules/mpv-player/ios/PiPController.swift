@@ -6,6 +6,9 @@ protocol PiPControllerDelegate: AnyObject {
     func pipController(_ controller: PiPController, didStartPictureInPicture: Bool)
     func pipController(_ controller: PiPController, willStopPictureInPicture: Bool)
     func pipController(_ controller: PiPController, didStopPictureInPicture: Bool)
+    #if os(iOS)
+    func pipController(_ controller: PiPController, didChangeVisibility visible: Bool)
+    #endif
     func pipController(_ controller: PiPController, restoreUserInterfaceForPictureInPictureStop completionHandler: @escaping (Bool) -> Void)
     func pipControllerPlay(_ controller: PiPController)
     func pipControllerPause(_ controller: PiPController)
@@ -19,6 +22,13 @@ final class PiPController: NSObject {
     private static weak var automaticStartOwner: PiPController?
 
     private var pipController: AVPictureInPictureController?
+    /// Kept for the controller's lifetime and only ever attached again, never
+    /// replaced: AVKit's association from the layer to its controller is cleared
+    /// when any content source for that layer is deallocated.
+    private var contentSource: AVPictureInPictureController.ContentSource?
+    #if os(iOS)
+    private var visibilityObservation: NSKeyValueObservation?
+    #endif
     private weak var sampleBufferDisplayLayer: AVSampleBufferDisplayLayer?
     
     weak var delegate: PiPControllerDelegate?
@@ -76,13 +86,44 @@ final class PiPController: NSObject {
             sampleBufferDisplayLayer: displayLayer,
             playbackDelegate: self
         )
+        self.contentSource = contentSource
         
         pipController = AVPictureInPictureController(contentSource: contentSource)
         pipController?.delegate = self
         pipController?.requiresLinearPlayback = false
+        #if os(iOS)
+        // Visibility can return without a protected-data notification.
+        visibilityObservation = pipController?.observe(\.isPictureInPictureActive, options: [.old, .new]) {
+            [weak self] _, change in
+            guard let visible = change.newValue, visible != change.oldValue else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isPictureInPictureActive == visible else { return }
+                self.delegate?.pipController(self, didChangeVisibility: visible)
+            }
+        }
+        #endif
         Logger.shared.log(
             "PiP: controller created (possible=\(pipController?.isPictureInPicturePossible ?? false))",
             type: "Info")
+    }
+
+    /// Detached, picture in picture is impossible: no button start, and nothing
+    /// published to the system for an automatic start. That is how AVKit itself
+    /// rules it out while AVPlayer plays on a second screen, and the only switch
+    /// that holds for a layer that fills its window: AVKit starts such a layer
+    /// automatically whatever `canStartPictureInPictureAutomaticallyFromInline`
+    /// says, and the system acts on the scene it last saw the layer in.
+    func setContentAttached(_ attached: Bool) {
+        #if !os(tvOS)
+        guard let pipController, let contentSource else { return }
+        let target = attached ? contentSource : nil
+        guard pipController.contentSource !== target else { return }
+        pipController.contentSource = target
+        Logger.shared.log(
+            "PiP: content source \(attached ? "attached" : "detached") "
+                + "(possible=\(pipController.isPictureInPicturePossible))",
+            type: "Info")
+        #endif
     }
 
     /// Enable/disable auto-PiP ("swipe up while playing").
@@ -104,10 +145,11 @@ final class PiPController: NSObject {
         #endif
     }
 
-    func startPictureInPicture() {
+    /// Whether AVKit was asked to start: a refusal here hears nothing back from it.
+    func startPictureInPicture() -> Bool {
         guard let pipController = pipController else {
             Logger.shared.log("PiP: start refused — controller was never created", type: "Error")
-            return
+            return false
         }
         Logger.shared.log(
             "PiP: start requested — supported=\(AVPictureInPictureController.isPictureInPictureSupported()) "
@@ -122,10 +164,11 @@ final class PiPController: NSObject {
         guard pipController.isPictureInPicturePossible else {
             Logger.shared.log(
                 "PiP: start aborted — isPictureInPicturePossible == false", type: "Error")
-            return
+            return false
         }
 
         pipController.startPictureInPicture()
+        return true
     }
     /// A live stream has nowhere to skip to: the window drops its skip
     /// buttons. Its time range follows from the duration the delegate gives.
@@ -261,3 +304,5 @@ extension PiPController: AVPictureInPictureSampleBufferPlaybackDelegate {
         completion()
     }
 }
+
+extension PiPController: PictureInPictureContentAttaching {}

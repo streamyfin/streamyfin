@@ -3,13 +3,13 @@ import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { TVDiscover } from "@/components/seerr/discover/TVDiscover";
 import { TV_SKELETON } from "@/constants/Colors";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import { getTVContentTop, useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import type { SeerrApi } from "@/hooks/useSeerr";
 import { TvSearchView } from "@/modules/tv-search";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -27,13 +27,13 @@ import {
 } from "./TVSearchTabBadges";
 import { TVSeerrSearchResults } from "./TVSeerrSearchResults";
 
-const TOP_PADDING = 100;
 // Height of the native search bar itself. The tvOS grid keyboard presents as
 // its own overlay when the field is focused, so we only reserve the bar height
 // here — not the whole keyboard. Tunable once seen on device.
 const SEARCH_AREA_HEIGHT = 250;
 const SECTION_GAP = 10;
 const SCALE_PADDING = 20;
+const noop = () => {};
 
 // Loading skeleton for TV.
 // Mirrors TVSearchSection's scaled layout (poster width, item gap, edge
@@ -126,6 +126,8 @@ interface TVSearchPageProps {
   searchType: SearchType;
   setSearchType: (type: SearchType) => void;
   showDiscover: boolean;
+  seerrApi?: SeerrApi;
+  seerrPermissions?: number;
   /** The sort of the results, given once something is typed. */
   sortButtons?: TVSearchSortButtons;
   seerrMovies?: MovieResult[];
@@ -160,22 +162,23 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
   searchType,
   setSearchType,
   showDiscover,
+  seerrApi,
+  seerrPermissions = 0,
   sortButtons,
   seerrMovies = [],
   seerrTv = [],
   seerrPersons = [],
   seerrLoading = false,
   seerrNoResults = false,
-  onSeerrMoviePress,
-  onSeerrTvPress,
-  onSeerrPersonPress,
+  onSeerrMoviePress = noop,
+  onSeerrTvPress = noop,
+  onSeerrPersonPress = noop,
   discoverSliders,
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const topInset = useTVTopInset();
   const [api] = useAtom(apiAtom);
 
   // Image URL getter for music items, drawn in a poster card
@@ -248,7 +251,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
       {/* Sticky header: search field stays pinned while results scroll below. */}
       <View
         style={{
-          paddingTop: topInset + TOP_PADDING,
+          paddingTop: getTVContentTop(insets.top),
         }}
       >
         {/* Search bar: native tvOS SwiftUI `.searchable` on Apple TV, standard
@@ -357,15 +360,17 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
         {/* Seerr/Discover Search Results */}
         {isDiscoverMode && !seerrLoading && debouncedSearch.length > 0 && (
           <TVSeerrSearchResults
+            seerrApi={seerrApi}
+            permissions={seerrPermissions}
             movieResults={seerrMovies}
             tvResults={seerrTv}
             personResults={seerrPersons}
             loading={seerrLoading}
             noResults={seerrNoResults}
             searchQuery={debouncedSearch}
-            onMoviePress={onSeerrMoviePress || (() => {})}
-            onTvPress={onSeerrTvPress || (() => {})}
-            onPersonPress={onSeerrPersonPress || (() => {})}
+            onMoviePress={onSeerrMoviePress}
+            onTvPress={onSeerrTvPress}
+            onPersonPress={onSeerrPersonPress}
           />
         )}
 

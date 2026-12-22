@@ -90,6 +90,7 @@ const streamHeaders = async (stream: {
     getDownloadedItemById: () => undefined,
     strings: {} as NativePlayerStrings,
     originalLabel: "Original",
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
     item,
@@ -200,6 +201,7 @@ describe("the native player's video output driver", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -230,6 +232,7 @@ describe("the native player's exit confirmation", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -280,6 +283,7 @@ describe("the native player's quality", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Automatique" : bitrate.key,
       item: played,
@@ -441,6 +445,7 @@ describe("the native player's quality, when the request names none", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -510,6 +515,7 @@ describe("the native player's swipe gestures", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -600,6 +606,7 @@ describe("external sidecar subtitles", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -683,6 +690,7 @@ describe("the native player's Cast button", () => {
       getDownloadedItemById: () => downloaded as never,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -725,6 +733,39 @@ describe("the native player's playback position bar", () => {
     expect(buildNativePlayerStrings(english.t).playbackPosition).toBe(
       "Playback position",
     );
+  });
+});
+
+describe("the remote player's TV button", () => {
+  test("says the session is coming back while it reconnects", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).reconnecting).toBe(
+      "Reconnecting",
+    );
+  });
+});
+
+// VoiceOver read the symbols' names, "Go To End" on previous and "Go To Start" on next.
+describe("the previous and next buttons", () => {
+  test("have a name for VoiceOver", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+    const strings = buildNativePlayerStrings(english.t);
+
+    expect([strings.previousEpisode, strings.nextEpisode]).toEqual([
+      "Previous episode",
+      "Next episode",
+    ]);
   });
 });
 

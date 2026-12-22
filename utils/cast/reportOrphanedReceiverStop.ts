@@ -14,7 +14,7 @@ import { writeErrorLog } from "@/utils/log";
 import { msToTicks } from "@/utils/time";
 
 /**
- * The official receiver only reports /Sessions/Playing/Stopped from its
+ * The Jellyfin receiver only reports /Sessions/Playing/Stopped from its
  * MEDIA_FINISHED handler. Ending the Cast session from the phone (the native
  * "Stop casting" button, the notification) closes the receiver app outright,
  * so that report never goes out: the server keeps the item "playing" until its
@@ -77,13 +77,17 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     );
   });
 
-const findPlayingReceiverSession = async ({
+/** The receiver's session on the server while it plays `itemId`: also what the remote player's technical info reads. */
+export const findPlayingReceiverSession = async ({
   api,
   userId,
   deviceName,
   itemId,
   signal,
-}: EndedReceiverSession): Promise<SessionInfoDto | undefined> => {
+}: Pick<
+  EndedReceiverSession,
+  "api" | "userId" | "deviceName" | "itemId" | "signal"
+>): Promise<SessionInfoDto | undefined> => {
   const { data } = await getSessionApi(api).getSessions(
     { activeWithinSeconds: RECEIVER_SESSION_WINDOW_SECONDS },
     { signal },

@@ -13,7 +13,6 @@ import {
 } from "react-native";
 import { Slider } from "react-native-awesome-slider";
 import { useSharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import {
@@ -38,6 +37,7 @@ import {
   DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
 } from "@/constants/Audiobooks";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useAudiobookPlayer,
   useAudiobookProgress,

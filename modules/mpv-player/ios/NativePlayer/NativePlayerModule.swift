@@ -64,16 +64,10 @@ public class NativePlayerModule: Module {
 		}
 	}
 
-	/// The remote engine a screen borrows, nil without one. Tier 1 builds (fake Cast receivers) lend a fake
-	/// TV, shut down when the screen hands it back; the engine bound to a real Cast session comes later.
-	private static func remoteEngineLease() -> RemoteEngineLease? {
-		#if os(iOS) && !targetEnvironment(macCatalyst)
-		guard RemoteTargets.fakeDevices else { return nil }
-		let fake = FakeRemoteEngine(deliver: mainQueueSchedule)
-		return RemoteEngineLease(engine: fake) { fake.shutdown() }
-		#else
-		return nil
-		#endif
+	/// Whether the holder has an engine to lend: the one it keeps with the Cast session (the fake receivers' fake
+	/// one in a tier 1 build); none without a session, or in a published build, where JS gives it no server.
+	private static var hasRemoteEngine: Bool {
+		RemotePlayback.shared.engine != nil
 	}
 
 	/// tvOS and Catalyst do not cast, so they never present the remote player.
@@ -91,13 +85,15 @@ public class NativePlayerModule: Module {
 		Events(
 			"onLoad", "onProgress", "onPlaybackStateChange", "onError",
 			"onTracksReady", "onPictureInPictureChange",
+			"onPlayerScreenChange",
 			"onTrackSelectionRequested", "onSpeedChange",
 			"onQualitySelected", "onSubtitleScaleChange",
 			"onOrientationChangeRequested",
 			"onNextEpisodeRequested", "onPreviousEpisodeRequested",
 			"onEpisodeSelected", "onPlaybackEnded", "onDismiss",
 			"onSubtitleSearchRequested", "onSubtitleDownloadRequested",
-			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested"
+			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
+			"onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed"
 		)
 
 		// MARK: - Lifecycle
@@ -140,21 +136,15 @@ public class NativePlayerModule: Module {
 		AsyncFunction("presentRemotePlayer") { (config: RemotePlayerConfigRecord, promise: Promise) in
 			let isTv = !Self.castsFromThisDevice
 			let alreadyPresented = self.presented != nil
-			let lease = !alreadyPresented && !isTv ? Self.remoteEngineLease() : nil
 			if let refusal = PresentRefusal(
-				presented: alreadyPresented, hasRemoteEngine: lease != nil, isTv: isTv
+				presented: alreadyPresented, hasRemoteEngine: Self.hasRemoteEngine, isTv: isTv
 			) {
 				promise.reject(Self.exception(for: refusal))
 				return
 			}
 			#if os(iOS)
-			// The refusal above already turned a missing lease away: this only unwraps it.
-			guard let lease else {
-				promise.reject(NoRemoteEngineException())
-				return
-			}
 			let remote = RemotePlayerSession(
-				lease: lease,
+				playback: RemotePlayback.shared,
 				emit: { [weak self] name, body in
 					self?.sendEvent(name, body)
 				},
@@ -185,6 +175,29 @@ public class NativePlayerModule: Module {
 			#endif
 		}.runOnQueue(.main)
 
+		// A new send while the remote screen is up: its whole config, in place. False when none is up.
+		AsyncFunction("updateRemotePlayer") { (config: RemotePlayerConfigRecord) -> Bool in
+			#if os(iOS)
+			return (self.presented as? RemotePlayerSession)?.update(config: config) ?? false
+			#else
+			return false
+			#endif
+		}.runOnQueue(.main)
+
+		// What the TV plays, for the remote screen's technical info panel: nothing when no remote screen is up.
+		AsyncFunction("updateRemoteTechnicalInfo") { (lines: [RemoteTechnicalLineRecord]) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.viewModel.technicalLines = lines.map { (label: $0.label, value: $0.value) }
+			#endif
+		}.runOnQueue(.main)
+
+		// What JS says of a send that failed, nil to take it away: nothing when no remote screen is up.
+		AsyncFunction("showRemotePlayerFailure") { (failure: RemotePlayerFailureRecord?) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.showFailure(failure)
+			#endif
+		}.runOnQueue(.main)
+
 		AsyncFunction("load") { (config: PlayerPresentConfigRecord, promise: Promise) in
 			guard let session = self.session else {
 				promise.reject(NoActivePlayerException())
@@ -212,6 +225,13 @@ public class NativePlayerModule: Module {
 		Function("isPresented") { () -> Bool in
 			return self.presented != nil
 		}
+
+		// iPhone and iPad: a player whose screen closed for picture in picture, back full screen.
+		AsyncFunction("showPlayer") {
+			#if os(iOS)
+			self.session?.showPlayer()
+			#endif
+		}.runOnQueue(.main)
 
 		// MARK: - Late-arriving data pushes
 
@@ -349,10 +369,23 @@ public class NativePlayerModule: Module {
 		}.runOnQueue(.main)
 
 		OnDestroy {
-			// App reload / module teardown while a player is up: tear down
-			// synchronously so the mpv handle and audio session are released.
-			self.presented?.teardownImmediately()
-			self.presented = nil
+			// App reload / module teardown while a player is up: the player is
+			// dismissed and the mpv handle and audio session released. That is
+			// UIKit work (the presented player, the external display's window),
+			// and Expo can destroy a module off the main thread. Every async
+			// function of this module runs on the main queue, so a teardown queued
+			// there still comes before anything a new JS instance asks for; mpv
+			// itself is destroyed off the main thread either way
+			// (MPVLayerRenderer.stop).
+			let teardown = {
+				self.presented?.teardownImmediately()
+				self.presented = nil
+			}
+			if Thread.isMainThread {
+				teardown()
+			} else {
+				DispatchQueue.main.async(execute: teardown)
+			}
 		}
 	}
 

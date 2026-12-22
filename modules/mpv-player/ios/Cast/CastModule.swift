@@ -24,6 +24,10 @@ public class CastModule: Module {
   // target state, and holds the module's relay weakly.
   private let remoteTargets = RemoteTargetHub.shared
   private var targetRelay: TargetRelay?
+  private var removePlaybackRelay: (() -> Void)?
+  private var removeFailureRelay: (() -> Void)?
+  // Set in OnCreate: a module gone with a JS reload stops hearing the remote player requests.
+  private var stopHearingRequests: (() -> Void)?
   // Held until the receiver answers or the wait ends: a request keeps its delegate weakly.
   private var statusRequests: [StatusRequest] = []
 
@@ -33,6 +37,15 @@ public class CastModule: Module {
     guard var record = CastRecords.mediaStatus(client?.mediaStatus), let client else { return nil }
     record["approximateStreamPosition"] = client.approximateStreamPosition()
     return record
+  }
+
+  /// What the next launch uses, and the build's default followed while nothing is chosen (Cast.types.ts).
+  private static func receiverChannelState(_ stored: String?) -> [String: String] {
+    let infoPlist = Bundle.main.infoDictionary ?? [:]
+    return [
+      "channel": CastMapping.receiverChannel(stored: stored, infoPlist: infoPlist).rawValue,
+      "defaultChannel": CastMapping.receiverChannel(stored: nil, infoPlist: infoPlist).rawValue,
+    ]
   }
 
   private func cached<T>(_ read: () -> T) -> T {
@@ -46,7 +59,8 @@ public class CastModule: Module {
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
-      "onRemoteTargetChanged", "onOutputPickerAction", "onOutputPickerDismissed"
+      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
+      "onOutputPickerDismissed", "onRemotePlayerRequested"
     )
 
     OnCreate { [weak self] in
@@ -70,17 +84,42 @@ public class CastModule: Module {
         )
       }
       presenter.onDismissed = { self?.sendEvent("onOutputPickerDismissed", [:]) }
+      // The local player's Remote; JS takes the request through consume.
+      self?.stopHearingRequests = RemotePlayerRequests.shared.listen {
+        self?.sendEvent("onRemotePlayerRequested", [:])
+      }
     }
 
     OnDestroy {
-      DispatchQueue.main.async { OutputPickerPresenter.shared.dismiss() }
+      self.stopHearingRequests?()
+      self.stopHearingRequests = nil
+      // The holder outlives a JS reload, like the hub: this instance stops hearing it.
+      let removePlaybackRelay = self.removePlaybackRelay
+      let removeFailureRelay = self.removeFailureRelay
+      DispatchQueue.main.async {
+        OutputPickerPresenter.shared.dismiss()
+        removePlaybackRelay?()
+        removeFailureRelay?()
+      }
     }
 
     OnStartObserving {
       DispatchQueue.main.async { self.ensureListening() }
     }
 
-    Function("isAvailable") { true }
+    // False when the build names no receiver for the channel in force: the context was never created.
+    Function("isAvailable") { GCKCastContext.isSharedInstanceInitialized() }
+
+    Function("getReceiverChannel") { () -> [String: String] in
+      Self.receiverChannelState(UserDefaults.standard.string(forKey: CastMapping.storedChannelKey))
+    }
+
+    // The SDK is left alone: its context is set up once per launch, so the choice applies at the next one.
+    AsyncFunction("setReceiverChannel") { (channel: String?) -> [String: String] in
+      let infoPlist = Bundle.main.infoDictionary ?? [:]
+      let stored = CastMapping.storeReceiverChannel(channel, in: UserDefaults.standard, infoPlist: infoPlist)
+      return Self.receiverChannelState(stored.rawValue)
+    }
 
     Function("getCastState") { () -> String? in
       if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
@@ -107,6 +146,57 @@ public class CastModule: Module {
       if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
       return self.remoteTargets.snapshot.toDictionary()
     }
+
+    // What the TV plays, as the holder of the remote engine publishes it.
+    Function("getRemotePlayback") { () -> [String: Any?] in
+      if self.listener == nil { DispatchQueue.main.async { self.ensureListening() } }
+      return RemotePlayback.shared.snapshot.toDictionary()
+    }
+
+    // The account's server for the remote engine: none drops the engine, sending nothing to the TV.
+    AsyncFunction("setRemoteServer") { (record: ReceiverServerRecord?) in
+      self.ensureListening()
+      RemotePlayback.shared.setServer(record?.server)
+    }.runOnQueue(.main)
+
+    // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts.
+    AsyncFunction("loadOnReceiver") { (server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, promise: Promise) in
+      self.ensureListening()
+      RemotePlayback.shared.load(server: server.server, request: request.request) { result in
+        promise.resolve(RemotePlayback.resultForJs(result))
+      }
+    }.runOnQueue(.main)
+
+    // The TV's item again where it is, under the server given: how a quality change applies its cap, and a subtitle
+    // the server just downloaded plays (nil keeps the TV's). Answered once it settles, as a load.
+    AsyncFunction("reloadOnReceiver") { (server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise) in
+      self.ensureListening()
+      RemotePlayback.shared.reload(server: server.server, subtitleStreamIndex: subtitleStreamIndex) { result in
+        promise.resolve(RemotePlayback.resultForJs(result))
+      }
+    }.runOnQueue(.main)
+
+    // The remote player's menus: a track by Jellyfin index, -1 for no subtitles.
+    AsyncFunction("setRemoteAudioTrack") { (index: Int) in
+      self.ensureListening()
+      RemotePlayback.shared.setAudioTrack(index)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setRemoteSubtitleTrack") { (index: Int) in
+      self.ensureListening()
+      RemotePlayback.shared.setSubtitleTrack(index)
+    }.runOnQueue(.main)
+
+    // Next or previous inside the receiver's queue: a list that is not a series moves there.
+    AsyncFunction("skipOnReceiver") { (direction: String) in
+      self.ensureListening()
+      guard let engine = RemotePlayback.shared.engine else { return }
+      switch direction {
+      case "next": engine.skipToNext()
+      case "previous": engine.skipToPrevious()
+      default: break
+      }
+    }.runOnQueue(.main)
 
     // False when discovery does not know the device; the state then follows the session events.
     AsyncFunction("connectToDevice") { (deviceId: String) -> Bool in
@@ -135,13 +225,8 @@ public class CastModule: Module {
       return self.cached { self.cachedSession }
     }
 
-    AsyncFunction("showExpandedControls") { () -> Bool in
-      self.ensureListening()
-      OutputPickerPresenter.shared.openRemote {
-        GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()
-      }
-      return true
-    }.runOnQueue(.main)
+    // A request kept while JS did not listen (a JS reload), given once.
+    Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.shared.consume() }
 
     // The output sheet (Cast receivers, AirPlay, this device): true once on screen, false where it cannot show.
     AsyncFunction("presentOutputPicker") { (options: [String: Any]) -> Bool in
@@ -166,8 +251,10 @@ public class CastModule: Module {
       }
     }.runOnQueue(.main)
 
+    // Its caller opens a player over the sheet (the music player after a queue moved from it): gone without
+    // animation, the sheet leaves no dismissal running under the player's presentation.
     AsyncFunction("dismissOutputPicker") {
-      OutputPickerPresenter.shared.dismiss()
+      OutputPickerPresenter.shared.dismissForPlayer()
     }.runOnQueue(.main)
 
     // The hub adds the namespace's channel to every session it is given, a resume included, so
@@ -244,7 +331,8 @@ public class CastModule: Module {
   // Main thread only: the SDK expects it, and the caches are written here alone.
   private func ensureListening() {
     CastContextBootstrap.initializeIfNeeded()
-    guard listener == nil else { return }
+    // Reached from OnStartObserving without isAvailable(): a build without a receiver has no context.
+    guard GCKCastContext.isSharedInstanceInitialized(), listener == nil else { return }
     let context = GCKCastContext.sharedInstance()
     // Before the module's own listener and before a present session is announced: whatever JS
     // sends on hearing of a session finds the hub attached to it.
@@ -255,6 +343,13 @@ public class CastModule: Module {
     let relay = TargetRelay(module: self)
     targetRelay = relay
     _ = remoteTargets.addListener(relay)
+    removePlaybackRelay = RemotePlayback.shared.addListener { [weak self] snapshot in
+      self?.sendEvent("onRemotePlaybackChanged", snapshot.toDictionary())
+    }
+    // A failure of the TV with no remote screen up, with the state it came in: JS says it.
+    removeFailureRelay = RemotePlayback.shared.addErrorListener { [weak self] error in
+      self?.sendEvent("onRemotePlaybackFailed", ["error": error, "state": RemotePlayback.shared.snapshot.toDictionary()])
+    }
     RemoteTargets.installDefault()
     context.sessionManager.add(listener)
     NotificationCenter.default.addObserver(
@@ -272,6 +367,7 @@ public class CastModule: Module {
 
   private func currentSession() -> GCKCastSession? {
     ensureListening()
+    guard GCKCastContext.isSharedInstanceInitialized() else { return nil }
     return GCKCastContext.sharedInstance().sessionManager.currentCastSession
   }
 
@@ -413,6 +509,7 @@ private class CastListener: NSObject, GCKSessionManagerListener, GCKRemoteMediaC
   }
 
   @objc func castStateDidChange() {
+    guard GCKCastContext.isSharedInstanceInitialized() else { return }
     module?.updateState(Int(GCKCastContext.sharedInstance().castState.rawValue))
   }
 
@@ -491,15 +588,31 @@ public class CastModule: Module {
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
-      "onRemoteTargetChanged", "onOutputPickerAction", "onOutputPickerDismissed"
+      "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
+      "onOutputPickerDismissed", "onRemotePlayerRequested"
     )
 
     Function("isAvailable") { false }
+    Function("getReceiverChannel") { () -> [String: String]? in nil }
+    AsyncFunction("setReceiverChannel") { (_: String?) -> [String: String]? in nil }
     Function("getCastState") { () -> String? in nil }
     Function("getPlayServicesState") { () -> String? in nil }
     Function("getDevices") { [[String: Any]]() }
     Function("getCurrentSession") { () -> [String: Any]? in nil }
     Function("getRemoteTarget") { () -> [String: Any?] in RemoteTargetSnapshot.none.toDictionary() }
+    Function("getRemotePlayback") { () -> [String: Any?] in RemotePlaybackSnapshot.none.toDictionary() }
+    Function("consumePendingRemotePlayerRequest") { false }
+    AsyncFunction("setRemoteServer") { (_: [String: Any]?) in }
+    // No Cast here: a load is never sent.
+    AsyncFunction("loadOnReceiver") { (_: [String: Any], _: [String: Any]) -> [String: Any] in
+      ["outcome": "notSent", "error": "No Cast on this platform"]
+    }
+    AsyncFunction("reloadOnReceiver") { (_: [String: Any], _: Int?) -> [String: Any] in
+      ["outcome": "notSent", "error": "No Cast on this platform"]
+    }
+    AsyncFunction("skipOnReceiver") { (_: String) in }
+    AsyncFunction("setRemoteAudioTrack") { (_: Int) in }
+    AsyncFunction("setRemoteSubtitleTrack") { (_: Int) in }
     AsyncFunction("connectToDevice") { (_: String) -> Bool in false }
     AsyncFunction("disconnect") { (_: Bool) in }
     AsyncFunction("setTargetVolume") { (_: Double) in }

@@ -1,6 +1,7 @@
 import { act, screen } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
 import { SyncPlayPanel } from "@/components/syncplay/SyncPlayPanel";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { SyncPlayProvider, useSyncPlay } from "@/providers/SyncPlayProvider";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -152,7 +153,7 @@ describe("SyncPlayPanel Performance", () => {
               Command: i % 2 ? "Pause" : "Unpause",
               When: "2030-01-01T00:00:00Z",
               EmittedAt: "2026-06-01T00:00:00Z",
-              PositionTicks: i * 10_000_000,
+              PositionTicks: i * JELLYFIN_TICKS_PER_SECOND,
             });
           }
           // A queue update mid-session reorders the rows.

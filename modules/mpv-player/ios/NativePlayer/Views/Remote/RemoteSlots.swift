@@ -31,20 +31,23 @@ private let remoteButton = CGFloat(PlayerConstants.remoteButtonSmall)
 /// Header: the chevron that closes the screen without stopping the TV, and the "more" menu.
 struct RemoteHeader: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	let model: RemoteScreenModel
 
 	var body: some View {
 		HStack(spacing: 0) {
 			RemoteChevron(viewModel: viewModel)
 			Spacer(minLength: 0)
-			RemoteMoreButton(viewModel: viewModel)
+			if model.showsMoreMenu { RemoteMoreButton(viewModel: viewModel) }
 		}
 	}
 }
 
-/// The artwork, whole, in a square of the size RemoteMetrics gives.
+/// The artwork, whole, in the box RemoteMetrics gives (a square, or couched the image's own shape); the image at
+/// `image`, its own size in the box, with its own corners. Twin: RemoteArtwork in RemoteSlots.kt.
 struct RemoteArtwork: View {
 	@ObservedObject var viewModel: PlayerViewModel
-	let size: CGFloat
+	let size: CGSize
+	let image: CGSize
 
 	var body: some View {
 		ZStack {
@@ -56,55 +59,179 @@ struct RemoteArtwork: View {
 					Color.white.opacity(0.08)
 				}
 				.scaledToFit()
+				.frame(width: image.width, height: image.height)
+				.clipShape(RoundedRectangle(cornerRadius: 8))
 			}
 		}
-		.frame(width: size, height: size)
+		.frame(width: size.width, height: size.height)
 		.clipShape(RoundedRectangle(cornerRadius: 8))
 		.accessibilityHidden(true)
 	}
 }
 
-/// Title and subtitle, left-aligned; compact keeps each to one smaller line, for the couched top bar.
-struct RemoteTitles: View {
+/// Skip the segment the TV is in, as a band across the bottom of the artwork: the artwork's whole width, so a long
+/// label in any language stays on one line (cut with an ellipsis past it; VoiceOver reads it whole). Hidden in auto
+/// mode, where the TV skips by itself, and while `allowed` is false. It fades in and out without moving the screen, the
+/// artwork being there in every layout; a failure said above it moves with it.
+struct RemoteSkipBanner: View {
 	@ObservedObject var viewModel: PlayerViewModel
-	let compact: Bool
-	// Dynamic Type: each size grows with the text style it stands for, as Android's sp do.
-	@ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 22
-	@ScaledMetric(relativeTo: .subheadline) private var compactTitleSize: CGFloat = 15
-	@ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 15
-	@ScaledMetric(relativeTo: .caption) private var compactSubtitleSize: CGFloat = 12
+	let allowed: Bool
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: compact ? 1 : 4) {
-			Text(viewModel.metadata?.title ?? "")
-				.font(.system(size: compact ? compactTitleSize : titleSize, weight: .bold))
+		let segment = allowed ? viewModel.activeSegment.flatMap { $0.skipMode == "auto" ? nil : $0 } : nil
+		ZStack {
+			if let segment {
+				RemoteArtworkBand(label: viewModel.skipLabel(for: segment.type), icon: "forward.fill") {
+					viewModel.skipActiveSegment()
+				}
+				.transition(.opacity)
+			}
+		}
+		.animation(.easeInOut(duration: 0.2), value: segment?.startSec)
+	}
+}
+
+/// A failure said on the artwork, its message over Play here when it offers it: the message stays with its button in
+/// every layout. Play here never rests with the bar: a failed send often leaves the TV stopped, the bar resting. The
+/// bands are laid out first and the message takes what height is left, cut with an ellipsis on a small artwork.
+struct RemoteFailureCard: View {
+	let message: String
+	let playHere: String?
+	let onPlayHere: () -> Void
+
+	var body: some View {
+		VStack(spacing: 0) {
+			Text(message)
+				.font(.subheadline)
 				.foregroundStyle(.white)
-				.lineLimit(compact ? 1 : 2)
-			if let subtitle = viewModel.metadata?.subtitle {
-				Text(subtitle)
-					.font(.system(size: compact ? compactSubtitleSize : subtitleSize))
-					.foregroundStyle(.white.opacity(0.7))
-					.lineLimit(compact ? 1 : 2)
+				.truncationMode(.tail)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.horizontal, 12)
+				.padding(.vertical, 8)
+				.remoteSmokedGlass()
+				.layoutPriority(-1)
+			if let playHere {
+				RemoteArtworkBand(
+					label: playHere, icon: nil, lines: PlayerConstants.remotePlayHereMaxLines, action: onPlayHere
+				)
 			}
 		}
 	}
 }
 
+/// A band across the artwork's width, the skip's and Play here's: `lines` lines, cut with an ellipsis past them.
+private struct RemoteArtworkBand: View {
+	let label: String
+	let icon: String?
+	var lines = 1
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			HStack(spacing: 6) {
+				Text(label)
+					.font(.subheadline.weight(.semibold))
+					.lineLimit(lines)
+					.multilineTextAlignment(.center)
+					.truncationMode(.tail)
+				if let icon {
+					Image(systemName: icon)
+						.font(.system(size: 12, weight: .semibold))
+						.accessibilityHidden(true)
+				}
+			}
+			.foregroundStyle(.white)
+			.padding(.horizontal, 12)
+			// Wrapped, the lines keep the message's air above and below.
+			.padding(.vertical, lines > 1 ? 8 : 0)
+			.frame(maxWidth: .infinity, minHeight: PlayerConstants.remoteSkipBannerHeight)
+			.remoteSmokedGlass()
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		// Whole, whatever the message above it leaves.
+		.fixedSize(horizontal: false, vertical: true)
+	}
+}
+
+extension View {
+	/// Smoked glass over the artwork: dark enough for white text on any image.
+	fileprivate func remoteSmokedGlass() -> some View {
+		background(Color.black.opacity(0.35))
+			.background(.ultraThinMaterial)
+			.environment(\.colorScheme, .dark)
+	}
+}
+
+/// Title and subtitle, left-aligned, two lines each at most; capsAtTop lifts them by the air above the title's
+/// capitals, so the capitals start where the slot does.
+struct RemoteTitles: View {
+	@ObservedObject var viewModel: PlayerViewModel
+	let capsAtTop: Bool
+	// Dynamic Type: each size grows with the text style it stands for, as Android's sp do.
+	@ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 22
+	@ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 15
+	private static let gap: CGFloat = 4
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: Self.gap) {
+			Text(viewModel.metadata?.title ?? "")
+				.font(.system(size: titleSize, weight: .bold))
+				.foregroundStyle(.white)
+				.lineLimit(2)
+			if let subtitle = viewModel.metadata?.subtitle {
+				Text(subtitle)
+					.font(.system(size: subtitleSize))
+					.foregroundStyle(.white.opacity(0.7))
+					.lineLimit(2)
+			}
+		}
+		// What they take past their first lines: an upright poster gives it up (RemoteMetrics.artworkBox). Under a
+		// point it is the text's rounding, not a line.
+		.background {
+			GeometryReader { box in
+				let extra = box.size.height - firstLines
+				Color.clear.preference(key: RemoteTitlesExtraKey.self, value: extra >= 1 ? extra : 0)
+			}
+		}
+		.padding(.top, capsAtTop ? -capsLift : 0)
+	}
+
+	/// The first line's box starts the font's ascender above its baseline, its capitals capHeight above it.
+	private var capsLift: CGFloat {
+		let font = UIFont.systemFont(ofSize: titleSize, weight: .bold)
+		return max(font.ascender - font.capHeight, 0)
+	}
+
+	/// The titles on one line each: the title, and the subtitle under it when there is one.
+	private var firstLines: CGFloat {
+		let title = UIFont.systemFont(ofSize: titleSize, weight: .bold).lineHeight
+		guard viewModel.metadata?.subtitle != nil else { return title }
+		return title + Self.gap + UIFont.systemFont(ofSize: subtitleSize).lineHeight
+	}
+}
+
+/// What RemoteTitles take past their first lines, which RemotePlayerRootView hands to RemoteMetrics.artworkBox.
+struct RemoteTitlesExtraKey: PreferenceKey {
+	static let defaultValue: CGFloat = 0
+
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+		value = max(value, nextValue())
+	}
+}
+
 /// The bar, the local chrome's: chapter name, the bar with its marks and thumbnail bubble, elapsed on the left,
-/// "Ends at" and the duration on the right. The local "Skip intro" sits above it, on the right.
+/// "Ends at" and the duration on the right. The segment skip is a band on the artwork, RemoteSkipBanner.
 struct RemoteBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			if let segment = viewModel.activeSegment, segment.skipMode != "auto" {
-				HStack {
-					Spacer(minLength: 0)
-					SkipSegmentButton(viewModel: viewModel, segment: segment)
-				}
-			}
 			CurrentChapterLabel(viewModel: viewModel, time: viewModel.time)
-			PlayerBottomBar(viewModel: viewModel, time: viewModel.time, showsDuration: true)
+			PlayerBottomBar(
+				viewModel: viewModel, time: viewModel.time, showsDuration: true,
+				bubbleHeight: CGFloat(PlayerConstants.remoteTrickplayBubbleHeight)
+			)
 		}
 	}
 }
@@ -113,9 +240,22 @@ struct RemoteBar: View {
 struct RemoteTransportRow: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	let layout: RemoteLayout
+	let spinner: Bool
+	let showsPreviousNext: Bool
 
 	var body: some View {
-		PlayerCenterControls(viewModel: viewModel, time: viewModel.time, style: TransportStyle(RemoteTransport.of(layout)))
+		PlayerCenterControls(
+			viewModel: viewModel, time: viewModel.time, style: TransportStyle(RemoteTransport.of(layout)), showsSpinner: spinner,
+			showsPreviousNext: showsPreviousNext
+		)
+	}
+}
+
+extension View {
+	/// A control the TV's state leaves inactive: dimmed, deaf to touches, and dimmed to VoiceOver too.
+	func remoteInert(_ inert: Bool) -> some View {
+		opacity(inert ? PlayerConstants.remoteInertOpacity : 1)
+			.disabled(inert)
 	}
 }
 
@@ -123,31 +263,40 @@ struct RemoteTransportRow: View {
 struct RemoteBottomRow: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	let targetName: String?
+	let model: RemoteScreenModel
 
 	var body: some View {
 		HStack(spacing: 0) {
 			RemoteTargetButton(viewModel: viewModel, targetName: targetName)
 			Spacer(minLength: 0)
-			RemoteTrackButtons(viewModel: viewModel)
+			RemoteTrackButtons(viewModel: viewModel, model: model)
 		}
 	}
 }
 
-/// Couched: the chevron, the titles, the TV, the track buttons and "more", in one bar across the top.
+/// Couched: the chevron on the left; the TV, the track buttons and "more" on the right, in one bar across the top.
+/// The bar reaches past the side margins by the air its end buttons have, so their ink meets the margins.
 struct RemoteTopBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	let targetName: String?
+	let model: RemoteScreenModel
 
 	var body: some View {
+		let showsMore = model.showsMoreMenu
+			&& RemoteMore.shows(chapters: viewModel.chapters.count, qualities: viewModel.qualityMenu.count)
+		let trackButtons = RemoteTrackButtons.shown(viewModel: viewModel, model: model).count
+		let ink = RemoteMetrics.topBarInkInsets(end: RemoteTopBarEnd.of(showsMore: showsMore, trackButtons: trackButtons))
 		HStack(spacing: 0) {
 			RemoteChevron(viewModel: viewModel)
-			RemoteTitles(viewModel: viewModel, compact: true)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 8)
+			Spacer(minLength: 0)
+			// A long TV name ends in an ellipsis; the buttons keep their boxes.
 			RemoteTargetButton(viewModel: viewModel, targetName: targetName)
-			RemoteTrackButtons(viewModel: viewModel)
-			RemoteMoreButton(viewModel: viewModel)
+			RemoteTrackButtons(viewModel: viewModel, model: model)
+			if showsMore { RemoteMoreButton(viewModel: viewModel) }
 		}
+		// Negative padding lays the row out wider than its place, drawn past both margins by as much.
+		.padding(.leading, -CGFloat(ink.start))
+		.padding(.trailing, -CGFloat(ink.end))
 	}
 }
 
@@ -230,12 +379,34 @@ private struct RemoteTargetButton: View {
 	}
 }
 
-/// Episodes, audio and subtitles, each when it has something to offer; subtitles light up while on.
+/// Episodes, audio and subtitles, each when it has something to offer and the player is not reduced; subtitles light
+/// up while on. Audio and subtitles rest while nothing is loaded on the TV: a track change would have nothing to act on.
 private struct RemoteTrackButtons: View {
 	@ObservedObject var viewModel: PlayerViewModel
+	let model: RemoteScreenModel
+
+	private var tracksEnabled: Bool { model.trackMenusEnabled }
+
+	/// Which buttons the screen shows: the body draws them, the couched top bar ends with the last.
+	/// Twin: trackButtons in RemoteSlots.kt.
+	struct Shown {
+		let episodes: Bool
+		let audio: Bool
+		let subtitles: Bool
+		var count: Int { [episodes, audio, subtitles].filter { $0 }.count }
+	}
+
+	static func shown(viewModel: PlayerViewModel, model: RemoteScreenModel) -> Shown {
+		Shown(
+			episodes: model.showsEpisodes && !viewModel.isSyncPlayActive && !viewModel.episodeList.isEmpty,
+			audio: model.showsTrackMenus && !viewModel.audioMenu.isEmpty,
+			subtitles: model.showsTrackMenus && !viewModel.subtitleMenu.isEmpty
+		)
+	}
 
 	var body: some View {
-		if !viewModel.isSyncPlayActive && !viewModel.episodeList.isEmpty {
+		let shown = Self.shown(viewModel: viewModel, model: model)
+		if shown.episodes {
 			Button {
 				viewModel.showEpisodeList = true
 			} label: {
@@ -243,14 +414,16 @@ private struct RemoteTrackButtons: View {
 			}
 			.accessibilityLabel(viewModel.str("episodes", "Episodes"))
 		}
-		if !viewModel.audioMenu.isEmpty {
+		if shown.audio {
 			AudioMenu(viewModel: viewModel) { ActiveIcon(systemName: "waveform", active: false) }
 				.accessibilityLabel(viewModel.str("audio", "Audio"))
+				.remoteInert(!tracksEnabled)
 		}
-		if !viewModel.subtitleMenu.isEmpty {
+		if shown.subtitles {
 			let on = RemoteActive.subtitlesOn(selectedIndex: viewModel.subtitleMenu.first(where: { $0.selected })?.jellyfinIndex)
 			SubtitleMenu(viewModel: viewModel) { ActiveIcon(systemName: "captions.bubble", active: on) }
 				.accessibilityLabel(viewModel.str("subtitles", "Subtitles"))
+				.remoteInert(!tracksEnabled)
 		}
 	}
 }

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Platform } from "react-native";
 import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -35,6 +36,13 @@ export const TVPosterSizes = {
  */
 export const TV_GRID_LOAD_MORE_DISTANCE = 600;
 
+/** Fill the first TV row quickly and mount more posters in small batches. */
+export const TVHorizontalListBatching = {
+  initialNumToRender: 5,
+  maxToRenderPerBatch: 3,
+  windowSize: 5,
+} as const;
+
 /**
  * How long, in milliseconds, focus rests on a TV Home item before the backdrop
  * and the hero switch to its art, so moving along a row does not load the art
@@ -51,14 +59,6 @@ export const TV_BACKDROP_CROSSFADE_MS = 500;
  * its scroll area there (TVBelowTabBar).
  */
 export const TV_TOP_TAB_BAR_CLEARANCE = 70;
-
-/**
- * Minimum top safe-area inset on tvOS with native tabs. Before
- * UITabBarController finishes layout, `useSafeAreaInsets().top` reports only
- * the 60pt overscan inset instead of 157pt. Flooring to this value prevents a
- * +97pt vertical layout jump and a second hero backdrop request.
- */
-export const TVOS_TAB_BAR_TOP_INSET = 157;
 
 /**
  * Base gap/spacing values in pixels.
@@ -93,6 +93,18 @@ export const TVPadding = {
   /** Hero section height as percentage of screen height (0.0 - 1.0) */
   heroHeight: 0.6,
 } as const;
+
+export function getTVContentTop(
+  topInset: number,
+  androidPadding = 100,
+): number {
+  if (!Platform.isTV) return topInset;
+
+  return (
+    topInset +
+    (Platform.OS === "ios" ? scaleSize(TVPadding.vertical) : androidPadding)
+  );
+}
 
 /**
  * Animation and interaction values.

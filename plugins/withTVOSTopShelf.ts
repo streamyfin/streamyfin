@@ -178,6 +178,17 @@ const withTVOSTopShelf: ConfigPlugin = (config) => {
       "Frameworks",
       target.uuid,
     );
+    project.addBuildPhase(
+      [],
+      "PBXResourcesBuildPhase",
+      "Resources",
+      target.uuid,
+    );
+    project.addResourceFile(
+      `${TARGET_SOURCE_DIR}/PrivacyInfo.xcprivacy`,
+      { target: target.uuid },
+      project.getFirstProject().firstProject.mainGroup,
+    );
 
     const buildConfigurations = getBuildConfigurations(
       project,

@@ -148,8 +148,12 @@ public class SystemVolumeModule: Module {
     makeVolumeView().subviews.lazy.compactMap { $0 as? UISlider }.first
   }
 
+  /// The app's own scenes only: while the player shows the video on an external
+  /// display, that display's scene is active too, and iOS may list it first.
   private static func foregroundWindow() -> UIWindow? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scenes = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .filter { $0.session.role == .windowApplication }
     let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
     return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
   }

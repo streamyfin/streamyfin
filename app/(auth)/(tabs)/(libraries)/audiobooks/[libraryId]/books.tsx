@@ -8,7 +8,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";
@@ -18,6 +17,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type AudiobookFilter,
   type AudiobookSort,

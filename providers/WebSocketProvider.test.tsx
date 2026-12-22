@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react-native";
 import type { PropsWithChildren } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import { useWebSocket } from "@/hooks/useWebsockets";
+import { appRouter } from "@/test-utils/stubModules";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
@@ -9,6 +11,10 @@ const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
 const mockQueryClient = { invalidateQueries: jest.fn() };
 
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
 jest.mock("jotai", () => ({ useAtomValue: () => mockApi }));
 jest.mock("@/providers/JellyfinProvider", () => ({ apiAtom: {} }));
 jest.mock("@/providers/NetworkStatusProvider", () => ({
@@ -212,6 +218,60 @@ test("background without native playback cancels slow retries until foreground",
   expect(view.result.current.isConnected).toBe(true);
 });
 
+test("Play subscribers receive the app state recorded at receipt", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  const release = view.result.current.retainInBackground();
+  const handler = jest.fn();
+  view.result.current.subscribe("Play", handler);
+  const data = { ItemIds: ["item-2"] };
+  try {
+    await transition("background");
+    await act(async () => {
+      latestSocket().onmessage?.({
+        data: JSON.stringify({ MessageType: "Play", Data: data }),
+      });
+    });
+  } finally {
+    await transition("active");
+    release();
+  }
+  expect(handler).toHaveBeenCalledWith(
+    data,
+    expect.objectContaining({ receivedInBackground: true }),
+  );
+});
+
+test.each(["inactive", "background"] as const)(
+  "a command received while %s cannot navigate if the app returns before React handles it",
+  async (state) => {
+    const view = await renderHook(
+      () => {
+        useWebSocket({
+          isPlaying: true,
+          isPlaybackStopped: false,
+          offline: false,
+          togglePlay: jest.fn(),
+          stopPlayback: jest.fn(),
+        });
+        return useWebSocketContext();
+      },
+      { wrapper },
+    );
+    await transition(state);
+    await act(async () => {
+      latestSocket().onmessage?.({
+        data: JSON.stringify({
+          MessageType: "GeneralCommand",
+          Data: { Name: "GoHome" },
+        }),
+      });
+      AppState.currentState = "active";
+    });
+    expect(appRouter.push).not.toHaveBeenCalled();
+    expect(view.result.current.lastMessage).toBeNull();
+  },
+);
+
 test("retained native PiP permits slow recovery, and releasing the lease stops it", async () => {
   const view = await renderHook(useWebSocketContext, { wrapper });
   const release = view.result.current.retainInBackground();
@@ -237,4 +297,25 @@ test("a reachable server rejecting upgrades is reported once while slow retries 
   await advance(60000);
   expect(TestSocket.instances).toHaveLength(8);
   expect(mockRetryExhaustion).toHaveBeenCalledTimes(1);
+});
+
+test("LibraryChanged invalidates shared filter queries alongside library items", async () => {
+  await renderHook(useWebSocketContext, { wrapper });
+  const socket = latestSocket();
+  await act(async () => socket.open());
+  await act(async () => {
+    socket.onmessage?.({
+      data: JSON.stringify({
+        MessageType: "LibraryChanged",
+        Data: { ItemsAdded: ["item-1"] },
+      }),
+    });
+  });
+  await advance(1000);
+  expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ["filters"],
+  });
+  expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ["library-items"],
+  });
 });

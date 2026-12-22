@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -55,8 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -68,22 +72,31 @@ import kotlin.math.roundToInt
 @Composable
 fun PlayerBottomBar(
     viewModel: PlayerViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // The remote screen rests the bar while the TV has nothing to seek in: TalkBack says it disabled and adjusts nothing.
+    enabled: Boolean = true,
+    // The air on each side of the track and the times; couched, the remote screen sets none, so the ink meets its column.
+    horizontalPadding: Dp = PlayerBottomBarHorizontalPadding,
+    // The trickplay bubble's height; the remote screen's is a little larger.
+    bubbleHeight: Dp = PlayerConstants.TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BottomBarContent(viewModel, modifier)
+        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight)
     }
 }
 
+/** The bar's air on each side, the local player's. */
+val PlayerBottomBarHorizontalPadding = 16.dp
+
 @Composable
-private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier) {
+private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp) {
     // A live stream has no timeline: the badge stands where a film has its
     // bar and its times.
     if (viewModel.isLive) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = horizontalPadding, vertical = 12.dp)
         ) {
             LiveBadge(
                 text = viewModel.strings.get("live"),
@@ -105,7 +118,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = horizontalPadding, vertical = 12.dp)
     ) {
         // Chapter name on the left above the scrubber
         currentChapter?.name?.let { chName ->
@@ -126,7 +139,9 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier) {
             progress = progress,
             cacheProgress = cacheProgress,
             position = position,
-            duration = duration
+            duration = duration,
+            enabled = enabled,
+            bubbleHeight = bubbleHeight,
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -177,9 +192,13 @@ private fun ScrubberBar(
     progress: Double,
     cacheProgress: Double,
     position: Double,
-    duration: Double
+    duration: Double,
+    enabled: Boolean,
+    bubbleHeight: Dp,
 ) {
     var previewThumbnail by remember { mutableStateOf<Bitmap?>(null) }
+    // Read when the drag ends: the gesture's pointerInput keeps the value it started with.
+    val dragSeeks by rememberUpdatedState(enabled)
     val currentTileIndex = if (viewModel.isScrubbing) viewModel.trickplay?.tileIndex(position) else null
 
     LaunchedEffect(viewModel.isScrubbing, currentTileIndex) {
@@ -200,7 +219,7 @@ private fun ScrubberBar(
                 contentDescription = viewModel.playbackPositionLabel
                 stateDescription = formatTimeSec(position)
                 progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue, 0f..lengthSec)
-                setProgress { viewModel.adjustPosition(toward = it) }
+                if (enabled) setProgress { viewModel.adjustPosition(toward = it) } else disabled()
             },
         contentAlignment = Alignment.CenterStart
     ) {
@@ -213,7 +232,6 @@ private fun ScrubberBar(
 
             // Width follows the trickplay thumbnail's own aspect (iOS parity),
             // so 4:3 and 2.39:1 sources aren't cropped into a 16:9 box.
-            val bubbleHeight = 84.dp
             val thumbAspect = (viewModel.trickplay?.aspectRatio ?: (16.0 / 9.0))
                 .takeIf { it.isFinite() && it > 0.0 }
                 ?.coerceIn(1.0, 2.5) ?: (16.0 / 9.0)
@@ -316,12 +334,9 @@ private fun ScrubberBar(
                                 viewModel.updateScrub(fraction * duration)
                             }
                         },
-                        onDragEnd = {
-                            viewModel.finishScrubbing(viewModel.scrubPosition)
-                        },
-                        onDragCancel = {
-                            viewModel.finishScrubbing(viewModel.scrubPosition)
-                        }
+                        onDragEnd = { viewModel.endScrubDrag(seeks = dragSeeks) },
+                        // The inert bar takes the gesture away as it disables: that cancel seeks nothing.
+                        onDragCancel = { viewModel.endScrubDrag(seeks = dragSeeks) }
                     )
                 }
         ) {
