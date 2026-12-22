@@ -61,6 +61,14 @@ struct DecoderResetBudget {
         }
     }
 
+    /// Ends the run, spent or not. Called when the app comes back to the
+    /// foreground: iOS fails the layer while decoding is not allowed (a locked
+    /// phone with the video on an external display), so those failures say
+    /// nothing about the stream. `resetsPerFile` keeps counting.
+    mutating func startNewRun() {
+        runResets = 0
+    }
+
     /// Spends one reset, or returns nil once the run or the file is spent.
     mutating func take(at now: TimeInterval) -> Reset? {
         guard runResets < Self.resetsPerRun, fileResets < Self.resetsPerFile else { return nil }
