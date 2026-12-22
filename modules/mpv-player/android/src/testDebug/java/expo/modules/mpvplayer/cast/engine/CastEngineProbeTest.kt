@@ -119,6 +119,20 @@ class CastEngineProbeTest {
         assertFalse(logs.any { "tok-123" in it })
     }
 
+    // The envelope JS sent, the Cast device's own id among it: dropped, the receiver made its DeviceId from
+    // the name, and a device proof through the probe did not show what the app does. The iOS probe keeps it.
+    @Test
+    fun theEngineItMakesCarriesTheCastDevicesOwnId() {
+        hub.attach(port)
+        val sent = SERVER.copy(receiverId = "cast-device-1")
+        val made = mutableListOf<ReceiverServer>()
+        CastEngineProbe(hub, { server -> made += server; engine(server) }, scheduler.schedule, logs::add).arm()
+        hub.send(ns, ReceiverProtocol.playNow(sent, ReceiverPlayRequest(items = listOf(ReceiverItem(id = "item-1")))).toString()) {}
+        scheduler.advance(0)
+
+        assertEquals(listOf(sent), made)
+    }
+
     // A status the SDK hands over inside the engine's start: the script started there, and the wait for
     // an item that never plays, set after the start, took the place of the run's end.
     @Test
