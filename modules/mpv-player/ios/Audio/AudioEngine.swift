@@ -521,13 +521,13 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func onRestart() {
+		var landed: Double?
 		if let target = seekTarget {
-			if let handle = mpv, let position = double(handle, "time-pos"), abs(position - target) > Self.seekLandedToleranceSeconds {
-				return
-			}
+			landed = mpv.flatMap { double($0, "time-pos") }
+			if let landed, abs(landed - target) > Self.seekLandedToleranceSeconds { return }
 			clearSeek()
 		}
-		core.onSeekDone()
+		core.onSeekDone(at: landed)
 	}
 
 	// MARK: - Events, the clock and the lock screen

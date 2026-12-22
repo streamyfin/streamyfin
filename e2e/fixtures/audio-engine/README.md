@@ -73,7 +73,7 @@ or a signal from the player, `{ "signal": ... }`:
 | `signal: fileLoaded` | `track`, `duration` |
 | `signal: position` | `seconds` |
 | `signal: buffering` | `on` |
-| `signal: seekDone` | `arrived` (true), false when the engine stopped waiting for it |
+| `signal: seekDone` | `arrived` (true), false when the engine stopped waiting for it; `at`, where it landed, the target when left out |
 | `signal: idle` | none |
 | `signal: endFile` | `eof`, `message` (an error when `eof` is false) |
 | `signal: tick` | `ms` |

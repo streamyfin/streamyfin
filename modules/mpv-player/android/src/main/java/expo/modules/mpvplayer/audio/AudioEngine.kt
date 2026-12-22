@@ -522,13 +522,14 @@ class AudioEngine internal constructor(
 
     private fun onRestart() {
         val target = seekTarget
+        var landed: Double? = null
         if (target != null) {
-            val position = mpv?.getPropertyDouble("time-pos")
-            if (position != null && abs(position - target) > SEEK_LANDED_TOLERANCE_SECONDS) return
+            landed = mpv?.getPropertyDouble("time-pos")
+            if (landed != null && abs(landed - target) > SEEK_LANDED_TOLERANCE_SECONDS) return
             seekTarget = null
             handler.removeCallbacks(seekTimeout)
         }
-        core.onSeekDone()
+        core.onSeekDone(at = landed)
     }
 
     // MARK: - Events, the clock and what the session reads

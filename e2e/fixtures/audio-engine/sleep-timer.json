@@ -436,6 +436,94 @@
       }
     },
     {
+      "name": "a seek that lands past the stop does not trip it",
+      "input": {
+        "steps": [
+          { "call": "load", "track": "a" },
+          { "signal": "fileStarted", "track": "a" },
+          { "signal": "fileLoaded", "track": "a", "duration": 90 },
+          { "call": "setStopAt", "seconds": 30 },
+          { "signal": "position", "seconds": 10 },
+          { "call": "seekTo", "seconds": 29.9 },
+          { "signal": "seekDone", "at": 30.1 },
+          { "signal": "position", "seconds": 30.2 },
+          { "signal": "position", "seconds": 31 }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "seek 29.9"]
+      }
+    },
+    {
+      "name": "a seek that lands on the stop does not trip it",
+      "input": {
+        "steps": [
+          { "call": "load", "track": "a" },
+          { "signal": "fileStarted", "track": "a" },
+          { "signal": "fileLoaded", "track": "a", "duration": 90 },
+          { "call": "setStopAt", "seconds": 30 },
+          { "signal": "position", "seconds": 10 },
+          { "call": "seekTo", "seconds": 29.9 },
+          { "signal": "seekDone", "at": 30 },
+          { "signal": "position", "seconds": 30.1 },
+          { "signal": "position", "seconds": 31 }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [],
+        "port": ["load a 0 playing", "seek 29.9"]
+      }
+    },
+    {
+      "name": "a seek asked past the stop that lands before it still trips",
+      "input": {
+        "steps": [
+          { "call": "load", "track": "a" },
+          { "signal": "fileStarted", "track": "a" },
+          { "signal": "fileLoaded", "track": "a", "duration": 90 },
+          { "call": "setStopAt", "seconds": 30 },
+          { "signal": "position", "seconds": 10 },
+          { "call": "seekTo", "seconds": 30.1 },
+          { "signal": "seekDone", "at": 29.9 },
+          { "signal": "position", "seconds": 30.2 },
+          { "signal": "position", "seconds": 31 }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [
+          { "type": "sleepTimer", "reason": "stopAt", "position": 30.2 }
+        ],
+        "port": ["load a 0 playing", "seek 30.1", "paused true"]
+      }
+    },
+    {
+      "name": "a seek back before the stop trips it once playback gets there",
+      "input": {
+        "steps": [
+          { "call": "load", "track": "a" },
+          { "signal": "fileStarted", "track": "a" },
+          { "signal": "fileLoaded", "track": "a", "duration": 90 },
+          { "call": "setStopAt", "seconds": 30 },
+          { "signal": "position", "seconds": 50 },
+          { "call": "seekTo", "seconds": 20 },
+          { "signal": "seekDone", "at": 20.1 },
+          { "signal": "position", "seconds": 29.9 },
+          { "signal": "position", "seconds": 30.1 }
+        ]
+      },
+      "expected": {
+        "only": ["sleepTimer"],
+        "events": [
+          { "type": "sleepTimer", "reason": "stopAt", "position": 30.1 }
+        ],
+        "port": ["load a 0 playing", "seek 20", "paused true"]
+      }
+    },
+    {
       "name": "a seek that never arrived leaves the stop alone",
       "input": {
         "steps": [
