@@ -46,6 +46,7 @@ const record: PendingDownload = {
   videoFileName: "show_s01e01.mp4",
   item,
   mediaSource: { Size: 100_000_000 },
+  hasContentLength: false,
   maxBitrate: { key: "Max", value: undefined },
   deviceId: "device",
 };

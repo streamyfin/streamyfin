@@ -4,6 +4,7 @@ import { toast } from "sonner-native";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
+  DownloadProgressEvent,
   DownloadStartedEvent,
 } from "@/modules";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
@@ -14,6 +15,7 @@ import { transcodedMp4 } from "@/test-utils/mp4";
 // are what says whether a completed file belongs to anything.
 const mockListeners: {
   started?: (event: DownloadStartedEvent) => void;
+  progress?: (event: DownloadProgressEvent) => void;
   complete?: (event: DownloadCompleteEvent) => Promise<void>;
   error?: (event: DownloadErrorEvent) => Promise<void>;
 } = {};
@@ -25,7 +27,10 @@ jest.mock("@/modules", () => ({
       mockListeners.started = listener;
       return { remove: () => {} };
     },
-    addProgressListener: () => ({ remove: () => {} }),
+    addProgressListener: (listener: typeof mockListeners.progress) => {
+      mockListeners.progress = listener;
+      return { remove: () => {} };
+    },
     addErrorListener: (listener: typeof mockListeners.error) => {
       mockListeners.error = listener;
       return { remove: () => {} };
@@ -126,6 +131,7 @@ const start = async (event: DownloadStartedEvent) =>
 
 beforeEach(() => {
   mockListeners.started = undefined;
+  mockListeners.progress = undefined;
   mockListeners.complete = undefined;
   mockCancelDownload.mockClear();
   clearMmkv();
@@ -358,25 +364,56 @@ describe("a completed download that is not all there", () => {
   // stream was superseded) still reports completion to native, with only
   // part of the media on disk. Finalizing it records an unplayable file as
   // downloaded; it must fail, be deleted and be reported instead.
-  it("fails a direct download cut far below its exact size", async () => {
-    savePendingDownload({
-      ...record,
-      mediaSource: { Size: 100_000_000 },
+  describe("a direct download of 2 KB, for a source of 100 MB", () => {
+    const finish = async (progress?: Partial<DownloadProgressEvent>) => {
+      savePendingDownload({ ...record, mediaSource: { Size: 100_000_000 } });
+      fakeFiles.add(VIDEO);
+      fakeFiles.setSize(VIDEO, 2048);
+      // The handler takes the card down on a timer, which would outlive the test.
+      jest.useFakeTimers();
+      const listener = await listenerFor("complete");
+      if (progress) {
+        mockListeners.progress?.({
+          taskId: 7,
+          itemId: "item-1",
+          bytesWritten: 2048,
+          totalBytes: -1,
+          progress: 0,
+          ...progress,
+        });
+      }
+      await listener(completed);
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    };
+
+    it("fails when the response had no length", async () => {
+      await finish({ totalBytes: -1 });
+
+      expect(getDownloadedItemById("item-1")).toBeUndefined();
+      expect(getPendingDownload("item-1")).toBeUndefined();
+      expect(fakeFiles.remaining()).toEqual([]);
+      // The started toast is replaced by the failure the notification carries.
+      expect(mockToastDismiss).toHaveBeenCalledWith(
+        getDownloadToastId("item-1"),
+      );
     });
-    fakeFiles.add(VIDEO);
-    fakeFiles.setSize(VIDEO, 2048);
-    // The handler takes the card down on a timer, which would outlive the test.
-    jest.useFakeTimers();
 
-    await complete(completed);
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
+    // The source was replaced by a small file since the last library scan: the HTTP stack
+    // already checked the length, and the scanned size is the one that is wrong.
+    it("is kept when the response had a length", async () => {
+      await finish({ totalBytes: 2048, progress: 1 });
 
-    expect(getDownloadedItemById("item-1")).toBeUndefined();
-    expect(getPendingDownload("item-1")).toBeUndefined();
-    expect(fakeFiles.remaining()).toEqual([]);
-    // The started toast is replaced by the failure the notification carries.
-    expect(mockToastDismiss).toHaveBeenCalledWith(getDownloadToastId("item-1"));
+      expect(getDownloadedItemById("item-1")).toBeDefined();
+      expect(fakeFiles.remaining()).toEqual([VIDEO]);
+    });
+
+    // The last events of a transfer that was cancelled and started again.
+    it("is not judged on the response of another transfer", async () => {
+      await finish({ taskId: 6, totalBytes: -1 });
+
+      expect(getDownloadedItemById("item-1")).toBeDefined();
+    });
   });
 
   // A transcode has no Content-Length and its estimate is a cap: the file's

@@ -36,8 +36,11 @@ const transcodeIncomplete = (bytes: Uint8Array, runtime?: number) => {
   fakeFiles.add(PATH);
   fakeFiles.setContent(PATH, bytes);
   return isDownloadIncomplete(new File(PATH), {
-    TranscodingUrl: "/videos/1/stream.mp4",
-    RunTimeTicks: runtime === undefined ? undefined : ticks(runtime),
+    item: {},
+    mediaSource: {
+      TranscodingUrl: "/videos/1/stream.mp4",
+      RunTimeTicks: runtime === undefined ? undefined : ticks(runtime),
+    },
   });
 };
 
@@ -182,8 +185,10 @@ describe("a transcode nothing can be proven about is kept", () => {
   });
 
   it("a file that cannot be opened", () => {
-    const source = { TranscodingUrl: "/videos/1/stream.mp4" };
-    expect(isDownloadIncomplete(new File(PATH), source)).toBe(false);
+    const mediaSource = { TranscodingUrl: "/videos/1/stream.mp4" };
+    expect(
+      isDownloadIncomplete(new File(PATH), { item: {}, mediaSource }),
+    ).toBe(false);
   });
 
   it("a file whose size cannot be read", () => {
@@ -196,26 +201,50 @@ it("measures a transcode against the version downloaded, not the item", () => {
   expect(transcodeIncomplete(transcodedMp4({ mediaSeconds: 90 }), 90)).toBe(
     false,
   );
-  const source = { TranscodingUrl: "/videos/1/stream.mp4", RunTimeTicks: 0 };
-  const file = new File(PATH);
-  expect(isDownloadIncomplete(file, source, ticks(90))).toBe(false);
-  expect(isDownloadIncomplete(file, source, ticks(600))).toBe(true);
-  expect(
-    isDownloadIncomplete(
-      file,
-      { ...source, RunTimeTicks: ticks(90) },
-      ticks(600),
-    ),
-  ).toBe(false);
+  const incomplete = (version: number, main: number) =>
+    isDownloadIncomplete(new File(PATH), {
+      item: { RunTimeTicks: ticks(main) },
+      mediaSource: {
+        TranscodingUrl: "/videos/1/stream.mp4",
+        RunTimeTicks: ticks(version),
+      },
+    });
+  expect(incomplete(0, 90)).toBe(false);
+  expect(incomplete(0, 600)).toBe(true);
+  expect(incomplete(90, 600)).toBe(false);
 });
 
-it.each([
-  [499, 1000, true],
-  [500, 1000, false],
-  [499, undefined, false],
-  [0, undefined, true],
-])("a direct download of %s bytes, for a source of %s", (bytes, Size, cut) => {
-  fakeFiles.add(PATH);
-  fakeFiles.setSize(PATH, bytes);
-  expect(isDownloadIncomplete(new File(PATH), { Size })).toBe(cut);
+describe("a direct download", () => {
+  const incomplete = (
+    bytes: number,
+    Size?: number,
+    hasContentLength?: boolean,
+  ) => {
+    fakeFiles.add(PATH);
+    fakeFiles.setSize(PATH, bytes);
+    return isDownloadIncomplete(new File(PATH), {
+      item: {},
+      mediaSource: { Size },
+      hasContentLength,
+    });
+  };
+
+  it.each([
+    [499, 1000, true],
+    [500, 1000, false],
+    [499, undefined, false],
+    [0, undefined, true],
+  ])("of %s bytes without a length, for a source of %s", (bytes, Size, cut) => {
+    expect(incomplete(bytes, Size, false)).toBe(cut);
+  });
+
+  // Size is what the last library scan saw. A source replaced since then by a much smaller file
+  // came whole, and was deleted again at every attempt.
+  it("is kept whatever the scanned size when its response had a length", () => {
+    expect(incomplete(100, 1000, true)).toBe(false);
+  });
+
+  it("is kept when nobody saw whether its response had a length", () => {
+    expect(incomplete(100, 1000, undefined)).toBe(false);
+  });
 });

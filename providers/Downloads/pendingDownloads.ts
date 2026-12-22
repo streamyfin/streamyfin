@@ -30,6 +30,11 @@ export interface PendingDownload {
   enqueuedAt: string;
   /** Native task id, known once the download actually starts. */
   taskId?: number;
+  /**
+   * Whether the response said how long it is, known from its first progress event. Kept here
+   * because a file that finished while JS was dead is judged after the relaunch.
+   */
+  hasContentLength?: boolean;
   inputUrl: string;
   /**
    * File name inside the app Documents directory. Deliberately never an absolute path — the iOS

@@ -117,6 +117,9 @@ export function useDownloadEventHandlers({
 
   // Track last logged progress per process to avoid spam
   const lastLoggedProgress = useRef<Map<string, number>>(new Map());
+  // The transfers whose record already says whether their response had a length: it does not
+  // change, and writing the record on every event would rewrite the whole store.
+  const lengthRecorded = useRef<Set<number>>(new Set());
 
   // Handle download progress events
   useEffect(() => {
@@ -153,6 +156,16 @@ export function useDownloadEventHandlers({
         const isTranscoding = !(
           event.totalBytes > 0 && Number.isFinite(event.totalBytes)
         );
+
+        if (
+          !lengthRecorded.current.has(event.taskId) &&
+          getPendingDownload(processId)?.taskId === event.taskId
+        ) {
+          lengthRecorded.current.add(event.taskId);
+          updatePendingDownload(processId, {
+            hasContentLength: !isTranscoding,
+          });
+        }
 
         // Calculate total size - use actual from server or estimate from bitrate
         let estimatedTotalBytes: number | undefined;
@@ -248,13 +261,7 @@ export function useDownloadEventHandlers({
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
           );
 
-          if (
-            isDownloadIncomplete(
-              videoFile,
-              record.mediaSource,
-              record.item.RunTimeTicks,
-            )
-          ) {
+          if (isDownloadIncomplete(videoFile, record)) {
             writeToLog("WARN", "Downloaded file is cut short", {
               bytes: videoFileSize,
             });

@@ -179,13 +179,7 @@ export function useDownloadReconciliation({
           ? new File(Paths.document, record.videoFileName)
           : undefined;
         if (file?.exists && (file.size ?? 0) > 0) {
-          if (
-            isDownloadIncomplete(
-              file,
-              record.mediaSource,
-              record.item.RunTimeTicks,
-            )
-          ) {
+          if (isDownloadIncomplete(file, record)) {
             writeToLog("WARN", "Downloaded file is cut short", {
               bytes: file.size,
             });

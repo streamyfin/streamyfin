@@ -1,4 +1,3 @@
-import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { type File, type FileHandle, FileMode } from "expo-file-system";
 import {
   DOWNLOAD_MEDIA_MAX_BOX_BYTES,
@@ -8,6 +7,7 @@ import {
   DOWNLOAD_MISSING_MEDIA_SECONDS,
 } from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import type { PendingDownload } from "@/providers/Downloads/pendingDownloads";
 import { logAndCaptureError } from "@/utils/log";
 
 // Everything below reads an MP4 through DataView on purpose: a structure that lies about its
@@ -158,19 +158,21 @@ function lacksMedia(handle: FileHandle, size: number, runtime?: number) {
  * Content-Length that ends early ends as cleanly as a whole one. A file nothing can be proven
  * about is not incomplete, since the answer deletes it.
  *
- * A direct download is the source file, so its Size is the measure. A transcode has none: its
- * bitrate is a cap that a complete encode can stay far below, so the file itself is read.
+ * A direct download is the source file, so its Size is the measure, and only when the response
+ * is known to have had no length: with one, the HTTP stack already failed a short body, and Size
+ * is as old as the last library scan. A transcode has no size: its bitrate is a cap that a
+ * complete encode can stay far below, so the file itself is read.
  *
  * Synchronous on purpose: the caller settles the download in the same turn, so no other event
  * can settle it in between, and iOS cannot suspend the app halfway through.
  */
 export function isDownloadIncomplete(
   file: File,
-  mediaSource: Pick<
-    MediaSourceInfo,
-    "Size" | "TranscodingUrl" | "RunTimeTicks"
-  >,
-  itemRunTimeTicks?: number | null,
+  {
+    item,
+    mediaSource,
+    hasContentLength,
+  }: Pick<PendingDownload, "item" | "mediaSource" | "hasContentLength">,
 ): boolean {
   let handle: FileHandle | undefined;
   try {
@@ -179,10 +181,13 @@ export function isDownloadIncomplete(
     if (size === null) return false;
     if (size === 0) return true;
     if (!mediaSource.TranscodingUrl) {
-      return size < (mediaSource.Size ?? 0) * DOWNLOAD_MIN_COMPLETION_FRACTION;
+      return (
+        hasContentLength === false &&
+        size < (mediaSource.Size ?? 0) * DOWNLOAD_MIN_COMPLETION_FRACTION
+      );
     }
     // The item describes its main version, which can be another cut than the one downloaded.
-    const ticks = mediaSource.RunTimeTicks || itemRunTimeTicks || 0;
+    const ticks = mediaSource.RunTimeTicks || item.RunTimeTicks || 0;
     return lacksMedia(handle, size, ticks / JELLYFIN_TICKS_PER_SECOND);
   } catch (error) {
     logAndCaptureError("Checking a finished download failed", error);
