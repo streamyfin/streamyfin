@@ -1066,6 +1066,8 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		container.contentsGravity = _isZoomedToFill ? .resizeAspectFill : .resizeAspect
 		if pictureInPictureHandoffPhase == .waiting {
 			displayLayer.backgroundColor = nil
+			// Or Core Animation shows an HDR frame in SDR.
+			container.wantsExtendedDynamicRangeContent = displayLayer.wantsExtendedDynamicRangeContent
 		}
 		// The host's layout reads `displayLayerOpacity`, so it cannot show the layer meanwhile.
 		displayLayer.opacity = phase.keepsLayerAside ? 0 : 1
@@ -1086,6 +1088,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		displayLayer.opacity = 1
 		displayLayer.backgroundColor = UIColor.black.cgColor
 		displayLayer.superlayer?.contents = nil
+		if #available(iOS 17.0, *) {
+			displayLayer.superlayer?.wantsExtendedDynamicRangeContent = false
+		}
 		CATransaction.commit()
 	}
 

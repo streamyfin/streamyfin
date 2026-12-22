@@ -253,6 +253,23 @@ describe("iOS picture in picture handoff cut short", () => {
     );
   });
 
+  // Without it Core Animation brings an HDR frame down to SDR, and the picture
+  // changes brightness while the snapshot is up.
+  test("shows the snapshot in the video layer's dynamic range", () => {
+    const tick = withoutComments(
+      methodSection("func pictureInPictureHandoffTick() {", "\n\t}"),
+    );
+    const finish = withoutComments(
+      methodSection("private func finishPictureInPictureHandoff() {", "\n\t}"),
+    );
+    expect(tick).toContain(
+      "container.wantsExtendedDynamicRangeContent = displayLayer.wantsExtendedDynamicRangeContent",
+    );
+    expect(finish).toContain(
+      "displayLayer.superlayer?.wantsExtendedDynamicRangeContent = false",
+    );
+  });
+
   // The native player loads the next item on the same engine, with no destroy():
   // the last frame of the previous one would stay over it.
   test("ends it when another source replaces the one it shows", () => {
