@@ -124,7 +124,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     },
   ],
   [
-    "a narrow iPad window keeps its side margins",
+    "a 400 wide iPad window with its tabs on top keeps the side margins",
     pad(400),
     {
       kind: "centered",
