@@ -127,6 +127,18 @@ export function pendingDownloadFileUri(record: PendingDownload): string {
 }
 
 /**
+ * Whether a native transfer to `filePath` is the one `record` waits for. The item id alone does
+ * not tell: one version of an item can be cancelled and another started before native has let go
+ * of the first. Only the name counts, since an update can move the iOS container.
+ */
+export function isTransferOf(
+  record: PendingDownload,
+  filePath: string,
+): boolean {
+  return filePath.split("/").pop() === record.videoFileName;
+}
+
+/**
  * Turns a pending record into a permanent downloads-database entry and removes the record.
  *
  * `isTranscoded` can be passed when the live progress events already told us (no Content-Length);

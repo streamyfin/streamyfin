@@ -29,6 +29,7 @@ import {
 } from "../notifications";
 import {
   getPendingDownload,
+  isTransferOf,
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
@@ -208,10 +209,13 @@ export function useDownloadEventHandlers({
         if (!itemId) return;
 
         const record = getPendingDownload(itemId);
-        // The record belongs to another transfer when it is waiting on a different task: the
-        // item was cancelled and started again before the first transfer reported back.
+        // The record belongs to another transfer when it is waiting on a different task or file:
+        // the item was cancelled and started again before the first transfer reported back. A
+        // record still in the queue has no task id, only the file tells then.
         const isStale =
-          record?.taskId !== undefined && record.taskId !== event.taskId;
+          !!record &&
+          ((record.taskId !== undefined && record.taskId !== event.taskId) ||
+            !isTransferOf(record, event.filePath));
         if (!record || isStale) {
           // Either the download was finalized before this event arrived (reconciliation does
           // that), or it was cancelled while it finished and its video is now a leftover.

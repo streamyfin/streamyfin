@@ -10,6 +10,7 @@ import { finishDownload } from "../finishDownload";
 import {
   getPendingDownload,
   getPendingDownloads,
+  isTransferOf,
   type PendingDownload,
   pendingDownloadFileUri,
   removePendingDownload,
@@ -121,16 +122,15 @@ export function useDownloadReconciliation({
         // in-flight download as lost or completed.
         logAndCaptureError("Querying native downloads failed", error);
       }
-      const nativeByItemId = new Map(
-        active
-          .filter((download) => download.itemId)
-          .map((download) => [download.itemId as string, download]),
-      );
 
       const restored: JobStatus[] = [];
 
       for (const record of pending) {
-        const nativeTask = nativeByItemId.get(record.itemId);
+        const nativeTask = active.find(
+          ({ itemId, destinationPath }) =>
+            itemId === record.itemId &&
+            (!destinationPath || isTransferOf(record, destinationPath)),
+        );
 
         if (nativeTask?.state === "queued") {
           // A queued task hasn't sent its request yet, and the headers it was

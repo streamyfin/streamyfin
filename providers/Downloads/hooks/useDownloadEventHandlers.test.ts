@@ -203,6 +203,99 @@ describe("a completed download whose record waits on another task", () => {
   });
 });
 
+// Another version of the item has a file of its own. A queued record has no task id to tell the
+// two transfers apart, so the first one's completion finished the second, whose video was not there.
+describe("a completed download of another version than the record's", () => {
+  const OTHER_VERSION = `${DOCUMENTS}/item-1.source-1.mp4`;
+  const late: DownloadCompleteEvent = {
+    ...completed,
+    filePath: "/documents/item-1.source-1.mp4",
+  };
+  const queued: PendingDownload = {
+    ...record,
+    status: "queued",
+    taskId: undefined,
+    videoFileName: "item-1.source-2.mp4",
+    item: { ...item, SeriesId: "series-1" },
+  };
+
+  it("leaves the queued record waiting and removes the leftover", async () => {
+    fakeFiles.add(OTHER_VERSION);
+    savePendingDownload(queued);
+
+    await complete(late);
+
+    expect(getPendingDownload("item-1")).toEqual(queued);
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  it("keeps the finished copy the queued one is going to replace", async () => {
+    fakeFiles.add(VIDEO, OTHER_VERSION);
+    finalizePendingDownload(
+      { ...record, itemId: "item-2", item: { ...queued.item, Id: "item-2" } },
+      1024,
+    );
+    savePendingDownload(queued);
+
+    await complete(late);
+
+    expect(getDownloadedItemById("item-2")).toBeDefined();
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  it("keeps its own file while a finished download is on it", async () => {
+    fakeFiles.add(OTHER_VERSION);
+    finalizePendingDownload(
+      { ...queued, videoFileName: "item-1.source-1.mp4" },
+      1024,
+    );
+    savePendingDownload(queued);
+
+    await complete(late);
+
+    expect(getPendingDownload("item-1")).toEqual(queued);
+    expect(getDownloadedItemById("item-1")?.videoFileName).toBe(
+      "item-1.source-1.mp4",
+    );
+    expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  it("keeps its own file while another queued download is going to write it", async () => {
+    fakeFiles.add(OTHER_VERSION);
+    savePendingDownload(queued);
+    savePendingDownload({
+      ...queued,
+      itemId: "item-2",
+      videoFileName: "item-1.source-1.mp4",
+    });
+
+    await complete(late);
+
+    expect(getPendingDownload("item-1")).toEqual(queued);
+    expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  // An update can move the app's container on iOS, and the name was made from the title then.
+  it("does not mistake an older name in an older container for one", async () => {
+    fakeFiles.add(VIDEO);
+    savePendingDownload({ ...record, taskId: undefined });
+    jest.useFakeTimers();
+
+    await complete({
+      ...completed,
+      filePath: "/old-container/Documents/show_s01e01.mp4",
+    });
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-1")?.videoFileName).toBe(
+      "show_s01e01.mp4",
+    );
+  });
+});
+
 describe("a download that starts", () => {
   // A cancel of a queued download only has the queue to try. When native had just taken the
   // download out of it, the cancel found nothing, the record went, and the transfer ran to the
