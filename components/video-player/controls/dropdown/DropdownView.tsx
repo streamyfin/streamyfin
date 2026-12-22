@@ -31,6 +31,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import { playerQualityOptions } from "@/utils/bitrate";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
+import { listedSubtitleIndex } from "@/utils/jellyfin/subtitleUtils";
 import { usePlayerContext } from "../contexts/PlayerContext";
 import { useVideoContext } from "../contexts/VideoContext";
 import { PlaybackSpeedScope } from "../utils/playback-speed-settings";
@@ -251,6 +252,12 @@ const DropdownView = ({
     offline: isOffline,
     downloaded: downloadedItem?.userData,
   });
+  // The pick as in effect. The route keeps one the source does not list, and a
+  // quality change below carries it over.
+  const listedSubtitle = listedSubtitleIndex(
+    mediaSource?.MediaStreams,
+    selected.subtitleIndex,
+  );
 
   // Use ref to track playbackPosition without causing re-renders
   const playbackPositionRef = useRef(playbackPosition);
@@ -339,7 +346,7 @@ const DropdownView = ({
           type: "radio" as const,
           label: sub.name,
           value: sub.index.toString(),
-          selected: selected.subtitleIndex === sub.index,
+          selected: listedSubtitle === sub.index,
           onPress: () => sub.setTrack(),
         })),
       });
@@ -427,7 +434,7 @@ const DropdownView = ({
     changeBitrate,
     subtitleTracksKey,
     audioTracksKey,
-    selected.subtitleIndex,
+    listedSubtitle,
     selected.audioIndex,
     settings.subtitleSize,
     pluginSettings?.subtitleSize?.locked,
