@@ -876,6 +876,7 @@ test("goes on reading once a background refresh is done", async () => {
 });
 
 describe("the letters on TV", () => {
+  type BackPressHandler = Parameters<typeof BackHandler.addEventListener>[1];
   const ROW = CARD_HEIGHT + 20;
   /** N1 is the 118th of 234 movies: the sixth in the 17th row of seven. */
   const N_ROW = 16 * ROW;
@@ -891,7 +892,7 @@ describe("the letters on TV", () => {
     const scrollToOffset = jest
       .spyOn(FlatList.prototype, "scrollToOffset")
       .mockImplementation(() => {});
-    const handlers: (() => boolean | null | undefined)[] = [];
+    const handlers: BackPressHandler[] = [];
     jest
       .spyOn(BackHandler, "addEventListener")
       .mockImplementation((_event, handler) => {
@@ -919,7 +920,10 @@ describe("the letters on TV", () => {
       api,
       pick,
       scrollToOffset,
-      pressBack: () => act(async () => handlers.at(-1)?.()),
+      pressBack: () =>
+        act(async () =>
+          handlers.at(-1)?.({ type: "hardwareBackPress", timeStamp: 0 }),
+        ),
       focusRequest: () =>
         libraryList().props.ListHeaderComponent.props.focusRequest,
     };

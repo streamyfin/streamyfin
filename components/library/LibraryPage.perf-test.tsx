@@ -1,12 +1,12 @@
 import type { FlashListProps } from "@shopify/flash-list";
-import { act, screen } from "@testing-library/react-native";
+import { act, screen, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import LibraryPage from "@/app/(auth)/(tabs)/(libraries)/[libraryId]";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { reachListEnd } from "@/test-utils/lists";
+import { listData, scrollListTo } from "@/test-utils/lists";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
@@ -19,8 +19,8 @@ import {
 // id, so the scenario's library has a real one.
 const mockLibraryId = "f137a2dd21bbc1b99aa5c0f6bf02a805";
 
-// FlashList's Jest layout can trigger onEndReached before any scroll.
-// Keep the real list and let reachListEnd invoke the wrapper's handler.
+// FlashList reports what is on the screen by a timer of its own. Keep the real
+// list and let scrollListTo invoke the wrapper's handler.
 jest.mock("@shopify/flash-list", () => {
   const actual = jest.requireActual<typeof import("@shopify/flash-list")>(
     "@shopify/flash-list",
@@ -28,7 +28,7 @@ jest.mock("@shopify/flash-list", () => {
   return {
     ...actual,
     FlashList: <T,>(props: FlashListProps<T>) => (
-      <actual.FlashList {...props} onEndReached={undefined} />
+      <actual.FlashList {...props} onViewableItemsChanged={undefined} />
     ),
   };
 });
@@ -60,9 +60,6 @@ jest.mock(
 );
 jest.mock("@/hooks/useRefreshLibraryOnFocus", () => ({
   useRefreshLibraryOnFocus: () => {},
-}));
-jest.mock("@/hooks/useOrientation", () => ({
-  useOrientation: () => ({ isLandscape: false, orientation: 1 }),
 }));
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "10.9.0",
@@ -125,11 +122,11 @@ describe("LibraryPage Performance", () => {
         });
         await screen.findByText("Movie 0");
 
-        // 3. Append a page
+        // 3. Fill the places after the first page
+        await waitFor(() => expect(listData()).toHaveLength(100));
         expect(screen.queryByText("Movie 36")).toBeNull();
-        await reachListEnd();
+        await scrollListTo(20, 35);
 
-        // Wait for appended page item
         await screen.findByText("Movie 36");
       },
     });
