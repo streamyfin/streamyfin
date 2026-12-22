@@ -13,9 +13,11 @@ import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { clearMmkv } from "@/test-utils/mmkv";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
+import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
 import { store } from "@/utils/store";
 
 let mockParams: Record<string, string> = {};
@@ -324,6 +326,49 @@ describe("Controls, moving to the next episode", () => {
       expect.objectContaining({ itemId: "ep2", subtitleIndex: "2" }),
     );
   });
+
+  // The series memory asks for French. The full track is a .sup next to the video on the server, which the download
+  // did not take: chosen, nothing showed and the menu had no row checked.
+  test("takes the forced track a download holds over the full one it lacks", async () => {
+    const track = (Index: number, extra: object) => ({
+      ...subtitle(Index, "fre"),
+      ...extra,
+    });
+    mockDownloads = {
+      ep2: {
+        mediaSource: {
+          ...release("ep2-source"),
+          MediaStreams: [
+            video,
+            audio,
+            track(2, { IsExternal: true, DeliveryMethod: "Encode" }),
+            track(3, { IsForced: true, DeliveryMethod: "Embed" }),
+          ],
+        },
+        userData: {
+          audioStreamIndex: 1,
+          subtitleStreamIndex: -1,
+          isTranscoded: false,
+        },
+      },
+    };
+    rememberSeriesTrack("series-1", { subtitleLang: "fre" });
+
+    try {
+      const next = await advanceFrom({
+        offline: "true",
+        audioIndex: "",
+        subtitleIndex: "",
+      });
+
+      expect(next).toEqual(
+        expect.objectContaining({ itemId: "ep2", subtitleIndex: "3" }),
+      );
+    } finally {
+      clearMmkv();
+    }
+  });
+
   // The next episode was downloaded as the second server version, a remux
   // with an extra audio track: its subtitles are numbered one higher than on
   // the first version, which the carry-over used to be resolved against.

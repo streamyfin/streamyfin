@@ -1250,6 +1250,63 @@ describe("a subtitle pick in the player", () => {
   );
 });
 
+// The next download plays its own file: another version than the server's first here, without its .sup.
+test("the next download's subtitle is chosen among those its menu lists", async () => {
+  const stream = (Index: number, extra: object) => ({
+    Type: "Subtitle",
+    Index,
+    ...extra,
+  });
+  const download = {
+    item: mockNextEpisode,
+    mediaSource: {
+      Id: "downloaded-version",
+      MediaStreams: [
+        { Type: "Audio", Index: 1 },
+        stream(2, { IsExternal: true, DeliveryMethod: "Encode" }),
+        stream(3, { IsForced: true, DeliveryMethod: "Embed" }),
+      ],
+    },
+    userData: {
+      audioStreamIndex: 1,
+      subtitleStreamIndex: 3,
+      isTranscoded: false,
+    },
+  };
+  mockDownloadUtils = {
+    ...mockDownloads,
+    getDownloadedItemById: (id: string) =>
+      id === "item-2" ? download : undefined,
+  } as unknown as typeof mockDownloads;
+  try {
+    await mount();
+    await act(async () => {
+      await player.presentFromRequest({ itemId: "item-1", offline: true });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.presented[0] }),
+    );
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 60,
+      }),
+    );
+    await settle();
+  } finally {
+    mockDownloadUtils = mockDownloads;
+  }
+
+  expect(mockDefaultPlaySettings).toHaveBeenCalledTimes(1);
+  expect(mockDefaultPlaySettings.mock.calls[0][0]).toMatchObject({
+    Id: "item-2",
+    MediaSources: [
+      { Id: "downloaded-version", MediaStreams: [{ Index: 1 }, { Index: 3 }] },
+    ],
+  });
+});
+
 describe("a track change that needs another stream", () => {
   test("asks for it at the cap the stream plays at", async () => {
     await mount();

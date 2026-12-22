@@ -132,6 +132,7 @@ import {
   canHandleRemoteCommand,
   canPlayRemotely,
 } from "@/utils/directPlayer/remoteCommands";
+import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
 import {
@@ -522,6 +523,10 @@ const NativePlayerProviderInner: React.FC<{
   const { isConnected } = useNetworkStatus();
   const { lockOrientation, unlockOrientation } = useOrientation();
   const downloadUtils = useDownload();
+  // A new object on every progress of a download: a ref keeps the episode
+  // change, and the listeners that use it, as they are.
+  const downloadUtilsRef = useRef(downloadUtils);
+  downloadUtilsRef.current = downloadUtils;
   const revalidateProgressCache = useInvalidatePlaybackProgressCache();
   const { subscribe, clearLastMessage, retainInBackground } =
     useWebSocketContext();
@@ -1910,18 +1915,29 @@ const NativePlayerProviderInner: React.FC<{
       const currentSettings = settingsRef.current;
       if (!currentSettings || !target.Id) return;
 
+      // Offline the target plays its own file, which can be another version
+      // than the server's first and lack some of its subtitles.
+      const download = session.offline
+        ? downloadUtilsRef.current.getDownloadedItemById(target.Id)
+        : undefined;
       const {
         mediaSource: newMediaSource,
         audioIndex: defaultAudioIndex,
         subtitleIndex: defaultSubtitleIndex,
-      } = getDefaultPlaySettings(target, currentSettings, {
-        indexes: {
-          subtitleIndex: session.currentSubtitleIndex,
-          audioIndex: session.currentAudioIndex,
+      } = getDefaultPlaySettings(
+        download?.mediaSource
+          ? { ...target, MediaSources: [listedMediaSource(download)] }
+          : target,
+        currentSettings,
+        {
+          indexes: {
+            subtitleIndex: session.currentSubtitleIndex,
+            audioIndex: session.currentAudioIndex,
+          },
+          source: session.stream.mediaSource,
+          offline: session.offline,
         },
-        source: session.stream.mediaSource,
-        offline: session.offline,
-      });
+      );
 
       const req: PlayRequest = {
         itemId: target.Id,
