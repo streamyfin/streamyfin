@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,9 +77,11 @@ fun PlayerBottomBar(
     enabled: Boolean = true,
     // The air on each side of the track and the times; couched, the remote screen sets none, so the ink meets its column.
     horizontalPadding: Dp = PlayerBottomBarHorizontalPadding,
+    // The trickplay bubble's height; the remote screen's is a little larger.
+    bubbleHeight: Dp = PlayerConstants.TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BottomBarContent(viewModel, modifier, enabled, horizontalPadding)
+        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight)
     }
 }
 
@@ -86,7 +89,7 @@ fun PlayerBottomBar(
 val PlayerBottomBarHorizontalPadding = 16.dp
 
 @Composable
-private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp) {
+private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp) {
     // A live stream has no timeline: the badge stands where a film has its
     // bar and its times.
     if (viewModel.isLive) {
@@ -138,6 +141,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
             position = position,
             duration = duration,
             enabled = enabled,
+            bubbleHeight = bubbleHeight,
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -190,6 +194,7 @@ private fun ScrubberBar(
     position: Double,
     duration: Double,
     enabled: Boolean,
+    bubbleHeight: Dp,
 ) {
     var previewThumbnail by remember { mutableStateOf<Bitmap?>(null) }
     // Read when the drag ends: the gesture's pointerInput keeps the value it started with.
@@ -227,7 +232,6 @@ private fun ScrubberBar(
 
             // Width follows the trickplay thumbnail's own aspect (iOS parity),
             // so 4:3 and 2.39:1 sources aren't cropped into a 16:9 box.
-            val bubbleHeight = 84.dp
             val thumbAspect = (viewModel.trickplay?.aspectRatio ?: (16.0 / 9.0))
                 .takeIf { it.isFinite() && it > 0.0 }
                 ?.coerceIn(1.0, 2.5) ?: (16.0 / 9.0)

@@ -36,7 +36,7 @@ The downloads module is structured with a clean separation of concerns:
 When a video download completes, the following are automatically downloaded:
 
 1. **Trickplay Images** - Preview thumbnail sheets for video scrubbing
-2. **Subtitles** - External subtitle files (for non-transcoded content)
+2. **Subtitles** - The server's text subtitle files: those kept next to the source, and, for a transcoded download, the ones the transcode cannot hold. An original file keeps its embedded subtitles inside it
 3. **Cover Images** - Primary item images and series images
 4. **Segments** - Intro and credit skip timestamps
 
