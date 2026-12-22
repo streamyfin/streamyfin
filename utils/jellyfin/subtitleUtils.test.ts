@@ -10,6 +10,7 @@ import {
   getMpvAudioId,
   isExternalSubtitle,
   langEq,
+  type PlayerAudioTrack,
   type PlayerSubtitleTrack,
   pickAutoSubtitleTrack,
   playerAudioRowIndex,
@@ -1565,5 +1566,62 @@ describe("withPlayerAudioTracks", () => {
     );
     const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
     expect(audio.filter((s) => s.IsDefault).map((s) => s.Index)).toEqual([1]);
+  });
+
+  // mpv drops an "und" tag, so the track of such a stream is the one at its
+  // position; an untagged track elsewhere is often a commentary.
+  it.each(["und", "mis", "mul", "zxx"])(
+    "keeps a listed stream tagged %s at its own position",
+    (Language) => {
+      const merged = withPlayerAudioTracks(
+        { MediaStreams: [{ Type: "Audio", Index: 1, Language }] },
+        [{ lang: "fre" }, { title: "Commentary" }],
+      );
+      expect(
+        merged.MediaStreams?.filter((s) => s.Type === "Audio").map((s) => [
+          s.Index,
+          s.Language,
+        ]),
+      ).toEqual([
+        [1, "fre"],
+        [PLAYER_AUDIO_INDEX_BASE + 1, undefined],
+      ]);
+    },
+  );
+
+  // The next episode's track is found by the server's own code for the
+  // language, and mpv can read "fr" where the server says "fre".
+  it("keeps the server's code for a track of the listed stream's language", () => {
+    const merged = withPlayerAudioTracks(
+      { MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }] },
+      [{ lang: "fr" }, { lang: "eng" }],
+    );
+    expect(merged.MediaStreams?.map((s) => s.Language)).toEqual(["fre", "eng"]);
+  });
+
+  const labels = (found: PlayerAudioTrack[]) =>
+    withPlayerAudioTracks({ MediaStreams: [] }, found).MediaStreams?.map(
+      (s) => s.DisplayTitle,
+    );
+
+  it("tells apart tracks that share a title, and leaves the others alone", () => {
+    expect(
+      labels([
+        { title: "DTS 5.1", lang: "eng", codec: "dts", channels: 6 },
+        { title: "DTS 5.1", lang: "fre", codec: "dts", channels: 6 },
+        { title: "VFQ", lang: "fre", codec: "dts", channels: 6 },
+      ]),
+    ).toEqual([
+      "DTS 5.1 - eng - 6 ch - Default",
+      "DTS 5.1 - fre - 6 ch",
+      "VFQ",
+    ]);
+  });
+
+  it("names a track with no title and no language by its format", () => {
+    expect(labels([{ lang: "eng" }, { codec: "eac3", channels: 6 }])).toEqual([
+      "eng",
+      "Dolby Digital+ - 6 ch",
+    ]);
   });
 });

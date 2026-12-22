@@ -18,6 +18,10 @@ import type {
   SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
+import {
+  fullAudioTitle,
+  UNSHOWN_LANGUAGE_CODES,
+} from "@/utils/jellyfin/trackLabel";
 
 // "External" is the value of SubtitleDeliveryMethod.External. Compared as a typed
 // literal so this util needs no *runtime* import of the SDK barrel — which pulls in
@@ -880,7 +884,8 @@ const placeListedStreams = (
 /**
  * Where a listed stream no tag matched goes: its own position, or the first
  * free one when that is taken. A stream with a language goes to a free
- * untagged track before one that names another language.
+ * untagged track before one that names another language; "und" and the like
+ * name none.
  */
 const fallbackPosition = (
   stream: MediaStream,
@@ -890,22 +895,27 @@ const fallbackPosition = (
 ): number => {
   const isFree = (i: number) => !streamAt.has(i);
   const own = isFree(k) ? k : playerTracks.findIndex((_, i) => isFree(i));
-  if (!stream.Language || !playerTracks[own].lang) return own;
+  const language = stream.Language?.toLowerCase();
+  if (!language || UNSHOWN_LANGUAGE_CODES.has(language)) return own;
+  if (!playerTracks[own].lang) return own;
   const untagged = playerTracks.findIndex((t, i) => !t.lang && isFree(i));
   return untagged === -1 ? own : untagged;
 };
 
 /** The labels of a merged row. What the track says of itself wins; the
  * server's guess for the stream placed on it fills what the track leaves
- * out, and is the whole description of an untagged track. */
+ * out, and is the whole description of an untagged track. The server's code
+ * for the same language stays: the next episode is matched by it, and mpv can
+ * read "fr" where the server says "fre". */
 const describeTrack = (
   track: PlayerAudioTrack,
   stream: MediaStream | undefined,
 ): Pick<MediaStream, "Title" | "Language" | "DisplayTitle"> => {
   const untagged = !track.lang && !track.title;
+  const sameLanguage = !track.lang || langEq(track.lang, stream?.Language);
   return {
     Title: untagged ? stream?.Title : track.title,
-    Language: track.lang || stream?.Language,
+    Language: sameLanguage ? stream?.Language : track.lang,
     DisplayTitle: untagged ? stream?.DisplayTitle : track.title || track.lang,
   };
 };
@@ -929,6 +939,17 @@ const mergedAudioStream = (
     IsDefault: defaultIndex == null ? position === 0 : index === defaultIndex,
   };
 };
+
+/** Rows with no label, or with one another row has too, get the full one. */
+const withDistinctLabels = (audio: MediaStream[]): MediaStream[] =>
+  audio.map((stream) => {
+    const label = stream.DisplayTitle;
+    const isClear =
+      label && audio.filter((s) => s.DisplayTitle === label).length === 1;
+    return isClear
+      ? stream
+      : { ...stream, DisplayTitle: fullAudioTitle(stream) };
+  });
 
 /**
  * Lists the audio tracks the player found when the server listed fewer.
@@ -985,7 +1006,10 @@ export const withPlayerAudioTracks = (
 
   return {
     ...mediaSource,
-    MediaStreams: [...streams.filter((s) => !isFileAudio(s)), ...audio],
+    MediaStreams: [
+      ...streams.filter((s) => !isFileAudio(s)),
+      ...withDistinctLabels(audio),
+    ],
   };
 };
 
