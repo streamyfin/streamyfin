@@ -72,8 +72,7 @@ jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({}),
 }));
 jest.mock("@/components/login/TVAddServerForm", () => ({
-  TVAddServerForm: (props: { initialServerURL?: string }) =>
-    MockAddServerForm(props),
+  TVAddServerForm: (props: AddServerFormProps) => MockAddServerForm(props),
 }));
 jest.mock("@/components/login/TVAddUserForm", () => ({
   TVAddUserForm: (props: AddUserFormProps) => MockAddUserForm(props),
@@ -101,13 +100,17 @@ jest.mock("@/utils/jellyfin/checkServer", () => ({
   ServerTooOldError: class extends Error {},
 }));
 
+type AddServerFormProps = { initialServerURL?: string; onBack: () => void };
 // Reads its address once, as the real form does; a press edits it.
-const MockAddServerForm = (props: { initialServerURL?: string }) => {
+const MockAddServerForm = (props: AddServerFormProps) => {
   const [address, setAddress] = useState(props.initialServerURL);
   return (
-    <Text onPress={() => setAddress("edited.example.com")}>
-      {`address: ${address}`}
-    </Text>
+    <>
+      <Text onPress={() => setAddress("edited.example.com")}>
+        {`address: ${address}`}
+      </Text>
+      <Text onPress={props.onBack}>leave the form</Text>
+    </>
   );
 };
 type AddUserFormProps = {
@@ -363,6 +366,23 @@ describe("a login link on the TV", () => {
 
     await openLink({ server: "typo.example.com" });
     expect(screen.getByText("address: typo.example.com")).toBeTruthy();
+  });
+
+  test("drops the link when its form is left during the check", async () => {
+    let answer = () => {};
+    checkServer.mockImplementation(
+      (address) =>
+        new Promise((resolve) => {
+          answer = () => resolve({ url: `https://${address}`, name: address });
+        }),
+    );
+    await renderLogin(TVLogin);
+    await openLink({ server: "slow.example.com", ...CREDENTIALS });
+    await fireEvent.press(screen.getByText("leave the form"));
+    await act(async () => answer());
+
+    expect(selectedServer()).toBeUndefined();
+    expect(signIns()).toEqual([]);
   });
 
   // Answered later, the sheet would send that password to the link's server.

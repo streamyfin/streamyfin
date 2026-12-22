@@ -46,11 +46,13 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
 
   const isDisabled = disabled || loading;
 
+  // Taken during a check too: a back press left unhandled closes the app on
+  // Android TV.
   const handleBack = useCallback(() => {
-    if (isDisabled) return false;
+    if (disabled) return false;
     onBack();
     return true;
-  }, [isDisabled, onBack]);
+  }, [disabled, onBack]);
 
   useTVBackPress(() => handleBack(), [handleBack]);
 

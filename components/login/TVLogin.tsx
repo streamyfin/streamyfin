@@ -628,7 +628,12 @@ export const TVLogin: React.FC = () => {
             key={linkForm.key}
             initialServerURL={linkForm.server}
             onConnect={handleConnect}
-            onBack={() => setCurrentScreen("server-selection")}
+            onBack={() => {
+              // A check still running no longer counts, nor does its link.
+              connectAttemptRef.current++;
+              setLoadingServerCheck(false);
+              setCurrentScreen("server-selection");
+            }}
             loading={loadingServerCheck}
             disabled={isAnyModalOpen}
           />

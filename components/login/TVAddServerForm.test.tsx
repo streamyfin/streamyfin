@@ -5,6 +5,12 @@ import type { TVInput } from "./TVInput";
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({}),
 }));
+let mockPressBack: () => boolean | undefined = () => false;
+jest.mock("@/hooks/useTVBackPress", () => ({
+  useTVBackPress: (handler: () => boolean | undefined) => {
+    mockPressBack = handler;
+  },
+}));
 jest.mock("@/components/Button", () => ({ Button: () => null }));
 jest.mock("@/components/tv/settings", () => ({
   TVCustomHeaderEditor: () => null,
@@ -34,4 +40,15 @@ test("lets the address take the focus while a check runs", async () => {
   for (const [props] of mockInput.mock.calls) {
     expect(props).toMatchObject({ hasTVPreferredFocus: true, disabled: false });
   }
+});
+
+// A back press nobody handles closes the app on Android TV.
+test("goes back while a check runs", async () => {
+  const onBack = jest.fn();
+  await render(
+    <TVAddServerForm onConnect={async () => {}} onBack={onBack} loading />,
+  );
+
+  expect(mockPressBack()).toBe(true);
+  expect(onBack).toHaveBeenCalledTimes(1);
 });
