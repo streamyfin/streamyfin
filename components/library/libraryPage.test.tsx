@@ -27,9 +27,14 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
+  filterOwnerAtom,
+  genreFilterAtom,
   genrePreferenceAtom,
+  matchAllAtom,
   matchAllPreferenceAtom,
   tagPreferenceAtom,
+  tagsFilterAtom,
+  yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
@@ -38,6 +43,7 @@ import { writeToLog } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
 
 let mockTopInset = 0;
+let mockFocused = true;
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -58,6 +64,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockTopInset = 0;
+  mockFocused = true;
   mockVersion = undefined;
   // What a library remembers of its filters.
   clearMmkv();
@@ -80,9 +87,9 @@ jest.mock("expo-router", () => {
       getState: () => ({ routes: [] }),
       reset: () => {},
     }),
-    // Focused once, on mount.
+    // Focused on mount, and until a test puts another screen in front.
     useFocusEffect: (effect: () => undefined | (() => void)) =>
-      useEffect(() => effect(), [effect]),
+      useEffect(() => (mockFocused ? effect() : undefined), [effect]),
   };
 });
 jest.mock("expo-router/react-navigation", () => ({
@@ -379,6 +386,33 @@ test.each([
       .filter(({ pathname }) => pathname === "/Items")
       .map(({ searchParams }) => searchParams.getAll(filter));
     expect(asked).toEqual([picks]);
+  },
+);
+
+// The list is drawn over the app, so it is still open when a link or a
+// notification brings another library or a collection to the front.
+test.each([
+  ["genres", genreFilterAtom, genrePreferenceAtom, ["Drama"]],
+  ["years", yearFilterAtom, yearPreferenceAtom, ["2021"]],
+  ["tags", tagsFilterAtom, tagPreferenceAtom, ["Family"]],
+] as const)(
+  "saves the %s of a list that closes over another screen, and leaves that one alone",
+  async (filter, filterAtom, preferenceAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+
+    mockFocused = false;
+    await act(async () => {
+      store.set(filterOwnerAtom, "other");
+      store.set(filterAtom, ["Theirs"]);
+    });
+    await act(async () => list.set([...picks], true));
+
+    expect(store.get(filterAtom)).toEqual(["Theirs"]);
+    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(store.get(preferenceAtom)[LIBRARY_ID]).toEqual(picks);
   },
 );
 

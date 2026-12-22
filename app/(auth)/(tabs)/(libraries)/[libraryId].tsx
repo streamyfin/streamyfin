@@ -48,7 +48,7 @@ import {
   usePrefetchPickCounts,
 } from "@/hooks/useItemsPages";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
-import { useLibraryFilters } from "@/hooks/useLibraryFilters";
+import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOrientation } from "@/hooks/useOrientation";
@@ -137,22 +137,32 @@ const LibraryPage = () => {
   const filterOptions = useQueryFilterOptions(libraryId);
   const { width: windowWidth } = useWindowDimensions();
 
-  const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
-  const [selectedOfficialRatings, setSelectedOfficialRatings] = useAtom(
+  const [selectedGenres, setSelectedGenres] = useScreenFilter(
+    genreFilterAtom,
+    libraryId,
+  );
+  const [selectedOfficialRatings, setSelectedOfficialRatings] = useScreenFilter(
     officialRatingFilterAtom,
+    libraryId,
   );
-  const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
-  const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
-  const [matchAll, setMatchAll] = useAtom(matchAllAtom);
-  const [selectedAudioLanguages, setSelectedAudioLanguages] = useAtom(
+  const [selectedYears, setSelectedYears] = useScreenFilter(
+    yearFilterAtom,
+    libraryId,
+  );
+  const [selectedTags, setSelectedTags] = useScreenFilter(
+    tagsFilterAtom,
+    libraryId,
+  );
+  const [matchAll, setMatchAll] = useScreenFilter(matchAllAtom, libraryId);
+  const [selectedAudioLanguages, setSelectedAudioLanguages] = useScreenFilter(
     audioLanguageFilterAtom,
+    libraryId,
   );
-  const [selectedSubtitleLanguages, setSelectedSubtitleLanguages] = useAtom(
-    subtitleLanguageFilterAtom,
-  );
-  const [sortBy, _setSortBy] = useAtom(sortByAtom);
-  const [filterBy, _setFilterBy] = useAtom(filterByAtom);
-  const [sortOrder, _setSortOrder] = useAtom(sortOrderAtom);
+  const [selectedSubtitleLanguages, setSelectedSubtitleLanguages] =
+    useScreenFilter(subtitleLanguageFilterAtom, libraryId);
+  const [sortBy, _setSortBy] = useScreenFilter(sortByAtom, libraryId);
+  const [filterBy, _setFilterBy] = useScreenFilter(filterByAtom, libraryId);
+  const [sortOrder, _setSortOrder] = useScreenFilter(sortOrderAtom, libraryId);
   const setFilterOwner = useSetAtom(filterOwnerAtom);
   // What the item query runs on. The atoms above are shared with every other
   // library screen and only hold this library's selection once the focus
@@ -203,6 +213,10 @@ const LibraryPage = () => {
   // never runs again and the wrong library's filters stay applied.
   useFocusEffect(
     useCallback(() => {
+      // First, since the setters below only write what is this library's, and
+      // in the same batch: no render sees its name on another one's filters.
+      setFilterOwner(libraryId);
+
       const urlParamsKey = `${searchParams.sortBy ?? ""}|${
         searchParams.sortOrder ?? ""
       }|${searchParams.filterBy ?? ""}`;
@@ -261,9 +275,6 @@ const LibraryPage = () => {
       setSelectedSubtitleLanguages(
         getMultiFilterPreference(libraryId, subtitleLanguagePreference),
       );
-
-      // Last, and in the same batch: from here on the atoms are this library's.
-      setFilterOwner(libraryId);
     }, [
       libraryId,
       sortOrderPreference,

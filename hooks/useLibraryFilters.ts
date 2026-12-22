@@ -1,5 +1,11 @@
-import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useMemo, useState } from "react";
+import { type PrimitiveAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   audioLanguageFilterAtom,
   type FilterByOption,
@@ -34,6 +40,27 @@ export interface LibraryFilters {
   sortOrder: SortOrderOption[];
   filterBy: FilterByOption[];
 }
+
+/**
+ * One of the shared filter atoms, as useAtom gives it to the screen `screenId`.
+ * The setter does nothing while another screen holds the atoms: the phone's
+ * filter lists are drawn over the whole app, so one can outlive its page and
+ * apply, as it closes, with another library or collection in front.
+ */
+export const useScreenFilter = <T>(
+  filterAtom: PrimitiveAtom<T>,
+  screenId: string,
+) => {
+  const store = useStore();
+  const value = useAtomValue(filterAtom);
+  const setValue = useCallback(
+    (next: SetStateAction<T>) => {
+      if (store.get(filterOwnerAtom) === screenId) store.set(filterAtom, next);
+    },
+    [store, filterAtom, screenId],
+  );
+  return [value, setValue] as const;
+};
 
 /**
  * The filters a library or collection screen queries with, or null while it
