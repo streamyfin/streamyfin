@@ -90,6 +90,7 @@ const streamHeaders = async (stream: {
     getDownloadedItemById: () => undefined,
     strings: {} as NativePlayerStrings,
     originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
     trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -201,6 +202,7 @@ describe("the native player's video output driver", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -232,6 +234,7 @@ describe("the native player's exit confirmation", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -283,6 +286,7 @@ describe("the native player's quality", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Automatique" : bitrate.key,
@@ -445,6 +449,7 @@ describe("the native player's quality, when the request names none", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -515,6 +520,7 @@ describe("the native player's swipe gestures", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -606,6 +612,7 @@ describe("external sidecar subtitles", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -698,6 +705,7 @@ describe("the native player's Cast button", () => {
       getDownloadedItemById: () => downloaded as never,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
       trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
@@ -726,6 +734,77 @@ describe("the native player's Cast button", () => {
     mockCastAvailable = false;
 
     expect((await castButton())?.allowCast).toBe(false);
+  });
+});
+
+describe("a download with a subtitle burned into its video", () => {
+  /** The next episode of an offline binge: its tracks come from the language preferences. */
+  const openDownload = (
+    userData: { isTranscoded: boolean },
+    subtitleIndex = 4,
+  ) =>
+    buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: true, audioIndex: 1, subtitleIndex },
+      getDownloadedItemById: () =>
+        ({
+          item,
+          videoFilePath: "file:///downloads/movie.mp4",
+          mediaSource: {
+            Id: "source-1",
+            MediaStreams: [
+              {
+                Type: "Subtitle",
+                Index: 3,
+                IsTextSubtitleStream: false,
+                DisplayTitle: "English - PGSSUB",
+                DeliveryMethod: "Encode",
+              },
+              {
+                Type: "Subtitle",
+                Index: 4,
+                IsTextSubtitleStream: true,
+                DisplayTitle: "French - SUBRIP",
+                DeliveryMethod: "External",
+                DeliveryUrl: "file:///downloads/movie.fre.srt",
+              },
+            ],
+          },
+          userData: {
+            ...userData,
+            audioStreamIndex: 1,
+            subtitleStreamIndex: 3,
+          },
+        }) as never,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) => bitrate.key,
+      item,
+    });
+
+  // The text file drew over the burned-in one, and the menu, which holds the
+  // burned-in row alone, had no way to turn it off. Asked for none, the
+  // session reported subtitles off with one on the picture.
+  test.each([
+    ["the text file", 4],
+    ["none", -1],
+  ])("plays that subtitle alone when asked for %s", async (_, asked) => {
+    const built = await openDownload({ isTranscoded: true }, asked);
+
+    expect(built?.seed.subtitleIndex).toBe(3);
+  });
+
+  test("leaves the pick alone when the download is the original file", async () => {
+    const built = await openDownload({ isTranscoded: false });
+
+    expect(built?.seed.subtitleIndex).toBe(4);
   });
 });
 
