@@ -77,7 +77,8 @@ function fadeVolume(
 // --- Module-level singleton state ---
 let sharedPlayer: AudioPlayer | null = null;
 let currentSongId: string | null = null;
-let ownerCount = 0;
+/** The pages that want a theme, the one opened last at the end. */
+const pages: { startPlayback: () => void }[] = [];
 let activeFade: { cancel: () => void } | null = null;
 let cleanupPromise: Promise<void> | null = null;
 
@@ -166,7 +167,6 @@ export function useTVThemeMusic(itemId: string | undefined) {
     const themeItem = themeSongs.Items[0];
     const songId = themeItem.Id!;
 
-    ownerCount++;
     let mounted = true;
 
     const startPlayback = async () => {
@@ -244,20 +244,21 @@ export function useTVThemeMusic(itemId: string | undefined) {
       }
     };
 
+    const page = { startPlayback };
+    pages.push(page);
     startPlayback();
 
-    // Cleanup: decrement owner count, defer teardown check
     return () => {
       mounted = false;
-      ownerCount--;
+      pages.splice(pages.indexOf(page), 1);
 
-      // Defer the check so React can finish processing both unmount + mount
-      // in the same commit. If another instance mounts (same song), ownerCount
-      // will be back to >0 and we skip teardown entirely.
+      // Deferred so that React can process an unmount and a mount of the same
+      // commit first. The page left on top gets its own theme back, which goes
+      // on untouched when it is the one that plays.
       setTimeout(() => {
-        if (ownerCount === 0) {
-          beginCleanup();
-        }
+        const top = pages.at(-1);
+        if (top) top.startPlayback();
+        else beginCleanup();
       }, 0);
     };
   }, [enabled, themeSongs, api]);

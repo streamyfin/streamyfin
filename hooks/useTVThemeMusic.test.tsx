@@ -287,6 +287,34 @@ describe("the theme of a page, on TV", () => {
     expectOnlyTheme("theme");
   });
 
+  // The page underneath stays mounted: nothing renders it again on the way back.
+  test("gives way to the theme of the page underneath on the way back", async () => {
+    mockThemes = { movie: "theme", similar: "other" };
+    await openPage("movie");
+    await advance(TV_THEME_FADE_IN_MS);
+    const similar = await openPage("similar");
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+    expectOnlyTheme("other");
+
+    await similar.unmount();
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+    expect(mockPlayers).toHaveLength(3);
+    expectOnlyTheme("theme");
+  });
+
+  test("goes on without a cut on the way back to a page that shares it", async () => {
+    mockThemes = { series: "theme", episode: "theme" };
+    await openPage("series");
+    await advance(TV_THEME_FADE_IN_MS);
+    const episode = await openPage("episode");
+    await advance(TV_THEME_FADE_IN_MS);
+
+    await episode.unmount();
+    await advance(TV_THEME_FADE_OUT_MS + TV_THEME_FADE_IN_MS);
+    expect(mockPlayers).toHaveLength(1);
+    expectOnlyTheme("theme");
+  });
+
   // The series page stays mounted under the page of its episode.
   test("plays on the next page after a start that failed", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
