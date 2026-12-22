@@ -1,6 +1,6 @@
 import { act, render, renderHook, screen } from "@testing-library/react-native";
 import { Fragment } from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import type { CardData } from "./CardData";
 import { usePlacedCards } from "./usePlacedCards";
 
@@ -23,11 +23,11 @@ const renderPlaces = async (listKey: string) => {
   const drawn = async () => {
     const { data, renderItem } = hook.result.current;
     const view = await render(
-      <>
+      <View>
         {data.map((item, index) => (
           <Fragment key={index}>{renderItem({ item, index })}</Fragment>
         ))}
-      </>,
+      </View>,
     );
     const texts = screen
       .getAllByText(/./)
