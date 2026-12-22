@@ -1006,4 +1006,49 @@ describe("conflict.yml", () => {
     expect(followed).not.toEqual([]);
     expect(followed.filter((name) => !onEveryPush.includes(name))).toEqual([]);
   });
+
+  const conflict = withoutComments(readWorkflow("conflict.yml"));
+
+  // Five labelers ran at once on 2026-12-22, each asleep on its runner. A run
+  // already going is left to finish: stopped between the label and the
+  // comment, it would never post the comment.
+  test("runs one at a time and lets the current run finish", () => {
+    expect(conflict).toMatch(/^concurrency:$/m);
+    expect(conflict).toMatch(/^ {2}cancel-in-progress: false$/m);
+  });
+
+  // A new run cancels the one waiting in its group. A run the job's `if` skips
+  // has a group of its own, so it never cancels one that had work to do.
+  test("keeps the runs it skips out of the shared group", () => {
+    const condition = conflict.match(/^ {4}if: \$\{\{ (.+) \}\}$/m)?.[1];
+    const group = conflict.match(/^ {2}group: \$\{\{ (.+) \}\}$/m)?.[1];
+    expect(condition).toBeDefined();
+    expect(group).toBeDefined();
+    const evaluate = (expression: string | undefined, event: object) =>
+      runInNewContext(expression ?? "", {
+        github: {
+          repository: "streamyfin/streamyfin",
+          run_id: 42,
+          event: {},
+          ...event,
+        },
+      });
+    const follows = (event: string) => ({
+      event_name: "workflow_run",
+      event: { workflow_run: { event } },
+    });
+    const push = { event_name: "push" };
+    expect(evaluate(condition, push)).toBe(true);
+    expect(evaluate(condition, follows("pull_request"))).toBe(true);
+    expect(evaluate(condition, follows("merge_group"))).toBe(false);
+
+    const shared = evaluate(group, push);
+    expect(evaluate(group, follows("pull_request"))).toBe(shared);
+    expect(evaluate(group, follows("merge_group"))).toBe(42);
+  });
+
+  test("cannot hold its runner for long", () => {
+    const minutes = conflict.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1];
+    expect(Number(minutes)).toBeLessThanOrEqual(5);
+  });
 });
