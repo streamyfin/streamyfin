@@ -99,22 +99,35 @@ jest.mock("@/components/filters/FilterSheetContent", () => ({
 }));
 // The settings only read its table of bitrates. The component pulls in the
 // bottom sheet, which needs the native worklets.
-// The list renders its header, where the phone keeps the filter bar, and
-// what it shows when empty.
-jest.mock("@shopify/flash-list", () => ({
-  FlashList: ({
-    ListHeaderComponent,
-    ListEmptyComponent,
-  }: {
-    ListHeaderComponent?: ReactNode;
-    ListEmptyComponent?: ReactNode;
-  }) => (
-    <>
-      {ListHeaderComponent}
-      {ListEmptyComponent}
-    </>
-  ),
-}));
+// The list renders its header, where the phone keeps the filter bar, what it
+// shows when empty, and the title at its top. As in the real one, that title
+// stays there when the data is replaced by a list that has it too.
+jest.mock("@shopify/flash-list", () => {
+  const { useRef } = jest.requireActual("react");
+  const { Text } = jest.requireActual("react-native");
+  return {
+    FlashList: ({
+      data,
+      ListHeaderComponent,
+      ListEmptyComponent,
+    }: {
+      data: { Id: string; Name: string }[];
+      ListHeaderComponent?: ReactNode;
+      ListEmptyComponent?: ReactNode;
+    }) => {
+      const topId = useRef(undefined);
+      const top = data.find(({ Id }) => Id === topId.current) ?? data[0];
+      topId.current = top?.Id;
+      return (
+        <>
+          {ListHeaderComponent}
+          {ListEmptyComponent}
+          <Text testID='top-title'>{top?.Name}</Text>
+        </>
+      );
+    },
+  };
+});
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => mockVersion,
 }));
@@ -138,8 +151,8 @@ jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: jest.fn(() => ({ openSheet: mockOpenSheet })),
 }));
 jest.mock("@/components/cards/useCardGrid", () => ({
-  useCardGrid: () => ({
-    data: [],
+  useCardGrid: ({ items }: { items: unknown[] }) => ({
+    data: items,
     renderItem: () => null,
     keyExtractor: () => "",
     rowGap: 0,
@@ -155,9 +168,17 @@ jest.mock("@/components/common/HeaderButton", () => ({
 jest.mock("@/components/filters/ResetFiltersButton", () => ({
   ResetFiltersButton: () => null,
 }));
-jest.mock("@/components/library/AlphabetRail", () => ({
-  AlphabetRail: () => null,
-}));
+jest.mock("@/components/library/AlphabetRail", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    AlphabetRail: ({ onSelect }: { onSelect: (letter: string) => void }) =>
+      ["C", "G"].map((letter) => (
+        <Text key={letter} onPress={() => onSelect(letter)}>
+          {letter}
+        </Text>
+      )),
+  };
+});
 jest.mock("@/components/library/LibraryPlayButtons", () => ({
   LibraryPlayButtons: () => null,
 }));
@@ -342,6 +363,36 @@ test("renders the phone filter header without mounting TV sheets", async () => {
   expect(await screen.findByText("library.filters.genres")).toBeTruthy();
   expect(useTVLibrarySheet).not.toHaveBeenCalled();
   expect(useTVItemActionModal).not.toHaveBeenCalled();
+});
+
+// Back from G to C, the new list holds the first G title as well.
+test("opens the phone list at the letter after a jump back", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  const movies = ["Alien", "Casino", "Fargo", "Gladiator", "Heat"].map(
+    (Name) => ({ Id: Name, Name }),
+  );
+  const { api } = await renderLibrary(LIBRARY_ID, movies);
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  api.mock.onGet(/\/Items\?/).reply(async ({ url }) => {
+    const from = new URL(url!).searchParams.get("nameStartsWithOrGreater");
+    if (from === "C") await landing;
+    const Items = movies.filter(({ Name }) => Name >= (from ?? ""));
+    return [200, { Items, TotalRecordCount: Items.length }];
+  });
+  const topTitle = () => screen.getByTestId("top-title");
+
+  await fireEvent.press(await screen.findByText("G"));
+  await waitFor(() => expect(topTitle()).toHaveTextContent("Gladiator"));
+
+  await fireEvent.press(screen.getByText("C"));
+  // The list being left stays up until the new one is there.
+  expect(topTitle()).toHaveTextContent("Gladiator");
+  await act(async () => land());
+  await waitFor(() => expect(topTitle()).toHaveTextContent("Casino"));
 });
 
 test.each(["ios", "android"] as const)(

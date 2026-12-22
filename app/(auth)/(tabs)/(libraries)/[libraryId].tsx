@@ -584,7 +584,15 @@ const LibraryPage = () => {
     initialPageParam: 0,
     enabled: !!api && !!user?.Id && !!library && !!libraryFilter,
   });
-  const { data, fetchNextPage, hasNextPage, isLoading } = pagination;
+  const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
+    pagination;
+
+  // The jump whose titles the phone list holds: the one being left, until the
+  // new ones land. A list that started over any sooner would do so on the old
+  // titles, and then keep the first of them in place as they are replaced:
+  // back from G to C it opened at the G titles.
+  const shownJump = useRef(0);
+  if (!isPlaceholderData) shownJump.current = jump?.serial ?? 0;
 
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
@@ -929,7 +937,7 @@ const LibraryPage = () => {
   return (
     <>
       <FlashList
-        key={`${orientation}|${filterSignature}|${jump?.serial ?? 0}`}
+        key={`${orientation}|${filterSignature}|${shownJump.current}`}
         style={{ opacity: posterOpacity }}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
