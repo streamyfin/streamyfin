@@ -1,0 +1,99 @@
+import { clearMmkv } from "@/test-utils/mmkv";
+import {
+  getRecord,
+  getRequest,
+  listRecords,
+  putRecord,
+  resetStoreCache,
+} from "./store";
+import type {
+  DownloadRecord,
+  DownloadRequest,
+  DownloadRequestKind,
+} from "./types";
+import { attachRequest, detachRequest, requestId } from "./wants";
+
+const record = (id: string): DownloadRecord => ({
+  id,
+  itemId: id,
+  mediaSourceId: id,
+  state: "done",
+  files: [],
+  attempts: 0,
+  wantedBy: [],
+  createdAt: 1,
+  updatedAt: 1,
+});
+
+const request = (
+  kind: DownloadRequestKind,
+  itemId: string,
+): DownloadRequest => ({
+  id: requestId(kind, itemId),
+  kind,
+  itemId,
+  origin: kind === "series-rule" ? "rule" : "manual",
+  allowMetered: true,
+  createdAt: 1,
+});
+
+const ids = (records: DownloadRecord[]) => records.map(({ id }) => id);
+
+beforeEach(() => {
+  clearMmkv();
+  resetStoreCache();
+});
+
+it("names a request by what it asks for, and by its version when it names one", () => {
+  expect(requestId("movie", "a")).toBe("movie:a");
+  expect(requestId("movie", "a", "s")).toBe("movie:a:s");
+});
+
+it("keeps a track two albums want until both let go", () => {
+  putRecord(record("track"));
+  attachRequest(request("album", "A1"), ["track"]);
+  attachRequest(request("album", "A2"), ["track"]);
+  expect(detachRequest("album:A1")).toEqual([]);
+  expect(ids(detachRequest("album:A2"))).toEqual(["track"]);
+});
+
+it("never hands a manually taken episode to the rule", () => {
+  putRecord(record("E1"));
+  putRecord(record("E2"));
+  attachRequest(request("episode", "E1"), ["E1"]);
+  attachRequest(request("series-rule", "S1"), ["E1", "E2"]);
+  expect(ids(detachRequest("series-rule:S1"))).toEqual(["E2"]);
+  expect(getRecord("E1")?.wantedBy).toEqual(["episode:E1"]);
+});
+
+it("does not list a request attached twice two times", () => {
+  putRecord(record("E1"));
+  attachRequest(request("episode", "E1"), ["E1"]);
+  attachRequest(request("episode", "E1"), ["E1"]);
+  expect(getRecord("E1")?.wantedBy).toEqual(["episode:E1"]);
+});
+
+it("adds a title to a request that already has some", () => {
+  putRecord(record("t1"));
+  putRecord(record("t2"));
+  attachRequest(request("playlist", "P"), ["t1"]);
+  attachRequest(request("playlist", "P"), ["t2"]);
+  expect(ids(detachRequest("playlist:P"))).toEqual(["t1", "t2"]);
+});
+
+it("leaves the records to the caller, and still knows them after a relaunch", () => {
+  putRecord(record("E1"));
+  attachRequest(request("episode", "E1"), ["E1"]);
+  resetStoreCache();
+  expect(getRequest("episode:E1")).toEqual(request("episode", "E1"));
+  detachRequest("episode:E1");
+  resetStoreCache();
+  expect(getRequest("episode:E1")).toBeUndefined();
+  expect(listRecords()).toMatchObject([{ id: "E1", wantedBy: [] }]);
+});
+
+it("ignores a title that has no record", () => {
+  attachRequest(request("episode", "gone"), ["gone"]);
+  expect(listRecords()).toEqual([]);
+  expect(detachRequest("episode:gone")).toEqual([]);
+});
