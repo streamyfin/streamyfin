@@ -13,15 +13,21 @@ import { router } from "@/test-utils/expoRouter";
 import { endPan } from "@/test-utils/gestureHandler";
 import {
   bookControls,
+  castNativeModule,
+  disconnectTv,
   loadBook,
+  loadFilm,
   loadTrack,
   movePosition,
+  moveTv,
   musicControls,
   players,
+  playOnTv,
   resetPlayers,
 } from "@/test-utils/miniPlayer";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { extractImageColor } from "@/utils/imageColors";
+import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 import { remoteTint } from "@/utils/remotePlayer/remoteTint";
 import { MiniPlayerBar } from "./MiniPlayerBar";
 
@@ -46,9 +52,12 @@ jest.mock(
   () => jest.requireActual("@/test-utils/miniPlayer").audioSessionModule,
 );
 jest.mock(
-  "@/modules/mpv-player/src/cast",
-  () => jest.requireActual("@/test-utils/miniPlayer").castModule,
+  "@/modules/mpv-player/src/cast/CastModule",
+  () => jest.requireActual("@/test-utils/miniPlayer").castNativeModule,
 );
+jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
+  openRemotePlayer: jest.fn(async () => "known"),
+}));
 jest.mock("@/utils/imageColors", () => ({
   extractImageColor: jest.fn(async () => "#3366CC"),
 }));
@@ -115,10 +124,10 @@ describe("what the bar says", () => {
 
   test("on a TV, the TV's name takes the line", async () => {
     loadTrack({ Artists: ["Ann"] });
-    players.output = "cast";
+    playOnTv();
     await bar();
 
-    expect(screen.getByText("Living room")).toBeTruthy();
+    expect(screen.getByText("Living Room TV")).toBeTruthy();
     expect(screen.queryByText("Ann")).toBeNull();
   });
 
@@ -189,7 +198,7 @@ describe("the cross", () => {
 
   test("is not there while a TV plays", async () => {
     loadTrack();
-    players.output = "cast";
+    playOnTv();
     await bar();
 
     expect(
@@ -213,7 +222,7 @@ describe("swipes", () => {
     "%s, playing on the %s",
     async (_label, output, distance, velocity, opens, stops) => {
       loadBook();
-      players.output = output;
+      if (output === "cast") playOnTv();
       await bar();
       await act(async () => endPan(distance, velocity));
 
@@ -264,4 +273,84 @@ test("bars of several tabs read the artwork's color once", async () => {
     ]),
   );
   expect(extractImageColor).toHaveBeenCalledTimes(1);
+});
+
+// Google's rule for a Cast sender: the controls stay while the user browses.
+describe("a film on the TV", () => {
+  const { play, pause, seek } = castNativeModule.CastNative;
+
+  // The film was sent before this bar was there: no event comes to say so.
+  test("is there from the start, with its title and the TV's name", async () => {
+    loadFilm();
+    await bar();
+
+    expect(screen.getByText("The film")).toBeTruthy();
+    expect(screen.getByText("Living Room TV")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "player.stop_and_close" }),
+    ).toBeNull();
+  });
+
+  test.each([
+    ["playing", "music.pause", pause, play],
+    ["paused", "music.play", play, pause],
+  ] as const)("%s, the button is %s", async (phase, name, called, other) => {
+    loadFilm({ phase });
+    await bar();
+    await fireEvent.press(button(name));
+
+    expect(called).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  test.each(["loading", "between"] as const)("%s, a ring", async (phase) => {
+    loadFilm({ phase });
+    await bar();
+
+    expect(screen.getByTestId("mini-player-loading")).toBeTruthy();
+  });
+
+  // rewindSkipTime, the remote player's own, is 10 by default.
+  test.each([
+    [100, 90],
+    [4, 0],
+  ])("from %i, back goes to %i", async (positionSec, to) => {
+    loadFilm();
+    await bar();
+    await act(async () => moveTv({ positionSec }));
+    await fireEvent.press(button("audiobooks.skip_back_seconds"));
+
+    expect(seek).toHaveBeenCalledWith(to, "session-1");
+  });
+
+  test("two quick presses open the remote player once", async () => {
+    jest.mocked(openRemotePlayer).mockReturnValueOnce(new Promise(() => {}));
+    loadFilm();
+    await bar();
+    await fireEvent.press(button("The film, Living Room TV"));
+    await fireEvent.press(button("The film, Living Room TV"));
+
+    expect(openRemotePlayer).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  test("a swipe down leaves the TV alone", async () => {
+    loadFilm();
+    await bar();
+    await act(async () => endPan(MINI_PLAYER_SWIPE_DISTANCE + 1));
+
+    expect(screen.getByText("The film")).toBeTruthy();
+    expect(castNativeModule.CastNative.stop).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["ends", () => moveTv({ phase: "ended" })],
+    ["is disconnected", disconnectTv],
+  ])("the bar goes when it %s", async (_label, change) => {
+    loadFilm();
+    await bar();
+    await act(async () => change());
+
+    expect(screen.queryByText("The film")).toBeNull();
+  });
 });

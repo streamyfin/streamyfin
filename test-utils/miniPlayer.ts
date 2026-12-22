@@ -1,4 +1,16 @@
+import {
+  NO_REMOTE_PLAYBACK,
+  NO_REMOTE_TARGET,
+  type RemotePlaybackState,
+} from "@/modules/mpv-player/src/cast/Cast.types";
 import { type AudiobookChapter, bookFromParts } from "@/utils/audiobooks/books";
+import {
+  castDoubleModule,
+  castDoubleTarget,
+  createCastDoubleState,
+  emitCastEvent,
+  emitRemoteTarget,
+} from "./cast";
 import { makeApi } from "./jellyfinApi";
 import { makeJellyfinAtomsModule } from "./jellyfinProvider";
 
@@ -17,15 +29,54 @@ const nothingPlaying = () => ({
   isLoading: false,
   output: "phone" as "phone" | "cast",
   live: true,
-  tvName: "Living room",
   position: 0,
   duration: 0,
 });
 
 export const players = nothingPlaying();
 
+/** The Cast module's state: its hooks and commands stay real over it. */
+export const tv = createCastDoubleState();
+
 export const resetPlayers = () => {
   Object.assign(players, nothingPlaying());
+  tv.remoteTarget = NO_REMOTE_TARGET;
+  tv.remotePlayback = NO_REMOTE_PLAYBACK;
+};
+
+/** The audio session plays on the TV, "Living Room TV". */
+export const playOnTv = () => {
+  players.output = "cast";
+  tv.remoteTarget = castDoubleTarget("connected");
+};
+
+const film: RemotePlaybackState = {
+  ...NO_REMOTE_PLAYBACK,
+  connected: true,
+  phase: "playing",
+  itemId: "film-1",
+  title: "The film",
+  positionSec: 100,
+  durationSec: 1200,
+};
+
+/** The TV plays a film, "The film", and the phone nothing. */
+export const loadFilm = (state: Partial<RemotePlaybackState> = {}) => {
+  resetPlayers();
+  players.live = false;
+  tv.remoteTarget = castDoubleTarget("connected");
+  tv.remotePlayback = { ...film, ...state };
+};
+
+/** The TV moves on, and says so. */
+export const moveTv = (state: Partial<RemotePlaybackState>) => {
+  tv.remotePlayback = { ...tv.remotePlayback, ...state };
+  emitCastEvent(tv, "onRemotePlaybackChanged", tv.remotePlayback);
+};
+
+export const disconnectTv = () => {
+  moveTv(NO_REMOTE_PLAYBACK);
+  emitRemoteTarget(tv, NO_REMOTE_TARGET);
 };
 
 /** The calls the bar makes, by player. */
@@ -59,7 +110,9 @@ export const loadBook = (part: object = {}) => {
   ]);
 };
 
-export const jellyfinModule = makeJellyfinAtomsModule(makeApi());
+export const jellyfinModule = makeJellyfinAtomsModule(makeApi(), {
+  Id: "user-1",
+});
 
 /** `@/providers/MusicPlayerProvider` */
 export const musicPlayerModule = {
@@ -119,9 +172,8 @@ export const audioSessionModule = {
   },
 };
 
-/** `@/modules/mpv-player/src/cast`, with the TV's name. */
-export const castModule = {
-  useRemoteTarget: () => ({
-    target: players.output === "cast" ? { name: players.tvName } : null,
-  }),
+/** `@/modules/mpv-player/src/cast/CastModule` */
+export const castNativeModule = {
+  __esModule: true,
+  CastNative: castDoubleModule(() => tv),
 };

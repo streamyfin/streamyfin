@@ -28,9 +28,12 @@ jest.mock(
   () => jest.requireActual("@/test-utils/miniPlayer").audioSessionModule,
 );
 jest.mock(
-  "@/modules/mpv-player/src/cast",
-  () => jest.requireActual("@/test-utils/miniPlayer").castModule,
+  "@/modules/mpv-player/src/cast/CastModule",
+  () => jest.requireActual("@/test-utils/miniPlayer").castNativeModule,
 );
+jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
+  openRemotePlayer: jest.fn(async () => "known"),
+}));
 let mockBarLoads = 0;
 jest.mock("./MiniPlayerBar", () => {
   mockBarLoads += 1;

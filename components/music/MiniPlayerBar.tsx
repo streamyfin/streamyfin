@@ -23,6 +23,8 @@ import {
   MINI_PLAYER_MAX_FONT_SCALE,
   MINI_PLAYER_PADDING_LEFT,
   MINI_PLAYER_PADDING_RIGHT,
+  MINI_PLAYER_POSTER_RADIUS,
+  MINI_PLAYER_POSTER_WIDTH,
   MINI_PLAYER_ROW_HEIGHT,
   MINI_PLAYER_SWIPE_DISTANCE,
   MINI_PLAYER_SWIPE_VELOCITY,
@@ -36,6 +38,12 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 /** Ionicons draws its cross in half of its box: 13 points of ink. */
 const CLOSE_GLYPH_SIZE = 26;
+
+const PLACEHOLDERS = {
+  book: "book",
+  music: "musical-note",
+  remoteVideo: "film",
+} as const;
 
 /** The bar over the tabs. It fills the box `MiniPlayerTabContent` gives it. */
 export function MiniPlayerBar() {
@@ -115,6 +123,7 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
   const { title, imageUrl, onTv, tvName } = view;
   const tv = onTv ? tvName : null;
   const line = tv ?? view.line;
+  const isFilm = view.kind === "remoteVideo";
 
   return (
     <TouchableOpacity
@@ -130,7 +139,7 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
       accessibilityRole='button'
       accessibilityLabel={[title, line].filter(Boolean).join(", ")}
     >
-      <View style={styles.artwork}>
+      <View style={[styles.artwork, isFilm && styles.poster]}>
         {imageUrl ? (
           <ArtworkImage
             source={{ uri: imageUrl }}
@@ -139,11 +148,7 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
             cachePolicy='memory-disk'
           />
         ) : (
-          <Ionicons
-            name={view.kind === "book" ? "book" : "musical-note"}
-            size={20}
-            color='#888'
-          />
+          <Ionicons name={PLACEHOLDERS[view.kind]} size={20} color='#888' />
         )}
       </View>
       <View style={styles.texts}>
@@ -274,6 +279,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(255, 255, 255, 0.08)",
+  },
+  poster: {
+    width: MINI_PLAYER_POSTER_WIDTH,
+    borderRadius: MINI_PLAYER_POSTER_RADIUS,
   },
   texts: {
     flex: 1,

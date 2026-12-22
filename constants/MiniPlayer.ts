@@ -22,6 +22,9 @@ export const MINI_PLAYER_PAD_SIDE_MARGIN = 16;
 /** The artwork's side, which the image request is sized from too. */
 export const MINI_PLAYER_ARTWORK_SIZE = 44;
 export const MINI_PLAYER_ARTWORK_RADIUS = 6;
+/** A film's poster, as tall as the artwork. */
+export const MINI_PLAYER_POSTER_WIDTH = 30;
+export const MINI_PLAYER_POSTER_RADIUS = 4;
 
 /** A button's box: the smallest target each platform asks for. */
 export const MINI_PLAYER_BUTTON_SIZE = Platform.OS === "android" ? 48 : 44;
@@ -50,3 +53,9 @@ export const MINI_PLAYER_TINT_TONES = { top: 25, bottom: 15 } as const;
 /** How far a finger goes, or how fast in points a second, for a swipe to count. */
 export const MINI_PLAYER_SWIPE_DISTANCE = 80;
 export const MINI_PLAYER_SWIPE_VELOCITY = 1000;
+
+/**
+ * How often the progress line asks where a film on the TV is: no event comes
+ * while its position alone moves.
+ */
+export const MINI_PLAYER_REMOTE_POSITION_POLL_MS = 1000;
