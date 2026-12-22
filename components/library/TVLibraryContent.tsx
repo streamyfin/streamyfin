@@ -488,6 +488,10 @@ export function TVLibraryContent({
   const [tvFocusRequest, setTVFocusRequest] = useState<{
     key: TVSheetKind;
   } | null>(null);
+  // The last letter with a card for the focus, and what it was as the sheet
+  // opened.
+  const landedLetter = useRef(0);
+  const letterAtOpening = useRef(0);
 
   const tvFilterGroups = useMemo((): TVLibrarySheetGroup[] => {
     const all = t("library.filters.all");
@@ -591,7 +595,10 @@ export function TVLibraryContent({
     (kind: TVSheetKind): NonNullable<TVLibrarySheetState> => {
       const onClose = () => {
         setOpenTVSheet(null);
-        setTVFocusRequest({ key: kind });
+        // The sheet's route can leave after the letter picked in it has led to
+        // its card, which has the focus then.
+        if (landedLetter.current === letterAtOpening.current)
+          setTVFocusRequest({ key: kind });
       };
       const picked = (options: TVLibrarySheetGroup["options"]) =>
         options.find((option) => option.selected)?.label ?? "";
@@ -665,6 +672,7 @@ export function TVLibraryContent({
 
   const showTVSheet = useCallback(
     (kind: TVSheetKind) => {
+      letterAtOpening.current = landedLetter.current;
       setOpenTVSheet(kind);
       openSheet(buildTVSheet(kind));
     },
@@ -765,6 +773,14 @@ export function TVLibraryContent({
   // its top.
   const [letter, setLetter] = useState({ serial: 0, place: -1 });
   const opened = useRef<{ listKey: string; serial: number }>(undefined);
+  const visibleRows = useRef<{ from: number; to: number }>(undefined);
+  const showRows = ({ from, to }: { from: number; to: number }) =>
+    onViewableItemsChanged({
+      viewableItems: [
+        { index: from * columns },
+        { index: Math.min((to + 1) * columns, length) - 1 },
+      ],
+    });
   useLayoutEffect(() => {
     if (!shown) return;
     const previous = opened.current;
@@ -777,9 +793,15 @@ export function TVLibraryContent({
       offset: isPastTop ? toolbarHeight + row * rowStep : 0,
       animated: false,
     });
-    if (shown.serial === 0 || shown.length === 0) return;
+    if (shown.length === 0) return;
+    // The list only reports rows it did not report before, by their numbers:
+    // where it stays in its place, nothing tells what the new grid shows.
+    const visible = visibleRows.current;
+    if (visible && visible.from <= row && row <= visible.to) showRows(visible);
+    if (shown.serial === 0) return;
     // The focus goes to the letter's card now, not back to its button.
     setTVFocusRequest(null);
+    landedLetter.current = shown.serial;
     setLetter({ serial: shown.serial, place: shown.openAt });
   }, [shown?.listKey, shown?.serial]);
 
@@ -788,13 +810,14 @@ export function TVLibraryContent({
   const [letterCard, setLetterCard] = useState<ViewInstance | null>(null);
   const focusedLetter = useRef(0);
   useEffect(() => {
-    if (!letterCard || focusedLetter.current === letter.serial) return;
+    if (openTVSheet || !letterCard) return;
+    if (focusedLetter.current === letter.serial) return;
     const timer = setTimeout(() => {
       focusedLetter.current = letter.serial;
       requestTVFocus(letterCard);
     }, FOCUS_RESTORE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [letterCard, letter]);
+  }, [letterCard, letter, openTVSheet]);
 
   if (!ready)
     return (
@@ -881,12 +904,9 @@ export function TVLibraryContent({
           const from = viewableItems[0]?.index;
           const to = viewableItems.at(-1)?.index;
           if (from == null || to == null) return;
-          onViewableItemsChanged({
-            viewableItems: [
-              { index: from * columns },
-              { index: Math.min((to + 1) * columns, length) - 1 },
-            ],
-          });
+          visibleRows.current = { from, to };
+          if (from === 0) isPastLetter.current = false;
+          showRows({ from, to });
         }}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={toolbar}

@@ -910,6 +910,23 @@ test("goes on reading once a background refresh is done", async () => {
   expect(starts).toEqual([0, 36]);
 });
 
+// The rows on the screen have the same numbers as before, so the list does not
+// report them again.
+test("reads on at the top of a TV list in another order", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  const { api } = await renderLibrary(LIBRARY_ID, shows(37));
+  await screen.findByText("Show 1");
+  await measureGrid();
+  await screen.findByText("Show 37");
+
+  const starts = answerPages(api, shows(37), () => {});
+  await fireEvent.press(screen.getByText("library.sort"));
+  const sheet = mockOpenSheet.mock.lastCall![0];
+  await act(async () => sheet.groups[0].onSelect("DateCreated"));
+
+  await waitFor(() => expect(starts).toEqual([0, 36]));
+});
+
 describe("the letters on TV", () => {
   type BackPressHandler = Parameters<typeof BackHandler.addEventListener>[1];
   const ROW = CARD_HEIGHT + 20;
@@ -943,17 +960,24 @@ describe("the letters on TV", () => {
     await measureGrid();
     // The list reports what is on the screen a quarter of a second later.
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
-    const pick = async (letter: string) => {
+    /**
+     * Picks a letter. The page hears of the sheet's end from its route, once
+     * that has left the screen: later than of the letter.
+     */
+    const pickOnly = async (letter: string) => {
       await fireEvent.press(screen.getByText("library.letters"));
       const sheet = mockOpenSheet.mock.lastCall![0];
-      await act(async () => {
-        sheet.groups[0].onSelect(letter);
-        sheet.onClose?.();
-      });
+      await act(async () => sheet.groups[0].onSelect(letter));
+      return { leave: () => act(async () => sheet.onClose?.()) };
+    };
+    const pick = async (letter: string) => {
+      const { leave } = await pickOnly(letter);
+      await leave();
     };
     return {
       api,
       pick,
+      pickOnly,
       scrollToOffset,
       pressBack: () =>
         act(async () =>
@@ -1003,6 +1027,42 @@ describe("the letters on TV", () => {
     await pick("N");
     await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(timesFocused("N1")).toBe(2));
+  });
+
+  test("keep the focus on the card when the sheet leaves after it", async () => {
+    const { pickOnly, scrollToOffset, focusRequest } = await renderLetters();
+    const { leave } = await pickOnly("N");
+    await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(1));
+    await scrollGrid(N_ROW);
+    await screen.findByText("N1");
+    // Longer than the focus takes: the sheet still holds it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(timesFocused("N1")).toBe(0);
+
+    await leave();
+    expect(focusRequest()).toBeNull();
+    await waitFor(() => expect(timesFocused("N1")).toBe(1));
+  });
+
+  test("get the focus back when their sheet is left without one", async () => {
+    const { focusRequest } = await renderLetters();
+    await fireEvent.press(screen.getByText("library.letters"));
+    await act(async () => mockOpenSheet.mock.lastCall![0].onClose?.());
+    expect(focusRequest()).toEqual({ key: "letters" });
+  });
+
+  test("are not gone back to with Back once the list is at its top", async () => {
+    const { pick, scrollToOffset, pressBack } = await renderLetters();
+    await pick("N");
+    await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(1));
+    await scrollGrid(N_ROW);
+    await screen.findByText("N1");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+    await scrollGrid(0);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    await fireEvent(await screen.findByText("A1"), "focus");
+    expect(await pressBack()).toBe(false);
   });
 
   test("are gone back to with Back from the posters, once", async () => {
