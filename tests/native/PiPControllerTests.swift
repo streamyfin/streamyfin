@@ -42,6 +42,30 @@ enum PiPControllerTests {
 		precondition(closed == nil, "A closed controller must not stay alive")
 		precondition(layer.controlTimebase == nil, "A closed controller takes its timebase off the layer")
 
+		// A window still closing needs its controller until AVKit says it is gone, or that it never opened.
+		let answers: [(PiPController, AVPictureInPictureController) -> Void] = [
+			{ $0.pictureInPictureControllerDidStopPictureInPicture($1) },
+			{ $0.pictureInPictureController($1, failedToStartPictureInPictureWithError: CancellationError()) },
+		]
+		for answer in answers {
+			let closingLayer = AVSampleBufferDisplayLayer()
+			let avKit = AVPictureInPictureController(playerLayer: AVPlayerLayer())!
+			weak var closing: PiPController?
+			var freed = false
+			autoreleasepool {
+				let controller = PiPController(sampleBufferDisplayLayer: closingLayer, delegate: host)
+				closing = controller
+				controller.onFreed = { freed = true }
+				controller.pictureInPictureControllerWillStopPictureInPicture(avKit)
+				controller.close()
+			}
+			RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+			precondition(closing != nil && !freed, "A closing window keeps its controller")
+			autoreleasepool { closing.map { answer($0, avKit) } }
+			RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+			precondition(closing == nil && freed, "A controller must not outlive its closed window")
+		}
+
 		// The JS player loads its next video on the same layer.
 		let next = PiPController(sampleBufferDisplayLayer: layer, delegate: host)
 		precondition(layer.controlTimebase != nil, "The next controller sets its own timebase")

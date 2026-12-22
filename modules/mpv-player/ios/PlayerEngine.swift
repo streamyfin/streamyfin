@@ -16,6 +16,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
+	/// Closed by destroy(), alive until its window is gone. The layer keeps an unretained pointer into it: a controller
+	/// made for that layer meanwhile crashes AVKit when it starts, so the next one waits.
+	private weak var closingPipController: PiPController?
 	private let nowPlayingManager = MPVNowPlayingManager.shared
 	private let audioSession = PlayerAudioSession.shared
 
@@ -412,7 +415,13 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.close()
+		if let pipController {
+			closingPipController = pipController
+			#if os(iOS)
+			pipController.onFreed = { [weak self] in self?.reconcilePictureInPictureState() }
+			#endif
+			pipController.close()
+		}
 		pipController = nil
 		renderer?.stop()
 
@@ -643,6 +652,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		}
 
 		if pipController == nil {
+			guard closingPipController == nil else { return }
 			let controller = PiPController(
 				sampleBufferDisplayLayer: displayLayer,
 				delegate: self

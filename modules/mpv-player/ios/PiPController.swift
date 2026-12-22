@@ -40,6 +40,8 @@ final class PiPController: NSObject {
     private var isStopping = false
     /// Set by `close()`: the engine lets go at once, and still has to hear that the window closed.
     private var untilWindowCloses: PiPController?
+    /// On the main queue, once this controller and AVKit's are gone.
+    var onFreed: (() -> Void)?
 
     var isPictureInPictureActive: Bool {
         return pipController?.isPictureInPictureActive ?? false
@@ -204,6 +206,12 @@ final class PiPController: NSObject {
         pipController?.contentSource = nil
         contentSource = nil
     }
+
+    private func windowClosed() {
+        guard untilWindowCloses != nil else { return }
+        releaseContent()
+        untilWindowCloses = nil
+    }
     
     func updatePlaybackState() {
         // Only invalidate when PiP is active to avoid "no context menu visible" warnings
@@ -249,6 +257,7 @@ final class PiPController: NSObject {
         timebase = nil
         pipController?.delegate = nil
         pipController = nil
+        if let onFreed { DispatchQueue.main.async(execute: onFreed) }
     }
 }
 
@@ -267,6 +276,9 @@ extension PiPController: AVPictureInPictureControllerDelegate {
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         Logger.shared.log("PiP: failed to start — \(error.localizedDescription)", type: "Error")
         delegate?.pipController(self, didStartPictureInPicture: false)
+        // A start that fails after its "will stop" may get no "did stop".
+        isStopping = false
+        windowClosed()
     }
     
     func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
@@ -277,10 +289,7 @@ extension PiPController: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         isStopping = false
         delegate?.pipController(self, didStopPictureInPicture: true)
-        if untilWindowCloses != nil {
-            releaseContent()
-            untilWindowCloses = nil
-        }
+        windowClosed()
     }
     
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
