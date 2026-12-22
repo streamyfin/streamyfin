@@ -79,7 +79,7 @@ describe("a transcode that is all there is kept", () => {
     // The runtime is the source's longest track, kept in the transcode or not.
     [
       "another track of the source runs longer",
-      transcodedMp4({ mediaSeconds: 3300 }),
+      transcodedMp4({ mediaSeconds: 1800 }),
       3600,
     ],
     ["it is a few seconds long", transcodedMp4({ mediaSeconds: 1 }), 3],
@@ -116,7 +116,7 @@ describe("a transcode that is all there is kept", () => {
 describe("a transcode that was cut is rejected", () => {
   const whole = transcodedMp4({ mediaSeconds: 60 });
   it.each<[string, Uint8Array, number | undefined]>([
-    ["its fragments stop early", transcodedMp4({ mediaSeconds: 50 }), 60],
+    ["its fragments stop early", transcodedMp4({ mediaSeconds: 1790 }), 3600],
     ["the file ends inside its media", whole.slice(0, -4), 60],
     ["the media of the last fragment never came", whole.slice(0, -24), 60],
     ["only the header came", HEADER, undefined],
