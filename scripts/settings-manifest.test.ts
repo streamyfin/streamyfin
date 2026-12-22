@@ -187,12 +187,13 @@ describe("the projection for the plugin", () => {
   );
 
   const WITH_OPTIONS = [
+    "castReceiverChannel",
     "hiddenHomeHeroMediaTypes",
     "hiddenHomeHeroSections",
     "preferedLanguage",
   ];
 
-  it("gives options to the three settings that had them, and no other", () => {
+  it("gives options to the four settings the plugin lists them for, and no other", () => {
     expect(
       legacy.filter((entry) => "options" in entry).map((entry) => entry.key),
     ).toEqual(WITH_OPTIONS);

@@ -100,6 +100,12 @@ jest.mock("@/components/settings/RemotePlaybackQualitySettings", () => ({
     return <Text>remote quality</Text>;
   },
 }));
+jest.mock("@/components/settings/CastReceiverSettings", () => ({
+  CastReceiverSettings: () => {
+    const { Text } = jest.requireActual("react-native");
+    return <Text>cast receiver</Text>;
+  },
+}));
 
 // An iPhone. Required after the platform is set: settings.ts reads it at load.
 stubReactNative({ OS: "ios", isTV: false });
@@ -456,6 +462,20 @@ describe("the quality page", () => {
 
     expect(screen.getByText("remote quality")).toBeTruthy();
     expect(screen.queryByTestId("settings-group-remote")).toBeNull();
+  });
+
+  // Its own component, not the select of its choices: with nothing chosen it shows
+  // the build's channel, and a build without Cast shows nothing.
+  it("draws the Cast receiver as its own group, after that quality", async () => {
+    await renderPage("quality");
+
+    expect(
+      screen
+        .getAllByText(/^(remote quality|cast receiver)$/)
+        .map((node) => node.props.children),
+    ).toEqual(["remote quality", "cast receiver"]);
+    expect(screen.queryByTestId("settings-group-cast-receiver")).toBeNull();
+    expect(screen.queryByTestId("setting-row-castReceiverChannel")).toBeNull();
   });
 });
 

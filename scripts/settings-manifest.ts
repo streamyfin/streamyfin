@@ -116,8 +116,9 @@ export interface SettingsManifest {
   retired: { key: string; default: unknown; reason: string }[];
 }
 
-/** The settings that carried `options` before the manifest, and no other. */
+/** The settings the plugin's own generator lists `options` for, and no other. */
 const LEGACY_OPTION_KEYS: readonly SettingKey[] = [
+  "castReceiverChannel",
   "hiddenHomeHeroMediaTypes",
   "hiddenHomeHeroSections",
   "preferedLanguage",

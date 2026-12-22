@@ -1,8 +1,10 @@
+import argparse
 import contextlib
 import fnmatch
 import json
 import os
 import stat
+import sys
 import tempfile
 import time
 import types
@@ -12,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from bench import sender
+from bench.jellyfin import TICKS_PER_SECOND
 from bench.sender import (
     should_sign_out,
     BusCollector,
@@ -26,7 +29,7 @@ from bench.sender import (
     wait_for_playing,
     watch,
 )
-from bench.tests.fakes import OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeClock, FakeReceiver, FakeServer, FakeStatus, bench_run, playing
+from bench.tests.fakes import DEVICE_UUID, OTHER_APP_ID, RECEIVER_APP_ID, FakeClient, FakeClock, FakeReceiver, FakeServer, FakeStatus, bench_run, playing
 
 VECTORS = Path(__file__).resolve().parents[2] / "fixtures" / "receiver-protocol"
 V01 = {"Id": "item-v01", "Name": "H.264 8 bits 1080p", "Type": "Movie", "MediaType": "Video"}
@@ -58,6 +61,7 @@ class SharedVectorTests(unittest.TestCase):
                     case.get("options", case["expected"]["options"]),
                     receiver_name=session.get("receiverName"),
                     max_bitrate=session.get("maxBitrate"),
+                    receiver_id=session.get("receiverId"),
                 )
                 self.assertEqual(built, case["expected"])
                 self.assertEqual(list(built), list(case["expected"]))
@@ -275,7 +279,7 @@ class WatchTests(unittest.TestCase):
 
 
 def status_message(kind: str, seconds: float, paused: bool = False, play_session: str = "ps-1") -> str:
-    state = {"PlaySessionId": play_session, "PositionTicks": round(seconds * 10_000_000), "PlayMethod": "Transcode", "IsPaused": paused}
+    state = {"PlaySessionId": play_session, "PositionTicks": round(seconds * TICKS_PER_SECOND), "PlayMethod": "Transcode", "IsPaused": paused}
     return json.dumps({"data": {"PlayState": state, "NowPlayingItem": {"Id": "x"}}, "type": kind})
 
 
@@ -324,6 +328,19 @@ class BusCollectorTests(unittest.TestCase):
         collector.collect(status_message("playbackstop", 14))
         self.assertEqual(summarize_bus(collector.bus, identified_at, final_status("PLAYING"))["counts"], {"playbackprogress": 2, "playbackstop": 1})
 
+    def test_the_playbackstart_answering_identify_is_not_a_start(self):
+        # The Streamyfin receiver answers Identify with a playbackstart carrying its state, where the
+        # Jellyfin one sends a playbackstop: either is the answer, and neither counts.
+        collector = BusCollector()
+        collector.collect(status_message("playbackstart", 0))
+        collector.collect(status_message("playbackprogress", 10))
+        identified_at = len(collector.bus)
+        collector.collect(status_message("playbackstart", 12))
+        collector.collect(status_message("playbackprogress", 13))
+        summary = summarize_bus(collector.bus, identified_at, final_status("PLAYING"))
+        self.assertEqual(summary["counts"], {"playbackstart": 1, "playbackprogress": 2})
+        self.assertTrue(summary["identifyAnswered"])
+
     def test_a_playbackstop_of_media_no_longer_playing_is_a_stop(self):
         # Playing when read, the media ended as the Identify left: the receiver's playbackstop is a
         # real stop, and the Identify reached an idle receiver, which does not answer. Nor does the
@@ -354,6 +371,33 @@ class BusCollectorTests(unittest.TestCase):
         self.assertFalse(summary["identifyAnswered"])
 
 
+class AppIdTests(unittest.TestCase):
+    def test_an_app_id_is_eight_hex_digits_in_upper_case(self):
+        self.assertEqual(sender.parse_app_id("c0ffee42"), "C0FFEE42")
+        for bad in ("", "C0FFEE4", "C0FFEE420", "G0FFEE42", "C0FF EE42"):
+            with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
+                sender.parse_app_id(bad)
+
+
+class ConnectTests(unittest.TestCase):
+    def connect(self, device):
+        hosts = []
+        cast = mock.Mock()
+        pychromecast = types.SimpleNamespace(get_chromecast_from_host=lambda host, timeout=None: hosts.append(host) or cast)
+        dial = types.SimpleNamespace(get_device_info=lambda host, timeout=30: device)
+        with mock.patch.dict(sys.modules, {"pychromecast": pychromecast, "pychromecast.dial": dial}):
+            self.assertIs(sender.connect(types.SimpleNamespace(host="living-room.example.test")), cast)
+        return hosts[0]
+
+    def test_a_cast_reached_by_its_address_learns_the_devices_own_id(self):
+        # pychromecast takes a device's id from its mDNS record only: reached by address, the cast had
+        # none, so the bench could not send it as the app does.
+        self.assertEqual(self.connect(types.SimpleNamespace(uuid=DEVICE_UUID))[2], DEVICE_UUID)
+
+    def test_a_device_that_does_not_say_its_id_is_still_reached(self):
+        self.assertIsNone(self.connect(None)[2])
+
+
 class LaunchTests(unittest.TestCase):
     def test_fresh_launch_restarts_a_running_receiver(self):
         # The receiver keeps the device name of the first message it got: a measure on a receiver
@@ -371,6 +415,21 @@ class LaunchTests(unittest.TestCase):
         sender.launch(other, fresh=True)
         self.assertEqual(other.events, ["start"])
         self.assertEqual(other.app_id, RECEIVER_APP_ID)
+
+    def test_launch_starts_the_app_it_is_given(self):
+        cast = FakeReceiver(app_id=RECEIVER_APP_ID)
+        sender.launch(cast, OTHER_APP_ID, fresh=True)
+        # The app asked for is not the one running: there is nothing of its own to quit first.
+        self.assertEqual(cast.events, ["start"])
+        self.assertEqual(cast.app_id, OTHER_APP_ID)
+
+    def test_a_launch_the_device_refuses_says_which_app(self):
+        cast = FakeReceiver(app_id=None)
+        cast.start_app = mock.Mock(side_effect=RuntimeError("Failed to execute start app"))
+        with self.assertRaises(sender.LaunchRefused) as refused:
+            sender.launch(cast, OTHER_APP_ID)
+        self.assertEqual(refused.exception.app_id, OTHER_APP_ID)
+        self.assertIn("Failed to execute start app", refused.exception.reason)
 
 
 class ReceiverTokensTests(unittest.TestCase):
@@ -515,9 +574,33 @@ class ReceiverTokensTests(unittest.TestCase):
                 self.assertEqual(path.parent, sender.TOKENS_PATH.parent)
                 self.assertTrue(fnmatch.fnmatch(path.name, "*.local.*"), path.name)
 
+    def test_a_record_without_an_app_belongs_to_jellyfins_receiver(self):
+        # Kept before the bench recorded apps, when it drove Jellyfin's receiver only: read as the
+        # Streamyfin stable one since the default moved, it passed for a token of the app driven now.
+        from bench.jellyfin import AuthSession
+
+        with tempfile.TemporaryDirectory() as root:
+            tokens = sender.ReceiverTokens(Path(root) / "tokens.json")
+            tokens.path.write_text(json.dumps({"held": {"beta13": {"test": {"Living room": {"token": "t", "userId": "u"}}}}}))
+            self.assertEqual(tokens.held_app("beta13", "test", "Living room"), sender.JELLYFIN_RECEIVER_APP_ID)
+            self.assertIsNone(tokens.held_app("beta13", "test", "Den"))
+            tokens.put("beta13", "test", "Den", AuthSession(token="t2", user_id="u"), app_id=OTHER_APP_ID)
+            self.assertEqual(tokens.held_app("beta13", "test", "Den"), OTHER_APP_ID)
+
 
 def sender_main(*args: str) -> int:
     return sender.main(["--server", "beta13", "--target", "Living room", *args])
+
+
+def keep_tokens_without_apps(root: Path) -> None:
+    """Rewrites the token store as the bench kept it before it recorded an app with each token."""
+    path = root / "receiver-tokens.local.json"
+    data = json.loads(path.read_text())
+    for profiles in data["held"].values():
+        for targets in profiles.values():
+            for entry in targets.values():
+                del entry["appId"]
+    path.write_text(json.dumps(data))
 
 
 class ReadHookServer(FakeServer):
@@ -620,6 +703,24 @@ class LateIdentifyAnswer(FakeReceiver):
 
 
 class SenderMainTests(unittest.TestCase):
+    def test_every_message_names_the_cast_device_as_the_app_does(self):
+        # The app sends the Cast device's own id, which the receiver takes as its DeviceId. Without it
+        # the receiver made one from the name, and the same TV showed up as two devices on the server.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sender_main("stop")
+        self.assertEqual([message["command"] for message in receiver.received], ["PlayNow", "Stop"])
+        self.assertEqual([message.get("receiverId") for message in receiver.received], [DEVICE_UUID.hex] * 2)
+
+    def test_a_device_without_an_id_sends_none(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(uuid=None)
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+        self.assertNotIn("receiverId", receiver.received[-1])
+
     def test_an_interrupted_play_keeps_the_token_the_receiver_plays_with(self):
         server = FakeServer(items={"V01": V01})
         receiver = FakeReceiver()
@@ -786,7 +887,7 @@ class SenderMainTests(unittest.TestCase):
             [(m["command"], m["maxBitrate"]) for m in receiver.received],
             [("PlayNow", 3000000), ("Seek", 1500000), ("Pause", 1500000), ("PlayNow", 120000000), ("Unpause", 120000000)],
         )
-        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"], {"token": "tok1", "userId": "user-1", "maxBitrate": 1500000})
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"], {"token": "tok1", "userId": "user-1", "appId": RECEIVER_APP_ID, "maxBitrate": 1500000})
 
     def test_a_container_is_refused_before_anything_is_sent(self):
         server = FakeServer(items={"P01": {"Id": "playlist-1", "Name": "Road trip", "Type": "Playlist", "IsFolder": True}})
@@ -1041,6 +1142,87 @@ class SenderMainTests(unittest.TestCase):
         self.assertEqual(times["connected"], "2026-10-30T12:00:00+00:00")
         self.assertLess(times["connected"], times["playing"])
         self.assertLess(times["playing"], times["final"])
+
+
+    def test_app_id_drives_another_receiver_app(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=RECEIVER_APP_ID)
+        with bench_run(server, receiver) as run:
+            self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01", "--watch", "0"), 0)
+            report = run.report_text()
+        self.assertEqual(receiver.app_id, OTHER_APP_ID)
+        self.assertIn(OTHER_APP_ID, report)
+
+    def test_a_command_to_one_app_leaves_the_token_of_the_app_that_plays(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver):
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "status"), 0)
+        # The default receiver still plays with it.
+        self.assertEqual(server.live, ["tok1"])
+        self.assertEqual(receiver.app_id, RECEIVER_APP_ID)
+
+    def test_a_token_kept_before_apps_were_recorded_stays_with_jellyfins_receiver(self):
+        # Such a token was handed to Jellyfin's receiver: a command to the stable receiver revoked it
+        # while Jellyfin's played with it.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=sender.JELLYFIN_RECEIVER_APP_ID)
+        with bench_run(server, receiver) as run:
+            sender_main("--app-id", sender.JELLYFIN_RECEIVER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            keep_tokens_without_apps(run.root)
+            self.assertEqual(sender_main("status"), 0)
+        self.assertEqual(server.live, ["tok1"])
+
+    def test_a_token_kept_before_apps_were_recorded_is_not_the_stable_receivers(self):
+        # Read as the stable receiver's, such a token was kept while the stable receiver ran, and sent
+        # again with its next command.
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            keep_tokens_without_apps(run.root)
+            self.assertEqual(sender_main("status"), 0)
+        self.assertNotIn("tok1", server.live)
+
+    def test_launching_another_app_revokes_the_token_of_the_one_it_closes(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            stored = json.loads((run.root / "receiver-tokens.local.json").read_text())
+        self.assertNotIn("tok1", server.live)
+        self.assertEqual(stored["held"]["beta13"]["test"]["Living room"]["appId"], OTHER_APP_ID)
+
+    def test_a_token_whose_sign_out_fails_is_not_handed_to_the_app_that_replaced_its_own(self):
+        # Still valid on the server, the old app's token stays on record for a later sign-out: sent to the
+        # new app, it was then kept under that app and never retired (review of #2646).
+        from urllib.error import URLError
+
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver()
+        with bench_run(server, receiver) as run:
+            sender_main("play-now", "--item", "V01", "--watch", "0")
+            sent_before = len(receiver.received)
+            server.logout_error = URLError("server away")
+            code = sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01", "--watch", "0")
+            stored = json.loads((run.root / "receiver-tokens.local.json").read_text())
+        self.assertNotIn("tok1", [m["accessToken"] for m in receiver.received[sent_before:]])
+        self.assertEqual(code, 0)
+        held = stored["held"]["beta13"]["test"]["Living room"]
+        self.assertEqual((held["token"], held["appId"]), ("tok2", OTHER_APP_ID))
+        self.assertIn({"token": "tok1", "userId": "user-1"}, stored["orphans"]["beta13"]["test"])
+
+    def test_a_refused_launch_ends_the_run_with_a_note(self):
+        server = FakeServer(items={"V01": V01})
+        receiver = FakeReceiver(app_id=None)
+        receiver.start_app = mock.Mock(side_effect=RuntimeError("Failed to execute start app"))
+        with bench_run(server, receiver) as run:
+            self.assertEqual(sender_main("--app-id", OTHER_APP_ID, "play-now", "--item", "V01"), 1)
+            report = run.report_text()
+        self.assertIn("launch refused", report)
+        self.assertEqual(server.live, [])
 
 
 if __name__ == "__main__":

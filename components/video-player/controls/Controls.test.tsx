@@ -12,6 +12,7 @@ import {
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
@@ -159,7 +160,7 @@ jest.mock("@expo/vector-icons", () => ({
       .createElement(jest.requireActual("react-native").Text, null, name),
 }));
 
-const RUNTIME = 1440 * 10_000_000;
+const RUNTIME = 1440 * JELLYFIN_TICKS_PER_SECOND;
 const video = { Type: "Video" as const, Index: 0, Codec: "h264" };
 const audio = {
   Type: "Audio" as const,

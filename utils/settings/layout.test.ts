@@ -105,7 +105,7 @@ describe("the settings layout", () => {
   it.each<[PageId, number, number]>([
     ["playback", 8, 5],
     ["gestures", 11, 0],
-    ["quality", 6, 5],
+    ["quality", 7, 5],
     ["audio-subtitles", 20, 20],
     ["segment-skip", 5, 5],
     ["music", 5, 0],
@@ -126,10 +126,10 @@ describe("the settings layout", () => {
     expect(keysOn(page, TV).size).toBe(tv);
   });
 
-  it("shows 90 settings on a phone and 68 on a TV", () => {
+  it("shows 91 settings on a phone and 68 on a TV", () => {
     const count = (family: readonly PlatformFamily[]) =>
       new Set(allPages.flatMap((page) => [...keysOn(page.id, family)])).size;
-    expect(count(PHONE)).toBe(90);
+    expect(count(PHONE)).toBe(91);
     expect(count(TV)).toBe(68);
   });
 

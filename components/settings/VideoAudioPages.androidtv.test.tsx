@@ -37,6 +37,9 @@ jest.mock("@/components/settings/SubtitlePreview", () => ({
 jest.mock("@/components/settings/RemotePlaybackQualitySettings", () => ({
   RemotePlaybackQualitySettings: () => null,
 }));
+jest.mock("@/components/settings/CastReceiverSettings", () => ({
+  CastReceiverSettings: () => null,
+}));
 
 // Android TV, the only platform where ExoPlayer can be the engine. Required
 // after the platform is set: settings.ts reads it at load.
