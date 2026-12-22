@@ -18,18 +18,12 @@ jest.mock("react-native-reanimated", () => ({
 jest.mock("@/components/video-player/controls/contexts/VideoContext", () => ({
   useVideoContext: () => ({ subtitleTracks: [], audioTracks: [] }),
 }));
-// The queue and the playback manager that resolves it are read once at mount.
-jest.mock("@/hooks/usePlaybackManager", () => {
-  const playback = { nextItem: undefined };
-  return { usePlaybackManager: () => playback };
-});
 // Trickplay tiles are server images; the seek hooks only drive them.
 jest.mock("@/hooks/useTrickplay", () => {
   const trickplay = {
     trickPlayUrl: null,
     calculateTrickplayUrl: () => {},
     trickplayInfo: null,
-    prefetchAllTrickplayImages: () => {},
   };
   return { useTrickplay: () => trickplay };
 });
@@ -169,10 +163,18 @@ describe("TV Video Player Controls Performance", () => {
           isSeeking.value = false;
         });
 
-        // The remote hides and reshows the controls.
+        // Thirty more seconds with the controls hidden. The time feeds are
+        // gated on visibility, so these ticks must not re-render the tree.
         await act(async () => {
           testSetShowControls?.(false);
         });
+        for (let second = 3601; second <= 3630; second++) {
+          await act(async () => {
+            progress.value = second * 1000;
+          });
+        }
+
+        // The remote reshows the controls.
         await act(async () => {
           testSetShowControls?.(true);
         });
