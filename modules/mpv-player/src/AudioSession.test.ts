@@ -167,6 +167,21 @@ describe("iOS audio session", () => {
     expect(setUp).toBeLessThan(load.indexOf("open(handle"));
   });
 
+  // Active, the session stops the other apps' sound: a queue moved while
+  // paused did so without playing anything. play() asks for it by itself.
+  test("a load that stays paused leaves the other apps' sound alone", () => {
+    const load = section(audioEngineSource, "\tfunc load(", "\n\t}\n");
+    const setPaused = section(
+      audioEngineSource,
+      "\tfunc setPaused(",
+      "\n\t}\n",
+    );
+
+    expect(load.match(/activateSession\(\)/g)).toHaveLength(1);
+    expect(load).toMatch(/if !paused \{ activateSession\(\) \}/);
+    expect(setPaused).toMatch(/if !paused \{ activateSession\(\) \}/);
+  });
+
   // A video that takes over from music kept the album's cover when it had no
   // poster, or one that failed to load.
   test("the lock screen drops a cover whose address is no longer the one shown", () => {

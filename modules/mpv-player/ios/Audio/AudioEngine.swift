@@ -183,7 +183,8 @@ final class AudioEngine: AudioPlayerPort {
 		deferredNext = nil
 		awaitingDeferred = false
 		clearSeek()
-		activateSession()
+		// Active, it stops the other apps: a load that stays paused waits for the play, which asks for it (setPaused).
+		if !paused { activateSession() }
 		// Before open(), which can wait on a TLS handshake: taken after it, the lock screen would be a video's by then.
 		if !commandsReady { setUpRemoteCommands() }
 		open(handle, track, startSeconds: startSeconds, paused: paused)
