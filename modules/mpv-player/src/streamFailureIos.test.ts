@@ -57,4 +57,29 @@ describe("a stream mpv cannot open on iOS", () => {
     );
     expect(stop).toMatch(/opens \+= 1/);
   });
+
+  // FILE_LOADED and the position name no entry: those of the next track, which
+  // mpv had gone on to, would show the failed one as playing.
+  test("the audio engine ignores what mpv says of a file it dropped", () => {
+    const handle = section(
+      audioEngine,
+      "\tprivate func handle(_ event: mpv_event) {",
+      "\n\t}\n",
+    );
+
+    expect(handle).toMatch(
+      /case MPV_EVENT_START_FILE:[^\n]*\n[^\n]*playlist_entry_id\s*entryTracks\.fileStarted\(entry\)/,
+    );
+    for (const event of [
+      "FILE_LOADED",
+      "PLAYBACK_RESTART",
+      "PROPERTY_CHANGE",
+    ]) {
+      expect(handle).toMatch(
+        new RegExp(
+          `case MPV_EVENT_${event}:\\s*guard !entryTracks\\.droppedFileOpen\\b`,
+        ),
+      );
+    }
+  });
 });

@@ -236,6 +236,14 @@ enum MpvTlsOptionsTests {
                "the next load keeps the CAs trusted before the network dropped")
         expect(probes, [videoURL], "the next load does not wait for the server")
 
+        // It did answer, and iOS refuses its certificate now: what iOS trusted before no longer stands.
+        probes.removeAll()
+        chain = []
+        expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
+               "a certificate iOS refuses warrants no retry")
+        expect(cache.caFile(for: videoURL), unavailable, "the next load is refused")
+        expect(probes, [videoURL, videoURL], "after iOS was asked again")
+
         probes.removeAll()
         chain = nil
         cache.invalidateAll()

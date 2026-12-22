@@ -67,6 +67,8 @@ final class MpvTrustAnchors {
                     return resolveFile(for: key, anchors: current, fromCache: true, started: started)
                 }
                 guard let anchors, !anchors.isEmpty else {
+                    // It answered, and iOS refuses its certificate: what iOS trusted before no longer stands.
+                    if anchors != nil { anchorsByKey.removeValue(forKey: key) }
                     log("iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
                     return .unavailable
                 }
@@ -125,7 +127,8 @@ final class MpvTrustAnchors {
     }
 
     /// The CA file to try again with when the server's CAs are no longer `previousAnchors`. A server that cannot be
-    /// reached keeps the ones it had: a network drop fails a load just as a changed certificate does.
+    /// reached keeps the ones it had: a network drop fails a load just as a changed certificate does. One whose
+    /// certificate iOS now refuses loses them.
     func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> String? {
         let fresh = resolve(for: url, askingAgain: true)
         guard let path = fresh.path, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
@@ -143,7 +146,7 @@ final class MpvTrustAnchors {
     }
 
     /// The chain iOS built and trusted for `url`'s server, server certificate first,
-    /// in DER; nil when iOS does not trust it or the handshake did not finish.
+    /// in DER; empty when iOS refuses its certificate, nil when the handshake did not finish.
     static func evaluatedChain(of url: URL) -> [Data]? {
         // Scheme, host and port only: the path and query may carry the token.
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -166,7 +169,7 @@ final class MpvTrustAnchors {
     }
 }
 
-/// Keeps the chain of a server iOS trusts, then cancels the connection.
+/// Keeps the chain of a server iOS trusts, an empty one for a server it refuses, then cancels the connection.
 private final class ChainCapture: NSObject, URLSessionDelegate {
     private let lock = NSLock()
     private var captured: [Data]?
@@ -179,10 +182,10 @@ private final class ChainCapture: NSObject, URLSessionDelegate {
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
         if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let trust = challenge.protectionSpace.serverTrust,
-           SecTrustEvaluateWithError(trust, nil),
-           let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate] {
-            let der = certificates.map { SecCertificateCopyData($0) as Data }
+           let trust = challenge.protectionSpace.serverTrust {
+            let trusted = SecTrustEvaluateWithError(trust, nil)
+            let certificates = trusted ? SecTrustCopyCertificateChain(trust) as? [SecCertificate] : []
+            let der = certificates?.map { SecCertificateCopyData($0) as Data }
             lock.withLock { captured = der }
         }
         // The handshake is all that is needed: no request reaches the server.

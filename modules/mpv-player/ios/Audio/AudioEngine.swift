@@ -440,6 +440,7 @@ final class AudioEngine: AudioPlayerPort {
 		switch event.event_id {
 		case MPV_EVENT_START_FILE:
 			let entry = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
+			entryTracks.fileStarted(entry)
 			// An entry a replace or a stop dropped, started before mpv read the command: no track's start.
 			if let entry, entryTracks.isDropped(entry) { return }
 			if let entry, entry == nextEntryId { nextEntryId = nil }
@@ -452,6 +453,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let trackId = entry.flatMap({ entryTracks[$0] }) ?? core.nextTrackId ?? core.trackId else { return }
 			core.onFileStarted(trackId: trackId)
 		case MPV_EVENT_FILE_LOADED:
+			guard !entryTracks.droppedFileOpen else { return }
 			tls.fileDidOpen()
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
@@ -469,6 +471,7 @@ final class AudioEngine: AudioPlayerPort {
 			}
 			// A stop, a quit or a replace was asked for: the core already knows.
 		case MPV_EVENT_PLAYBACK_RESTART:
+			guard !entryTracks.droppedFileOpen else { return }
 			onRestart()
 		case MPV_EVENT_IDLE:
 			// The idle between a track and the one loaded after it is no end.
@@ -483,7 +486,8 @@ final class AudioEngine: AudioPlayerPort {
 			guard core.playWhenReady else { return }
 			PlayerAudioSession.shared.activate(for: sessionPurpose)
 		case MPV_EVENT_PROPERTY_CHANGE:
-			guard let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
+			guard !entryTracks.droppedFileOpen,
+			      let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
 			      let data = property.data else { return }
 			switch String(cString: property.name) {
 			case "time-pos" where property.format == MPV_FORMAT_DOUBLE:
