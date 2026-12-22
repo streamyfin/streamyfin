@@ -212,8 +212,9 @@ describe("a subtitle saved on the TV", () => {
         </VideoProvider>,
       );
 
+      // The specs' `t` answers its key: the row's label is the translated one.
       expect(subtitleTracks?.map((track) => track.name)).toEqual([
-        "French (burned in)",
+        "player.menu.subtitle_burned_in",
       ]);
       await act(async () => subtitleTracks?.[0].setTrack());
       expect(select).not.toHaveBeenCalled();
