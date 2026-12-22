@@ -94,6 +94,31 @@ describe("i18n", () => {
     expect(fresh?.t(key)).toBe(value);
   });
 
+  it("starts in Traditional Chinese when the device reports zh-Hant-TW", () => {
+    jest.doMock("expo-localization", () => ({
+      getLocales: () => [
+        {
+          languageTag: "zh-Hant-TW",
+          languageCode: "zh",
+          languageScriptCode: "Hant",
+          languageRegionCode: "TW",
+        },
+      ],
+    }));
+    let fresh: typeof i18n | undefined;
+    try {
+      jest.isolateModules(() => {
+        fresh = require("./i18n").default;
+      });
+    } finally {
+      jest.dontMock("expo-localization");
+    }
+    const { key, value } = translatedKey("zh-TW");
+
+    expect(fresh?.language).toBe("zh-TW");
+    expect(fresh?.t(key)).toBe(value);
+  });
+
   it("loads a catalogue by itself when the language changes", async () => {
     const { key, value } = translatedKey("de-DE");
     let fresh: typeof i18n = i18n;

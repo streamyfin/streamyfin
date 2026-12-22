@@ -26,24 +26,38 @@ final class PlayerAudioSession {
 	// never delays the changes playback waits for.
 	private let reads = DispatchQueue(label: "streamyfin.player.audio-session.reads", qos: .userInitiated)
 
+	/// What plays, which sets the session's mode: moviePlayback, default, spokenAudio.
+	enum Purpose { case video, music, spokenAudio }
+
 	private init() {}
 
-	// AVAudioSession is iOS and tvOS only; the standalone checks build this file on macOS for its queues.
-	#if !os(macOS)
-	/// Applies the playback category and activates the session. `completion`
-	/// runs on the main thread afterwards, whether or not the session took it.
-	func activate(completion: (() -> Void)? = nil) {
+	/// Applies the playback category for `purpose` and activates the session.
+	/// `completion` runs on the main thread afterwards, whether or not the
+	/// session took it.
+	func activate(for purpose: Purpose = .video, completion: (() -> Void)? = nil) {
 		queue.async {
+			// AVAudioSession is iOS and tvOS only; the standalone checks build this file on macOS for its queues.
+			#if !os(macOS)
 			let session = AVAudioSession.sharedInstance()
 			do {
-				try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormAudio, options: [])
+				try session.setCategory(.playback, mode: Self.mode(for: purpose), policy: .longFormAudio, options: [])
 				try session.setActive(true)
 			} catch {
 				print("Failed to configure audio session: \(error)")
 			}
+			#endif
 			if let completion {
 				DispatchQueue.main.async(execute: completion)
 			}
+		}
+	}
+
+	#if !os(macOS)
+	private static func mode(for purpose: Purpose) -> AVAudioSession.Mode {
+		switch purpose {
+		case .video: return .moviePlayback
+		case .music: return .default
+		case .spokenAudio: return .spokenAudio
 		}
 	}
 
