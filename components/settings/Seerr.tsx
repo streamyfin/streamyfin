@@ -71,6 +71,7 @@ export const SeerrSettings = () => {
     useIntegrationHeaders("seerr");
 
   const loginToSeerrMutation = useMutation({
+    onMutate: () => user?.Id,
     mutationFn: async () => {
       // Everything thrown in this mutation is a user-facing outcome of what
       // they typed (or didn't) — surfaced by onError's toast, never Sentry.
@@ -176,7 +177,9 @@ export const SeerrSettings = () => {
       setResolvedUrl(url);
       updateSettings({ seerrServerUrl: url, seerrApiKey: apiKey });
     },
-    onError: () => {
+    onError: (_error, _variables, startedFor) => {
+      // The account that asked has left, and the form is the next one's.
+      if (store.get(userAtom)?.Id !== startedFor) return;
       setSignInFailed(true);
       toast.error(t("seerr.failed_to_login"));
     },

@@ -51,6 +51,7 @@ import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
 import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
+import { isAbortLikeError } from "@/utils/errors";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
@@ -281,7 +282,9 @@ export const TVSeerrPage: React.FC = () => {
       toast.success(t("seerr.toasts.request_approved"));
       refetch();
       refreshAfterRequest();
-    } catch (_error) {
+    } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_approve_request"));
     }
   }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
@@ -293,7 +296,9 @@ export const TVSeerrPage: React.FC = () => {
       toast.success(t("seerr.toasts.request_declined"));
       refetch();
       refreshAfterRequest();
-    } catch (_error) {
+    } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_decline_request"));
     }
   }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);

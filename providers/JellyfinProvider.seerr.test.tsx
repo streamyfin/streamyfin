@@ -10,6 +10,7 @@ import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
+import { saveAccountCredential } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
 import { JellyfinProvider, useJellyfin } from "./JellyfinProvider";
 
@@ -31,8 +32,8 @@ let server: MockAdapter;
 // What reached a Seerr, by address, in the order it was sent.
 const askedOfSeerr = () =>
   [...server.history.get, ...server.history.post]
-    .map((request) => `${request.baseURL ?? ""}${request.url ?? ""}`)
-    .filter((url) => url.includes("seerr.example.com"));
+    .filter(({ baseURL }) => baseURL === SEERR || baseURL === OWN_SEERR)
+    .map(({ baseURL, url }) => `${baseURL}${url ?? ""}`);
 
 // Without the public settings, which the app reads once signed in.
 const signInsAskedOfSeerr = () =>
@@ -62,12 +63,14 @@ const signedInAtLaunch = () => {
 // The signed-in Seerr user outlives a test, and with one there is nothing to
 // sign in.
 let leaveSeerr: (() => void) | undefined;
+let seerr: ReturnType<typeof useSeerr> | undefined;
 
 const renderProvider = async () => {
   const handle: { current?: ReturnType<typeof useJellyfin> } = {};
   const Probe = () => {
     handle.current = useJellyfin();
-    const { setSeerrUser } = useSeerr();
+    seerr = useSeerr();
+    const { setSeerrUser } = seerr;
     leaveSeerr = () => setSeerrUser(undefined);
     return null;
   };
@@ -173,6 +176,88 @@ describe("the Seerr sign-in with the plugin's API key", () => {
     expect(signInsAskedOfSeerr()).toEqual([
       `${OWN_SEERR}/api/v1/user/jellyfin/user-1`,
     ]);
+  });
+});
+
+// The system keeps the cookie of every answer it reads, and Seerr sends one
+// with each. The request is cut, so that a late answer is not read at all.
+describe("a Seerr sign-in on its way when its account leaves", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+  const NEXT_TOKEN = "fedcba9876543210fedcba9876543210";
+  let answerPrevious: () => void;
+
+  const signInFor = (userId: string) =>
+    server.history.get.filter(({ url }) =>
+      url?.endsWith(`/jellyfin/${userId}`),
+    );
+
+  const leaving = async () => {
+    signedInAtLaunch();
+    storedSettings({ autoLoginSeerr: true });
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      seerrApiKey: { locked: false, value: "key" },
+    });
+    const { promise, resolve } = Promise.withResolvers<[number, unknown]>();
+    answerPrevious = () => resolve([200, { id: 7 }]);
+    server
+      .onGet(/\/api\/v1\/user\/jellyfin\//)
+      .reply(({ url }) =>
+        url?.endsWith(USER.Id) ? promise : [200, { id: 9 }],
+      );
+    const provider = await renderProvider();
+    await waitFor(() => expect(signInFor(USER.Id)).toHaveLength(1));
+    await settle();
+    expect(seerr?.seerrUser).toBeUndefined();
+    return provider;
+  };
+
+  const previousAnswersLate = async () => {
+    expect(signInFor(USER.Id)[0].signal?.aborted).toBe(true);
+    answerPrevious();
+    await settle();
+  };
+
+  test("is cut by a Jellyfin sign-out", async () => {
+    const provider = await leaving();
+
+    await act(() => provider().logout());
+
+    await previousAnswersLate();
+    expect(seerr?.seerrUser).toBeUndefined();
+  });
+
+  test("is cut by a reset of the Seerr settings", async () => {
+    await leaving();
+
+    await act(async () => seerr?.clearAllSeerrData());
+
+    await previousAnswersLate();
+    expect(seerr?.seerrUser).toBeUndefined();
+  });
+
+  test("is cut by a switch of account, whose own sign-in goes through", async () => {
+    const provider = await leaving();
+    await saveAccountCredential({
+      serverUrl: JELLYFIN,
+      serverName: "",
+      token: NEXT_TOKEN,
+      userId: NEXT_USER.Id,
+      username: NEXT_USER.Name,
+      savedAt: Date.now(),
+      securityType: "none",
+    });
+    server.onGet(`${JELLYFIN}/Users/Me`).reply(200, NEXT_USER);
+
+    await act(() =>
+      provider().loginWithSavedCredential(JELLYFIN, NEXT_USER.Id),
+    );
+    await settle();
+
+    await previousAnswersLate();
+    expect(signInFor(NEXT_USER.Id)).toHaveLength(1);
+    expect(signInFor(NEXT_USER.Id)[0].signal?.aborted).toBe(false);
+    expect(seerr?.seerrUser).toEqual({ id: 9 });
   });
 });
 

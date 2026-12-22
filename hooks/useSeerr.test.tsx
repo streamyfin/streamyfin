@@ -7,6 +7,7 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 import {
   type AxiosAdapter,
   AxiosError,
+  CanceledError,
   type InternalAxiosRequestConfig,
 } from "axios";
 import type React from "react";
@@ -144,6 +145,10 @@ describe("SeerrApi.test", () => {
   });
 });
 
+// The cookies the system's network layer keeps on its own and sends with every
+// request. It takes them from each answer it reads, not from one cut short.
+let systemCookie: string | undefined;
+
 // A Seerr whose answers wait for `answer()`, each carrying the cookie
 // of `session`.
 const answeringLate = (
@@ -159,19 +164,24 @@ const answeringLate = (
   );
   const waiting: (() => void)[] = [];
   api.axios.defaults.adapter = (config) =>
-    new Promise((resolve) => {
-      waiting.push(() =>
+    new Promise((resolve, reject) => {
+      config.signal?.addEventListener?.("abort", () =>
+        reject(new CanceledError()),
+      );
+      waiting.push(() => {
+        if (config.signal?.aborted) return;
+        systemCookie = `connect.sid=${session}`;
         resolve({
           data: { id: 7, version: "3.4.0" },
           status: 200,
           statusText: "OK",
           headers: { "set-cookie": [`connect.sid=${session}; Path=/`] },
           config: handBack(config),
-        }),
-      );
+        });
+      });
     });
   const sent = () => waitFor(() => expect(waiting).toHaveLength(1));
-  return { api, sent, answer: () => waiting.shift()?.() };
+  return { api, sent, waiting, answer: () => waiting.shift()?.() };
 };
 
 // The sign-out the settings page and a Jellyfin sign-out both run.
@@ -196,11 +206,12 @@ describe("a Seerr answer that arrives after the sign-out", () => {
     clearMmkv();
     storage.setAny(SEERR_USER_STORAGE_KEY, { id: 7 });
     storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=first"]);
+    systemCookie = undefined;
   });
 
   test("leaves no cookie behind", async () => {
     const { api, sent, answer } = answeringLate();
-    const asked = api.publicSettings();
+    const asked = api.publicSettings().catch(() => {});
     await sent();
 
     await signOut();
@@ -230,7 +241,7 @@ describe("a Seerr answer that arrives after the sign-out", () => {
     const { api, sent, answer } = answeringLate("late", (config) => ({
       ...config,
     }));
-    const asked = api.publicSettings();
+    const asked = api.publicSettings().catch(() => {});
     await sent();
 
     await signOut();
@@ -266,7 +277,7 @@ describe("a Seerr answer that arrives after the sign-out", () => {
   // previous session's late answer may touch.
   test("leaves alone the session signed in to right after", async () => {
     const previous = answeringLate("previous");
-    const asked = previous.api.publicSettings();
+    const asked = previous.api.publicSettings().catch(() => {});
     await previous.sent();
     await signOut();
 
@@ -282,6 +293,66 @@ describe("a Seerr answer that arrives after the sign-out", () => {
       "connect.sid=next",
     );
     expect(storage.get(SEERR_USER_STORAGE_KEY)).toMatchObject({ id: 7 });
+  });
+
+  // The system's cookies are what signs each request, and Seerr sends its own
+  // back with every answer: a late one made the next account act as the
+  // previous one.
+  test.each<[string, (api: SeerrApi) => Promise<unknown>]>([
+    ["a sign-in", (api) => api.login("alice", "secret")],
+    ["a read", (api) => api.publicSettings()],
+  ])(
+    "leaves the next account's cookie to the system when it answers %s",
+    async (_, ask) => {
+      const previous = answeringLate("previous");
+      const asked = ask(previous.api).catch(() => {});
+      await previous.sent();
+      await signOut();
+
+      const next = answeringLate("next");
+      const signedIn = next.api.login("sam", "secret");
+      await next.sent();
+      next.answer();
+      await signedIn;
+      previous.answer();
+      await asked;
+
+      expect(systemCookie).toBe("connect.sid=next");
+    },
+  );
+
+  // "Reset Seerr config" leaves the same account in the app, so the check on the
+  // account does not stop what comes after the step it cut.
+  test("sends no further step of the sign-in it cut", async () => {
+    const { api, sent, waiting } = answeringLate("previous");
+    const primed = api.prime().catch(() => {});
+    await sent();
+    await signOut();
+    await primed;
+    waiting.length = 0;
+
+    await expect(api.initiateQuickConnect()).rejects.toThrow("canceled");
+    await expect(api.login("alice", "secret")).rejects.toThrow("canceled");
+
+    expect(waiting).toHaveLength(0);
+    expect(storage.getString(SEERR_USER_STORAGE_KEY)).toBeUndefined();
+  });
+
+  test("says nothing of the request it cut", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    storage.remove(SEERR_USER_STORAGE_KEY);
+    const { api, sent } = answeringLate();
+    const asked = api.test();
+    await sent();
+
+    await signOut();
+
+    expect(await asked).toEqual({ isValid: false, requiresPass: false });
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(mockWriteToLog).not.toHaveBeenCalledWith(
+      "WARN",
+      expect.stringContaining("Seerr unreachable"),
+    );
   });
 
   test("keeps the cookie of an answer that arrives while signed in", async () => {

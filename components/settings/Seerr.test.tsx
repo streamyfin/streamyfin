@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -158,8 +159,11 @@ describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
     );
     await fireEvent.press(screen.getByText(LOGIN));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(FAILED));
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    await act(async () => {});
     expect(mockSetSeerrUser).not.toHaveBeenCalled();
+    // Nor is the next account told of a sign-in it did not ask for.
+    expect(mockToastError).not.toHaveBeenCalled();
   });
 
   // With Quick Connect on, the form says no password is needed and shows no
