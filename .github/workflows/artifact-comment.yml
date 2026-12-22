@@ -537,17 +537,20 @@ jobs:
 
             // Try to find existing bot comment to update (with permission check)
             try {
-              const comments = await github.paginate(github.rest.issues.listComments, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number,
-                per_page: 100
-              });
+              const findBotComment = async () => {
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  per_page: 100
+                });
+                return comments.find(comment =>
+                  comment.user.type === 'Bot' &&
+                  comment.body.includes('<!-- streamyfin-artifact-comment -->')
+                );
+              };
 
-              const botComment = comments.find(comment => 
-                comment.user.type === 'Bot' && 
-                comment.body.includes('<!-- streamyfin-artifact-comment -->')
-              );
+              const botComment = await findBotComment();
 
               if (botComment) {
                 // Update existing comment
@@ -580,15 +583,11 @@ jobs:
                     await new Promise(resolve => setTimeout(resolve, attempt * 2000));
                     // The failed create may have committed. Never create again until a lookup
                     // succeeds and finds no marker.
-                    let current;
-                    for (let lookup = 1; !current; lookup++) {
+                    let created;
+                    for (let lookup = 1, looked = false; !looked; lookup++) {
                       try {
-                        current = await github.paginate(github.rest.issues.listComments, {
-                          owner: context.repo.owner,
-                          repo: context.repo.repo,
-                          issue_number: pr.number,
-                          per_page: 100
-                        });
+                        created = await findBotComment();
+                        looked = true;
                       } catch (lookupError) {
                         console.log(`⚠️ Marker lookup failed (${lookupError.status ?? lookupError.message}), lookup ${lookup} of 3`);
                         // Not lookupError: the outer catch would swallow a 403 and pass the job.
@@ -596,10 +595,6 @@ jobs:
                         await new Promise(resolve => setTimeout(resolve, lookup * 2000));
                       }
                     }
-                    const created = current.find(comment =>
-                      comment.user.type === 'Bot' &&
-                      comment.body.includes('<!-- streamyfin-artifact-comment -->')
-                    );
                     if (created) {
                       console.log(`✅ Comment ${created.id} was already created on PR #${pr.number}`);
                       break;
