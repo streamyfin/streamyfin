@@ -100,29 +100,28 @@ const utf8Size = (codePoint: number): number => {
   return 4;
 };
 
+const CUT_MARKER_BYTES = [...SYSTEM_LOG_CUT_MARKER].reduce(
+  (bytes, char) => bytes + utf8Size(char.codePointAt(0) ?? 0),
+  0,
+);
+
 // Unified logging counts bytes, so the limit does too. A line past it is cut
 // at a code point boundary, never inside a surrogate pair, so that the kept
-// text and the marker fit. Counted by hand: Hermes may lack TextEncoder.
+// text and the marker fit. Counted by hand, as Hermes may lack TextEncoder,
+// and no further than the limit: an entry can hold far more than a line.
 const cutToSystemLogBytes = (line: string): string => {
   let bytes = 0;
+  let keptEnd = 0;
   for (const char of line) {
     bytes += utf8Size(char.codePointAt(0) ?? 0);
+    if (bytes > MAX_SYSTEM_LOG_LINE_BYTES) {
+      return line.slice(0, keptEnd) + SYSTEM_LOG_CUT_MARKER;
+    }
+    if (bytes <= MAX_SYSTEM_LOG_LINE_BYTES - CUT_MARKER_BYTES) {
+      keptEnd += char.length;
+    }
   }
-  if (bytes <= MAX_SYSTEM_LOG_LINE_BYTES) {
-    return line;
-  }
-
-  let budget = MAX_SYSTEM_LOG_LINE_BYTES;
-  for (const char of SYSTEM_LOG_CUT_MARKER) {
-    budget -= utf8Size(char.codePointAt(0) ?? 0);
-  }
-  let end = 0;
-  for (const char of line) {
-    budget -= utf8Size(char.codePointAt(0) ?? 0);
-    if (budget < 0) break;
-    end += char.length;
-  }
-  return line.slice(0, end) + SYSTEM_LOG_CUT_MARKER;
+  return line;
 };
 
 // The stored entry, already redacted, as one line: what a developer reads in
@@ -167,8 +166,13 @@ const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
 // the plugin), and a level-triggered capture would silently opt in every
 // present and future one of them.
 export const writeToLog = (level: LogLevel, message: string, data?: any) => {
-  // Callers pass what they caught: an error is reduced before it is stored, whoever logs it.
-  appendLogEntry(level, message, reduceErrorsForLog(data));
+  // Callers pass what they caught, as the data or as the message itself: an
+  // error is reduced before it is stored, whoever logs it.
+  appendLogEntry(
+    level,
+    reduceErrorsForLog(message) as string,
+    reduceErrorsForLog(data),
+  );
 };
 
 const stringifyErrorValue = (value: unknown): string | undefined => {

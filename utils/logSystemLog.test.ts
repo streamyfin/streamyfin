@@ -1,6 +1,7 @@
 // The real log is under test, not the silent double `test-utils/unitSetup.ts` installs.
 jest.unmock("@/utils/log");
 
+import { AxiosError } from "axios";
 import {
   MAX_SYSTEM_LOG_LINE_BYTES,
   SYSTEM_LOG_CUT_MARKER,
@@ -96,6 +97,25 @@ describe("writeToLog and the system log", () => {
       "ERROR",
       '[ERROR] {"code":7,"why":"denied"}',
     );
+  });
+
+  // A caught request serializes its whole config, headers included.
+  test("a failed request passed as the message keeps its headers out", () => {
+    const error = new AxiosError("Network Error", AxiosError.ERR_NETWORK, {
+      url: "https://jf.example.com/Items",
+      headers: { Authorization: 'MediaBrowser Token="SECRET"' } as never,
+    });
+    writeToLog("ERROR", error as unknown as string);
+
+    const line = writeMock.mock.calls[0][1];
+    expect(line).not.toContain("SECRET");
+    expect(line).toContain("Network Error");
+    expect(JSON.stringify(readFromLog())).not.toContain("SECRET");
+  });
+
+  test("an error passed as the message says what failed", () => {
+    writeToLog("ERROR", new Error("disk full") as unknown as string);
+    expect(writeMock.mock.calls[0][1]).toContain('"message":"disk full"');
   });
 
   test("a message with no JSON form is written as the placeholder", () => {
