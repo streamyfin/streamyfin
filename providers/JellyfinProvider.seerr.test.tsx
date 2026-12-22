@@ -288,6 +288,28 @@ describe("the Seerr sign-in that follows a Jellyfin password sign-in", () => {
     await waitFor(() => expect(seerrPasswords()).toHaveLength(1));
   });
 
+  // Seerr can take a while to answer, and the setting is the user's to change
+  // meanwhile, or the admin's.
+  test("keeps no password when the setting is turned off during the sign-in", async () => {
+    storedSettings({ autoLoginSeerr: true });
+    const { promise, resolve } = Promise.withResolvers<[number, unknown]>();
+    server.onPost(/\/api\/v1\/auth\/jellyfin$/).reply(() => promise);
+    await signIn();
+    await waitFor(() =>
+      expect(askedOfSeerr()).toContain(`${SEERR}/api/v1/auth/jellyfin`),
+    );
+
+    await act(async () => {
+      const settings = store.get(settingsAtom);
+      store.set(settingsAtom, { ...settings, autoLoginSeerr: false } as never);
+    });
+    resolve([200, { id: 7 }]);
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    await settle();
+
+    expect(seerrPasswords()).toEqual([]);
+  });
+
   test("asks nothing of Seerr and keeps no password when it is off", async () => {
     storedSettings({ autoLoginSeerr: false });
 
