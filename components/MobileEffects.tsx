@@ -1,4 +1,4 @@
-import { CastFailureNotice } from "@/components/cast/CastFailureNotice";
+import { CastReceiverChannelSync } from "@/components/CastReceiverChannelSync";
 import { OutputPickerActions } from "@/components/cast/OutputPickerActions";
 import { RemotePlayerController } from "@/components/cast/RemotePlayerController";
 import { RemoteTargetMemory } from "@/components/cast/RemoteTargetMemory";
@@ -10,10 +10,10 @@ import { JellyfinCastSwitchCarry } from "@/components/JellyfinCastSwitchCarry";
 export const MobileEffects: React.FC = () => (
   <>
     <JellyfinCastStopReporter />
+    <CastReceiverChannelSync />
     <JellyfinCastSwitchCarry />
     <RemoteTargetMemory />
     <RemotePlayerController />
     <OutputPickerActions />
-    <CastFailureNotice />
   </>
 );
