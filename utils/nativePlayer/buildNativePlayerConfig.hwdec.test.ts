@@ -117,7 +117,8 @@ describe("how an Android phone hands an 8K file to the screen", () => {
   test("copies it under Automatic once it is converted", async () => {
     const converted = {
       ...mediaSource,
-      TranscodingUrl: "/videos/item-1/master.m3u8?MediaSourceId=ms-1",
+      TranscodingUrl:
+        "/videos/item-1/master.m3u8?MediaSourceId=ms-1&MaxWidth=3840&MaxHeight=3840",
     };
     expect(await hwdec({ mpvHwdecMode: "auto" }, converted)).toBe("copy");
     expect(
@@ -125,6 +126,15 @@ describe("how an Android phone hands an 8K file to the screen", () => {
         isTranscoded: true,
       }),
     ).toBe("copy");
+  });
+
+  test("goes direct under Automatic when only its sound is converted", async () => {
+    const copied = {
+      ...mediaSource,
+      TranscodingUrl:
+        "/videos/item-1/master.m3u8?MediaSourceId=ms-1&TranscodeReasons=AudioCodecNotSupported",
+    };
+    expect(await hwdec({ mpvHwdecMode: "auto" }, copied)).toBe("direct");
   });
 
   test("goes direct under Automatic for a download kept as it was", async () => {

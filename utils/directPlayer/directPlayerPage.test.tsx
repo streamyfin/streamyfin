@@ -1197,7 +1197,8 @@ describe("direct player stop report", () => {
     });
 
     test("leaves them copied once the server converts it to 4K", async () => {
-      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      mockTranscodingUrl =
+        "/videos/item-1/master.m3u8?MaxWidth=3840&MaxHeight=3840";
       await openPlayer();
 
       expect(mockPlayerProps?.source?.hwdec).toBe("copy");
