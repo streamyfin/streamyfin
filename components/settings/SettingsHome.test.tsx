@@ -260,7 +260,7 @@ describe("the account", () => {
     expect(setStringAsync).toHaveBeenCalledWith(TOKEN, {
       // Android 13 and up preview the clipboard and keyboards offer it: not this.
       android: { isSensitive: true },
-      // Shared with the user's other Apple devices, then gone from all of them.
+      // Set to leave the iPhone's clipboard by itself.
       ios: { expiresAt: new Date(pressedAt + COPIED_TOKEN_LIFETIME_MS) },
     });
     expect(toast.success).toHaveBeenCalledWith(

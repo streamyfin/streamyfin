@@ -38,7 +38,8 @@ const AccountInfo = () => {
         // Android 13 and up would draw it in the clipboard preview, and
         // keyboards would offer it in their suggestions.
         android: { isSensitive: true },
-        // Still shared with the user's other Apple devices, then gone from all.
+        // This iPhone's clipboard drops it by itself. Universal Clipboard still
+        // shares it, and nothing says the other devices drop theirs.
         ios: { expiresAt: new Date(Date.now() + COPIED_TOKEN_LIFETIME_MS) },
       });
       toast.success(t("home.settings.user_info.token_copied"));
