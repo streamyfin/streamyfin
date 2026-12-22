@@ -26,9 +26,6 @@ jest.mock("expo-router", () => {
 });
 
 jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );

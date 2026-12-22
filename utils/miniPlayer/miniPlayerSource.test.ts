@@ -1,0 +1,48 @@
+import {
+  type MiniPlayerSource,
+  type MiniPlayerSourceInput,
+  miniPlayerSource,
+} from "./miniPlayerSource";
+
+const input = (
+  overrides: Partial<MiniPlayerSourceInput>,
+): MiniPlayerSourceInput => ({
+  hasBook: false,
+  hasTrack: false,
+  audio: { output: "phone", live: true },
+  ...overrides,
+});
+const onCast = { output: "cast", live: true } as const;
+
+const source = (overrides: Partial<MiniPlayerSource>): MiniPlayerSource => ({
+  kind: "music",
+  secondButton: "next",
+  onTv: false,
+  showsClose: false,
+  swipeDownStops: false,
+  ...overrides,
+});
+const book = { kind: "book", secondButton: "skipBack" } as const;
+
+test.each<[string, Partial<MiniPlayerSourceInput>, MiniPlayerSource | null]>([
+  ["nothing loaded shows no bar", {}, null],
+  ["a track skips to the next one", { hasTrack: true }, source({})],
+  ["a book skips back", { hasBook: true }, source(book)],
+  [
+    "a book comes before a track, both restored",
+    { hasBook: true, hasTrack: true },
+    source(book),
+  ],
+  [
+    "a track on a TV says so",
+    { hasTrack: true, audio: onCast },
+    source({ onTv: true }),
+  ],
+  [
+    "a book on a TV says so",
+    { hasBook: true, audio: onCast },
+    source({ ...book, onTv: true }),
+  ],
+])("%s", (_label, overrides, expected) => {
+  expect(miniPlayerSource(input(overrides))).toEqual(expected);
+});

@@ -28,6 +28,9 @@ jest.mock("expo-router", () => {
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
+jest.mock("@/components/music/MiniPlayerTabContent", () => ({
+  MiniPlayerTabContent: ({ children }: { children?: ReactNode }) => children,
+}));
 jest.mock("@/components/syncplay/SyncPlayButton", () => ({
   SyncPlayButton: () => null,
 }));

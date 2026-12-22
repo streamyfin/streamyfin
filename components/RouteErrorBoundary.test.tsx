@@ -18,9 +18,6 @@ jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({ settings: {} }),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
 
 // The tabs layout's real exports around a stand-in navigator: NativeTabs needs
 // the native tab bar, which Jest does not have.

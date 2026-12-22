@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { MiniPlayerTabContent } from "@/components/music/MiniPlayerTabContent";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
 import {
   nestedTabPageScreenOptions,
@@ -167,73 +168,77 @@ export default function IndexLayout() {
   if (!settings?.libraryOptions) return null;
 
   return (
-    <Stack screenOptions={stackScreenOptions}>
-      <Stack.Screen
-        name='index'
-        options={{
-          headerShown: !Platform.isTV,
-          headerTitle: t("tabs.library"),
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-          headerRight: () =>
-            !pluginSettings?.libraryOptions?.locked &&
-            !Platform.isTV && (
-              <PlatformDropdown
-                open={dropdownOpen}
-                onOpenChange={setDropdownOpen}
-                trigger={
-                  <View
-                    style={{
-                      height: HEADER_ICON_SIZE,
-                      width: HEADER_ICON_SIZE,
-                    }}
-                  >
-                    <HeaderIcon name='more' />
-                  </View>
-                }
-                title={t("library.options.display")}
-                groups={dropdownGroups}
-              />
-            ),
-        }}
-      />
-      <Stack.Screen
-        name='[libraryId]'
-        options={{
-          title: "",
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      <Stack.Screen
-        name='upcoming'
-        options={{
-          title: t("upcoming.title"),
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-      {Object.entries(nestedTabPageScreenOptions).map(([name, options]) => (
-        <Stack.Screen key={name} name={name} options={options} />
-      ))}
-      {Object.entries(watchlistSheetScreenOptions(t)).map(([name, options]) => (
-        <Stack.Screen key={name} name={name} options={options} />
-      ))}
-      <Stack.Screen
-        name='collections/[collectionId]'
-        options={{
-          title: "",
-          headerShown: !Platform.isTV,
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
-        }}
-      />
-    </Stack>
+    <MiniPlayerTabContent>
+      <Stack screenOptions={stackScreenOptions}>
+        <Stack.Screen
+          name='index'
+          options={{
+            headerShown: !Platform.isTV,
+            headerTitle: t("tabs.library"),
+            headerBlurEffect: "none",
+            headerTransparent: Platform.OS === "ios",
+            headerShadowVisible: false,
+            headerRight: () =>
+              !pluginSettings?.libraryOptions?.locked &&
+              !Platform.isTV && (
+                <PlatformDropdown
+                  open={dropdownOpen}
+                  onOpenChange={setDropdownOpen}
+                  trigger={
+                    <View
+                      style={{
+                        height: HEADER_ICON_SIZE,
+                        width: HEADER_ICON_SIZE,
+                      }}
+                    >
+                      <HeaderIcon name='more' />
+                    </View>
+                  }
+                  title={t("library.options.display")}
+                  groups={dropdownGroups}
+                />
+              ),
+          }}
+        />
+        <Stack.Screen
+          name='[libraryId]'
+          options={{
+            title: "",
+            headerShown: !Platform.isTV,
+            headerBlurEffect: "none",
+            headerTransparent: Platform.OS === "ios",
+            headerShadowVisible: false,
+          }}
+        />
+        <Stack.Screen
+          name='upcoming'
+          options={{
+            title: t("upcoming.title"),
+            headerShown: !Platform.isTV,
+            headerBlurEffect: "none",
+            headerTransparent: Platform.OS === "ios",
+            headerShadowVisible: false,
+          }}
+        />
+        {Object.entries(nestedTabPageScreenOptions).map(([name, options]) => (
+          <Stack.Screen key={name} name={name} options={options} />
+        ))}
+        {Object.entries(watchlistSheetScreenOptions(t)).map(
+          ([name, options]) => (
+            <Stack.Screen key={name} name={name} options={options} />
+          ),
+        )}
+        <Stack.Screen
+          name='collections/[collectionId]'
+          options={{
+            title: "",
+            headerShown: !Platform.isTV,
+            headerBlurEffect: "none",
+            headerTransparent: Platform.OS === "ios",
+            headerShadowVisible: false,
+          }}
+        />
+      </Stack>
+    </MiniPlayerTabContent>
   );
 }

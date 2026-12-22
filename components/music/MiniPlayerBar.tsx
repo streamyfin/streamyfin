@@ -1,6 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useAtom } from "jotai";
-import React, { useCallback, useMemo } from "react";
+import type React from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
@@ -22,26 +22,11 @@ import Animated, {
 import { GlassSurface } from "@/components/common/GlassSurface";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
-import { DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS } from "@/constants/Audiobooks";
-import useRouter from "@/hooks/useAppRouter";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
-  useAudiobookPlayer,
-  useAudiobookProgress,
-} from "@/providers/AudiobookPlayerProvider";
-import { apiAtom } from "@/providers/JellyfinProvider";
-import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
-import { useSettings } from "@/utils/atoms/settings";
-import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
-import { audiobookCoverUrl } from "@/utils/audiobooks/images";
-import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
-
-const HORIZONTAL_MARGIN = Platform.OS === "android" ? 12 : 20;
-const BOTTOM_TAB_HEIGHT = Platform.OS === "android" ? 56 : 52;
-const BAR_HEIGHT = Platform.OS === "android" ? 58 : 50;
-
-// Layout points, shared by the box and the image request sized from it.
-const ARTWORK_SIZE = 32;
+  MINI_PLAYER_ARTWORK_SIZE,
+  MINI_PLAYER_HEIGHT,
+} from "@/constants/MiniPlayer";
+import { useMiniPlayerSource } from "@/hooks/useMiniPlayerSource";
 
 // Gesture thresholds
 const VELOCITY_THRESHOLD = 1000;
@@ -56,73 +41,14 @@ const rubberBand = (distance: number, scale: number = 8): number => {
 };
 
 export const MiniPlayerBar: React.FC = () => {
-  const [api] = useAtom(apiAtom);
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const music = useMusicPlayer();
-  const audiobook = useAudiobookPlayer();
-  const { chapterIndex } = useAudiobookProgress();
-  const { settings } = useSettings();
+  const view = useMiniPlayerSource();
   const { t } = useTranslation();
-
-  // The bar shows whichever player has something loaded: one book or one
-  // queue at a time, since they share the native player. A book wins when
-  // both have restored something after a restart.
-  const book = audiobook.book;
-  const currentTrack = book ? null : music.currentTrack;
-  const isPlaying = book ? audiobook.isPlaying : music.isPlaying;
-  const isLoading = book ? audiobook.isLoading : music.isLoading;
-  const { progress, duration } = music;
-  const togglePlayPause = book
-    ? audiobook.togglePlayPause
-    : music.togglePlayPause;
-  const next = book ? audiobook.skipBackward : music.next;
-  const stop = book ? audiobook.stop : music.stop;
-  const skipBackSeconds =
-    settings?.audiobookSkipBackSeconds ?? DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS;
 
   // Gesture state
   const translateY = useSharedValue(0);
 
-  const imageUrl = useMemo(
-    () =>
-      book
-        ? audiobookCoverUrl(api, book, 120)
-        : getItemImageUrl(api, currentTrack, "album", {
-            width: ARTWORK_SIZE,
-            height: ARTWORK_SIZE,
-          }),
-    [api, currentTrack, book],
-  );
-
-  const _progressPercentage = useMemo(() => {
-    if (!duration || duration === 0) return 0;
-    return (progress / duration) * 100;
-  }, [progress, duration]);
-
-  const handlePress = useCallback(() => {
-    router.push(book ? "/(auth)/audiobook-player" : "/(auth)/now-playing");
-  }, [router, book]);
-
-  const handlePlayPause = useCallback(
-    (e: any) => {
-      e.stopPropagation();
-      togglePlayPause();
-    },
-    [togglePlayPause],
-  );
-
-  const handleNext = useCallback(
-    (e: any) => {
-      e.stopPropagation();
-      next();
-    },
-    [next],
-  );
-
-  const handleDismiss = useCallback(() => {
-    stop();
-  }, [stop]);
+  const handlePress = useCallback(() => view?.open(), [view]);
+  const handleDismiss = useCallback(() => view?.stop(), [view]);
 
   // Pan gesture for swipe up (open modal) and swipe down (dismiss)
   const panGesture = Gesture.Pan()
@@ -169,7 +95,7 @@ export const MiniPlayerBar: React.FC = () => {
     height: interpolate(
       translateY.value,
       [-50, 0, 50],
-      [BAR_HEIGHT + 12, BAR_HEIGHT, BAR_HEIGHT],
+      [MINI_PLAYER_HEIGHT + 12, MINI_PLAYER_HEIGHT, MINI_PLAYER_HEIGHT],
       Extrapolation.EXTEND,
     ),
     opacity: interpolate(
@@ -180,17 +106,10 @@ export const MiniPlayerBar: React.FC = () => {
     ),
   }));
 
-  if (!currentTrack && !book) return null;
+  if (!view) return null;
 
-  const title = book ? book.title : currentTrack?.Name;
-  const chapter = book ? audiobook.chapters[chapterIndex] : undefined;
-  const subtitle = book
-    ? chapter && audiobook.chapters.length > 1
-      ? chapterDisplayTitle(chapter, chapterIndex, (number) =>
-          t("chapters.chapter_number", { number }),
-        )
-      : authorLine(book)
-    : currentTrack?.Artists?.join(", ") || currentTrack?.AlbumArtist;
+  const { title, line, imageUrl, isPlaying, isLoading, skipBackSeconds } = view;
+  const isBook = view.kind === "book";
 
   const content = (
     <>
@@ -212,7 +131,7 @@ export const MiniPlayerBar: React.FC = () => {
           ) : (
             <View style={styles.albumPlaceholder}>
               <Ionicons
-                name={book ? "book" : "musical-note"}
+                name={isBook ? "book" : "musical-note"}
                 size={20}
                 color='#888'
               />
@@ -226,7 +145,7 @@ export const MiniPlayerBar: React.FC = () => {
             {title}
           </Text>
           <Text numberOfLines={1} style={styles.artistName}>
-            {subtitle}
+            {line}
           </Text>
         </View>
       </TouchableOpacity>
@@ -238,12 +157,12 @@ export const MiniPlayerBar: React.FC = () => {
         ) : (
           <>
             <TouchableOpacity
-              onPress={handlePlayPause}
+              onPress={() => view.togglePlayPause()}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               style={styles.controlButton}
               accessibilityRole='button'
               accessibilityLabel={
-                book
+                isBook
                   ? t(isPlaying ? "audiobooks.pause" : "audiobooks.play")
                   : t(isPlaying ? "music.pause" : "music.play")
               }
@@ -255,19 +174,19 @@ export const MiniPlayerBar: React.FC = () => {
               />
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={handleNext}
+              onPress={() => view.pressSecond()}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               style={styles.controlButton}
               accessibilityRole='button'
               accessibilityLabel={
-                book
+                isBook
                   ? t("audiobooks.skip_back_seconds", {
                       seconds: skipBackSeconds,
                     })
                   : t("music.next_track")
               }
             >
-              {book ? (
+              {isBook ? (
                 <MaterialCommunityIcons
                   name={
                     `rewind-${skipBackSeconds}` in
@@ -285,30 +204,12 @@ export const MiniPlayerBar: React.FC = () => {
           </>
         )}
       </View>
-
-      {/* Progress bar at bottom */}
-      {/* <View style={styles.progressContainer}>
-        <View
-          style={[styles.progressFill, { width: `${progressPercentage}%` }]}
-        />
-      </View> */}
     </>
   );
 
   return (
     <GestureDetector gesture={panGesture}>
-      <Animated.View
-        style={[
-          styles.container,
-          {
-            bottom:
-              BOTTOM_TAB_HEIGHT +
-              insets.bottom +
-              (Platform.OS === "android" ? 32 : 4),
-          },
-          animatedContainerStyle,
-        ]}
-      >
+      <Animated.View style={[styles.container, animatedContainerStyle]}>
         <Animated.View style={[styles.touchable, animatedBarStyle]}>
           {Platform.OS === "ios" && !Platform.isTV ? (
             <GlassSurface style={styles.blurContainer}>
@@ -335,9 +236,8 @@ export const MiniPlayerBar: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {
-    position: "absolute",
-    left: HORIZONTAL_MARGIN,
-    right: HORIZONTAL_MARGIN,
+    flex: 1,
+    backgroundColor: "#1c1c1e",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
@@ -345,7 +245,6 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   touchable: {
-    borderRadius: 50,
     overflow: "hidden",
   },
   blurContainer: {
@@ -368,8 +267,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   albumArt: {
-    width: ARTWORK_SIZE,
-    height: ARTWORK_SIZE,
+    width: MINI_PLAYER_ARTWORK_SIZE,
+    height: MINI_PLAYER_ARTWORK_SIZE,
     borderRadius: 8,
     overflow: "hidden",
     backgroundColor: "#333",
@@ -408,19 +307,5 @@ const styles = StyleSheet.create({
   },
   loader: {
     marginHorizontal: 16,
-  },
-  progressContainer: {
-    position: "absolute",
-    bottom: 0,
-    left: 10,
-    right: 10,
-    height: 3,
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
-    borderRadius: 1.5,
-  },
-  progressFill: {
-    height: "100%",
-    backgroundColor: "white",
-    borderRadius: 1.5,
   },
 });

@@ -26,11 +26,6 @@ import {
   tvTabGroups,
 } from "@/utils/tvTabs";
 
-// The TV has no music player, so no mini player either.
-const MiniPlayerBar = Platform.isTV
-  ? () => null
-  : require("@/components/music/MiniPlayerBar").MiniPlayerBar;
-
 // Catches a crash in this layout or a nested one before it reaches the root
 // boundary. The fallback replaces the whole navigator, tab bar included, and
 // retry remounts it fresh; the session, providers and root layout survive.
@@ -135,6 +130,8 @@ function NativeTabsLayout() {
         backgroundColor='#121212'
         tintColor={Platform.isTV ? undefined : Colors.primary}
         indicatorColor='#392c3b'
+        // The mini player's row sits right above the tabs of each page.
+        minimizeBehavior='never'
       >
         <NativeTabs.Trigger
           name='(home)'
@@ -226,7 +223,6 @@ function NativeTabsLayout() {
           <NativeTabs.Trigger.Icon sf='gearshape.fill' />
         </NativeTabs.Trigger>
       </NativeTabs>
-      <MiniPlayerBar />
     </View>
   );
 }

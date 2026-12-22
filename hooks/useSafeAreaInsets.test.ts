@@ -35,9 +35,6 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({ settings: {} }),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
 let mockTabScreenTop: number | undefined;
 jest.mock("expo-router/native-tabs", () => {
   const { useSafeAreaInsets: useInsets } = jest.requireActual(

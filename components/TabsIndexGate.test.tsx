@@ -56,9 +56,6 @@ jest.mock("@/components/tv/TVNavBar", () => {
   const { Text: Label } = require("react-native");
   return { TVNavBar: () => createElement(Label, null, "tv-nav-bar") };
 });
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
