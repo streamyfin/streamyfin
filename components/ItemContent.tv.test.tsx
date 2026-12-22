@@ -180,3 +180,12 @@ test("drops a Play that waited once the page has closed", async () => {
   });
   expect(mockPlayMedia).not.toHaveBeenCalled();
 });
+
+// A server that never answers PlaybackInfo must not leave the button dead: the player lets the newest press win.
+test("a press while the player starts asks it again", async () => {
+  mockPlayMedia.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+  await renderPage(movieWithSources);
+  await pressPlay();
+  await pressPlay();
+  expect(mockPlayMedia).toHaveBeenCalledTimes(2);
+});

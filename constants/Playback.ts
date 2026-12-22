@@ -157,6 +157,12 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
  */
 export const PLAY_STARTING_DELAY = 250;
 
+/**
+ * How long, in ms, a Play press waits for the page's complete item before the player fetches it itself. A slow
+ * server answers in 2 to 4 s; past this the page's request is failing and retrying, or stuck.
+ */
+export const PLAY_ITEM_WAIT_LIMIT = 5000;
+
 /** How dim the Play button is while its press is starting. */
 export const PLAY_STARTING_OPACITY = 0.6;
 

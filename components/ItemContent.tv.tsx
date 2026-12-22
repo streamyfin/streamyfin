@@ -269,9 +269,19 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
         choosePlay();
         const choice = currentPlayChoice();
         playWaiting.current = true;
+        // Once per press: from the end of the wait, the flag belongs to the next one.
+        let waiting = true;
+        const endWait = () => {
+          if (waiting) playWaiting.current = false;
+          waiting = false;
+        };
         try {
           await playWithCompleteItem(
-            playMedia,
+            (request, options) => {
+              // The wait is over: the player lets the newest press win from here.
+              endWait();
+              return playMedia(request, options);
+            },
             {
               itemId: item.Id!,
               audioIndex: selectedOptions.audioIndex,
@@ -293,7 +303,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             () => pageOpen.current,
           );
         } finally {
-          playWaiting.current = false;
+          endWait();
         }
       },
       [

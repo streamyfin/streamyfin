@@ -81,6 +81,8 @@ const SWEEP_BAND_WIDTH = 40;
 interface StartingRun {
   /** The play choice the press holds: a newer one takes over. */
   choice: number;
+  /** The press sends to the Cast or remote target: a play here takes over from it. */
+  toTarget: boolean;
 }
 
 /** A soft light band that crosses the button and comes back for as long as it is mounted. */
@@ -171,7 +173,7 @@ export const PlayButton: React.FC<Props> = ({
 
   // The press that is starting playback: nothing else starts until it is over, and the button shows it once it
   // takes longer than PLAY_STARTING_DELAY.
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<StartingRun | null>(null);
   const startingRun = useRef<StartingRun | null>(null);
   const startingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endStarting = useCallback((run: StartingRun) => {
@@ -179,31 +181,34 @@ export const PlayButton: React.FC<Props> = ({
     startingRun.current = null;
     if (startingTimer.current) clearTimeout(startingTimer.current);
     startingTimer.current = null;
-    setStarting(false);
+    setStarting(null);
   }, []);
-  const beginStarting = useCallback((choice: number): StartingRun => {
-    const run: StartingRun = { choice };
-    startingRun.current = run;
-    startingTimer.current = setTimeout(() => {
-      if (startingRun.current === run) setStarting(true);
-    }, PLAY_STARTING_DELAY);
-    return run;
-  }, []);
-  // Leaving the page ends the press's state too.
-  useEffect(
-    () => () => {
-      startingRun.current = null;
+  const beginStarting = useCallback(
+    (choice: number, toTarget: boolean): StartingRun => {
+      const run: StartingRun = { choice, toTarget };
+      startingRun.current = run;
       if (startingTimer.current) clearTimeout(startingTimer.current);
+      startingTimer.current = setTimeout(() => {
+        if (startingRun.current === run) setStarting(run);
+      }, PLAY_STARTING_DELAY);
+      return run;
     },
     [],
+  );
+  // Leaving the page ends the press's state, and so does another episode picked on it, which keeps this button.
+  useEffect(
+    () => () => {
+      if (startingRun.current) endStarting(startingRun.current);
+    },
+    [item?.Id, endStarting],
   );
 
   // Play pressed before the complete item arrived: the button waits for it, so the player does not fetch it again.
   const playHere = useCallback(
     async (request: PlayRequest) => {
-      if (startingRun.current) return false;
+      if (startingRun.current && !startingRun.current.toTarget) return false;
       dropReceiverPress();
-      const run = beginStarting(currentPlayChoice());
+      const run = beginStarting(currentPlayChoice(), false);
       try {
         return await playWithCompleteItem(
           playMedia,
@@ -244,7 +249,7 @@ export const PlayButton: React.FC<Props> = ({
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
       if (sending.current) return;
       sending.current = true;
-      const run = beginStarting(choice);
+      const run = beginStarting(choice, true);
       try {
         if (!api || !user?.Id || !item?.Id) {
           Alert.alert(t("player.client_error"), t("player.missing_parameters"));
@@ -498,10 +503,12 @@ export const PlayButton: React.FC<Props> = ({
 
   const play = useCallback(
     (longPress: boolean) => {
-      if (!item || startingRun.current) return;
+      if (!item) return;
+      const { where } = resolvePlay({ target, offline: isOffline, longPress });
+      const running = startingRun.current;
+      if (running && !(running.toTarget && where === "here")) return;
 
       lightHapticFeedback();
-      const { where } = resolvePlay({ target, offline: isOffline, longPress });
 
       // Loading it again restarted it from the saved position, behind the TV, with no remote (iPhone simulator, 15/11).
       if (
@@ -685,14 +692,14 @@ export const PlayButton: React.FC<Props> = ({
     ),
   }));
 
+  // A send to the target stays open to a long press: Play here is the way out of a stuck one.
+  const pressable = !!item && !disabled && (!starting || starting.toTarget);
+
   return (
     <View className='flex-1'>
       <TouchableOpacity
-        disabled={!item || !!disabled || starting}
-        accessibilityState={{
-          disabled: !item || !!disabled || starting,
-          busy: starting,
-        }}
+        disabled={!pressable}
+        accessibilityState={{ disabled: !pressable, busy: !!starting }}
         style={starting ? { opacity: PLAY_STARTING_OPACITY } : undefined}
         accessibilityLabel={t("accessibility.play_button")}
         accessibilityHint={t("accessibility.play_hint")}

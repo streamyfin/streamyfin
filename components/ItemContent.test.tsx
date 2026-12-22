@@ -203,3 +203,18 @@ test("carries the selected version's resume point and runtime onto the full item
   expect(loaded.item).toMatchObject(expected);
   expect(await loaded.loadCompleteItem?.()).toMatchObject(expected);
 });
+
+// After a playback both page queries load again, and the full one is the slower: the resume point must not wait for it.
+test("takes the resume point from the page's item, not from a full item loaded before the last playback", async () => {
+  const before: BaseItemDto = {
+    ...movieWithSources,
+    UserData: { PlaybackPositionTicks: 0, Key: "x" },
+  };
+  mockFullItem = before;
+  const props = await renderPage(before);
+  expect(props.item.UserData?.PlaybackPositionTicks).toBe(5);
+  expect(props.item.Chapters).toEqual(movieWithSources.Chapters);
+  expect(
+    (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
+  ).toBe(5);
+});

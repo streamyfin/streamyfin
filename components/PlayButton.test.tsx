@@ -8,7 +8,10 @@ import {
 import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
-import { PLAY_STARTING_DELAY } from "@/constants/Playback";
+import {
+  PLAY_ITEM_WAIT_LIMIT,
+  PLAY_STARTING_DELAY,
+} from "@/constants/Playback";
 import {
   loadOnReceiver,
   showExpandedControls,
@@ -242,6 +245,24 @@ test("Play here hands a complete item to the player as complete", async () => {
   });
 });
 
+// The page is online, so its item is the server's: the download plays with the item it was saved with.
+test("playing the downloaded copy does not hand it the server's item as complete", async () => {
+  mockTarget = mockNoTarget;
+  mockDownloaded = { item };
+  await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  const buttons = jest.mocked(Alert.alert).mock.calls[0][2];
+  await act(async () => buttons?.[0].onPress?.());
+  expect(mockPlayMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ offline: true }),
+    { item },
+  );
+});
+
 describe("Play before the complete item arrived", () => {
   const complete = { ...(item as object), Overview: "complete" };
   let resolveLoad: (value: typeof complete | null) => void;
@@ -306,6 +327,47 @@ describe("Play before the complete item arrived", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  test("stops waiting after a while and leaves the item to the player", async () => {
+    jest.useFakeTimers();
+    try {
+      await renderWaiting();
+      await press();
+      await act(async () => {
+        jest.advanceTimersByTime(PLAY_ITEM_WAIT_LIMIT - 1);
+      });
+      expect(mockPlayMedia).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), { item });
+      await act(async () => resolveLoad(complete));
+      expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // The season carousel and the next episode button swap the page's item under the same button.
+  test("another episode picked while waiting drops the press and can be played", async () => {
+    const { rerender } = await renderWaiting();
+    await press();
+    const next = { ...(item as object), Id: "item-2" } as never;
+    await rerender(
+      <PlayButton
+        item={next}
+        selectedOptions={selectedOptions}
+        itemIsComplete
+      />,
+    );
+    await press();
+    await act(async () => resolveLoad(complete));
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ itemId: "item-2" }),
+      { item: next, itemIsComplete: true },
+    );
   });
 
   test("a second tap while waiting does not play twice", async () => {
@@ -482,6 +544,32 @@ describe("Play button while its press is starting", () => {
     await press();
     expect(castToJellyfinReceiver).toHaveBeenCalledTimes(1);
     await act(async () => finishSend({ status: "loaded" }));
+    expect(isBusy()).toBe(false);
+  });
+
+  // A stuck TV keeps the send going for up to 30 s: Play here is the way out of it.
+  test("Play here takes over a send still on its way", async () => {
+    mockTarget = connectedTo(mockSalon);
+    let finishSend: (value: object) => void = () => undefined;
+    (castToJellyfinReceiver as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSend = resolve;
+        }),
+    );
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(button().props.accessibilityState?.disabled).toBe(false);
+    await act(async () => fireEvent(button(), "longPress"));
+    const [, choose] = mockShowActionSheet.mock.calls[0];
+    pendingPlay();
+    await act(async () => choose(0));
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    // The send that ends late does not end the play that took over.
+    await act(async () => finishSend({ status: "loaded" }));
+    expect(isBusy()).toBe(true);
+    await act(async () => finishPlay(true));
     expect(isBusy()).toBe(false);
   });
 });

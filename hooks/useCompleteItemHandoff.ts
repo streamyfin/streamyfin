@@ -6,8 +6,9 @@ import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 
 /**
  * What an item page hands the player on Play. The page's full query carries what the player reads (MediaSources,
- * MediaStreams, Chapters, Trickplay), so the player takes that item instead of fetching it a second time. A
- * version's resume point is against its own runtime.
+ * MediaStreams, Chapters, Trickplay), so the player takes that item instead of fetching it a second time. The
+ * resume point stays the page's own: after a playback the full query is the last to load again. A version's is
+ * against its own runtime.
  *
  * `handoffItem` is the full item once the query answered, else the page's partial one. `loadCompleteItem` is for
  * a Play before that: it waits for the same query, whose key and function are the page's own, so a request in
@@ -27,7 +28,7 @@ export const useCompleteItemHandoff = (
             RunTimeTicks: getPlayingRunTimeTicks(base, versionItem),
             UserData: versionItem.UserData,
           }
-        : base,
+        : { ...base, UserData: item?.UserData ?? base.UserData },
     [item, versionItem],
   );
   const playBaseItem = itemWithSources ?? item;
@@ -47,7 +48,11 @@ export const useCompleteItemHandoff = (
     },
   );
   const loadCompleteItem = useCallback(async () => {
-    const full = await queryClient.fetchQuery(fullItemQuery);
+    // One try: the player fetches the item itself when this one fails.
+    const full = await queryClient.fetchQuery({
+      ...fullItemQuery,
+      retry: false,
+    });
     return full ? withVersion(full) : null;
   }, [queryClient, fullItemQuery, withVersion]);
 
