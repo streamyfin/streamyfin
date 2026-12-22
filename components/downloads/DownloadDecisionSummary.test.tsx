@@ -124,6 +124,27 @@ describe("DownloadDecisionSummary", () => {
     expect(screen.queryByText(/S01E04/)).toBeNull();
   });
 
+  it("says a listed episode is transcoded when the server gives no reason", async () => {
+    await render(
+      <DownloadDecisionSummary
+        decisions={decisionsOf([
+          transcode(episode(1, 3), []),
+          direct(episode(1, 4)),
+        ])}
+      />,
+    );
+
+    await fireEvent.press(
+      screen.getByText("item_card.download.decisions_summary"),
+    );
+
+    expect(
+      screen.getByText(
+        /S01E03 +item_card\.download\.decision_transcode_no_reason/,
+      ),
+    ).toBeTruthy();
+  });
+
   // A series lists every transcoded episode; on the phone 19 rows already
   // pushed the sheet to the top, and more would push Download off screen.
   it("scrolls a long list instead of growing the sheet", async () => {

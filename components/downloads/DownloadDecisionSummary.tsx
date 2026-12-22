@@ -155,7 +155,8 @@ export function DownloadDecisionSummary({
               {`${itemLabel(item.item)}  ${
                 item.status === "failed"
                   ? t("item_card.download.decision_failed")
-                  : reasonsOf(t, item)
+                  : reasonsOf(t, item) ||
+                    t("item_card.download.decision_transcode_no_reason")
               }`}
             </Text>
           ))}
