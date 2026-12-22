@@ -27,7 +27,7 @@ import {
   useItemsPages,
   usePrefetchPickCounts,
 } from "@/hooks/useItemsPages";
-import { useScreenFilter } from "@/hooks/useLibraryFilters";
+import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -47,11 +47,7 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
-import {
-  matchAllLists,
-  serverSortBy,
-  withMatchAll,
-} from "@/utils/library/libraryItemsQuery";
+import { serverSortBy, withMatchAll } from "@/utils/library/libraryItemsQuery";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
 const CollectionLoader = () => (
@@ -86,8 +82,6 @@ const page: React.FC = () => {
     collectionId,
   );
   const [matchAll, setMatchAll] = useScreenFilter(matchAllAtom, collectionId);
-  // Setter only: reading the atom would re-render this screen on every rating
-  // picked in a library.
   const setSelectedOfficialRatings = useSetAtom(officialRatingFilterAtom);
   const [, setSelectedAudioLanguages] = useAtom(audioLanguageFilterAtom);
   const [, setSelectedSubtitleLanguages] = useAtom(subtitleLanguageFilterAtom);
@@ -97,6 +91,9 @@ const page: React.FC = () => {
     collectionId,
   );
   const setFilterOwner = useSetAtom(filterOwnerAtom);
+  // What the item query runs on, as on the library page: the atoms above
+  // change under a collection that another screen covers.
+  const ownFilters = useLibraryFilters(collectionId);
 
   const { data: collection, isLoading: isCollectionLoading } = useQuery({
     queryKey: ["collection", collectionId],
@@ -121,6 +118,7 @@ const page: React.FC = () => {
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
+  const ownSortBy = resolveSortKey(ownFilters?.sortBy[0], sortOptions);
 
   // On focus rather than on mount: the filter atoms are global, so a library
   // opened on top of this screen overwrites them while it stays mounted.
@@ -171,20 +169,16 @@ const page: React.FC = () => {
   );
 
   const request: GridRequest | null =
-    user?.Id && collection
+    user?.Id && collection && ownFilters
       ? {
           userId: user.Id,
           parentId: collectionId,
           limit: Platform.isTV ? 36 : 18,
           // Set one ordering at a time. As collections do not work with correctly with multiple.
           sortBy: [
-            serverSortBy(
-              activeSortBy,
-              collection.CollectionType,
-              serverVersion,
-            ),
+            serverSortBy(ownSortBy, collection.CollectionType, serverVersion),
           ],
-          sortOrder: [sortOrder[0]],
+          sortOrder: [ownFilters.sortOrder[0]],
           fields: [
             "ItemCounts",
             "PrimaryImageAspectRatio",
@@ -193,13 +187,10 @@ const page: React.FC = () => {
           ],
           // true is needed for merged versions
           recursive: collection.Type !== "BoxSet",
-          genres: selectedGenres,
-          tags: selectedTags,
-          matchAll: matchAllLists(matchAll, {
-            genres: selectedGenres,
-            tags: selectedTags,
-          }),
-          years: selectedYears.map((year) => Number.parseInt(year, 10)),
+          genres: ownFilters.genres,
+          tags: ownFilters.tags,
+          matchAll: ownFilters.matchAll,
+          years: ownFilters.years.map((year) => Number.parseInt(year, 10)),
           includeItemTypes: ["Movie", "Series", "Season"],
         }
       : null;
@@ -227,12 +218,12 @@ const page: React.FC = () => {
   const itemsQueryKey = [
     "collection-items",
     collectionId,
-    selectedGenres,
-    selectedYears,
-    selectedTags,
-    request?.matchAll,
-    activeSortBy,
-    sortOrder,
+    ownFilters?.genres,
+    ownFilters?.years,
+    ownFilters?.tags,
+    ownFilters?.matchAll,
+    ownSortBy,
+    ownFilters?.sortOrder,
     // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
@@ -394,13 +385,16 @@ const page: React.FC = () => {
         flatData={flatData}
         pagination={pagination}
         resultKey={JSON.stringify(itemsQueryKey)}
-        isLoading={isLoading || isCollectionLoading}
+        isLoading={isLoading || isCollectionLoading || !ownFilters}
         loader={<CollectionLoader />}
       />
     );
   }
 
-  if (isLoading || isCollectionLoading) return <CollectionLoader />;
+  // Without its own filters the query has not started, which is not an empty
+  // collection.
+  if (isLoading || isCollectionLoading || !ownFilters)
+    return <CollectionLoader />;
   if (!collection) return null;
 
   return (

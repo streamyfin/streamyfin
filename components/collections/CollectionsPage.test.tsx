@@ -488,6 +488,29 @@ test.each([
   },
 );
 
+// The stack and the tabs keep a collection mounted under the library in front
+// of it, which writes its own selection into the shared atoms.
+test("asks for nothing while another screen holds the filters", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const server = makeItemsServer(
+    movies(3, () => ({ Genres: ["Drama", "Crime"] })),
+  );
+  const store = await renderPage(server.api);
+  await screen.findByText("Movie 0");
+  const asked = server.seen.length;
+
+  await act(async () => {
+    store.set(filterOwnerAtom, "library-1");
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    store.set(genreFilterAtom, ["Drama", "Crime"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+  expect(server.seen).toHaveLength(asked);
+  expect(screen.getByText("Movie 0")).toBeTruthy();
+});
+
 test("keeps the phone list and skips TV modal hooks on a phone", async () => {
   mockWindowWidth = 430;
   stubReactNative({ OS: "ios", isTV: false });
