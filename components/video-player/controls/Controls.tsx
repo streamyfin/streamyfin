@@ -39,6 +39,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import { hasChapterMarkers } from "@/utils/chapters";
 import { routeTrackSelection } from "@/utils/directPlayer/routeTrackIndexes";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import { recordedTracks } from "@/utils/downloads/recordedTracks";
 import {
   getAdjacentStartTicks,
@@ -644,7 +645,7 @@ export const Controls: FC<Props> = ({
         carried,
       } = getDefaultPlaySettings(
         nextDownload?.mediaSource
-          ? { ...item, MediaSources: [nextDownload.mediaSource] }
+          ? { ...item, MediaSources: [listedMediaSource(nextDownload)] }
           : item,
         settings,
         {

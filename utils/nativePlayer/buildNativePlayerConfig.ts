@@ -138,6 +138,7 @@ export const buildNativePlayerStrings = (
   segmentSkippedCommercial: t(SEGMENT_SKIPPED_KEY.Commercial),
   segmentSkippedPreview: t(SEGMENT_SKIPPED_KEY.Preview),
   nextEpisode: t("player.next_episode"),
+  previousEpisode: t("player.previous_episode"),
   playNow: t("common.play"),
   cancel: t("common.cancel"),
   episodes: t("common.episodes"),
@@ -154,6 +155,8 @@ export const buildNativePlayerStrings = (
   subtitleSize: t("player.menu.subtitle_scale"),
   zoomToFill: t("player.zoom_to_fill"),
   pictureInPicture: t("player.picture_in_picture"),
+  // Where the video was, while an external display plays it (iOS).
+  playingOnExternalDisplay: t("player.playing_on_external_display"),
   subtitleSync: t("player.subtitle_sync"),
   audioSync: t("player.audio_sync"),
   volumeBoost: t("player.volume_boost"),
