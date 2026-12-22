@@ -51,6 +51,13 @@ describe("redactCredentials", () => {
     );
   });
 
+  // The secret of a Quick Connect request is what the sign-in is claimed with.
+  test("redacts the Quick Connect secret", () => {
+    expect(
+      redactCredentials("GET /QuickConnect/Connect?Secret=abc123 failed"),
+    ).toBe("GET /QuickConnect/Connect?Secret=[redacted] failed");
+  });
+
   // A server address typed without a scheme: checkServer logs it as typed.
   test.each([
     ["user:password@host:8096", "[redacted]@host:8096"],

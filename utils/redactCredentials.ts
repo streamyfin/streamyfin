@@ -9,7 +9,7 @@ import { REDACTED_PLACEHOLDER } from "@/constants/Privacy";
 // `userId`/`deviceId` are not credentials, but they identify the person and
 // their install, so they are redacted alongside the secrets.
 const CREDENTIAL_PARAM_PATTERN =
-  /([?&](?:api_key|apikey|x-emby-token|access_token|token|userid|deviceid)=)[^&\s"']+/gi;
+  /([?&](?:api_key|apikey|x-emby-token|access_token|token|secret|userid|deviceid)=)[^&\s"']+/gi;
 
 // Whatever sits before the last @ of a URL's authority is userinfo: user and
 // password, a token alone, an email as the user name, a password holding an @.
