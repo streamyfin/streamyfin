@@ -205,3 +205,103 @@ it("finds a download stored next to an entry with no item", () => {
     `${mockDocuments}some_movie_1999.mp4`,
   );
 });
+
+// An original-file download holds every subtitle stream its source has inside it. Before the app
+// described the original file it chose, the download profile had the server label its embedded
+// image subtitles burned in ("Encode"), and the offline player never selected one. Records stored
+// then are read back as what the file holds.
+describe("an original-file download whose embedded subtitles were labelled burned in", () => {
+  const download = (
+    userData: Partial<DownloadedItem["userData"]>,
+  ): DownloadedItem =>
+    ({
+      item: { Id: "movie-1", Type: "Movie", Name: "Some Movie" },
+      mediaSource: {
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 3,
+            Codec: "PGSSUB",
+            IsExternal: false,
+            DeliveryMethod: "Encode",
+          },
+          // A .sup next to the source on the server: not in the downloaded file.
+          {
+            Type: "Subtitle",
+            Index: 4,
+            Codec: "PGSSUB",
+            IsExternal: true,
+            DeliveryMethod: "Encode",
+          },
+          {
+            Type: "Subtitle",
+            Index: 5,
+            Codec: "subrip",
+            IsExternal: false,
+            DeliveryMethod: "External",
+            DeliveryUrl: `${mockDocuments}some_movie_1999_subtitle_5.subrip`,
+          },
+        ],
+      },
+      videoFilePath: `${mockDocuments}some_movie_1999.mp4`,
+      videoFileName: "some_movie_1999.mp4",
+      videoFileSize: 1,
+      userData,
+    }) as unknown as DownloadedItem;
+
+  const store = (item: DownloadedItem) =>
+    storage.set(
+      "downloads.v2.json",
+      JSON.stringify({ movies: { "movie-1": item }, series: {}, other: {} }),
+    );
+
+  const deliveryMethods = () =>
+    database
+      .getDownloadedItemById("movie-1")
+      ?.mediaSource.MediaStreams?.map((stream) => stream.DeliveryMethod);
+
+  const textSubtitleFile = () =>
+    database.getDownloadedItemById("movie-1")?.mediaSource.MediaStreams?.[2]
+      .DeliveryUrl;
+  const keptFile = `${mockDocuments}some_movie_1999_subtitle_5.subrip`;
+
+  // The text subtitle too: the player counts the container's tracks among the streams labelled
+  // Embed, so leaving it External while the image one became Embed pointed a pick of the image
+  // subtitle at the text track before it.
+  it("reads every subtitle inside the file as embedded", () => {
+    store(download({ subtitleStreamIndex: 3, isTranscoded: false }));
+    expect(deliveryMethods()).toEqual(["Embed", "Encode", "Embed"]);
+    expect(textSubtitleFile()).toBeUndefined();
+  });
+
+  // A download started before the update and finished after it is added, not read back.
+  it("reads a download that finishes after the update the same way", () => {
+    database.addDownloadedItem(
+      download({ subtitleStreamIndex: 3, isTranscoded: false }),
+    );
+    expect(deliveryMethods()).toEqual(["Embed", "Encode", "Embed"]);
+  });
+
+  it("keeps the subtitle a transcoded download burned in", () => {
+    store(download({ subtitleStreamIndex: 3, isTranscoded: true }));
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
+  });
+
+  // isTranscoded comes from the response having no Content-Length, which a proxy that buffers
+  // the transcode adds back: the file is still the mp4, with its subtitles in files.
+  it("keeps the subtitle files of a transcode that came with a length", () => {
+    const item = download({ subtitleStreamIndex: 3, isTranscoded: false });
+    item.mediaSource.TranscodingUrl = "/videos/movie-1/stream.mp4";
+    database.addDownloadedItem(item);
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
+  });
+
+  // Records from before 0.51 never said whether they were transcoded: nothing to go by.
+  it("leaves a download that never recorded whether it was transcoded", () => {
+    store(download({}));
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
+  });
+});
