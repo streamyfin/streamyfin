@@ -62,8 +62,11 @@ test.each<[string, NativeModuleDouble]>([
   );
 });
 
-test("a missing answer is not cached, so a later call reaches the device", () => {
-  let native: NativeModuleDouble = null;
+test.each<[string, NativeModuleDouble]>([
+  ["no native module", null],
+  ["a device that cannot say for now", { videoDecoders: () => null }],
+])("%s is not cached, so a later call reaches the device", (_, first) => {
+  let native = first;
   withNative(
     () => native,
     () => {
@@ -85,13 +88,15 @@ test("downloads follow what the device decodes too", () => {
     () => {
       const { generateDownloadProfile } =
         require("./download") as typeof import("./download");
-      const conditions = generateDownloadProfile().CodecProfiles?.flatMap(
-        (p) => p.Conditions ?? [],
-      );
+      const { CodecProfiles, TranscodingProfiles } = generateDownloadProfile();
+      const conditions = CodecProfiles?.flatMap((p) => p.Conditions ?? []);
       const value = (property: string) =>
         conditions?.find((c) => c.Property === property)?.Value;
       expect(value("VideoLevel")).toBe("186");
       expect(value("Width")).toBe("3840");
+      expect(
+        TranscodingProfiles?.find((p) => p.Type === "Video")?.Conditions,
+      ).toContainEqual(expect.objectContaining({ Property: "Width" }));
     },
   );
 });

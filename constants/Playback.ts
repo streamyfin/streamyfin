@@ -156,15 +156,18 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
  */
 export const MIN_HEVC_LEVEL = 153;
 
-/** The widest a 4K picture gets (DCI). Past it, a device is asked if it decodes 8K. */
-export const MAX_4K_WIDTH = 4096;
-
-/** The box an 8K picture is converted into when the device does not decode it. */
-export const CONVERTED_8K_SIZE = 3840;
+/** HEVC level 5.2, the last one whose pictures all fit a 4K decoder. */
+export const MAX_4K_HEVC_LEVEL = 156;
 
 /**
- * The highest level number an AV1 file has. HEVC starts at 30 and H.264 at 10,
- * but in 8K they are past 180 and 60, so this tells them from an AV1 or VP9
- * file (which carries no level).
+ * The widest a 4K picture gets (DCI), and the tallest at that width in the levels
+ * under 6. Past the width, a device is asked if it decodes 8K.
  */
+export const MAX_4K_WIDTH = 4096;
+export const MAX_4K_HEIGHT = 2304;
+
+/** The box an 8K picture is converted into. */
+export const CONVERTED_8K_SIZE = 3840;
+
+/** The highest level number of an AV1 file: in 8K, HEVC is at 180 or more. */
 export const MAX_AV1_LEVEL = 31;

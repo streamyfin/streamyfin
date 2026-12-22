@@ -105,20 +105,21 @@ export const supportsAv1Transcode = (): boolean => {
   return cachedAv1Transcode;
 };
 
-/** Cached once the native module has answered, as `cachedAv1Support` is. */
-let cachedVideoDecoders: VideoDecoders | null | undefined;
+/** Only an answer is cached, as in `cachedAv1Support`: a null one is asked again. */
+let cachedVideoDecoders: VideoDecoders | null = null;
 
 /**
- * What the device decodes in hardware, or null when it cannot say (a JS-only
- * update running on an older binary, a codec list that does not load). The first
- * call opens a decoder on Apple platforms, so it is left to the first playback.
+ * What the device decodes in hardware, or null when it cannot say: a JS-only
+ * update running on an older binary, a codec list that does not load, a decoder
+ * that is busy. The first call opens a decoder on Apple platforms, so it is left
+ * to the first playback.
  */
 export const videoDecoders = (): VideoDecoders | null => {
-  if (cachedVideoDecoders === undefined) {
+  if (!cachedVideoDecoders) {
     const mpv = requireOptionalNativeModule<MpvPlayerCapabilities>("MpvPlayer");
     if (typeof mpv?.videoDecoders !== "function") return null;
     try {
-      cachedVideoDecoders = mpv.videoDecoders() ?? null;
+      cachedVideoDecoders = mpv.videoDecoders();
     } catch {
       return null;
     }

@@ -11,6 +11,8 @@ import type {
 import { Platform } from "react-native";
 import {
   CONVERTED_8K_SIZE,
+  MAX_4K_HEIGHT,
+  MAX_4K_HEVC_LEVEL,
   MAX_4K_WIDTH,
   MAX_AV1_LEVEL,
   MIN_HEVC_LEVEL,
@@ -257,63 +259,86 @@ const getMpvVideoCodecs = (supportsAv1: boolean) => {
   };
 };
 
+const atMost = (
+  Property: ProfileCondition["Property"],
+  value: number,
+): ProfileCondition => ({
+  Condition: "LessThanEqual",
+  Property,
+  Value: String(value),
+  IsRequired: false,
+});
+
+const moreThan = (
+  Property: ProfileCondition["Property"],
+  value: number,
+  IsRequired = true,
+): ProfileCondition => ({
+  Condition: "GreaterThanEqual",
+  Property,
+  Value: String(value + 1),
+  IsRequired,
+});
+
+/**
+ * The size an 8K picture is converted to. On a conversion, Jellyfin applies it
+ * when the picture or the bitrate is the reason, and leaves out a file whose
+ * sound alone is converted: its picture is copied, which a size would prevent.
+ * Without it, a server with no GPU converts to 8K, a frame or two a second.
+ */
+const HELD_TO_4K = [
+  atMost("Width", CONVERTED_8K_SIZE),
+  atMost("Height", CONVERTED_8K_SIZE),
+];
+
+/**
+ * Has the 8K files of a codec converted, past the frame rate the device decodes
+ * them at, or all of them at 0. The rule is on the size, not the level: a
+ * decoder can report a level that covers 8K and still stop at 4K.
+ */
 const limit8k = (
   codec: string,
   maxFrameRate: number,
-  applyConditions: ProfileCondition[] = [],
+  ...levels: ProfileCondition[]
 ): CodecProfile => ({
   Type: MediaTypes.Video,
   Codec: codec,
   ApplyConditions: [
-    {
-      Condition: "GreaterThanEqual",
-      Property: "Width",
-      Value: String(MAX_4K_WIDTH + 1),
-      IsRequired: true,
-    },
-    ...(maxFrameRate > 0
-      ? [
-          {
-            Condition: "GreaterThanEqual",
-            Property: "VideoFramerate",
-            Value: String(maxFrameRate + 1),
-            IsRequired: true,
-          } satisfies ProfileCondition,
-        ]
-      : []),
-    ...applyConditions,
+    moreThan("Width", MAX_4K_WIDTH),
+    ...(maxFrameRate > 0 ? [moreThan("VideoFramerate", maxFrameRate)] : []),
+    ...levels,
   ],
-  Conditions: (["Width", "Height"] as const).map((Property) => ({
-    Condition: "LessThanEqual",
-    Property,
-    Value: String(CONVERTED_8K_SIZE),
-    IsRequired: false,
-  })),
+  Conditions: HELD_TO_4K,
 });
 
 /**
- * Keeps an 8K file from a device whose decoder stops at 4K, or is too slow for
- * it. The rule is on the size, not the level, for two reasons: a decoder can
- * report a level that covers 8K and still stop at 4K, and the size also caps the
- * conversion, which a server without a GPU otherwise makes in 8K.
+ * Which 8K files the device cannot play as they are. Jellyfin also reads the
+ * rules of HEVC and AV1 for any file it may convert to them: the level keeps each
+ * to its own files, so that another's picture can still be copied.
+ *
+ * H.264 has no rule: hardware rarely decodes it in 8K, a server's GPU included,
+ * and there the conversion fails, where the player's software decodes the file.
  */
 const get8kLimits = (decoders: VideoDecoders | null): CodecProfile[] => {
   if (!decoders) return [];
   const { hevc, av1, vp9 } = decoders.max8kFrameRate;
-  // Jellyfin caps a conversion by the rules of every codec it may convert to. An
-  // 8K HEVC file is past this level, so its video can still be copied as it is.
-  const notHevc: ProfileCondition = {
-    Condition: "LessThanEqual",
-    Property: "VideoLevel",
-    Value: String(MAX_AV1_LEVEL),
-    IsRequired: false,
-  };
+  const past4kLevel = moreThan("VideoLevel", MAX_4K_HEVC_LEVEL, false);
   return [
-    limit8k("hevc,h265", hevc),
-    limit8k("av1", av1, [notHevc]),
+    limit8k("hevc,h265", hevc, past4kLevel),
+    limit8k("av1", av1, atMost("VideoLevel", MAX_AV1_LEVEL)),
     limit8k("vp9", vp9),
-    // It never converts to VP9 and often not to AV1: this caps those two.
-    limit8k("h264", Math.min(av1, vp9), [notHevc]),
+    // A square or over-under picture is past 4K without being wider. The level
+    // the device reports lets it through, where 5.1 used to stop it.
+    ...(hevc > 0
+      ? []
+      : [
+          {
+            Type: MediaTypes.Video,
+            Codec: "hevc,h265",
+            ApplyConditions: [moreThan("Width", MAX_4K_HEIGHT), past4kLevel],
+            Conditions: [atMost("Height", MAX_4K_HEIGHT)],
+          },
+        ]),
   ];
 };
 
@@ -384,6 +409,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
           VideoCodec: "h264,hevc",
           AudioCodec: "aac,mp3,ac3",
           MaxAudioChannels: maxChannelsForMode(audioMode),
+          Conditions: HELD_TO_4K,
         },
         // Audio fallback for standalone audio items that can't direct play.
         // Mirrors the MPV profile. MP3 over HTTP is well within Media3's
@@ -468,6 +494,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
         VideoCodec: av1Transcode ? "av1,h264,hevc" : "h264,hevc",
         AudioCodec: "aac,mp3,ac3,dts",
         MaxAudioChannels: maxAudioChannels,
+        Conditions: HELD_TO_4K,
       },
       {
         Type: MediaTypes.Audio,

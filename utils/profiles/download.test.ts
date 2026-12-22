@@ -60,6 +60,7 @@ describe("generateDownloadProfile", () => {
       VideoCodec: "av1,h264,hevc",
       AudioCodec: "aac,mp3,ac3,eac3",
       MaxAudioChannels: "6",
+      Conditions: expect.any(Array),
       CopyTimestamps: false,
     });
   });

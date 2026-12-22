@@ -11,17 +11,21 @@ enum VideoDecoders {
   /// AV1 numbers its levels from 0: 16 is 6.0.
   private static let av1Rates = [(level: 18, rate: 120), (level: 17, rate: 60), (level: 16, rate: 30)]
 
-  /// `VideoDecoders` in utils/profiles/codecSupport.ts.
+  /// `VideoDecoders` in utils/profiles/codecSupport.ts, or nil when a decoder cannot be asked for now.
   static func support(
-    isPlayable: (String) -> Bool, opens8k: (CMVideoCodecType) -> Bool
-  ) -> [String: Any] {
+    isPlayable: (String) -> Bool, opens8k: (CMVideoCodecType) -> Bool?
+  ) -> [String: Any]? {
     let hevcLevel = HevcLevel.highest(isPlayable: isPlayable)
     let hevcRate = hevcLevel.flatMap { hevcRates[$0] }
     let av1Rate = av1Rates.first { isPlayable("video/mp4; codecs=\"av01.0.\($0.level)M.10\"") }?.rate
+    // No level holds 8K: no decoder is opened to ask.
+    guard let hevcOpens = hevcRate == nil ? false : opens8k(kCMVideoCodecType_HEVC),
+      let av1Opens = av1Rate == nil ? false : opens8k(kCMVideoCodecType_AV1)
+    else { return nil }
     var support: [String: Any] = [
       "max8kFrameRate": [
-        "hevc": hevcRate.map { opens8k(kCMVideoCodecType_HEVC) ? $0 : 0 } ?? 0,
-        "av1": av1Rate.map { opens8k(kCMVideoCodecType_AV1) ? $0 : 0 } ?? 0,
+        "hevc": hevcOpens ? hevcRate ?? 0 : 0,
+        "av1": av1Opens ? av1Rate ?? 0 : 0,
         // FFmpeg only turns on the system's VP9 decoder on macOS: mpv decodes VP9 in software here.
         "vp9": 0,
       ]
@@ -30,8 +34,9 @@ enum VideoDecoders {
     return support
   }
 
-  /// Whether the chip takes 8K, asked as the player does: by opening a decoder.
-  static func opens8k(_ codec: CMVideoCodecType) -> Bool {
+  /// Whether the chip takes 8K, asked as the player does: by opening a decoder. Nil when the
+  /// system has none to give for now, which says nothing of the chip.
+  static func opens8k(_ codec: CMVideoCodecType) -> Bool? {
     // A software decoder opens at any size, and older systems cannot be told to refuse it.
     guard #available(iOS 17.0, tvOS 17.0, *), let format = format8k(codec) else { return false }
     var session: VTDecompressionSession?
@@ -41,6 +46,7 @@ enum VideoDecoders {
         kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: true
       ] as CFDictionary,
       imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &session)
+    if status == kVTVideoDecoderNotAvailableNowErr { return nil }
     guard status == noErr, let session else { return false }
     VTDecompressionSessionInvalidate(session)
     return true
