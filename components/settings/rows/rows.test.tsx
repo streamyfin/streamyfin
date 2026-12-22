@@ -10,7 +10,7 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
-import { Platform, StyleSheet } from "react-native";
+import { Dimensions, Platform, StyleSheet } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -470,6 +470,68 @@ it("keeps the mention inside its row", async () => {
       en.home.settings.disabled_by_admin,
     ),
   ).toBeTruthy();
+});
+
+// Jest has no layout: the widths are measured, and the styles the row draws say
+// whether they fit. In French the value took two lines, with room for one.
+describe("beside its title, on a 390 pt phone", () => {
+  const CARD_WIDTH = 390 - 2 * 16;
+  // "Demander avant de passer", 14 pt in the iPhone's system font.
+  const VALUE_WIDTH = 173;
+  const jestWindow = Dimensions.get("window");
+  // Jest's own window has the text at twice its size, which stacks the row.
+  beforeEach(() =>
+    Dimensions.set({ window: { ...jestWindow, width: 390, fontScale: 1 } }),
+  );
+  afterEach(() => Dimensions.set({ window: jestWindow }));
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    ["select", "chevron-expand-sharp", () => renderRow("skipIntro")],
+    [
+      "multiselect",
+      "chevron-expand-sharp",
+      () => renderRow("hiddenHomeHeroSections"),
+    ],
+    [
+      "link",
+      "chevron-forward",
+      () => render(<LinkRow id='l' title='Logs' value='12' href='/settings' />),
+    ],
+  ])(
+    "keeps the value of a %s row on one line",
+    async (_kind, name, renderIt) => {
+      await renderIt();
+      const [chevron] = screen.getAllByTestId(`icon-${name}`, {
+        includeHiddenElements: true,
+      });
+      const control = StyleSheet.flatten(chevron.parent?.props.style);
+      let side = chevron.parent;
+      while (side && StyleSheet.flatten(side.props.style)?.maxWidth !== "60%")
+        side = side.parent;
+      const row = StyleSheet.flatten(side?.parent?.props.style);
+
+      const room = (CARD_WIDTH - 2 * row.paddingHorizontal) * 0.6;
+      const wanted =
+        (control.paddingLeft ?? 0) +
+        VALUE_WIDTH +
+        control.gap +
+        chevron.props.size;
+      // A whole point to spare: the layout rounds to the pixel.
+      expect(wanted).toBeLessThanOrEqual(room - 1);
+    },
+  );
+
+  it("leaves a menu with a short value wide enough to tap", async () => {
+    await renderRow("skipIntro");
+    const [chevron] = screen.getAllByTestId("icon-chevron-expand-sharp", {
+      includeHiddenElements: true,
+    });
+
+    expect(StyleSheet.flatten(chevron.parent?.props.style)).toMatchObject({
+      minWidth: 44,
+      justifyContent: "flex-end",
+    });
+  });
 });
 
 describe("at the largest text size of the system", () => {
