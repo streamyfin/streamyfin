@@ -253,6 +253,7 @@ export type NativePlayerStrings = Partial<
     | "live"
     | "zoomToFill"
     | "pictureInPicture"
+    | "playingOnExternalDisplay"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"
@@ -484,6 +485,12 @@ export type NativePlayerEvents = {
    */
   onTracksReady: (payload: Record<string, never>) => void;
   onPictureInPictureChange: (payload: { isActive: boolean }) => void;
+  /**
+   * iOS only: the player's screen closed while its video plays in the picture
+   * in picture window, over the page it covered, or is back. The player is
+   * still presented (isNativePlayerPresented), and plays on.
+   */
+  onPlayerScreenChange: (payload: { isShown: boolean }) => void;
   onTrackSelectionRequested: (
     payload: NativePlayerTrackSelectionRequest,
   ) => void;

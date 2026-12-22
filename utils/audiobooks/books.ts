@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { AUDIOBOOK_CHAPTER_RESTART_SECONDS } from "@/constants/Audiobooks";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 
 /**
  * Jellyfin has no item for an audiobook made of several files. A single file
@@ -18,8 +19,6 @@ import { AUDIOBOOK_CHAPTER_RESTART_SECONDS } from "@/constants/Audiobooks";
  *   files are one book, disc by disc. Disc folders straight in a root stay a
  *   book each, as nothing tells which of them go together.
  */
-
-const TICKS_PER_SECOND = 10_000_000;
 
 export interface AudiobookChapter {
   title: string;
@@ -51,10 +50,10 @@ export interface Audiobook {
 }
 
 export const ticksToSecondsExact = (ticks?: number | null) =>
-  ticks ? ticks / TICKS_PER_SECOND : 0;
+  ticks ? ticks / JELLYFIN_TICKS_PER_SECOND : 0;
 
 export const secondsToTicksExact = (seconds: number) =>
-  Math.max(0, Math.round(seconds * TICKS_PER_SECOND));
+  Math.max(0, Math.round(seconds * JELLYFIN_TICKS_PER_SECOND));
 
 /**
  * Compares names the way people number files: "Part 2" before "Part 10".
