@@ -14,6 +14,7 @@ import {
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
+import { storage } from "@/utils/mmkv";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -102,6 +103,21 @@ test("a reset goes back to matching any genre or tag, in this library only", asy
 
   expect(store.get(matchAllAtom)).toEqual([]);
   expect(store.get(matchAllPreferenceAtom)).toEqual({ shows: ["tags"] });
+});
+
+// A collection can be reset before any library page has read what is stored.
+test("a reset keeps the match modes other libraries have stored", async () => {
+  createStore().set(matchAllPreferenceAtom, {
+    movies: ["genres"],
+    shows: ["tags"],
+  });
+  const result = await renderReset(libraryStore());
+
+  await act(async () => result.current.resetAllFilters());
+
+  expect(JSON.parse(storage.getString("matchAllPreference") ?? "")).toEqual({
+    shows: ["tags"],
+  });
 });
 
 // Without picks it changes nothing on screen, so there is nothing to undo.

@@ -51,6 +51,9 @@ export const useLibraryPlayQueue = (filter: LibraryItemsFilter | null) => {
           shuffle,
           signal: controller.signal,
         });
+        // A cancelled start need not fail: a pick count React Query has cached
+        // is handed back as it was, and a 0 makes for an empty list.
+        if (controller.signal.aborted) return;
         // The answer can arrive after the user left the page, or after an
         // earlier tap already opened the player. Starting then would present
         // a player nobody asked for, or swap the queue under the one playing.

@@ -54,6 +54,9 @@ export const useFilterReset = (libraryId: string) => {
   const [filterBy, setFilterBy] = useAtom(filterByAtom);
   const [sortBy, setSortBy] = useAtom(sortByAtom);
   const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
+  // useAtom for the stored ones, though only the setters are used: such an
+  // atom reads what is stored once it is mounted, and an updater on one that
+  // is not writes over what every other library saved.
   const [, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [, setSortOrderPreference] = useAtom(sortOrderPreferenceAtom);
   const [, setFilterByPreference] = useAtom(FilterByPreferenceAtom);
@@ -61,7 +64,7 @@ export const useFilterReset = (libraryId: string) => {
   const [, setOfficialRatingPreference] = useAtom(officialRatingPreferenceAtom);
   const [, setYearPreference] = useAtom(yearPreferenceAtom);
   const [, setTagPreference] = useAtom(tagPreferenceAtom);
-  const setMatchAllPreference = useSetAtom(matchAllPreferenceAtom);
+  const [, setMatchAllPreference] = useAtom(matchAllPreferenceAtom);
   const [, setAudioLanguagePreference] = useAtom(audioLanguagePreferenceAtom);
   const [, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,

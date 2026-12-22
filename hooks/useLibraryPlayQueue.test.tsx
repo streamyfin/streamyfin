@@ -84,7 +84,7 @@ const setup = (items: BaseItemDto[] | null) => {
       <JotaiProvider store={store}>{children}</JotaiProvider>
     </QueryClientProvider>
   );
-  return { api, store, wrapper };
+  return { api, client, store, wrapper };
 };
 
 const start = async (
@@ -265,6 +265,12 @@ describe("library Play All and Shuffle", () => {
 
   // In a large library the items with every genre picked take seconds to find.
   describe("while it looks for the items with every genre picked", () => {
+    const dramaAndCrime: LibraryItemsFilter = {
+      ...horrorMovies,
+      genres: ["Drama", "Crime"],
+      matchAll: ["genres"],
+    };
+
     const startLooking = async () => {
       const server = makeItemsServer([
         movie("a", { Genres: ["Drama", "Crime"] }),
@@ -272,11 +278,6 @@ describe("library Play All and Shuffle", () => {
       const { store, wrapper } = setup([]);
       store.set(apiAtom, server.api);
       server.hold();
-      const dramaAndCrime: LibraryItemsFilter = {
-        ...horrorMovies,
-        genres: ["Drama", "Crime"],
-        matchAll: ["genres"],
-      };
       const view = await renderHook(useLibraryPlayQueue, {
         initialProps: dramaAndCrime,
         wrapper,
@@ -311,6 +312,30 @@ describe("library Play All and Shuffle", () => {
       await view.unmount();
 
       await expectDropped(server);
+    });
+
+    // Cancelled while it counts again, a pick is back at the 0 it had before.
+    test("stays silent when a cancelled start comes back empty", async () => {
+      const server = makeItemsServer([movie("a", { Genres: ["Drama"] })]);
+      const { client, store, wrapper } = setup([]);
+      store.set(apiAtom, server.api);
+      const view = await renderHook(useLibraryPlayQueue, {
+        initialProps: dramaAndCrime,
+        wrapper,
+      });
+      await act(() => view.result.current.shuffle());
+      expect(toast).toHaveBeenCalledTimes(1);
+      await client.invalidateQueries({ refetchType: "none" });
+      server.hold();
+      await act(async () => void view.result.current.shuffle());
+      await waitFor(() => expect(server.seen).toHaveLength(4));
+
+      await view.rerender(horrorMovies);
+
+      await waitFor(() => expect(view.result.current.isStarting).toBe(false));
+      expect(server.seen.slice(2).every(({ aborted }) => aborted)).toBe(true);
+      expect(toast).toHaveBeenCalledTimes(1);
+      expect(mockPlayMedia).not.toHaveBeenCalled();
     });
   });
 });
