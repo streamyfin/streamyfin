@@ -10,7 +10,9 @@ The player's picture in picture button closes the player's screen and keeps its 
 
 - The window's return button calls `restoreUserInterfaceForPictureInPictureStop`, and so does every `stopPictureInPicture()` of ours. The close button never does: it pauses, then stops, about 0.8 s later. A stop with no restore before it is the only sign that the viewer closed the window.
 - AVKit waits one second for the restore's completion handler. Past it, or on `false`, it pauses the video and closes the window. That is why the Swift session shows the screen itself: JS can be late or suspended.
-- The window does not need the screen its layer was in: dismissing the view controller at `didStart` leaves it playing. Releasing the engine takes it away at once.
+- The window does not need the screen its layer was in: dismissing the view controller at `didStart` leaves it playing.
 - At `didStart` the app is `.active` after the button, `.inactive` when the window opened by going home. The screen closes in the first case only: in the second nobody sees it, and it is there for the return.
 - Locking the device keeps the window. Unlocking posts `willEnterForeground` then `didBecomeActive`, as a return from the home screen does, so it brings the player back too.
 - A start that fails reaches the host as a stop does (`didChangePictureInPicture` false). With no window open before, it must close nothing.
+- `stopPictureInPicture()` does nothing while the app is in the background, and says nothing: AVKit only stops a window it can animate. An accepted stop calls `willStop` before it returns, so no `willStop` by then means it was dropped. `contentSource = nil` closes the window there, with `willStop` and `didStop`.
+- Freeing AVKit's controller closes its window too, but setting our reference to nil does not free it: it keeps its content source, whose playback delegate is our `PiPController`, which keeps it. Only `contentSource = nil` breaks that cycle. `PiPController.close()` does both.

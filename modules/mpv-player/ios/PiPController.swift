@@ -168,13 +168,11 @@ final class PiPController: NSObject {
     /// the window up, black. Taking the content away closes it there too. It also breaks a cycle: AVKit holds this
     /// object as the content's playback delegate, and never freed either of them.
     func close() {
-        if isPictureInPictureActive {
-            untilWindowCloses = self
-            // An accepted stop announces itself before this returns. Its animation still needs the content.
-            if !isStopping { pipController?.stopPictureInPicture() }
-            if isStopping { return }
-        }
-        pipController?.contentSource = nil
+        if isPictureInPictureActive, !isStopping { pipController?.stopPictureInPicture() }
+        // An accepted stop has announced itself by now, and its animation still needs the content.
+        if !isStopping { pipController?.contentSource = nil }
+        // So has a window closed by losing its content, even one still opening.
+        if isStopping { untilWindowCloses = self }
     }
     
     func updatePlaybackState() {
