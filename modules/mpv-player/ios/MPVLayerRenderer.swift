@@ -1319,8 +1319,10 @@ final class MPVLayerRenderer {
         case MPV_EVENT_LOG_MESSAGE:
             if let logMessagePointer = event.data?.assumingMemoryBound(to: mpv_event_log_message.self) {
                 let component = String(cString: logMessagePointer.pointee.prefix)
-                let text = String(cString: logMessagePointer.pointee.text)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                // A stream mpv cannot open is written whole, the session's token in its query: masked before any log.
+                let text = LogRedaction.redactCredentials(
+                    String(cString: logMessagePointer.pointee.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                )
                 // Route on mpv's own level, not on the message text: CoreAudio
                 // failures read "unable to ... (what/-10879)" and contain
                 // neither "error" nor "warn", so the old substring match
