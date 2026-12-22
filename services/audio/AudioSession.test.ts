@@ -664,6 +664,75 @@ describe("the audio session", () => {
     expect(startsOf(output)[0].current.key).toBe("k1");
   });
 
+  // The engine drops its stop point on a load, an advance and a stop.
+  it("a stop point goes with the track it was set on", async () => {
+    const { session, output } = setup();
+    const mode = () => session.getSnapshot().sleepTimer.mode;
+    await session.playEntries("book", items("a", "b", "c"), { index: 0 });
+
+    await session.setStopAt(60);
+    expect(mode()).toBe("stopAt");
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 200,
+      toKey: "k1",
+    });
+    expect(mode()).toBe("off");
+
+    await session.setStopAt(60);
+    await session.jumpToIndex(2);
+    expect(mode()).toBe("off");
+
+    await session.setStopAt(60);
+    enterVideoSession()();
+    expect(mode()).toBe("off");
+  });
+
+  it("a duration timer outlives a track change, and goes with a stop", async () => {
+    const { session, output, reset } = setup();
+    const mode = () => session.getSnapshot().sleepTimer.mode;
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 200,
+      toKey: "k1",
+    });
+    await session.next();
+    expect(mode()).toBe("duration");
+    reset();
+
+    enterVideoSession()();
+    expect(mode()).toBe("off");
+    expect(output.callNames()).toEqual(["setSleepTimer", "stop"]);
+    expect(output.argsOf("setSleepTimer")).toEqual([null]);
+
+    // Set while nothing plays, the engine keeps it through a stop it ignores.
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    reset();
+    await session.stop();
+    expect(mode()).toBe("off");
+    expect(output.argsOf("setSleepTimer")).toEqual([null]);
+  });
+
+  it("a sleep at the end of the track outlives a video, not its queue", async () => {
+    const { session, output } = setup();
+    const mode = () => session.getSnapshot().sleepTimer.mode;
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await session.setSleepTimer("endOfTrack");
+    enterVideoSession()();
+    expect(mode()).toBe("endOfTrack");
+    await session.play();
+    expect(startsOf(output).at(-1)?.upcoming).toEqual([]);
+
+    await session.stop();
+    expect(mode()).toBe("off");
+    await session.playEntries("music", items("c", "d"), { index: 0 });
+    expect(keysOf(startsOf(output).at(-1)?.upcoming)).toEqual(["k3"]);
+  });
+
   // D-M5: a track loading looked paused.
   it.each([
     ["loading", true, true],

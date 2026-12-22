@@ -482,6 +482,20 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearm();
   };
 
+  /** The engine drops its stop point with the entry it was set on. */
+  const dropStopPoint = () => {
+    if (sleep.mode === "stopAt") sleep = { mode: "off", remainingMs: null };
+  };
+
+  /** A stop takes the engine's stop point and timer; the end of the track is the session's own. */
+  const dropEngineSleep = () => {
+    dropStopPoint();
+    if (sleep.mode !== "duration") return;
+    sleep = { mode: "off", remainingMs: null };
+    // Said apart: with no track, the engine ignores a stop and keeps its timer.
+    output.setSleepTimer(null).catch(ignore);
+  };
+
   const startCurrent = async (startSeconds: number, play: boolean) => {
     const entry = currentEntry(queue);
     if (!entry) return;
@@ -489,6 +503,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const generation = startGeneration;
     started = true;
     replayAtEnd = false;
+    dropStopPoint();
     awaitingCurrentKey = entry.key;
     pendingStartSeconds = startSeconds;
     playbackState = "loading";
@@ -540,6 +555,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     updateLease();
     if (playbackState !== "ended") playbackState = "idle";
     loadingKey = null;
+    dropEngineSleep();
     writeStored();
     notify();
     return hadOutput ? output.stop().catch(ignore) : Promise.resolve();
@@ -555,6 +571,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     position = 0;
     durationSeconds = 0;
     playbackState = "idle";
+    // The engine drops its timer on stop; a timer kept here would show, or
+    // stop the next queue after its first track.
+    sleep = { mode: "off", remainingMs: null };
     clearStored();
   };
 
@@ -599,6 +618,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const onAdvanced = (event: Extract<OutputEvent, { type: "advanced" }>) => {
     if (!started) return;
     reportStop(event.fromPositionSeconds);
+    dropStopPoint();
     const expected = armedNextKey;
     armedNextKey = null;
     position = 0;
