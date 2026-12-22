@@ -454,6 +454,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       { value: "stable", labelKey: "home.settings.cast_receiver.stable" },
       { value: "beta", labelKey: "home.settings.cast_receiver.beta" },
     ]),
+    // With no choice it shows the build's channel, which only the native module knows.
+    drawnBy: "castReceiver",
     titleKey: "home.settings.cast_receiver.title",
     descriptionKey: "home.settings.cast_receiver.beta_warning",
     platforms: phoneOnly(NO_CAST_SENDER),
