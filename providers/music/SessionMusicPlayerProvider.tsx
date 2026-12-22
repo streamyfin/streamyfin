@@ -124,8 +124,12 @@ export const SessionMusicPlayerProvider: React.FC<{
 
   // The session plays for the signed-in account; another one stops it.
   useEffect(() => {
-    audioSession.configure(api && user?.Id ? { api, userId: user.Id } : null);
-  }, [api, user?.Id]);
+    audioSession.configure(
+      api && user?.Id
+        ? { api, userId: user.Id, serverId: user.ServerId }
+        : null,
+    );
+  }, [api, user?.Id, user?.ServerId]);
 
   // Never detached: the music plays on, and keeps its rules, once the screens are gone.
   useEffect(() => musicContent.keepAttached(), []);
