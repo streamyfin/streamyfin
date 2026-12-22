@@ -69,11 +69,19 @@ struct UnseenVideo {
         return !opened
     }
 
-    /// Nothing can show the picture. True: turn the track off.
-    mutating func hidden(videoSelected: Bool) -> Bool {
-        guard canToggle, videoSelected, !isOff else { return false }
+    /// Nothing can show the picture. True: turn the track off. Not without a
+    /// sound track: mpv would have nothing left to play, and its clock stops.
+    mutating func hidden(videoSelected: Bool, audioSelected: Bool) -> Bool {
+        guard canToggle, videoSelected, audioSelected, !isOff else { return false }
         isOff = true
         return true
+    }
+
+    /// mpv found nothing to play in the current load. True: the file has no sound
+    /// and inherited the track turned off, so select the video and open it again.
+    mutating func nothingToPlay() -> Bool {
+        defer { isOff = false }
+        return isOff
     }
 
     /// The picture can be seen again. True: select the video track again.
@@ -84,9 +92,10 @@ struct UnseenVideo {
 
     /// The layer was flushed while paused and holds no frame. True: turn the
     /// track off and on, which has mpv draw the frame at the paused position.
-    /// A track that is off comes on with that frame anyway.
-    func redrawsPausedFrame(videoSelected: Bool) -> Bool {
-        canToggle && videoSelected && !isOff
+    /// A track that is off comes on with that frame anyway, and playback that
+    /// went on since the flush has brought its own.
+    func redrawsPausedFrame(videoSelected: Bool, paused: Bool) -> Bool {
+        canToggle && videoSelected && paused && !isOff
     }
 
     private var canToggle: Bool { keepsDeselectedVideo && videoAtHand && opened }

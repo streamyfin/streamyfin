@@ -941,6 +941,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
 		pipStart = .starting
+		#if os(iOS)
+		renderer?.pictureInPictureWillStart()
+		#endif
 		// Sync timebase before PiP starts for smooth transition
 		renderer?.syncTimebase()
 		// Set current time for PiP progress bar
@@ -962,6 +965,11 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		// The layer may have failed after the app left and before PiP showed it.
 		if didStartPictureInPicture {
 			renderer?.layerMayBeVisible()
+			#if os(iOS)
+			// Locked while the window was opening: a start under way counts as seen, so its scene going to the
+			// background turned nothing off.
+			renderer?.layerMayBeHidden()
+			#endif
 		} else {
 			#if os(iOS)
 			hideVideoAfterFailedStart()

@@ -89,13 +89,13 @@ enum DisplayLayerRecoveryTests {
     /// the layer is ready for display again.
     static func lastFrameCoverCases() {
         func shownCover() -> LastFrameCover {
-            var cover = LastFrameCover()
+            var cover = LastFrameCover(keepsDeselectedVideo: true)
             _ = cover.show(pictureInPicture: .off, visible: false, hasFrame: true)
             return cover
         }
         // Captured while the picture is on screen, never while picture in
         // picture has the layer or is about to.
-        var cover = LastFrameCover()
+        var cover = LastFrameCover(keepsDeselectedVideo: true)
         expect(cover.shouldCapture(pictureInPicture: .off, visible: true), true, "capture while the picture is on screen")
         expect(cover.shouldCapture(pictureInPicture: .off, visible: false), false, "nothing to capture when the layer shows nothing")
         expect(cover.shouldCapture(pictureInPicture: .starting, visible: true), false, "no capture while picture in picture starts")
@@ -109,8 +109,15 @@ enum DisplayLayerRecoveryTests {
         expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "a second notification adds nothing")
         expect(cover.shouldCapture(pictureInPicture: .off, visible: true), false, "the kept frame is not replaced while the cover is up")
 
+        // An mpv that refuses demuxer-keep-unselected-video never turns the track
+        // off: the layer is left as it was before the cover existed.
+        cover = LastFrameCover(keepsDeselectedVideo: false)
+        expect(cover.shouldCapture(pictureInPicture: .off, visible: true), false, "no capture when the track always stays on")
+        expect(cover.show(pictureInPicture: .off, visible: false, hasFrame: true), false, "no cover when the track always stays on")
+        expect(cover.isShown, false, "the layer stays uncovered")
+
         // Not captured or shown while picture in picture starts or is up.
-        cover = LastFrameCover()
+        cover = LastFrameCover(keepsDeselectedVideo: true)
         expect(cover.show(pictureInPicture: .starting, visible: false, hasFrame: true), false, "no cover while picture in picture starts")
         expect(cover.show(pictureInPicture: .active, visible: false, hasFrame: true), false, "no cover while picture in picture is up")
         expect(cover.isShown, false, "picture in picture owns the layer")
@@ -175,7 +182,7 @@ enum DisplayLayerRecoveryTests {
         expect(cover.backstopElapsed(wait: 2) == .backstop, true, "and its backstop lifts")
 
         // No cover: the kept frame goes.
-        cover = LastFrameCover()
+        cover = LastFrameCover(keepsDeselectedVideo: true)
         expect(cover.visibleAgain(readyForDisplay: false) == .noCover, true, "back with no cover shown: drop the kept frame")
         expect(cover.visibleAgain(readyForDisplay: true) == .noCover, true, "ready with no cover shown: drop the kept frame")
         expect(cover.readyForDisplayChanged(true) == nil, true, "no cover, nothing to lift")

@@ -127,22 +127,29 @@ struct LastFrameCover: Equatable {
         case lift(Removal)
     }
 
+    /// mpv took demuxer-keep-unselected-video (UnseenVideo). Without it the
+    /// track never goes off, and nothing covers the layer.
+    let keepsDeselectedVideo: Bool
     private(set) var isShown = false
     /// The number of the wait running since the layer could be seen again with
     /// the cover up; ready notifications and that wait's backstop count.
     private var currentWait: Int?
     private var waitCount = 0
 
+    init(keepsDeselectedVideo: Bool) {
+        self.keepsDeselectedVideo = keepsDeselectedVideo
+    }
+
     /// The scene is about to deactivate: keep what the layer shows? Not while
     /// picture in picture has the layer or is about to, and not over a cover
     /// that is up (the layer shows no real frame then).
     func shouldCapture(pictureInPicture: LayerVisibility.PictureInPicture, visible: Bool) -> Bool {
-        pictureInPicture == .off && visible && !isShown
+        keepsDeselectedVideo && pictureInPicture == .off && visible && !isShown
     }
 
     /// Nothing can show the picture: put the cover up. `hasFrame`: a frame was kept.
     mutating func show(pictureInPicture: LayerVisibility.PictureInPicture, visible: Bool, hasFrame: Bool) -> Bool {
-        guard pictureInPicture == .off, !visible else { return false }
+        guard keepsDeselectedVideo, pictureInPicture == .off, !visible else { return false }
         if isShown {
             // Hidden again before the layer was ready: wait from the next return.
             currentWait = nil

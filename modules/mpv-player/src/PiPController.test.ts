@@ -210,6 +210,25 @@ describe("iOS return to the app", () => {
   });
 });
 
+// Until AVKit says the window opened, a start counts as showing the video, so
+// the phone locked meanwhile turned nothing off, and nothing asked again.
+describe("iOS video when picture in picture opens", () => {
+  const willStart = methodSection(
+    "willStartPictureInPicture: Bool) {",
+    "\n\t}",
+  );
+  const didStart = methodSection("didStartPictureInPicture: Bool) {", "\n\t}");
+
+  test("goes off if the phone was locked while the window was opening", () => {
+    const opened = didStart.slice(0, didStart.indexOf("} else {"));
+    expect(opened).toMatch(/layerMayBeVisible\(\)[\s\S]*layerMayBeHidden\(\)/);
+  });
+
+  test("is not judged by the scene of the window before", () => {
+    expect(willStart).toContain("pictureInPictureWillStart()");
+  });
+});
+
 // The renderer turns the video track off while nothing can show the picture.
 // A window that never opened is one such case, but only with the app away: in
 // front, the native player's screen closed for the window comes back.
@@ -233,8 +252,9 @@ describe("iOS video after a picture in picture start that failed", () => {
   // track went off, then on as the screen came back, frozen until the decoder
   // was rebuilt.
   test("stays on with the app in front, whose screen comes back", () => {
-    expect(didStart).toContain("hideVideoAfterFailedStart()");
-    expect(didStart).not.toContain("layerMayBeHidden()");
+    const failed = didStart.slice(didStart.indexOf("} else {"));
+    expect(failed).toContain("hideVideoAfterFailedStart()");
+    expect(failed).not.toContain("layerMayBeHidden()");
     expect(failedStart).toMatch(
       /guard UIApplication\.shared\.applicationState == \.background else \{ return \}\s*renderer\?\.layerMayBeHidden\(\)/,
     );
