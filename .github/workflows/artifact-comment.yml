@@ -558,14 +558,40 @@ jobs:
                 });
                 console.log(`✅ Updated comment ${botComment.id} on PR #${pr.number}`);
               } else {
-                // Create new comment
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: pr.number,
-                  body: commentBody
-                });
-                console.log(`✅ Created new comment on PR #${pr.number}`);
+                // Create new comment. The plugin's own retries would replay a create that
+                // already committed (502/504 after the write) and post a duplicate, so
+                // they are off here and the marker is checked again before each retry.
+                for (let attempt = 1; ; attempt++) {
+                  try {
+                    await github.rest.issues.createComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: pr.number,
+                      body: commentBody,
+                      request: { retries: 0 }
+                    });
+                    console.log(`✅ Created new comment on PR #${pr.number}`);
+                    break;
+                  } catch (createError) {
+                    const transient = !createError.status || createError.status >= 500;
+                    if (!transient || attempt === 3) throw createError;
+                    console.log(`⚠️ Comment creation failed (${createError.status ?? createError.message}), attempt ${attempt} of 3`);
+                    await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+                    const { data: current } = await github.rest.issues.listComments({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: pr.number
+                    });
+                    const created = current.find(comment =>
+                      comment.user.type === 'Bot' &&
+                      comment.body.includes('<!-- streamyfin-artifact-comment -->')
+                    );
+                    if (created) {
+                      console.log(`✅ Comment ${created.id} was already created on PR #${pr.number}`);
+                      break;
+                    }
+                  }
+                }
               }
             } catch (error) {
               if (error.status === 403) {
