@@ -116,6 +116,8 @@ export default function TVRequestModalPage() {
     [serviceSettings],
   );
 
+  const serverId = defaultService?.id;
+
   const { data: defaultServiceDetails } = useQuery({
     queryKey: [
       "seerr",
@@ -126,10 +128,12 @@ export default function TVRequestModalPage() {
       defaultService?.id,
     ],
     queryFn: async () => {
-      setRequestOverrides((prev) => ({
-        ...prev,
-        serverId: defaultService?.id,
-      }));
+      // What was picked from another service means nothing to this one.
+      setRequestOverrides((prev) =>
+        (prev.serverId ?? serverId) === serverId
+          ? { ...prev, serverId }
+          : { userId: prev.userId, serverId },
+      );
       return seerrApi?.serviceDetails(
         modalState?.mediaType === "movie" ? "radarr" : "sonarr",
         defaultService!.id,
@@ -252,15 +256,27 @@ export default function TVRequestModalPage() {
   }, [users, requestOverrides.userId, seerrUser, t]);
 
   // Handlers
-  const handleProfileChange = useCallback((profileId: number) => {
-    setRequestOverrides((prev) => ({ ...prev, profileId }));
-    setActiveSelector(null);
-  }, []);
+  // A list on its own route keeps the handler it opened with, and so the
+  // service its choices came from: once a refresh changed it, they are dropped.
+  const pickFromService = useCallback(
+    (pick: Partial<MediaRequestBody>) => {
+      setRequestOverrides((prev) =>
+        (prev.serverId ?? serverId) === serverId ? { ...prev, ...pick } : prev,
+      );
+      setActiveSelector(null);
+    },
+    [serverId],
+  );
 
-  const handleFolderChange = useCallback((rootFolder: string) => {
-    setRequestOverrides((prev) => ({ ...prev, rootFolder }));
-    setActiveSelector(null);
-  }, []);
+  const handleProfileChange = useCallback(
+    (profileId: number) => pickFromService({ profileId }),
+    [pickFromService],
+  );
+
+  const handleFolderChange = useCallback(
+    (rootFolder: string) => pickFromService({ rootFolder }),
+    [pickFromService],
+  );
 
   const handleUserChange = useCallback((userId: number) => {
     setRequestOverrides((prev) => ({ ...prev, userId }));
