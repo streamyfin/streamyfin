@@ -344,13 +344,18 @@ describe("a swipe on the title", () => {
   const far = MINI_PLAYER_TRACK_SWIPE_DISTANCE + 1;
   const swipe = (distance: number, velocity = 0) =>
     act(async () => endSidePan(distance, velocity));
-  const drag = (distance: number) => act(async () => moveSidePan(distance));
+  const drag = (distance: number) =>
+    act(async () => {
+      moveSidePan(distance);
+    });
 
   test.each([
     ["far to the right", far, 0, 1, 0],
     ["a flick to the right", 20, 1001, 1, 0],
     ["far to the left", -far, 0, 0, 1],
     ["a flick to the left", -20, -1001, 0, 1],
+    ["a flick to the right, over before it is measured", 0, 1001, 1, 0],
+    ["a flick to the left, over before it is measured", 0, -1001, 0, 1],
     ["short, to the right", far - 2, 0, 0, 0],
     ["short, to the left", 2 - far, 0, 0, 0],
     ["a flick back from where it went", 20, -1001, 0, 0],
@@ -415,6 +420,21 @@ describe("a swipe on the title", () => {
     }
   });
 
+  // Seen on Android: with no pan to take the finger, lifting it opened the player.
+  test.each([
+    ["a book", loadBook],
+    ["a film on the TV", loadFilm],
+  ])("a swipe on the title of %s is not a press", async (_label, load) => {
+    load();
+    await bar();
+    let taken = false;
+    await act(async () => {
+      taken = moveSidePan(far);
+    });
+
+    expect(taken).toBe(true);
+  });
+
   test("the next track follows a finger to the right", async () => {
     loadQueue();
     await bar();
@@ -423,6 +443,16 @@ describe("a swipe on the title", () => {
     expect(screen.getByText("Two")).toBeTruthy();
     expect(screen.getByText("Three")).toBeTruthy();
     expect(screen.getByText("Artist of Three")).toBeTruthy();
+    expect(screen.queryByText("One")).toBeNull();
+  });
+
+  test("no other track is there before the finger takes a side", async () => {
+    loadQueue();
+    await bar();
+    await drag(0);
+
+    expect(screen.getByText("Two")).toBeTruthy();
+    expect(screen.queryByText("Three")).toBeNull();
     expect(screen.queryByText("One")).toBeNull();
   });
 

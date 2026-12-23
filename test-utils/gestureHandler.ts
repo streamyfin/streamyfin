@@ -13,8 +13,9 @@ const makePan = () => {
     {};
   let on = true;
   const pan = {
+    /** False for a pan turned off, which leaves the finger alone. */
     fire: (moment: keyof typeof listeners, event: Partial<PanEvent>) => {
-      if (!on) return;
+      if (!on) return false;
       listeners[moment]?.(
         {
           translationX: 0,
@@ -25,6 +26,7 @@ const makePan = () => {
         },
         true,
       );
+      return true;
     },
     activeOffsetX: () => {
       sidePan = pan;
@@ -67,10 +69,15 @@ let verticalPan: Pan | null = null;
 export const endPan = (translationY: number, velocityY = 0) =>
   verticalPan?.fire("end", { translationY, velocityY });
 
-/** The finger is down and went this far to the right (negative is left). */
-export const moveSidePan = (translationX: number) => {
-  sidePan?.fire("start", { translationX });
+/**
+ * The finger is down and went this far to the right (negative is left).
+ * Android counts from where the pan starts, so that first event says 0.
+ * False when no pan took the finger: lifting it then presses what is under it.
+ */
+export const moveSidePan = (translationX: number): boolean => {
+  const taken = sidePan?.fire("start", {}) ?? false;
   sidePan?.fire("update", { translationX });
+  return taken;
 };
 
 /** A whole swipe to the side: the finger goes this far, and lifts this fast. */

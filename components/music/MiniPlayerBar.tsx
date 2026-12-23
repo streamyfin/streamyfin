@@ -134,7 +134,7 @@ const Bar = memo(({ view }: { view: MiniPlayerView }) => {
 
 /** Where the finger goes: 1 to the right, -1 to the left. */
 type Side = 1 | -1;
-const sideOf = (translationX: number): Side => (translationX < 0 ? -1 : 1);
+const sideOf = (move: number): Side => (move < 0 ? -1 : 1);
 
 /** What the title shows from the start of a swipe until it stands still again. */
 interface TitleSlide {
@@ -168,7 +168,8 @@ function useTitleSwipe({ tracks, title, line }: MiniPlayerView) {
 
   const follow = (translationX: number) => {
     const held = drag.current;
-    if (!held) return;
+    // Android starts at 0: the finger has not taken a side yet.
+    if (!held || translationX === 0) return;
     const side = sideOf(translationX);
     if (side !== held.side) {
       held.side = side;
@@ -202,10 +203,10 @@ function useTitleSwipe({ tracks, title, line }: MiniPlayerView) {
 
   const gesture = Gesture.Pan()
     .runOnJS(true)
-    .enabled(tracks !== null)
     .activeOffsetX([-15, 15])
     .failOffsetY([-15, 15])
     .onStart(({ translationX }) => {
+      // A book stays put, and the swipe is still not a press.
       if (!tracks) return;
       // Later than that, Previous starts the track again: no other one comes.
       const restarts =
@@ -223,7 +224,8 @@ function useTitleSwipe({ tracks, title, line }: MiniPlayerView) {
       const held = drag.current;
       drag.current = null;
       if (!held) return;
-      const side = sideOf(translationX);
+      // A flick can be over before it is measured: its speed tells its side.
+      const side = sideOf(translationX || velocityX);
       const counts =
         success &&
         (Math.abs(translationX) >= MINI_PLAYER_TRACK_SWIPE_DISTANCE ||
