@@ -11,12 +11,10 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type { ReactElement } from "react";
 import { initReactI18next } from "react-i18next";
+import { Alert } from "react-native";
 import { toast } from "sonner-native";
 import "@/augmentations/number";
-import {
-  chooseAction,
-  showActionSheetWithOptions,
-} from "@/test-utils/actionSheet";
+import { showActionSheetWithOptions } from "@/test-utils/actionSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -368,25 +366,37 @@ describe("Seerr, in the integrations' reset", () => {
 });
 
 describe("the reset of every setting", () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  beforeEach(() => alert.mockClear());
+  const answer = (text: string) =>
+    act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === text)
+        ?.onPress?.(),
+    );
   const ask = async () => {
     await show(<SettingsHome />);
     await fireEvent.press(screen.getByTestId("setting-reset-all"));
   };
 
-  it("says what it touches before it does", async () => {
+  // The sheet does not scroll its text: on a small phone, with large text, the
+  // title and the first sentence were off the screen.
+  it("says what it touches before it does, in a dialog that scrolls", async () => {
     set({ forwardSkipTime: 60 });
     await ask();
 
-    const [sheet] = showActionSheetWithOptions.mock.calls[0];
-    expect(sheet.title).toBe(TEXTS.all_confirm_title);
+    expect(showActionSheetWithOptions).not.toHaveBeenCalled();
+    const [title, message] = alert.mock.calls[0];
+    expect(title).toBe(TEXTS.all_confirm_title);
     for (const sentence of [
       TEXTS.all_confirm_changes,
       TEXTS.all_confirm_integrations,
       TEXTS.all_confirm_kept,
     ]) {
-      expect(sheet.message).toContain(sentence);
+      expect(message).toContain(sentence);
     }
-    await act(async () => chooseAction(1));
+    await answer("Cancel");
     expect(store.get(settingsAtom)?.forwardSkipTime).toBe(60);
   });
 
@@ -402,7 +412,7 @@ describe("the reset of every setting", () => {
     await signInToSeerr();
     await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
 
-    await act(async () => chooseAction(0));
+    await answer("Reset");
 
     expect(stored()).toMatchObject({
       forwardSkipTime: 30,
@@ -426,7 +436,7 @@ describe("the reset of every setting", () => {
     await ask();
     await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
 
-    await act(async () => chooseAction(0));
+    await answer("Reset");
 
     await waitFor(() =>
       expect(invalidate.mock.calls.map(([filters]) => filters)).toContainEqual({
@@ -441,7 +451,7 @@ describe("the reset of every setting", () => {
     await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
     mock.onPost(/\/Configuration/).reply(500);
 
-    await act(async () => chooseAction(0));
+    await answer("Reset");
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
@@ -455,7 +465,7 @@ describe("the reset of every setting", () => {
     mock.onAny().networkError();
     await ask();
 
-    await act(async () => chooseAction(0));
+    await answer("Reset");
 
     expect(stored()).toMatchObject({
       forwardSkipTime: 30,

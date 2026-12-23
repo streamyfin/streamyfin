@@ -98,6 +98,7 @@ export const ResetAllRow = () => {
         t("home.settings.reset.all_confirm_kept"),
       ].join("\n\n"),
       confirmLabel: t("library.filters.reset"),
+      longMessage: true,
       onConfirm: async () => {
         if (!writers.current) return;
         const left = reset("all", writers.current);
