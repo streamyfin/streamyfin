@@ -333,6 +333,14 @@ enum DownloadQueueTests {
         precondition(queue.id(attempt: queue[a]!.attempt, sessionTaskId: 0) == a)
         // The app was swiped away in between: the user paused it, so it does not start again.
         precondition(queue.interrupt(a, keptBytes: 5) == nil && next(queue) == "b")
+
+        // Between two tries there is nothing to wait for: it leaves with what it kept.
+        var waiting = filled(title("a"), title("b"))
+        let c = begin(&waiting)
+        precondition(waiting.removeWaiting(taskId: 1) == nil, "a transfer has to be asked for its bytes")
+        _ = waiting.fail(c, .cut, keptBytes: 700, now: start)
+        precondition(waiting.removeWaiting(taskId: 99) == nil)
+        precondition(waiting.removeWaiting(taskId: 1)?.keptBytes == 700 && next(waiting) == "b")
     }
 
     static func storage() throws {

@@ -215,6 +215,11 @@ struct DownloadQueue: Codable {
     return entries[index].id
   }
 
+  /// Takes out a title that is between two tries, with no transfer to ask for its bytes.
+  mutating func removeWaiting(taskId: Int) -> DownloadEntry? {
+    entries.firstIndex { $0.taskId == taskId && !$0.hasTransfer }.map { entries.remove(at: $0) }
+  }
+
   @discardableResult
   mutating func remove(_ id: UUID) -> DownloadEntry? {
     entries.firstIndex { $0.id == id }.map { entries.remove(at: $0) }
