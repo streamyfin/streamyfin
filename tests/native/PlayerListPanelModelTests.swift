@@ -71,7 +71,7 @@ enum PlayerListPanelModelTests {
 		)
 	}
 
-	static func prompt(busy: Bool = false) -> PlayerListPrompt {
+	static func prompt(busy: String? = nil) -> PlayerListPrompt {
 		PlayerListPrompt(
 			title: "Create playlist", value: "Track 0", placeholder: "Playlist name", confirm: "Create", cancel: "Back",
 			error: nil, busy: busy
@@ -235,7 +235,7 @@ enum PlayerListPanelModelTests {
 	}
 
 	static func aBusyPromptSendsNothing() {
-		let busy = model(playlists(prompt: prompt(busy: true)))
+		let busy = model(playlists(prompt: prompt(busy: "Loading...")))
 		check(busy.canSubmit("Road trip"), false, "aBusyPromptSendsNothing: can")
 		check(busy.submit("Road trip"), nil, "aBusyPromptSendsNothing: sent")
 		check(model(playlists()).submit("Road trip"), nil, "aBusyPromptSendsNothing: no prompt")
@@ -249,13 +249,16 @@ enum PlayerListPanelModelTests {
 		check(model(playlists()).leavePrompt(), nil, "leavingThePromptAsksForTheRows: no prompt")
 	}
 
-	static func theFailureOrTheRowsMarkIsWhatIsTold() {
-		let name = "theFailureOrTheRowsMarkIsWhatIsTold"
+	static func theFailureOrTheWaitOrTheCheckIsWhatIsTold() {
+		let name = "theFailureOrTheWaitOrTheCheckIsWhatIsTold"
 		let adding = "Loading..."
 		let added = "Added to r1"
 		let failed = "Failed to add to playlist"
 		check(model(playlists()).announcement, nil, "\(name): nothing")
-		check(model(playlists(busy: adding)).announcement, adding, "\(name): the wait")
+		check(model(playlists(busy: adding)).announcement, adding, "\(name): the wait of an add")
+		check(
+			model(playlists(prompt: prompt(busy: adding))).announcement, adding, "\(name): the wait of a new playlist"
+		)
 		check(model(playlists(check: added)).announcement, added, "\(name): the check")
 		check(model(playlists(error: failed, check: added)).announcement, failed, "\(name): the failure first")
 		check(model(nil).announcement, nil, "\(name): no list")
@@ -352,7 +355,7 @@ enum PlayerListPanelModelTests {
 		aNameIsSentTrimmed()
 		aBusyPromptSendsNothing()
 		leavingThePromptAsksForTheRows()
-		theFailureOrTheRowsMarkIsWhatIsTold()
+		theFailureOrTheWaitOrTheCheckIsWhatIsTold()
 		aTabAsksForItsPane()
 		theTabShownAsksNothing()
 		aPaneClosedByHandStaysClosed()

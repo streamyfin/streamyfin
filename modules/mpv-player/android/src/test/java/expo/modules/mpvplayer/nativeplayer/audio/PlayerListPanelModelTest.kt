@@ -55,7 +55,7 @@ class PlayerListPanelModelTest {
 
     private val prompt = PlayerListPrompt(
         title = "Create playlist", value = "Track 0", placeholder = "Playlist name", confirm = "Create",
-        cancel = "Back", error = null, busy = false,
+        cancel = "Back", error = null, busy = null,
     )
 
     private fun model(list: PlayerList?) = PlayerListPanelModel().apply(list)
@@ -205,7 +205,7 @@ class PlayerListPanelModelTest {
 
     @Test
     fun aBusyPromptSendsNothing() {
-        val busy = model(playlists(prompt = prompt.copy(busy = true)))
+        val busy = model(playlists(prompt = prompt.copy(busy = "Loading...")))
         assertFalse(busy.canSubmit("Road trip"))
         assertNull(busy.submit("Road trip"))
         assertNull(model(playlists()).submit("Road trip"))
@@ -218,12 +218,13 @@ class PlayerListPanelModelTest {
     }
 
     @Test
-    fun theFailureOrTheRowsMarkIsWhatIsTold() {
+    fun theFailureOrTheWaitOrTheCheckIsWhatIsTold() {
         val adding = "Loading..."
         val added = "Added to r1"
         val failed = "Failed to add to playlist"
         assertNull(model(playlists()).announcement)
         assertEquals(adding, model(playlists(busy = adding)).announcement)
+        assertEquals(adding, model(playlists(prompt = prompt.copy(busy = adding))).announcement)
         assertEquals(added, model(playlists(check = added)).announcement)
         assertEquals(failed, model(playlists(error = failed, check = added)).announcement)
         assertNull(model(null).announcement)

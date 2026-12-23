@@ -316,11 +316,11 @@ private final class ProbeMusic {
 	}
 
 	private func createPlaylist() -> ProbeSequel {
-		prompt?.busy = true
+		prompt?.busy = "Loading..."
 		prompt?.error = nil
 		return ProbeSequel(delayMs: look.delayMs) {
 			guard self.look.refuseCreate else { return self.show(nil) }
-			self.prompt?.busy = false
+			self.prompt?.busy = nil
 			self.prompt?.error = "Failed to create playlist"
 		}
 	}

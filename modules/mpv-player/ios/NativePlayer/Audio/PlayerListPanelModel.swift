@@ -41,7 +41,8 @@ struct PlayerListPrompt: Equatable {
 	let confirm: String
 	let cancel: String
 	let error: String?
-	let busy: Bool
+	/// The request is on its way: the button waits; the sentence is what VoiceOver says of it.
+	let busy: String?
 }
 
 /// A window of a list, as JS published it (AudioPlayerList).
@@ -116,8 +117,8 @@ struct PlayerListPanelModel: Equatable {
 	/// The name field to draw in the rows' place.
 	var prompt: PlayerListPrompt? { list?.prompt }
 
-	/// What VoiceOver is told when it changes: the failure, else the first row's mark.
-	var announcement: String? { list?.error ?? list?.rows.lazy.compactMap(\.mark).first }
+	/// What VoiceOver is told when it changes: the failure, else the wait for a new playlist or the first row's mark.
+	var announcement: String? { list?.error ?? prompt?.busy ?? list?.rows.lazy.compactMap(\.mark).first }
 
 	func label(above row: PlayerListRow) -> String? {
 		guard let list, let current = rows.firstIndex(where: { $0.id == list.currentId }) else { return nil }
@@ -195,7 +196,10 @@ struct PlayerListPanelModel: Equatable {
 		return .play(list: list.id, id: action.id)
 	}
 
-	func canSubmit(_ text: String) -> Bool { prompt?.busy == false && !trimmed(text).isEmpty }
+	func canSubmit(_ text: String) -> Bool {
+		guard let prompt, prompt.busy == nil else { return false }
+		return !trimmed(text).isEmpty
+	}
 
 	func submit(_ text: String) -> PlayerListAction? {
 		guard let list, canSubmit(text) else { return nil }

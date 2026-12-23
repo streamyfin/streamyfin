@@ -382,7 +382,7 @@ struct AudioPlayerListPromptRecord: Record {
 	@Field var confirm: String = ""
 	@Field var cancel: String = ""
 	@Field var error: String?
-	@Field var busy: Bool = false
+	@Field var busy: String?
 }
 
 /// The list the audio screen's panel shows (JS: AudioPlayerList).

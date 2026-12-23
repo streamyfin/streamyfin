@@ -276,9 +276,9 @@ private class ProbeMusic(private val look: AudioPlayerProbe.Look) {
     }
 
     private fun createPlaylist(): ProbeSequel {
-        prompt?.apply { busy = true; error = null }
+        prompt?.apply { busy = "Loading..."; error = null }
         return ProbeSequel(look.delayMs) {
-            if (look.refuseCreate) prompt?.apply { busy = false; error = "Failed to create playlist" } else show(null)
+            if (look.refuseCreate) prompt?.apply { busy = null; error = "Failed to create playlist" } else show(null)
         }
     }
 

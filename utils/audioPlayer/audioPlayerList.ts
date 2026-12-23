@@ -149,6 +149,7 @@ export const playlistList = ({
           confirm: t("music.playlists.create"),
           cancel: t("common.back"),
           ...naming,
+          busy: naming.busy ? t("common.loading") : null,
         },
       }
     : {}),

@@ -573,7 +573,12 @@ private fun ListRow(
                 Text(it, color = Secondary, fontSize = TextSize, maxLines = 1, modifier = Modifier.padding(start = RowGap))
             }
             // In the row's own button: TalkBack says them after its texts.
-            if (row.busy != null) Spinner(row.busy) else row.check?.let { Glyph(Icons.Default.Check, it, accent()) }
+            if (row.busy != null) {
+                // In the check's place and room: what takes over from it moves nothing.
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(Target)) { Spinner(row.busy, accent()) }
+            } else {
+                row.check?.let { Glyph(Icons.Default.Check, it, accent()) }
+            }
             if (current && !progress) Glyph(Icons.Default.Equalizer, playing, accent())
         }
         if (removable) {
@@ -595,15 +600,12 @@ private fun Glyph(icon: ImageVector, description: String, tint: Color = Secondar
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(GlyphSize))
     }
 
-/** In a glyph's place and of its size: what takes over from it moves nothing. */
+/** Of a glyph's size. It says [description] alone, without the indicator's own "in progress". */
 @Composable
-private fun Spinner(description: String) = Box(contentAlignment = Alignment.Center, modifier = Modifier.size(Target)) {
-    CircularProgressIndicator(
-        color = accent(), strokeWidth = 2.dp,
-        // Without the indicator's own "in progress", said over the sentence.
-        modifier = Modifier.size(GlyphSize).clearAndSetSemantics { contentDescription = description },
-    )
-}
+private fun Spinner(description: String, color: Color) = CircularProgressIndicator(
+    color = color, strokeWidth = 2.dp,
+    modifier = Modifier.size(GlyphSize).clearAndSetSemantics { contentDescription = description },
+)
 
 /** The handle: its row is held once a finger drags it. */
 private fun Modifier.holds(id: String, drag: RowDrag) = pointerInput(id, drag) {
@@ -724,8 +726,9 @@ private fun PromptForm(prompt: PlayerListPrompt, canSubmit: (String) -> Boolean,
                 .clickable(enabled = ready, role = Role.Button) { onSubmit(field.text) }
                 .semantics { contentDescription = prompt.confirm },
         ) {
-            if (prompt.busy) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            if (prompt.busy != null) {
+                // Said after the button's name, as a row's is after its texts.
+                Spinner(prompt.busy, Color.White)
             } else {
                 Text(
                     prompt.confirm, fontSize = TitleSize, fontWeight = FontWeight.SemiBold,

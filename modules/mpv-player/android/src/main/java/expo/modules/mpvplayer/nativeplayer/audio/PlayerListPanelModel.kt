@@ -40,7 +40,8 @@ data class PlayerListPrompt(
     val confirm: String,
     val cancel: String,
     val error: String?,
-    val busy: Boolean,
+    /** The request is on its way: the button waits; the sentence is what TalkBack says of it. */
+    val busy: String?,
 )
 
 /** A window of a list, as JS published it (AudioPlayerList). */
@@ -118,8 +119,8 @@ data class PlayerListPanelModel(
     /** The name field to draw in the rows' place. */
     val prompt: PlayerListPrompt? get() = list?.prompt
 
-    /** What TalkBack is told when it changes: the failure, else the first row's mark. */
-    val announcement: String? get() = list?.error ?: list?.rows?.firstNotNullOfOrNull { it.mark }
+    /** What TalkBack is told when it changes: the failure, else the wait for a new playlist or the first row's mark. */
+    val announcement: String? get() = list?.error ?: prompt?.busy ?: list?.rows?.firstNotNullOfOrNull { it.mark }
 
     fun labelAbove(row: PlayerListRow): String? {
         val list = list ?: return null
@@ -184,7 +185,7 @@ data class PlayerListPanelModel(
 
     fun pressAction(): PlayerListAction? = list?.action?.let { PlayerListAction.Play(list.id, it.id) }
 
-    fun canSubmit(text: String): Boolean = prompt?.busy == false && text.isNotBlank()
+    fun canSubmit(text: String): Boolean = prompt.let { it != null && it.busy == null } && text.isNotBlank()
 
     fun submit(text: String): PlayerListAction? =
         if (list != null && canSubmit(text)) PlayerListAction.Submit(list.id, text.trim()) else null

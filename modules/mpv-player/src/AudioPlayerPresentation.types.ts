@@ -89,8 +89,8 @@ export type AudioPlayerListPrompt = {
   cancel: string;
   /** What went wrong, said under the field. */
   error: string | null;
-  /** The request is on its way: the button waits. */
-  busy: boolean;
+  /** The request is on its way: the button waits; the sentence is what a screen reader says of it. */
+  busy: string | null;
 };
 
 /** A pane of the panel: pressed, it asks for the list of that id. */

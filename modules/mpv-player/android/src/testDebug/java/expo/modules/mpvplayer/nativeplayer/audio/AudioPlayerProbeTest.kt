@@ -328,7 +328,7 @@ class AudioPlayerProbeTest {
 
         session.submit("Road trip")
         assertTrue("action listSubmit playlists Road trip" in logs)
-        assertTrue(session.list()!!.prompt!!.busy)
+        assertNotNull(session.list()!!.prompt!!.busy)
 
         scheduler.advance(1_500)
         assertNull(session.list())
@@ -342,7 +342,7 @@ class AudioPlayerProbeTest {
         scheduler.advance(0)
         val prompt = session.list()!!.prompt!!
         assertNotNull(prompt.error)
-        assertFalse(prompt.busy)
+        assertNull(prompt.busy)
 
         session.press("type" to "listOpen", "list" to "playlists")
         assertEquals(3, session.list()!!.rows.size)

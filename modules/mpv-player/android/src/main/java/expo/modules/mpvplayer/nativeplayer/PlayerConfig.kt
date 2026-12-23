@@ -344,7 +344,7 @@ class AudioPlayerListPromptRecord : Record {
     @Field var confirm: String = ""
     @Field var cancel: String = ""
     @Field var error: String? = null
-    @Field var busy: Boolean = false
+    @Field var busy: String? = null
 }
 
 /** The list the audio screen's panel shows (JS: AudioPlayerList). */

@@ -365,7 +365,7 @@ class PlayerListPanelTest {
         assertStill()
     }
 
-    private fun naming(error: String? = null) = AudioPlayerListRecord().apply {
+    private fun naming(error: String? = null, busy: String? = null) = AudioPlayerListRecord().apply {
         id = "playlists"
         title = "Add to playlist"
         prompt = AudioPlayerListPromptRecord().also {
@@ -375,6 +375,7 @@ class PlayerListPanelTest {
             it.cancel = "Back"
             it.value = "Mix"
             it.error = error
+            it.busy = busy
         }
     }
 
@@ -452,6 +453,19 @@ class PlayerListPanelTest {
         assertEquals(listOf("Added to Road trip"), said("Road trip"))
         assertEquals(drawn("Added to Road trip"), spinner)
         assertEquals(titles, listOf("Calm", "Road trip").map(::drawn))
+    }
+
+    @Test
+    fun theButtonSaysItWaitsForTheNewPlaylist() {
+        fun said() = node("Create").config[SemanticsProperties.ContentDescription]
+        open(naming())
+        val button = node("Create").boundsInRoot
+        assertEquals(listOf("Create"), said())
+
+        publish(naming(busy = "Loading..."))
+        pass(500)
+        assertEquals(listOf("Create", "Loading..."), said())
+        assertEquals(button, node("Create").boundsInRoot)
     }
 
     /** Two playlists, the second one marked. */

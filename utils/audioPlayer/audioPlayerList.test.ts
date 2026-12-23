@@ -229,15 +229,16 @@ describe("playlistList", () => {
   });
 
   it.each([
-    { value: "Song", error: null, busy: false },
-    { value: "Song", error: "boom", busy: true },
-  ])("asks for a name: %j", (naming) => {
+    [{ value: "Song", error: "boom", busy: false }, null],
+    [{ value: "Song", error: null, busy: true }, "common.loading"],
+  ])("asks for a name: %j", (naming, busy) => {
     expect(shown({ naming }).prompt).toEqual({
       title: "music.playlists.create_playlist",
       placeholder: "music.playlists.enter_name",
       confirm: "music.playlists.create",
       cancel: "common.back",
       ...naming,
+      busy,
     });
   });
 });

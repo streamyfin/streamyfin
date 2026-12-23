@@ -821,12 +821,12 @@ describe("adding the track to a playlist", () => {
   test("a new playlist is made with the track, then the panel closes", async () => {
     await setSession({ ...playing, index: 2 });
     await pick("playlist.new");
-    expect(list()?.prompt).toMatchObject({ value: "Track 1", busy: false });
+    expect(list()?.prompt).toMatchObject({ value: "Track 1", busy: null });
 
     const create = held();
     mockCreate.mockReturnValueOnce(create.promise);
     await submit(" Road trip ");
-    expect(list()?.prompt?.busy).toBe(true);
+    expect(list()?.prompt?.busy).toBe("common.loading");
     await submit("Road trip");
     expect(mockCreate.mock.calls).toEqual([
       [{ name: "Road trip", trackIds: ["item-1"] }],
@@ -852,7 +852,7 @@ describe("adding the track to a playlist", () => {
 
     expect(list()).toMatchObject({
       id: "playlists",
-      prompt: { error: "music.playlists.failed_to_create", busy: false },
+      prompt: { error: "music.playlists.failed_to_create", busy: null },
     });
   });
 

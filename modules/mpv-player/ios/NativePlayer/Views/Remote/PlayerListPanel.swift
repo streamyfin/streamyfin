@@ -476,7 +476,7 @@ private struct PlayerListPromptForm: View {
 			onSubmit(text)
 		} label: {
 			ZStack {
-				if prompt.busy {
+				if prompt.busy != nil {
 					ProgressView().tint(.white)
 				} else {
 					Text(prompt.confirm)
@@ -494,6 +494,7 @@ private struct PlayerListPromptForm: View {
 		.buttonStyle(.plain)
 		.disabled(!ready)
 		.accessibilityLabel(prompt.confirm)
+		.accessibilityValue(prompt.busy ?? "")
 	}
 }
 
