@@ -39,7 +39,11 @@ jest.mock("@/utils/storedSettings", () => ({}));
 jest.mock("@/utils/version", () => ({}));
 
 import { scrubDeep } from "@/utils/sentry";
-import { checkJellyfinServer, ServerTooOldError } from "./checkServer";
+import {
+  checkJellyfinServer,
+  HttpNotTriedError,
+  ServerTooOldError,
+} from "./checkServer";
 
 // --- fetch stub ------------------------------------------------------------
 
@@ -278,7 +282,7 @@ describe("checkJellyfinServer scheme handling", () => {
 
     expect(
       (fetchCalls[0]?.init as { headers?: Record<string, string> })?.headers,
-    ).toEqual({ "CF-Access-Client-Id": "saved" });
+    ).toEqual({ "Accept-Encoding": "gzip", "CF-Access-Client-Id": "saved" });
     expect(persistedHeaders).toEqual([
       { url: "https://host.example", headers: saved },
     ]);
@@ -375,7 +379,7 @@ describe("checkJellyfinServer custom headers", () => {
     const httpCall = fetchCalls.find((c) => c.url.startsWith("http://"));
     expect(
       (httpCall?.init as { headers?: Record<string, string> })?.headers,
-    ).toEqual({ "CF-Access-Client-Id": "abc" });
+    ).toEqual({ "Accept-Encoding": "gzip", "CF-Access-Client-Id": "abc" });
     expect(persistedHeaders).toEqual([
       { url: "http://192.168.1.10:8096", headers: typed },
     ]);
@@ -391,7 +395,7 @@ describe("checkJellyfinServer custom headers", () => {
 
     expect(
       (fetchCalls[0]?.init as { headers?: Record<string, string> })?.headers,
-    ).toEqual({ "CF-Access-Client-Id": "saved" });
+    ).toEqual({ "Accept-Encoding": "gzip", "CF-Access-Client-Id": "saved" });
     expect(persistedHeaders).toHaveLength(0);
   });
 
@@ -425,6 +429,206 @@ describe("checkJellyfinServer custom headers", () => {
 
     expect(result).toBeUndefined();
     expect(persistedHeaders).toHaveLength(0);
+  });
+});
+
+// --- headers stay off http -------------------------------------------------
+// Header values are secrets, and http sends them in clear text. A proxy that
+// refused over https used to get them a second time over http.
+
+describe("checkJellyfinServer keeps the custom headers off http", () => {
+  const HOST = "media.example.com";
+  const secret = [header("CF-Access-Client-Secret", "abc")];
+  const loginPage = async () =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected character: <");
+      },
+    }) as unknown as Response;
+
+  const probed = () =>
+    fetchCalls.map(({ url }) => url.replace("/System/Info/Public", ""));
+  /** The check, with the error it ends on as its result. */
+  const check = (input: string, headers?: CustomHeader[], timeout?: number) =>
+    checkJellyfinServer(input, headers, timeout).catch((e: unknown) => e);
+
+  test.each([
+    ["refuses with a 401", async () => statusResponse(401)],
+    ["refuses with a 403", async () => statusResponse(403)],
+    ["has nothing there (404)", async () => statusResponse(404)],
+    ["shows a login page", loginPage],
+  ])("http gets nothing when https %s", async (_, https) => {
+    routes({ https, http: async () => okResponse() });
+
+    const result = await check(HOST, secret);
+
+    expect(probed()).toEqual([`https://${HOST}`]);
+    expect(result).toBeInstanceOf(HttpNotTriedError);
+    expect(persistedHeaders).toHaveLength(0);
+  });
+
+  const stalled =
+    (json: (init?: RequestInit) => Promise<unknown>) =>
+    async (init?: RequestInit) =>
+      ({ ok: true, status: 200, json: () => json(init) }) as Response;
+
+  // On Android, a stalled Brotli body holds back the status itself.
+  test("the server is not let answer in Brotli", async () => {
+    routes({ https: async () => okResponse() });
+
+    await check(HOST, secret);
+
+    expect(fetchCalls[0]?.init).toMatchObject({
+      headers: { "Accept-Encoding": "gzip" },
+    });
+  });
+
+  // Down rather than refusing: the headers are not what needs checking.
+  test.each([
+    ["fails with a 502", async () => statusResponse(502)],
+    ["fails with a 503", async () => statusResponse(503)],
+    ["never ends its answer, on iOS", stalled(hangUntilAborted)],
+    [
+      // The aborted body ends with what had arrived, and does not parse.
+      "never ends its answer, on Android",
+      stalled(async (init) => {
+        await hangUntilAborted(init).catch(() => undefined);
+        return JSON.parse('{"Vers');
+      }),
+    ],
+  ])(
+    "http gets nothing, and the server is out of reach, when https %s",
+    async (_, https) => {
+      routes({ https, http: async () => okResponse() });
+
+      expect(await check(HOST, secret, 20)).toBeUndefined();
+      expect(probed()).toEqual([`https://${HOST}`]);
+      expect(loggedMessages.map(({ message }) => message)).toContain(
+        "Server check: https answered, http not tried with custom headers",
+      );
+    },
+  );
+
+  test.each([
+    ["is out of reach", networkError],
+    ["times out", hangUntilAborted],
+  ])("http is tried, with the headers, when https %s", async (_, https) => {
+    routes({ https, http: async () => okResponse() });
+
+    const result = await check(HOST, secret, 20);
+
+    expect(result).toEqual({ url: `http://${HOST}`, name: "Homelab" });
+    expect(fetchCalls[1]?.init).toMatchObject({
+      headers: { "CF-Access-Client-Secret": "abc" },
+    });
+  });
+
+  test("nothing answering at all is not reported as http left out", async () => {
+    routes({});
+
+    expect(await check(HOST, secret)).toBeUndefined();
+    expect(probed()).toEqual([`https://${HOST}`, `http://${HOST}`]);
+  });
+
+  test("an address iOS cannot read is not reported as an https answer", async () => {
+    // iOS looks for a file of that name instead, and answers 404 itself.
+    fetchImpl = async (url) =>
+      ({
+        ok: false,
+        status: 404,
+        url: `file:///${encodeURIComponent(url)}`,
+      }) as Response;
+
+    expect(await check(`${HOST}:18611127`, secret)).toBeUndefined();
+  });
+
+  test("a server too old over https is still reported as too old", async () => {
+    routes({ https: async () => okResponse({ Version: "10.8.13" }) });
+
+    expect(await check(HOST, secret)).toBeInstanceOf(ServerTooOldError);
+  });
+
+  test("a typed http:// still sends them", async () => {
+    routes({ http: async () => okResponse() });
+
+    await check(`http://${HOST}`, secret);
+
+    expect(fetchCalls[0]?.init).toMatchObject({
+      headers: { "CF-Access-Client-Secret": "abc" },
+    });
+  });
+
+  test("a typed https:// that is refused says nothing about http", async () => {
+    routes({ https: async () => statusResponse(403) });
+
+    expect(await check(`https://${HOST}`, secret)).toBeUndefined();
+  });
+
+  test.each([
+    ["an empty list", []],
+    ["a header with no value", [header("CF-Access-Client-Secret", " ")]],
+    ["a disabled header", [{ ...secret[0], enabled: false }]],
+  ])("with %s, http is tried as without headers", async (_, headers) => {
+    routes({
+      https: async () => statusResponse(403),
+      http: async () => okResponse(),
+    });
+
+    expect(await check(HOST, headers)).toMatchObject({ url: `http://${HOST}` });
+  });
+
+  describe("with a legacy /emby address", () => {
+    test("a refusal at the https root leaves the second https address its turn", async () => {
+      fetchImpl = async (url) =>
+        url.startsWith(`https://${HOST}/emby/`)
+          ? okResponse()
+          : statusResponse(403);
+
+      expect(await check(`${HOST}/emby`, secret)).toMatchObject({
+        url: `https://${HOST}/emby`,
+      });
+      expect(probed()).toEqual([`https://${HOST}`, `https://${HOST}/emby`]);
+    });
+
+    test("one https answer is enough to skip both http addresses", async () => {
+      fetchImpl = async (url) => {
+        if (url.startsWith("http://")) return okResponse();
+        return url.includes("/emby/") ? networkError() : statusResponse(403);
+      };
+
+      const result = await check(`${HOST}/emby`, secret);
+
+      expect(probed()).toEqual([`https://${HOST}`, `https://${HOST}/emby`]);
+      expect(result).toBeInstanceOf(HttpNotTriedError);
+    });
+
+    test("a refusal at one https address outweighs a failure at the other", async () => {
+      fetchImpl = async (url) =>
+        statusResponse(url.includes("/emby/") ? 502 : 403);
+
+      expect(await check(`${HOST}/emby`, secret)).toBeInstanceOf(
+        HttpNotTriedError,
+      );
+    });
+
+    // The root borrows the headers saved for the address as typed.
+    test.each(["https", "http"])(
+      "headers borrowed from the saved %s address count",
+      async (scheme) => {
+        mockSavedHeaders.set(`${scheme}://${HOST}/emby`, secret);
+        routes({
+          https: async () => statusResponse(403),
+          http: async () => okResponse(),
+        });
+
+        const result = await check(`${HOST}/emby`);
+
+        expect(probed()).toEqual([`https://${HOST}`, `https://${HOST}/emby`]);
+        expect(result).toBeInstanceOf(HttpNotTriedError);
+      },
+    );
   });
 });
 

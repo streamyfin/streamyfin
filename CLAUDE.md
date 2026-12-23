@@ -75,6 +75,7 @@ State and data:
 - `shared-value-js-write-lands-later` | a shared value set from JS is applied later on the UI thread, the next JS read still gets the old one; keep JS-only state in a ref
 - `jellyfin-unknown-parent-answers-400` | GET /Items with a parentId the server no longer has is a 400 "Error processing request.", not a 404; a renamed library has a new id, and the cache restores the old one for a day. Not reported nor retried, one WARN line in the local log
 - `unobserved-query-reports-its-first-failure` | a query whose key changed under it has no observer left, so React Query cancels its retries and its first failure goes to Sentry; one failing request and an instant event in the breadcrumbs is that
+- `hermes-collator-takes-only-listed-locales` | Hermes takes a collator's language only from the platform's list (Android: exact or the device's language; iOS: cut short), which names Chinese only with its script; `collationLocales` asks for the tag with its script first. Sort shown text with `textCollator`, not `localeCompare`
 - `polling-query-rewrites-persisted-cache` | a persisted query with `refetchInterval` re-serializes the whole persisted cache every tick, even when its data never changes (`withoutRedundantSaves` only skips the ticks of queries that are not persisted); enable it only while a consumer is focused, with `gcTime: 0`
 - `animated-reaction-previous-survives-restart` | `previous` keeps its old value across a reaction restart, so a gate that only reports changes emits nothing when its other inputs change; resync JS state in an effect
 - `worklet-throttle-signals-transitions` | hidden controls signal boundary crossings and send continuous ticks only inside windows that need live time
@@ -90,6 +91,7 @@ Playback and native player:
 - `amlogic-dts-decoder-silent` | Amlogic's platform DTS decoder emits silence on DTS-HD without erroring; on bitstream-capable output DTS decode is steered to FFmpeg via dtsExcludingMediaCodecSelector (twin files)
 - `native-player-ignores-js-controls` | the iPhone/iPad default player is a presented native view controller; Controls.tsx and its hooks never mount there, so input (keyboard) needs a native counterpart
 - `mpv-view-first-progress-tick-is-zero` | the MPV renderer emits its position cache once the duration is known; load() seeds it from startPosition, and JS player reports read resolveSessionPositionTicks, never progress.get()
+- `movie-mode-takes-the-volume-on-wired-headphones` | on iOS `.moviePlayback` leaves the sound about as loud whatever the volume on wired headphones; play in `.default`. mpv's `audiounit` sets the movie mode back each time it opens, so on `MPV_EVENT_AUDIO_RECONFIG` the renderer reads `current-ao` and, if it names an output, `PlayerEngine.activateAudioSession` applies the session again (not after a shutdown, not with `backgroundPlayback` off)
 - `native-player-presented-after-dismiss` | iOS keeps the player session until the cross-dissolve ends, so present() right after onDismiss is refused; a new player waits for the closing one, and a swap whose player closed is dropped unless its stream ended and another item was asked for
 - `mpv-surface-loss-drops-video-track-and-seeks` | a detached surface fails mpv's VO, the video track is dropped and the refresh seek can restart at byte 0 of an unindexed MKV (20 s+ stall at 2h in); detachSurface attaches an offscreen ImageReader sink instead, on Android 10 and later only
 - `external-display-needs-scene-accessory` | iOS 27 SDK builds get the external display's scene only for a scene accessory the player registers, else iOS mirrors; iOS 26 and earlier use the Info.plist role, and Expo's SceneGeometry, asked without a view, can land on that scene (precompiled, a patch never reaches the app): ask ApplicationScene. On iOS 27 leaving the app disconnects the scene too, locking does not; as in the Apple TV app, no picture in picture while the display shows the video, and a display lost while the app is not in front pauses
@@ -132,8 +134,10 @@ TV platform:
 - `streamystats-components-location` | components/home/Streamystats*.tv.tsx, watchlists/[watchlistId].tsx
 - `platform-specific-file-suffix-does-not-work` | .tv.* only resolves under EXPO_TV=1; require the TV file explicitly behind Platform.isTV
 - `tvfocusguideview-ignores-display-style` | TVFocusGuideView sets its own display last, so `display: "none"` in its style is ignored; hide it with `enabled={false}`
+- `tvfocusguideview-focusable-flip-needs-autofocus-on-tvos` | keep `autoFocus` on a `TVFocusGuideView` that toggles `focusable` on tvOS, or Select and Down can stop working after dismissal
 - `tv-nav-tab-catches-short-grid-edge-press` | from the end of a grid narrower than the TV tab bar, a left or right press goes to the outermost tab; trap left/right on the grid (a full-width guide row is never the target)
-- `android-tv-modal-close-loses-focus` | a dismissed TV modal route leaves Android TV with nothing focused; the page must hand the focus back with requestTVFocus(). BlurView only tints there
+- `android-tv-modal-close-loses-focus` | a remounted Android TV opener can show focus but ignore Select. Keep it mounted and let `useTVModalOpener` or `useTVModalFocusRestore` raise `hasTVPreferredFocus` after dismissal. BlurView only tints there
+- `tv-nav-bar-falls-back-to-home-under-modal` | a modal route names no tab segment; falling back to `(home)` as the active tab moved TVNavBar's preferred focus to Home and back, off the modal's opener. The tabs layout keeps the last tab active while a non-tab route is on top
 - `amlogic-fra-fires-before-real-framerate` | the vendor HDMI frame-rate adaptation switches on the codec's 30fps default, before MKV's real rate is known, and never corrects; app-side preferredDisplayModeId matching (matchRefreshRate setting) is the fix
 - `tv-disabled-flip-swallows-the-focus-request` | a focus request whose target leaves `disabled` in the same commit is dropped on both TV platforms; keep completion-gated actions focusable, dimmed with a press guard
 - `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
@@ -299,24 +303,25 @@ provider below depends on the ones above it.
 PersistQueryClientProvider
   JellyfinProvider          auth, api
     InactivityProvider
-      WifiSsidProvider
-        ServerUrlProvider
+      WifiSsidProvider        TV: pass-through (no-ops)
+        ServerUrlProvider     TV: pass-through (no-ops)
           NetworkStatusProvider
             PlaySettingsProvider
               LogProvider
                 WebSocketProvider
                   SyncPlayProvider          group playback, needs the socket
-                    DownloadProvider
+                    DownloadProvider        TV: skipped (useDownload stubs on TV)
                       NativePlayerProvider
                         MusicPlayerProvider
                           AudiobookPlayerProvider   shares the track player with music
-                            GlobalModalProvider
-                              BottomSheetModalProvider
-                                IntroSheetProvider
+                            GlobalModalProvider     TV: pass-through (no-ops)
+                              BottomSheetModalProvider  all platforms (closed sheets mount on TV)
+                                IntroSheetProvider      TV: pass-through (no-ops)
                                   ThemeProvider
 ```
 
-`JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout.
+`JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout;
+`ActionSheetProvider` is not mounted on TV.
 
 **Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
 `exoplayer-player`, `background-downloader`, `hero-carousel`, `network-session` (the URLSession

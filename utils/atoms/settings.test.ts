@@ -386,7 +386,8 @@ describe("refreshing the plugin settings", () => {
   });
 
   // The default store outlives the test: hand it back the way it was found.
-  afterEach(() => {
+  afterEach(async () => {
+    await cleanup();
     store.set(apiAtom, null);
     store.set(pluginSettingsAtom, undefined);
   });
@@ -461,6 +462,19 @@ describe("refreshing the plugin settings", () => {
       expect(mockLogAndCaptureError).not.toHaveBeenCalled();
     },
   );
+
+  test("keeps the atom reference only while the plugin settings are unchanged", async () => {
+    const before = store.get(pluginSettingsAtom);
+    await refreshAgainst(async () => ({
+      showCustomMenuLinks: { locked: true, value: true },
+    }));
+    expect(store.get(pluginSettingsAtom)).toBe(before);
+
+    const changed = { showCustomMenuLinks: { locked: true, value: false } };
+    await refreshAgainst(async () => changed);
+    expect(store.get(pluginSettingsAtom)).not.toBe(before);
+    expect(store.get(pluginSettingsAtom)).toEqual(changed);
+  });
 
   test("forgets what is stored when the server has no plugin", async () => {
     await refreshAgainst(async () => undefined);
@@ -957,6 +971,27 @@ describe("the default quality", () => {
     } as unknown as PluginLockableSettings);
 
     expect(effectiveQuality()).toEqual({ key: "Max", value: undefined });
+  });
+});
+
+describe("never transcoding at Max", () => {
+  const store = getDefaultStore();
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+
+  test("is off until it is turned on", () => {
+    expect(defaultValues.neverTranscodeAtMax).toBe(false);
+  });
+
+  test.each([true, false])("is %s when the admin locks it so", (value) => {
+    store.set(settingsAtom, { neverTranscodeAtMax: !value });
+    store.set(pluginSettingsAtom, {
+      neverTranscodeAtMax: { locked: true, value },
+    } as unknown as PluginLockableSettings);
+
+    expect(store.get(effectiveSettingsAtom).neverTranscodeAtMax).toBe(value);
   });
 });
 

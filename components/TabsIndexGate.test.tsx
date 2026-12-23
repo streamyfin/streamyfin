@@ -1,5 +1,11 @@
 import { act, render, screen } from "@testing-library/react-native";
-import { createContext, type ReactNode, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  Suspense,
+  startTransition,
+  useState,
+} from "react";
 import { Text } from "react-native";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import {
@@ -20,12 +26,16 @@ const mockSegmentsContext = createContext<string[]>([
 jest.mock("expo-router", () => {
   const { createElement, useContext: readContext } = require("react");
   const { Text: Label } = require("react-native");
+  const pending = new Promise(() => {});
   return {
     ...jest.requireActual("@/test-utils/expoRouterModule"),
     useSegments: () => readContext(mockSegmentsContext),
     Redirect: ({ href }: { href: string }) =>
       createElement(Label, null, `redirect:${href}`),
-    Stack: () => null,
+    Stack: () => {
+      if (readContext(mockSegmentsContext).at(-1) === "pending") throw pending;
+      return null;
+    },
   };
 });
 
@@ -54,7 +64,10 @@ const navigate = async (segments: string[]) => {
 jest.mock("@/components/tv/TVNavBar", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
-  return { TVNavBar: () => createElement(Label, null, "tv-nav-bar") };
+  return {
+    TVNavBar: ({ activeTabKey }: { activeTabKey: string }) =>
+      createElement(Label, { accessibilityLabel: activeTabKey }, "tv-nav-bar"),
+  };
 });
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
@@ -97,7 +110,9 @@ const renderLayout = async (
   mockSetSegments = () => {};
   await render(
     <SegmentsProvider initial={segments}>
-      <TabLayout />
+      <Suspense fallback={null}>
+        <TabLayout />
+      </Suspense>
     </SegmentsProvider>,
   );
 };
@@ -209,6 +224,21 @@ describe("TabLayout", () => {
 
     expect(screen.getByText("tv-nav-bar")).toBeTruthy();
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  test("on Android TV a modal keeps Settings active when Search never committed", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    await renderLayout(["(auth)", "(tabs)", "(tv-settings)"]);
+
+    await act(async () => {
+      startTransition(() => {
+        mockSetSegments(["(auth)", "(tabs)", "(search)", "pending"]);
+      });
+    });
+    expect(screen.getByLabelText("(tv-settings)")).toBeOnTheScreen();
+
+    await navigate(["(auth)", "tv-option-modal"]);
+    expect(screen.getByLabelText("(tv-settings)")).toBeOnTheScreen();
   });
 
   test("on Android TV the tabs group's index route redirects Home without mounting the TV tab bar", async () => {
