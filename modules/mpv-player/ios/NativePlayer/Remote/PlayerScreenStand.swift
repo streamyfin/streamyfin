@@ -1,4 +1,5 @@
 #if os(iOS)
+import ExpoModulesCore
 import UIKit
 
 /// Puts a player's screen in its place, full screen or as the panel of a couched iPad, moves it from one to the other
