@@ -76,8 +76,24 @@ describe("iOS audio session", () => {
     );
 
     expect(helper).toMatch(
-      /^[^\n]*\{\s*guard !isShutDown else \{ return \}\s*guard backgroundPlayback else \{\s*completion\?\(\)\s*return\s*\}\s*tookMediaSession = true\s*audioSession\.activate\(completion: completion\)\s*$/,
+      /^[^\n]*\{\s*guard !isShutDown else \{ return \}\s*guard backgroundPlayback else \{\s*#if os\(tvOS\)\s*audioSession\.leaveToMpv\(\)\s*#endif\s*completion\?\(\)\s*return\s*\}\s*tookMediaSession = true\s*audioSession\.activate\(completion: completion\)\s*$/,
     );
+  });
+
+  // The Apple TV player screen has no background playback, so mpv sets the
+  // session up and gives it back. It leaves alone a playback session in another
+  // mode, taking it for the app's own, and the theme music leaves one like that.
+  test("a session another player left in playback is handed to mpv in its own mode", () => {
+    const leave = section(sessionSource, "\tfunc leaveToMpv(", "\n\t}\n");
+
+    expect(leave).toMatch(/^[^\n]*\{\s*queue\.async \{/);
+    // Any other category is one mpv replaces by itself.
+    expect(leave).toMatch(/guard session\.category == \.playback/);
+    expect(leave).toMatch(
+      /setCategory\(\.playback, mode: \.moviePlayback, options: \[\.mixWithOthers\]\)/,
+    );
+    // mpv activates it, once its audio output opens.
+    expect(leave).not.toMatch(/setActive/);
   });
 
   test("PlayerAudioSession applies every request it is given", () => {

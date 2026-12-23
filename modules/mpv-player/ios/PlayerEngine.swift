@@ -209,6 +209,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private func activateAudioSession(completion: (() -> Void)? = nil) {
 		guard !isShutDown else { return }
 		guard backgroundPlayback else {
+			#if os(tvOS)
+			audioSession.leaveToMpv()
+			#endif
 			completion?()
 			return
 		}
