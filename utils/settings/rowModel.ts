@@ -213,12 +213,14 @@ const referenceFor = <K extends SettingKey>(
     return { ...(appDefault as RemotePlaybackQuality), known } as Settings[K];
   }
   // Off with the original language, as its writer sets it: Jellyfin plays the
-  // default track over it.
+  // default track over it. A locked language stays through a reset.
   if (key === "playDefaultAudioTrack") {
     const { defaultAudioLanguage } = SETTINGS_REGISTRY;
-    const language = isInternal(defaultAudioLanguage)
-      ? null
-      : referenceFor("defaultAudioLanguage", defaultAudioLanguage, context);
+    const language =
+      isInternal(defaultAudioLanguage) ||
+      context.plugin?.defaultAudioLanguage?.locked
+        ? context.settings.defaultAudioLanguage
+        : referenceFor("defaultAudioLanguage", defaultAudioLanguage, context);
     if (language?.ThreeLetterISOLanguageName === ORIGINAL_LANGUAGE) {
       return false as Settings[K];
     }

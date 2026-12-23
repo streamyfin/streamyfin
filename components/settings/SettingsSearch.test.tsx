@@ -379,6 +379,32 @@ describe("what the search shows of a setting", () => {
     expect(row("reset-all")).toBeNull();
   });
 
+  // Drawn by hand on their pages: here they are links, which have the dot too.
+  it.each<[string, keyof Settings, unknown]>([
+    ["jellyseerr", "seerrServerUrl", "https://seerr.example.com"],
+    [
+      "chromecast quality",
+      "remotePlaybackQuality",
+      { ...defaultValues.remotePlaybackQuality, byKind: { cast: "4000000" } },
+    ],
+  ])(
+    "marks a changed one that only opens its page: %s",
+    async (text, key, value) => {
+      await search(text);
+      expect(
+        within(row(key)!).queryByTestId("setting-changed", HIDDEN),
+      ).toBeNull();
+
+      await act(async () =>
+        store.set(settingsAtom, { ...defaultValues, [key]: value } as never),
+      );
+
+      expect(
+        within(row(key)!).getByTestId("setting-changed", HIDDEN),
+      ).toBeTruthy();
+    },
+  );
+
   it("leaves out a row its page hides", async () => {
     store.set(settingsAtom, { ...defaultValues, videoPlayer: 2 } as never);
     await search("safe area");

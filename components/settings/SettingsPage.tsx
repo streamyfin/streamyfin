@@ -317,10 +317,14 @@ const PageBody = ({
           <Fragment key={entry.row}>
             {index > 0 ? <RowSeparator /> : null}
             {byHand ? (
-              <ResultLink
-                entry={entry}
-                state={key === null ? undefined : resolveRow(key, context)}
-              />
+              <RowChangedContext.Provider
+                value={isChanged(entry.row) ? changedLabel : null}
+              >
+                <ResultLink
+                  entry={entry}
+                  state={key === null ? undefined : resolveRow(key, context)}
+                />
+              </RowChangedContext.Provider>
             ) : (
               <ResultRow entry={entry}>{settingRow(key)}</ResultRow>
             )}

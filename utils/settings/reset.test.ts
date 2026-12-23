@@ -305,6 +305,15 @@ describe("the path of each write", () => {
     expect(resetPlan("audio-subtitles", after).profile).toEqual({});
   });
 
+  it("keeps the default track off under a lock on the original language", () => {
+    const original = { ThreeLetterISOLanguageName: "OriginalLanguage" };
+    const context = contextOf(
+      { defaultAudioLanguage: original, playDefaultAudioTrack: false },
+      { defaultAudioLanguage: locked(original) },
+    );
+    expect(resetPlan("audio-subtitles", context).profile).toEqual({});
+  });
+
   it("leaves the audio language under a lock on the default track", () => {
     const plan = resetPlan(
       "audio-subtitles",

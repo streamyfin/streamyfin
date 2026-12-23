@@ -78,7 +78,7 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 stubReactNative({ OS: "ios", isTV: false });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-const { apiAtom } =
+const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
 const { useSeerr } =
   require("@/hooks/useSeerr") as typeof import("@/hooks/useSeerr");
@@ -289,6 +289,76 @@ describe("a page's reset", () => {
       playDefaultAudioTrack: true,
       subtitleMode: "Default",
     });
+  });
+});
+
+describe("a reset the server refuses", () => {
+  const defaults = () => storage.get(PLUGIN_APPLIED_DEFAULTS_KEY);
+  const refuse = async () => {
+    storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, { subtitleMode: "Smart" });
+    set({ subtitleSize: 2 });
+    await show(<AudioSubtitlesSettingsPage />);
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    mock.onPost(/\/Configuration/).reply(500);
+  };
+
+  it("brings the profile's settings back, to be reset again", async () => {
+    await refuse();
+    await fireEvent.press(link());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+
+    expect(stored()).toMatchObject({
+      subtitleMode: "Always",
+      defaultAudioLanguage: { ThreeLetterISOLanguageName: "fre" },
+      playDefaultAudioTrack: false,
+      rememberSubtitleSelections: false,
+      // The app's own went through.
+      subtitleSize: defaultValues.subtitleSize,
+    });
+    expect(defaults()).toEqual({ subtitleMode: "Smart" });
+
+    mock.onPost(/\/Configuration/).reply(204);
+    await fireEvent.press(link());
+
+    await waitFor(() => expect(defaults()).toEqual({}));
+    expect(profileWrites().at(-1)).toMatchObject({ SubtitleMode: "Default" });
+    expect(stored().subtitleMode).toBe("Default");
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what the user picked before the answer", async () => {
+    await refuse();
+    mock.onPost(/\/Configuration/).reply(() => {
+      store.set(settingsAtom, (now) => ({
+        ...now,
+        subtitleMode: "Smart" as never,
+      }));
+      return [500];
+    });
+    await fireEvent.press(link());
+
+    await waitFor(() =>
+      expect(store.get(settingsAtom)).toMatchObject({
+        subtitleMode: "Smart",
+        rememberSubtitleSelections: false,
+      }),
+    );
+  });
+
+  it("writes nothing over the account signed in since", async () => {
+    await refuse();
+    const user = store.get(userAtom);
+    mock.onPost(/\/Configuration/).reply(() => {
+      store.set(userAtom, { Id: "user-2" });
+      return [500];
+    });
+    await fireEvent.press(link());
+    const after = stored().subtitleMode;
+    await act(async () => store.set(userAtom, user));
+
+    expect(after).toBe("Default");
   });
 });
 

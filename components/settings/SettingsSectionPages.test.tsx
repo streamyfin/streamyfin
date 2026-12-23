@@ -1007,6 +1007,39 @@ describe("the integrations page", () => {
       ).toBeNull();
     });
 
+    // Pressed after the address was typed, the reset is what the user wants last.
+    it.each([
+      ["", ""],
+      ["the server's", OLD],
+    ])(
+      "drops it at a reset that leaves the address as it was: %s",
+      async (_what, address) => {
+        store.set(pluginSettingsAtom, {
+          [KEY]: { locked: false, value: address },
+        } as never);
+        storeSettings({
+          [KEY]: address,
+          marlinServerUrl: "https://m.example.com",
+        });
+        await renderPage("integrations");
+        await typeInto(KEY, "stats.example.com");
+
+        await fireEvent.press(screen.getByTestId("settings-reset-page"));
+        expect(field().props.value).toBe(address);
+        await answer("stats.example.com");
+
+        expect(stored()).toMatchObject({ [KEY]: address, marlinServerUrl: "" });
+        expect(field().props.value).toBe(address);
+        expect(
+          screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
+        ).toBeNull();
+
+        await typeInto(KEY, "stats.example.com");
+        await answer("stats.example.com");
+        expect(stored()[KEY]).toBe(STATS);
+      },
+    );
+
     it("leaves Streamystats off when it is turned off, then the page left", async () => {
       await renderPage("integrations");
       await typeInto(KEY, "stats.example.com");

@@ -13,6 +13,7 @@ import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useSeerrReset } from "@/hooks/useResetSettings";
 import { useServerUrlResolver } from "@/hooks/useServerUrlResolver";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { addressSavesAtom } from "@/utils/atoms/addressSaves";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
 import { accountKeyFor } from "@/utils/audiobooks/storage";
 import type { IntegrationKey } from "@/utils/customHeaders";
@@ -87,13 +88,6 @@ const URLS = {
 type UrlIntegration = keyof typeof URLS;
 
 /**
- * The last save of each integration's address. Kept outside the field: a page
- * left while its address resolves, then opened again, has another field, and
- * the address saved there wins over the one still on its way.
- */
-const lastSave: Partial<Record<UrlIntegration, symbol>> = {};
-
-/**
  * An integration's address, written as its server answers: the scheme and
  * port that reached it. Typed while the server is down, it is written as
  * typed, without its last slash. What the resolver found shows under the row.
@@ -115,13 +109,18 @@ const IntegrationUrlField = ({
     resolveOptions,
     true,
   );
+  const { key } = URLS[integration];
+  const lastSave = useAtomValue(addressSavesAtom)[key];
   // The address typed, shown until the one that answers replaces it, or until
-  // the setting changes under it: Streamystats turned off, a lock.
+  // the setting changes under it: Streamystats turned off, a lock, a reset.
   const [resolving, setResolving] = useState<{
+    readonly save: symbol;
     readonly typed: string;
     readonly over: string | undefined;
   } | null>(null);
-  const overtaken = resolving !== null && resolving.over !== value;
+  const overtaken =
+    resolving !== null &&
+    (resolving.over !== value || resolving.save !== lastSave);
   // The address the last answer is about: a reset can bring another one.
   const [answered, setAnswered] = useState<string>();
   const answersForValue = resolving ? !overtaken : value === answered;
@@ -148,7 +147,7 @@ const IntegrationUrlField = ({
 
   const write = async (typed: string) => {
     const save = Symbol(integration);
-    lastSave[integration] = save;
+    store.set(addressSavesAtom, (saves) => ({ ...saves, [key]: save }));
     const raw = typed.trim();
     if (!raw) {
       resolver.reset();
@@ -157,15 +156,15 @@ const IntegrationUrlField = ({
       return;
     }
     // Read from the store, not this render: the page can be gone at the answer.
-    const inForce = () =>
-      store.get(effectiveSettingsAtom)[URLS[integration].key];
+    const inForce = () => store.get(effectiveSettingsAtom)[key];
     const before = inForce();
     const signedIn = () => accountKeyFor(store.get(userAtom));
     const account = signedIn();
-    setResolving({ typed, over: value });
+    setResolving({ save, typed, over: value });
     const result = await resolver.resolve(raw);
     // A newer address was saved, here or on the page opened again: it writes.
-    if (lastSave[integration] !== save) return;
+    // Or a reset dropped this one.
+    if (store.get(addressSavesAtom)[key] !== save) return;
     setResolving(null);
     // Another account is in: it did not type this address, which would be sent
     // that account's token.
