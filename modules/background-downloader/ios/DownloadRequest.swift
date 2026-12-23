@@ -28,8 +28,22 @@ enum DownloadRequest {
   /// an access gateway. They are credentials and are not kept with the queue. `Authorization` is
   /// not one of them (utils/customHeaders/normalize.ts reserves the name) and is made again here.
   static func needsAppHeaders(_ headers: [String: String]?) -> Bool {
-    headers?.keys.contains { $0.caseInsensitiveCompare(authorizationHeader) != .orderedSame }
-      ?? false
+    !appHeaders(headers).isEmpty
+  }
+
+  /// Those headers, by a name that can be compared.
+  static func appHeaders(_ headers: [String: String]?) -> [String: String] {
+    let named = (headers ?? [:]).map { ($0.key.lowercased(), $0.value) }
+    return Dictionary(named) { _, last in last }
+      .filter { $0.key != authorizationHeader.lowercased() }
+  }
+
+  /// Whether one request can stand for the other: a resumed transfer keeps the one it first had.
+  /// `Authorization` is left out, as the app and `make` do not write the same token the same way.
+  static func isSame(_ request: URLRequest, as other: URLRequest) -> Bool {
+    request.url == other.url
+      && request.allowsExpensiveNetworkAccess == other.allowsExpensiveNetworkAccess
+      && appHeaders(request.allHTTPHeaderFields) == appHeaders(other.allHTTPHeaderFields)
   }
 
   private static func token(in url: URL) -> String? {

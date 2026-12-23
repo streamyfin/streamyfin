@@ -33,6 +33,11 @@ struct FailedDownload: Codable, Equatable {
   let failedAt: Date
 }
 
+/// Two items can end up with one file name, and their bytes would mix.
+struct DestinationInUse: LocalizedError {
+  var errorDescription: String? { "Another download is already using this file" }
+}
+
 /// One title of the queue, from the moment it is asked for until it is there or given up.
 struct DownloadEntry: Codable {
   enum State: String, Codable {
@@ -69,7 +74,7 @@ struct DownloadEntry: Codable {
   fileprivate(set) var attempts = 0
   fileprivate(set) var tries = 0
   fileprivate(set) var retryAt: Date?
-  /// The free space to wait for, after the disk was full.
+  /// The free space to wait for, after the disk was full, and not before `retryAt`.
   fileprivate(set) var roomNeeded: Int64?
   fileprivate(set) var restarted = false
   /// Times iOS stopped the title since a byte last came in.
@@ -123,6 +128,15 @@ struct DownloadEntry: Codable {
     retryAt = nil
     roomNeeded = nil
   }
+
+  /// Whether the transfer made for this title is no longer the one it is asked with. Headers that
+  /// went with the process are taken for the same: the transfer still has them.
+  fileprivate func isOutdated(by entry: DownloadEntry) -> Bool {
+    url != entry.url || options?.allowMetered != entry.options?.allowMetered
+      || needsAppHeaders != entry.needsAppHeaders
+      || (isReady
+        && DownloadRequest.appHeaders(headers) != DownloadRequest.appHeaders(entry.headers))
+  }
 }
 
 /// The downloads of the app and what each does next. No session and no clock in here: the module
@@ -147,7 +161,8 @@ struct DownloadQueue: Codable {
 
   subscript(id: UUID) -> DownloadEntry? { entries.first { $0.id == id } }
 
-  var queuedCount: Int { entries.filter { $0.state == .queued }.count }
+  /// The titles that start by themselves after this one.
+  var queuedCount: Int { entries.filter { $0.state == .queued && $0.isReady }.count }
 
   /// Nothing is moving, and nothing will without the app, room on the disk or a server that has
   /// been away for a while.
@@ -166,17 +181,34 @@ struct DownloadQueue: Codable {
   // MARK: - Asked by the app
 
   /// Adds a title, or refreshes the one that already waits under the same destination: it keeps
-  /// its place. One whose transfer exists is left alone.
+  /// its place. One that runs is left alone, and so is a next try already handed to iOS, unless
+  /// its request has changed: the module then has a transfer to cancel.
   @discardableResult
-  mutating func enqueue(_ entry: DownloadEntry) -> UUID {
-    failures.removeAll { $0.destinationPath == entry.destinationPath }
+  mutating func enqueue(_ entry: DownloadEntry) throws -> UUID {
     let known = entries.firstIndex {
       $0.destinationPath == entry.destinationPath
         && (entry.destinationPath != nil || $0.url == entry.url)
     }
+    if let known, let knownItem = entries[known].metadata?.itemId, let item = entry.metadata?.itemId,
+      knownItem != item
+    {
+      throw DestinationInUse()
+    }
+    failures.removeAll { $0.destinationPath == entry.destinationPath }
     guard let known else {
       entries.append(entry)
       return entry.id
+    }
+    if entries[known].state == .waiting, entries[known].hasTransfer {
+      if entries[known].isOutdated(by: entry) {
+        // What it had kept went to the transfer, and belongs to the former request.
+        entries[known].forgetTransfer()
+        entries[known].state = .queued
+        entries[known].keptBytes = 0
+        entries[known].reachedBytes = 0
+      } else {
+        entries[known].headers = entry.headers
+      }
     }
     if !entries[known].hasTransfer {
       entries[known].url = entry.url
@@ -188,6 +220,7 @@ struct DownloadQueue: Codable {
       // The app may just have made room.
       if entries[known].roomNeeded != nil {
         entries[known].roomNeeded = nil
+        entries[known].retryAt = nil
         entries[known].state = .queued
       }
     }
@@ -275,7 +308,7 @@ struct DownloadQueue: Codable {
     }
     let shortOfRoom = waiting.filter { $0.roomNeeded != nil }
     if !shortOfRoom.isEmpty {
-      return shortOfRoom.first { $0.roomNeeded! <= freeSpace }.map { ($0.id, nil) }
+      return shortOfRoom.first { $0.roomNeeded! <= freeSpace }.map(afterItsWait)
     }
     if let next = ready.first(where: { $0.state == .queued }) { return (next.id, nil) }
     return waiting.min { ($0.retryAt ?? now) < ($1.retryAt ?? now) }.map(afterItsWait)
@@ -375,6 +408,9 @@ struct DownloadQueue: Codable {
         let missing = max(total, entry.receivedBytes) - entry.keptBytes
         entry.state = .waiting
         entry.roomNeeded = missing + Self.spareRoom
+        // The free space counts what iOS could purge, which it may not do: a title that fits and
+        // fails all the same would start over without end.
+        entry.retryAt = now.addingTimeInterval(options.retryInterval)
       }
       return .retrying(self[id]!)
     case .restart where !before.restarted:

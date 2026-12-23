@@ -112,7 +112,8 @@ them.
 - **iOS puts them in what it needs to resume a transfer**, and gives no way to
   take them out. That file is encrypted with a Keychain key that never leaves
   the device, kept out of backups, and deleted when it is used, when the
-  download ends or is cancelled, or after seven days.
+  download ends or is cancelled, or after seven days. A paused download is in no
+  native queue: cancelling one takes `forgetPausedDownload`.
 - **The system browser sends none.** *Log in with SSO / Passkey* opens
   Jellyfin Web in it, so behind a gateway that needs headers Quick Connect
   starts but the page answers `403`. Log in with a password there, or enter the

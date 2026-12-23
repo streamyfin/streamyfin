@@ -6,6 +6,7 @@ trap 'rm -rf "$test_dir"' EXIT
 swiftc -module-cache-path "$test_dir/modules" \
   modules/background-downloader/ios/AppContainerPath.swift \
   modules/background-downloader/ios/TransferFailure.swift \
+  modules/background-downloader/ios/DownloadRequest.swift \
   modules/background-downloader/ios/DownloadQueue.swift \
   tests/native/DownloadQueueTests.swift \
   -o "$test_dir/test"

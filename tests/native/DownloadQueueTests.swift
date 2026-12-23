@@ -40,7 +40,7 @@ enum DownloadQueueTests {
 
     static func filled(_ titles: DownloadEntry...) -> DownloadQueue {
         var queue = DownloadQueue()
-        titles.forEach { queue.enqueue($0) }
+        titles.forEach { try! queue.enqueue($0) }
         return queue
     }
 
@@ -49,10 +49,13 @@ enum DownloadQueueTests {
     static func main() throws {
         order()
         refresh()
+        sharedDestination()
+        newAddressWhileWaiting()
         events()
         retries()
         turns()
         space()
+        spaceThatNeverComes()
         interruptions()
         proxyHeaders()
         withoutOptions()
@@ -84,22 +87,96 @@ enum DownloadQueueTests {
         begin(&queue)
         var again = title("b", needsAppHeaders: true, headers: ["X": "1"])
         again.url = "https://a.example/b?new"
-        let b = queue.enqueue(again)
+        let b = try! queue.enqueue(again)
         precondition(queue.entries.map { $0.metadata!.itemId } == ["a", "b", "c"])
         precondition(queue[b]!.url == "https://a.example/b?new" && queue[b]!.headers == ["X": "1"])
         precondition(queue[b]!.needsAppHeaders)
         // Running: left alone.
         var running = title("a")
         running.url = "https://a.example/a?new"
-        let a = queue.enqueue(running)
+        let a = try! queue.enqueue(running)
         precondition(queue[a]!.url == "https://a.example/a" && state(queue, a) == .running)
         // Without a destination, the address tells one from another.
         var loose = title("x")
         loose.destinationPath = nil
         var other = title("y")
         other.destinationPath = nil
-        precondition(queue.enqueue(loose) == queue.enqueue(loose))
-        precondition(queue.enqueue(loose) != queue.enqueue(other))
+        precondition(try! queue.enqueue(loose) == queue.enqueue(loose))
+        precondition(try! queue.enqueue(loose) != queue.enqueue(other))
+    }
+
+    static func sharedDestination() {
+        // Two items with one file name: the second is refused, and changes nothing.
+        var queue = filled(title("a"), title("gone"))
+        let gone = queue.entries[1].id
+        queue.begin(gone, attempt: "gone", notBefore: nil)
+        _ = queue.fail(gone, .http(404), keptBytes: 0, now: start)
+        var other = title("b")
+        other.destinationPath = "/d/a"
+        do {
+            try queue.enqueue(other)
+            preconditionFailure("two items share a file")
+        } catch {
+            precondition(error.localizedDescription == "Another download is already using this file")
+        }
+        precondition(queue.entries.count == 1 && queue.entries[0].url == "https://a.example/a")
+        precondition(queue.takeFailed().count == 1)
+        // A side that does not say which item it is about is believed.
+        other.metadata = nil
+        precondition(try! queue.enqueue(other) == queue.entries[0].id)
+        precondition(try! queue.enqueue(title("a")) == queue.entries[0].id)
+    }
+
+    static func newAddressWhileWaiting() {
+        /// A title whose next try is already with the system, resuming from what it kept.
+        func waiting(_ headers: [String: String]? = nil) -> (DownloadQueue, UUID) {
+            var queue = filled(title("a", needsAppHeaders: headers != nil, headers: headers))
+            _ = queue.fail(begin(&queue), .unreachable, keptBytes: 700, now: start)
+            let id = begin(&queue)
+            precondition(state(queue, id) == .waiting && queue[id]!.hasTransfer)
+            return (queue, id)
+        }
+
+        var (queue, a) = waiting()
+        let attempt = queue[a]!.attempt
+        try! queue.enqueue(title("a"))
+        precondition(queue[a]!.attempt == attempt && state(queue, a) == .waiting, "nothing changed")
+        // `Authorization` is written by the app and by the module, each its own way.
+        try! queue.enqueue(title("a", headers: ["Authorization": "Full"]))
+        precondition(queue[a]!.attempt == attempt)
+
+        var renamed = title("a")
+        renamed.url = "https://b.example/a"
+        renamed.keptBytes = 700
+        var wifiOnly = title("a")
+        wifiOnly.options!.allowMetered = false
+        for change in [renamed, wifiOnly, title("a", needsAppHeaders: true, headers: ["X": "1"])] {
+            (queue, a) = waiting()
+            let attempt = queue[a]!.attempt!
+            try! queue.enqueue(change)
+            precondition(queue.id(attempt: attempt, sessionTaskId: 0) == nil, "the old transfer is heard")
+            precondition(state(queue, a) == .queued && next(queue) == "a" && queue[a]!.taskId == 1)
+            precondition(queue[a]!.keptBytes == 0 && queue[a]!.url == change.url)
+            precondition(queue[a]!.headers == change.headers)
+            precondition(queue[a]!.options == change.options)
+        }
+
+        // Headers the relaunch lost are taken for the same, and serve for the tries after this one.
+        let proxy = ["X": "1"]
+        (queue, a) = waiting(proxy)
+        queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        let kept = queue[a]!.attempt
+        try! queue.enqueue(title("a", needsAppHeaders: true, headers: proxy))
+        precondition(queue[a]!.attempt == kept && queue[a]!.headers == proxy)
+        try! queue.enqueue(title("a", needsAppHeaders: true, headers: ["x": "1"]))
+        precondition(queue[a]!.attempt == kept, "a header name has no case")
+        try! queue.enqueue(title("a", needsAppHeaders: true, headers: ["X": "2"]))
+        precondition(queue[a]!.attempt == nil)
+        // The user removed them.
+        (queue, a) = waiting(proxy)
+        queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        try! queue.enqueue(title("a"))
+        precondition(queue[a]!.attempt == nil && !queue[a]!.needsAppHeaders)
     }
 
     static func events() {
@@ -120,7 +197,7 @@ enum DownloadQueueTests {
         precondition(state(queue, old) == .running && queue[old]!.taskId == 7)
         precondition(queue.id(attempt: "7", sessionTaskId: 7) == nil)
         // And the next number starts past it.
-        let b = queue.enqueue(title("b"))
+        let b = try! queue.enqueue(title("b"))
         queue.begin(b, attempt: "b", notBefore: nil)
         precondition(queue[b]!.taskId == 8)
     }
@@ -243,7 +320,7 @@ enum DownloadQueueTests {
         precondition(next(queue) == "a+60")
         // Once handed over like that it holds nobody back.
         begin(&queue)
-        queue.enqueue(title("c"))
+        try! queue.enqueue(title("c"))
         precondition(next(queue) == "c")
 
         // The longest wait first among the late ones.
@@ -268,9 +345,10 @@ enum DownloadQueueTests {
         guard case .retrying(let entry) = queue.fail(a, .noSpace, keptBytes: gigabyte, now: start) else {
             preconditionFailure("a full disk is not final")
         }
-        precondition(entry.state == .waiting && entry.retryAt == nil && entry.keptBytes == gigabyte)
-        precondition(next(queue, free: 3 * gigabyte) == nil)
-        precondition(next(queue, free: 3 * gigabyte + DownloadQueue.spareRoom) == "a")
+        precondition(entry.state == .waiting && entry.keptBytes == gigabyte)
+        let later = start + options.retryInterval
+        precondition(next(queue, at: later, free: 3 * gigabyte) == nil)
+        precondition(next(queue, at: later, free: 3 * gigabyte + DownloadQueue.spareRoom) == "a")
         precondition(queue.isIdle, "nothing to keep the app awake for")
 
         // A size that was guessed too low: what was received and did not fit is not enough room.
@@ -278,11 +356,24 @@ enum DownloadQueueTests {
         a = begin(&queue)
         _ = queue.progressed(a, received: 2 * gigabyte, expected: -1)
         _ = queue.fail(a, .noSpace, keptBytes: 0, now: start)
-        precondition(next(queue, free: 2 * gigabyte) == nil)
-        precondition(next(queue, free: 2 * gigabyte + DownloadQueue.spareRoom) == "a")
+        precondition(next(queue, at: later, free: 2 * gigabyte) == nil)
+        precondition(next(queue, at: later, free: 2 * gigabyte + DownloadQueue.spareRoom) == "a")
         // The app asks again: it is tried now.
-        queue.enqueue(title("a", options: conversion))
+        try! queue.enqueue(title("a", options: conversion))
         precondition(next(queue, free: 0) == "a")
+    }
+
+    static func spaceThatNeverComes() {
+        // iOS counts as free what it could purge, and may be wrong: the disk is full again as soon
+        // as the title starts. Without a wait it would start over without end.
+        var queue = filled(title("a"), title("b"))
+        for _ in 1...20 {
+            _ = queue.fail(begin(&queue, free: .max), .noSpace, keptBytes: 0, now: start)
+            precondition(next(queue, free: .max) == "a+60")
+        }
+        // Handed over with its wait, it still has its turn.
+        begin(&queue, free: .max)
+        precondition(next(queue, free: .max) == nil)
     }
 
     static func interruptions() {
@@ -301,7 +392,8 @@ enum DownloadQueueTests {
         // Its headers went with the process: it lets the others pass until the app gives them back.
         var queue = filled(title("a", needsAppHeaders: true), title("b"))
         precondition(next(queue) == "b" && queue.entries[0].reportedState == "queued")
-        queue.enqueue(title("a", needsAppHeaders: true, headers: ["X": "1"]))
+        precondition(queue.queuedCount == 1, "the Live Activity would wait for a title that cannot start")
+        try! queue.enqueue(title("a", needsAppHeaders: true, headers: ["X": "1"]))
         precondition(next(queue) == "a")
         // The same after a failure, whose wait then belongs to nobody.
         let a = begin(&queue)
@@ -369,7 +461,7 @@ enum DownloadQueueTests {
             title("a", needsAppHeaders: true, headers: ["X-Proxy": "witness"]), title("b"))
         let a = begin(&queue)
         _ = queue.fail(a, .unreachable, keptBytes: 0, now: start)
-        let id = queue.enqueue(title("f"))
+        let id = try! queue.enqueue(title("f"))
         queue.begin(id, attempt: "f", notBefore: nil)
         _ = queue.fail(id, .http(404), keptBytes: 0, now: start)
         let data = try JSONEncoder().encode(queue)
@@ -384,7 +476,7 @@ enum DownloadQueueTests {
         precondition(copy.takeFailed() == [FailedDownload(
             itemId: "f", destinationPath: "/d/f", failure: .http(404), keptBytes: 0, failedAt: start)])
         precondition(copy.takeFailed().isEmpty)
-        queue.enqueue(title("f"))
+        try! queue.enqueue(title("f"))
         precondition(queue.takeFailed().isEmpty)
     }
 }

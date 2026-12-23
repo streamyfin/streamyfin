@@ -38,9 +38,12 @@ final class DownloadTaskStore {
     self.documents = documents
   }
 
-  func load(now: Date) -> DownloadQueue {
-    var queue = decode(DownloadQueue.self, Self.storageKey) ?? DownloadQueue()
-    adoptFormerDownloads(into: &queue)
+  /// - Returns: nil when there is nothing to read, or nothing that can be read. That is not an
+  ///   empty queue: the session may still hold transfers of the one that is missing.
+  func load(now: Date) -> DownloadQueue? {
+    let saved = decode(DownloadQueue.self, Self.storageKey)
+    var queue = saved ?? DownloadQueue()
+    guard adoptFormerDownloads(into: &queue) || saved != nil else { return nil }
     let cutoff = now.addingTimeInterval(-Self.maxEntryAge)
     queue.restore(documents: documents) { $0.options != nil || $0.createdAt > cutoff }
     return queue
@@ -52,10 +55,12 @@ final class DownloadTaskStore {
   }
 
   /// A download running or queued while the app updates must not be lost.
-  private func adoptFormerDownloads(into queue: inout DownloadQueue) {
+  ///
+  /// - Returns: whether there were any.
+  private func adoptFormerDownloads(into queue: inout DownloadQueue) -> Bool {
     let tasks = decode([String: FormerDownload].self, Self.formerTasksKey) ?? [:]
     let waiting = decode([FormerDownload].self, Self.formerQueueKey) ?? []
-    guard !tasks.isEmpty || !waiting.isEmpty else { return }
+    guard !tasks.isEmpty || !waiting.isEmpty else { return false }
 
     for (number, task) in tasks.sorted(by: { $0.value.createdAt < $1.value.createdAt }) {
       guard let sessionTaskId = Int(number) else { continue }
@@ -65,7 +70,7 @@ final class DownloadTaskStore {
     }
     for download in waiting {
       // Whether it needed the user's own headers was not noted. The app queues it again with them.
-      queue.enqueue(
+      _ = try? queue.enqueue(
         DownloadEntry(
           url: download.url, destinationPath: download.destinationPath,
           metadata: download.metadata, options: nil, needsAppHeaders: false, headers: nil,
@@ -75,6 +80,7 @@ final class DownloadTaskStore {
     save(queue)
     defaults.removeObject(forKey: Self.formerTasksKey)
     defaults.removeObject(forKey: Self.formerQueueKey)
+    return true
   }
 
   private func decode<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? {

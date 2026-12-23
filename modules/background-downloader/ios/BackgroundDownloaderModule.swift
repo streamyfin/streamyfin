@@ -139,9 +139,13 @@ public class BackgroundDownloaderModule: Module {
   private var sessionDelegate: DownloadSessionDelegate?
   private var queue = DownloadQueue()
   private var lastProgressTime: [Int: Date] = [:]
-  /// The titles whose pause this process is waiting on. One left pausing by an earlier process is
-  /// not here, and its transfer ends like any other.
-  private var pausing: Set<UUID> = []
+  /// The titles whose pause this process is waiting on, with what their transfer left if it ended
+  /// by itself meanwhile, empty until then. One left pausing by an earlier process is not here, and
+  /// its transfer ends like any other.
+  private var pausing: [UUID: Data] = [:]
+  /// Until then nothing is saved over the queue on disk, and no transfer is ended for not being
+  /// in this one.
+  private var isQueueRead = false
   private var isLookingForRoom = false
   /// Mirrors the JS `showDownloadLiveActivity` setting. Gates both the module's own activity
   /// (also gated inside the controller) and the continued-processing keeper, whose system UI is
@@ -175,18 +179,10 @@ public class BackgroundDownloaderModule: Module {
       self.stateQueue.sync {
         // Restored before reconnecting to the session, so a download that completed while we were
         // dead can still be moved into place.
-        self.queue = self.taskStore.load(now: Date())
+        self.readQueueLocked()
         self.resumeData.sweep(now: Date())
-        backgroundDownloaderLog.notice(
-          "Module created: restored \(self.queue.entries.count) download(s)"
-        )
         self.initializeSessionLocked()
-        self.reconcileLiveActivitiesLocked()
-        // No-op while a restored transfer is in flight. If it is actually gone (a swipe cancels
-        // transfers), the session says so shortly after reconnecting and the queue goes on from
-        // there.
-        self.advanceLocked()
-        self.cancelUnknownTransfersLocked()
+        self.goOnAfterReadLocked()
       }
       self.stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
         self.lookForLostTransfersLocked()
@@ -194,7 +190,15 @@ public class BackgroundDownloaderModule: Module {
     }
 
     OnAppEntersForeground {
-      self.stateQueue.async { self.advanceLocked() }
+      self.stateQueue.async {
+        if self.isQueueRead {
+          self.advanceLocked()
+        } else {
+          // A launch before the phone was first unlocked could not read it.
+          self.readQueueLocked()
+          self.goOnAfterReadLocked()
+        }
+      }
     }
 
     Function("setLiveActivityEnabled") { (enabled: Bool) in
@@ -304,28 +308,28 @@ public class BackgroundDownloaderModule: Module {
       }
     }
 
+    Function("forgetPausedDownload") { (destinationPath: String) in
+      self.stateQueue.sync {
+        let path = AppContainerPath.current(destinationPath, documents: self.documents)
+        // In the queue, those bytes are what the title resumes from.
+        guard !self.queue.entries.contains(where: { $0.destinationPath == path }) else { return }
+        self.resumeData.delete(for: AppContainerPath.place(of: path, documents: self.documents))
+      }
+    }
+
     Function("cancelAllDownloads") {
       self.cancelAllLiveActivities()
       self.stateQueue.sync {
+        // Whatever the queue on disk held, the user wants none of it.
+        self.isQueueRead = true
         self.cancelLocked { _ in true }
         self.resumeData.deleteAll()
       }
     }
 
     AsyncFunction("getActiveDownloads") { () -> [[String: Any]] in
-      // The queue and not the session's list: a title between two tries has no transfer.
-      self.stateQueue.sync {
-        self.queue.entries.map { entry in
-          let state = entry.reportedState
-          var payload: [String: Any] = [
-            "taskId": state == "queued" ? -1 : entry.taskId ?? -1,
-            "url": entry.url,
-            "state": state
-          ]
-          payload["itemId"] = entry.metadata?.itemId
-          payload["destinationPath"] = entry.destinationPath
-          return payload
-        }
+      await withCheckedContinuation { continuation in
+        self.activeDownloads { continuation.resume(returning: $0) }
       }
     }
   }
@@ -369,6 +373,27 @@ public class BackgroundDownloaderModule: Module {
   private static let roomInterval: TimeInterval = 60
   /// How long the session gets, after a launch, to report what ended while the app was away.
   private static let lostTransferDelay: TimeInterval = 15
+  /// How long a pause that got no bytes waits for the error of its transfer.
+  private static let lateErrorDelay: TimeInterval = 0.5
+
+  private func readQueueLocked() {
+    guard let saved = taskStore.load(now: Date()) else {
+      backgroundDownloaderLog.notice("No download queue to read")
+      return
+    }
+    queue = saved
+    isQueueRead = true
+    backgroundDownloaderLog.notice("Restored \(saved.entries.count) download(s)")
+  }
+
+  private func goOnAfterReadLocked() {
+    guard isQueueRead else { return }
+    reconcileLiveActivitiesLocked()
+    // No-op while a restored transfer is in flight. If it is actually gone (a swipe cancels
+    // transfers), the session says so shortly after reconnecting and the queue goes on from there.
+    advanceLocked()
+    cancelUnknownTransfersLocked()
+  }
 
   private func addLocked(
     urlString: String,
@@ -389,10 +414,13 @@ public class BackgroundDownloaderModule: Module {
     )
     entry.keptBytes = Int64(max(options?.keptBytes ?? 0, 0))
     entry.reachedBytes = entry.keptBytes
-    let id = queue.enqueue(entry)
-    if entry.keptBytes == 0, queue[id]?.hasTransfer == false {
-      resumeData.delete(for: resumeName(of: entry))
-    }
+    let transfers = queue.entries.filter(\.hasTransfer).count
+    let id = try queue.enqueue(entry)
+    // From here on the queue on disk is this one.
+    isQueueRead = true
+    if let known = queue[id], !known.hasTransfer { dropUnusedDataLocked(of: known) }
+    // The title had one, for a request that is no longer the right one.
+    if queue.entries.filter(\.hasTransfer).count < transfers { cancelUnknownTransfersLocked() }
     return id
   }
 
@@ -449,10 +477,9 @@ public class BackgroundDownloaderModule: Module {
       let data = resumeData.take(for: resumeName(of: entry))
     else { return nil }
     let task = session.downloadTask(withResumeData: data)
-    // The data holds the first request, with the networks it was allowed on. It cannot be changed,
-    // and the user may have changed their mind since.
-    guard task.originalRequest?.allowsExpensiveNetworkAccess == request.allowsExpensiveNetworkAccess
-    else {
+    // The data holds the first request, and it cannot be changed: the token, the proxy headers or
+    // the networks allowed may no longer be the ones to use.
+    guard let original = task.originalRequest, DownloadRequest.isSame(original, as: request) else {
       task.cancel()
       return nil
     }
@@ -473,6 +500,37 @@ public class BackgroundDownloaderModule: Module {
     sendEvent(event, payload)
   }
 
+  /// The queue and not the session's list: a title between two tries has no transfer. One without
+  /// options is only there for its transfer, and iOS may have ended it without a word.
+  private func activeDownloads(completion: @escaping ([[String: Any]]) -> Void) {
+    stateQueue.async {
+      let expected = self.queue.entries.filter { $0.options == nil && $0.hasTransfer }
+      guard let session = self.session, !expected.isEmpty else {
+        completion(self.queue.entries.map(Self.payload))
+        return
+      }
+      session.getAllTasks { tasks in
+        self.stateQueue.async {
+          let found = Set(tasks.compactMap(self.titleId))
+          let lost = Set(expected.map(\.id)).subtracting(found)
+          completion(self.queue.entries.filter { !lost.contains($0.id) }.map(Self.payload))
+        }
+      }
+    }
+  }
+
+  private static func payload(of entry: DownloadEntry) -> [String: Any] {
+    let state = entry.reportedState
+    var payload: [String: Any] = [
+      "taskId": state == "queued" ? -1 : entry.taskId ?? -1,
+      "url": entry.url,
+      "state": state
+    ]
+    payload["itemId"] = entry.metadata?.itemId
+    payload["destinationPath"] = entry.destinationPath
+    return payload
+  }
+
   // MARK: Stopped by the app
 
   /// Takes the title out of the queue and calls back with the bytes kept, or nil when it is not
@@ -487,23 +545,33 @@ public class BackgroundDownloaderModule: Module {
       }
       // Asked twice, the second would find no transfer and give up what the first is getting.
       guard let session = self.session, let id = self.queue.pausing(taskId: taskId),
-        !self.pausing.contains(id)
+        self.pausing[id] == nil
       else {
         completion(nil)
         return
       }
-      self.pausing.insert(id)
+      self.pausing[id] = Data()
       self.taskStore.save(self.queue)
 
-      func finish(_ data: Data?) {
+      func finish(_ data: Data?, afterItsError: Bool = false) {
         self.stateQueue.async {
-          self.pausing.remove(id)
+          // The network went as the user paused: the transfer has nothing to give, and its error,
+          // still on its way, has the bytes.
+          if data == nil, !afterItsError, self.pausing[id]?.isEmpty == true,
+            self.queue[id]?.options?.transcoded == false
+          {
+            self.stateQueue.asyncAfter(deadline: .now() + Self.lateErrorDelay) {
+              finish(nil, afterItsError: true)
+            }
+            return
+          }
+          let left = self.pausing.removeValue(forKey: id)
           // Not there any more: the file arrived in the meantime, or the title was cancelled.
           guard let entry = self.queue[id] else {
             completion(nil)
             return
           }
-          let keptBytes = self.keepLocked(data, for: entry)
+          let keptBytes = self.keepLocked(data ?? left, for: entry)
           self.queue.remove(id)
           self.forgetProgressLocked(of: entry)
           self.advanceLocked()
@@ -521,7 +589,7 @@ public class BackgroundDownloaderModule: Module {
             finish(nil)
             return
           }
-          task.cancel(byProducingResumeData: finish)
+          task.cancel { finish($0) }
         }
       }
     }
@@ -542,6 +610,7 @@ public class BackgroundDownloaderModule: Module {
   /// Ends the transfers of titles that left the queue. A process that died before it could do so
   /// leaves them to the next one.
   private func cancelUnknownTransfersLocked() {
+    guard isQueueRead else { return }
     session?.getAllTasks { tasks in
       self.stateQueue.async {
         for task in tasks where self.titleId(of: task) == nil { task.cancel() }
@@ -645,14 +714,19 @@ public class BackgroundDownloaderModule: Module {
     // urlSessionDidFinishEvents lets the system re-suspend the process. An async hop here races
     // that suspension.
     stateQueue.sync {
-      // The pause itself says what was kept.
-      guard let id = self.titleId(of: task), let entry = self.queue[id],
-        !self.pausing.contains(id)
-      else { return }
-      let keptBytes = self.keepLocked(
-        error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, for: entry)
+      guard let id = self.titleId(of: task), let entry = self.queue[id] else { return }
+      let data = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+      if self.pausing[id] != nil {
+        // The pause ends the title. It finds no transfer to ask when this error came first.
+        self.pausing[id] = data ?? Data()
+        return
+      }
+      let keptBytes = self.keepLocked(data, for: entry)
 
       switch TransferEnd(error, answered: task.response != nil) {
+      case .interrupted where entry.options == nil && error.code != NSURLErrorCancelled:
+        // The session is lost, and nothing starts this title again.
+        self.failLocked(id, .other, keptBytes: 0, message: error.localizedDescription)
       case .interrupted:
         backgroundDownloaderLog.notice("Session task \(task.taskIdentifier) stopped by the system")
         if self.queue.interrupt(id, keptBytes: keptBytes, now: Date()) == nil {
@@ -696,7 +770,7 @@ public class BackgroundDownloaderModule: Module {
   /// A transfer the session no longer has and never reported would hold the queue for good. Two
   /// looks in a row, so that one whose end is still on its way is left alone.
   private func lookForLostTransfersLocked(missingBefore: Set<String>? = nil) {
-    let expected = queue.entries.filter { $0.hasTransfer && !pausing.contains($0.id) }
+    let expected = queue.entries.filter { $0.hasTransfer && pausing[$0.id] == nil }
     guard let session, !expected.isEmpty else { return }
     session.getAllTasks { tasks in
       self.stateQueue.async {
@@ -802,7 +876,7 @@ public class BackgroundDownloaderModule: Module {
   /// the Live Activity and the keeper. The controller keeps its own copy of the count because its
   /// updates come from the delegate callbacks.
   private func queueDidChangeLocked() {
-    taskStore.save(queue)
+    if isQueueRead { taskStore.save(queue) }
     #if os(iOS)
       if #available(iOS 16.2, *) {
         DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)

@@ -45,6 +45,22 @@ enum DownloadRequestTests {
         precondition(!DownloadRequest.needsAppHeaders([:]))
         precondition(!DownloadRequest.needsAppHeaders(["AUTHORIZATION": "Full"]))
         precondition(DownloadRequest.needsAppHeaders(["Authorization": "Full", "X-Proxy": "s"]))
+
+        // What a paused transfer resumes with is the request it had: only the same will do.
+        let proxy = request(headers: ["X-Proxy": "s"])
+        precondition(DownloadRequest.isSame(proxy, as: request(headers: ["x-proxy": "s"])))
+        precondition(DownloadRequest.isSame(
+            request(headers: ["Authorization": "Full"]), as: request(headers: nil)))
+        for other in [
+            request("https://other.example/Items/1/Download?ApiKey=abc123&static=true",
+                    headers: ["X-Proxy": "s"]),
+            request(headers: ["X-Proxy": "t"]), request(),
+            request(headers: ["X-Proxy": "s", "X-Other": "o"]),
+            request(headers: ["X-Proxy": "s"], allowMetered: false),
+        ] {
+            precondition(!DownloadRequest.isSame(proxy, as: other))
+            precondition(!DownloadRequest.isSame(other, as: proxy))
+        }
         print("DownloadRequest checks passed")
     }
 }

@@ -143,6 +143,8 @@ export interface BackgroundDownloaderModuleType {
   cancelAllDownloads(): void;
   getActiveDownloads(): Promise<ActiveDownload[]>;
   /** iOS only — absent from the Android module. */
+  forgetPausedDownload?(destinationPath: string): void;
+  /** iOS only — absent from the Android module. */
   setLiveActivityEnabled?(enabled: boolean): void;
   /** iOS only — absent from the Android module. */
   getLiveActivityDirectory?(): string | null;
