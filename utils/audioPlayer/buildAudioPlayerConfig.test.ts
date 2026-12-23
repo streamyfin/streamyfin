@@ -425,7 +425,7 @@ describe("a book", () => {
 
     expect(config).toMatchObject({
       kind: "book",
-      metadata: { itemId: "1", title: "Book 1", subtitle: "A, B" },
+      metadata: { itemId: "1#5", title: "Book 1", subtitle: "A, B" },
       playing: true,
       loading: false,
       positionSec: 447,

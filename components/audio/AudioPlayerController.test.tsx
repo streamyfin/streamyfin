@@ -1104,7 +1104,7 @@ describe("a book", () => {
       await press({ type: "bookmark" });
       await change(view, { book: queue[0] });
 
-      expect(lastUpdate().metadata.itemId).toBe("2");
+      expect(lastUpdate().metadata.title).toBe("Book 2");
       expect(shown()).toBe(false);
     });
   });
@@ -1189,8 +1189,25 @@ describe("a book", () => {
     await press({ type: "listOpen", list: "upNext" });
     await change(view, { book: queue[0], queue: queue.slice(1) });
 
-    expect(lastUpdate().metadata.itemId).toBe("2");
+    expect(lastUpdate().metadata.title).toBe("Book 2");
     expect(lastUpdate().list?.id).toBe("upNext");
+  });
+
+  // To native, another chapter is another item: what JS holds open is not its.
+  test("its pane stays open, and its bookmark filled, on the next chapter", async () => {
+    await openOn(bookInSession);
+    await press({ type: "listOpen", list: "chapters" });
+    await press({ type: "bookmark" });
+    const { itemId } = lastUpdate().metadata;
+    await moveTo(3_600);
+
+    expect(lastUpdate()).toMatchObject({
+      list: { id: "chapters" },
+      book: { bookmarked: true },
+    });
+    expect(lastUpdate().metadata.itemId).not.toBe(itemId);
+    await moveTo(3_601);
+    expect(lastUpdate().metadata.itemId).toBe("1#6");
   });
 
   test("let go with nothing after it, the screen closes", async () => {

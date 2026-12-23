@@ -345,7 +345,9 @@ const bookShown = (
   return {
     kind: "book",
     metadata: {
-      itemId: book.id,
+      // The chapter's own, since the bar is: native then lets go of a bar dragged to the end of the last one. Read by
+      // the screen alone, never a server's id.
+      itemId: `${book.id}#${chapterIndex}`,
       title: book.title,
       subtitle: authorLine(book) ?? undefined,
       ...audioPlayerCover(api, book),
