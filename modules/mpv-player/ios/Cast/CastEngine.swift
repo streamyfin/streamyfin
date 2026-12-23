@@ -1083,10 +1083,18 @@ final class CastEngine: RemoteEngine {
     endSubtitleAsk()
     let asked = SubtitleAsked(index: index)
     subtitleAsked = asked
+    timeSubtitleAsk()
+  }
+
+  // Only a TV that plays reports again: paused or stalled, the last report heard can be the one its own mute sent before
+  // it took the subtitle, so the wait starts over once it plays.
+  private func timeSubtitleAsk() {
+    guard let asked = subtitleAsked else { return }
+    asked.cancelTimer()
+    guard playerState == State.playing else { return }
     asked.cancelTimer = deliver(CastEngineConstants.subtitleReportWaitMs) { [weak self] in
       guard let self, self.subtitleAsked === asked else { return }
       self.subtitleAsked = nil
-      // A paused TV does not report again: the last one heard is what it plays.
       guard asked.heardAnother else { return }
       self.chosenSubtitle = asked.latest
       self.publishState()
@@ -1657,8 +1665,10 @@ final class CastEngine: RemoteEngine {
   private func reportState(_ state: String, reason: String, data: ReceiverCustomData?) {
     let wasError = playerState == State.idle && idleReason == Reason.error
     let wasFinished = playerState == State.idle && idleReason == Reason.finished
+    let changed = playerState != state
     playerState = state
     idleReason = reason
+    if changed { timeSubtitleAsk() }
     // The TV plays or loads something again: what it shows is no longer what a failed load left.
     if state != State.idle { failedLoadLeft = false }
     switch state {

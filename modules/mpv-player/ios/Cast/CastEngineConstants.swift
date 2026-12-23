@@ -17,7 +17,7 @@ enum CastEngineConstants {
   /// iOS only: a status without media while our item buffers is a stop from the TV (the bench, 25/11) or a stream the
   /// receiver starts again (a transcode restarting). The stop is said once this long passes with no media back.
   static let stopConfirmMs: Double = 4_000
-  /// How long a subtitle asked for outlasts the TV's reports that name another: one sent before the TV took it is past
-  /// by then, the receiver reporting at least every 1.5 s while it plays. Twin: SUBTITLE_REPORT_WAIT_MS.
+  /// How long, while the TV plays, a subtitle asked for outlasts its reports that name another: one sent before the TV
+  /// took it is past by then, the receiver reporting at least every 1.5 s while it plays. Twin: SUBTITLE_REPORT_WAIT_MS.
   static let subtitleReportWaitMs: Double = 5_000
 }

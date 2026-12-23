@@ -946,10 +946,18 @@ class CastEngine(
         endSubtitleAsk()
         val asked = SubtitleAsked(index)
         subtitleAsked = asked
+        timeSubtitleAsk()
+    }
+
+    // Only a TV that plays reports again: paused or stalled, the last report heard can be the one its own mute sent
+    // before it took the subtitle, so the wait starts over once it plays.
+    private fun timeSubtitleAsk() {
+        val asked = subtitleAsked ?: return
+        asked.cancelTimer()
+        if (playerState != PLAYING) return
         asked.cancelTimer = schedule(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS) {
             if (subtitleAsked !== asked) return@schedule
             subtitleAsked = null
-            // A paused TV does not report again: the last one heard is what it plays.
             if (asked.heardAnother) {
                 chosenSubtitle = asked.latest
                 updateTracks()
@@ -1419,8 +1427,10 @@ class CastEngine(
     private fun reportState(state: String, reason: String, data: ReceiverCustomData?) {
         val wasError = playerState == IDLE && idleReason == ERROR
         val wasFinished = playerState == IDLE && idleReason == FINISHED
+        val changed = playerState != state
         playerState = state
         idleReason = reason
+        if (changed) timeSubtitleAsk()
         // The TV plays or loads something again: what it shows is no longer what a failed load left.
         if (state != IDLE) failedLoadLeft = false
         when (state) {

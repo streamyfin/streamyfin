@@ -1291,7 +1291,7 @@ class CastEngineTest {
     }
 
     // Turned off on the TV before it ever reported the one asked for: nothing tells that off from an old one, so the
-    // phone follows once the wait ends. A paused TV does not report again, so the last report heard counts then.
+    // phone follows once the wait ends.
     @Test
     fun aSubtitleTurnedOffOnTheTvDuringTheWaitIsFollowedAtItsEnd() {
         val engine = playing(42_500, "subtitleStreamIndex" to 3)
@@ -1307,7 +1307,7 @@ class CastEngineTest {
     }
 
     @Test
-    fun aSubtitleAskedForStaysWhenThePausedTvReportsNothing() {
+    fun aSubtitleAskedForStaysWhenTheTvReportsNothing() {
         val engine = playing(42_500, "subtitleStreamIndex" to -1)
         engine.setSubtitleTrack(9)
         scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS)
@@ -1327,6 +1327,98 @@ class CastEngineTest {
         assertEquals(-1, engine.getCurrentSubtitleTrack())
         reportsSubtitle(-1)
         assertEquals(0, scheduler.pending)
+    }
+
+    // A mute makes the TV report its volume, still naming the subtitle from before the one the mute asked for. A TV that
+    // plays names the new one within 1.5 s; paused or stalled it reports nothing more, and the wait ended on the old
+    // report: the subtitles on mute gave up and stayed on (bench, 23/12, 2 times out of 2).
+
+    private fun tvIs(state: String) = media.report(snapshot(playerState = state, customData = ours("subtitleStreamIndex" to -1)))
+
+    private fun askedWhile(state: String): CastEngine {
+        val engine = playing(42_500, "subtitleStreamIndex" to -1)
+        tvIs(state)
+        engine.setSubtitleTrack(9)
+        reportsSubtitle(-1)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS * 2)
+        return engine
+    }
+
+    private fun assertAnOldReportIsNotFollowedWhile(state: String) {
+        val engine = askedWhile(state)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        tvIs("playing")
+        reportsSubtitle(9)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        assertEquals(0, scheduler.pending)
+    }
+
+    @Test
+    fun anOldReportOfAPausedTvDoesNotUndoTheSubtitleAskedFor() = assertAnOldReportIsNotFollowedWhile("paused")
+
+    @Test
+    fun anOldReportOfAStalledTvDoesNotUndoTheSubtitleAskedFor() = assertAnOldReportIsNotFollowedWhile("buffering")
+
+    @Test
+    fun aSubtitleThePausedTvDidNotTakeIsFollowedOnceItPlayedForTheWait() {
+        val engine = askedWhile("paused")
+        tvIs("playing")
+        reportsSubtitle(-1)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS - 1)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        scheduler.advance(1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        assertEquals(0, scheduler.pending)
+    }
+
+    // Another phone picked 3 during the pause, and the TV played a moment between two pauses.
+    @Test
+    fun aShortPlayBetweenTwoPausesDoesNotEndTheWait() {
+        val engine = askedWhile("paused")
+        tvIs("playing")
+        reportsSubtitle(3)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS - 1)
+        tvIs("paused")
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS)
+        assertEquals(9, engine.getCurrentSubtitleTrack())
+        tvIs("playing")
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS)
+        assertEquals(3, engine.getCurrentSubtitleTrack())
+    }
+
+    // The sound back in the same pause, or None picked by hand.
+    @Test
+    fun subtitlesTurnedOffAgainInTheSamePauseStayOff() {
+        val engine = askedWhile("paused")
+        engine.disableSubtitles()
+        reportsSubtitle(9)
+        scheduler.advance(CastEngineConstants.SUBTITLE_REPORT_WAIT_MS * 2)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        tvIs("playing")
+        reportsSubtitle(-1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        assertEquals(0, scheduler.pending)
+    }
+
+    @Test
+    fun theWaitOfAPausedTvEndsWithItsPlaySession() {
+        val engine = askedWhile("paused")
+        media.report(snapshot(customData = ours("itemId" to "item-2", "playSessionId" to "ps-2", "subtitleStreamIndex" to 3)))
+        assertEquals(3, engine.getCurrentSubtitleTrack())
+        reportsSubtitle(-1)
+        assertEquals(-1, engine.getCurrentSubtitleTrack())
+        assertEquals(0, scheduler.pending)
+    }
+
+    @Test
+    fun theWaitOfAPausedTvEndsWithItsSession() {
+        val engine = askedWhile("paused")
+        source.listener!!.onEnded("session-1", null)
+        assertEquals(0, scheduler.pending)
+        engine.start(PlayerEngine.Owner.NATIVE_SESSION) {}
+        tvIs("playing")
+        reportsSubtitle(3)
+        assertEquals(3, engine.getCurrentSubtitleTrack())
     }
 
     // A subtitle the receiver has not loaded goes by a reload: the stream it replaces still reports the old one.

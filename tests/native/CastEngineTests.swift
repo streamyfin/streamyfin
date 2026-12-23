@@ -753,7 +753,7 @@ enum CastEngineTests {
     }
 
     // Turned off on the TV before it ever reported the one asked for: nothing tells that off from an old one, so the
-    // phone follows once the wait ends. A paused TV does not report again, so the last report heard counts then.
+    // phone follows once the wait ends.
     do {
       let bench = Bench()
       let engine = bench.playing(42.5, ["subtitleStreamIndex": 3])
@@ -776,7 +776,7 @@ enum CastEngineTests {
       let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
       engine.setSubtitleTrack(9)
       bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
-      check("aSubtitleAskedForStaysWhenThePausedTvReportsNothing", subtitle(engine) == 9)
+      check("aSubtitleAskedForStaysWhenTheTvReportsNothing", subtitle(engine) == 9)
     }
 
     // The second pick is the one waited for: a report of the first is old too.
@@ -790,6 +790,92 @@ enum CastEngineTests {
       engine.disableSubtitles()
       reportsSubtitle(bench, 3)
       check("aReportOfAnEarlierPickDoesNotUndoTheLastOne", second && subtitle(engine) == -1)
+    }
+
+    // A mute makes the TV report its volume, still naming the subtitle from before the one the mute asked for. A TV that
+    // plays names the new one within 1.5 s; paused or stalled it reports nothing more, and the wait ended on the old
+    // report: the subtitles on mute gave up and stayed on (bench, 23/12, 2 times out of 2).
+    func tvIs(_ bench: Bench, _ state: String) {
+      bench.media.report(snapshot(playerState: state, customData: ours(["subtitleStreamIndex": -1])))
+    }
+    func askedWhile(_ bench: Bench, _ state: String) -> CastEngine {
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      tvIs(bench, state)
+      engine.setSubtitleTrack(9)
+      reportsSubtitle(bench, -1)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs * 2)
+      return engine
+    }
+
+    for (state, name) in [
+      ("paused", "anOldReportOfAPausedTvDoesNotUndoTheSubtitleAskedFor"),
+      ("buffering", "anOldReportOfAStalledTvDoesNotUndoTheSubtitleAskedFor"),
+    ] {
+      let bench = Bench()
+      let engine = askedWhile(bench, state)
+      let kept = subtitle(engine) == 9
+      tvIs(bench, "playing")
+      reportsSubtitle(bench, 9)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
+      check(name, kept && subtitle(engine) == 9)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = askedWhile(bench, "paused")
+      tvIs(bench, "playing")
+      reportsSubtitle(bench, -1)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs - 1)
+      let waited = subtitle(engine) == 9
+      bench.clock.advance(1)
+      check("aSubtitleThePausedTvDidNotTakeIsFollowedOnceItPlayedForTheWait", waited && subtitle(engine) == -1)
+    }
+
+    // Another phone picked 3 during the pause, and the TV played a moment between two pauses.
+    do {
+      let bench = Bench()
+      let engine = askedWhile(bench, "paused")
+      tvIs(bench, "playing")
+      reportsSubtitle(bench, 3)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs - 1)
+      tvIs(bench, "paused")
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
+      let kept = subtitle(engine) == 9
+      tvIs(bench, "playing")
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
+      check("aShortPlayBetweenTwoPausesDoesNotEndTheWait", kept && subtitle(engine) == 3)
+    }
+
+    // The sound back in the same pause, or None picked by hand.
+    do {
+      let bench = Bench()
+      let engine = askedWhile(bench, "paused")
+      engine.disableSubtitles()
+      reportsSubtitle(bench, 9)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs * 2)
+      let off = subtitle(engine) == -1
+      tvIs(bench, "playing")
+      reportsSubtitle(bench, -1)
+      check("subtitlesTurnedOffAgainInTheSamePauseStayOff", off && subtitle(engine) == -1)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = askedWhile(bench, "paused")
+      bench.media.report(snapshot(customData: ours(["itemId": "item-2", "playSessionId": "ps-2", "subtitleStreamIndex": 3])))
+      let next = subtitle(engine) == 3
+      reportsSubtitle(bench, -1)
+      check("theWaitOfAPausedTvEndsWithItsPlaySession", next && subtitle(engine) == -1)
+    }
+
+    do {
+      let bench = Bench()
+      let engine = askedWhile(bench, "paused")
+      bench.source.listener?.castSessionDidEnd(sessionId: "session-1", error: nil)
+      try? engine.start()
+      tvIs(bench, "playing")
+      reportsSubtitle(bench, 3)
+      check("theWaitOfAPausedTvEndsWithItsSession", subtitle(engine) == 3)
     }
 
     // A subtitle the receiver has not loaded goes by a reload: the stream it replaces still reports the old one.
