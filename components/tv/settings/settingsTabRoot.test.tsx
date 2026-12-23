@@ -342,6 +342,112 @@ describe("TV settings tab", () => {
     expect(store.get(tvUserSwitchModalAtom)).toBeNull();
   });
 
+  describe("the focus on Switch user once its last account is gone", () => {
+    const row = "home.settings.switch_user.switch_user";
+    const nextRow = "home.settings.security.inactivity_timeout.title";
+    const focusedRows = () =>
+      mockRequestTVFocus.mock.calls.map(([view]) =>
+        [row, nextRow].find((label) =>
+          textsOf(view?.props?.children).includes(label),
+        ),
+      );
+
+    /** Settings with the sheet up and the removal of the last account waiting. */
+    const forgetLastAccount = async () => {
+      mockServers = [serverWithTwoAccounts()];
+      const [server] = mockServers;
+      const removal = Promise.withResolvers<void>();
+      const remove = mockRemoveSaved.getMockImplementation();
+      mockRemoveSaved.mockImplementationOnce(async (...account) => {
+        await removal.promise;
+        await remove?.(...account);
+      });
+      const { getByText } = await render(
+        <Provider store={store}>
+          <SettingsTV />
+        </Provider>,
+        { wrapper: QueryWrapper },
+      );
+      await fireEvent.press(getByText(row));
+      const removed = store
+        .get(tvUserSwitchModalAtom)
+        ?.onAccountRemove(server.accounts[1]);
+      return {
+        closeSheet: () =>
+          act(async () => store.set(tvUserSwitchModalAtom, null)),
+        endRemoval: () =>
+          act(async () => {
+            removal.resolve();
+            await removed;
+          }),
+        /** Natively: fireEvent skips a disabled row, the focus engine does not. */
+        row: (event: "onFocus" | "onBlur") => {
+          let node = getByText(row).parent;
+          while (node && !node.props[event]) node = node.parent;
+          return act(async () => node?.props[event]({}));
+        },
+      };
+    };
+
+    test("moves on when the removal ends after the sheet closed", async () => {
+      const settings = await forgetLastAccount();
+      await settings.closeSheet();
+      await waitFor(() => expect(focusedRows()).toEqual([row]));
+      await settings.row("onFocus");
+      expect(focusedRows()).toEqual([row]);
+
+      await settings.endRemoval();
+      expect(focusedRows()).toEqual([row, nextRow]);
+    });
+
+    test("does not take it from a user who already left the row", async () => {
+      const settings = await forgetLastAccount();
+      await settings.closeSheet();
+      await waitFor(() => expect(focusedRows()).toEqual([row]));
+      await settings.row("onFocus");
+      await settings.row("onBlur");
+
+      await settings.endRemoval();
+      expect(focusedRows()).toEqual([row]);
+    });
+
+    // Apple TV did this when the sheet closed by itself, its PIN step still on
+    // its way out: the request for the next row was lost.
+    test("moves on when the removal ended first and tvOS still returns to the row", async () => {
+      const settings = await forgetLastAccount();
+      await settings.endRemoval();
+      await settings.closeSheet();
+      await waitFor(() => expect(focusedRows()).toEqual([nextRow]));
+
+      await settings.row("onFocus");
+      expect(focusedRows()).toEqual([nextRow, nextRow]);
+    });
+
+    test("asks for the next row alone when the removal ends as the sheet closes", async () => {
+      const frames = new Map<number, FrameRequestCallback>();
+      const request = jest
+        .spyOn(globalThis, "requestAnimationFrame")
+        .mockImplementation((callback) => {
+          frames.set(frames.size + 1, callback);
+          return frames.size;
+        });
+      const cancel = jest
+        .spyOn(globalThis, "cancelAnimationFrame")
+        .mockImplementation((id) => {
+          frames.set(id ?? 0, () => {});
+        });
+      const settings = await forgetLastAccount();
+      await settings.closeSheet();
+      await settings.endRemoval();
+      await act(async () => {
+        for (const callback of frames.values()) callback(0);
+      });
+      request.mockRestore();
+      cancel.mockRestore();
+      expect(focusedRows()).toEqual([nextRow]);
+    });
+  });
+
   // A sign-in the server refuses forgets the account too.
   test("does not offer an account its refused sign-in forgot", async () => {
     mockServers = [serverWithTwoAccounts()];

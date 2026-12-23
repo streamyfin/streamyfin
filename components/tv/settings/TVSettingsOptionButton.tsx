@@ -17,6 +17,8 @@ export interface TVSettingsOptionButtonProps {
   label: string;
   value: string;
   onPress: () => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
   disabled?: boolean;
   /** Keeps a transiently disabled row in the focus order, dimmed but reachable. */
   focusableWhenDisabled?: boolean;
@@ -37,14 +39,23 @@ export const TVSettingsOptionButton = React.forwardRef<
   TVSettingsOptionButtonProps
 >(
   (
-    { label, value, onPress, disabled, disabledByAdmin, focusableWhenDisabled },
+    {
+      label,
+      value,
+      onPress,
+      onFocus,
+      onBlur,
+      disabled,
+      disabledByAdmin,
+      focusableWhenDisabled,
+    },
     ref,
   ) => {
     const { t } = useTranslation();
     const isDisabled = disabled || disabledByAdmin;
     const typography = useScaledTVTypography();
     const { focused, handleFocus, handleBlur, animatedStyle } =
-      useTVFocusAnimation({ scaleAmount: 1.02 });
+      useTVFocusAnimation({ scaleAmount: 1.02, onFocus, onBlur });
 
     return (
       <Pressable

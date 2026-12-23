@@ -7,7 +7,7 @@ import { Directory, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useAtom, useAtomValue } from "jotai";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -142,24 +142,6 @@ export default function SettingsTV() {
   const switchUserRowRef = useRef<ViewInstance>(null);
   const inactivityRowRef = useRef<ViewInstance>(null);
   const switchWasOpen = useRef(false);
-  useEffect(() => {
-    if (switchOpen) {
-      switchWasOpen.current = true;
-      return;
-    }
-    // The atom clears before the route pops. Wait for Settings and its
-    // re-enabled focus guide before handing focus back to the row.
-    if (!switchWasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
-      switchWasOpen.current = false;
-      // Disabled once every other account was forgotten, the row would drop
-      // the request.
-      requestTVFocus(
-        (hasOtherAccounts ? switchUserRowRef : inactivityRowRef).current,
-      );
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [switchOpen, isFocused]);
 
   // Get current server and other accounts. The switch sheet can forget some,
   // as a refused sign-in does, and be closed before they are gone.
@@ -179,6 +161,36 @@ export default function SettingsTV() {
   }, [currentServer, user?.Id]);
 
   const hasOtherAccounts = otherAccounts.length > 0;
+
+  useEffect(() => {
+    if (switchOpen) {
+      switchWasOpen.current = true;
+      return;
+    }
+    // The atom clears before the route pops. Wait for Settings and its
+    // re-enabled focus guide before handing focus back to the row.
+    if (!switchWasOpen.current || !isFocused) return;
+    const frame = requestAnimationFrame(() => {
+      switchWasOpen.current = false;
+      // Disabled once every other account was forgotten, the row would drop
+      // the request.
+      requestTVFocus(
+        (hasOtherAccounts ? switchUserRowRef : inactivityRowRef).current,
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [switchOpen, isFocused, hasOtherAccounts]);
+
+  // The row can lose its last account with the focus on it, and tvOS can give
+  // it the focus back after that. Someone who left the row is left alone.
+  const switchUserRowFocused = useRef(false);
+  const leaveEmptySwitchUserRow = () => {
+    if (switchUserRowFocused.current && !switchOpen && !hasOtherAccounts) {
+      requestTVFocus(inactivityRowRef.current);
+    }
+  };
+  // Before Android TV blurs the row for being disabled, which reads as leaving.
+  useLayoutEffect(leaveEmptySwitchUserRow, [hasOtherAccounts]);
 
   // Handle account selection from modal
   const handleAccountSelect = async (account: SavedServerAccount) => {
@@ -848,6 +860,13 @@ export default function SettingsTV() {
             value={user?.Name || "-"}
             onPress={handleSwitchUser}
             disabled={!hasOtherAccounts || switchOpen}
+            onFocus={() => {
+              switchUserRowFocused.current = true;
+              leaveEmptySwitchUserRow();
+            }}
+            onBlur={() => {
+              switchUserRowFocused.current = false;
+            }}
           />
 
           {syncPlayAvailable && (
