@@ -32,6 +32,7 @@ import {
   useItemInWatchlists,
   useMyWatchlistsQuery,
 } from "@/hooks/useWatchlists";
+import { textCollator } from "@/utils/collation";
 import type { StreamystatsWatchlist } from "@/utils/streamystats/types";
 
 export interface WatchlistSheetRef {
@@ -110,7 +111,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   item,
   onClose,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -128,6 +129,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   const sortedWatchlists = useMemo(() => {
     if (!myWatchlists) return [];
 
+    const collator = textCollator(i18n.language);
     return [...myWatchlists].sort((a, b) => {
       const aInWatchlist = watchlistsContainingItem?.includes(a.id) ?? false;
       const bInWatchlist = watchlistsContainingItem?.includes(b.id) ?? false;
@@ -143,10 +145,10 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       if (aCompatible && !bCompatible) return -1;
       if (!aCompatible && bCompatible) return 1;
 
-      // Then alphabetically
-      return a.name.localeCompare(b.name);
+      // Then by name, in the app's language
+      return collator.compare(a.name, b.name);
     });
-  }, [myWatchlists, watchlistsContainingItem, item.Type]);
+  }, [myWatchlists, watchlistsContainingItem, item.Type, i18n.language]);
 
   const handleToggle = useCallback(
     async (watchlist: StreamystatsWatchlist) => {

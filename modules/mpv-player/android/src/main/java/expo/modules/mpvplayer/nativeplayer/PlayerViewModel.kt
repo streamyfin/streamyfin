@@ -674,7 +674,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
     }
 
+    // Only unlocking shows locked controls, not the next episode loading (iOS parity).
     fun showControls() {
+        if (controlsLocked) return
         controlsVisible = true
         scheduleAutoHide()
     }
