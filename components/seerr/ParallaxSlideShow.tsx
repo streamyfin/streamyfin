@@ -7,10 +7,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, View, type ViewProps } from "react-native";
+import { Animated, Platform, View, type ViewProps } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
+import { SLIDESHOW_IMAGE_TRANSITION } from "@/constants/Values";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { GridSkeleton } from "./GridSkeleton";
 
@@ -118,6 +119,11 @@ const ParallaxSlideShow = <T,>({
               key={images?.[currentIndex]}
               source={{ uri: images?.[currentIndex] }}
               style={{ width: "100%", height: "100%" }}
+              transition={
+                Platform.OS === "android"
+                  ? SLIDESHOW_IMAGE_TRANSITION
+                  : undefined
+              }
             />
           </Animated.View>
         }

@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
+import { SLIDESHOW_IMAGE_TRANSITION } from "@/constants/Values";
 import ParallaxSlideShow from "./ParallaxSlideShow";
 
 jest.mock(
@@ -32,6 +33,7 @@ const opacityOf = (testID: string) => {
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => {
+  jest.restoreAllMocks();
   jest.clearAllTimers();
   jest.useRealTimers();
 });
@@ -55,4 +57,17 @@ test("starts each image transparent, for the fade to bring it in", async () => {
   await act(async () => jest.advanceTimersByTime(6000));
 
   expect(opacityOf(`image ${IMAGES[1]}`)).toBe(0);
+});
+
+// React Native's own Image fades a late one in on Android and never on iOS.
+test.each([
+  ["android", SLIDESHOW_IMAGE_TRANSITION],
+  ["ios", undefined],
+] as const)("fades a late image in as before on %s", async (os, expected) => {
+  jest.replaceProperty(Platform, "OS", os);
+  await render(slideShow());
+
+  expect(screen.getByTestId(`image ${IMAGES[0]}`).props.transition).toEqual(
+    expected,
+  );
 });
