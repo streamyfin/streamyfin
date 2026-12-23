@@ -159,10 +159,9 @@ export function useMediaPreferences(): MediaPreferences {
       if (!api) return false;
       // Waits for the first read when it has not landed: a write sent without
       // the rest of the profile would reset it.
-      await queryClient
+      const profile = await queryClient
         .ensureQueryData({ queryKey: PROFILE_KEY, queryFn: readProfile })
         .catch(() => undefined);
-      const profile = queryClient.getQueryData<UserDto>(PROFILE_KEY);
       if (!profile) return false;
       const writes = pendingWritesOf(profile.Id);
       const write = { ...writes.at(-1), ...configuration };
