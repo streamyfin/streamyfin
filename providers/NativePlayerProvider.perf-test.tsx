@@ -164,7 +164,6 @@ jest.mock("@/providers/WebSocketProvider", () => {
   const retainInBackground = () => () => {};
   const socket = {
     subscribe,
-    clearLastMessage: () => {},
     retainInBackground,
   };
   return { useWebSocketContext: () => socket };
