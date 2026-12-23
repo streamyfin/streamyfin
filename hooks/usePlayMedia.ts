@@ -59,7 +59,10 @@ export const usePlayMedia = () => {
   const setShuffleQueue = useSetAtom(shuffleQueueAtom);
   const { presentFromRequest, returnToPlayer, closePictureInPicture } =
     useNativePlayer();
-  const syncPlay = useSyncPlay();
+  const currentSyncPlay = useSyncPlay();
+  // Read when a play starts, which can be after its caller waited for something, a group left or joined meanwhile.
+  const syncPlayRef = useRef(currentSyncPlay);
+  syncPlayRef.current = currentSyncPlay;
   const { t } = useTranslation();
 
   // False once the screen that asked for the play is gone.
@@ -86,6 +89,7 @@ export const usePlayMedia = () => {
 
       const isLive = isLiveTvItem(options?.item);
 
+      const syncPlay = syncPlayRef.current;
       if (syncPlay.enabled) {
         if (req.offline || isLive) {
           Alert.alert(t("syncplay.title"), t("syncplay.online_video_only"));
@@ -182,7 +186,6 @@ export const usePlayMedia = () => {
       presentFromRequest,
       returnToPlayer,
       closePictureInPicture,
-      syncPlay,
       t,
     ],
   );

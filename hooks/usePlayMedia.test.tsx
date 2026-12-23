@@ -3,7 +3,12 @@ import { act, renderHook } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
 import type { BitrateRequest } from "@/utils/bitrate";
-import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
+import {
+  choosePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { usePlayMedia } from "./usePlayMedia";
 
 const mockPush = jest.fn();
@@ -390,6 +395,52 @@ describe("usePlayMedia", () => {
     );
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockPresentFromRequest).not.toHaveBeenCalled();
+  });
+
+  // Play pressed before the item page's complete item arrived plays seconds later, through the playMedia of the press.
+  describe("a group left or joined while a play waits for its item", () => {
+    const item = { Id: "movie-1", Type: "Movie" } as BaseItemDto;
+    /** Presses Play in or out of a group, changes that while the item is on its way, then lets the item arrive. */
+    const playAcross = async (inGroup: { before: boolean; after: boolean }) => {
+      mockNativeChromeActive = true;
+      mockPresentFromRequest.mockResolvedValue(true);
+      mockSyncPlayEnabled = inGroup.before;
+      const { result, rerender } = await renderHook(() => usePlayMedia());
+      let itemArrives: (complete: BaseItemDto) => void = () => {};
+      const playing = playWithCompleteItem(
+        result.current,
+        { itemId: "movie-1", offline: false },
+        {
+          item,
+          loadCompleteItem: () =>
+            new Promise((resolve) => {
+              itemArrives = resolve;
+            }),
+        },
+        currentPlayChoice(),
+        () => true,
+      );
+      mockSyncPlayEnabled = inGroup.after;
+      await rerender(undefined);
+      await act(async () => {
+        itemArrives(item);
+        await playing;
+      });
+    };
+
+    test("left: it plays on this device", async () => {
+      await playAcross({ before: true, after: false });
+
+      expect(mockSyncPlayItems).not.toHaveBeenCalled();
+      expect(mockPresentFromRequest).toHaveBeenCalledTimes(1);
+    });
+
+    test("joined: it plays for the group", async () => {
+      await playAcross({ before: false, after: true });
+
+      expect(mockPresentFromRequest).not.toHaveBeenCalled();
+      expect(mockSyncPlayItems).toHaveBeenCalledWith(["movie-1"], 0, 0);
+    });
   });
 
   // A top shelf play link asks for an item and nothing else. Opening the
