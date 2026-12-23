@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useMemo } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { Card } from "./Card";
 import { CARD_LAYOUTS, type CardData, type CardKind } from "./CardData";
@@ -34,7 +35,7 @@ export function useCardGrid({
   onLongPressItem,
   enableActionSheet,
 }: Options) {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const insets = useSafeAreaInsets();
 
   const layout = CARD_LAYOUTS[kind];

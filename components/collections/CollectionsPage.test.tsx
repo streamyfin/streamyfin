@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
+import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -14,6 +15,7 @@ import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
+import { PageFrame } from "@/test-utils/pageFrame";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { scaleSize } from "@/utils/scaleSize";
@@ -91,6 +93,7 @@ jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => undefined,
 }));
 jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 60, bottom: 60, left: 0, right: 0 }),
 }));
 
@@ -98,7 +101,11 @@ afterEach(() => {
   mockWindowWidth = 1552;
 });
 
-const renderCollection = async (total: number, pageSize?: number) => {
+const renderCollection = async (
+  total: number,
+  pageSize?: number,
+  pageWidth?: number,
+) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\/collection-1/).reply(200, {
     Id: "collection-1",
@@ -130,7 +137,13 @@ const renderCollection = async (total: number, pageSize?: number) => {
   });
   await render(
     <UnderNativeTabs>
-      <CollectionsPage />
+      {pageWidth ? (
+        <PageFrame width={pageWidth} height={900}>
+          <CollectionsPage />
+        </PageFrame>
+      ) : (
+        <CollectionsPage />
+      )}
     </UnderNativeTabs>,
     { wrapper: Wrapper },
   );
@@ -325,4 +338,15 @@ test("keeps the phone list and skips TV modal hooks on a phone", async () => {
   });
   expect(useTVItemActionModal).not.toHaveBeenCalled();
   expect(useTVOptionModal).not.toHaveBeenCalled();
+});
+
+test("counts its columns on the page when the window is wider", async () => {
+  mockWindowWidth = 1210;
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderCollection(4, undefined, 800);
+
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  expect(jest.mocked(FlashList<CardData>).mock.lastCall?.[0].numColumns).toBe(
+    posterGridColumns(800),
+  );
 });
