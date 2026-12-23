@@ -1,5 +1,9 @@
 import i18next from "i18next";
-import { episodeNumberLabel, episodeSubtitle } from "@/utils/episodeLabel";
+import {
+  episodeCode,
+  episodeNumberLabel,
+  episodeSubtitle,
+} from "@/utils/episodeLabel";
 
 beforeAll(() =>
   i18next.init({
@@ -72,4 +76,29 @@ test("an episode without a series name leaves the series out", () => {
     }),
   ).toBe("Saison 2 Épisode 3");
   expect(episodeSubtitle(i18next.t, {})).toBe("");
+});
+
+// Jellyfin gives no season number to the episodes of a "Season Unknown": the
+// cards read "Sundefined:E1100".
+describe("episodeCode", () => {
+  test.each([
+    ["both numbers", 1, 2, "S1:E2"],
+    ["a special", 0, 2, "S0:E2"],
+    ["an episode 0", 1, 0, "S1:E0"],
+    ["no season", undefined, 1100, "E1100"],
+    ["a null season", null, 1100, "E1100"],
+    ["no episode", 1, undefined, ""],
+    ["a null episode", 1, null, ""],
+    ["neither", undefined, undefined, ""],
+    ["both null", null, null, ""],
+  ])("with %s", (_name, ParentIndexNumber, IndexNumber, expected) => {
+    expect(episodeCode({ ParentIndexNumber, IndexNumber }, ":")).toBe(expected);
+  });
+
+  test("puts the caller's separator between the two numbers", () => {
+    const episode = { ParentIndexNumber: 1, IndexNumber: 2 };
+
+    expect(episodeCode(episode)).toBe("S1E2");
+    expect(episodeCode(episode, " ")).toBe("S1 E2");
+  });
 });

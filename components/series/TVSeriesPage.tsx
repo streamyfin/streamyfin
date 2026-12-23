@@ -56,6 +56,7 @@ import {
   downloadsKeyPart,
   getDownloadedEpisodesForSeason,
 } from "@/utils/downloads/offline-series";
+import { episodeCode } from "@/utils/episodeLabel";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { seasonHeading, seasonLabel } from "@/utils/seasonLabel";
@@ -396,15 +397,15 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   const playButtonText = useMemo(() => {
     if (!nextUnwatchedEpisode) return t("common.play");
 
-    const season = nextUnwatchedEpisode.ParentIndexNumber;
-    const episode = nextUnwatchedEpisode.IndexNumber;
     const hasProgress =
       (nextUnwatchedEpisode.UserData?.PlaybackPositionTicks ?? 0) > 0;
 
-    if (hasProgress) {
-      return `${t("home.continue")} S${season}:E${episode}`;
-    }
-    return `${t("common.play")} S${season}:E${episode}`;
+    return [
+      t(hasProgress ? "home.continue" : "common.play"),
+      episodeCode(nextUnwatchedEpisode, ":"),
+    ]
+      .filter(Boolean)
+      .join(" ");
   }, [nextUnwatchedEpisode, t]);
 
   if (!item) return null;
