@@ -413,10 +413,15 @@ second step a route of its own, pushed over the first with `router.push()`:
   do nothing inside a modal route on tvOS.
 - Draw the dimmed backdrop in the lower route only.
 - When the session ends, the redirect replaces the top route only. The upper route pops
-  the lower one, as `tv-library-list-modal.tsx` does.
+  the lower one with `useTVSheetEndsWithSession`.
+
+A list of single choices needs no route of its own: call `useTVOptionModal` with `over`
+set to the route of the sheet it opens from, as `tv-request-modal.tsx` does. The shared
+list then follows every rule above. Sets with several picks have to stay open and live,
+so the library sheet keeps `tv-library-list-modal.tsx`.
 
 On Android TV, Back does reach JavaScript, and a closed modal route leaves nothing
-focused: the library sheet keeps its lists in place there. Do not use `usePreventRemove`
+focused: the library and request sheets keep their lists in place there. Do not use `usePreventRemove`
 to hold a modal route on tvOS: the screen goes away anyway. See
 `.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
 
