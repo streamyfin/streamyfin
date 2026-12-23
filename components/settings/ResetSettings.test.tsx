@@ -301,6 +301,29 @@ describe("a page's reset", () => {
   });
 });
 
+// Noted as the one before, it would be applied again at the next refresh, over
+// what the user picked since.
+it("notes the default received while the server was answering", async () => {
+  const offer = (value: string) =>
+    serve({ subtitleMode: { locked: false, value } });
+  offer("Smart");
+  await show(<AudioSubtitlesSettingsPage />);
+  await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+  mock.onPost(/\/Configuration/).reply(() => {
+    offer("None");
+    return [204];
+  });
+
+  await fireEvent.press(link());
+
+  await waitFor(() => expect(profileWrites()).toHaveLength(1));
+  await waitFor(() =>
+    expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({
+      subtitleMode: "None",
+    }),
+  );
+});
+
 describe("a reset the server refuses", () => {
   const defaults = () => storage.get(PLUGIN_APPLIED_DEFAULTS_KEY);
   const refuse = async () => {

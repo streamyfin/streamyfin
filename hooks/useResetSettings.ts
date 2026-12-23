@@ -6,6 +6,7 @@ import { rowContextNow, type SettingRowEnv } from "@/hooks/useSettingRow";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { addressSavesAtom } from "@/utils/atoms/addressSaves";
 import {
+  pluginSettingsAtom,
   recordDefaultsReset,
   type Settings,
   settingsAtom,
@@ -70,7 +71,8 @@ export const useResetSettings = () => {
     const before = store.get(settingsAtom);
     const userId = store.get(userAtom)?.Id;
     if (await writers.updateMediaSettings(plan.profile)) {
-      recordDefaultsReset(sent, context.plugin);
+      // The server's defaults can have been refreshed while it answered.
+      recordDefaultsReset(sent, store.get(pluginSettingsAtom));
       return plan.profileLeft;
     }
     // Refused: the values come back, so that the next reset sends them again.
