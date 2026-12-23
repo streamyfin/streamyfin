@@ -34,4 +34,6 @@ dependencies {
 
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
+  // android.jar only has stubs of it, which throw in a JVM test.
+  testImplementation 'org.json:json:20180813'
 }
