@@ -3,6 +3,7 @@ import {
   type BaseItemDto,
   PlayMethod,
 } from "@jellyfin/sdk/lib/generated-client";
+import type { QueryStatus } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import {
   DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS,
@@ -132,6 +133,7 @@ export interface AudioPlayerConfigInput {
   trackOptions: TrackOptionState;
   /** Empty until the server answers, and while their panel is closed. */
   playlists: BaseItemDto[];
+  playlistsStatus: QueryStatus;
   /** The screen shows it, whatever the session holds; null for music. */
   book: AudioPlayerBookInput | null;
   api: Api;
@@ -208,6 +210,7 @@ const trackList = ({
   snapshot: { entries, index, features },
   screen,
   playlists,
+  playlistsStatus,
   api,
   t,
 }: AudioPlayerConfigInput): AudioPlayerList | null => {
@@ -229,6 +232,7 @@ const trackList = ({
     case PLAYLISTS_LIST_ID:
       return playlistList({
         playlists,
+        status: playlistsStatus,
         naming:
           screen.playlistName && screen.playlistTrack
             ? { value: screen.playlistTrack.title, ...screen.playlistName }

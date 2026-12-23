@@ -225,10 +225,8 @@ export function AudioPlayerController() {
     shownKind.current = kind;
     if (state.get().list) state.change(LIST_CLOSED);
   }, [kind, state]);
-  const { playlists, ...playlistActions } = useAudioPlayerPlaylists(
-    state,
-    screenState.list?.id === PLAYLISTS_LIST_ID,
-  );
+  const { playlists, playlistsStatus, ...playlistActions } =
+    useAudioPlayerPlaylists(state, screenState.list?.id === PLAYLISTS_LIST_ID);
   const [screen] = useState(() =>
     createAudioPlayerScreen(() => store.set(audioPlayerOpenAtom, false)),
   );
@@ -296,6 +294,7 @@ export function AudioPlayerController() {
             screen: screenState,
             trackOptions: trackOptions ?? NO_TRACK_OPTIONS,
             playlists,
+            playlistsStatus,
             book: bookPlayer?.book
               ? {
                   book: bookPlayer.book,
@@ -323,6 +322,7 @@ export function AudioPlayerController() {
     screenState,
     trackOptions,
     playlists,
+    playlistsStatus,
     bookPlayer,
     placeVersion,
     bookmarks,

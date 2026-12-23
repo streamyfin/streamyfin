@@ -112,6 +112,7 @@ const input = (
     { Id: "p1", Name: "Calm", ChildCount: 12 },
     { Id: "p2", Name: "Road trip", ChildCount: 3 },
   ],
+  playlistsStatus: "success",
   book: null,
   api: makeApi(),
   settings: defaultValues,

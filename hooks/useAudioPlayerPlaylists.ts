@@ -37,7 +37,8 @@ export const useAudioPlayerPlaylists = (
   open: boolean,
 ) => {
   const { t } = useTranslation();
-  const { data: playlists = NO_PLAYLISTS } = useMusicPlaylists(open);
+  const { data: playlists = NO_PLAYLISTS, status: playlistsStatus } =
+    useMusicPlaylists(open);
   const addToPlaylist = useAddToPlaylist({ toasts: false });
   const createPlaylist = useCreatePlaylist({ toasts: false });
 
@@ -104,6 +105,7 @@ export const useAudioPlayerPlaylists = (
 
   return {
     playlists,
+    playlistsStatus,
     /** Opens the panel for a track, which stays the one added while others play. */
     openFor: ({ Id, Name }: BaseItemDto) => {
       if (!Id) return;

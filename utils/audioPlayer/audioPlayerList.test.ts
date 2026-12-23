@@ -150,6 +150,7 @@ describe("playlistList", () => {
   const shown = (args: Partial<Parameters<typeof playlistList>[0]> = {}) =>
     playlistList({
       playlists,
+      status: "success",
       naming: null,
       added: null,
       error: null,
@@ -161,6 +162,15 @@ describe("playlistList", () => {
     id: PLAYLIST_NEW_ID,
     title: "music.playlists.create_new",
   };
+
+  // Said while they loaded, or once they had failed to, it was wrong.
+  it.each([
+    ["pending", "common.loading"],
+    ["error", "common.something_went_wrong"],
+    ["success", "music.no_playlists"],
+  ] as const)("says what an empty list is: %s", (status, said) => {
+    expect(shown({ playlists: [], status }).emptyText).toBe(said);
+  });
 
   it("lists the playlists under the way to make one", () => {
     expect(shown()).toEqual({

@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import type { QueryStatus } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { AUDIO_PLAYER_LIST_WINDOW } from "@/constants/AudioPlayer";
 import type {
@@ -87,9 +88,17 @@ export const queueList = ({
   };
 };
 
+/** What an empty list of playlists is: still coming, not received, or empty. */
+const NO_PLAYLISTS_TEXT = {
+  pending: "common.loading",
+  error: "common.something_went_wrong",
+  success: "music.no_playlists",
+} as const satisfies Record<QueryStatus, string>;
+
 /** The playlists a track can be added to, or the field that names a new one. */
 export const playlistList = ({
   playlists,
+  status,
   naming,
   added,
   error,
@@ -97,6 +106,7 @@ export const playlistList = ({
   t,
 }: {
   playlists: BaseItemDto[];
+  status: QueryStatus;
   /** The name field, null while the rows show. */
   naming: { value: string; error: string | null; busy: boolean } | null;
   /** The playlist the track was just added to: its row has the check. */
@@ -110,7 +120,7 @@ export const playlistList = ({
   title: t("music.track_options.add_to_playlist"),
   caption: null,
   note: null,
-  emptyText: t("music.no_playlists"),
+  emptyText: t(NO_PLAYLISTS_TEXT[status]),
   editable: false,
   currentId: null,
   currentLabel: null,
