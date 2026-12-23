@@ -33,7 +33,10 @@ dependencies {
   }
 
   testImplementation 'junit:junit:4.13.2'
-  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
+  // Same version as the strict okhttp above, not the 4.12.1 of the other modules:
+  // it depends on the okhttp of its own version, so a newer one here leaves Gradle
+  // no version to resolve and none of the module's tests run.
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
   // android.jar only has stubs of it, which throw in a JVM test.
   testImplementation 'org.json:json:20180813'
 }
