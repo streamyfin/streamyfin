@@ -139,6 +139,7 @@ export interface NowPlayingInfo {
   artist?: string;
   album?: string;
   artworkUrl?: string;
+  artworkHeaders?: Record<string, string>;
 }
 
 export interface AudioOutput {
