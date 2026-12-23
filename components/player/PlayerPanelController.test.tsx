@@ -7,8 +7,10 @@ import {
   loadBook,
   loadFilm,
   loadTrack,
+  moveTv,
   players,
   resetPlayers,
+  tv,
 } from "@/test-utils/miniPlayer";
 import { clearMmkv } from "@/test-utils/mmkv";
 import {
@@ -169,6 +171,38 @@ describe("what starts playing opens the panel", () => {
     await mount();
     await plays(() => loadFilm());
 
+    expect(opened()).toEqual([]);
+  });
+});
+
+// The remote's panel leaves the page free: something else can start there, with no mini player to reach it by.
+describe("beside the remote's panel", () => {
+  const besideTheFilm = (load: () => void, live: boolean) => () => {
+    const { remoteTarget, remotePlayback } = tv;
+    load();
+    Object.assign(tv, { remoteTarget, remotePlayback });
+    players.live = live;
+  };
+  const remoteUp = async () => {
+    loadFilm();
+    await mount();
+    await act(async () => store.set(remotePanelUpAtom, true));
+  };
+
+  test("a book started here takes the panel", async () => {
+    await remoteUp();
+    await plays(besideTheFilm(loadBook, true));
+
+    expect(mockPlayer.dismissals).toBe(1);
+    expect(opened()).toEqual([{ shown: "book" }]);
+  });
+
+  test("the film over, the music kept from before leaves the remote on its next episode", async () => {
+    await remoteUp();
+    await plays(besideTheFilm(loadTrack, false));
+    await plays(() => moveTv({ phase: "ended" }));
+
+    expect(mockPlayer.dismissals).toBe(0);
     expect(opened()).toEqual([]);
   });
 });

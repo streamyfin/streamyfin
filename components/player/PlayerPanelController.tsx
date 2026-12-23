@@ -1,5 +1,5 @@
 import { useAtomValue, useStore } from "jotai";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useMiniPlayerSource } from "@/hooks/useMiniPlayerSource";
 import {
@@ -7,6 +7,7 @@ import {
   isNativePlayerPresented,
 } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { audioSession } from "@/services/audio/AudioSession";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import {
   audioPanelUpAtom,
@@ -14,12 +15,24 @@ import {
   playerPanelFitsAtom,
   playerPanelPinnedAtom,
   playerPanelShownAtom,
+  remotePanelUpAtom,
 } from "@/utils/atoms/playerPanel";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type { MiniPlayerKind } from "@/utils/miniPlayer/miniPlayerSource";
-import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
+import {
+  closeAudioScreen,
+  closeRemotePanel,
+} from "@/utils/player/closeAudioScreen";
 import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { usePlayerPanelFits } from "@/utils/player/playerPanel";
+
+const subscribeSession = (listener: () => void) =>
+  audioSession.subscribe(listener);
+/** Not the queue kept from before, which plays nothing yet. */
+const playsHere = () => {
+  const { live, output } = audioSession.getSnapshot();
+  return live && output === "phone";
+};
 
 /**
  * Opens and puts away the player's panel of a couched iPad when nobody presses
@@ -95,6 +108,18 @@ export function PlayerPanelController() {
     if (!starts || !kind || kind === "remoteVideo") return;
     if (store.get(playerPanelFitsAtom)) latest.current.open(kind);
   }, [kind, store]);
+
+  // The remote's panel leaves the page free, and hides the mini player: what starts on this device takes its place. A
+  // queue sent to the TV closes it itself (SessionMusicPlayerProvider).
+  const startsHere = useSyncExternalStore(subscribeSession, playsHere);
+  useEffect(() => {
+    if (!startsHere || !kind || kind === "remoteVideo") return;
+    if (!store.get(remotePanelUpAtom)) return;
+    void closeRemotePanel(store).then(() => {
+      const { kind, open } = latest.current;
+      if (kind && kind !== "remoteVideo") open(kind);
+    });
+  }, [startsHere, kind, store]);
 
   return null;
 }
