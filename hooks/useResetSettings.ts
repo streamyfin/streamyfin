@@ -27,6 +27,14 @@ export interface ResetWriters
   readonly resetSeerr?: (seerr: Partial<Settings>) => void;
 }
 
+/** The addresses and keys a reset would take away now: it asks first when there are. */
+export const useErasedByReset = () => {
+  const store = useStore();
+  return (scope: ResetScope, writers: ResetWriters): readonly SettingKey[] =>
+    resetPlan(scope, rowContextNow(store, writers), writers.profileReady)
+      .erased;
+};
+
 /**
  * Resets a page, or every setting, against what holds at the press. Returns
  * whether settings of the Jellyfin profile were left, its server not having

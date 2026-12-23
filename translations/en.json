@@ -725,6 +725,13 @@
       },
       "reset": {
         "page": "Reset the settings on this page",
+        "page_confirm_title": "Reset the settings on this page?",
+        "erases_seerr_address": "Your Seerr address will be erased.",
+        "erases_seerr_key": "Your Seerr API key will be erased.",
+        "erases_streamystats_address": "Your Streamystats address will be erased.",
+        "erases_marlin_address": "Your Marlin address will be erased.",
+        "erases_opensubtitles_key": "Your OpenSubtitles API key will be erased.",
+        "seerr_sign_in_again": "You may have to sign in to Seerr again.",
         "all": "Reset all settings",
         "all_description": "Settings managed by your administrator stay as they are.",
         "all_confirm_title": "Reset all settings?",

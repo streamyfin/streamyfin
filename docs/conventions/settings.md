@@ -45,6 +45,8 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    description do not have.
    A reset brings every displayed setting back to the server's free default, or to the
    app's; one it must leave to the user (consent) says why in `keptOnReset`.
+   A setting typed by hand (an address, a key) makes the reset of its page ask first:
+   give it its sentence in `components/settings/ResetSettings.tsx`.
    A setting with declared choices whose row is drawn by hand names its piece in
    `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.

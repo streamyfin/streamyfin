@@ -1,4 +1,10 @@
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet } from "react-native";
 import { toast } from "sonner-native";
@@ -7,15 +13,28 @@ import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import {
   type ResetWriters,
+  useErasedByReset,
   useResetSettings,
   useSeerrReset,
 } from "@/hooks/useResetSettings";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import type { PageId } from "@/utils/settings/types";
+import type { PageId, SettingKey } from "@/utils/settings/types";
 import { ActionRow } from "./rows/ActionRow";
 import { RowText } from "./rows/RowFrame";
 
-/** The link at the bottom of a page, greyed while nothing on it was changed. */
+/** What the question of a page says of each address and key it takes away. */
+const ERASES: Partial<Record<SettingKey, string>> = {
+  seerrServerUrl: "home.settings.reset.erases_seerr_address",
+  seerrApiKey: "home.settings.reset.erases_seerr_key",
+  streamyStatsServerUrl: "home.settings.reset.erases_streamystats_address",
+  marlinServerUrl: "home.settings.reset.erases_marlin_address",
+  openSubtitlesApiKey: "home.settings.reset.erases_opensubtitles_key",
+};
+
+/**
+ * The link at the bottom of a page, greyed while nothing on it was changed. It
+ * asks first when an address or a key the user typed would go.
+ */
 export const ResetPageLink = ({
   page,
   changed,
@@ -26,15 +45,40 @@ export const ResetPageLink = ({
   readonly writers: ResetWriters;
 }) => {
   const { t } = useTranslation();
+  const confirm = useConfirmDelete();
+  const erasedBy = useErasedByReset();
   const reset = useResetSettings();
+  // The profile can answer while the question is open.
+  const latest = useRef(writers);
+  useEffect(() => {
+    latest.current = writers;
+  });
+
+  const resetPage = async () => {
+    if (await reset(page, latest.current)) {
+      toast.error(t("home.settings.reset.profile_left"));
+    }
+  };
+  const press = () => {
+    const erased = erasedBy(page, writers);
+    if (erased.length === 0) return resetPage();
+    const sentences = erased.flatMap((key) => ERASES[key] ?? []);
+    if (erased.includes("seerrServerUrl") || erased.includes("seerrApiKey")) {
+      sentences.push("home.settings.reset.seerr_sign_in_again");
+    }
+    confirm({
+      title: t("home.settings.reset.page_confirm_title"),
+      message: sentences.map((sentence) => t(sentence)).join("\n\n"),
+      confirmLabel: t("library.filters.reset"),
+      longMessage: true,
+      onConfirm: resetPage,
+    });
+  };
+
   return (
     <Pressable
       testID='settings-reset-page'
-      onPress={async () => {
-        if (await reset(page, writers)) {
-          toast.error(t("home.settings.reset.profile_left"));
-        }
-      }}
+      onPress={press}
       disabled={!changed}
       accessibilityRole='button'
       accessibilityState={{ disabled: !changed }}

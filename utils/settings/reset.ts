@@ -22,6 +22,8 @@ export interface ResetPlan {
   readonly profile: Partial<Settings>;
   /** Seerr's, cleared with its session and its password, as its form does. */
   readonly seerr: Partial<Settings>;
+  /** The addresses and keys of the user's that go, emptied or replaced by the server's. */
+  readonly erased: readonly SettingKey[];
   /** Settings of the profile stay as they are: the server has not answered. */
   readonly profileLeft: boolean;
 }
@@ -37,6 +39,10 @@ export const isResettable = (key: SettingKey): boolean => {
   const entry: SettingEntry<SettingKey> = SETTINGS_REGISTRY[key];
   return !isInternal(entry) && entry.keptOnReset === undefined;
 };
+
+/** Typed by hand, as only the addresses and the keys are: nothing brings it back. */
+const isTyped = (entry: SettingEntry<SettingKey>): boolean =>
+  !isInternal(entry) && entry.control.kind === "text";
 
 const inScope = (scope: ResetScope, context: RowContext): SettingKey[] =>
   (scope === "all"
@@ -62,6 +68,7 @@ export const resetPlan = (
   const app: Record<string, unknown> = {};
   const profile: Record<string, unknown> = {};
   const seerr: Record<string, unknown> = {};
+  const erased: SettingKey[] = [];
   let profileLeft = false;
 
   for (const key of inScope(scope, context)) {
@@ -75,6 +82,7 @@ export const resetPlan = (
     }
     keys.push(key);
     if (!row.changed) continue;
+    if (isTyped(entry) && context.stored?.[key]) erased.push(key);
     const path = ofProfile ? profile : SEERR_KEYS.has(key) ? seerr : app;
     path[key] = row.referenceValue;
   }
@@ -85,5 +93,5 @@ export const resetPlan = (
       context,
     ).referenceValue;
   }
-  return { keys, app, profile, seerr, profileLeft };
+  return { keys, app, profile, seerr, erased, profileLeft };
 };

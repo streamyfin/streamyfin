@@ -179,6 +179,55 @@ describe("what a reset writes", () => {
   });
 });
 
+describe("the addresses and keys a reset takes away", () => {
+  it("are the five typed by hand, and no other setting", () => {
+    expect([...resetPlan("all", contextOf(CHANGED)).erased].sort()).toEqual([
+      "marlinServerUrl",
+      "openSubtitlesApiKey",
+      "seerrApiKey",
+      "seerrServerUrl",
+      "streamyStatsServerUrl",
+    ]);
+  });
+
+  it("count when the server's own takes their place", () => {
+    const plan = resetPlan(
+      "integrations",
+      contextOf(
+        { marlinServerUrl: "https://mine.example" },
+        { marlinServerUrl: offered("https://theirs.example") },
+      ),
+    );
+
+    expect(plan.erased).toEqual(["marlinServerUrl"]);
+  });
+
+  it.each([
+    [
+      "only switches changed",
+      { useKefinTweaks: true, autoLoginSeerr: false },
+      undefined,
+    ],
+    [
+      "the user emptied the one the server gives",
+      { marlinServerUrl: "" },
+      { marlinServerUrl: offered("https://theirs.example") },
+    ],
+    [
+      "the administrator locked it",
+      { seerrServerUrl: "https://mine.example", seerrApiKey: "mine" },
+      {
+        seerrServerUrl: locked("https://theirs.example"),
+        seerrApiKey: locked("theirs"),
+      },
+    ],
+  ])("are none when %s", (_label, own, plugin) => {
+    expect(resetPlan("integrations", contextOf(own, plugin)).erased).toEqual(
+      [],
+    );
+  });
+});
+
 describe("the receivers this device met", () => {
   const known = [{ id: "tv", name: "Living room", kind: "cast" as const }];
 

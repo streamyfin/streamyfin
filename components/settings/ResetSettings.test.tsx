@@ -152,6 +152,15 @@ const signInToSeerr = async () => {
   await act(async () => seerr.setSeerrUser({ id: 7 } as never));
 };
 
+const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+const answer = (text: string) =>
+  act(async () =>
+    alert.mock.calls
+      .at(-1)?.[2]
+      ?.find((button) => button.text === text)
+      ?.onPress?.(),
+  );
+
 beforeAll(() =>
   i18n.use(initReactI18next).init({
     lng: "en",
@@ -374,6 +383,7 @@ describe("Seerr, in the integrations' reset", () => {
     await signInToSeerr();
 
     await fireEvent.press(link());
+    await answer("Reset");
 
     expect(seerr.seerrUser).toBeUndefined();
     expect(storage.getString("SEERR_COOKIES")).toBeUndefined();
@@ -408,6 +418,7 @@ describe("Seerr, in the integrations' reset", () => {
     await signInToSeerr();
 
     await fireEvent.press(link());
+    await answer("Reset");
 
     expect(stored()).toMatchObject({
       marlinServerUrl: "",
@@ -435,16 +446,148 @@ describe("Seerr, in the integrations' reset", () => {
   });
 });
 
-describe("the reset of every setting", () => {
-  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  beforeEach(() => alert.mockClear());
-  const answer = (text: string) =>
-    act(async () =>
-      alert.mock.calls
-        .at(-1)?.[2]
-        ?.find((button) => button.text === text)
-        ?.onPress?.(),
+describe("the question before an address or a key is erased", () => {
+  const MINE = {
+    seerrServerUrl: "https://seerr.example",
+    seerrApiKey: "my-key",
+    streamyStatsServerUrl: "https://stats.example",
+    marlinServerUrl: "https://marlin.example",
+  };
+
+  it("names the one address typed, and nothing else", async () => {
+    set({ streamyStatsServerUrl: MINE.streamyStatsServerUrl });
+    await show(<IntegrationsSettingsPage />);
+
+    await fireEvent.press(link());
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual([
+      TEXTS.page_confirm_title,
+      TEXTS.erases_streamystats_address,
+    ]);
+    expect(stored().streamyStatsServerUrl).not.toBe("");
+  });
+
+  it("names each one, and the sign-in to Seerr once", async () => {
+    set(MINE);
+    await show(<IntegrationsSettingsPage />);
+
+    await fireEvent.press(link());
+
+    expect(alert.mock.calls[0][1]?.split("\n\n").sort()).toEqual(
+      [
+        TEXTS.erases_seerr_address,
+        TEXTS.erases_seerr_key,
+        TEXTS.erases_streamystats_address,
+        TEXTS.erases_marlin_address,
+        TEXTS.seerr_sign_in_again,
+      ].sort(),
     );
+  });
+
+  it("changes nothing when cancelled", async () => {
+    set({ ...MINE, useKefinTweaks: true });
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+
+    await fireEvent.press(link());
+    await answer("Cancel");
+
+    expect(store.get(settingsAtom)).toMatchObject({
+      ...MINE,
+      useKefinTweaks: true,
+    });
+    expect(seerr.seerrUser).toEqual({ id: 7 });
+    expect(await getSeerrPassword(JELLYFIN, "user-1")).toBe("hunter2");
+    expect(link()).toBeEnabled();
+  });
+
+  it("resets the whole page once confirmed", async () => {
+    set({ ...MINE, useKefinTweaks: true });
+    await show(<IntegrationsSettingsPage />);
+
+    await fireEvent.press(link());
+    await answer("Reset");
+
+    expect(stored()).toMatchObject({
+      streamyStatsServerUrl: "",
+      marlinServerUrl: "",
+      useKefinTweaks: false,
+    });
+    expect(stored().seerrServerUrl).toBeUndefined();
+    expect(stored().seerrApiKey).toBeUndefined();
+    expect(link()).toBeDisabled();
+  });
+
+  it("is asked for the OpenSubtitles key, on its page", async () => {
+    set({ openSubtitlesApiKey: "my-key", subtitleSize: 2 });
+    await show(<AudioSubtitlesSettingsPage />);
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+
+    await fireEvent.press(link());
+    expect(alert.mock.calls[0]?.[1]).toBe(TEXTS.erases_opensubtitles_key);
+    expect(stored().openSubtitlesApiKey).toBe("my-key");
+    await answer("Reset");
+
+    expect(stored().openSubtitlesApiKey).toBeUndefined();
+    expect(stored().subtitleSize).toBe(defaultValues.subtitleSize);
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+  });
+
+  // The page was still waiting for the profile when the question opened.
+  it("resets the profile that answered while it was open", async () => {
+    let respond = () => {};
+    const answered = new Promise<void>((resolve) => {
+      respond = resolve;
+    });
+    mock.onGet(/\/Users\/Me$/).reply(async () => {
+      await answered;
+      return [200, { Id: "user-1", Configuration: PROFILE }];
+    });
+    set({ openSubtitlesApiKey: "my-key" });
+    await show(<AudioSubtitlesSettingsPage />);
+
+    await fireEvent.press(link());
+    await act(async () => respond());
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    await answer("Reset");
+
+    await waitFor(() => expect(stored().subtitleMode).toBe("Default"));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["only switches changed", { useKefinTweaks: true }, undefined],
+    [
+      "the administrator locked the address",
+      { useKefinTweaks: true, marlinServerUrl: MINE.marlinServerUrl },
+      {
+        marlinServerUrl: { locked: true, value: "https://theirs.example" },
+      },
+    ],
+  ])("is not asked when %s", async (_label, own, plugin) => {
+    set(own);
+    serve(plugin);
+    await show(<IntegrationsSettingsPage />);
+
+    await fireEvent.press(link());
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(stored().useKefinTweaks).toBe(false);
+  });
+
+  it("is not asked on a page without an address or a key", async () => {
+    set({ ...MINE, skipIntro: "none" });
+    await show(<SettingsPage page='segment-skip' />);
+
+    await fireEvent.press(link());
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(stored()).toMatchObject({ ...MINE, skipIntro: "ask" });
+  });
+});
+
+describe("the reset of every setting", () => {
   const ask = async () => {
     await show(<SettingsHome />);
     await fireEvent.press(screen.getByTestId("setting-reset-all"));
