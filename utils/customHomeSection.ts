@@ -30,7 +30,7 @@ const isParentIdName = (name: string) => name.toLowerCase() === "parentid";
  * them, and it drops whatever follows a # in the address. A null or undefined
  * value in the query is not sent at all.
  */
-const firstSentParentId = ({
+export const firstSentParentId = ({
   endpoint,
   query,
 }: HomeSectionCustomEndpointResolver): unknown => {

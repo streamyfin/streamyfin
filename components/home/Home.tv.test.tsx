@@ -29,7 +29,7 @@ import type { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
-import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import type { Home as HomeLayout, HomeSection } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
@@ -784,6 +784,55 @@ describe("Home.tv behaviours", () => {
     );
     expect(await screen.findByText("One Library's Next Up")).toBeTruthy();
     expect(screen.queryByText("Every Library's Next Up")).toBeNull();
+  });
+
+  // One case per home: under the hero the list draws only its first few rows.
+  const LIBRARY = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+  test.each<[string, boolean, HomeSection]>([
+    [
+      "Continue Watching section of one library",
+      true,
+      { items: { filters: [ItemFilter.IsResumable], parentId: LIBRARY } },
+    ],
+    [
+      "Next Up endpoint with a library in its address",
+      true,
+      { custom: { endpoint: `/Shows/NextUp?ParentId=${LIBRARY}` } },
+    ],
+    [
+      "Next Up endpoint with a library in its query",
+      true,
+      { custom: { endpoint: "/Shows/NextUp", query: { parentId: LIBRARY } } },
+    ],
+    [
+      "resume endpoint with a library in its query",
+      true,
+      {
+        custom: { endpoint: "/UserItems/Resume", query: { parentId: LIBRARY } },
+      },
+    ],
+    [
+      "Next Up endpoint with a blank library",
+      false,
+      { custom: { endpoint: "/Shows/NextUp", query: { parentId: "" } } },
+    ],
+  ])("a %s is drawn beside the hero: %p", async (_kind, drawn, section) => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          { title: "The Section", ...section },
+          { title: "Another Section", items: { limit: 10 } },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    // Drawn by the hero, and again by the section that resumes.
+    await screen.findAllByText("Resume 0");
+    expect(await screen.findByText("Another Section")).toBeTruthy();
+    expect(screen.queryAllByText("The Section")).toHaveLength(drawn ? 1 : 0);
   });
 
   test("keeps custom rewatching or resumable Next Up sections visible when the hero is shown", async () => {

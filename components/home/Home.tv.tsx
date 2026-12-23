@@ -48,6 +48,7 @@ import {
 import { type HomeSection, useSettings } from "@/utils/atoms/settings";
 import {
   fetchCustomHomeSection,
+  firstSentParentId,
   homeSectionPageSize,
 } from "@/utils/customHomeSection";
 import { isJellyfinId } from "@/utils/jellyfin/itemId";
@@ -80,13 +81,17 @@ type HeroSource = "resume" | "nextUp" | "both";
 /**
  * Follows fetchCustomHomeSection's precedence (items → nextUp → latest →
  * upcoming → custom) so a section that resolves through an earlier source is never
- * hidden as a hero duplicate.
+ * hidden as a hero duplicate. Neither is a section of one library: the hero
+ * takes from all of them, and may hold none of that one's.
  */
 const heroDuplicateSource = (
   section: HomeSection,
 ): "resume" | "nextUp" | undefined => {
   if (section.items) {
-    if (!section.items.filters?.includes(ItemFilter.IsResumable)) {
+    if (
+      !section.items.filters?.includes(ItemFilter.IsResumable) ||
+      isJellyfinId(section.items.parentId)
+    ) {
       return undefined;
     }
     // Server plugin configs routinely omit includeItemTypes on their custom
@@ -102,7 +107,6 @@ const heroDuplicateSource = (
     return undefined;
   }
   if (section.nextUp) {
-    // The hero takes from every library, and may hold none of this one's.
     return section.nextUp.enableRewatching ||
       section.nextUp.enableResumable ||
       isJellyfinId(section.nextUp.parentId)
@@ -110,6 +114,9 @@ const heroDuplicateSource = (
       : "nextUp";
   }
   if (section.latest || section.upcoming) {
+    return undefined;
+  }
+  if (section.custom && isJellyfinId(firstSentParentId(section.custom))) {
     return undefined;
   }
   const endpoint = section.custom?.endpoint?.toLowerCase();
