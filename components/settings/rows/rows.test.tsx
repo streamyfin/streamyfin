@@ -358,6 +358,16 @@ describe("a row's writes", () => {
     ]);
   });
 
+  // 1.1 + 0.1 is 1.2000000000000002.
+  it("writes a decimal step without the noise of the addition", async () => {
+    store.set(settingsAtom, { ...defaultValues, subtitleSize: 1.1 });
+    await renderRow("subtitleSize");
+
+    await fireEvent.press(screen.getByTestId("setting-subtitleSize-increase"));
+
+    expect(stored().subtitleSize).toBe(1.2);
+  });
+
   // A value an older build stored, above today's bounds, steps back inside them.
   it("steps a value stored out of bounds back inside them", async () => {
     store.set(settingsAtom, { ...defaultValues, forwardSkipTime: 75 });
