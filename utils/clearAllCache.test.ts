@@ -30,6 +30,8 @@ jest.mock("@/utils/topshelf/cache", () => ({
   clearTopShelfCacheSafely: () => mockClearTopShelf(),
 }));
 
+// What the app cannot get back from the server, or that decides what it does at
+// the next launch.
 const KEPT = [
   "settings",
   "serverUrl",
@@ -41,29 +43,67 @@ const KEPT = [
   "hasShownIntro",
   "multiAccountMigrated",
   "selectedTVServer",
-  "downloads.v2.json",
+  "storageSchemaVersion",
+  "STREAMYFIN_PLUGIN_SETTINGS",
+  "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS",
+  "SEERR_USER",
+  "SEERR_COOKIES",
   "custom_headers_config_seerr",
+  "hiddenLibraryOrigins",
+  "seriesTrackMemory.v1",
+  "INACTIVITY_LAST_ACTIVITY",
+  "sortByPreference",
+  "downloads.v2.json",
+  "downloads.pending.v1.json",
+  "offlineProgressPending",
+  "audio_storage.v1.json",
+  "audiobooks.progress.v1",
+  "logs",
+];
+
+const CACHED = [
+  "REACT_QUERY_OFFLINE_CACHE",
+  "downloadedSubtitles.json",
+  "autoBitrateMeasures",
+  "https://jellyfin.example.com/a.jpg-primary",
+  "https://jellyfin.example.com/a.jpg-text",
 ];
 
 describe("clearing all the cache of a TV", () => {
-  it("keeps the session, the settings and the custom headers, and drops the rest", async () => {
-    clearMmkv();
-    const dropped = [
-      "REACT_QUERY_OFFLINE_CACHE",
-      "downloadedSubtitles.json",
-      "https://jellyfin.example.com/a.jpg-primary",
-    ];
-    for (const key of [...KEPT, ...dropped]) storage.set(key, "x");
+  const clear = async (keys: string[]) => {
+    for (const key of keys) storage.set(key, "x");
     const resetQueries = jest.fn();
-
     await clearAllCache({ resetQueries } as unknown as QueryClient);
+    return resetQueries;
+  };
 
-    expect([...storage.getAllKeys()].sort()).toEqual([...KEPT].sort());
+  beforeEach(() => {
+    clearMmkv();
+    jest.clearAllMocks();
+    mockDeleted.length = 0;
+  });
+
+  it("drops every cache", async () => {
+    const resetQueries = await clear(CACHED);
+
+    expect([...storage.getAllKeys()]).toEqual([]);
     expect(resetQueries).toHaveBeenCalledTimes(1);
     expect(Image.clearDiskCache).toHaveBeenCalledTimes(1);
     expect(Image.clearMemoryCache).toHaveBeenCalledTimes(1);
     expect(mockClearAudio).toHaveBeenCalledTimes(1);
     expect(mockClearTopShelf).toHaveBeenCalledTimes(1);
     expect(mockDeleted).toHaveLength(2);
+  });
+
+  it.each(KEPT)("keeps %s", async (key) => {
+    await clear([key]);
+
+    expect(storage.getString(key)).toBe("x");
+  });
+
+  it("keeps a key it does not know", async () => {
+    await clear(["a key added later"]);
+
+    expect(storage.getString("a key added later")).toBe("x");
   });
 });

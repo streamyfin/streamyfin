@@ -204,7 +204,6 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "clear-cache": {
     titleKey: "home.settings.storage.clear_all_cache",
     kind: "action",
-    // It keeps a list of the TV's own storage keys; a phone keeps more of its own.
     platforms: tvOnly(
       "A phone clears its images, its music cache and its downloads, each on its own",
     ),

@@ -1,19 +1,21 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { Directory, Paths } from "expo-file-system";
-import { Image } from "expo-image";
-import { PERMISSION_ASKED_KEY } from "@/constants/Notifications";
+import { AUTO_BITRATE_MEASURES_STORAGE_KEY } from "@/constants/Bitrate";
 import {
   SAVED_SUBTITLES_CACHE_DIR,
   SUBTITLE_PREFETCH_CACHE_DIR,
 } from "@/constants/Playback";
 import { clearCache as clearAudioCache } from "@/providers/AudioStorage";
-import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders";
+import { DOWNLOADED_SUBTITLES_KEY } from "@/utils/atoms/downloadedSubtitles";
+import { clearImageCache } from "@/utils/imageCache";
 import { storage } from "@/utils/mmkv";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 
 /**
- * All the cache of a TV at once. It keeps a list of keys, so a phone, which
- * keeps more of its own, does not use it (`clear-cache` in the settings layout).
+ * All the cache of a TV at once: what the server or a new measure gives back.
+ * Each cache is named here, never "every key but these": the store also holds
+ * the schema version, the plugin's applied defaults and the Seerr session, and
+ * a key added later would be lost without a word.
  */
 export const clearAllCache = async (
   queryClient: QueryClient,
@@ -22,9 +24,8 @@ export const clearAllCache = async (
   storage.remove("REACT_QUERY_OFFLINE_CACHE");
   await queryClient.resetQueries();
 
-  // 2. Clear expo-image cache (memory & disk)
-  await Image.clearDiskCache();
-  Image.clearMemoryCache();
+  // 2. Clear the images and the colors taken from them
+  await clearImageCache();
 
   // 3. Clear AudioStorage (music) cache
   await clearAudioCache();
@@ -33,7 +34,7 @@ export const clearAllCache = async (
   clearTopShelfCacheSafely();
 
   // 5. Clear Subtitle Cache
-  storage.remove("downloadedSubtitles.json");
+  storage.remove(DOWNLOADED_SUBTITLES_KEY);
   // The downloaded remote subtitles, and the sidecars the player
   // prefetches before an ExoPlayer session.
   for (const name of [SAVED_SUBTITLES_CACHE_DIR, SUBTITLE_PREFETCH_CACHE_DIR]) {
@@ -43,29 +44,6 @@ export const clearAllCache = async (
     }
   }
 
-  // 6. Clear MMKV caches like extracted image colors and other non-essential storage keys
-  const keysToKeep = [
-    "settings",
-    "serverUrl",
-    "token",
-    "user",
-    "deviceId",
-    "previousServers",
-    PERMISSION_ASKED_KEY,
-    "hasShownIntro",
-    "multiAccountMigrated",
-    "selectedTVServer",
-    "downloads.v2.json",
-  ];
-  const allKeys = storage.getAllKeys();
-  for (const key of allKeys) {
-    // The per-integration header configs are settings, not cache —
-    // clearing them would silently drop the user's proxy auth.
-    if (
-      !keysToKeep.includes(key) &&
-      !key.startsWith(INTEGRATION_CONFIG_KEY_PREFIX)
-    ) {
-      storage.remove(key);
-    }
-  }
+  // 6. Clear the speeds Auto measured
+  storage.remove(AUTO_BITRATE_MEASURES_STORAGE_KEY);
 };
