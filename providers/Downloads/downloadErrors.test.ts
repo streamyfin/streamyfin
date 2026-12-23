@@ -21,6 +21,8 @@ const webPages = [
   ...refusals(200, "OK"),
   ...refusals(206, "Partial Content"),
   ["Server responded with HTTP 200 and no file"],
+  // Android, which gives no status.
+  ["The server sent a web page instead of the file"],
 ];
 
 describe("classifyDownloadError — the user's environment", () => {

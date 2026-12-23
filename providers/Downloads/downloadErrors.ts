@@ -26,8 +26,11 @@ export type DownloadErrorClass =
 // iOS hands over its errors in the user's language ("impossibile analizzare
 // la risposta"), which no list of words covers: only the English wording is
 // known here.
+//
+// "The server sent a web page instead of the file" is Android's wording for what iOS tells as a
+// failure with a success status (isOutOfReach).
 const ENVIRONMENT_PATTERN =
-  /connect|network|internet|offline|time.?out|timed out|unreachable|resolve|dns|route|\bssl\b|\btls\b|handshake|certificate|stream was reset|unexpected end of stream|cannot parse response/i;
+  /connect|network|internet|offline|time.?out|timed out|unreachable|resolve|dns|route|\bssl\b|\btls\b|handshake|certificate|stream was reset|unexpected end of stream|cannot parse response|sent a web page/i;
 
 const NO_SPACE_PATTERN =
   /no space|enospc|disk full|not enough (?:free )?space|insufficient storage/i;
