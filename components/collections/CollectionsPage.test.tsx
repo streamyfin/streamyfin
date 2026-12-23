@@ -20,7 +20,7 @@ import { SPEC_LANGUAGE } from "@/test-utils/i18next";
 import { makeItemsServer } from "@/test-utils/itemsServer";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
-import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import { createPerfWrapper, type PerfStore } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
   filterOwnerAtom,
@@ -129,7 +129,10 @@ afterEach(() => {
 });
 
 /** The page over a server that answers its lists of items already. */
-const renderPage = async (api: ReturnType<typeof makeApi>) => {
+const renderPage = async (
+  api: ReturnType<typeof makeApi>,
+  seedStore?: (store: PerfStore) => void,
+) => {
   api.mock.onGet(/\/Items\/collection-1/).reply(200, {
     Id: "collection-1",
     Name: "The Collection",
@@ -143,6 +146,7 @@ const renderPage = async (api: ReturnType<typeof makeApi>) => {
   const { Wrapper, getStore } = createPerfWrapper((store) => {
     store.set(apiAtom, api);
     store.set(userAtom, { Id: "viewer" });
+    seedStore?.(store);
   });
   await render(
     <UnderNativeTabs>
@@ -328,7 +332,8 @@ test("matches all the tags of a phone list that says so", async () => {
       ],
     })),
   );
-  await renderPage(server.api);
+  // What a library left behind: a collection opens on "match any" all the same.
+  await renderPage(server.api, (store) => store.set(matchAllAtom, ["tags"]));
   await fireEvent.press(await screen.findByText("library.filters.tags"));
   const list = mockShowModal.mock.lastCall?.[0].props;
   expect(list.matchAll).toBe(false);
@@ -491,15 +496,18 @@ test.each([
     const store = await renderPage(makeItemsServer(movies(4, () => ({}))).api);
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
+    // On the other list, so that the one that closes would show if it came on.
+    const theirMode = filter === "tags" ? "genres" : "tags";
 
     await act(async () => {
       store.set(filterOwnerAtom, "other");
       store.set(filterAtom, ["Theirs"]);
+      store.set(matchAllAtom, [theirMode]);
     });
     await act(async () => list.set([...picks], true));
 
     expect(store.get(filterAtom)).toEqual(["Theirs"]);
-    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(store.get(matchAllAtom)).toEqual([theirMode]);
   },
 );
 
