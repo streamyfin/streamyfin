@@ -1,4 +1,5 @@
 import type { RepeatMode } from "@/utils/audio/queue";
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import type {
   NativePlayerMetadata,
   NativePlayerStrings,
@@ -213,6 +214,10 @@ export type AudioPlayerUIOptions = Pick<
  * `onAudioPlayerAction`.
  */
 export type AudioPlayerPresentConfig = {
+  /** Where the screen stands; left out, full screen. iOS only. */
+  place?: PlayerScreenPlace;
+  /** Full screen opened from the panel: its chevron asks for the panel back. */
+  closesToPanel?: boolean;
   kind: AudioPlayerKind;
   metadata: NativePlayerMetadata;
   playing: boolean;

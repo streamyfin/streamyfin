@@ -44,6 +44,10 @@ import {
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { ImageKind } from "@/utils/jellyfin/image/resolveItemImage";
 import { buildNativePlayerStrings } from "@/utils/nativePlayer/buildNativePlayerConfig";
+import {
+  type PlayerScreenPlace,
+  screenStand,
+} from "@/utils/player/playerPanel";
 import { remoteArtworkMax } from "@/utils/remotePlayer/buildRemotePlayerConfig";
 import { audioPlayerCapabilities } from "./audioPlayerCapabilities";
 import {
@@ -128,6 +132,9 @@ export interface AudioPlayerConfigInput {
   sleepTimer: SleepTimer;
   tint: RemotePlayerTint | null;
   tvName: string | null;
+  place: PlayerScreenPlace;
+  /** Full screen opened from the panel. */
+  closesToPanel: boolean;
   reconnecting: boolean;
   screen: AudioPlayerScreenState;
   trackOptions: TrackOptionState;
@@ -464,6 +471,7 @@ export const buildAudioPlayerConfig = (
       },
       outputPickerStrings: buildOutputPickerStrings(t),
     },
+    ...screenStand(input.place, input.closesToPanel),
     // None at all when the user has none: native would send an empty set with every image.
     ...(hasHeaders(imageHeaders) ? { imageHeaders } : {}),
   };

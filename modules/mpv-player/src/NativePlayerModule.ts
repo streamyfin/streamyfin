@@ -1,4 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo";
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import type { AudioPlayerPresentConfig } from "./AudioPlayerPresentation.types";
 import type {
   AudioTrack,
@@ -33,6 +34,11 @@ export declare class NativePlayerModuleType extends NativeModule<NativePlayerEve
   updateRemotePlayerTint(tint: RemotePlayerTint): Promise<void>;
   /** The whole config of the remote screen up, in place; false when none is up. */
   updateRemotePlayer(config: RemotePlayerPresentConfig): Promise<boolean>;
+  /** The remote screen to the iPad's panel, or out of it, nothing else of it changed. iOS only. */
+  updateRemotePlayerPlace?(
+    place: PlayerScreenPlace,
+    closesToPanel: boolean,
+  ): Promise<void>;
   /** A failed send on the remote screen; null takes it away. */
   showRemotePlayerFailure(failure: RemotePlayerFailure | null): Promise<void>;
   /** The lines of the remote screen's technical info panel; nothing when no remote screen is up. */

@@ -23,9 +23,7 @@ import type {
   RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import {
-  presentRemotePlayer,
   showRemotePlayerFailure,
-  updateRemotePlayer,
   updateRemotePlayerTint,
 } from "@/modules/mpv-player/src/RemotePlayerPresentation";
 import type {
@@ -49,6 +47,7 @@ import { extractImageColor } from "@/utils/imageColors";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
 import { fetchAndParseSegments, toNativeSegments } from "@/utils/segments";
 import { secondsToTicks } from "@/utils/time";
 import { type BoundedQueue, boundedEpisodeQueue } from "./boundedEpisodeQueue";
@@ -62,6 +61,7 @@ import {
   remoteEpisodeList,
   remoteNextUp,
 } from "./remoteEpisodes";
+import { openRemoteScreen, updateRemoteScreen } from "./remotePlayerScreen";
 import { remoteTint } from "./remoteTint";
 import { type SeriesEpisode, seriesEpisodes } from "./seriesEpisodes";
 
@@ -165,7 +165,7 @@ const showSegmentsLater = (
       if (segments.length === 0 || send !== sends) return;
       const held = deps.store.get(remotePlayAtom)?.play;
       const current = held && held.item.Id === play.item.Id ? held : play;
-      await updateRemotePlayer({
+      await updateRemoteScreen(deps.store, {
         ...config,
         segments,
         tracks: configFor(deps, current, remote, [], null).tracks,
@@ -346,9 +346,15 @@ export const playOnRemote = async (
   try {
     // An episode's list and what comes after it follow once the series is read.
     config = configFor(deps, play, receiver, [], null);
-    screenUp = await updateRemotePlayer(config);
+    screenUp = await updateRemoteScreen(deps.store, config);
     if (!screenUp && deps.store.get(playerOpensByItselfAtom)) {
-      await presentRemotePlayer(config);
+      // Native shows one player's screen at a time.
+      await closeAudioScreen(deps.store);
+      if (isStale() || send !== sends) {
+        if (send === sends) deps.store.set(remotePlayAtom, null);
+        return { status: "superseded" };
+      }
+      await openRemoteScreen(deps.store, config);
       screenUp = true;
     }
   } catch (error) {
@@ -376,7 +382,7 @@ export const playOnRemote = async (
       tracks: configFor(deps, current, receiver, [], null).tracks,
       tint: shownTint?.send === send ? shownTint.tint : config.tint,
     };
-    await updateRemotePlayer(shown);
+    await updateRemoteScreen(deps.store, shown);
   };
   // Never waited for: the load leaves without them.
   segmentsOf(deps, play.item)
@@ -544,7 +550,10 @@ export const followOnRemote = async (
     ),
   );
   deps.store.set(remotePlayAtom, { play, loaded: true, list });
-  await updateRemotePlayer({ ...config, tint: shown ?? config.tint });
+  await updateRemoteScreen(deps.store, {
+    ...config,
+    tint: shown ?? config.tint,
+  });
   void followTint(config, send);
   showSegmentsLater(deps, config, play, remote, send);
 };
@@ -593,8 +602,13 @@ export const showRemoteItem = async (
     remoteEpisodeList(deps.api, episodes, itemId),
     remoteNextUp(deps.api, nextUp ?? undefined),
   );
-  if (!(await updateRemotePlayer({ ...config, tint: shown ?? config.tint }))) {
-    await presentRemotePlayer(config);
+  if (
+    !(await updateRemoteScreen(deps.store, {
+      ...config,
+      tint: shown ?? config.tint,
+    }))
+  ) {
+    await openRemoteScreen(deps.store, config);
   }
   // Set once the screen took it: a refusal leaves what the store said.
   if (send !== sends) return;
@@ -629,7 +643,8 @@ export const showForeignOnRemote = async (
     settings: deps.store.get(effectiveSettingsAtom),
     t: deps.t,
   });
-  if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
+  if (!(await updateRemoteScreen(deps.store, config)))
+    await openRemoteScreen(deps.store, config);
   if (send !== sends) return;
   deps.store.set(remotePlayAtom, null);
   deps.store.set(remoteForeignAtom, media);

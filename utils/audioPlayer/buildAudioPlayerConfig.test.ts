@@ -12,6 +12,7 @@ import {
   tenMinuteChapters,
 } from "@/test-utils/audiobooks";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { stubReactNative } from "@/test-utils/reactNative";
 import en from "@/translations/en.json";
 import { defaultValues } from "@/utils/atoms/settings";
 import {
@@ -101,6 +102,8 @@ const input = (
   tint: null,
   tvName: null,
   reconnecting: false,
+  place: "fullScreen",
+  closesToPanel: false,
   screen: NOTHING_OPEN,
   trackOptions: {
     download: "none",
@@ -821,5 +824,27 @@ describe("a book", () => {
       listRemove: "Remove",
       listPlaying: "Now playing",
     });
+  });
+});
+
+describe("where the screen stands", () => {
+  afterEach(() => stubReactNative({ OS: "ios" }));
+
+  it.each([
+    ["panel", false],
+    ["fullScreen", true],
+  ] as const)("on iOS it is what was asked: %s, %s", (place, closesToPanel) => {
+    stubReactNative({ OS: "ios" });
+    expect(build({}, { place, closesToPanel })).toMatchObject({
+      place,
+      closesToPanel,
+    });
+  });
+
+  it("Android has no panel, and is told nothing of it", () => {
+    stubReactNative({ OS: "android" });
+    const config = build({}, { place: "fullScreen", closesToPanel: false });
+    expect(config).not.toHaveProperty("place");
+    expect(config).not.toHaveProperty("closesToPanel");
   });
 });

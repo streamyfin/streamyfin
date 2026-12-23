@@ -29,6 +29,10 @@ import {
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerScreenClosedAtom,
+  remotePanelUpAtom,
+} from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
 import { receiverNameFor } from "@/utils/cast/jellyfinReceiver";
@@ -56,6 +60,7 @@ import {
   episodeAfter,
   episodeBefore,
 } from "@/utils/remotePlayer/remoteEpisodes";
+import { moveRemoteScreen } from "@/utils/remotePlayer/remotePlayerScreen";
 import { remoteSubtitleSearch } from "@/utils/remotePlayer/remoteSubtitleSearch";
 import { remoteTechnicalInfoPanel } from "@/utils/remotePlayer/remoteTechnicalInfoPanel";
 import {
@@ -585,7 +590,14 @@ export function RemotePlayerController() {
             store.get(remotePlayAtom) !== null && !latest.current.inGroup,
         });
       }),
-      addRemotePlayerListener("onDismiss", () => {
+      addRemotePlayerListener("onPlaceRequested", ({ place }) => {
+        moveRemoteScreen(store, place).catch((error) => {
+          logAndCaptureError("The remote player did not move", error);
+        });
+      }),
+      addRemotePlayerListener("onDismiss", ({ reason }) => {
+        store.set(playerScreenClosedAtom, reason);
+        store.set(remotePanelUpAtom, false);
         technicalInfo.close();
         subtitleSearch.close();
         letGo();
@@ -638,6 +650,7 @@ export function RemotePlayerController() {
     return () => {
       technicalInfo.close();
       subtitleSearch.close();
+      store.set(remotePanelUpAtom, false);
       stopWaiting();
       stopWatchingSends();
       for (const subscription of subscriptions) subscription?.remove();

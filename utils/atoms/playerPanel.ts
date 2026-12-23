@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import { PLAYER_PANEL_PINNED_KEY } from "@/constants/PlayerPanel";
+import type { NativePlayerDismissReason } from "@/modules/mpv-player/src/NativePlayerPresentation.types";
 import { storage } from "@/utils/mmkv";
 import { opensByItself } from "@/utils/player/playerPanel";
 
@@ -33,6 +34,16 @@ export const remotePanelUpAtom = atom(false);
 /** A player's screen stands as a panel now: the page gives it its right. */
 export const playerPanelShownAtom = atom(
   (get) => get(audioPanelUpAtom) || get(remotePanelUpAtom),
+);
+
+/** Native closed a player's screen: by hand from the panel, it is the user's last word on it. */
+export const playerScreenClosedAtom = atom(
+  null,
+  (get, set, reason: NativePlayerDismissReason) => {
+    if (reason === "closeButton" && get(playerPanelShownAtom))
+      set(playerPanelPinnedAtom, false);
+    set(playerPanelExpandedAtom, false);
+  },
 );
 
 /** A player's screen may open now without a press. */

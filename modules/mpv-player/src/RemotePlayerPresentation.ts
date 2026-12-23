@@ -1,5 +1,6 @@
 import type { EventSubscription } from "expo-modules-core";
 import { Platform } from "react-native";
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import { NativePlayerNativeModule } from "./NativePlayerModule";
 import { isRemotePlayerEvent } from "./NativePlayerPresentation";
 import type { NativePlayerEvents } from "./NativePlayerPresentation.types";
@@ -50,6 +51,18 @@ export const updateRemotePlayer = async (
 ): Promise<boolean> => {
   if (!isRemotePlayerAvailable() || !NativePlayerNativeModule) return false;
   return NativePlayerNativeModule.updateRemotePlayer(config);
+};
+
+/** The remote screen in the iPad's panel or full screen, moved without a new config: that one clears a failure shown. */
+export const updateRemotePlayerPlace = async (
+  place: PlayerScreenPlace,
+  closesToPanel: boolean,
+): Promise<void> => {
+  if (!isRemotePlayerAvailable()) return;
+  await NativePlayerNativeModule?.updateRemotePlayerPlace?.(
+    place,
+    closesToPanel,
+  );
 };
 
 /**

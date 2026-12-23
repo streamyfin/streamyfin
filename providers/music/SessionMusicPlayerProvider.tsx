@@ -25,6 +25,7 @@ import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
 import { logAndCaptureError } from "@/utils/log";
+import { closeRemotePanel } from "@/utils/player/closeAudioScreen";
 
 /**
  * The music player's contract on the audio session. The session plays, keeps the queue and reports; this maps its snapshot to what
@@ -105,9 +106,11 @@ export const SessionMusicPlayerProvider: React.FC<{
       onCastRevealed(() => {
         dismissOutputPicker()
           .catch(() => {})
-          .then(() => {
-            if (store.get(playerOpensByItselfAtom))
-              store.set(audioPlayerOpenAtom, true);
+          .then(async () => {
+            if (!store.get(playerOpensByItselfAtom)) return;
+            // The TV left its film for this queue.
+            await closeRemotePanel(store);
+            store.set(audioPlayerOpenAtom, true);
           });
       }),
     [store],

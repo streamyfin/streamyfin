@@ -40,6 +40,13 @@ export const playerScreenPlace = ({
   expanded: boolean;
 }): PlayerScreenPlace => (fits && !expanded ? "panel" : "fullScreen");
 
+/** What a screen's config says of its place: nothing on Android, which has no panel. */
+export const screenStand = (
+  place: PlayerScreenPlace,
+  closesToPanel: boolean,
+): { place?: PlayerScreenPlace; closesToPanel?: boolean } =>
+  Platform.OS === "ios" ? { place, closesToPanel } : {};
+
 /** Whether a screen may open without a press: always off a window that fits a panel, there only while pinned. */
 export const opensByItself = ({
   fits,
