@@ -34,6 +34,9 @@ jest.mock("@/components/music/MiniPlayerTabContent", () => ({
 jest.mock("@/components/syncplay/SyncPlayButton", () => ({
   SyncPlayButton: () => null,
 }));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ available: true }),
+}));
 jest.mock("@/components/PlatformDropdown", () => ({
   PlatformDropdown: () => null,
 }));

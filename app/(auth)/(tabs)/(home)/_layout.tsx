@@ -10,6 +10,8 @@ import {
   watchlistSheetScreenOptions,
 } from "@/components/stacks/NestedTabPageStack";
 import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
+import { useSyncPlay } from "@/providers/SyncPlayProvider";
 
 // Keeps cold boot on the Home tab.
 //
@@ -35,6 +37,7 @@ export const unstable_settings = { anchor: "index" };
 
 export default function IndexLayout() {
   const { t } = useTranslation();
+  const headerHasButtons = useHeaderHasButtons(useSyncPlay().available);
 
   return (
     <MiniPlayerTabContent>
@@ -49,13 +52,15 @@ export default function IndexLayout() {
             headerShadowVisible: false,
             // Sessions and Settings are in the More tab; the header keeps what
             // is used while watching.
-            headerRight: () =>
-              Platform.isTV ? null : (
-                <HeaderButtonGroup>
-                  <OutputButton />
-                  <SyncPlayButton />
-                </HeaderButtonGroup>
-              ),
+            headerRight: headerHasButtons
+              ? () =>
+                  Platform.isTV ? null : (
+                    <HeaderButtonGroup>
+                      <OutputButton />
+                      <SyncPlayButton />
+                    </HeaderButtonGroup>
+                  )
+              : undefined,
           }}
         />
         <Stack.Screen

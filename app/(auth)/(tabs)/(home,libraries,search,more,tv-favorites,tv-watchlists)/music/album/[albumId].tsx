@@ -22,6 +22,7 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
@@ -42,6 +43,7 @@ export default function AlbumDetailScreen() {
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
+  const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
   const windowSize = usePageDimensions();
@@ -99,15 +101,16 @@ export default function AlbumDetailScreen() {
       headerTransparent: true,
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
-      headerRight: Platform.isTV
-        ? undefined
-        : () => (
-            <HeaderButtonGroup>
-              <OutputButton />
-            </HeaderButtonGroup>
-          ),
+      headerRight:
+        Platform.isTV || !headerHasButtons
+          ? undefined
+          : () => (
+              <HeaderButtonGroup>
+                <OutputButton />
+              </HeaderButtonGroup>
+            ),
     });
-  }, [album?.Name, navigation]);
+  }, [album?.Name, headerHasButtons, navigation]);
 
   const imageUrl = useMemo(
     () => getItemImageUrl(api, album, "primary", { width: artworkSize }),

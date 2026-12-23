@@ -28,6 +28,7 @@ import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
@@ -91,6 +92,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   const { settings } = useSettings();
   const { orientation } = useOrientation();
   const navigation = useNavigation();
+  // A Live TV program has the Cast button alone.
+  const headerHasButtons = useHeaderHasButtons(item?.Type !== "Program");
   const insets = useSafeAreaInsets();
   const [user] = useAtom(userAtom);
 
@@ -175,7 +178,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   ]);
 
   useEffect(() => {
-    if (!Platform.isTV && itemWithSources) {
+    if (!headerHasButtons) {
+      navigation.setOptions({ headerRight: undefined });
+    } else if (!Platform.isTV && itemWithSources) {
       navigation.setOptions({
         headerRight: () =>
           item && (
@@ -228,6 +233,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     user,
     itemWithSources,
     isOffline,
+    headerHasButtons,
     settings.hideRemoteSessionButton,
     settings.streamyStatsServerUrl,
     settings.hideWatchlistsTab,

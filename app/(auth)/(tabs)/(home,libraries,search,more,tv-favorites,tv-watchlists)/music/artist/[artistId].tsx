@@ -19,6 +19,7 @@ import { MusicAlbumCard } from "@/components/music/MusicAlbumCard";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -32,6 +33,7 @@ export default function ArtistDetailScreen() {
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
+  const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
   const windowSize = usePageDimensions();
@@ -108,15 +110,16 @@ export default function ArtistDetailScreen() {
       headerTransparent: true,
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
-      headerRight: Platform.isTV
-        ? undefined
-        : () => (
-            <HeaderButtonGroup>
-              <OutputButton />
-            </HeaderButtonGroup>
-          ),
+      headerRight:
+        Platform.isTV || !headerHasButtons
+          ? undefined
+          : () => (
+              <HeaderButtonGroup>
+                <OutputButton />
+              </HeaderButtonGroup>
+            ),
     });
-  }, [artist?.Name, navigation]);
+  }, [artist?.Name, headerHasButtons, navigation]);
 
   const imageUrl = useMemo(
     () => getItemImageUrl(api, artist, "primary", { width: artworkSize }),
