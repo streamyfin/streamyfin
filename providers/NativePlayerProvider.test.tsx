@@ -206,7 +206,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerToggleMute: jest.fn(done),
     showNativePlayer: jest.fn(async () => undefined),
     updateNativePlayerEpisodeList: done,
-    updateNativePlayerNextEpisode: done,
+    updateNativePlayerNextEpisode: jest.fn(done),
     updateNativePlayerSegments: done,
     updateNativePlayerSubtitleSearch: done,
     updateNativePlayerSyncPlay: jest.fn(done),
@@ -465,7 +465,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   },
 }));
 
-const mockNextEpisode = {
+const mockNextEpisode: BaseItemDto = {
   Id: "item-2",
   Name: "Episode 2",
   Type: "Episode",
@@ -727,6 +727,7 @@ const { File } = jest.requireActual("@/test-utils/fileSystem")
   .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   applyNativePlayerSyncPlayCommand: jest.Mock;
+  updateNativePlayerNextEpisode: jest.Mock;
   updateNativePlayerSyncPlay: jest.Mock;
   nativePlayerPause: jest.Mock;
   nativePlayerPlay: jest.Mock;
@@ -894,6 +895,7 @@ beforeEach(() => {
   mockNegotiation.live = false;
   mockNegotiation.sharedLiveStreamId = null;
   mockRemoteProgress.held = null;
+  mockPlayback.nextItem = mockNextEpisode;
   mockNegotiation.bitrate = undefined;
   mockNegotiation.failing.clear();
   mockNegotiation.streams = undefined;
@@ -2206,6 +2208,35 @@ describe("an episode change under Auto", () => {
 
     expect(mockNegotiation.params[1].linkInUse).toBe(true);
   });
+});
+
+// The card left the number out for an episode with no season number, and read
+// "SnullE1100" when the server sent null.
+describe("the next episode card", () => {
+  test.each([
+    ["both numbers", 1, 2, "Example Show · S1E2"],
+    ["a special", 0, 2, "Example Show · S0E2"],
+    ["no season", undefined, 1100, "Example Show · E1100"],
+    ["a null season", null, 1100, "Example Show · E1100"],
+    ["no episode", 1, undefined, "Example Show"],
+    ["neither", undefined, undefined, "Example Show"],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, subtitle) => {
+      mockPlayback.nextItem = {
+        ...mockNextEpisode,
+        SeriesName: "Example Show",
+        ParentIndexNumber,
+        IndexNumber,
+      };
+      await mount();
+      await open("item-1");
+
+      expect(
+        nativePlayerMock.updateNativePlayerNextEpisode,
+      ).toHaveBeenLastCalledWith(expect.objectContaining({ subtitle }));
+    },
+  );
 });
 
 describe("a subtitle pick in the player", () => {
