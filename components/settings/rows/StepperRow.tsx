@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, View } from "react-native";
+import { stepFrom } from "@/utils/settings/steps";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame, RowText } from "./RowFrame";
 
@@ -50,8 +51,14 @@ export const StepperRow = ({
   const current = value ?? min;
   const canLower = look.canOpen && current > min;
   const canRaise = look.canOpen && current < max;
-  const move = (direction: 1 | -1) =>
-    onChange(Math.min(max, Math.max(min, current + direction * step)));
+  const move = (direction: 1 | -1) => {
+    const next = stepFrom(
+      { kind: "stepper", min, max, step },
+      value,
+      direction,
+    );
+    if (next !== null) onChange(next);
+  };
 
   return (
     <RowFrame
