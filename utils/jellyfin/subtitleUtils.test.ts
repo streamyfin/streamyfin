@@ -376,7 +376,11 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
 // but the player still finds them in the file.
 describe("resolveSubtitleTrack — image tracks the library hides", () => {
   const text = (Index: number) =>
-    emb(Index, { Language: "eng", IsTextSubtitleStream: true });
+    emb(Index, {
+      Codec: "subrip",
+      Language: "eng",
+      IsTextSubtitleStream: true,
+    });
   const image = (Index: number) =>
     emb(Index, { Language: "eng", IsTextSubtitleStream: false });
 
@@ -432,6 +436,57 @@ describe("resolveSubtitleTrack — image tracks the library hides", () => {
         false,
       ),
     ).toEqual({ kind: "select", trackId: 2 });
+  });
+});
+
+describe("resolveSubtitleTrack — a text track the source does not count as the file does", () => {
+  // One Matroska file as ExoPlayer lists it, WebVTT or ASS first. ffmpeg has no
+  // codec for S_TEXT/WEBVTT, and a source can leave the ASS out.
+  test.each<[string, string, Partial<MediaStream> | null]>([
+    [
+      "WebVTT without a codec",
+      "text/vtt",
+      { IsTextSubtitleStream: false, DeliveryMethod: Encode },
+    ],
+    ["WebVTT of an unknown codec", "text/vtt", { Codec: "unknown" }],
+    [
+      "WebVTT fetched as a sidecar",
+      "text/vtt",
+      { Codec: "webvtt", DeliveryMethod: External },
+    ],
+    ["ASS left out", "text/x-ssa", null],
+  ])("%s does not shift the SubRip tracks", (_, firstCodec, first) => {
+    const srt = (Index: number) =>
+      emb(Index, { Codec: "subrip", Language: "eng" });
+    const streams = [
+      ...(first ? [emb(2, { Language: "eng", ...first })] : []),
+      srt(3),
+      srt(4),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "en", codec: firstCodec }),
+      track({ id: 2, language: "en", codec: "application/x-subrip" }),
+      track({ id: 3, language: "en", codec: "application/x-subrip" }),
+    ];
+    const pick = (index: number) =>
+      resolve(streams, index, playerTracks, urlBuilder("http://srv"), false);
+    expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
+    expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("a transcode's WebVTT renditions still match SubRip streams", () => {
+    const streams = [3, 4].map((Index) =>
+      emb(Index, { Codec: "subrip", Language: "eng", DeliveryMethod: Hls }),
+    );
+    const playerTracks = [
+      track({ id: 1, codec: "application/cea-608" }),
+      track({ id: 2, language: "en", codec: "text/vtt" }),
+      track({ id: 3, language: "en", codec: "text/vtt" }),
+    ];
+    expect(resolve(streams, 4, playerTracks)).toEqual({
+      kind: "select",
+      trackId: 3,
+    });
   });
 });
 

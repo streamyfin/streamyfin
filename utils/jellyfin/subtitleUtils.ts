@@ -506,6 +506,14 @@ export const closestLanguageMatches = <T>(
 const isImageTrackCodec = (codec: string): boolean =>
   /pgs|vobsub|dvbsub|dvd_sub|dvb_sub|xsub/i.test(codec);
 
+/** A text track's format, by the server's codec name or either player's. */
+const textFormat = (codec: string | null | undefined): string => {
+  const name = codec?.toLowerCase() ?? "";
+  if (/subrip|^srt$/.test(name)) return "subrip";
+  if (/ssa|^ass$/.test(name)) return "ass";
+  return name.includes("vtt") ? "webvtt" : "other";
+};
+
 /** Match an embedded player track to a Jellyfin stream by language/title (codec-agnostic). */
 const embeddedIdentityMatches = (
   track: PlayerSubtitleTrack,
@@ -649,16 +657,22 @@ export const resolveSubtitleTrack = (params: {
   );
   let playerEmbedded = playerTracks.filter((t) => t.external !== true);
 
-  // Text and image tracks are counted apart: a library that hides embedded
-  // image subtitles drops them from MediaStreams, not from the file. Only when
-  // the player names every codec, or the two sides would not count the same.
+  // Each format is counted apart: MediaStreams can miss a track that is in the
+  // file, or not know its codec (ffmpeg has none for S_TEXT/WEBVTT, which
+  // ExoPlayer reads). A transcode's text tracks have its format, not the
+  // stream's: only images are told apart there. Only when the player names
+  // every codec, or the two sides would not count the same.
   if (playerEmbedded.every((t) => t.codec)) {
-    const image = isImageBasedSubtitle(target);
+    const formatOf = (image: boolean, codec: string | null | undefined) => {
+      if (image) return "image";
+      return isTranscoding ? "text" : textFormat(codec);
+    };
+    const format = formatOf(isImageBasedSubtitle(target), target.Codec);
     embeddedStreams = embeddedStreams.filter(
-      (s) => isImageBasedSubtitle(s) === image,
+      (s) => formatOf(isImageBasedSubtitle(s), s.Codec) === format,
     );
     playerEmbedded = playerEmbedded.filter(
-      (t) => isImageTrackCodec(t.codec ?? "") === image,
+      (t) => formatOf(isImageTrackCodec(t.codec ?? ""), t.codec) === format,
     );
   }
 
