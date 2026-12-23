@@ -1,5 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
 import { ItemContentTV } from "@/components/ItemContent.tv";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
@@ -260,9 +266,8 @@ test.each([
   async (_name, season, episode) => {
     await renderEpisode(season, episode);
 
-    expect((await screen.findAllByText("The Episode")).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.queryByText(/· The Episode/)).toBeNull();
+    // The page's title reads "The Episode" too: look at the line under the series.
+    const heading = (await screen.findByText("Example Show")).parent!;
+    expect(within(heading).getByText("The Episode")).toBeTruthy();
   },
 );
