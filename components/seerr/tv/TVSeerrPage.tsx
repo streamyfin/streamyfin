@@ -274,8 +274,10 @@ export const TVSeerrPage: React.FC = () => {
   }, [posterSrc, details, seerrApi]);
 
   // Handlers
+  // None acts while the details reload: the buttons stay up for the focus,
+  // but still tell of what was there before.
   const handleApproveRequest = useCallback(async () => {
-    if (!pendingRequest?.id) return;
+    if (!pendingRequest?.id || isFetching) return;
     try {
       await seerrApi?.approveRequest(pendingRequest.id);
       toast.success(t("seerr.toasts.request_approved"));
@@ -284,10 +286,10 @@ export const TVSeerrPage: React.FC = () => {
     } catch (_error) {
       toast.error(t("seerr.toasts.failed_to_approve_request"));
     }
-  }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
+  }, [seerrApi, pendingRequest, isFetching, refetch, refreshAfterRequest, t]);
 
   const handleDeclineRequest = useCallback(async () => {
-    if (!pendingRequest?.id) return;
+    if (!pendingRequest?.id || isFetching) return;
     try {
       await seerrApi?.declineRequest(pendingRequest.id);
       toast.success(t("seerr.toasts.request_declined"));
@@ -296,9 +298,10 @@ export const TVSeerrPage: React.FC = () => {
     } catch (_error) {
       toast.error(t("seerr.toasts.failed_to_decline_request"));
     }
-  }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
+  }, [seerrApi, pendingRequest, isFetching, refetch, refreshAfterRequest, t]);
 
   const handleRequest = useCallback(async () => {
+    if (isFetching) return;
     const body: MediaRequestBody = {
       mediaId: Number(result.id!),
       mediaType: mediaType!,
@@ -324,6 +327,7 @@ export const TVSeerrPage: React.FC = () => {
     requestMedia(mediaTitle, body, refetch);
   }, [
     details,
+    isFetching,
     result,
     requestMedia,
     hasAdvancedRequestPermission,
@@ -334,7 +338,7 @@ export const TVSeerrPage: React.FC = () => {
   ]);
 
   const handleOpenSeasonSelectModal = useCallback(() => {
-    if (!details) return;
+    if (!details || isFetching) return;
     showSeasonSelectModal({
       series: details as TvDetails,
       title: mediaTitle,
@@ -347,6 +351,7 @@ export const TVSeerrPage: React.FC = () => {
     mediaTitle,
     result,
     details,
+    isFetching,
     hasAdvancedRequestPermission,
     refetch,
     showSeasonSelectModal,
@@ -355,6 +360,7 @@ export const TVSeerrPage: React.FC = () => {
   // A season's own request, as the phone's "+" beside it (SeerrSeasons).
   const handleRequestSeason = useCallback(
     (seasonNumber: number) => {
+      if (isFetching) return;
       const body: MediaRequestBody = {
         mediaId: Number(result.id!),
         mediaType: MediaType.TV,
@@ -384,6 +390,7 @@ export const TVSeerrPage: React.FC = () => {
     [
       result,
       details,
+      isFetching,
       hasAdvancedRequestPermission,
       showRequestModal,
       mediaTitle,
@@ -461,7 +468,9 @@ export const TVSeerrPage: React.FC = () => {
     pendingRequest?.requestedBy?.jellyfinUsername ||
     t("seerr.unknown_user");
 
-  if (isLoading || isFetching) {
+  // Only until the first answer. A reload keeps the page up: swapped for the
+  // spinner as a sheet closed over it, tvOS closed the page as well.
+  if (isLoading || (isFetching && !isFetchedAfterMount)) {
     return (
       <View
         style={{

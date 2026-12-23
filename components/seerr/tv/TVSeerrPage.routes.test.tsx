@@ -1,0 +1,168 @@
+// Spec for the title's page under the two sheets that request it, on real
+// routes: what the page does while an accepted request closes the sheet.
+import { Stack } from "expo-router";
+import {
+  act,
+  fireEvent,
+  renderRouter,
+  screen,
+  waitFor,
+} from "expo-router/testing-library";
+import { Provider } from "jotai";
+import TVRequestModalPage from "@/app/(auth)/tv-request-modal";
+import TVSeasonSelectModalPage from "@/app/(auth)/tv-season-select-modal";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { cardAround, openRoutes } from "@/test-utils/tvModalRoutes";
+import { MediaType } from "@/utils/seerr/types";
+import { store } from "@/utils/store";
+import { TVSeerrPage } from "./TVSeerrPage";
+
+// The unit config maps expo-router to a stub with no navigators, and this
+// spec renders real routes: it takes the package itself, which loads in Jest.
+jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
+
+jest.mock("@/constants/TVTypography", () => ({
+  useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 18 }),
+}));
+jest.mock("@/components/tv", () => ({
+  TVButton: jest.requireActual("@/components/tv/TVButton").TVButton,
+  TVOptionSelector: jest.requireActual("@/components/tv/TVOptionSelector")
+    .TVOptionSelector,
+}));
+jest.mock("@/components/seerr/tv/TVSeerrSeasons", () => ({
+  TVSeerrSeasons: () => null,
+}));
+jest.mock("@/components/GenreTags", () => ({ GenreTags: () => null }));
+jest.mock("@/components/Ratings", () => ({ SeerrRatings: () => null }));
+
+let mockAdvanced = true;
+jest.mock("@/hooks/useSeerrRequestOffer", () => ({
+  useSeerrRequestOffer: () => ({
+    hasAdvancedRequestPermission: mockAdvanced,
+    requestMore: false,
+    offersRequest: true,
+    isSettingsLoading: false,
+  }),
+}));
+
+// Whole series only, so the season sheet has nothing to choose first.
+jest.mock("@/hooks/useSeerrPublicSettings", () => ({
+  useSeerrPublicSettings: () => ({ partialRequestsEnabled: false }),
+}));
+
+const mockDetails = jest.fn();
+// Accepted at once: the page is told, then the sheet closes.
+const mockRequestMedia = jest.fn(
+  async (_title: string, _body: unknown, onSuccess: () => void) => onSuccess(),
+);
+const mockSeerr = {
+  seerrUser: { id: 1, displayName: "Viewer", permissions: 32 },
+  seerrApi: {
+    movieDetails: mockDetails,
+    tvDetails: mockDetails,
+    imageProxy: (path: string) => path,
+    userQuota: async () => ({ movie: {}, tv: {} }),
+    service: async () => [{ id: 0, name: "Service", isDefault: true }],
+    serviceDetails: async () => ({
+      server: { activeProfileId: 1, activeDirectory: "/films", activeTags: [] },
+      profiles: [{ id: 1, name: "HD" }],
+      rootFolders: [{ id: 1, path: "/films" }],
+      tags: [],
+    }),
+  },
+  requestMedia: mockRequestMedia,
+  refreshAfterRequest: jest.fn(),
+  getTitle: () => "Title",
+  getYear: () => "2020",
+};
+jest.mock("@/hooks/useSeerr", () => ({ useSeerr: () => mockSeerr }));
+
+const REQUEST = "(auth)/tv-request-modal";
+const SEASONS = "(auth)/tv-season-select-modal";
+const OVERVIEW = "What it is about";
+
+const details = {
+  id: 7,
+  overview: OVERVIEW,
+  externalIds: {},
+  genres: [],
+  credits: { cast: [] },
+  seasons: [
+    { id: 1, seasonNumber: 1, episodeCount: 8, name: "Season 1" },
+    { id: 2, seasonNumber: 2, episodeCount: 8, name: "Season 2" },
+  ],
+};
+
+const openPage = async (mediaType: MediaType) => {
+  const modal = { presentation: "transparentModal" } as const;
+  const app = await renderRouter(
+    {
+      _layout: () => (
+        <Provider store={store}>
+          <QueryWrapper>
+            <Stack>
+              <Stack.Screen name={REQUEST} options={modal} />
+              <Stack.Screen name={SEASONS} options={modal} />
+            </Stack>
+          </QueryWrapper>
+        </Provider>
+      ),
+      index: () => <TVSeerrPage />,
+      [REQUEST]: TVRequestModalPage,
+      [SEASONS]: TVSeasonSelectModalPage,
+    },
+    { initialUrl: `/?id=7&mediaType=${mediaType}` },
+  );
+  await screen.findByText(OVERVIEW);
+  return app;
+};
+
+beforeEach(() => {
+  stubReactNative({ OS: "ios", isTV: true });
+  mockDetails.mockReset().mockResolvedValue(details);
+  mockRequestMedia.mockClear();
+});
+afterEach(() => jest.restoreAllMocks());
+
+// The page swapped itself for a spinner while it reloaded, with nothing left
+// to focus. On Apple TV, a sheet closing at that moment took the page with it.
+test.each([
+  ["request", MediaType.MOVIE, true, "seerr.quality_profile", REQUEST],
+  ["season", MediaType.TV, false, "seerr.request_series", SEASONS],
+])(
+  "an accepted %s sheet closes over a page that keeps its buttons while it reloads",
+  async (_sheet, mediaType, advanced, opened, route) => {
+    mockAdvanced = advanced;
+    const app = await openPage(mediaType);
+    await fireEvent.press(screen.getByText("seerr.request_button"));
+    await screen.findByText(opened);
+    expect(openRoutes(app)).toEqual(["index", route]);
+
+    let answer = (_details: unknown) => {};
+    mockDetails.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    // The season sheet's button stays off until the quota is known.
+    const send = () => screen.getAllByText("seerr.request_button").at(-1)!;
+    await waitFor(() => expect(send()).toBeEnabled());
+    await fireEvent.press(send());
+    expect(mockRequestMedia).toHaveBeenCalledTimes(1);
+    expect(openRoutes(app)).toEqual(["index"]);
+    expect(mockDetails).toHaveBeenCalledTimes(2);
+    expect(cardAround("seerr.request_button").props.focusable).toBe(true);
+
+    // What they would act on is out of date until the answer.
+    await fireEvent.press(screen.getByText("seerr.request_button"));
+    expect(openRoutes(app)).toEqual(["index"]);
+
+    await act(async () => answer({ ...details, overview: "Reloaded" }));
+    expect(await screen.findByText("Reloaded")).toBeTruthy();
+  },
+);
