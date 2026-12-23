@@ -21,7 +21,13 @@ export type TransferFailure =
   | { kind: "no_space" }
   | { kind: "other" };
 
-/** What happens to a record. `keptBytes` is what the device can resume from, 0 for nothing. */
+/**
+ * What happens to a record. `keptBytes` is what the device can resume from, 0 for nothing.
+ *
+ * An event says nothing about which transfer it comes from. The caller drops those of a transfer
+ * it replaced: after a pause and a quick resume, the error of the first one would pass for an
+ * error of the second.
+ */
 export type EngineEvent =
   | { type: "started" }
   | { type: "paused"; keptBytes: number }
@@ -46,6 +52,8 @@ export type EngineResume = {
   retryAt?: number;
   /** After a 401 or a 403: `needed` until the start that builds the address and headers again. */
   freshAddress?: "needed" | "tried";
+  /** When a cut was last counted, for as long as it could still be the network's doing. */
+  cutAt?: number;
   /** The file changed on the server once already, and the download started over. */
   restarted?: boolean;
 };

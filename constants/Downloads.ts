@@ -69,3 +69,6 @@ export const DOWNLOAD_ORIGINAL_RETRY_LIMIT = 5;
 // A conversion starts over each time: one that always breaks at the same place would download
 // hundreds of megabytes, and make the server work, once per try.
 export const DOWNLOAD_CONVERSION_RETRY_LIMIT = 1;
+// A transfer breaks before the system says the network is gone. A cut this recent is put down to
+// the network when that news comes, and costs the download nothing. An estimate, not measured.
+export const DOWNLOAD_NETWORK_LOSS_GRACE_MS = 10_000;

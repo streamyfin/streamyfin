@@ -1,6 +1,7 @@
 import {
   DOWNLOAD_LANE_LIMITS,
   DOWNLOAD_RETRY_DELAYS_MS,
+  DOWNLOAD_RETRY_INTERVAL_MS,
 } from "@/constants/Downloads";
 import type {
   DownloadRecord,
@@ -15,6 +16,7 @@ const LANE_OF_KIND: Record<DownloadRequestKind, DownloadLane> = {
   episode: "video",
   season: "video",
   "series-rule": "video",
+  // Music. What a request for a video wants stays a video, even when a playlist holds it too.
   album: "audio",
   playlist: "audio",
   track: "audio",
@@ -29,7 +31,7 @@ const LANE_OF_KIND: Record<DownloadRequestKind, DownloadLane> = {
 export function laneFor(requests: DownloadRequest[]): DownloadLane {
   const lanes = requests.map(({ kind }) => LANE_OF_KIND[kind]);
   if (lanes.includes("cache")) return "cache";
-  return lanes.includes("audio") ? "audio" : "video";
+  return lanes.includes("video") ? "video" : "audio";
 }
 
 /**
@@ -76,12 +78,16 @@ export function recordsToStart(
   const retryAt = (record: DownloadRecord) => engineResume(record).retryAt ?? 0;
 
   for (const record of records) {
+    // About to be removed. It has no lane, and must not take the turn of one that is wanted.
+    if (requestsFor(record).length === 0) continue;
     if (record.state === "running") free[laneFor(requestsFor(record))] -= 1;
     else if (record.state === "queued") queued.push(record);
     else if (record.state !== "waiting") continue;
     else if (record.waitReason === "space") held.push(record);
     else if (record.waitReason === "server") {
-      const isDue = retryAt(record) <= now;
+      const wait = retryAt(record) - now;
+      // No wait is longer than the interval, unless the clock went back since it was set.
+      const isDue = wait <= 0 || wait > DOWNLOAD_RETRY_INTERVAL_MS;
       const keepsItsTurn =
         engineResume(record).tries <= DOWNLOAD_RETRY_DELAYS_MS.length;
       if (keepsItsTurn) (isDue ? due : held).push(record);
@@ -95,7 +101,6 @@ export function recordsToStart(
       const requests = requestsFor(record);
       const lane = laneFor(requests);
       if (
-        requests.length === 0 ||
         free[lane] <= 0 ||
         (paused && lane !== "cache") ||
         missingNetwork(requests, network)

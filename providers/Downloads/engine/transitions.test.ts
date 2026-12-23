@@ -1,4 +1,5 @@
 import {
+  DOWNLOAD_NETWORK_LOSS_GRACE_MS,
   DOWNLOAD_RETRY_DELAYS_MS,
   DOWNLOAD_RETRY_INTERVAL_MS,
 } from "@/constants/Downloads";
@@ -200,6 +201,14 @@ describe("what happens, case by case", () => {
     },
   );
 
+  // The file on the server is now shorter than what is already here.
+  it("HTTP 416 on a resume: starts over, since the same bytes would be refused again", () => {
+    const over = nextRecord(running, http(416), original);
+
+    expect(over.state).toBe("queued");
+    expect(engineResume(over).keptBytes).toBe(0);
+  });
+
   it("pause before its turn: keeps the bytes of an earlier transfer", () => {
     const again = nextRecord(
       running,
@@ -398,6 +407,65 @@ describe("what counts as failures in a row", () => {
     ).toBe("waiting");
   });
 
+  it("gives the try back when a new try ran before the network was known to be gone", () => {
+    const blamed = nextRecord(running, cut, conversion);
+    const retried = repeat(
+      blamed,
+      failed({ kind: "unreachable" }),
+      1,
+      context({ transcoded: true, now: NOW + 1_000 }),
+    );
+
+    expect(
+      settleNetwork(
+        retried,
+        context({ transcoded: true, network: "none", now: NOW + 2_000 }),
+      ).attempts,
+    ).toBe(0);
+  });
+
+  it("keeps the try counted when the server answered since the cut", () => {
+    let record = nextRecord(running, cut, conversion);
+    record = repeat(record, http(503), 1, conversion);
+
+    expect(
+      settleNetwork(record, { ...conversion, network: "none" }).attempts,
+    ).toBe(1);
+  });
+
+  it("takes a failure back when the last cut turns out to be the network", () => {
+    const stopped = repeat(queued, cut, 2, conversion);
+    expect(stopped.state).toBe("failed");
+    const gone = { transcoded: true, network: "none" } as const;
+
+    const offline = settleNetwork(
+      stopped,
+      context({ ...gone, now: NOW + 2_000 }),
+    );
+    expect(offline).toMatchObject({ state: "waiting", waitReason: "network" });
+    expect(offline.lastError).toBeUndefined();
+    // Its new try was spent on the server's own cut, and stays spent.
+    expect(offline.attempts).toBe(1);
+
+    const later = NOW + DOWNLOAD_NETWORK_LOSS_GRACE_MS + 1;
+    expect(settleNetwork(stopped, context({ ...gone, now: later }))).toBe(
+      stopped,
+    );
+  });
+
+  it("leaves a failure that is not a cut alone when the network goes", () => {
+    const missing = repeat(
+      repeat(queued, cut, 1, original),
+      http(404),
+      1,
+      original,
+    );
+
+    expect(settleNetwork(missing, { ...original, network: "none" })).toBe(
+      missing,
+    );
+  });
+
   it("keeps the try of a conversion the server ended when the network goes after it", () => {
     const died = nextRecord(
       running,
@@ -430,6 +498,23 @@ describe("what counts as failures in a row", () => {
 
     expect(record.state).toBe("queued");
   });
+
+  it.each<[string, EngineEvent]>([
+    ["paused", { type: "paused", keptBytes: 0 }],
+    ["interrupted", { type: "interrupted", keptBytes: 0 }],
+    ["cut", cut],
+  ])(
+    "builds the address again for a conversion refused after it ran and was %s",
+    (_, stop) => {
+      let record = repeat(queued, http(401), 1, conversion);
+      record = repeat(record, stop, 1, conversion);
+      record = nextRecord(record, { type: "resumed" }, conversion);
+      record = repeat(record, http(401), 1, conversion);
+
+      expect(record.state).toBe("queued");
+      expect(engineResume(record).freshAddress).toBe("needed");
+    },
+  );
 
   it("gives a retried download all its tries again, from the bytes it kept", () => {
     const stopped = repeat(queued, cut, 6, original);

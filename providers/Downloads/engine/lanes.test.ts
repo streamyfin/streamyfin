@@ -150,6 +150,12 @@ it("lets the queue go on while one title waits for the server for long", () => {
   expect(starts([stuck], { now: NOW + 1 })).toEqual(["stuck"]);
 });
 
+it("tries again when the clock went back since the last failure", () => {
+  const cut = record("cut", "movie", waitingForServer(NOW + 7_200_000));
+
+  expect(starts([cut])).toEqual(["cut"]);
+});
+
 it("tries titles that wait for long in turn, the one that waited most first", () => {
   const records = [
     record("early", "movie", waitingForServer(NOW, GIVEN_UP_ITS_TURN)),
@@ -194,6 +200,22 @@ it("starts nothing that no request wants, and nothing that is paused or failed",
       record("failed", "movie", { state: "failed" }),
     ]),
   ).toEqual([]);
+});
+
+it.each([
+  { state: "waiting", waitReason: "space" },
+  { state: "running" },
+] as const)(
+  "does not let a track nothing wants any more hold a film: %j",
+  (state) => {
+    const left = record("left", "album", state, []);
+
+    expect(starts([left, record("film", "movie")])).toEqual(["film"]);
+  },
+);
+
+it("keeps an episode that a playlist wants too in the video lane", () => {
+  expect(laneFor([request("playlist"), request("season")])).toBe("video");
 });
 
 it.each([

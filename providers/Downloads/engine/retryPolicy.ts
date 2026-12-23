@@ -29,6 +29,8 @@ const TRY_LATER_STATUSES = new Set([408, 425, 429]);
 
 function statusRule(status: number): FailureRule {
   if (status === 401 || status === 403) return "refresh";
+  // Range Not Satisfiable: the file is now shorter than what is already here.
+  if (status === 416) return "restart";
   if (TRY_LATER_STATUSES.has(status) || isGatewayStatus(status)) return "wait";
   return status >= 500 ? "count" : "fail";
 }
