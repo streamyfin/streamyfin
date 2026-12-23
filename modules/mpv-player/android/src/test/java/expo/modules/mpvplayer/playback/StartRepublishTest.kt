@@ -15,6 +15,10 @@ import java.util.concurrent.TimeUnit
  * session extrapolated from the publish and ran ahead of the picture until the next pause,
  * under the drift republish's threshold, so apps that follow the session's position
  * (subtitle overlays, lock screen) stayed out of sync.
+ *
+ * A rate change is published from the clock at the change, but the player plays out its queued
+ * audio at the old rate first: after a hold-to-speed release at 2x the session settled ~0.5 s
+ * behind the picture until the next pause.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -27,7 +31,8 @@ class StartRepublishTest {
         override val isBuffering get() = buffering
         override val positionSeconds get() = position
         override val durationSeconds = 3600.0
-        override val playbackSpeed = 1.0
+        var speed = 1.0
+        override val playbackSpeed get() = speed
         override val nowPlaying: NowPlayingInfo? = null
         override val isNetworkSource = false
         override fun play() {}
@@ -88,6 +93,27 @@ class StartRepublishTest {
         tick(afterMs = 200, position = 599.0)
 
         assertEquals(599_000L, controller.publishedPositionMs)
+        controller.release()
+    }
+
+    // Hold-to-speed released at 2x.
+    @Test
+    fun theFirstTickThatMovesAtTheNewRateIsRepublished() {
+        target.speed = 2.0
+        resume()
+        tick(afterMs = 100, position = 10.04)
+        target.position = 20.0
+        target.speed = 1.0
+        controller.updatePlaybackState()
+        tick(afterMs = 0, position = 20.0)
+        tick(afterMs = 1000, position = 21.5)
+        assertEquals(20_000L, controller.publishedPositionMs)
+
+        tick(afterMs = 1000, position = 22.5)
+        assertEquals(22_500L, controller.publishedPositionMs)
+
+        tick(afterMs = 1000, position = 23.5)
+        assertEquals(22_500L, controller.publishedPositionMs)
         controller.release()
     }
 
