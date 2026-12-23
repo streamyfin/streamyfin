@@ -37,6 +37,7 @@ import {
 } from "@/test-utils/reanimated";
 import { VideoPlayer } from "@/utils/atoms/settings";
 import { markExpectedError } from "@/utils/errors";
+import { announcePageFromOutside } from "@/utils/pageFromOutside";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
 jest.mock(
@@ -1284,6 +1285,41 @@ describe("direct player stop report", () => {
         >[0]);
       });
     };
+
+    // The router takes the page out, and its removal is what stops the film:
+    // stopping here too would report it twice.
+    test("asks to leave before a page opened by a link or a notification", async () => {
+      await openPlayer();
+      const leaving = announcePageFromOutside();
+
+      expect(leaving).toBeInstanceOf(Promise);
+      expect(stopReports()).toHaveLength(0);
+
+      await leavePlayer();
+      await screen.unmount();
+      await expect(leaving).resolves.toBeUndefined();
+    });
+
+    test("stays for that page in picture in picture, and leaves once back", async () => {
+      await openPlayer();
+      await enterPictureInPicture();
+      expect(announcePageFromOutside()).toBeNull();
+      await enterPictureInPicture(false);
+      expect(announcePageFromOutside()).not.toBeNull();
+    });
+
+    test("stays for that page when another screen already covers it", async () => {
+      const navigation = jest
+        .requireMock("expo-router/react-navigation")
+        .useNavigation();
+      const isFocused = jest
+        .spyOn(navigation, "isFocused")
+        .mockReturnValue(false);
+      await openPlayer();
+
+      expect(announcePageFromOutside()).toBeNull();
+      isFocused.mockRestore();
+    });
 
     // Android suspends the report timeout while the activity is paused.
     test.each(["Start", "progress"])(

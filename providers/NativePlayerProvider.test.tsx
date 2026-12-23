@@ -28,6 +28,7 @@ import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
+import { announcePageFromOutside } from "@/utils/pageFromOutside";
 import {
   localSubtitleIndex,
   SUBTITLES_OFF,
@@ -4930,6 +4931,107 @@ describe("a player whose screen closed for picture in picture", () => {
     await act(() => player.closePictureInPicture());
 
     expect(player.isActive).toBe(true);
+  });
+});
+
+// Opened over a film, the page of a link or a notification was drawn under the
+// player, which played on over it.
+describe("a page opened by a link or a notification", () => {
+  /** What utils/nativeIntent.ts and the notification hook both do first. */
+  const openPage = async () => {
+    let leaving: ReturnType<typeof announcePageFromOutside> = null;
+    await act(async () => {
+      leaving = announcePageFromOutside();
+    });
+    await settle();
+    return leaving;
+  };
+  const stops = () =>
+    api.mock.history.post
+      .filter((request) => REPORTS[request.url ?? ""] === "stop")
+      .map((request) => JSON.parse(request.data))
+      .map(({ ItemId, PositionTicks }) => [ItemId, PositionTicks]);
+  let dismiss: jest.SpyInstance;
+
+  beforeEach(() => {
+    dismiss = jest.spyOn(nativePlayerMock, "dismissNativePlayer");
+  });
+  afterEach(() => {
+    mockSyncPlay.enabled = false;
+    mockSyncPlay.stopWatching.mockClear();
+  });
+
+  test("closes the player, with one stop where the film was", async () => {
+    await mount();
+    await open("item-1");
+    await act(async () =>
+      mockNative.emit("onProgress", {
+        position: 90,
+        duration: 1800,
+        progress: 0,
+        cacheSeconds: 0,
+      }),
+    );
+
+    // The player is no page of the router: nothing has to leave first.
+    expect(await openPage()).toBeNull();
+
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(mockNative.session).toBeNull();
+    expect(stops()).toEqual([["item-1", 900_000_000]]);
+  });
+
+  test("closes it once for two pages in a row", async () => {
+    await mount();
+    await open("item-1");
+    await openPage();
+    await openPage();
+
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(stops()).toHaveLength(1);
+  });
+
+  test("leaves a film in picture in picture playing", async () => {
+    await mount();
+    await open("item-1");
+    await act(async () =>
+      mockNative.emit("onPictureInPictureChange", { isActive: true }),
+    );
+    await openPage();
+
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(stops()).toEqual([]);
+  });
+
+  test("gives up a play still on its way, which would open over the page", async () => {
+    await mount();
+    holdNegotiations();
+    const pending = await start(() => play("item-1"));
+    await openPage();
+    await releaseNegotiations();
+    await act(async () => {
+      await pending.done;
+    });
+
+    expect(mockNative.presented).toEqual([]);
+  });
+
+  test("tells a SyncPlay group once that this device stopped watching", async () => {
+    await mount();
+    await open("item-1");
+    mockSyncPlay.enabled = true;
+    await openPage();
+
+    expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  // The native module closes whatever player is up, the Cast remote included.
+  test("leaves the Cast remote alone when no film plays here", async () => {
+    await mount();
+    await openPage();
+
+    expect(dismiss).not.toHaveBeenCalled();
   });
 });
 

@@ -196,6 +196,7 @@ import {
 import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBuffering";
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { onPageFromOutside } from "@/utils/pageFromOutside";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import {
   fetchAndParseSegments,
@@ -1957,6 +1958,25 @@ const NativePlayerProviderInner: React.FC<{
       void syncRef.current.stopWatching().catch(() => {});
     await dismissNativePlayer();
   }, []);
+
+  // The player is over the app: a page opened by a link or a notification would
+  // be drawn under the film, which played on.
+  useEffect(
+    () =>
+      onPageFromOutside(() => {
+        if (nativePipRef.current) return false;
+        // A play still on its way would open over the page.
+        ++playRequestTokenRef.current;
+        // The native dismiss closes the Cast remote too, which is not a film
+        // playing here.
+        if (!sessionRef.current) return false;
+        if (syncRef.current.enabled)
+          void syncRef.current.stopWatching().catch(() => {});
+        void dismissNativePlayer();
+        return false;
+      }),
+    [],
+  );
 
   /**
    * Same-item stream re-negotiation (tracks/bitrate), resuming in place.

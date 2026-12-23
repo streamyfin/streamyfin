@@ -28,6 +28,7 @@ import { storage } from "@/utils/mmkv";
 import { offerSettingsLinkOnce } from "@/utils/notificationPermissions";
 import { isPlainTap, notificationRoute } from "@/utils/notificationRoute";
 import { Notifications } from "@/utils/notifications";
+import { announcePageFromOutside } from "@/utils/pageFromOutside";
 
 /**
  * Asks for notifications once per install, and says whether they are allowed.
@@ -137,9 +138,14 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
           const url = notificationRoute(data);
 
           writeInfoLog(`Notification attempting to redirect to ${url}`);
-          if (url) {
-            latestRouter.current.push(url as never);
-          }
+          if (!url) return;
+          const open = () => latestRouter.current.push(url as never);
+          const playerGone = announcePageFromOutside();
+          if (!playerGone) return open();
+          // The player holds its removal until it has stopped: a page pushed
+          // before it is gone would be lost with it.
+          latestRouter.current.back();
+          void playerGone.then(open);
         },
       );
 

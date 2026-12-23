@@ -10,6 +10,7 @@ import {
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useNavigation } from "expo-router/react-navigation";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -136,6 +137,7 @@ import {
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { onPageFromOutside } from "@/utils/pageFromOutside";
 import {
   getEffectiveSubtitleMarginY,
   getEffectiveSubtitleScale,
@@ -1143,6 +1145,22 @@ export default function DirectPlayerPage() {
     setLeaving(true);
     repeat();
   });
+
+  // A page opened by a link or a notification goes where this one is, not over
+  // it. The removal above stops the film. Registered once: the page counts as
+  // gone when it is taken off.
+  const navigation = useNavigation();
+  const navigationRef = useRef(navigation);
+  navigationRef.current = navigation;
+  useEffect(
+    () =>
+      onPageFromOutside(
+        () =>
+          navigationRef.current.isFocused() &&
+          !pictureInPictureActiveRef.current,
+      ),
+    [],
+  );
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
