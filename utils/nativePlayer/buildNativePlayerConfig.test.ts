@@ -11,6 +11,7 @@ import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
+  buildMetadata,
   buildNativePlayerConfig,
   buildNativePlayerStrings,
 } from "./buildNativePlayerConfig";
@@ -919,4 +920,34 @@ describe("the native player's play button", () => {
     const strings = buildNativePlayerStrings(english.t);
     expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
   });
+});
+
+// The player's title bar left the number out for an episode with no season
+// number, and read "SnullE1100" when the server sent null.
+describe("the line under the player's title", () => {
+  test.each([
+    ["both numbers", 1, 2, "Example Show · S1E2"],
+    ["a special", 0, 2, "Example Show · S0E2"],
+    ["no season", undefined, 1100, "Example Show · E1100"],
+    ["a null season", null, 1100, "Example Show · E1100"],
+    ["no episode", 1, undefined, "Example Show"],
+    ["a null episode", 1, null, "Example Show"],
+    ["neither", undefined, undefined, "Example Show"],
+  ])(
+    "for an episode with %s",
+    (_name, ParentIndexNumber, IndexNumber, expected) => {
+      expect(
+        buildMetadata(
+          {
+            Id: "episode-1",
+            Type: "Episode",
+            SeriesName: "Example Show",
+            ParentIndexNumber,
+            IndexNumber,
+          },
+          api,
+        ).subtitle,
+      ).toBe(expected);
+    },
+  );
 });
