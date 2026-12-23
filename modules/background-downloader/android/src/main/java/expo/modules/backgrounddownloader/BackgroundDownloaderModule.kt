@@ -26,6 +26,13 @@ private data class QueuedDownload(
   val headers: Map<String, String>?
 )
 
+private data class PausedDownload(
+  val url: String,
+  val destinationPath: String?,
+  /** The task that was paused, if any. JS may still cancel by it before it hears of the pause. */
+  val taskId: Int? = null
+)
+
 class BackgroundDownloaderModule : Module() {
   companion object {
     private const val TAG = "BackgroundDownloader"
@@ -42,6 +49,14 @@ class BackgroundDownloaderModule : Module() {
   private val stateLock = Any()
   private val downloadTasks = mutableMapOf<Int, DownloadTaskInfo>()
   private val downloadQueue = mutableListOf<QueuedDownload>()
+  /// Paused downloads by item id. While any is here the queue is held, as on iOS. Only in memory:
+  /// after a process death JS hands each pause back with restorePausedDownload, and resuming finds
+  /// the .part file on its own.
+  private val pausedDownloads = mutableMapOf<String, PausedDownload>()
+  /// Counts the cancels of each paused item. A resume waits for the paused writer outside the
+  /// lock, and a cancel in that wait must stop it: otherwise it would start a transfer for an item
+  /// the user dropped, possibly next to a fresh start of the same item.
+  private val pauseCancels = mutableMapOf<String, Int>()
   private var taskIdCounter = 1
 
   @Volatile
@@ -75,7 +90,8 @@ class BackgroundDownloaderModule : Module() {
       "onDownloadProgress",
       "onDownloadComplete",
       "onDownloadError",
-      "onDownloadStarted"
+      "onDownloadStarted",
+      "onDownloadPaused"
     )
 
     OnCreate {
@@ -142,13 +158,120 @@ class BackgroundDownloaderModule : Module() {
 
     Function("cancelDownload") { taskId: Int ->
       Log.d(TAG, "Cancelling download: taskId=$taskId")
-      downloadManager.cancelDownload(taskId)
-
       synchronized(stateLock) {
+        downloadManager.cancelDownload(taskId)
         downloadTasks.remove(taskId)
+        // Native may have paused the task itself (connection lost) before JS heard of it, and JS
+        // cancels by the task id it still has. The pause must go too, or it holds the queue with
+        // no card left to resume or cancel it from.
+        pausedDownloads.entries.firstOrNull { it.value.taskId == taskId }?.let { (itemId, paused) ->
+          pausedDownloads.remove(itemId)
+          pauseCancels[itemId] = (pauseCancels[itemId] ?: 0) + 1
+          paused.destinationPath?.let { downloadManager.discardPartial(it) }
+        }
         // Process next item in queue after cancellation
         processNextInQueueLocked()
         syncServiceLocked()
+      }
+    }
+
+    // "kept", "discarded" (stopped, but it has to start again: a transcode) or "failed".
+    AsyncFunction("pauseDownload") { taskId: Int, promise: Promise ->
+      val result = synchronized(stateLock) {
+        val info = downloadTasks[taskId]
+        val itemId = info?.itemId
+        if (info == null || itemId == null) {
+          "failed"
+        } else {
+          when (val kept = downloadManager.pauseDownload(taskId)) {
+            null -> "failed"
+            else -> {
+              downloadTasks.remove(taskId)
+              pausedDownloads[itemId] = PausedDownload(info.url, info.destinationPath, taskId)
+              syncServiceLocked()
+              if (kept) "kept" else "discarded"
+            }
+          }
+        }
+      }
+      promise.resolve(result)
+    }
+
+    AsyncFunction("resumeDownload") { itemId: String, urlString: String, destinationPath: String?, metadata: Map<String, Any?>?, headers: Map<String, String>?, promise: Promise ->
+      try {
+        requireNotNull(destinationPath) { "no destination path" }
+        val cancelsBefore = synchronized(stateLock) { pauseCancels[itemId] ?: 0 }
+        // Outside the lock: the paused writer reports progress, which takes it, before it closes.
+        // A writer that does not close in time fails the resume rather than racing a second
+        // writer on the same .part: the pause stays, and JS can offer resume again.
+        check(downloadManager.awaitWriter(destinationPath)) { "previous writer is still closing" }
+        val taskId = synchronized(stateLock) {
+          check((pauseCancels[itemId] ?: 0) == cancelsBefore) { "cancelled while resuming" }
+          // No pause to resume — a cancel that landed before cancelsBefore was read has
+          // already removed it. Starting anyway would resurrect a cancelled item (and the
+          // started handler would cancel the new task without discarding its partial), so
+          // fail the resume instead: JS sees the record is gone and stays silent.
+          val paused = checkNotNull(pausedDownloads.remove(itemId)) { "no paused download to resume" }
+          try {
+            startDownloadLocked(urlString, destinationPath, itemId, headers, resume = true)
+          } catch (e: Exception) {
+            // Still paused: the queue stays held and JS keeps a card to resume or cancel from.
+            pausedDownloads[itemId] = paused
+            throw e
+          }
+        }
+        promise.resolve(taskId)
+      } catch (e: Exception) {
+        promise.reject("DOWNLOAD_ERROR", "Failed to resume download: ${e.message}", e)
+      }
+    }
+
+    // A pause JS still has but this process never saw (the pause map dies with the process).
+    // Reconciliation hands it back before re-enqueueing anything, so the queue stays held.
+    Function("restorePausedDownload") { itemId: String, urlString: String, destinationPath: String? ->
+      synchronized(stateLock) {
+        if (!pausedDownloads.containsKey(itemId)) {
+          pausedDownloads[itemId] = PausedDownload(urlString, destinationPath)
+        }
+      }
+    }
+
+    AsyncFunction("cancelPausedDownload") { itemId: String, destinationPath: String?, promise: Promise ->
+      try {
+        // The pause goes first, under the lock, so a resume that already passed its wait either
+        // lands before this (and is found as the active task below) or after (and finds its
+        // pause gone). A transfer a racing resume just started for this item is cancelled too:
+        // discarding its .part under a live writer would corrupt whatever comes next.
+        val (activeTaskId, path) = synchronized(stateLock) {
+          pauseCancels[itemId] = (pauseCancels[itemId] ?: 0) + 1
+          val paused = pausedDownloads.remove(itemId)
+          val active = downloadTasks.entries.firstOrNull { it.value.itemId == itemId }
+          // Removed from the task map NOW, before the writer wait: an interruption landing in
+          // between must find no task to pause, or it would resurrect a paused entry for a
+          // download JS has already cancelled -- holding the queue with no card to reach it by.
+          if (active != null) {
+            downloadTasks.remove(active.key)
+          }
+          active?.key to (paused?.destinationPath ?: destinationPath ?: active?.value?.destinationPath)
+        }
+        if (activeTaskId != null) {
+          downloadManager.cancelDownload(activeTaskId)
+        }
+        // Outside the lock, as in resume: the writer reports progress through it before closing.
+        // A writer that outlasts the wait is still discarded under, best effort: the alternative
+        // (keeping the pause alive) would strand a download JS has already cancelled.
+        if (path != null && !downloadManager.awaitWriter(path)) {
+          Log.w(TAG, "Paused writer still closing while its partial is discarded: itemId=$itemId")
+        }
+        synchronized(stateLock) {
+          // JS passes the path too: after a process death this map has forgotten the pause.
+          path?.let { downloadManager.discardPartial(it) }
+          processNextInQueueLocked()
+          syncServiceLocked()
+        }
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("DOWNLOAD_ERROR", "Failed to cancel paused download: ${e.message}", e)
       }
     }
 
@@ -164,10 +287,18 @@ class BackgroundDownloaderModule : Module() {
 
     Function("cancelAllDownloads") {
       Log.d(TAG, "Cancelling all downloads")
-      downloadManager.cancelAllDownloads()
+      // Under the lock: a resume past its writer wait takes this lock to start its transfer, and
+      // must land either before (and be cancelled here) or after (and find its pause gone).
+      // Lock order is stateLock, then the manager's callLock.
       synchronized(stateLock) {
+        downloadManager.cancelAllDownloads()
         downloadTasks.clear()
         downloadQueue.clear()
+        pausedDownloads.forEach { (itemId, paused) ->
+          pauseCancels[itemId] = (pauseCancels[itemId] ?: 0) + 1
+          paused.destinationPath?.let { downloadManager.discardPartial(it) }
+        }
+        pausedDownloads.clear()
       }
       stopDownloadService()
     }
@@ -197,7 +328,23 @@ class BackgroundDownloaderModule : Module() {
             queuedItem.destinationPath?.let { entry["destinationPath"] = it }
             entry
           }
-          running + queued
+          val paused = pausedDownloads.map { (itemId, pausedItem) ->
+            val entry = mutableMapOf<String, Any>(
+              "taskId" to -1,
+              "url" to pausedItem.url,
+              "itemId" to itemId,
+              "state" to "paused"
+            )
+            pausedItem.destinationPath?.let {
+              entry["destinationPath"] = it
+              // Whether a resume continues the bytes on disk: the same pair a resume needs.
+              // JS resets the card's progress when this is false, so a pause that kept
+              // nothing never shows a percentage the next resume cannot reach.
+              entry["kept"] = downloadManager.hasContinuablePartial(it)
+            }
+            entry
+          }
+          running + queued + paused
         }
         promise.resolve(downloads)
       } catch (e: Exception) {
@@ -210,7 +357,8 @@ class BackgroundDownloaderModule : Module() {
     urlString: String,
     destinationPath: String?,
     itemId: String?,
-    headers: Map<String, String>? = null
+    headers: Map<String, String>? = null,
+    resume: Boolean = false
   ): Int {
     val taskId = taskIdCounter++
 
@@ -231,30 +379,42 @@ class BackgroundDownloaderModule : Module() {
 
     Log.d(TAG, "Starting download: taskId=$taskId, url=${redactCredentials(urlString)}")
 
-    // Send started event
-    val payload = mutableMapOf<String, Any>(
-      "taskId" to taskId,
-      "url" to urlString
-    )
-    itemId?.let { payload["itemId"] = it }
-    sendEvent("onDownloadStarted", payload)
-
-    // Start the download with OkHttp
-    downloadManager.startDownload(
+    // Start the download with OkHttp. A synchronous throw here (an invalid URL or header) must
+    // not leave the registered task behind: nothing would ever remove it, and the queue would
+    // wait on a transfer that does not exist. The started event goes out only after the call is
+    // enqueued: announcing a task that never started left JS marking the download downloading
+    // (and, on a failed resume, having lost its paused record to resume from).
+    try {
+      downloadManager.startDownload(
       taskId = taskId,
       url = urlString,
       destinationPath = destinationPath,
       headers = headers,
+      resume = resume,
       onProgress = { bytesWritten, totalBytes ->
-        handleProgress(taskId, bytesWritten, totalBytes)
+        handleProgress(taskId, itemId, bytesWritten, totalBytes)
       },
       onComplete = { filePath ->
         handleDownloadComplete(taskId, filePath)
       },
       onError = { error ->
         handleError(taskId, error)
+      },
+      onInterrupted = { reason, kept ->
+        handleInterrupted(taskId, reason, kept)
       }
-    )
+      )
+      val payload = mutableMapOf<String, Any>(
+        "taskId" to taskId,
+        "url" to urlString
+      )
+      itemId?.let { payload["itemId"] = it }
+      sendEvent("onDownloadStarted", payload)
+    } catch (e: Exception) {
+      downloadTasks.remove(taskId)
+      syncServiceLocked()
+      throw e
+    }
 
     return taskId
   }
@@ -269,6 +429,12 @@ class BackgroundDownloaderModule : Module() {
     // Check if there are active downloads (one at a time)
     if (downloadTasks.isNotEmpty()) {
       Log.d(TAG, "Active downloads in progress (${downloadTasks.size}), waiting...")
+      return -1
+    }
+
+    // A paused download holds the queue until it is resumed or cancelled
+    if (pausedDownloads.isNotEmpty()) {
+      Log.d(TAG, "Queue held behind ${pausedDownloads.size} paused download(s)")
       return -1
     }
 
@@ -287,17 +453,18 @@ class BackgroundDownloaderModule : Module() {
 
   // Called from OkHttp dispatcher threads.
 
-  private fun handleProgress(taskId: Int, bytesWritten: Long, totalBytes: Long) {
+  private fun handleProgress(taskId: Int, itemId: String?, bytesWritten: Long, totalBytes: Long) {
     val progress = if (totalBytes > 0) {
       bytesWritten.toDouble() / totalBytes.toDouble()
     } else {
       0.0
     }
 
-    val taskInfo = synchronized(stateLock) { downloadTasks[taskId] }
-
-    // Update notification
-    if (taskInfo != null) {
+    // The item id is the caller's, captured when the download was started, not looked up in the
+    // task map: the manager reports progress while holding its call lock, and taking the state
+    // lock here would be the reverse of the order every pause path takes them in. It also keeps
+    // the event correlated when a pause has just removed the task.
+    if (itemId != null) {
       val progressPercent = (progress * 100).toInt()
       downloadService?.updateProgress("Downloading video", progressPercent)
     }
@@ -308,7 +475,7 @@ class BackgroundDownloaderModule : Module() {
       "totalBytes" to totalBytes,
       "progress" to progress
     )
-    taskInfo?.itemId?.let { payload["itemId"] = it }
+    itemId?.let { payload["itemId"] = it }
     sendEvent("onDownloadProgress", payload)
   }
 
@@ -361,6 +528,37 @@ class BackgroundDownloaderModule : Module() {
       processNextInQueueLocked()
       syncServiceLocked()
     }
+  }
+
+  /**
+   * The connection dropped and the manager kept the bytes: the download becomes a pause, as if the
+   * user had tapped it, so it holds the queue (nothing else would get through offline either) and
+   * resumes from where it stopped. Downloads with no item id have no pause to come back to, so
+   * they fail as before.
+   */
+  private fun handleInterrupted(taskId: Int, reason: String, kept: Boolean) {
+    val (info, itemId) = synchronized(stateLock) {
+      val info = downloadTasks[taskId] ?: return
+      val itemId = info.itemId
+      if (itemId != null) {
+        downloadTasks.remove(taskId)
+        pausedDownloads[itemId] = PausedDownload(info.url, info.destinationPath, taskId)
+        syncServiceLocked()
+      }
+      info to itemId
+    }
+
+    if (itemId == null) {
+      info.destinationPath?.let { downloadManager.discardPartial(it) }
+      handleError(taskId, reason)
+      return
+    }
+
+    Log.w(TAG, "Connection lost, download paused: taskId=$taskId, reason=$reason, kept=$kept")
+    sendEvent(
+      "onDownloadPaused",
+      mapOf("taskId" to taskId, "itemId" to itemId, "reason" to "connection", "kept" to kept)
+    )
   }
 
   /** Assumes `stateLock` is held. */

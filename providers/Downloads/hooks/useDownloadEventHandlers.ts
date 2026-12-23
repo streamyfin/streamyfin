@@ -9,10 +9,15 @@ import {
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
+  DownloadPausedEvent,
   DownloadProgressEvent,
   DownloadStartedEvent,
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
+import {
+  expectedDownloadSize,
+  isTruncatedDownload,
+} from "@/utils/downloadSize";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import {
   classifyDownloadError,
@@ -32,6 +37,11 @@ import {
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
+import {
+  forgetProgress,
+  latestProgress,
+  rememberProgress,
+} from "../progressCache";
 import type { JobStatus } from "../types";
 import { filePathToUri, getDownloadToastId } from "../utils";
 import {
@@ -76,7 +86,8 @@ export function useDownloadEventHandlers({
         const itemId = event.itemId;
         if (!itemId) return;
 
-        if (!getPendingDownload(itemId)) {
+        const record = getPendingDownload(itemId);
+        if (!record) {
           // The record is saved before the download is handed to native, so a video download
           // that starts without one was cancelled while native was starting it. That cancel
           // only had the queue to try, and the download was no longer in it.
@@ -84,19 +95,112 @@ export function useDownloadEventHandlers({
           return;
         }
 
+        // A started event that replaces a task the record still calls downloading is a
+        // restart (iOS starts over when saved resume data no longer matches): the old task's
+        // progress does not describe the new file, so the card starts from zero. A resume of a
+        // paused record keeps its progress -- its resume data continues those bytes.
+        const restarted =
+          record.status === "downloading" &&
+          record.taskId !== undefined &&
+          record.taskId !== event.taskId;
+
         updatePendingDownload(itemId, {
           status: "downloading",
           taskId: event.taskId,
+          ...(restarted ? { progress: 0, bytesDownloaded: 0 } : {}),
         });
-        updateProcess(itemId, { status: "downloading", startTime: new Date() });
+        updateProcess(itemId, {
+          status: "downloading",
+          startTime: new Date(),
+          // A resumed transfer's first stall window runs from now, not from whenever the
+          // previous task last progressed (which the stall check prefers over startTime).
+          lastProgressUpdateTime: new Date(),
+          ...(restarted
+            ? { progress: 0, bytesDownloaded: 0, speed: undefined }
+            : {}),
+        });
       },
     );
 
     return () => startedSub.remove();
   }, [updateProcess]);
 
+  // Native paused a download itself: the connection dropped. The card turns into a paused one
+  // with its progress, where the error path used to delete the partial file.
+  useEffect(() => {
+    const pausedSub = BackgroundDownloader.addPausedListener(
+      (event: DownloadPausedEvent) => {
+        const itemId = event.itemId;
+        if (!itemId) return;
+
+        const record = getPendingDownload(itemId);
+        // Another transfer of the item, or one cancelled since.
+        if (
+          !record ||
+          (record.taskId !== undefined && record.taskId !== event.taskId)
+        ) {
+          return;
+        }
+
+        // Not kept: iOS could not save the resume data, so resuming starts from the first byte
+        // and the card must not promise the old percentage.
+        const cached = latestProgress(itemId, event.taskId);
+        const latest = event.kept
+          ? cached
+          : { progress: 0, bytesDownloaded: 0 };
+        updatePendingDownload(itemId, {
+          status: "paused",
+          taskId: undefined,
+          interruptedTaskId: event.taskId,
+          progress: latest?.progress ?? record.progress,
+          bytesDownloaded: latest?.bytesDownloaded ?? record.bytesDownloaded,
+          estimatedTotalSizeBytes:
+            cached?.estimatedTotalSizeBytes ?? record.estimatedTotalSizeBytes,
+        });
+        updateProcess(itemId, {
+          status: "paused",
+          speed: undefined,
+          ...(event.kept ? {} : { progress: 0, bytesDownloaded: 0 }),
+        });
+        clearSpeedData(itemId);
+        forgetProgress(itemId);
+        toast.info(
+          t(
+            event.reason === "stale"
+              ? "home.downloads.toasts.download_paused_stale"
+              : event.kept
+                ? "home.downloads.toasts.download_paused_connection_lost"
+                : "home.downloads.toasts.download_paused_connection_lost_restart",
+            { item: record.item.Name },
+          ),
+          { id: getDownloadToastId(itemId) },
+        );
+      },
+    );
+
+    return () => pausedSub.remove();
+  }, [updateProcess, t]);
+
   // Track last logged progress per process to avoid spam
   const lastLoggedProgress = useRef<Map<string, number>>(new Map());
+
+  // The delayed card removals below fire seconds after the event that scheduled them, against
+  // whatever processes the latest render holds: a mirror ref lets them check the card still
+  // shows the attempt that scheduled them (an error card's removal must not take a restarted
+  // download's card with it, keyed only by the shared item id).
+  const processesRef = useRef(processes);
+  useEffect(() => {
+    processesRef.current = processes;
+  }, [processes]);
+  // The terminal paths above remove the pending record before scheduling: a record present at
+  // fire time is a restarted attempt's, and a card present in any other status is too --
+  // either way the delayed removal is no longer this attempt's to make.
+  const removeIfStatus = (itemId: string, status: JobStatus["status"]) => {
+    if (getPendingDownload(itemId)) return;
+    const current = processesRef.current.find((p) => p.id === itemId);
+    if (current && current.status !== status) return;
+    removeProcess(itemId);
+  };
 
   // Handle download progress events
   useEffect(() => {
@@ -185,6 +289,13 @@ export function useDownloadEventHandlers({
           lastLoggedProgress.current.set(processId, progress);
         }
 
+        rememberProgress(processId, {
+          taskId: event.taskId,
+          progress,
+          bytesDownloaded: event.bytesWritten,
+          estimatedTotalSizeBytes: estimatedTotalBytes,
+        });
+
         // Update state (native layer already throttles events to every 500ms)
         updateProcess(processId, {
           progress,
@@ -228,6 +339,58 @@ export function useDownloadEventHandlers({
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
           );
 
+          // A length-less stream that ends early (the server stalls, the
+          // stream is cut after its header) is indistinguishable from a
+          // complete one to the native layer, which reports completion with
+          // only the container header on disk. Anything far below the
+          // expected size is that early end: fail the download and delete
+          // the file instead of finalizing an unplayable one.
+          const expectedBytes = expectedDownloadSize(
+            record.mediaSource,
+            record.maxBitrate?.value,
+            record.item.RunTimeTicks,
+          );
+          if (isTruncatedDownload(videoFileSize, expectedBytes)) {
+            logAndCaptureError(
+              "Downloaded file is far smaller than expected",
+              new Error(
+                `Truncated download: ${videoFileSize} of ~${expectedBytes} bytes`,
+              ),
+              { itemType: record.item?.Type },
+            );
+            removePendingDownload(itemId);
+            deletePendingDownloadFiles(record);
+            updateProcess(itemId, { status: "error" });
+            clearSpeedData(itemId);
+            forgetProgress(itemId);
+            const notificationContent = getNotificationContent(
+              record.item,
+              t,
+              downloadFailureReason(
+                "unexpected end of stream",
+                !!record.mediaSource.TranscodingUrl,
+              ),
+            );
+            const notified = await sendDownloadNotification(
+              notificationContent.title,
+              notificationContent.body,
+            );
+            const toastId = getDownloadToastId(itemId);
+            if (notified) {
+              toast.dismiss(toastId);
+            } else {
+              toast.error(notificationContent.title, {
+                id: toastId,
+                description: notificationContent.body,
+                duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+              });
+            }
+            setTimeout(() => {
+              removeIfStatus(itemId, "error");
+            }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+            return;
+          }
+
           // In-memory process may carry a live isTranscoding signal derived from progress events;
           // finalize falls back to the media source when it is gone (e.g. after a relaunch).
           const process = processes.find((p) => p.id === itemId);
@@ -253,10 +416,11 @@ export function useDownloadEventHandlers({
 
           // Clean up speed data when download completes
           clearSpeedData(itemId);
+          forgetProgress(itemId);
 
           // Remove process after short delay
           setTimeout(() => {
-            removeProcess(itemId);
+            removeIfStatus(itemId, "completed");
           }, 2000);
         } catch (error) {
           // A download that finished on disk gets discarded here — one of
@@ -269,6 +433,7 @@ export function useDownloadEventHandlers({
           removePendingDownload(itemId);
           updateProcess(itemId, { status: "error" });
           clearSpeedData(itemId);
+          forgetProgress(itemId);
           removeProcess(itemId);
         }
       },
@@ -286,6 +451,12 @@ export function useDownloadEventHandlers({
 
         const record = getPendingDownload(itemId);
         if (!record) return;
+
+        // Another transfer of the item (cancelled and restarted): deleting by item id would
+        // take the new record and its files with it, as the completion handler guards against.
+        if (record.taskId !== undefined && record.taskId !== event.taskId) {
+          return;
+        }
 
         // User-environment failures stay in the local log; the rest is
         // reported once per distinct error per session, however many queued
@@ -306,6 +477,7 @@ export function useDownloadEventHandlers({
 
         // Clean up speed data
         clearSpeedData(itemId);
+        forgetProgress(itemId);
 
         const notificationContent = getNotificationContent(
           record.item,
@@ -334,7 +506,7 @@ export function useDownloadEventHandlers({
 
         // Remove process after short delay
         setTimeout(() => {
-          removeProcess(itemId);
+          removeIfStatus(itemId, "error");
         }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
       },
     );

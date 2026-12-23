@@ -9,6 +9,24 @@ export function normalizeHttpBaseUrl(url: string): string {
 }
 
 /**
+ * How specific a base URL is, for choosing between several saved servers that
+ * all match a URL: the length of the canonical base path. The path, not the
+ * whole URL string, decides — an explicit default port
+ * (`https://example.test:443`) must not outrank a subpath
+ * (`https://example.test/a`), and host spelling (case, default ports) is
+ * canonicalized away by URL parsing, while the matched address itself is
+ * kept unchanged for credential lookup.
+ */
+export function baseUrlSpecificity(baseUrl: string): number {
+  try {
+    return new URL(normalizeHttpBaseUrl(baseUrl)).pathname.replace(/\/+$/, "")
+      .length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Whether `url` is served by `baseUrl` — same origin, and below the base path
  * when the base URL has one (a reverse proxy may host Jellyfin under /jellyfin).
  *
