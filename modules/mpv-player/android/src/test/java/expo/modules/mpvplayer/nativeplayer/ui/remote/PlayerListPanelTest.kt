@@ -25,6 +25,7 @@ import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRowRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import expo.modules.mpvplayer.nativeplayer.TalkBackCursor
 import expo.modules.mpvplayer.nativeplayer.audio.AudioPlayerSession
 import java.time.Duration
 import kotlin.math.abs
@@ -432,9 +433,12 @@ class PlayerListPanelTest {
             return node("Add a bookmark").config[SemanticsProperties.Text].map { it.text }
         }
 
-        val first = saysAt(10.0)
-        assertEquals(listOf("Add a bookmark", "0:10"), first)
-        for (second in listOf(11.0, 12.0, 13.0)) assertEquals("at $second", first, saysAt(second))
+        saysAt(10.0)
+        // Until TalkBack's cursor comes, it is where the playback is.
+        val first = saysAt(12.0)
+        assertEquals(listOf("Add a bookmark", "0:12"), first)
+        TalkBackCursor.moveTo(root() as ViewRootForTest, node("Add a bookmark"))
+        for (second in listOf(13.0, 14.0, 15.0)) assertEquals("at $second", first, saysAt(second))
         // A skip is said at once.
         assertEquals(listOf("Add a bookmark", "0:40"), saysAt(40.0))
     }

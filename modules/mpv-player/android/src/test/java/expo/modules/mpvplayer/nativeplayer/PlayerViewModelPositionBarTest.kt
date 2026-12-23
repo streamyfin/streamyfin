@@ -24,9 +24,9 @@ class PlayerViewModelPositionBarTest {
         val engine = RemoteOnlyEngine()
         val viewModel = viewModelAt(100.0, engine)
 
-        assertTrue(viewModel.adjustPosition(toward = 130f))
+        assertTrue(viewModel.adjustPosition(toward = 130f, said = 100.0))
         viewModel.onPositionChanged(100.0, duration = 600.0, cacheSeconds = 0.0)
-        assertTrue(viewModel.adjustPosition(toward = 40f))
+        assertTrue(viewModel.adjustPosition(toward = 40f, said = 100.0))
 
         assertEquals(
             listOf(
@@ -45,37 +45,20 @@ class PlayerViewModelPositionBarTest {
             val engine = RemoteOnlyEngine()
             val viewModel = viewModelAt(positionSec, engine)
 
-            assertEquals(published, viewModel.positionBarValue)
-            assertFalse(viewModel.adjustPosition(toward = published))
+            assertEquals(published, viewModel.positionBarValue(positionSec))
+            assertFalse(viewModel.adjustPosition(toward = published, said = positionSec))
             assertEquals("at $positionSec", emptyList<String>(), engine.seeks)
         }
     }
 
-    // While it plays the bar says where it was up to a minute ago: a step counts from what it said, not from there.
+    // Under TalkBack's cursor the bar says where it was up to a minute ago: a step's way counts from what it said.
     @Test
     fun anAdjustmentCountsFromWhatTheBarSaid() {
         val engine = RemoteOnlyEngine()
-        val viewModel = viewModelAt(100.0, engine)
-        viewModel.onPauseChanged(isPaused = false)
-        (101..115).forEach { viewModel.onPositionChanged(it.toDouble(), duration = 600.0, cacheSeconds = 0.0) }
+        val viewModel = viewModelAt(115.0, engine)
 
-        assertEquals(100f, viewModel.positionBarValue)
-        assertTrue(viewModel.adjustPosition(toward = 110f))
+        assertTrue(viewModel.adjustPosition(toward = 110f, said = 100.0))
 
         assertEquals(listOf("seekTo ${115.0 + viewModel.uiOptions.seekForwardSec}"), engine.seeks)
-        assertEquals((115.0 + viewModel.uiOptions.seekForwardSec).toFloat(), viewModel.positionBarValue)
-    }
-
-    @Test
-    fun theBarSaysANewTimeOnceAMinute() {
-        val viewModel = viewModelAt(100.0, RemoteOnlyEngine())
-        viewModel.onPauseChanged(isPaused = false)
-
-        val said = (101..225).map {
-            viewModel.onPositionChanged(it.toDouble(), duration = 600.0, cacheSeconds = 0.0)
-            viewModel.positionBarValue
-        }
-
-        assertEquals(listOf(100f, 160f, 220f), said.distinct())
     }
 }

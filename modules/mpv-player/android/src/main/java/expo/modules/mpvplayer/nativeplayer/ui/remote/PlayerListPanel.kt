@@ -91,6 +91,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -115,8 +117,9 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.ui.DestructiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.LocalPlayerActiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
+import expo.modules.mpvplayer.nativeplayer.ui.cursorTag
 import expo.modules.mpvplayer.nativeplayer.ui.formatTimeSec
-import expo.modules.mpvplayer.nativeplayer.ui.spokenAs
+import expo.modules.mpvplayer.nativeplayer.ui.rememberSpokenPosition
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -132,6 +135,7 @@ private val TextSize = PlayerConstants.LIST_TEXT_SP.sp
 private val TitleSize = PlayerConstants.LIST_TITLE_SP.sp
 private val BodySize = PlayerConstants.LIST_BODY_SP.sp
 private val Target = PlayerConstants.REMOTE_BUTTON_SMALL_DP.dp
+private const val POSITION_ROW = "player-list-position"
 
 @Composable
 private fun accent(): Color = LocalPlayerActiveColor.current ?: RemoteActiveColor
@@ -456,6 +460,8 @@ private fun ActionRow(viewModel: PlayerViewModel, action: PlayerListActionRow, o
         .fillMaxWidth()
         .heightIn(min = RowHeight)
         .clickable(role = Role.Button, onClick = onClick)
+        // The cursor stops on the row, the time is a part of what it says.
+        .semantics { if (action.showsPosition) cursorTag(POSITION_ROW) }
         .padding(horizontal = SideMargin),
 ) {
     Boxed(Icons.Default.Add, accent())
@@ -470,7 +476,11 @@ private fun ActionRow(viewModel: PlayerViewModel, action: PlayerListActionRow, o
 @Composable
 private fun Position(viewModel: PlayerViewModel) {
     val text by remember(viewModel) { derivedStateOf { formatTimeSec(viewModel.displayPosition) } }
-    Text(text, color = Secondary, fontSize = TextSize, maxLines = 1, modifier = Modifier.spokenAs(formatTimeSec(viewModel.spokenPosition)))
+    val said by rememberSpokenPosition(viewModel, POSITION_ROW)
+    Text(
+        text, color = Secondary, fontSize = TextSize, maxLines = 1,
+        modifier = Modifier.clearAndSetSemantics { this.text = AnnotatedString(formatTimeSec(said)) },
+    )
 }
 
 /** The bar again, under the current row's title. Only its drawing follows the clock. */

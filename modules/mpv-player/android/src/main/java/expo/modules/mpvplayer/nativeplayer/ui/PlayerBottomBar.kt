@@ -118,8 +118,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
     }
 
     val duration = viewModel.duration
-    val position = if (viewModel.isScrubbing) viewModel.scrubPosition else viewModel.displayPosition
-    val spoken = viewModel.spokenPosition
+    val position = viewModel.barPosition
     val progress = if (duration > 0) (position / duration).coerceIn(0.0, 1.0) else 0.0
     val cacheProgress = if (duration > 0) ((position + viewModel.cacheSeconds) / duration).coerceIn(0.0, 1.0) else 0.0
 
@@ -170,7 +169,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.spokenAs(formatTimeSec(spoken))
+                modifier = Modifier.spokenAs("player-elapsed", viewModel, ::formatTimeSec)
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -207,15 +206,22 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.spokenAs(timeAt(spoken))
+                    modifier = Modifier.spokenAs("player-remaining", viewModel, ::timeAt)
                 )
             }
         }
     }
 }
 
-/** What TalkBack reads of a time that moves each second: it reads a text again when it changes under its cursor. */
-internal fun Modifier.spokenAs(time: String) = clearAndSetSemantics { text = AnnotatedString(time) }
+/** What TalkBack reads of a time that moves each second: see [rememberSpokenPosition]. */
+@Composable
+private fun Modifier.spokenAs(tag: String, viewModel: PlayerViewModel, time: (Double) -> String): Modifier {
+    val said by rememberSpokenPosition(viewModel, tag)
+    return clearAndSetSemantics {
+        text = AnnotatedString(time(said))
+        cursorTag(tag)
+    }
+}
 
 @Composable
 private fun ScrubberBar(
@@ -241,6 +247,7 @@ private fun ScrubberBar(
     }
 
     val lengthSec = duration.toFloat().coerceAtLeast(0f)
+    val said by rememberSpokenPosition(viewModel, "player-position")
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -248,9 +255,10 @@ private fun ScrubberBar(
             // One node for TalkBack: the bar's name, the elapsed time, and a skip step per adjustment.
             .clearAndSetSemantics {
                 contentDescription = viewModel.playbackPositionLabel
-                stateDescription = formatTimeSec(viewModel.spokenPosition)
-                progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue, 0f..lengthSec)
-                if (enabled) setProgress { viewModel.adjustPosition(toward = it) } else disabled()
+                cursorTag("player-position")
+                stateDescription = formatTimeSec(said)
+                progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue(said), 0f..lengthSec)
+                if (enabled) setProgress { viewModel.adjustPosition(toward = it, said = said) } else disabled()
             },
         contentAlignment = Alignment.CenterStart
     ) {

@@ -197,10 +197,12 @@ object PlayerConstants {
     /** How long a pause nobody asked for here lasts before the play button is named after it: longer than a voice
      *  naming the button. */
     const val SPOKEN_PAUSE_DELAY_MS = 3_000L
-    /** The bar says a new time after this much playback, or at once past a jump: less than the shortest skip (5 s),
-     *  more than the step between a position shown and the next one reported. */
+    /** Under TalkBack's cursor, the bar says a new time after this much playback, or at once past a jump: less than the
+     *  shortest skip (5 s), more than the step between a position shown and the next one reported. */
     const val SPOKEN_POSITION_STEP_SEC = 60.0
     const val SPOKEN_POSITION_JUMP_SEC = 4.0
+    /** How often a time held under TalkBack's cursor looks whether the cursor left. */
+    const val SPOKEN_CURSOR_CHECK_MS = 250L
 
     // The audio screen's own places. Twins: audio* in PlayerConstants.swift.
     /** Between the titles and the heart on their right. */

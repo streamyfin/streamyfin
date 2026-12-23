@@ -143,11 +143,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
      * pauses a book: following that pause, the name was read again and the book never moved on. A pause asked for here
      * changes it at once, another one once it has lasted. Twin: useSpokenPlaying.ts, for the mini player.
      */
-    private var spokenPlaying by mutableStateOf(false)
+    var spokenPlaying by mutableStateOf(false)
+        private set
+    /** Until it plays on: the pause was asked for here. */
+    var pauseAsked by mutableStateOf(false)
+        private set
     private var spokenPlayingJob: Job? = null
 
     private fun namePlayButton(playing: Boolean) {
         spokenPlayingJob?.cancel()
+        if (playing) pauseAsked = false
         if (playing || !spokenPlaying) {
             spokenPlaying = playing
         } else {
@@ -160,7 +165,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         spokenPlayingJob = scope.launch {
             delay(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
             spokenPlaying = isPlaying
-            followSpokenPosition()
+            if (isPlaying) pauseAsked = false
         }
     }
 
@@ -168,7 +173,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     val playPauseLabel: String
         get() = if (spokenPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
 
-    /** The position bar's name for TalkBack; its state is the elapsed time, [spokenPosition]. */
+    /** The position bar's name for TalkBack; its state is the elapsed time. */
     val playbackPositionLabel: String
         get() = strings.get("playbackPosition", "Playback position")
 
@@ -222,28 +227,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var isBuffering by mutableStateOf(true)
     var isReadyToSeek by mutableStateOf(false)
     var duration by mutableDoubleStateOf(0.0)
-    private var shownPosition by mutableDoubleStateOf(0.0)
-    var displayPosition: Double
-        get() = shownPosition
-        set(value) {
-            val jumped = abs(value - shownPosition) > PlayerConstants.SPOKEN_POSITION_JUMP_SEC
-            shownPosition = value
-            followSpokenPosition(jumped)
-        }
-
-    // Where TalkBack is told playback is: exact while paused and after a skip, else up to a minute old, for the same
-    // reason as the play button's name.
-    private var heldPosition by mutableDoubleStateOf(0.0)
-
-    private fun followSpokenPosition(jumped: Boolean = false) {
-        if (!spokenPlaying || jumped || abs(shownPosition - heldPosition) >= PlayerConstants.SPOKEN_POSITION_STEP_SEC) {
-            heldPosition = shownPosition
-        }
-    }
-
-    /** The position the bar and its times give TalkBack; under a finger, the finger's. */
-    val spokenPosition: Double
-        get() = if (isScrubbing) scrubPosition else heldPosition
+    var displayPosition by mutableDoubleStateOf(0.0)
+    /** The position the bar shows: under a finger, the finger's. */
+    val barPosition: Double
+        get() = if (isScrubbing) scrubPosition else displayPosition
     var cacheSeconds by mutableDoubleStateOf(0.0)
     /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
     var speed by mutableDoubleStateOf(1.0)
@@ -811,6 +798,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         haptic()
         if (isPlaying) {
             spokenPlaying = false
+            pauseAsked = true
             // Named again after what plays on, if the pause is refused.
             settlePlayButtonName()
             pause()
@@ -868,16 +856,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekTo(target)
     }
 
-    /** The value the position bar publishes to TalkBack: [spokenPosition], as a Float, within the length. */
-    val positionBarValue: Float
-        get() = spokenPosition.toFloat()
-            .coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
+    /** The value the position bar publishes to TalkBack for [position]: a Float, within the length. */
+    fun positionBarValue(position: Double): Float =
+        position.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
 
     /** TalkBack's adjustment of the position bar: one skip step toward the value it asks for, as VoiceOver's
-     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. */
-    fun adjustPosition(toward: Float): Boolean {
+     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. [said] is the position the bar
+     *  last gave TalkBack. */
+    fun adjustPosition(toward: Float, said: Double): Boolean {
         // Compared as the bar published it: a Float within the length, never the Double it came from.
-        val current = positionBarValue
+        val current = positionBarValue(said)
         if (toward == current) return false
         seekBy(if (toward > current) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
         return true

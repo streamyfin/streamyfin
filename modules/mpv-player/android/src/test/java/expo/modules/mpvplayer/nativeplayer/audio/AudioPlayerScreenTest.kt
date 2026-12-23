@@ -19,6 +19,7 @@ import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
 import expo.modules.mpvplayer.nativeplayer.RemoteTechnicalLineRecord
+import expo.modules.mpvplayer.nativeplayer.TalkBackCursor
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -108,11 +109,16 @@ class AudioPlayerScreenTest {
 
     private fun bar() = node(session.viewModel.playbackPositionLabel).config
 
-    /** What TalkBack holds of the bar and of the two times under it: any of it changing under its cursor is read out. */
+    /** What TalkBack holds of the bar, then of each of the two times under it: a change under its cursor is read out. */
     private fun barSays() = listOf(
-        bar().getOrNull(SemanticsProperties.StateDescription),
-        bar().getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current,
-    ) + nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }.filter { Regex("-?[\\d:]+").matches(it) }
+        listOf(bar().getOrNull(SemanticsProperties.StateDescription), bar().getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current),
+    ) + times().map { it.config[SemanticsProperties.Text].map { text -> text.text } }
+
+    private fun times() = nodes().filter { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("-?[\\d:]+").matches(it.text) }
+    }
+
+    private fun cursorTo(node: SemanticsNode) = TalkBackCursor.moveTo(root() as ViewRootForTest, node)
 
     private fun at(positionSec: Double, playing: Boolean = true) {
         session.update(config {
@@ -122,30 +128,94 @@ class AudioPlayerScreenTest {
         PlayerTestLooper.run()
     }
 
+    // Someone who comes to the bar hears where the playback is, not where it was up to a minute ago.
+    @Test
+    fun theBarAndItsTimesFollowThePlaybackUntilTheCursorComes() {
+        at(10.0)
+        cursorTo(node("Pause"))
+        for (second in 11..47) at(second.toDouble())
+        assertEquals(listOf(listOf<Any?>("0:47", 47f), listOf("0:47"), listOf("-3:13")), barSays())
+    }
+
     // TalkBack's voice pauses a book: a time read again each second under its cursor kept the book from moving on.
     @Test
-    fun theBarSaysNothingNewWhileItPlaysOn() {
-        at(10.0)
-        val first = barSays()
-        assertEquals(listOf<Any?>("0:10", 10f, "0:10", "-3:50"), first)
-        // The position steps back a little as the book resumes.
-        for (second in listOf(11.0, 12.0, 13.0, 12.4, 14.0, 16.0, 17.0, 18.0)) {
-            at(second)
-            assertEquals("at $second", first, barSays())
+    fun whatIsUnderTheCursorSaysNothingNewWhileItPlaysOn() {
+        repeat(3) { index ->
+            at(100.0)
+            at(10.0)
+            cursorTo(if (index == 0) node(session.viewModel.playbackPositionLabel) else times()[index - 1])
+            val first = barSays()
+            assertEquals(listOf(listOf<Any?>("0:10", 10f), listOf("0:10"), listOf("-3:50")), first)
+            // The position steps back a little as the book resumes.
+            for (second in listOf(11.0, 12.0, 13.0, 12.4, 14.0, 16.0, 17.0, 18.0)) {
+                at(second)
+                assertEquals("$index at $second", first[index], barSays()[index])
+            }
+            // The two others are not under it.
+            assertEquals(listOf(listOf<Any?>("0:18", 18f), listOf("0:18"), listOf("-3:42")).filterIndexed { i, _ -> i != index },
+                barSays().filterIndexed { i, _ -> i != index })
         }
     }
 
+    // Naming the bar takes a voice longer than the delay that makes a pause a real one: the time was then said again, twice.
     @Test
-    fun theBarSaysWhereASkipOrAPauseLeftIt() {
+    fun theBarSaysNothingNewWhileAVoiceNamesIt() {
         at(10.0)
+        cursorTo(node(session.viewModel.playbackPositionLabel))
+        val first = barSays().first()
+        at(11.2)
+        at(11.2, playing = false)
+        pass(2 * PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
+        assertEquals(first, barSays().first())
+        at(10.9)
+        assertEquals(first, barSays().first())
+        at(12.0)
+        assertEquals(first, barSays().first())
+    }
+
+    // The voice that names the next element pauses the book: nothing moves any more, and the bar must still catch up.
+    @Test
+    fun theBarCatchesUpWhenTheCursorLeavesIt() {
+        at(10.0)
+        cursorTo(node(session.viewModel.playbackPositionLabel))
+        for (second in 11..50) at(second.toDouble())
+        cursorTo(node("Pause"))
+        at(50.0, playing = false)
+        pass(500)
+        PlayerTestLooper.run()
+        assertEquals("0:50", barSays().first().first())
+    }
+
+    @Test
+    fun theBarSaysANewTimeUnderTheCursorOnceAMinute() {
+        at(10.0)
+        cursorTo(node(session.viewModel.playbackPositionLabel))
+        val said = (11..135).map {
+            at(it.toDouble())
+            barSays().first().first()
+        }
+        assertEquals(listOf<Any?>("0:10", "1:10", "2:10"), said.distinct())
+    }
+
+    @Test
+    fun theBarSaysUnderTheCursorWhereASkipOrAPauseLeftIt() {
+        at(10.0)
+        cursorTo(node(session.viewModel.playbackPositionLabel))
         at(40.0)
         assertEquals("0:40", bar()[SemanticsProperties.StateDescription])
-        at(41.0)
-        at(42.0, playing = false)
-        assertEquals("0:40", bar()[SemanticsProperties.StateDescription])
-        pass(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
+        // A pause asked for: at once.
+        at(42.0)
+        session.viewModel.togglePlayPause()
         PlayerTestLooper.run()
         assertEquals("0:42", bar()[SemanticsProperties.StateDescription])
+        // One from elsewhere, long after what was said: once it has lasted.
+        at(42.0, playing = false)
+        for (second in 43..52) at(second.toDouble())
+        at(52.0, playing = false)
+        assertEquals("0:42", bar()[SemanticsProperties.StateDescription])
+        pass(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
+        PlayerTestLooper.run()
+        assertEquals("0:52", bar()[SemanticsProperties.StateDescription])
     }
 
     private fun playButtonSays() = nodes().flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
