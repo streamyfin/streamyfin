@@ -282,6 +282,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     /** The In scene panel, from the More menu; offered only with an X-Ray timeline. */
     var showInScene by mutableStateOf(false)
     var xray by mutableStateOf<XRayRecord?>(null)
+    /** Custom proxy auth headers for the images the player loads itself, from the config. */
+    var imageHeaders by mutableStateOf<Map<String, String>?>(null)
     var showEpisodeList by mutableStateOf(false)
     var doubleTapSeekForward by mutableStateOf<Boolean?>(null)
     var showSubtitleSearch by mutableStateOf(false)
@@ -523,6 +525,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
         currentItemId = newItemId
         metadata = config.metadata
+        imageHeaders = config.imageHeaders
         val previousUrl = sourceUrl
         sourceUrl = config.stream.url
         chapters = config.chapters.sortedBy { it.startSec }

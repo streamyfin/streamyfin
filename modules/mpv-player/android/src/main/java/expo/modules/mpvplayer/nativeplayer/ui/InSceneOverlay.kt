@@ -79,13 +79,13 @@ fun InSceneOverlay(viewModel: PlayerViewModel, modifier: Modifier = Modifier, la
                 fontSize = if (large) 15.sp else 12.sp
             )
         } else {
-            people.forEach { InScenePersonRow(it, large) }
+            people.forEach { InScenePersonRow(it, large, viewModel.imageHeaders) }
         }
     }
 }
 
 @Composable
-private fun InScenePersonRow(person: XRayPersonRecord, large: Boolean) {
+private fun InScenePersonRow(person: XRayPersonRecord, large: Boolean, headers: Map<String, String>?) {
     val imageSize = if (large) 52.dp else 32.dp
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -102,7 +102,7 @@ private fun InScenePersonRow(person: XRayPersonRecord, large: Boolean) {
                 modifier = Modifier.size(imageSize * 0.55f)
             )
             if (!person.imageUrl.isNullOrBlank()) {
-                RemoteImage(url = person.imageUrl, modifier = Modifier.size(imageSize))
+                RemoteImage(url = person.imageUrl, modifier = Modifier.size(imageSize), headers = headers)
             }
         }
         Column(modifier = Modifier.padding(start = if (large) 12.dp else 8.dp)) {

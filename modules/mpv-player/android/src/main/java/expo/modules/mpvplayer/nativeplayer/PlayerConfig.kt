@@ -207,6 +207,8 @@ class UIOptionsRecord : Record {
 class PlayerPresentConfigRecord : Record {
     @Field var stream: StreamConfigRecord = StreamConfigRecord()
     @Field var metadata: MetadataRecord? = null
+    /** Custom proxy auth headers for the images the player loads itself (In scene headshots). Same server as the stream. */
+    @Field var imageHeaders: Map<String, String>? = null
     @Field var chapters: List<ChapterRecord> = emptyList()
     @Field var segments: List<MediaSegmentRecord> = emptyList()
     @Field var trickplay: TrickplayRecord? = null
