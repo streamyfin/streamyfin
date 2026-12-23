@@ -1,7 +1,9 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { Platform } from "react-native";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { appRouter } from "@/test-utils/stubModules";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
@@ -43,7 +45,16 @@ const mockRequestTVFocus = jest.fn();
 const mockSavedLogin = jest.fn();
 const mockPasswordLogin = jest.fn();
 
-jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual("react");
+  return {
+    useIsFocused: () => mockFocused,
+    useFocusEffect: (effect: React.EffectCallback) => {
+      const focused = mockFocused;
+      useEffect(() => (focused ? effect() : undefined), [effect, focused]);
+    },
+  };
+});
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
 }));
@@ -147,6 +158,11 @@ beforeEach(() => {
   mockRequestTVFocus.mockReset();
 });
 
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
 describe("TV settings tab", () => {
   // Swiping across the tvOS tab bar landed on the first settings row. The row
   // rendered with `isFirst` set hasTVPreferredFocus, and a tab root that sets
@@ -179,7 +195,7 @@ describe("TV settings tab", () => {
     expect(preferredFocusNodes(container)).toHaveLength(0);
   });
 
-  test("restores the Switch user row only after the picker pops", async () => {
+  test("blocks Settings behind the picker and restores the Switch user row only after the pop", async () => {
     mockServers = [serverWithTwoAccounts()];
     const page = () => (
       <Provider store={store}>
@@ -193,12 +209,9 @@ describe("TV settings tab", () => {
     await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
     const picker = store.get(tvUserSwitchModalAtom);
     expect(picker).not.toBeNull();
-    // A focus guide switched off here never comes back on Apple TV: the page
-    // stayed dead after the picker closed. Jest cannot see that native state,
-    // so this only pins the prop that caused it.
     expect(
       container.queryAll((node) => node.props.tvFocusable === false),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
 
     mockFocused = false;
     await act(async () => {
@@ -209,42 +222,80 @@ describe("TV settings tab", () => {
       mockServers[0].address,
       "user-2",
     );
-    await act(
-      () =>
-        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-    );
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await act(nextFrame);
     expect(mockRequestTVFocus).not.toHaveBeenCalled();
     mockFocused = true;
     await rerender(page());
-    // Android TV still blocks the page for a moment after the pop, and drops a
-    // request made on the next frame: nothing kept the focus.
-    await act(
-      () =>
-        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-    );
-    expect(mockRequestTVFocus).not.toHaveBeenCalled();
-    await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
+    await act(nextFrame);
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
     // The row that opened the picker, not just any view.
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");
   });
 
-  test("asks for no focus once Settings is gone", async () => {
+  // The test above runs as Apple TV, which keeps the next frame. Android TV
+  // still blocks the page for a moment after the pop and drops a request made
+  // that early: nothing had the focus.
+  test("Android TV waits for the picker's route to leave before restoring the row", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
     mockServers = [serverWithTwoAccounts()];
-    const { getByText, unmount } = await render(
+    const { getByText } = await render(
       <Provider store={store}>
         <SettingsTV />
       </Provider>,
       { wrapper: QueryWrapper },
     );
     await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+
+    jest.useFakeTimers();
     await act(async () => store.set(tvUserSwitchModalAtom, null));
-    await unmount();
-    await new Promise((resolve) =>
-      setTimeout(resolve, TVSheetTiming.focusReturnDelayMs + 50),
+    await act(async () =>
+      jest.advanceTimersByTime(TVSheetTiming.focusReturnDelayMs - 1),
     );
     expect(mockRequestTVFocus).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+    expect(
+      textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
+    ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  test("tvOS accepts Select again after Menu dismisses the user picker", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const page = () => (
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>
+    );
+    const { getByText, rerender, container } = await render(page(), {
+      wrapper: QueryWrapper,
+    });
+    const row = () => getByText("home.settings.switch_user.switch_user");
+    const guide = () =>
+      container.queryAll((node) => node.props.tvFocusable !== undefined)[0];
+
+    await fireEvent.press(row());
+    mockFocused = false;
+    await rerender(page());
+    expect(guide().props.isTVSelectable).toBe(false);
+
+    // Menu pops natively. Only the picker's unmount clears the atom.
+    mockFocused = true;
+    await rerender(page());
+    await act(async () => {
+      store.set(tvUserSwitchModalAtom, null);
+    });
+    // The native guide installed while blocked survives a prop-only update.
+    // tvOS gates interaction with every row on the guide's isTVSelectable.
+    expect(guide().props.isTVSelectable).toBe(true);
+    await fireEvent.press(row());
+    expect(appRouter.push).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      store.set(tvUserSwitchModalAtom, null);
+    });
   });
 
   test("submits the password for the selected user on the current server", async () => {

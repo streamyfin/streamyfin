@@ -12,6 +12,22 @@ export const episodeNumberLabel = (
     : t("item_card.episode_number", { episode_number: index });
 
 /**
+ * "S1:E2" with the caller's separator between the two numbers. An episode
+ * without a season number, as in Jellyfin's "Season Unknown", is "E2", and one
+ * without a number of its own has no code.
+ */
+export const episodeCode = (
+  episode: Pick<BaseItemDto, "ParentIndexNumber" | "IndexNumber">,
+  separator = "",
+): string => {
+  const { ParentIndexNumber: season, IndexNumber: number } = episode;
+  if (number === null || number === undefined) return "";
+  return season === null || season === undefined
+    ? `E${number}`
+    : `S${season}${separator}E${number}`;
+};
+
+/**
  * The line the players show above an episode's title: its series, its season
  * (named from its number when the episode carries no season name) and its
  * number, each left out when the episode does not have it.

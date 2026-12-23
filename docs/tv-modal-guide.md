@@ -60,6 +60,7 @@ Create a hook that sets the atom and navigates to the modal:
 import { useSetAtom } from "jotai";
 import useRouter from "@/hooks/useAppRouter";
 import { tvExampleModalAtom, TVExampleModalData } from "@/utils/atoms/tvExampleModal";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 export const useTVExampleModal = () => {
   const router = useRouter();
@@ -67,6 +68,9 @@ export const useTVExampleModal = () => {
 
   const openModal = (data: TVExampleModalData) => {
     setModalData(data);
+    // Arms the control whose press is running, so closing the modal hands the
+    // focus back to it.
+    armPressedOpener();
     router.push("/tv-example-modal");
   };
 
@@ -183,14 +187,20 @@ Add the modal route to `app/_layout.tsx`:
 
 ```typescript
 // In any component
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVExampleModal } from "@/hooks/useTVExampleModal";
 
 const MyComponent = () => {
   const { openModal } = useTVExampleModal();
+  const opener = useTVModalOpener({
+    onPress: () => openModal({ itemId: "123", title: "Example" }),
+  });
 
   return (
     <Pressable
-      onPress={() => openModal({ itemId: "123", title: "Example" })}
+      ref={opener.ref}
+      hasTVPreferredFocus={opener.hasTVPreferredFocus}
+      onPress={opener.onPress}
     >
       <Text>Open Modal</Text>
     </Pressable>
@@ -200,7 +210,7 @@ const MyComponent = () => {
 
 ### Reference Implementation
 
-See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete working example.
+See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete modal page. The hook arms the opener when a press handler wrapped by `useTVModalOpener` calls `showRequestModal` synchronously. For the opener side, see `useTVOptionModal` + `components/tv/TVOptionButton.tsx`.
 
 ---
 
@@ -379,8 +389,8 @@ const openerRef = useRef<ViewInstance>(null);
 />
 
 // 4. When the overlay closes, hand the focus back to what opened it: the
-// overlay took the focus with it. A tab root may not use hasTVPreferredFocus
-// for this (docs/conventions/tv.md).
+// overlay took the focus with it. An inline overlay pops no route, so the
+// screen never refocuses. Call requestTVFocus when the overlay closes.
 const wasOpen = useRef(false);
 useEffect(() => {
   if (wasOpen.current && !isModalOpen) requestTVFocus(openerRef.current);
@@ -393,12 +403,18 @@ useEffect(() => {
 `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
 TV, back returns to the cards before closing the route. On tvOS the Menu press never
 reaches JavaScript inside a modal route and pops it natively in one press; see
-`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`. The picker is a
-`transparentModal` route, so the native stack already keeps the focus off Settings and
-`settings.tv.tsx` blocks nothing itself. Do not toggle `focusable` on a `TVFocusGuideView`
-for that: see `.claude/learned-facts/tvfocusguideview-focusable-false-sticks-on-tvos.md`.
-The atom clears before the route pops, so Settings waits for navigation focus, then
-`TVSheetTiming.focusReturnDelayMs`, before handing focus back to the Switch user row.
+`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+
+While the picker is open, `settings.tv.tsx` blocks background focus with
+`TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
+installs a native guide that can survive dismissal when the layout stays the same.
+Without `autoFocus`, restoring `focusable` leaves that guide nonselectable and blocks
+Select and directional navigation throughout Settings.
+
+The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
+it instead. Settings waits for both a cleared atom and navigation focus before
+handing focus back to the Switch user row. Android TV also waits
+`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
 
 ---
 
@@ -420,6 +436,8 @@ import { TVFocusGuideView } from "react-native";
 ```
 
 **Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
+This warning applies to wrappers containing bidirectional guides, while a guide that
+toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ---
 
@@ -432,6 +450,7 @@ import { TVFocusGuideView } from "react-native";
 | No `hasTVPreferredFocus` in modal | Focus stuck on background | Set preferred focus on first modal element |
 | Missing `presentation: "transparentModal"` | Modal not transparent | Add to Stack.Screen options |
 | Not clearing atom on unmount | Stale data on reopen | Clear in useEffect cleanup |
+| Opening a modal route from a control that does not restore its focus | Android TV leaves the focus on the tab bar or nowhere after Back | Use `useTVModalOpener`, or call `armFocusRestore` before a push made after an `await` |
 | Closing from a press handler without a guard | One remote select can fire twice on Android TV and pop the screen under the modal as well | Close through `createSubmission` (`utils/submission.ts`): `if (!submission.dismiss()) return;`, as in Step 3 |
 
 ---
