@@ -2,11 +2,8 @@ import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useTranslation } from "react-i18next";
-import { Platform } from "react-native";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { textCollator } from "@/utils/collation";
-
-const _Notifications = !Platform.isTV ? require("expo-notifications") : null;
 
 export interface useSessionsProps {
   refetchInterval: number;
@@ -46,7 +43,6 @@ export const useSessions = ({
           ),
         );
 
-      // Notifications.setBadgeCountAsync(result.length);
       return result;
     },
     refetchInterval: refetchInterval,
