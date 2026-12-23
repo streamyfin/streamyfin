@@ -1,8 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { NOTIFICATIONS_SETTINGS_ROUTE } from "@/constants/Notifications";
-import { SETTINGS_LAYOUT } from "./layout";
-import { SETTINGS_HOME_ROUTE, settingsPageRoute } from "./routes";
+import { pagesFor, SETTINGS_LAYOUT } from "./layout";
+import {
+  SETTINGS_HOME_ROUTE,
+  settingsPageRoute,
+  TV_LOGS_ROUTE,
+  TV_SETTING_CHOICE_ROUTE,
+  tvSettingsPageRoute,
+} from "./routes";
 
 const ROOT = join(__dirname, "..", "..");
 const APP = join(ROOT, "app");
@@ -109,6 +115,36 @@ describe("the links to the settings", () => {
   ])("the $id page is at /settings/$id", (page) => {
     expect(settingsPageRoute(page.id)).toBe(`/settings/${page.id}`);
     expect(opens(settingsPageRoute(page.id))).toBe(true);
+  });
+
+  it.each(["tvos", "androidtv"] as const)(
+    "every page of %s opens in the TV's Settings tab",
+    (family) => {
+      const missing = pagesFor(family)
+        .map((page) => tvSettingsPageRoute(page.id))
+        .filter((href) => !opens(href));
+      expect(missing).toEqual([]);
+    },
+  );
+
+  // A TV route's URL has no "settings" in it: a page of another tab under the
+  // same name would make it ambiguous.
+  it("shares no address of the TV's Settings tab with another tab", () => {
+    const folder = join(APP, "(auth)", "(tabs)", "(tv-settings)");
+    const files = walk(APP);
+    const inTab = files.filter((file) => file.startsWith(folder));
+    const elsewhere = new Set(
+      files.filter((file) => !file.startsWith(folder)).map(urlOfFile),
+    );
+    const pages = inTab.map(urlOfFile).filter((url) => url && url !== "/");
+    expect(pages).toEqual(
+      expect.arrayContaining(
+        [TV_LOGS_ROUTE, TV_SETTING_CHOICE_ROUTE].map(
+          (href) => `/${href.split("/").at(-1)}`,
+        ),
+      ),
+    );
+    expect(pages.filter((url) => elsewhere.has(url))).toEqual([]);
   });
 
   // #1664's leftover: no layout page leads to it.

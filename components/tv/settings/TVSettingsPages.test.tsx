@@ -14,6 +14,7 @@ import { Alert } from "react-native";
 import { toast } from "sonner-native";
 import "@/augmentations/number";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
@@ -27,7 +28,13 @@ import {
 } from "@/utils/customHeaders";
 import { storeLogEntry } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
-import type { LayoutRow } from "@/utils/settings/layout";
+import {
+  type LayoutRow,
+  pagesFor,
+  settingRowKey,
+} from "@/utils/settings/layout";
+import { SETTINGS_REGISTRY } from "@/utils/settings/registry";
+import type { SettingKey } from "@/utils/settings/types";
 import { store as appStore } from "@/utils/store";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 import { getVersionInfo } from "@/utils/version";
@@ -63,15 +70,16 @@ jest.mock("@/utils/atoms/api", () => ({
 jest.mock("@/providers/JellyfinProvider", () => ({
   ...require("@/utils/atoms/api"),
   cacheVersionAtom: jest.requireActual("jotai").atom(0),
+  useJellyfin: () => ({}),
 }));
 let mockSyncPlay = false;
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: mockSyncPlay }),
 }));
-jest.mock(
-  "expo-router",
-  () => jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
-);
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useIsFocused: () => true,
+}));
 
 const mockUserViews = jest.fn();
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
@@ -109,6 +117,8 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   lastDetection: () => mockDetection.current,
   onDetectionChanged: () => () => {},
 }));
+
+const SETTING_KEYS = Object.keys(SETTINGS_REGISTRY) as SettingKey[];
 
 stubReactNative({ OS: "ios", isTV: true });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
@@ -808,6 +818,48 @@ describe("integrations", () => {
           customHeaders: headers,
         });
       });
+    },
+  );
+});
+
+// A row that looks free under a lock does nothing when pressed: the settings
+// drop the write.
+describe.each([
+  ["Apple TV", "ios", "tvos"],
+  ["Android TV", "android", "androidtv"],
+] as const)("under an administrator's locks, on %s", (_tv, OS, family) => {
+  it.each(pagesFor(family).map((page) => page.id))(
+    "the %s page shows the lock of every setting that can have one",
+    async (page) => {
+      stubReactNative({ OS, isTV: true });
+      mockSyncPlay = true;
+      mockUserViews.mockResolvedValue({ data: { Items: [] } });
+      store.set(
+        pluginSettingsAtom,
+        Object.fromEntries(
+          SETTING_KEYS.map((key) => [
+            key,
+            { locked: true, value: defaultValues[key] },
+          ]),
+        ) as never,
+      );
+      const Screen = require(
+        `@/app/(auth)/(tabs)/(tv-settings)/${page}`,
+      ).default;
+      await render(<Screen />, { wrapper: QueryWrapper });
+
+      const shown = rows() as LayoutRow[];
+      expect(shown.length).toBeGreaterThan(0);
+      const looksFree = shown.filter((id) => {
+        const key = settingRowKey(id);
+        return (
+          key !== null &&
+          SETTINGS_REGISTRY[key].lockable === true &&
+          control(id).props.accessibilityHint !==
+            en.home.settings.disabled_by_admin
+        );
+      });
+      expect(looksFree).toEqual([]);
     },
   );
 });

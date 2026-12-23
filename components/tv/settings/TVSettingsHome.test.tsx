@@ -14,7 +14,7 @@ import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 
 /**
- * The root of the TV's Settings tab. Expo Router would turn a spec under
+ * The root of the TV's Settings tab, through its route. Expo Router would turn a spec under
  * `app/` into a route.
  */
 
@@ -58,8 +58,7 @@ jest.mock("@/utils/requestTVFocus", () => ({
 stubReactNative({ OS: "ios", isTV: true });
 const { defaultValues, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-const { TVSettingsHome } =
-  require("./TVSettingsHome") as typeof import("./TVSettingsHome");
+const TabRoot = require("@/app/(auth)/(tabs)/(tv-settings)/index").default;
 const { View } = require("react-native") as typeof import("react-native");
 
 const store = getDefaultStore();
@@ -83,7 +82,7 @@ afterEach(() => store.set(settingsAtom, null));
 
 const Root = () => (
   <View testID='root'>
-    <TVSettingsHome />
+    <TabRoot />
   </View>
 );
 const show = () => render(<Root />);
@@ -127,14 +126,21 @@ describe("the root of the TV settings", () => {
 
   // A preferred focus on a tab root takes it off the tab bar as the tab mounts
   // (docs/conventions/tv.md).
-  it("leaves the initial focus on the tab bar", async () => {
-    await show();
-    expect(
-      screen
-        .getByTestId("root")
-        .queryAll((node) => node.props.hasTVPreferredFocus === true),
-    ).toHaveLength(0);
-  });
+  it.each([
+    ["with", true],
+    ["without", false],
+  ])(
+    "leaves the initial focus on the tab bar, %s SyncPlay",
+    async (_, offered) => {
+      mockSyncPlay = offered;
+      await show();
+      expect(
+        screen
+          .getByTestId("root")
+          .queryAll((node) => node.props.hasTVPreferredFocus === true),
+      ).toHaveLength(0);
+    },
+  );
 
   it("says on the left what the page under the focus holds", async () => {
     await show();

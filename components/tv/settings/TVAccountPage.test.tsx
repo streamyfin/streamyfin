@@ -132,7 +132,13 @@ describe("the account page of a TV", () => {
       screen
         .queryAllByTestId(/^setting-row-/)
         .map((node) => node.props.testID.replace("setting-row-", "")),
-    ).toEqual(["user", "server", "switch-user", "inactivityTimeout", "log-out"]);
+    ).toEqual([
+      "user",
+      "server",
+      "switch-user",
+      "inactivityTimeout",
+      "log-out",
+    ]);
     expect(
       within(screen.getByTestId("setting-row-server")).getByText(SERVER),
     ).toBeOnTheScreen();
@@ -210,15 +216,18 @@ describe("the account page of a TV", () => {
   it.each([
     [en.server.session_expired, en.server.please_login_again],
     ["Network Error", "Network Error"],
-  ])("says so when the saved account cannot sign in: %s", async (error, said) => {
-    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-    mockSavedLogin.mockRejectedValueOnce(new Error(error));
-    await render(page());
-    await press("switch-user");
-    await act(async () =>
-      picker()?.onAccountSelect(mockServers[0].accounts[1]),
-    );
-    expect(alert.mock.lastCall?.[1]).toBe(said);
-    alert.mockRestore();
-  });
+  ])(
+    "says so when the saved account cannot sign in: %s",
+    async (error, said) => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      mockSavedLogin.mockRejectedValueOnce(new Error(error));
+      await render(page());
+      await press("switch-user");
+      await act(async () =>
+        picker()?.onAccountSelect(mockServers[0].accounts[1]),
+      );
+      expect(alert.mock.lastCall?.[1]).toBe(said);
+      alert.mockRestore();
+    },
+  );
 });
