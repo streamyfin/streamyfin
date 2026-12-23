@@ -25,7 +25,12 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `utils/settings/search.ts` | The search: every row a platform shows, by its texts in the app's language, never by a value |
 | `components/settings/SettingsSearch.tsx`, `rows/SearchResult.tsx` | The search field of the home and its results: each page draws its own rows found, a row drawn by hand opens its page |
 | `components/settings/AccountPage.tsx` | The account behind the profile; the token is copied, never drawn or logged |
-| `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id |
+| `utils/settings/pages.ts` | The groups and rows a page shows on a device, for the phone and the TV |
+| `utils/settings/steps.ts` | The next value of a number and the list of its values |
+| `components/tv/settings/TVSettingsPage.tsx`, `TVSettingsPanel.tsx`, `rows/` | A TV page drawn from the same layout and row model: the rows on the right, what the one under the focus is about on the left |
+| `components/tv/settings/TVSettingChoicePage.tsx`, `utils/atoms/tvSettingChoice.ts` | The TV's page of a setting's choices, the one in use checked and under the focus |
+| `components/tv/settings/TVVideoAudioPages.tsx` | The TV's pages of Video and audio; so far Audio and subtitles |
+| `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id; and the TV's routes |
 
 ## Adding a setting
 
@@ -57,9 +62,10 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 6. **The plugin.** See the order below.
 
 A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is every page but Notifications, which keeps the plugin's own screen. Until
-every screen is drawn that way, a setting on another page also needs its row on the
-settings screens of the platforms it shows on, the TV's included.
+far that is every page but Notifications, which keeps the plugin's own screen. On the TV,
+`TVSettingsPage` does the same for Audio and subtitles alone. Until every screen is drawn
+that way, a setting on another page also needs its row by hand on the settings screens of
+the platforms it shows on: on the TV, `app/(auth)/(tabs)/(more)/settings.tv.tsx`.
 
 ## What fails when a step is missing
 
