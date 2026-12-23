@@ -399,4 +399,29 @@ describe.each(["ios", "android"] as const)("Forgot PIN? on %s", (OS) => {
     await screen.findByText("Bea");
     expect(cards()).toEqual(["Ada", "Bea", "Cyd"]);
   });
+
+  // The keychain can answer once the sheet was closed and opened again. The
+  // same server reached at another address has the same user ids.
+  test.each([
+    ["the same server", "http://jellyfin.test", ["Ada", "Cyd"]],
+    ["another address", "http://other.test", ["Ada", "Bea", "Cyd"]],
+  ])(
+    "a removal that ends late, over a sheet for %s",
+    async (_sheet, reopened, left) => {
+      const removal = Promise.withResolvers<void>();
+      onAccountRemove.mockReturnValueOnce(removal.promise);
+      await openSheetOn(OS);
+      await forgetPIN("Bea", "common.continue");
+      await act(async () => {
+        store.set(
+          tvUserSwitchModalAtom,
+          (sheet) => sheet && { ...sheet, serverUrl: reopened },
+        );
+      });
+      await act(async () => removal.resolve());
+
+      await screen.findByText("Ada");
+      expect(cards()).toEqual(left);
+    },
+  );
 });

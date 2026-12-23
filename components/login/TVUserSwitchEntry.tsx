@@ -33,15 +33,17 @@ export const TVUserSwitchEntry: React.FC<Props> = ({ onBack, over }) => {
       // Still saved, so its card stays.
       return;
     }
-    store.set(
-      tvUserSwitchModalAtom,
-      (open) =>
-        open && {
-          ...open,
-          accounts: open.accounts.filter(
-            ({ userId }) => userId !== account.userId,
-          ),
-        },
+    // The sheet can have been closed and opened again meanwhile: the card goes
+    // from the new one too, unless it is for another server.
+    store.set(tvUserSwitchModalAtom, (open) =>
+      open?.serverUrl === sheet.serverUrl
+        ? {
+            ...open,
+            accounts: open.accounts.filter(
+              ({ userId }) => userId !== account.userId,
+            ),
+          }
+        : open,
     );
   };
 

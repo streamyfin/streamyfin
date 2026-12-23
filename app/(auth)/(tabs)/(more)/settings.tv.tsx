@@ -161,12 +161,14 @@ export default function SettingsTV() {
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused]);
 
-  // Get current server and other accounts. The switch sheet can forget some.
+  // Get current server and other accounts. The switch sheet can forget some,
+  // and be closed before they are gone.
+  const [removedAccounts, setRemovedAccounts] = useState(0);
   const currentServer = useMemo(() => {
     if (!api?.basePath) return null;
     const servers = getPreviousServers();
     return servers.find((s) => s.address === api.basePath) || null;
-  }, [api?.basePath, switchOpen]);
+  }, [api?.basePath, removedAccounts]);
 
   const otherAccounts = useMemo(() => {
     if (!currentServer || !user?.Id) return [];
@@ -208,8 +210,10 @@ export default function SettingsTV() {
       // the account switch they already confirmed.
       onPasswordSubmit: (username, password) =>
         loginWithPassword(currentServer.address, username, password),
-      onAccountRemove: (account) =>
-        removeSavedCredential(currentServer.address, account.userId),
+      onAccountRemove: async (account) => {
+        await removeSavedCredential(currentServer.address, account.userId);
+        setRemovedAccounts((count) => count + 1);
+      },
     });
   };
 

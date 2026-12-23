@@ -309,4 +309,35 @@ describe("TV settings tab", () => {
     ).toEqual(["user-1", "user-3"]);
     await act(async () => store.set(tvUserSwitchModalAtom, null));
   });
+
+  // A slow keychain: the sheet is closed before the account is gone.
+  test("does not offer an account forgotten after the sheet closed", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const [server] = mockServers;
+    const removal = Promise.withResolvers<void>();
+    const remove = mockRemoveSaved.getMockImplementation();
+    mockRemoveSaved.mockImplementationOnce(async (...account) => {
+      await removal.promise;
+      await remove?.(...account);
+    });
+    const { getByText } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    const row = "home.settings.switch_user.switch_user";
+    await fireEvent.press(getByText(row));
+    const removed = store
+      .get(tvUserSwitchModalAtom)
+      ?.onAccountRemove(server.accounts[1]);
+    await act(async () => store.set(tvUserSwitchModalAtom, null));
+    await act(async () => {
+      removal.resolve();
+      await removed;
+    });
+
+    await fireEvent.press(getByText(row));
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
 });
