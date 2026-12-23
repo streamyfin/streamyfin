@@ -25,30 +25,52 @@ struct InSceneLayer: View {
 }
 
 /// Who is on screen, from the X-Ray plugin's timeline: each person's headshot, name and character, leading roles
-/// first. Shared by the iOS touch chrome and the tvOS status layer, which scales it up for viewing distance.
-/// On iPad (regular width) everything is drawn larger, as the phone sizes read too small on a big screen.
+/// first. Shared by the iOS touch chrome and the tvOS status layer. Each gets its own sizes: the phone's read too
+/// small on an iPad, and on tvOS the text styles are already sized for the room, so scaling them up made the names
+/// as large as the title. The TV sizes follow the TV chrome's own fixed sizes (time 26, labels 20).
 struct InSceneOverlay: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var time: PlaybackTimeModel
 
-	#if os(iOS)
-	@Environment(\.horizontalSizeClass) private var sizeClass
-	private var large: Bool { sizeClass == .regular }
+	private struct Metrics {
+		let title: Font
+		let name: Font
+		let role: Font
+		let image: CGFloat
+		let spacing: CGFloat
+		let padding: CGFloat
+		let width: CGFloat
+		let corner: CGFloat
+
+		static let phone = Metrics(
+			title: .caption.weight(.semibold), name: .subheadline.weight(.semibold), role: .footnote,
+			image: 36, spacing: 8, padding: 10, width: 260, corner: 10)
+		static let pad = Metrics(
+			title: .subheadline.weight(.semibold), name: .body.weight(.semibold), role: .subheadline,
+			image: 52, spacing: 12, padding: 16, width: 380, corner: 14)
+		static let tv = Metrics(
+			title: .system(size: 20, weight: .semibold), name: .system(size: 24, weight: .semibold),
+			role: .system(size: 20), image: 64, spacing: 16, padding: 20, width: 460, corner: 16)
+	}
+
+	#if os(tvOS)
+	private let metrics = Metrics.tv
 	#else
-	private let large = false
+	@Environment(\.horizontalSizeClass) private var sizeClass
+	private var metrics: Metrics { sizeClass == .regular ? .pad : .phone }
 	#endif
 
-	private var imageSize: CGFloat { large ? 52 : 36 }
+	private var imageSize: CGFloat { metrics.image }
 
 	var body: some View {
 		let people = viewModel.peopleInScene(at: time.displayPosition)
-		VStack(alignment: .leading, spacing: large ? 12 : 8) {
+		VStack(alignment: .leading, spacing: metrics.spacing) {
 			Text(viewModel.str("inScene", "In scene"))
-				.font((large ? Font.subheadline : .caption).weight(.semibold))
+				.font(metrics.title)
 				.foregroundStyle(.white.opacity(0.6))
 			if people.isEmpty {
 				Text(viewModel.str("noOneInScene", "No one recognized in this scene"))
-					.font(large ? .body : .caption)
+					.font(metrics.role)
 					.foregroundStyle(.white.opacity(0.8))
 			} else {
 				ForEach(people.indices, id: \.self) { index in
@@ -57,24 +79,24 @@ struct InSceneOverlay: View {
 			}
 		}
 		.foregroundStyle(.white)
-		.padding(large ? 16 : 10)
-		.frame(maxWidth: large ? 380 : 260, alignment: .leading)
-		.background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: large ? 14 : 10))
+		.padding(metrics.padding)
+		.frame(maxWidth: metrics.width, alignment: .leading)
+		.background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: metrics.corner))
 		.animation(.easeInOut(duration: 0.2), value: people.map(\.name))
 	}
 
 	private func row(_ person: XRayPersonRecord) -> some View {
-		HStack(spacing: large ? 12 : 8) {
+		HStack(spacing: metrics.spacing * 0.75) {
 			headshot(person)
 				.frame(width: imageSize, height: imageSize)
 				.clipShape(Circle())
-			VStack(alignment: .leading, spacing: large ? 2 : 1) {
+			VStack(alignment: .leading, spacing: 2) {
 				Text(person.name)
-					.font((large ? Font.body : .subheadline).weight(.semibold))
+					.font(metrics.name)
 					.lineLimit(1)
 				if let role = person.role, !role.isEmpty {
 					Text(role)
-						.font(large ? .subheadline : .footnote)
+						.font(metrics.role)
 						.foregroundStyle(.white.opacity(0.6))
 						.lineLimit(1)
 				}

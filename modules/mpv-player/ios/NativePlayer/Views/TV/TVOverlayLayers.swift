@@ -48,8 +48,8 @@ struct TVStatusLayerView: View {
 				VStack {
 					HStack {
 						Spacer()
+						// Sized for TV in the overlay itself: scaling it up doubled tvOS's already large text.
 						InSceneOverlay(viewModel: viewModel, time: viewModel.time)
-							.scaleEffect(1.5, anchor: .topTrailing)
 					}
 					Spacer()
 				}
