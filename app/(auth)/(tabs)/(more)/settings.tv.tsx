@@ -947,6 +947,16 @@ export default function SettingsTV() {
             }
           />
 
+          <TVSettingsToggle
+            disabledByAdmin={pluginSettings?.neverTranscodeAtMax?.locked}
+            label={t("home.settings.quality.never_transcode_at_max")}
+            value={settings.neverTranscodeAtMax}
+            onToggle={(value) => updateSettings({ neverTranscodeAtMax: value })}
+          />
+          <Text style={playerNoteStyle}>
+            {t("home.settings.quality.never_transcode_at_max_hint")}
+          </Text>
+
           <TVAutoQualitySettings />
 
           {/* Refresh-rate matching — native Android TV player only (the JS

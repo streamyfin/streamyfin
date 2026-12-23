@@ -190,3 +190,45 @@ describe("TVSeriesPage Shuffle", () => {
     expect(shuffleButton().props.hasTVPreferredFocus).toBe(true);
   });
 });
+
+// An episode of a "Season Unknown" read "Play Sundefined:E1100".
+describe("TVSeriesPage play button", () => {
+  test.each([
+    ["both numbers", 1, 2, " S1:E2"],
+    ["a special", 0, 2, " S0:E2"],
+    ["no season", undefined, 1100, " E1100"],
+    ["a null season", null, 1100, " E1100"],
+    ["no episode", 1, undefined, ""],
+    ["neither", undefined, undefined, ""],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, suffix) => {
+      const page = (PlaybackPositionTicks: number) => (
+        <QueryWrapper>
+          <JotaiProvider store={createStore()}>
+            <TVSeriesPage
+              item={SERIES}
+              allEpisodes={[
+                {
+                  Id: "episode-1",
+                  Type: "Episode",
+                  Name: "The Episode",
+                  ParentIndexNumber,
+                  IndexNumber,
+                  UserData: { Key: "episode-1", PlaybackPositionTicks },
+                },
+              ]}
+            />
+          </JotaiProvider>
+        </QueryWrapper>
+      );
+
+      const { unmount } = await render(page(0));
+      expect(await screen.findByText(`common.play${suffix}`)).toBeTruthy();
+      await unmount();
+
+      await render(page(600_000_000));
+      expect(await screen.findByText(`home.continue${suffix}`)).toBeTruthy();
+    },
+  );
+});

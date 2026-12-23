@@ -1,7 +1,10 @@
 // Spec for app/(auth)/player/direct-player.tsx. It lives here rather than next
 // to the page because Expo Router turns every file under app/ into a route.
 
-import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
+import type {
+  BaseItemDto,
+  MediaStream,
+} from "@jellyfin/sdk/lib/generated-client";
 import {
   act,
   fireEvent,
@@ -119,6 +122,7 @@ type ControlsProps = {
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
+  goToNextItem?: () => void;
   mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
   audioIndex?: number;
   subtitleDelay?: number;
@@ -155,16 +159,24 @@ const mockStreamHold: {
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
+const mockAskedOriginals: (boolean | undefined)[] = [];
 const mockSettings: {
   defaultBitrate?: { key: string; value?: number };
+  neverTranscodeAtMax?: boolean;
+  rememberSubtitleSelections?: boolean;
+  subtitlesOnMute?: boolean;
   videoPlayer?: VideoPlayer;
   nativeVideoPlayerAndroidTV?: boolean;
 } = {};
 let mockDownloads: Record<string, unknown> = {};
+let mockNextItem: BaseItemDto | null = null;
 /** The subtitles saved on this device for the item, as the item page lists them. */
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
 let mockAutoSelect: (index: number) => Promise<void>;
+/** Set to run the real subtitles-on-mute hook rather than record its inputs. */
+let mockRealAutoSubtitles = false;
+let mockMuted = false;
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
   isPlaying?: () => boolean;
@@ -237,7 +249,7 @@ jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => ({
     saveLocalPlaybackProgress: mockSaveLocalProgress,
     reportRemotePlaybackProgress: mockReportProgress,
-    nextItem: null,
+    nextItem: mockNextItem,
     previousItem: null,
   }),
 }));
@@ -306,13 +318,16 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
     audioStreamIndex,
     maxStreamingBitrate,
     subtitleStreamIndex,
+    forceOriginal,
   }: {
     item: { Id: string };
     audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
+    forceOriginal?: boolean;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedOriginals.push(forceOriginal);
     mockAskedAudio.push(audioStreamIndex);
     mockAskedSubtitles.push(subtitleStreamIndex);
     if (mockStreamHold.held) {
@@ -369,12 +384,19 @@ jest.mock("@/components/video-player/controls/hooks", () => ({
       onSelect: typeof mockAutoSelect;
     },
   ) => {
+    if (mockRealAutoSubtitles) {
+      return jest
+        .requireActual(
+          "@/components/video-player/controls/hooks/useAutoSubtitlesOnMute",
+        )
+        .useAutoSubtitlesOnMute(options);
+    }
     mockAutoSubtitle = options;
     mockAutoSelect = options.onSelect;
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
-    isMuted: false,
+    isMuted: mockMuted,
     toggleMute: mockNoop,
     reapplyPlayerMute: mockNoop,
   }),
@@ -2390,6 +2412,7 @@ describe("direct player quality", () => {
   beforeEach(() => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockAskedBitrates.length = 0;
+    mockAskedOriginals.length = 0;
     api.mock.reset();
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -2404,6 +2427,7 @@ describe("direct player quality", () => {
     await waitFor(() => expect(stopReports()).toHaveLength(1));
     mockParams.bitrateValue = "";
     delete mockSettings.defaultBitrate;
+    delete mockSettings.neverTranscodeAtMax;
     jest.restoreAllMocks();
   });
 
@@ -2449,6 +2473,61 @@ describe("direct player quality", () => {
     await openPlayer();
 
     expect(mockAskedBitrates).toEqual([8_000_000]);
+  });
+
+  // A route with no quality is a Play command from another client or a SyncPlay
+  // group; the next episode's carries the one playing.
+  test.each([
+    ["max", undefined, true],
+    ["", { key: "Max" }, true],
+    ["auto", undefined, false],
+    ["8000000", undefined, false],
+  ] as const)(
+    "never transcoding at Max, a route of '%s' forces the original file: %#",
+    async (route, defaultBitrate, forced) => {
+      mockSettings.neverTranscodeAtMax = true;
+      if (defaultBitrate) mockSettings.defaultBitrate = defaultBitrate;
+      mockParams.bitrateValue = route;
+
+      await openPlayer();
+
+      expect(mockAskedOriginals).toEqual([forced]);
+    },
+  );
+
+  test("asks for a transcode at Max while the setting is off", async () => {
+    mockParams.bitrateValue = "max";
+
+    await openPlayer();
+
+    expect(mockAskedOriginals).toEqual([false]);
+  });
+
+  test.each(["", "max"])(
+    "never transcoding at Max leaves live television alone, route '%s'",
+    async (route) => {
+      mockSettings.neverTranscodeAtMax = true;
+      mockParams.bitrateValue = route;
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "TvChannel",
+      });
+
+      await openPlayer();
+
+      expect(mockAskedOriginals).toEqual([false]);
+    },
+  );
+
+  // The settings can change under a playback: the admin's come from the server.
+  test("a setting turned on during playback leaves the stream alone", async () => {
+    mockParams.bitrateValue = "max";
+    await openPlayer();
+
+    mockSettings.neverTranscodeAtMax = true;
+    await screen.rerender(<DirectPlayerPage />);
+
+    expect(mockAskedOriginals).toEqual([false]);
   });
 
   // A Play command from another client opens a channel with no quality: it
@@ -2796,7 +2875,7 @@ describe("a player left while its stream is negotiated", () => {
   test("closes the live stream that comes back after it", async () => {
     await render(<DirectPlayerPage />);
     await waitFor(() => expect(mockStreamHold.release).toBeDefined());
-    screen.unmount();
+    await screen.unmount();
 
     await act(async () => mockStreamHold.release?.());
 
@@ -2808,5 +2887,133 @@ describe("a player left while its stream is negotiated", () => {
       ),
     );
     expect(startReports()).toHaveLength(0);
+  });
+});
+
+// A forced original leaves out what it cannot draw: the stream lists subtitle
+// 3 of the item's source, not 2, the French one the route picks.
+describe("direct player, a pick the stream does not list", () => {
+  const subtitle = (Index: number, Language: string): MediaStream => ({
+    Type: "Subtitle",
+    Index,
+    Language,
+    Codec: "subrip",
+    DeliveryMethod: "Embed",
+  });
+
+  beforeEach(() => {
+    stubReactNative({ isTV: true });
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockRouter.replace.mockClear();
+    mockParams.subtitleIndex = "2";
+    mockParams.bitrateValue = "max";
+    mockSettings.neverTranscodeAtMax = true;
+    mockMediaStreams = [subtitle(3, "eng")];
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Movie",
+      RunTimeTicks: RUNTIME_TICKS,
+      MediaSources: [
+        {
+          Id: "source-1",
+          MediaStreams: [subtitle(2, "fre"), subtitle(3, "eng")],
+        },
+      ],
+    });
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    await screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    stubReactNative();
+    mockParams.subtitleIndex = "";
+    mockParams.bitrateValue = "";
+    mockMediaStreams = [];
+    mockNextItem = null;
+    mockRealAutoSubtitles = false;
+    mockMuted = false;
+    delete mockSettings.neverTranscodeAtMax;
+    delete mockSettings.rememberSubtitleSelections;
+    delete mockSettings.subtitlesOnMute;
+    jest.restoreAllMocks();
+  });
+
+  test("reports no subtitle", async () => {
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).SubtitleStreamIndex).toBe(-1);
+  });
+
+  // ExoPlayer otherwise shows a default text track of the file by itself.
+  test("tells the player there is none", async () => {
+    await openPlayer();
+    mockPlayer.disableSubtitles.mockClear();
+
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    expect(mockPlayer.disableSubtitles).toHaveBeenCalled();
+  });
+
+  test("asks for the pick again at another quality", async () => {
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
+
+    expect(restartParam("subtitleIndex")).toBe("2");
+  });
+
+  // Turning the automatic subtitle off with the sound back dropped the pick, and
+  // the next quality asked for no subtitle.
+  test("keeps the pick across a mute and its return", async () => {
+    mockRealAutoSubtitles = true;
+    mockSettings.subtitlesOnMute = true;
+    const setMuted = async (muted: boolean) => {
+      mockMuted = muted;
+      await screen.rerender(<DirectPlayerPage />);
+    };
+    await openPlayer();
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    await setMuted(true);
+    await waitFor(() =>
+      expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(1),
+    );
+    mockPlayer.disableSubtitles.mockClear();
+    await setMuted(false);
+    await waitFor(() => expect(mockPlayer.disableSubtitles).toHaveBeenCalled());
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
+
+    expect(restartParam("subtitleIndex")).toBe("2");
+  });
+
+  test("carries the pick to the next item", async () => {
+    mockSettings.rememberSubtitleSelections = true;
+    mockNextItem = {
+      Id: "item-2",
+      Type: "Movie",
+      MediaSources: [
+        {
+          Id: "source-2",
+          MediaStreams: [subtitle(5, "fre"), subtitle(6, "eng")],
+        },
+      ],
+    };
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.goToNextItem?.());
+
+    expect(restartParam("subtitleIndex")).toBe("5");
   });
 });
