@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { Animated, View, type ViewProps } from "react-native";
+import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -106,18 +107,19 @@ const ParallaxSlideShow = <T,>({
         headerHeight={300}
         onEndReached={onEndReached}
         headerImage={
-          <Animated.Image
-            key={images?.[currentIndex]}
-            id={images?.[currentIndex]}
-            source={{
-              uri: images?.[currentIndex],
-            }}
+          <Animated.View
             style={{
               width: "100%",
               height: "100%",
               opacity: fadeAnim,
             }}
-          />
+          >
+            <Image
+              key={images?.[currentIndex]}
+              source={{ uri: images?.[currentIndex] }}
+              style={{ width: "100%", height: "100%" }}
+            />
+          </Animated.View>
         }
         logo={logo}
       >
