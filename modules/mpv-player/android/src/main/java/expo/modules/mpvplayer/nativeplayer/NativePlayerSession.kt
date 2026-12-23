@@ -287,6 +287,7 @@ class NativePlayerSession(
                     // A load that came meanwhile has applied its config already: only its stream waited.
                     val configToLoad = pendingConfig ?: config
                     pendingConfig = null
+                    viewModel.rearmNextEpisode()
                     startStream(configToLoad)
                 }
 
@@ -782,7 +783,12 @@ class NativePlayerSession(
         // Setup and renderer startup use the same queue to assign the host and consume pendingConfig.
         runOnMain {
             // A closed player has nothing to apply it to, but JS still waits for its answer.
-            if (!isDismissing) {
+            if (!isDismissing && !rendererStarted) {
+                // Nothing has played yet, so nothing to reset: an engine that failed to start keeps its error up.
+                pendingConfig = config
+                viewModel.apply(config)
+                followCastIfAllowed(hostActivity)
+            } else if (!isDismissing) {
                 // apply() fires onPlaybackStateSync; with playbackStarted still
                 // true from the previous stream and isPlaying false, that sync
                 // would clear FLAG_KEEP_SCREEN_ON while the replacement stream
@@ -795,7 +801,6 @@ class NativePlayerSession(
                 viewModel.prepareForReload()
                 viewModel.apply(config)
                 followCastIfAllowed(hostActivity)
-                // Keeps the config in pendingConfig until the renderer and its surface are there.
                 startStream(config)
             }
             onApplied()
