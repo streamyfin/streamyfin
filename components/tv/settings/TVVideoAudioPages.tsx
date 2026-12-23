@@ -68,10 +68,6 @@ export const QualityTVPage = () => {
   const { t } = useTranslation();
   const sources = useMemo(() => ({ bitrates: bitrateChoices(t) }), [t]);
   return (
-    <TVSettingsPage
-      page='quality'
-      sources={sources}
-      pieces={QUALITY_PIECES}
-    />
+    <TVSettingsPage page='quality' sources={sources} pieces={QUALITY_PIECES} />
   );
 };

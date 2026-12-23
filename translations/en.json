@@ -153,7 +153,8 @@
         "lookahead_off": "Turn on look-ahead caching to change this.",
         "no_streamystats_url": "Enter your Streamystats server URL to change this.",
         "hero_carousel_off": "Turn on Hero carousel to change this.",
-        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
+        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it.",
+        "needs_native_player": "Only works with the native player."
       },
       "tv": {
         "all_languages": "All languages",

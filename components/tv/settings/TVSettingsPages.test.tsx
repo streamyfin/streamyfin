@@ -215,13 +215,20 @@ describe("playback", () => {
       "showResumeDialog",
       "confirmBeforeStoppingPlayback",
     ]);
-    await press("autoPlayNextEpisode");
-    expect(stored().autoPlayNextEpisode).toBe(false);
+  });
 
-    await focus("stillWatchingPreset");
-    expect(
-      panel().getByText(en.home.settings.disabled_reasons.autoplay_off),
-    ).toBeOnTheScreen();
+  it("keeps what plays next closed with the classic player, and says why", async () => {
+    await open();
+    for (const key of ["autoPlayNextEpisode", "stillWatchingPreset"] as const) {
+      await focus(key);
+      expect(
+        panel().getByText(
+          en.home.settings.disabled_reasons.needs_native_player,
+        ),
+      ).toBeOnTheScreen();
+      await press(key);
+    }
+    expect(stored()).toEqual({});
   });
 
   it("shows SyncPlay on a server that has it", async () => {
