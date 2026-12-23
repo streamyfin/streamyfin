@@ -43,6 +43,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerrSeriesRequest } from "@/hooks/useSeerrSeriesRequest";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSeriesSeasonModal } from "@/hooks/useTVSeriesSeasonModal";
 import { useTVThemeMusic } from "@/hooks/useTVThemeMusic";
@@ -353,6 +354,8 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     t,
   ]);
 
+  const shuffleOpener = useTVModalOpener({ onPress: handleShuffle });
+
   // Handle season selection
   const handleSeasonSelect = useCallback(
     (seasonIdx: number) => {
@@ -540,7 +543,9 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
 
               {allEpisodes.length > 1 && (
                 <TVButton
-                  onPress={handleShuffle}
+                  refSetter={shuffleOpener.ref}
+                  hasTVPreferredFocus={shuffleOpener.hasTVPreferredFocus}
+                  onPress={shuffleOpener.onPress}
                   disabled={isSeasonModalVisible}
                   variant='primary'
                 >
