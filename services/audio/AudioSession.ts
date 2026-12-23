@@ -273,6 +273,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   // to open: at its end the entry starts again, resolved anew.
   let replayAtEnd = false;
   let releaseLease: (() => void) | null = null;
+  // What the lock screen was told, and the entry it is about: told before that
+  // entry is on the output, or while another output played it.
+  let nowPlaying: { key: string | null; info: NowPlayingInfo } | null = null;
 
   // Restored at launch for this account, before any configure.
   let restoredOwner: { userId: string; server: string } | null = null;
@@ -547,6 +550,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         current: entry,
         upcoming,
         startSeconds,
+        nowPlaying: () =>
+          nowPlaying?.key === entry.key ? nowPlaying.info : undefined,
         play,
         rate,
       });
@@ -1188,7 +1193,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     setRemoteControls: (controls) => output.setRemoteControls(controls),
-    setNowPlaying: (info) => output.setNowPlaying(info),
+    setNowPlaying(info) {
+      nowPlaying = { key: currentKey(), info };
+      return output.setNowPlaying(info);
+    },
 
     async setOutput(next) {
       if (next === output) return;
