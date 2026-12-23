@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -116,12 +117,17 @@ const TVPasswordInput: React.FC<{
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.02, duration: 120 });
   const inputRef = useRef<TextInputInstance>(null);
+  const keyboardOpened = useRef(false);
 
   return (
     <Pressable
       onPress={() => inputRef.current?.focus()}
       onFocus={() => {
         handleFocus();
+        // Apple TV hands the focus back once Menu closes its keyboard: opening
+        // it again would leave no way out of this step.
+        if (Platform.OS === "ios" && keyboardOpened.current) return;
+        keyboardOpened.current = true;
         inputRef.current?.focus();
       }}
       onBlur={handleBlur}

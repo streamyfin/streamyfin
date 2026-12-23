@@ -60,5 +60,10 @@ backdrop, or the page darkens twice. And a redirect (`router.replace`) takes
 the top route only, so the upper route pops the lower one when the session
 ends (`useTVSheetEndsWithSession`).
 
+A text field in such a route has a Menu press of its own: tvOS closes its full
+screen keyboard, then gives the focus back to the field. A field that opens the
+keyboard from `onFocus` opens it again there, and Menu never gets past it. Open
+it from the first focus only, then on Select (`TVPasswordEntryModal`).
+
 Android TV is unaffected: hardware back reaches `BackHandler` there, so the
 stepping logic does run, and the platforms legitimately differ.
