@@ -151,6 +151,25 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
 ];
 
 /**
+ * How long, in ms, a Play press may take before the button shows it is starting. Auto quality's speed test, the
+ * server's PlaybackInfo and the player's present take from a tenth of a second to several seconds; a start under
+ * this looks the same as before.
+ */
+export const PLAY_STARTING_DELAY = 250;
+
+/**
+ * How long, in ms, a Play press waits for the page's complete item before the player fetches it itself. A slow
+ * server answers in 2 to 4 s; past this the page's request is failing and retrying, or stuck.
+ */
+export const PLAY_ITEM_WAIT_LIMIT = 5000;
+
+/** How dim the Play button is while its press is starting. */
+export const PLAY_STARTING_OPACITY = 0.6;
+
+/** How long, in ms, the light band takes to cross the Play button and come back while its press is starting. */
+export const PLAY_STARTING_SWEEP_DURATION = 1400;
+
+/**
  * HEVC level 5.1 as Jellyfin counts it (level_idc). The mpv profile never
  * claims less: it is what every device was promised before the device was asked.
  */
