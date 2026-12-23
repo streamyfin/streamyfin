@@ -506,12 +506,15 @@ export const closestLanguageMatches = <T>(
 const isImageTrackCodec = (codec: string): boolean =>
   /pgs|vobsub|dvbsub|dvd_sub|dvb_sub|xsub/i.test(codec);
 
-/** A text track's format, by the server's codec name or either player's. */
+/**
+ * A text track's format, by the server's codec name or either player's. A codec not named here
+ * stays itself, so that one the server does not know is not taken for closed captions.
+ */
 const textFormat = (codec: string | null | undefined): string => {
   const name = codec?.toLowerCase() ?? "";
   if (/subrip|^srt$/.test(name)) return "subrip";
   if (/ssa|^ass$/.test(name)) return "ass";
-  return name.includes("vtt") ? "webvtt" : "other";
+  return name.includes("vtt") ? "webvtt" : name;
 };
 
 /** Match an embedded player track to a Jellyfin stream by language/title (codec-agnostic). */

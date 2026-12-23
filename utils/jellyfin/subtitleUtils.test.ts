@@ -490,6 +490,34 @@ describe("resolveSubtitleTrack — a text track the source does not count as the
     });
   });
 
+  // Closed captions are text the server lists nowhere, in a format of their own.
+  test.each([
+    ["ExoPlayer", "application/cea-608", "text/vtt", "application/x-subrip"],
+    ["mpv", "eia_608", "webvtt", "subrip"],
+  ])(
+    "closed captions are not taken for a WebVTT of an unknown codec (%s)",
+    (_, captions, vtt, srt) => {
+      const playerTracks = [
+        track({ id: 1, language: "en", codec: vtt }),
+        track({ id: 2, language: "en", codec: srt }),
+        track({ id: 3, codec: captions }),
+      ];
+      const pick = (Codec: string | undefined) =>
+        resolve(
+          [
+            emb(2, { Codec, Language: "eng", IsTextSubtitleStream: true }),
+            emb(3, { Codec: "subrip", Language: "eng" }),
+          ],
+          2,
+          playerTracks,
+          undefined,
+          false,
+        );
+      expect(pick("unknown")).toEqual({ kind: "select", trackId: 1 });
+      expect(pick(undefined)).toEqual({ kind: "select", trackId: 1 });
+    },
+  );
+
   test("a transcode's WebVTT renditions still match SubRip streams", () => {
     const streams = [3, 4].map((Index) =>
       emb(Index, { Codec: "subrip", Language: "eng", DeliveryMethod: Hls }),
