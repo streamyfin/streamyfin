@@ -83,7 +83,8 @@ export type SendResult =
   | { status: "loaded" }
   | { status: "superseded" }
   | { status: "notStarted"; message: string }
-  | { status: "failed"; message: string };
+  /** `noScreen`: the TV did not start it, and no screen was open to say so. */
+  | { status: "failed"; message: string; noScreen?: true };
 
 /** The account a send goes under, with a store that can also say what the remote player shows. */
 export interface RemotePlayDeps {
@@ -408,7 +409,7 @@ export const playOnRemote = async (
   const failed = async (message: string): Promise<SendResult> => {
     if (!screenUp) {
       if (send === sends) deps.store.set(remotePlayAtom, null);
-      return { status: "failed", message };
+      return { status: "failed", message, noScreen: true };
     }
     if (send === sends) {
       failureShown = true;

@@ -1141,6 +1141,7 @@ describe("a send where the panel fits", () => {
     ).resolves.toEqual({
       status: "failed",
       message: "player.chromecast_did_not_start",
+      noScreen: true,
     });
 
     expect(mockPlayer.remoteFailures).toHaveLength(0);
