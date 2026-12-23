@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { androidKey, remote } from "@/test-utils/tvRemote";
+import { androidHold, remote } from "@/test-utils/tvRemote";
 
 jest.mock(
   "@/hooks/useTVEventHandler",
@@ -125,15 +125,15 @@ describe("a number under the focus", () => {
 });
 
 describe("on Android TV", () => {
-  it("moves once per key, and again while it is held", async () => {
+  it("moves once per press, and not while the key is held", async () => {
     stubReactNative({ OS: "android", isTV: true });
     await render(<Row />);
     await focusRow();
 
-    await androidKey("right");
+    await remote("right");
     expect(onChange.mock.calls).toEqual([[55]]);
-    await androidKey("right", { downs: 3 });
-    expect(onChange).toHaveBeenLastCalledWith(70);
+    await androidHold("longRight");
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
 
