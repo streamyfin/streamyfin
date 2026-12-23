@@ -82,6 +82,24 @@ test("shows a message from the server with no player open", async () => {
   );
 });
 
+// The dashboard sends no header, and Jellyfin fills in its own: "Message from server: Message from Server".
+test.each(["Message from Server", undefined])(
+  "does not repeat itself in the title when the header is %p",
+  async (header) => {
+    await render(<ServerMessageNotice />);
+
+    await serverSends({
+      Name: "DisplayMessage",
+      Arguments: { Header: header, Text: "Restart at 22:00" },
+    });
+
+    expect(jest.mocked(Alert.alert).mock.calls[0].slice(0, 2)).toEqual([
+      "player.untitled_message_from_server",
+      "Restart at 22:00",
+    ]);
+  },
+);
+
 test("ignores other general commands", async () => {
   await render(<ServerMessageNotice />);
 

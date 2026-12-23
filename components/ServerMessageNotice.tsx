@@ -2,6 +2,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AppState, Platform } from "react-native";
+import { DEFAULT_MESSAGE_HEADER } from "@/constants/Jellyfin";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { userAtom } from "@/utils/atoms/api";
 import { onAppForeground } from "@/utils/onAppForeground";
@@ -47,9 +48,12 @@ export function ServerMessageNotice() {
         putBack = null;
       };
       putBack = putThisBack;
+      const { header, text } = next;
       Alert.alert(
-        latestT.current("player.message_from_server", { message: next.header }),
-        next.text,
+        header && header !== DEFAULT_MESSAGE_HEADER
+          ? latestT.current("player.message_from_server", { message: header })
+          : latestT.current("player.untitled_message_from_server"),
+        text,
         [
           {
             text: latestT.current("common.ok"),

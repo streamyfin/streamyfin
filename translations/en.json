@@ -968,6 +968,7 @@
     "play_here": "Play on this device",
     "download_plays_here": "Downloads play on this device",
     "message_from_server": "Message from server: {{message}}",
+    "untitled_message_from_server": "Message from server",
     "next_episode": "Next episode",
     "previous_episode": "Previous episode",
     "up_next": "Up next",
