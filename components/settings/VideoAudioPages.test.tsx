@@ -20,8 +20,12 @@ import { PLAYBACK_BITRATES } from "@/utils/bitrate";
 import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { storage } from "@/utils/mmkv";
 import { rowsOf } from "@/utils/settings/layout";
-import { SETTINGS_REGISTRY } from "@/utils/settings/registry";
-import type { PageId, SettingKey } from "@/utils/settings/types";
+import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
+import type {
+  PageId,
+  PlatformFamily,
+  SettingKey,
+} from "@/utils/settings/types";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 
 jest.mock("react-i18next", () =>
@@ -192,6 +196,20 @@ const storeSettings = (update: Partial<Settings>) =>
   store.set(settingsAtom, { ...defaultValues, ...update });
 const rowOf = (key: SettingKey) =>
   within(screen.getByTestId(`setting-row-${key}`));
+/**
+ * The settings a page draws as rows. One that no condition hides is always in:
+ * looking it up fails when the page lost it.
+ */
+const drawnKeys = (page: PageId, platform: PlatformFamily) =>
+  rowsOf(page, platform).filter((row): row is SettingKey => {
+    const entry = SETTINGS_REGISTRY[row as SettingKey];
+    if (!entry || isInternal(entry)) return false;
+    if (entry.control.kind === "custom" || entry.drawnBy) return false;
+    return (
+      entry.visibleWhen === undefined ||
+      screen.queryByTestId(`setting-row-${row}`) !== null
+    );
+  });
 const choicesIn = (key: SettingKey) =>
   rowOf(key)
     .getAllByRole("menuitem")
@@ -244,11 +262,8 @@ describe("a lock, read row by row (S15)", () => {
           rowOf(key).getByText(en.home.settings.disabled_by_admin),
         ).toBeTruthy();
       }
-      const free = rowsOf(page, "ios").filter(
-        (row): row is SettingKey =>
-          row in SETTINGS_REGISTRY &&
-          !locked.includes(row as SettingKey) &&
-          screen.queryByTestId(`setting-row-${row}`) !== null,
+      const free = drawnKeys(page, "ios").filter(
+        (key) => !locked.includes(key),
       );
       expect(free.length).toBeGreaterThan(0);
       for (const key of free) {
@@ -285,17 +300,10 @@ describe("a lock, read row by row (S15)", () => {
       jest.replaceProperty(Platform, "OS", "android");
       lockAll([locked]);
       await renderPage(page);
-      const selects = rowsOf(page, "android").filter(
-        (row): row is SettingKey => {
-          const entry = SETTINGS_REGISTRY[row as SettingKey];
-          return (
-            entry !== undefined &&
-            "control" in entry &&
-            entry.control.kind === "select" &&
-            screen.queryByTestId(`setting-row-${row}`) !== null
-          );
-        },
-      );
+      const selects = drawnKeys(page, "android").filter((key) => {
+        const entry = SETTINGS_REGISTRY[key];
+        return !isInternal(entry) && entry.control.kind === "select";
+      });
 
       expect(selects).toContain(locked);
       expect(await selectsThatOpen(selects)).toEqual(
@@ -533,7 +541,7 @@ describe("the quality page", () => {
 });
 
 describe("the audio and subtitles page", () => {
-  it("writes the six profile settings through the Jellyfin profile", async () => {
+  it("writes the subtitle mode through the Jellyfin profile", async () => {
     await renderPage("audio-subtitles");
 
     await fireEvent.press(
