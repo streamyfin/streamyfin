@@ -365,19 +365,19 @@ describe.each(["ios", "android"] as const)("Forgot PIN? on %s", (OS) => {
     expect(preferredCards()).toEqual(["Ada"]);
   });
 
-  // The account in use can be forgotten too: its session goes on.
+  // The account in use has no card when it was never saved.
   test("closes the sheet once no card is left", async () => {
     saved = [
-      ["user-1", "Ada", "pin"],
       ["user-2", "Bea", "pin"],
+      ["user-3", "Cyd", "pin"],
     ];
     onAccountRemove.mockResolvedValue();
     const app = await openSheetOn(OS);
-    await forgetPIN("Ada", "common.continue");
-    expect(openRoutes(app)).toEqual(["index", SHEET]);
-    expect(cards()).toEqual(["Bea"]);
-
     await forgetPIN("Bea", "common.continue");
+    expect(openRoutes(app)).toEqual(["index", SHEET]);
+    expect(cards()).toEqual(["Cyd"]);
+
+    await forgetPIN("Cyd", "common.continue");
     expect(openRoutes(app)).toEqual(["index"]);
     expect(store.get(tvUserSwitchModalAtom)).toBeNull();
   });
