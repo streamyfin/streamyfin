@@ -77,8 +77,8 @@ export const useFilterReset = (
 
   // SortName / Ascending is the baseline a library opens with (the mount-effect
   // fallback), so any other value counts as an active, resettable sort. One
-  // the screen does not offer is drawn as Name, so it does not count.
-  // "Match all" on its own changes nothing on screen, so it does not count.
+  // the screen does not offer is drawn as Name, so it does not count, nor does
+  // "match all" on its own, which changes nothing on screen.
   const shownSort = resolveSort({ sortBy, sortOrder }, sortOptions);
   const hasActiveFilters =
     selectedGenres.length > 0 ||

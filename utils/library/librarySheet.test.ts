@@ -1,15 +1,13 @@
 import {
-  ALL_OPTION,
   filterSummary,
-  leadsFilterList,
-  MATCH_ALL_OPTION,
+  toggled,
   tvLibrarySheetPlacement,
 } from "./librarySheet";
 
 const labels = { all: "All", count: (count: number) => `${count} selected` };
-const option = (label: string, selected: boolean, value = label) => ({
+const option = (label: string, selected: boolean) => ({
   label,
-  value,
+  value: label,
   selected,
 });
 
@@ -20,47 +18,26 @@ describe("tvLibrarySheetPlacement", () => {
   });
 });
 
-describe("leadsFilterList", () => {
-  test("all and the picks lead a filter's list", () => {
-    expect(leadsFilterList(option("All", false, ALL_OPTION))).toBe(true);
-    expect(leadsFilterList(option("Match all", false, MATCH_ALL_OPTION))).toBe(
-      true,
-    );
-    expect(leadsFilterList(option("Drama", true))).toBe(true);
-    expect(leadsFilterList(option("Comedy", false))).toBe(false);
-  });
+test("a press adds a value to the picks, and the next one takes it out", () => {
+  const picks = toggled(["Drama"], "Comedy");
+
+  expect(picks).toEqual(["Drama", "Comedy"]);
+  expect(toggled(picks, "Drama")).toEqual(["Comedy"]);
 });
 
 describe("filterSummary", () => {
   test("nothing picked reads as all", () => {
-    expect(
-      filterSummary(
-        [option("All", true, ALL_OPTION), option("Drama", false)],
-        labels,
-      ),
-    ).toBe("All");
+    expect(filterSummary([option("Drama", false)], labels)).toBe("All");
     expect(filterSummary([], labels)).toBe("All");
   });
 
   test("one pick is named", () => {
     expect(
       filterSummary(
-        [option("All", false, ALL_OPTION), option("Japanese (jpn)", true)],
+        [option("Drama", false), option("Japanese (jpn)", true)],
         labels,
       ),
     ).toBe("Japanese (jpn)");
-  });
-
-  // It says how the picks combine, it is not one of them.
-  test("match all is no pick", () => {
-    const matchAll = option("Match all", true, MATCH_ALL_OPTION);
-
-    expect(filterSummary([matchAll, option("Drama", false)], labels)).toBe(
-      "All",
-    );
-    expect(filterSummary([matchAll, option("Drama", true)], labels)).toBe(
-      "Drama",
-    );
   });
 
   test("several picks are counted", () => {

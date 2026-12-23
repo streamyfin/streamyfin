@@ -20,10 +20,7 @@ import type {
   TVLibrarySheetOption,
   TVLibrarySheetState,
 } from "@/utils/atoms/tvLibrarySheet";
-import {
-  leadsFilterList,
-  type TVLibrarySheetPlacement,
-} from "@/utils/library/librarySheet";
+import type { TVLibrarySheetPlacement } from "@/utils/library/librarySheet";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { selectedFirst } from "@/utils/selectedFirst";
@@ -66,13 +63,13 @@ const openLevel = (group: TVLibrarySheetGroup): Level => {
   // The letters are an alphabet to jump in, not a list to pick from.
   const opened = group.compact
     ? group.options
-    : selectedFirst(group.options, leadsFilterList);
+    : selectedFirst(group.options, ({ selected }) => selected);
   return {
     group: group.key,
     opened,
     focusIndex: Math.max(
       0,
-      opened.findIndex((option) => option.selected),
+      [...(group.settings ?? []), ...opened].findIndex((card) => card.selected),
     ),
   };
 };
@@ -157,22 +154,31 @@ export const TVLibrarySheet: React.FC<Props> = ({
     return true;
   }, [openGroup, isSingleGroup, onClose]);
 
-  const select = (group: TVLibrarySheetGroup, value: string) => {
+  const select = (group: TVLibrarySheetGroup, apply: () => void) => {
     // Applied while the sheet is up: a page that re-renders after the focus
     // has gone back to it takes the focus with it.
-    group.onSelect(value);
+    apply();
     if (group.multi) return;
     if (isSingleGroup) onClose();
     else backToGroups(group.key);
   };
 
   const cards: Card[] = openGroup
-    ? inOpeningOrder(openGroup.options, level.opened).map((option) => ({
-        key: option.value,
-        label: option.label,
-        selected: option.selected,
-        onPress: () => select(openGroup, option.value),
-      }))
+    ? [
+        ...(openGroup.settings ?? []).map((setting) => ({
+          key: `setting:${setting.key}`,
+          label: setting.label,
+          selected: setting.selected,
+          onPress: () => select(openGroup, setting.onSelect),
+        })),
+        ...inOpeningOrder(openGroup.options, level.opened).map((option) => ({
+          key: `option:${option.value}`,
+          label: option.label,
+          selected: option.selected,
+          onPress: () =>
+            select(openGroup, () => openGroup.onSelect(option.value)),
+        })),
+      ]
     : [
         ...sheet.groups.map((group) => ({
           key: group.key,
