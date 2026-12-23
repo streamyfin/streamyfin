@@ -52,8 +52,9 @@ export interface BackgroundDownloader {
    *
    * @param headers Custom proxy auth headers for a server behind an access gateway. Android keeps
    * them with the queue, encrypted, in a private file that is never backed up, until the download
-   * ends. iOS does not, so a queued download that outlives the process has to be restarted from the
-   * app.
+   * ends. iOS does not: a download that outlives the process waits, as `queued`, for the app to
+   * enqueue it again with them. `Authorization` is not one of them, iOS makes it again from the
+   * address.
    * @param options From {@link managedDownload}. Without them, the first failure is final.
    */
   enqueueDownload(
@@ -134,9 +135,9 @@ const BackgroundDownloader: BackgroundDownloader = {
     headers?: Record<string, string>,
     options?: ManagedDownloadOptions,
   ): Promise<number> {
-    // Expo refuses a call with more arguments than the native function declares, and iOS declares
-    // four.
-    if (Platform.OS !== "android") {
+    // Expo refuses a call with more arguments than the native function declares, and a trailing
+    // `undefined` counts as one: options are only sent when there are some.
+    if (!options) {
       return await BackgroundDownloaderModule.enqueueDownload(
         url,
         destinationPath,
