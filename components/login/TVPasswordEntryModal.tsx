@@ -27,6 +27,8 @@ interface TVPasswordEntryModalProps {
   onClose: () => void;
   onSubmit: (password: string) => Promise<void>;
   username: string;
+  /** Lies over a sheet at the same edge, which already dims the page. */
+  over?: boolean;
 }
 
 // TV Submit Button
@@ -164,6 +166,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   onClose,
   onSubmit,
   username,
+  over = false,
 }) => {
   const typography = useScaledTVTypography();
   const keyboardHeight = useAndroidKeyboardHeight();
@@ -245,7 +248,13 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   if (!visible) return null;
 
   return (
-    <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
+    <Animated.View
+      style={[
+        styles.overlay,
+        !over && styles.backdrop,
+        { opacity: overlayOpacity },
+      ]}
+    >
       <View
         style={[styles.keyboardAvoidingView, { paddingBottom: keyboardHeight }]}
         testID='tv-password-keyboard-avoidance'
@@ -264,7 +273,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
               trapFocusLeft
               trapFocusRight
               testID='tv-password-panel'
-              style={[styles.content, tvSheetBacking()]}
+              style={[styles.content, tvSheetBacking(over)]}
             >
               {/* Header */}
               <View style={styles.header}>
@@ -328,10 +337,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-end",
     zIndex: 1000,
   },
+  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
   keyboardAvoidingView: {
     flex: 1,
     justifyContent: "flex-end",

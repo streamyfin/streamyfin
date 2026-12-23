@@ -39,7 +39,8 @@ Design consequences:
   closes the top one alone, and UIKit gives the focus back to the card that
   opened it. The library sheet does this for its lists
   (`tv-library-list-modal`, 2026-12-23), the Seerr request sheet through the
-  shared option list (`tv-option-modal`, its `over` field).
+  shared option list (`tv-option-modal`, its `over` field), the user switch
+  sheet for its PIN and password (`tv-user-switch-entry-modal`).
 - `usePreventRemove` is not a way around it: tried on the same sheet, the
   native side took the sheet off the screen while JavaScript kept the route,
   and the page under it stopped answering.

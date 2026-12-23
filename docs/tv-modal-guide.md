@@ -390,10 +390,13 @@ useEffect(() => {
 
 ### Reference Implementation
 
-`tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
-TV, back returns to the cards before closing the route. On tvOS the Menu press never
-reaches JavaScript inside a modal route and pops it natively in one press, so stepping
-back there takes [one route per step](#stepping-back-on-apple-tv). While the picker is open,
+On Android TV, `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker
+route, and back returns to the cards before closing the route. On tvOS the Menu press never
+reaches JavaScript inside a modal route and pops it natively in one press, so the step
+is [a route of its own](#stepping-back-on-apple-tv) there, `tv-user-switch-entry-modal.tsx`.
+A switch closes both routes with `router.dismiss(2)`: it leaves a user signed in, so
+`useTVSheetEndsWithSession` does not run. Neither a PIN nor a password goes into an atom
+or a route parameter. While the picker is open,
 `settings.tv.tsx` blocks background focus with `TVFocusGuideView`. The atom clears
 before the route pops, so Settings waits for navigation focus before handing focus
 back to the Switch user row.
@@ -421,7 +424,8 @@ list then follows every rule above. Sets with several picks have to stay open an
 so the library sheet keeps `tv-library-list-modal.tsx`.
 
 On Android TV, Back does reach JavaScript, and a closed modal route leaves nothing
-focused: the library and request sheets keep their lists in place there. Do not use `usePreventRemove`
+focused: the library and request sheets keep their lists in place there, and the user
+switch sheet its PIN and password. Do not use `usePreventRemove`
 to hold a modal route on tvOS: the screen goes away anyway. See
 `.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
 
