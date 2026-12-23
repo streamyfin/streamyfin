@@ -135,6 +135,7 @@ import {
   canPlayRemotely,
 } from "@/utils/directPlayer/remoteCommands";
 import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
+import { episodeCode } from "@/utils/episodeLabel";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
 import {
@@ -1167,14 +1168,12 @@ const NativePlayerProviderInner: React.FC<{
           }),
         );
       const autoplayAllowed = autoplayWanted && !stillWatchingRequired;
-      const epNumber =
-        next.ParentIndexNumber !== undefined && next.IndexNumber !== undefined
-          ? `S${next.ParentIndexNumber}E${next.IndexNumber}`
-          : undefined;
       return {
         itemId: next.Id ?? "",
         title: next.Name ?? "",
-        subtitle: [next.SeriesName, epNumber].filter(Boolean).join(" · "),
+        subtitle: [next.SeriesName, episodeCode(next)]
+          .filter(Boolean)
+          .join(" · "),
         imageUrl:
           getItemImageUrl(apiRef.current, next, "primary", {
             width: 300,
