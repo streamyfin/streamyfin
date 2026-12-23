@@ -1573,7 +1573,7 @@ export default function DirectPlayerPage() {
   );
 
   useWebSocket({
-    isPlaying: isPlaying,
+    isPlaying: () => isPlayingRef.current,
     isPlaybackStopped,
     togglePlay: togglePlay,
     stopPlayback: stop,
