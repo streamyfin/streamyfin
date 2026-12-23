@@ -53,6 +53,16 @@ jest.mock(
   () => jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
 );
 
+// What Auto last measured from the server, and a measure that stays under way.
+const mockDetection = { current: {} as { bitrate?: number; failure?: string } };
+const mockDetect = jest.fn(() => new Promise<void>(() => {}));
+jest.mock("@/utils/jellyfin/bitrateTest", () => ({
+  detectBitrate: () => mockDetect(),
+  ensureNetworkKnown: async () => {},
+  lastDetection: () => mockDetection.current,
+  onDetectionChanged: () => () => {},
+}));
+
 stubReactNative({ OS: "ios", isTV: true });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
@@ -87,8 +97,7 @@ const rows = () =>
   screen
     .queryAllByTestId(/^setting-row-/)
     .map((node) => node.props.testID.replace("setting-row-", ""));
-const row = (id: LayoutRow) =>
-  within(screen.getByTestId(`setting-row-${id}`));
+const row = (id: LayoutRow) => within(screen.getByTestId(`setting-row-${id}`));
 const control = (id: LayoutRow) => screen.getByTestId(`setting-${id}`);
 const press = (id: LayoutRow) => fireEvent.press(control(id));
 const focus = (id: LayoutRow) => fireEvent(control(id), "focus");
@@ -188,5 +197,76 @@ describe("home", () => {
     const before = store.get(settingsAtom)?.showHomeBackdrop;
     await press("showHomeBackdrop");
     expect(stored().showHomeBackdrop).toBe(!before);
+  });
+});
+
+describe("playback", () => {
+  const open = () => {
+    const Screen =
+      require("@/app/(auth)/(tabs)/(tv-settings)/playback").default;
+    return render(<Screen />);
+  };
+
+  it("gives the TV what plays next, and what it asks before stopping", async () => {
+    await open();
+    expect(rows()).toEqual([
+      "autoPlayNextEpisode",
+      "stillWatchingPreset",
+      "showResumeDialog",
+      "confirmBeforeStoppingPlayback",
+    ]);
+    await press("autoPlayNextEpisode");
+    expect(stored().autoPlayNextEpisode).toBe(false);
+
+    await focus("stillWatchingPreset");
+    expect(
+      panel().getByText(en.home.settings.disabled_reasons.autoplay_off),
+    ).toBeOnTheScreen();
+  });
+
+  it("shows SyncPlay on a server that has it", async () => {
+    mockSyncPlay = true;
+    await open();
+    expect(rows()).toContain("syncPlayIgnoreWait");
+    expect(screen.getByText(en.syncplay.title)).toBeOnTheScreen();
+  });
+});
+
+describe("quality", () => {
+  const open = () => {
+    const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/quality").default;
+    return render(<Screen />);
+  };
+  beforeEach(() => {
+    mockDetection.current = { bitrate: 42_300_000 };
+    mockDetect.mockClear();
+  });
+
+  it("shows the default quality, what sets Auto, and its last measure", async () => {
+    await open();
+    expect(rows()).toEqual([
+      "defaultBitrate",
+      "neverTranscodeAtMax",
+      "autoBitrateRatio",
+      "autoBitrateTtlMinutes",
+      "autoBitrateInNetworkMin",
+      "autoBitrateAdapt",
+      "last-measure",
+      "measure-now",
+    ]);
+    expect(row("defaultBitrate").getByText("Auto")).toBeOnTheScreen();
+    expect(row("last-measure").getByText("42.3 Mb/s")).toBeOnTheScreen();
+    expect(preferred()).toEqual(["setting-defaultBitrate"]);
+  });
+
+  it("measures once, and says so while it does", async () => {
+    await open();
+    await press("measure-now");
+    expect(
+      row("measure-now").getByText(en.home.settings.quality.measuring),
+    ).toBeOnTheScreen();
+    await press("measure-now");
+    expect(mockDetect).toHaveBeenCalledTimes(1);
+    expect(control("measure-now").props.focusable).not.toBe(false);
   });
 });

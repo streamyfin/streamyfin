@@ -40,6 +40,8 @@ jest.mock("@/utils/atoms/api", () => ({
   apiAtom: jest.requireActual("jotai").atom(null),
   userAtom: jest.requireActual("jotai").atom(null),
 }));
+// The real one loads the native download module.
+jest.mock("@/providers/JellyfinProvider", () => require("@/utils/atoms/api"));
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: false }),
 }));
