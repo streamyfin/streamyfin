@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { writeInfoLog } from "@/utils/log";
+import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import type { TrackMenuRow } from "@/utils/subtitles/trackMenu";
 
@@ -107,6 +107,14 @@ export function rememberSeriesTrackFromRow(options: {
   );
 }
 
+/** Whether a refused write is in the log already: one line per launch is enough. */
+let saveFailureLogged = false;
+
+/**
+ * Never throws: the players remember a pick before they change the track, so
+ * on a full disk an error here would keep the track from changing. Only the
+ * memory of the series is lost.
+ */
 export function rememberSeriesTrack(
   seriesId: string,
   patch: Partial<Omit<SeriesTrackMemory, "updatedAt">>,
@@ -122,5 +130,11 @@ export function rememberSeriesTrack(
       delete all[id];
     }
   }
-  storage.set(STORAGE_KEY, JSON.stringify(all));
+  try {
+    storage.set(STORAGE_KEY, JSON.stringify(all));
+  } catch (error) {
+    if (saveFailureLogged) return;
+    saveFailureLogged = true;
+    writeErrorLog("Could not remember the track picked for a series", error);
+  }
 }
