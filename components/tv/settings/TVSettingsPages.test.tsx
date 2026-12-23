@@ -340,3 +340,43 @@ describe("interface", () => {
     store.set(tvSettingChoiceAtom, null);
   });
 });
+
+describe("video player", () => {
+  const open = () => {
+    const Screen =
+      require("@/app/(auth)/(tabs)/(tv-settings)/video-player").default;
+    return render(<Screen />);
+  };
+  const BUFFER = [
+    "mpvCacheEnabled",
+    "mpvCacheSeconds",
+    "mpvDemuxerMaxBytes",
+    "mpvDemuxerMaxBackBytes",
+  ];
+
+  it("greys the native player before tvOS 26, and says why", async () => {
+    await open();
+    expect(rows()).toEqual(["nativeVideoPlayerTV", ...BUFFER]);
+    await focus("nativeVideoPlayerTV");
+    expect(
+      panel().getByText(en.home.settings.disabled_reasons.needs_tvos_26),
+    ).toBeOnTheScreen();
+    await press("nativeVideoPlayerTV");
+    expect(stored()).toEqual({});
+  });
+
+  it("gives Android TV its engine, its native player and the video output", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    await open();
+    expect(rows()).toEqual([
+      "videoPlayer",
+      "nativeVideoPlayerAndroidTV",
+      ...BUFFER,
+      "mpvVoDriver",
+    ]);
+    await focus("videoPlayer");
+    expect(
+      panel().getByText(en.home.settings.video_player.mpv_note),
+    ).toBeOnTheScreen();
+  });
+});

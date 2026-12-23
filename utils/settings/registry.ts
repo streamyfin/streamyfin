@@ -1293,7 +1293,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     kind: "boolean",
     default: true,
     control: SWITCH,
-    titleKey: "home.settings.video_player.native_tv",
+    titleKey: "home.settings.video_player.native_apple_tv",
     descriptionKey: "home.settings.video_player.native_tv_note",
     platforms: {
       ios: "The phone picks its player with videoPlayer",

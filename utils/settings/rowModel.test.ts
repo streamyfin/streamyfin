@@ -448,6 +448,19 @@ describe("the player section", () => {
     );
   });
 
+  it("names the native Apple TV player without calling it experimental", () => {
+    const { titleKey } = rowOf("nativeVideoPlayerTV", { platform: "tvos" });
+    expect(textOf(titleKey)).toBe("Native player");
+  });
+
+  it.each<["mpv" | "exoplayer", string]>([
+    ["mpv", "home.settings.video_player.mpv_note"],
+    ["exoplayer", "home.settings.video_player.exoplayer_note"],
+  ])("says of the Android TV engine what %s does not do", (engine, note) => {
+    const at = { platform: "androidtv", engine } as const;
+    expect(rowOf("videoPlayer", at).descriptionKey).toBe(note);
+  });
+
   it.each([
     ["12.0.0", true],
     ["10.11.5", false],

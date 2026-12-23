@@ -136,6 +136,15 @@ const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
         : 0,
 };
 
+/** The Android TV engine row says what the engine in use does not do. */
+const engineNoteFor = (
+  key: SettingKey,
+  { platform, engine }: RowContext,
+): string | undefined =>
+  key === "videoPlayer" && platform === "androidtv" && engine === "mpv"
+    ? "home.settings.video_player.mpv_note"
+    : undefined;
+
 const NEEDS_TVOS: Partial<Record<number, string>> = {
   26: "home.settings.disabled_reasons.needs_tvos_26",
 };
@@ -305,7 +314,10 @@ export const resolveRow = <K extends SettingKey>(
   return {
     key,
     titleKey: variant?.titleKey ?? entry.titleKey,
-    descriptionKey: variant?.descriptionKey ?? entry.descriptionKey,
+    descriptionKey:
+      engineNoteFor(key, context) ??
+      variant?.descriptionKey ??
+      entry.descriptionKey,
     control,
     value,
     appliedValue: applied ? (applied(context) as Settings[K]) : value,
