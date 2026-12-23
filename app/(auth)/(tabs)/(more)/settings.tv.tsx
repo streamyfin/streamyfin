@@ -796,7 +796,9 @@ export default function SettingsTV() {
 
   return (
     <TVFocusGuideView
-      focusable={!switchOpen}
+      // Android TV only: tvOS never drops the native guide that focusable={false}
+      // adds, so the page would stay dead. Its modal route holds the focus anyway.
+      focusable={Platform.OS === "android" ? !switchOpen : undefined}
       pointerEvents={switchOpen ? "none" : "auto"}
       style={{ flex: 1, backgroundColor: "#000000" }}
     >

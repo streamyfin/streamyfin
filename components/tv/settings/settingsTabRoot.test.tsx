@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { Platform } from "react-native";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
@@ -146,6 +147,10 @@ beforeEach(() => {
   mockRequestTVFocus.mockReset();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe("TV settings tab", () => {
   // Swiping across the tvOS tab bar landed on the first settings row. The row
   // rendered with `isFirst` set hasTVPreferredFocus, and a tab root that sets
@@ -179,6 +184,8 @@ describe("TV settings tab", () => {
   });
 
   test("blocks Settings behind the picker and restores the Switch user row only after the pop", async () => {
+    // Only Android TV closes the page through the guide, see the next spec.
+    jest.replaceProperty(Platform, "OS", "android");
     mockServers = [serverWithTwoAccounts()];
     const page = () => (
       <Provider store={store}>
@@ -217,6 +224,38 @@ describe("TV settings tab", () => {
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  // On tvOS a guide that was focusable={false} once keeps its native focus guide
+  // and refuses every press from then on, so Settings froze as the picker closed.
+  test("never makes the page's guide unfocusable on Apple TV", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    mockServers = [serverWithTwoAccounts()];
+    const { getByText, container } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    // TVFocusGuideView turns focusable={false} into these two native props.
+    const closedGuides = () =>
+      container.queryAll(
+        (node) =>
+          node.props.tvFocusable === false || node.props.autoFocus === true,
+      );
+
+    await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+    expect(store.get(tvUserSwitchModalAtom)).not.toBeNull();
+    expect(closedGuides()).toHaveLength(0);
+
+    // The row that opened the picker still cannot be pressed behind it.
+    const picker = store.get(tvUserSwitchModalAtom);
+    await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+    expect(store.get(tvUserSwitchModalAtom)).toBe(picker);
+
+    await act(async () => store.set(tvUserSwitchModalAtom, null));
+    expect(closedGuides()).toHaveLength(0);
+    await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
   });
 
   test("submits the password for the selected user on the current server", async () => {
