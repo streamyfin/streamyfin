@@ -55,6 +55,7 @@ Navigation:
 - `expo-router-top-tabs-runtime-peers` | js-top-tabs requires react-native-tab-view (+ pager-view) at runtime; no import shows it, removing them crashes on launch
 - `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
 - `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
+- `ios-hidden-tab-inset-misses-the-tabs` | iOS counts the tab bar in a tab's bottom inset only once that tab is on screen, and a rotation sends the hidden ones their new size with the old inset; take it from the tab on screen, by window size
 
 UI and headers:
 - `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
@@ -91,6 +92,8 @@ Playback and native player:
 - `mpv-view-first-progress-tick-is-zero` | the MPV renderer emits its position cache once the duration is known; load() seeds it from startPosition, and JS player reports read resolveSessionPositionTicks, never progress.get()
 - `native-player-presented-after-dismiss` | iOS keeps the player session until the cross-dissolve ends, so present() right after onDismiss is refused; a new player waits for the closing one, and a swap whose player closed is dropped unless its stream ended and another item was asked for
 - `mpv-surface-loss-drops-video-track-and-seeks` | a detached surface fails mpv's VO, the video track is dropped and the refresh seek can restart at byte 0 of an unindexed MKV (20 s+ stall at 2h in); detachSurface attaches an offscreen ImageReader sink instead, on Android 10 and later only
+- `lock-screen-info-replaces-the-whole-track` | `setNowPlaying` replaces all the lock screen shows, cover included, and belongs to the track loaded at that moment; send the cover each time, and what must outlive a file change goes with the load
+- `book-covers-come-with-no-cache-lifetime` | Jellyfin gives an image no lifetime unless its address has a `tag`, so `URLCache` never gives a book's cover back offline, and it writes tokens and proxy headers down; the native player keeps its own images
 
 Cast:
 - `cast-discovery-needs-no-mounted-button` | Android Cast discovery is a MediaRouter callback in the target port with CALLBACK_FLAG_REQUEST_DISCOVERY and CALLBACK_FLAG_PERFORM_ACTIVE_SCAN, run while a hub owner asks (app, sheet, probe); no hidden MediaRouteButton, which the library needed
@@ -118,6 +121,7 @@ Native iOS and Android:
 - `avkit-pip-close-never-asks-for-the-screen` | a picture in picture stop without a restore is the viewer closing the window; AVKit waits 1 s for the screen, then closes; the player's button closes its screen and keeps the session
 - `keychain-accessibility-set-at-creation` | before SDK 58 a SecureStore item kept the accessibility it was created with, `setItem` over it changed only the data; a default item throws on read when iOS launches the app on a locked phone
 - `drax-drop-needs-patch-in-release` | drax 1.1.0 on Gesture Handler 3 springs a dropped row back in release builds only; `patches/react-native-drax@1.1.0.patch` fixes it, keep it until a release passes its spec
+- `lazycolumn-follows-its-top-row-only-nearby` | Compose finds the top row again by its key only about a hundred rows around; a windowed list that shifts more must call requestScrollToItem, and ask for more from the rows on screen, not the composed ones
 
 TV platform:
 - `tv-modals-must-use-navigation-pattern` | Use atom+router.push(), never overlay/absolute modals
@@ -143,6 +147,7 @@ Build and tooling:
 - `expo-prebuilt-modules-need-matching-rn` | the prebuilt ExpoModulesCore uses React core classes of the RN patch the SDK targets; expo-modules-core 58.0.30 on react-native-tvos 0.88.0-0 dies in dyld at every iOS launch while the build stays green
 - `new-swift-file-needs-pod-install` | a Swift file added to a local module joins its Pods target only after `pod install`; until then xcodebuild fails on the types it declares
 - `robolectric-idle-hangs-on-a-playing-player` | a PlayerViewModel told it plays reposts a Choreographer frame callback every frame, so `shadowOf(getMainLooper()).idle()` never returns and the Gradle test task hangs with no error; a spec over a playing engine pauses it first or does not idle
+- `compose-specs-need-a-sandbox-of-their-own` | a spec that reads a Compose screen passes alone and fails in the whole module without `@GraphicsMode(NATIVE)` on its class; call measureAndLayoutForTest() before reading a position, and give ModalBottomSheet its strings
 - `fake-cast-receivers-have-no-sdk-media` | a tier 1 build's fake receivers drive a fake TV that only the RemotePlayback holder hears; the Cast SDK has no session nor media, so Play fails (it waits for the TV's Cast session), the sheet has no Remote nor Stop playback, no notification; the remote player on the fake TV is proven by unit tests only
 
 ## Project overview
@@ -293,6 +298,13 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   Cast receiver (`services/audio/castOutput.ts`); `services/audio/outputSwitch.ts` moves it.
 - `services/audio/musicContent.ts` and `services/audio/bookContent.ts` keep each kind's
   rules; `providers/music/` and `providers/audiobooks/` only map the session to the screens.
+- There is one player screen, the native remote: a film on the TV, music and audiobooks all
+  show on it. `components/audio/AudioPlayerController.tsx` is the only one to put music and
+  books there, and turns each press into a command of the session or of the books' player.
+- `utils/player/openPlayerScreen.ts` is the only way to open it on what already plays. A Play
+  sent to a TV shows the remote itself, from `utils/remotePlayer/playOnRemote.ts`.
+- The mini player is docked inside each tab by `components/music/MiniPlayerTabContent.tsx`,
+  which each phone tab's layout wraps its Stack in.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.
