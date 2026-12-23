@@ -719,6 +719,7 @@
           "seerr": "Jellyseerr, Overseerr, requests",
           "crash_reports": "telemetry, privacy, analytics",
           "log_out": "sign out, disconnect",
+          "local_network": "wifi, home network, SSID",
           "pair_tv": "television, sign in, connect"
         }
       },

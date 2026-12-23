@@ -48,21 +48,29 @@ export interface PageResults {
   readonly entries: readonly SearchEntry[];
 }
 
+const MARKS = /['’‘ʼ`´\-‐‑–—]/g;
+
 /**
- * Without accents nor capitals, and an apostrophe or a hyphen as a space:
+ * Without accents nor capitals, and an apostrophe or a hyphen as `mark`:
  * keyboards type a curly apostrophe where a text has a straight one. The
  * accents are #1664's filter, with Arabic's marks, which few type. Other
  * scripts keep theirs: in Thai or Hindi they are vowels. Turkish's dotless i
  * is an i, as its capital is.
  */
-const fold = (text: string): string =>
+const fold = (text: string, mark = " "): string =>
   text
     .normalize("NFD")
     .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "")
     .toLowerCase()
     .replace(/ı/g, "i")
-    .replace(/['’‘ʼ`´\-‐‑–—]/g, " ")
+    .replace(MARKS, mark)
     .trim();
+
+/** Its marks as spaces, then without them: "Wi-Fi" is "wi fi" and "wifi". */
+const formsOf = (text: string): string[] => [
+  ...new Set([fold(text), fold(text, "")]),
+];
+const indexed = (text: string): string => formsOf(text).join("\n");
 
 /** Whether a query is long enough to look for. A Korean syllable is one character, not its two or three letters. */
 export const isSearchable = (query: string): boolean =>
@@ -101,8 +109,8 @@ export const buildSearchIndex = (
           const groupTitle = group.titleKey
             ? t(group.titleKey)
             : (group.name ?? texts.of);
-          const byTitle = fold(title);
-          const byWords = fold(
+          const byTitle = indexed(title);
+          const byWords = indexed(
             [
               title,
               texts.descriptionKey && t(texts.descriptionKey),
@@ -112,7 +120,7 @@ export const buildSearchIndex = (
               .filter(Boolean)
               .join("\n"),
           );
-          const byPage = `${byWords}\n${fold(pageTitle)}`;
+          const byPage = `${byWords}\n${indexed(pageTitle)}`;
           return {
             row,
             page: page.id,
@@ -126,7 +134,9 @@ export const buildSearchIndex = (
                   })
                 : pageTitle,
             near: [byTitle, byWords, byPage],
-            far: section ? `${byPage}\n${fold(t(section.titleKey))}` : byPage,
+            far: section
+              ? `${byPage}\n${indexed(t(section.titleKey))}`
+              : byPage,
           };
         }),
     );
@@ -142,8 +152,11 @@ export const searchSettings = (
   query: string,
 ): PageResults[] => {
   if (!isSearchable(query)) return [];
-  const words = fold(query).split(/\s+/);
-  const has = (text: string) => words.every((word) => text.includes(word));
+  // Cut at its spaces alone: "wi-fi" is one word, not a "wi" and a "fi".
+  const words = query.split(/\s+/).filter((word) => fold(word));
+  const forms = words.map(formsOf);
+  const has = (text: string) =>
+    forms.every((word) => word.some((form) => text.includes(form)));
 
   const ranked = index
     .map((entry) => ({ entry, rank: entry.near.findIndex(has) }))
