@@ -486,16 +486,19 @@ test.each([
     const { store } = await renderLibrary(LIBRARY_ID);
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
+    // On the other list, so that the one that closes would show if it came on.
+    const theirMode = filter === "tags" ? "genres" : "tags";
 
     mockFocused = false;
     await act(async () => {
       store.set(filterOwnerAtom, "other");
       store.set(filterAtom, ["Theirs"]);
+      store.set(matchAllAtom, [theirMode]);
     });
     await act(async () => list.set([...picks], true));
 
     expect(store.get(filterAtom)).toEqual(["Theirs"]);
-    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(store.get(matchAllAtom)).toEqual([theirMode]);
     expect(store.get(preferenceAtom)[LIBRARY_ID]).toEqual(picks);
   },
 );
