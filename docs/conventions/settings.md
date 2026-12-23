@@ -28,6 +28,7 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `utils/settings/pages.ts` | The groups and rows a page shows on a device, for the phone and the TV |
 | `utils/settings/steps.ts` | The next value of a number and the list of its values |
 | `components/tv/settings/TVSettingsPage.tsx`, `TVSettingsPanel.tsx`, `rows/` | A TV page drawn from the same layout and row model: the rows on the right, what the one under the focus is about on the left |
+| `components/tv/settings/TVSettingsHome.tsx` | The root of the TV's Settings tab: the account, then the pages of the layout by section, what each holds on the left |
 | `components/tv/settings/TVSettingChoicePage.tsx`, `utils/atoms/tvSettingChoice.ts` | The TV's page of a setting's choices, the one in use checked and under the focus |
 | `components/tv/settings/TVVideoAudioPages.tsx` | The TV's pages of Video and audio; so far Audio and subtitles |
 | `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id; and the TV's routes |

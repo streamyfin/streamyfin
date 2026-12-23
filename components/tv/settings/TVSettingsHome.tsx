@@ -1,0 +1,104 @@
+import type { TFunction } from "i18next";
+import { useAtomValue } from "jotai";
+import { Fragment } from "react";
+import { useTranslation } from "react-i18next";
+import { Platform, ScrollView } from "react-native";
+import useRouter from "@/hooks/useAppRouter";
+import { useRowContext } from "@/hooks/useSettingRow";
+import { useSyncPlay } from "@/providers/SyncPlayProvider";
+import { userAtom } from "@/utils/atoms/api";
+import {
+  KEYLESS_ROWS,
+  type KeylessRowId,
+  type LayoutPage,
+  type LayoutRow,
+  pagesFor,
+  SETTINGS_LAYOUT,
+  settingRowKey,
+} from "@/utils/settings/layout";
+import { shownGroups } from "@/utils/settings/pages";
+import { tvSettingsPageRoute } from "@/utils/settings/routes";
+import {
+  platformFamilyOf,
+  type RowContext,
+  resolveRow,
+} from "@/utils/settings/rowModel";
+import { armPressedOpener } from "@/utils/tvModalOpener";
+import { TVGroupHeader } from "./rows/TVGroupHeader";
+import { TVLinkRow } from "./rows/TVLinkRow";
+import { TVSettingsSplit } from "./TVSettingsPanel";
+import { useTVRowsList } from "./useTVRowsList";
+
+const rowTitleKey = (row: LayoutRow, context: RowContext): string => {
+  const key = settingRowKey(row);
+  return key === null
+    ? KEYLESS_ROWS[row as KeylessRowId].titleKey
+    : resolveRow(key, context).titleKey;
+};
+
+/** What a page holds, one line each: its groups by name, the rows of a group without one. */
+const contentsOf = (
+  page: LayoutPage,
+  context: RowContext,
+  t: TFunction,
+): string => {
+  const names = shownGroups(page.id, context).flatMap(({ group, rows }) => {
+    const name = group.name ?? (group.titleKey && t(group.titleKey));
+    return name ? [name] : rows.map((row) => t(rowTitleKey(row, context)));
+  });
+  return [...new Set(names)].join("\n");
+};
+
+/**
+ * The root of the TV's Settings tab: the account under the user's name, then
+ * the pages of the layout by section. The panel lists what the page under the
+ * focus holds. No row asks for the focus as it mounts: a tab root leaves it on
+ * the tab bar (docs/conventions/tv.md).
+ */
+export const TVSettingsHome = () => {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const user = useAtomValue(userAtom);
+  const { available: syncPlay } = useSyncPlay();
+  const rowsList = useTVRowsList();
+  // The server's version changes the choices of a row, never which rows show.
+  const context = useRowContext({ syncPlay, serverVersion: null });
+  const shown = new Set(
+    pagesFor(platformFamilyOf(Platform)).map((page) => page.id),
+  );
+
+  const link = (page: LayoutPage, value?: string) => {
+    const title = t(page.titleKey);
+    return (
+      <TVLinkRow
+        key={page.id}
+        id={`page-${page.id}`}
+        title={title}
+        value={value}
+        panel={{ title, description: contentsOf(page, context, t) }}
+        onPress={() => {
+          armPressedOpener();
+          router.push(tvSettingsPageRoute(page.id));
+        }}
+      />
+    );
+  };
+
+  return (
+    <TVSettingsSplit initial={{ title: t("home.settings.settings_title") }}>
+      <ScrollView {...rowsList}>
+        {link(SETTINGS_LAYOUT.account, user?.Name ?? undefined)}
+        {SETTINGS_LAYOUT.sections.map((section) => {
+          const pages = section.pages.filter((page) => shown.has(page.id));
+          if (pages.length === 0) return null;
+          return (
+            <Fragment key={section.id}>
+              <TVGroupHeader text={t(section.titleKey)} />
+              {pages.map((page) => link(page))}
+            </Fragment>
+          );
+        })}
+      </ScrollView>
+    </TVSettingsSplit>
+  );
+};
