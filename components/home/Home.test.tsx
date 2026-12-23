@@ -1,6 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { ReactNode, Ref } from "react";
 import { Platform } from "react-native";
@@ -277,6 +283,28 @@ describe("Home (mobile)", () => {
       "Severance",
       "S2:E10 - Cold Harbor",
     ]);
+    await flushQueryUpdates();
+  });
+
+  // The plugin's limit is a page, not a total: a full page smaller than the
+  // home's own must not read as the last one.
+  it("asks for the next page of an upcoming section whose page is shorter than the home's", async () => {
+    stubServer();
+    const airing = makeItems(8, "Airing", "Movie");
+    api.mock.onGet(/\/Shows\/Upcoming/).reply((config) => {
+      const params = new URL(config.url!).searchParams;
+      const start = Number(params.get("startIndex"));
+      const limit = Number(params.get("limit"));
+      return [200, { Items: airing.slice(start, start + limit) }];
+    });
+    setMockSettings({
+      home: { sections: [{ title: "Airing soon", upcoming: { limit: 5 } }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+    await fireEvent(await screen.findByText("Airing 0"), "endReached");
+
+    expect(await screen.findByText("Airing 7")).toBeTruthy();
     await flushQueryUpdates();
   });
 

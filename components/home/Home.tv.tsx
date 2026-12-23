@@ -524,7 +524,8 @@ export const Home = () => {
     const ss: Section[] = [];
     settings.home.sections.forEach((section, index) => {
       const id = section.title || `section-${index}`;
-      const pageSize = 10;
+      // The row ends at a page shorter than this, so it must match the request.
+      const pageSize = section.upcoming?.limit || 10;
       ss.push({
         title: t(`${id}`),
         queryKey: ["home", "custom", String(index), section.title ?? null],

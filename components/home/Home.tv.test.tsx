@@ -979,6 +979,27 @@ describe("Home.tv behaviours", () => {
     expect(await screen.findByText("Airing 0")).toBeTruthy();
   });
 
+  // The plugin's limit is a page, not a total: a full page smaller than the
+  // home's own must not read as the last one.
+  test("an upcoming section whose page is shorter than the home's asks for the next one", async () => {
+    const airing = items("Airing", "Episode").slice(0, 8);
+    api.mock.onGet(/\/Shows\/Upcoming/).reply((config) => {
+      const params = new URL(config.url!).searchParams;
+      const start = Number(params.get("startIndex"));
+      const limit = Number(params.get("limit"));
+      return [200, { Items: airing.slice(start, start + limit) }];
+    });
+    withSettings({
+      showHeroCarousel: false,
+      home: { sections: [{ title: "Airing soon", upcoming: { limit: 5 } }] },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+    await fireEvent(await screen.findByText("Airing 0"), "endReached");
+
+    expect(await screen.findByText("Airing 7")).toBeTruthy();
+  });
+
   test("Streamystats rows keep their position after recently added sections", async () => {
     withSettings({
       showHeroCarousel: false,
