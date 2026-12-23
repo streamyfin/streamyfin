@@ -309,9 +309,9 @@ interface NativeSession extends NativePlayerSessionSeed {
    * A session torn down before it committed never took the player, so a stop
    * for it would describe a playback the server never saw start and
    * overwrite the item's resume position with wherever the outgoing stream
-   * was. Not derived from awaitingLoad: on both platforms present() and
-   * load() resolve before onLoad, so every swap passes through a committed
-   * but still loading moment.
+   * was. Not derived from awaitingLoad: on Android present() and load()
+   * resolve before onLoad, so every swap passes through a committed but
+   * still loading moment. On iOS onLoad comes first.
    */
   committed: boolean;
   pendingPresentation?: Promise<void>;
@@ -925,8 +925,12 @@ const NativePlayerProviderInner: React.FC<{
       const playbackStartInfo = {
         ...buildProgressInfo(session),
         // The stream just resolved; describe the session that is starting
-        // (as it was asked to play) instead of "paused at 0:00".
-        IsPaused: syncRef.current.enabled || startsPaused,
+        // (as it was asked to play) instead of "paused at 0:00". On iOS it can
+        // play before this report, and be paused by then: nothing would
+        // correct the server afterwards.
+        IsPaused:
+          syncRef.current.enabled ||
+          (session.hasPlaybackStarted ? !session.isPlaying : startsPaused),
         PositionTicks: session.startTicks,
       };
       const playstate = getSessionApi(currentApi);

@@ -762,6 +762,12 @@ const serverReports = () =>
     return kind ? [`${kind} ${JSON.parse(request.data).PlaySessionId}`] : [];
   });
 
+/** The start reports the server received. */
+const startReports = () =>
+  api.mock.history.post
+    .filter((request) => REPORTS[request.url ?? ""] === "start")
+    .map((request) => JSON.parse(request.data));
+
 /** Lets the promise chains started by the last action run out. */
 const settle = async () => {
   for (let i = 0; i < 20; i++) {
@@ -3014,12 +3020,6 @@ describe("Auto during playback", () => {
     await wait(ADAPTIVE_START_BUDGET_MS + 1_000);
     await settle();
   };
-  /** The start reports the server received. */
-  const startReports = () =>
-    api.mock.history.post
-      .filter((request) => REPORTS[request.url ?? ""] === "start")
-      .map((request) => JSON.parse(request.data));
-
   beforeEach(() => {
     jest.useFakeTimers({ now: 1_000_000 });
     mockDetectBitrate.mockReset();
@@ -4590,6 +4590,57 @@ describe("remote control in the background", () => {
     } finally {
       retain.mockRestore();
     }
+  });
+});
+
+// iOS loads the stream before it opens the screen: onLoad, and a pause from a
+// remote, can both come before the start report.
+describe("a pause made while the player opens", () => {
+  test.each([
+    { name: "a pause", presses: [false], paused: true },
+    { name: "a pause, then a resume", presses: [false, true], paused: false },
+    { name: "no press", presses: [], paused: false },
+  ])("the start report follows $name", async ({ presses, paused }) => {
+    await mount();
+    mockNative.holdPresentation = true;
+    const request = await start(() => play("item-1"));
+    await act(async () => {
+      mockNative.emit("onLoad", {
+        url: mockNative.presented[0],
+        isPlaying: true,
+      });
+      for (const isPlaying of presses)
+        mockNative.emit("onPlaybackStateChange", { isPlaying });
+    });
+    expect(startReports()).toEqual([]);
+    await act(async () => {
+      for (const finish of mockNative.pendingPresentations.splice(0)) finish();
+      await request.done;
+    });
+    await settle();
+
+    expect(startReports().map((report) => report.IsPaused)).toEqual([paused]);
+  });
+
+  // The engine plays the stream it loads, whatever was pressed before: the
+  // film does play, and the start report is right to say so.
+  test("a pause the load undoes is not reported", async () => {
+    await mount();
+    await act(async () => {
+      await play("item-1");
+    });
+    await settle();
+    await act(async () => {
+      mockNative.emit("onPlaybackStateChange", { isPlaying: false });
+      mockNative.emit("onLoad", {
+        url: mockNative.presented[0],
+        isPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(startReports().map((report) => report.IsPaused)).toEqual([false]);
+    expect(serverReports()).toEqual(["start play-session-1"]);
   });
 });
 
