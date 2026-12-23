@@ -188,6 +188,7 @@ export function AudioPlayerController() {
       : undefined;
   const { isFavorite = false, toggleFavorite } = useFavorite(
     item ?? { Id: "" },
+    { shares: false },
   );
   const sleepTimer = useSleepCountdown(
     musicContent.sleepTimerOf(snapshot),
