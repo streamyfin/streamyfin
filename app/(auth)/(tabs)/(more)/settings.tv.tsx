@@ -162,13 +162,14 @@ export default function SettingsTV() {
   }, [switchOpen, isFocused]);
 
   // Get current server and other accounts. The switch sheet can forget some,
-  // and be closed before they are gone.
-  const [removedAccounts, setRemovedAccounts] = useState(0);
+  // as a refused sign-in does, and be closed before they are gone.
+  const [accountsVersion, setAccountsVersion] = useState(0);
+  const readAccountsAgain = () => setAccountsVersion((version) => version + 1);
   const currentServer = useMemo(() => {
     if (!api?.basePath) return null;
     const servers = getPreviousServers();
     return servers.find((s) => s.address === api.basePath) || null;
-  }, [api?.basePath, removedAccounts]);
+  }, [api?.basePath, accountsVersion]);
 
   const otherAccounts = useMemo(() => {
     if (!currentServer || !user?.Id) return [];
@@ -186,6 +187,7 @@ export default function SettingsTV() {
     try {
       await loginWithSavedCredential(currentServer.address, account.userId);
     } catch (error) {
+      readAccountsAgain();
       const errorMessage =
         error instanceof Error ? error.message : t("server.session_expired");
       const isSessionExpired = errorMessage.includes(
@@ -212,7 +214,7 @@ export default function SettingsTV() {
         loginWithPassword(currentServer.address, username, password),
       onAccountRemove: async (account) => {
         await removeSavedCredential(currentServer.address, account.userId);
-        setRemovedAccounts((count) => count + 1);
+        readAccountsAgain();
       },
     });
   };

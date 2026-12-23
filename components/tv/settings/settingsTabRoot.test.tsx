@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { Alert } from "react-native";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
@@ -336,6 +337,34 @@ describe("TV settings tab", () => {
       removal.resolve();
       await removed;
     });
+
+    await fireEvent.press(getByText(row));
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
+
+  // A sign-in the server refuses forgets the account too.
+  test("does not offer an account its refused sign-in forgot", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const [server] = mockServers;
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockSavedLogin.mockImplementationOnce(async () => {
+      await mockRemoveSaved(server.address, "user-2");
+      throw new Error("server.session_expired");
+    });
+    const { getByText } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    const row = "home.settings.switch_user.switch_user";
+    await fireEvent.press(getByText(row));
+    await act(async () => {
+      store.get(tvUserSwitchModalAtom)?.onAccountSelect(server.accounts[1]);
+      store.set(tvUserSwitchModalAtom, null);
+    });
+    expect(alert).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
 
     await fireEvent.press(getByText(row));
     expect(store.get(tvUserSwitchModalAtom)).toBeNull();
