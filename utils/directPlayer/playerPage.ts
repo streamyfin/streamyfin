@@ -4,13 +4,7 @@ import {
   unstable_useIsNavigating as useIsNavigating,
   usePreventRemove,
 } from "expo-router";
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useState,
-} from "react";
+import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
 import {
   type PlayRequest,
   toDirectPlayerQuery,
@@ -53,30 +47,24 @@ export const openPlayerPage = (request: PlayRequest) => {
  * Stops the JS player page before it is removed, whichever way it is left:
  * stop() destroys the decoder, which has to happen before the next screen
  * mounts. Expo Router 58 removed `beforeRemove`, so the removal is held long
- * enough to stop, then let through. Returns whether another player page takes
- * over: a remote command is then for that one, and stays for it to read.
+ * enough to stop, then let through.
  */
 export const useStopBeforeLeaving = (
   stopRef: RefObject<() => void>,
   isStoppedRef: RefObject<boolean>,
 ) => {
   const [leaving, setLeaving] = useState(false);
-  const [handedOver, setHandedOver] = useState(false);
   const allowRemoval = usePreventRemove(!leaving, ({ data, repeat }) => {
     stopRef.current();
     setLeaving(true);
-    // The next episode replaces the page. After Back nobody takes over, and a
-    // command kept then would reach whatever film is opened later.
-    const replaced = data.action.type === "REPLACE";
-    setHandedOver(replaced);
-    // A play that comes in before the episode is up takes its page: pushed over
-    // this one, it would leave the episode playing underneath.
-    if (replaced) playerPages.delete(giveWay);
+    // The next episode replaces the page. A play that comes in before the
+    // episode is up takes its page: pushed over this one, it would leave the
+    // episode playing underneath.
+    if (data.action.type === "REPLACE") playerPages.delete(giveWay);
     repeat();
   });
 
   const giveWay = useCallback(() => {
-    setHandedOver(true);
     if (isStoppedRef.current) return false;
     stopRef.current();
     setLeaving(true);
@@ -100,13 +88,6 @@ export const useStopBeforeLeaving = (
     if (!navigating) pushedOver = undefined;
   }, [navigating]);
 
-  // Still the newest page: the play never came up, or the page it opened is
-  // gone. Not a layout effect: a page that came up is in the set by now.
-  useEffect(() => {
-    if (!navigating && [...playerPages].at(-1) === giveWay)
-      setHandedOver(false);
-  }, [navigating, giveWay]);
-
   // Stopped under another screen (a TV sheet, Settings), which the next film
   // replaced: this page is still behind it, and nothing to come back to. It may
   // have to stay up all the same, so it is listed again: a stopped page.
@@ -114,10 +95,7 @@ export const useStopBeforeLeaving = (
     useCallback(() => {
       if (!isStoppedRef.current) return;
       playerPages.add(giveWay);
-      setHandedOver(false);
       if (router.canGoBack()) router.back();
     }, [isStoppedRef, giveWay]),
   );
-
-  return handedOver;
 };

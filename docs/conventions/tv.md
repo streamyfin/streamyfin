@@ -77,6 +77,10 @@ animation scales roughly 1.05x and clips against a tight parent. Use
 
 ## Modals
 
+Before skipping a provider on TV, check what shared routes mount. `open={false}`
+still mounts a closed sheet, so even a TV that never presents the sheet needs
+`BottomSheetModalProvider` in the root stack.
+
 Never use React Native's `Modal` component, nor an overlay or absolutely positioned view,
 for a full screen modal on TV. Use the navigation based pattern: a Jotai atom plus
 `router.push()`. See [tv-modal-guide.md](../tv-modal-guide.md) for the full pattern,

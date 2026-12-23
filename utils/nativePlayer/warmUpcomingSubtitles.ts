@@ -1,7 +1,10 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
-import type { generateDeviceProfile } from "@/utils/profiles/native";
+import type {
+  generateDeviceProfile,
+  PlayerType,
+} from "@/utils/profiles/native";
 import { prefetchExternalSubtitles } from "./externalSubtitles";
 
 /**
@@ -24,6 +27,8 @@ export const warmUpcomingSubtitles = async (params: {
   userId?: string;
   /** Same profile inputs the swap's negotiation uses, so DeliveryUrls agree. */
   deviceProfile: ReturnType<typeof generateDeviceProfile>;
+  /** The engine `deviceProfile` was made for. */
+  player: PlayerType;
   /**
    * The version the swap would pick (jellyfin-androidtv-style name match).
    * Without it the negotiation answers with the server's default version and
@@ -49,6 +54,7 @@ export const warmUpcomingSubtitles = async (params: {
       subtitleStreamIndex: params.subtitleStreamIndex,
       maxStreamingBitrate: params.maxStreamingBitrate,
       deviceProfile: params.deviceProfile,
+      player: params.player,
       mediaSourceId: params.mediaSourceId ?? undefined,
       // Nothing plays this negotiation: a source that needs opening must not
       // be opened for it, it would never be closed.

@@ -84,6 +84,9 @@ jest.mock("@/components/tv/TVPosterCard", () => {
 
 jest.mock("@/utils/atoms/settings", () => ({
   TVTypographyScale: { Default: "default" },
+  // selectAtom needs a real atom (used internally as a WeakMap key); the
+  // scale falls back to Default when the key is missing.
+  effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
   useSettings: () => ({
     settings: mockSettings,
     updateSettings: () => {},

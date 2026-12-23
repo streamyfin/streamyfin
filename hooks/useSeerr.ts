@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import axios, { type AxiosError, type AxiosInstance } from "axios";
+import axios, {
+  type AxiosError,
+  type AxiosInstance,
+  type AxiosResponse,
+} from "axios";
 import { atom, useAtom, useAtomValue } from "jotai";
 import inRange from "lodash/inRange";
 import { Image as NativeImage } from "react-native";
@@ -80,6 +84,29 @@ const POSTER_PLACEHOLDER =
   NativeImage.resolveAssetSource(
     require("@/assets/images/seerr-poster-placeholder.png"),
   )?.uri ?? "";
+
+// How many times the user signed out of Seerr, and the count when each request
+// left. An answer to a request from before the last sign-out belongs to a
+// session that is gone, and storing its cookies would bring them back.
+// Sign-outs only: a sign-in that finishes too late clears the storage as well
+// (forget), and must not turn away the answers of the one that followed it.
+let signOuts = 0;
+// On the config itself: axios can hand the answer back with a copy of it.
+const signOutsWhenAsked = Symbol("signOutsWhenAsked");
+type AskedConfig = { [signOutsWhenAsked]?: number };
+
+const storeSeerrCookies = (
+  response: AxiosResponse,
+  setCookie: string[] | undefined,
+) => {
+  const asked = (response.config as AskedConfig)[signOutsWhenAsked];
+  // An answer that does not say when it was asked for is kept.
+  if (asked !== undefined && asked < signOuts) return;
+  storage.setAny(
+    SEERR_COOKIES_STORAGE_KEY,
+    setCookie?.flatMap((c) => c.split("; ")) ?? [],
+  );
+};
 
 export const clearSeerrStorageData = () => {
   storage.remove(SEERR_USER_STORAGE_KEY);
@@ -212,10 +239,9 @@ export class SeerrApi {
             };
           }
 
-          storage.setAny(
-            SEERR_COOKIES_STORAGE_KEY,
-            headers["set-cookie"]?.flatMap((c) => c.split("; ")) ?? [],
-          );
+          // Even with none sent: useSeerr builds its client on the list being
+          // there, see rememberSeerrSession.
+          storeSeerrCookies(response, headers["set-cookie"]);
           return {
             isValid: true,
             requiresPass: true,
@@ -618,12 +644,7 @@ export class SeerrApi {
     this.axios.interceptors.response.use(
       async (response) => {
         const cookies = response.headers["set-cookie"];
-        if (cookies) {
-          storage.setAny(
-            SEERR_COOKIES_STORAGE_KEY,
-            response.headers["set-cookie"]?.flatMap((c) => c.split("; ")),
-          );
-        }
+        if (cookies) storeSeerrCookies(response, cookies);
         return response;
       },
       (error: AxiosError) => {
@@ -667,6 +688,7 @@ export class SeerrApi {
 
     this.axios.interceptors.request.use(
       async (config) => {
+        (config as AskedConfig)[signOutsWhenAsked] = signOuts;
         // set() rather than index assignment so axios normalizes the name and
         // a differently-cased duplicate cannot be emitted twice.
         for (const [key, value] of Object.entries(this.customHeaders)) {
@@ -753,6 +775,7 @@ export const useSeerr = () => {
   const seerrApi = useSeerrImageCache(client);
 
   const clearAllSeerrData = useCallback(async () => {
+    signOuts += 1;
     clearSeerrStorageData();
     // The cache outlives the session, on the device for a day: the next
     // Seerr would show this one's quota, seasons and settings.
