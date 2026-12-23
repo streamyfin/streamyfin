@@ -25,7 +25,7 @@ describe("fetchXRayTimeline", () => {
   test("asks the plugin for the media source", async () => {
     const api = { pluginGet: jest.fn(async () => ({ data: timeline })) };
 
-    expect(await fetchXRayTimeline(api as never, "abc")).toBe(timeline);
+    expect(await fetchXRayTimeline(api as never, "abc")).toEqual(timeline);
     expect(api.pluginGet).toHaveBeenCalledWith("/XRay/Items/abc");
   });
 
@@ -43,6 +43,46 @@ describe("fetchXRayTimeline", () => {
     const api = { pluginGet: jest.fn(async () => ({ data: "<html>" })) };
 
     expect(await fetchXRayTimeline(api as never, "abc")).toBeNull();
+  });
+
+  test.each([
+    ["a scene without people", { Start: 1, End: 2 }],
+    ["a scene with a text time", { Start: "1", End: 2, People: [] }],
+    ["a scene with a fractional index", { Start: 1, End: 2, People: [0.5] }],
+  ])("is null for a timeline with %s", async (_, scene) => {
+    const api = {
+      pluginGet: jest.fn(async () => ({
+        data: { ...timeline, Scenes: [scene] },
+      })),
+    };
+
+    expect(await fetchXRayTimeline(api as never, "abc")).toBeNull();
+  });
+
+  test("is null for a person without a name", async () => {
+    const api = {
+      pluginGet: jest.fn(async () => ({
+        data: { ...timeline, People: [{ Id: "x" }] },
+      })),
+    };
+
+    expect(await fetchXRayTimeline(api as never, "abc")).toBeNull();
+  });
+
+  test("drops an id that is not a Jellyfin id", async () => {
+    const api = {
+      pluginGet: jest.fn(async () => ({
+        data: {
+          ...timeline,
+          People: [{ Id: "../../Users", Name: "Someone" }],
+        },
+      })),
+    };
+
+    const result = await fetchXRayTimeline(api as never, "abc");
+    expect(result?.People).toEqual([
+      { Id: undefined, Name: "Someone", Role: undefined },
+    ]);
   });
 });
 
