@@ -156,10 +156,13 @@ class NativePlayerSessionLateDataTest {
     fun aReloadOfTheEpisodeKeepsItsCountdownCancelled() {
         startTheEngine()
         createTheSurface()
-        viewModel.updateNextEpisode(NextEpisodeRecord().apply { itemId = "second"; countdownSeconds = 30.0 })
+        val next = NextEpisodeRecord().apply { itemId = "second"; countdownSeconds = 30.0 }
+        viewModel.updateNextEpisode(next)
         viewModel.cancelNextEpisodeCountdown()
         session.load(config("first"))
         PlayerTestLooper.run()
+        // The load clears it and JS sends it again: without it, the end of the file would ask for nothing anyway.
+        viewModel.updateNextEpisode(next)
         viewModel.onPlaybackEnded()
         assertEquals(0, emitted.count { it == "onNextEpisodeRequested" })
     }
