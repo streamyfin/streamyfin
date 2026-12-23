@@ -59,6 +59,10 @@ jest.mock(
 jest.mock("@/utils/player/openPlayerScreen", () => ({
   openPlayerScreen: jest.fn(async () => "audio"),
 }));
+const mockClosePictureInPicture = jest.fn(async () => {});
+jest.mock("@/providers/NativePlayerProvider", () => ({
+  useNativePlayer: () => ({ closePictureInPicture: mockClosePictureInPicture }),
+}));
 jest.mock("@/utils/imageColors", () => ({
   extractImageColor: jest.fn(async () => "#3366CC"),
 }));
@@ -159,6 +163,30 @@ test("while it loads, a ring stands for both buttons", async () => {
 });
 
 describe("presses", () => {
+  // iOS: a film left in its picture in picture window is still the player native presents, and refuses any other.
+  test.each<[string, () => void, string]>([
+    ["song", () => loadTrack({ Name: "Faking it" }), "Faking it"],
+    ["film on the TV", loadFilm, "The film, Living Room TV"],
+  ])(
+    "a press on a %s closes the film in its window first",
+    async (_shown, load, name) => {
+      let gone = () => {};
+      mockClosePictureInPicture.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          gone = resolve;
+        }),
+      );
+      load();
+      await bar();
+      await fireEvent.press(button(name));
+      expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+      expect(openPlayerScreen).not.toHaveBeenCalled();
+
+      await act(async () => gone());
+      expect(openPlayerScreen).toHaveBeenCalledTimes(1);
+    },
+  );
+
   // Two native screens at once are refused: the second press waits for the first.
   test.each<[string, () => void, string]>([
     [

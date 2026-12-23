@@ -12,6 +12,9 @@ import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
 import { MiniPlayerTabContent } from "./MiniPlayerTabContent";
 
 // The insets are the subject here: the real package, not the zero insets.
+jest.mock("@/providers/NativePlayerProvider", () => ({
+  useNativePlayer: () => ({ closePictureInPicture: async () => {} }),
+}));
 jest.mock("react-native-safe-area-context", () =>
   jest.requireActual("@/node_modules/react-native-safe-area-context"),
 );

@@ -15,6 +15,7 @@ import {
 } from "@/providers/AudiobookPlayerProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
+import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { audioSession } from "@/services/audio/AudioSession";
 import { useSettings } from "@/utils/atoms/settings";
 import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
@@ -71,6 +72,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
   const client = useCastClient();
   const userId = useAtomValue(userAtom)?.Id;
   const store = useStore();
+  const { closePictureInPicture } = useNativePlayer();
 
   const { book, chapters } = audiobook;
   const track = book ? null : music.currentTrack;
@@ -100,7 +102,12 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     const open = () => {
       if (!api || !userId || opening.current) return;
       opening.current = true;
-      openPlayerScreen({ api, userId, store, t }, { shown: source.kind })
+      // A film in its picture in picture window is still the player native
+      // presents: any other screen would be refused over it.
+      closePictureInPicture()
+        .then(() =>
+          openPlayerScreen({ api, userId, store, t }, { shown: source.kind }),
+        )
         .catch((error) =>
           logAndCaptureError("The player's screen failed to open", error),
         )
@@ -199,6 +206,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     client,
     userId,
     store,
+    closePictureInPicture,
     isPlaying,
     isLoading,
     bookSkipBackSeconds,
