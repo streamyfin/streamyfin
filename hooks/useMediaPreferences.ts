@@ -15,7 +15,12 @@ import { useCallback, useEffect, useRef } from "react";
 import { SERVER_INFO_STALE_TIME_MS } from "@/constants/Jellyfin";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { type Settings, useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  pluginSettingsAtom,
+  type Settings,
+  useSettings,
+} from "@/utils/atoms/settings";
 import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
@@ -229,13 +234,18 @@ export function useMediaPreferences(): MediaPreferences {
 
   const updateMediaSettings = useCallback(
     async (update: Partial<Settings>): Promise<boolean> => {
+      // Read at the write: the TV's page of choices keeps the writer its row
+      // had when it opened, and a plugin refresh may have landed since.
+      const current = store.get(effectiveSettingsAtom);
+      const locks = store.get(pluginSettingsAtom);
+
       // Admin-locked audio keys must reach neither local storage nor the server.
       if (
         ("defaultAudioLanguage" in update &&
-          (pluginSettings?.defaultAudioLanguage?.locked ||
-            pluginSettings?.playDefaultAudioTrack?.locked)) ||
+          (locks?.defaultAudioLanguage?.locked ||
+            locks?.playDefaultAudioTrack?.locked)) ||
         ("playDefaultAudioTrack" in update &&
-          pluginSettings?.playDefaultAudioTrack?.locked)
+          locks?.playDefaultAudioTrack?.locked)
       ) {
         return false;
       }
@@ -254,7 +264,7 @@ export function useMediaPreferences(): MediaPreferences {
         const leavesOriginal =
           !picksOriginal &&
           supportsOriginalLanguage &&
-          settings?.defaultAudioLanguage?.ThreeLetterISOLanguageName ===
+          current.defaultAudioLanguage?.ThreeLetterISOLanguageName ===
             ORIGINAL_LANGUAGE;
 
         // Jellyfin short-circuits to the default-flagged stream when
@@ -280,9 +290,7 @@ export function useMediaPreferences(): MediaPreferences {
     },
     [
       isReady,
-      pluginSettings?.defaultAudioLanguage?.locked,
-      pluginSettings?.playDefaultAudioTrack?.locked,
-      settings,
+      store,
       supportsOriginalLanguage,
       updateSettings,
       updateUserConfiguration,

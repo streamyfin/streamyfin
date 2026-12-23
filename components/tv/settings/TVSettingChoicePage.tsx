@@ -138,7 +138,8 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
   };
 
   const choose = (option: ResolvedOption) => {
-    if (row.closedChoices.includes(option.value)) return;
+    // A lock can land while the page is open: the panel then says why.
+    if (!row.canOpen || row.closedChoices.includes(option.value)) return;
     if (several) {
       set(toggled(several, option.value));
       return;

@@ -494,7 +494,34 @@ describe("the page of choices", () => {
 
     await fireEvent.press(choice("Force stereo"));
     expect(stored()).toEqual({});
+    // Its press does nothing, and the panel says why.
+    expect(appRouter.back).not.toHaveBeenCalled();
+    expect(panel().getByText(LOCKED)).toBeOnTheScreen();
+
+    // Unlocked while the page is still open, the same press works.
+    await act(async () => store.set(pluginSettingsAtom, undefined));
+    await fireEvent.press(choice("Force stereo"));
+    expect(stored().audioTranscodeMode).toBe("stereo");
     expect(appRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks nothing more once an administrator locks several choices", async () => {
+    await show(
+      <TVSettingsPage
+        page='interface'
+        sources={{
+          appLanguages: [{ value: undefined, label: "System" }],
+          libraries: [{ value: "lib-movies", label: "Movies" }],
+        }}
+      />,
+    );
+    await press("hiddenLibraries");
+    await act(async () => lock("hiddenLibraries", []));
+
+    await fireEvent.press(choice("Movies"));
+    expect(checked()).toEqual([]);
+    expect(stored()).toEqual({});
+    expect(appRouter.back).not.toHaveBeenCalled();
   });
 });
 

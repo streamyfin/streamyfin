@@ -65,7 +65,10 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 A page drawn by `SettingsPage` on the phone, or by `TVSettingsPage` on the TV, shows the
 row as soon as the layout places it. That is every page but the phone's Notifications,
 which keeps the plugin's own screen. A row without a setting is drawn by a component its
-page hands over in `pieces`; a TV page that misses one throws.
+page hands over in `pieces`; a TV page that misses one throws. Two more things stop a TV
+page: a row with a `custom` control, which has no drawing there yet, so its `platforms`
+give a reason for `tvos` and `androidtv`; and a choice that names a new `source` its page
+does not hand over in `sources`.
 
 ## What fails when a step is missing
 
