@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { booksByAuthor } from "@/utils/audiobooks/listing";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
+import { textCollator } from "@/utils/collation";
 
 const MIN_CARD_WIDTH = 120;
 const GRID_PADDING = 16;
@@ -44,7 +45,7 @@ export default function AudiobookAuthorScreen() {
   // A book read without a library found in it fails to show its author's.
   const libraryFailed =
     !libraryId && (fromBook.isError || (!!bookId && fromBook.isSuccess));
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
@@ -52,16 +53,14 @@ export default function AudiobookAuthorScreen() {
   const { books } = library;
   const isLoading = library.isLoading || (!libraryId && fromBook.isLoading);
   const isError = library.isError || libraryFailed;
-  const shown = useMemo(
-    () =>
-      author
-        ? booksByAuthor(books, author).sort(
-            (a, b) =>
-              (a.year ?? 0) - (b.year ?? 0) || a.title.localeCompare(b.title),
-          )
-        : [],
-    [books, author],
-  );
+  const shown = useMemo(() => {
+    if (!author) return [];
+    const collator = textCollator(i18n.language);
+    return booksByAuthor(books, author).sort(
+      (a, b) =>
+        (a.year ?? 0) - (b.year ?? 0) || collator.compare(a.title, b.title),
+    );
+  }, [books, author, i18n.language]);
   const progress = useAudiobookProgressMap(shown);
 
   useEffect(() => {

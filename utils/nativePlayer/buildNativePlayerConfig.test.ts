@@ -268,6 +268,7 @@ describe("the native player's quality", () => {
     played: BaseItemDto = item,
     maxStreamingBitrate?: { value: number | undefined },
     linkInUse?: boolean,
+    neverTranscodeAtMax = false,
   ) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/1/stream.mkv`,
@@ -282,6 +283,7 @@ describe("the native player's quality", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
         defaultBitrate,
+        neverTranscodeAtMax,
       } as Settings,
       req: { itemId: "item-1", offline: false, bitrateValue },
       getDownloadedItemById: () => undefined,
@@ -410,6 +412,38 @@ describe("the native player's quality", () => {
       expect.objectContaining({ label: "Max", selected: true }),
     );
   });
+
+  // The default quality stands in for a request that names none: a SyncPlay
+  // group, a Play command from another client.
+  test.each([
+    ["Max", "max", AUTO, item, true],
+    ["a default of Max", undefined, { key: "Max" }, item, true],
+    ["Auto", "auto", AUTO, item, false],
+    ["a fixed quality", 8_000_000, AUTO, item, false],
+    ["a channel", undefined, AUTO, CHANNEL, false],
+    ["a channel at Max by hand", "max", AUTO, CHANNEL, false],
+  ] as const)(
+    "never transcoding at Max, %s",
+    async (_, request, defaultBitrate, played, forced) => {
+      const seed = async (neverTranscodeAtMax: boolean) => {
+        const built = await build(
+          request,
+          defaultBitrate as Settings["defaultBitrate"],
+          played,
+          undefined,
+          undefined,
+          neverTranscodeAtMax,
+        );
+        const asked = jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0];
+        // What the session keeps is what the stream was asked for.
+        expect(built?.seed.forceOriginal).toBe(asked?.forceOriginal);
+        return built?.seed.forceOriginal;
+      };
+
+      expect(await seed(true)).toBe(forced);
+      expect(await seed(false)).toBe(false);
+    },
+  );
 
   test("asks for a fixed quality as it is", async () => {
     await build(8_000_000);

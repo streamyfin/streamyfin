@@ -73,6 +73,7 @@ import {
 } from "@/utils/atoms/settings";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { bitrateLabel } from "@/utils/bitrate";
+import { textCollator } from "@/utils/collation";
 import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders";
 import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { storage } from "@/utils/mmkv";
@@ -105,7 +106,7 @@ const SEGMENT_SKIP_ROWS: {
 // Covered by components/tv/settings/settingsTabRoot.test.tsx: a spec under app/
 // would become a route.
 export default function SettingsTV() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   // The title rests where it did, whether or not the area starts below a tab bar.
   const contentTop = useTVBelowTabBarContentTop(120);
@@ -614,21 +615,24 @@ export default function SettingsTV() {
   );
 
   // Language options
-  const languageOptions: TVOptionItem<string | undefined>[] = useMemo(
-    () => [
+  const languageOptions: TVOptionItem<string | undefined>[] = useMemo(() => {
+    // Each language by its own name, in the order of the app's language.
+    const collator = textCollator(i18n.language);
+    return [
       {
         label: t("home.settings.languages.system"),
         value: undefined,
         selected: !currentLanguage,
       },
-      ...APP_LANGUAGES.map((lang) => ({
-        label: lang.label,
-        value: lang.value,
-        selected: currentLanguage === lang.value,
-      })),
-    ],
-    [t, currentLanguage],
-  );
+      ...[...APP_LANGUAGES]
+        .sort((a, b) => collator.compare(a.label, b.label))
+        .map((lang) => ({
+          label: lang.label,
+          value: lang.value,
+          selected: currentLanguage === lang.value,
+        })),
+    ];
+  }, [t, i18n.language, currentLanguage]);
 
   // Inactivity timeout options (TV security feature)
   const currentInactivityTimeout =
@@ -939,6 +943,16 @@ export default function SettingsTV() {
               })
             }
           />
+
+          <TVSettingsToggle
+            disabledByAdmin={pluginSettings?.neverTranscodeAtMax?.locked}
+            label={t("home.settings.quality.never_transcode_at_max")}
+            value={settings.neverTranscodeAtMax}
+            onToggle={(value) => updateSettings({ neverTranscodeAtMax: value })}
+          />
+          <Text style={playerNoteStyle}>
+            {t("home.settings.quality.never_transcode_at_max_hint")}
+          </Text>
 
           <TVAutoQualitySettings />
 
