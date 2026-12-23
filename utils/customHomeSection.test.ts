@@ -49,19 +49,22 @@ const homeServer = () => {
   const api = makeApi();
   api.mock.onGet().reply((config) => {
     const url = new URL(api.axiosInstance.getUri(config));
-    if (url.pathname.endsWith("/Shows/NextUp")) {
-      return [200, { Items: LIBRARY_ITEMS }];
+    if (
+      !/\/(Items|Items\/Latest|Shows\/(NextUp|Upcoming))$/.test(url.pathname)
+    ) {
+      return [404];
     }
-    if (url.pathname.endsWith("/Items/Latest")) return [200, LIBRARY_ITEMS];
-    if (!/\/(Items|Shows\/Upcoming)$/.test(url.pathname)) return [404];
+    // The latest items are answered as they are, the others in a page.
+    const answer = (items: typeof LIBRARY_ITEMS) =>
+      url.pathname.endsWith("/Latest") ? items : { Items: items };
 
     const parentId = [...url.searchParams]
       .find(([name]) => name.toLowerCase() === "parentid")?.[1]
       .trim()
       .toLowerCase();
-    if (!parentId) return [200, { Items: EVERY_LIBRARY_ITEMS }];
+    if (!parentId) return [200, answer(EVERY_LIBRARY_ITEMS)];
     if (LIBRARY_ID_FORMS.includes(parentId)) {
-      return [200, { Items: LIBRARY_ITEMS }];
+      return [200, answer(LIBRARY_ITEMS)];
     }
     return [400, VALIDATION_PROBLEM];
   });
@@ -382,17 +385,53 @@ describe("a custom endpoint section", () => {
   });
 });
 
-// The app never sends a next up or latest section's parentId, so whatever it
-// holds does not stop the section from loading.
-test.each([
-  ["next up", { nextUp: { parentId: "Movies" } }],
-  ["latest", { latest: { parentId: "Movies" } }],
-])("a %s section loads whatever its parentId holds", async (_kind, section) => {
-  const api = homeServer();
+describe.each([
+  ["next up", (parentId?: string): HomeSection => ({ nextUp: { parentId } })],
+  ["latest", (parentId?: string): HomeSection => ({ latest: { parentId } })],
+])("a %s section", (_kind, section) => {
+  test("asks for the library it names", async () => {
+    await expect(fetchPage(homeServer(), section(LIBRARY_ID))).resolves.toEqual(
+      LIBRARY_ITEMS,
+    );
+  });
 
-  await expect(fetchPage(api, section)).resolves.toEqual(LIBRARY_ITEMS);
-  expect(api.mock.history.get[0].url).not.toContain("parentId");
+  test("asks for every library when it names none", async () => {
+    await expect(fetchPage(homeServer(), section())).resolves.toEqual(
+      EVERY_LIBRARY_ITEMS,
+    );
+  });
+
+  test("asks for nothing when its library is not an id", async () => {
+    const api = homeServer();
+
+    await expect(fetchPage(api, section("Movies"))).resolves.toEqual([]);
+    expect(api.mock.history.get).toHaveLength(0);
+  });
 });
+
+// Grouped, a TV library's latest are gathered by series name, which a series
+// or a movie has none of: Jellyfin 12 then answers with nothing.
+test.each<[string, HomeSection["latest"], string | null]>([
+  ["series", { includeItemTypes: ["Series"] }, "false"],
+  ["series and movies", { includeItemTypes: ["Series", "Movie"] }, "false"],
+  ["episodes", { includeItemTypes: ["Episode"] }, null],
+  ["movies and episodes", { includeItemTypes: ["Movie", "Episode"] }, null],
+  ["every type", {}, null],
+  [
+    "what the admin chose",
+    { includeItemTypes: ["Series"], groupItems: true },
+    "true",
+  ],
+])(
+  "a latest section groups only what can be: %s",
+  async (_name, latest, expected) => {
+    const api = homeServer();
+    await fetchPage(api, { latest });
+
+    const { searchParams } = new URL(api.mock.history.get[0].url!);
+    expect(searchParams.get("groupItems")).toBe(expected);
+  },
+);
 
 // A section is one kind, picked in this order: a custom endpoint left beside
 // a next up payload is never asked, so its parameters stop nothing.
@@ -404,6 +443,6 @@ test("a next up section ignores the parameters of a custom endpoint it does not 
       nextUp: {},
       custom: { endpoint: "/Items", query: { parentId: "Movies" } },
     }),
-  ).resolves.toEqual(LIBRARY_ITEMS);
+  ).resolves.toEqual(EVERY_LIBRARY_ITEMS);
   expect(api.mock.history.get[0].url).toContain("/Shows/NextUp");
 });

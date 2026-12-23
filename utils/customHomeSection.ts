@@ -7,6 +7,7 @@ import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import type {
   HomeSection,
   HomeSectionCustomEndpointResolver,
+  HomeSectionLatestResolver,
 } from "@/utils/atoms/settings";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import { writeToLog } from "@/utils/log";
@@ -87,6 +88,22 @@ const leaveEmpty = (
   return [];
 };
 
+/**
+ * Whether the latest items come grouped, as the admin says or else as the
+ * server does it. Grouping a TV library gathers its items by series name, and
+ * Jellyfin 12 leaves out the ones without, so a row of series or movies would
+ * be empty.
+ */
+const groupsLatest = ({
+  groupItems,
+  includeItemTypes,
+}: HomeSectionLatestResolver): boolean | undefined => {
+  const neverGrouped =
+    Boolean(includeItemTypes?.length) &&
+    includeItemTypes?.every((kind) => kind === "Series" || kind === "Movie");
+  return groupItems ?? (neverGrouped ? false : undefined);
+};
+
 const DEFAULT_PAGE_SIZE = 10;
 
 /**
@@ -141,8 +158,12 @@ export const fetchCustomHomeSection = async (
     return response.data.Items || [];
   }
   if (section.nextUp) {
+    if (!isBindableParentId(section.nextUp.parentId)) {
+      return leaveEmpty(api, userId, index, section.nextUp.parentId);
+    }
     const response = await getShowApi(api).getNextUp({
       userId,
+      parentId: section.nextUp?.parentId,
       startIndex: pageParam,
       limit: section.nextUp?.limit || pageSize,
       enableImageTypes: ["Primary", "Backdrop", "Thumb"],
@@ -152,15 +173,19 @@ export const fetchCustomHomeSection = async (
     return response.data.Items || [];
   }
   if (section.latest) {
+    if (!isBindableParentId(section.latest.parentId)) {
+      return leaveEmpty(api, userId, index, section.latest.parentId);
+    }
     // getLatestMedia doesn't support startIndex, so we fetch all and slice client-side
     const allData =
       (
         await getLibraryApi(api).getLatestMedia({
           userId,
+          parentId: section.latest?.parentId,
           includeItemTypes: section.latest?.includeItemTypes,
           limit: section.latest?.limit || 10,
           isPlayed: section.latest?.isPlayed,
-          groupItems: section.latest?.groupItems,
+          groupItems: groupsLatest(section.latest),
         })
       ).data || [];
 

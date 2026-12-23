@@ -50,6 +50,7 @@ import {
   fetchCustomHomeSection,
   homeSectionPageSize,
 } from "@/utils/customHomeSection";
+import { isJellyfinId } from "@/utils/jellyfin/itemId";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
@@ -101,7 +102,10 @@ const heroDuplicateSource = (
     return undefined;
   }
   if (section.nextUp) {
-    return section.nextUp.enableRewatching || section.nextUp.enableResumable
+    // The hero takes from every library, and may hold none of this one's.
+    return section.nextUp.enableRewatching ||
+      section.nextUp.enableResumable ||
+      isJellyfinId(section.nextUp.parentId)
       ? undefined
       : "nextUp";
   }

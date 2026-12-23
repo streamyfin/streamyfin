@@ -762,6 +762,30 @@ describe("Home.tv behaviours", () => {
     expect(screen.queryByText("Custom Resumable Unfiltered")).toBeNull();
   });
 
+  // The hero takes from every library, and may hold none of this one's.
+  test("keeps the Next Up section of one library visible when the hero is shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "One Library's Next Up",
+            nextUp: { parentId: "f137a2dd21bbc1b99aa5c0f6bf02a805" },
+          },
+          { title: "Every Library's Next Up", nextUp: {} },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(await screen.findByText("One Library's Next Up")).toBeTruthy();
+    expect(screen.queryByText("Every Library's Next Up")).toBeNull();
+  });
+
   test("keeps custom rewatching or resumable Next Up sections visible when the hero is shown", async () => {
     withSettings({
       showHeroCarousel: true,
