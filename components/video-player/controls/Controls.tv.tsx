@@ -2,7 +2,7 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client";
-import { useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   type FC,
@@ -1147,8 +1147,13 @@ export const Controls: FC<Props> = ({
     setIsExiting(false);
   }, []);
 
+  // Every sheet the player opens is a route above it, so the player loses the
+  // navigation focus for exactly as long as one is up.
+  const isPlayerFocused = useIsFocused();
+
   const { isSliding: isRemoteSliding } = useRemoteControl({
     showControls: showControls,
+    disableSeeking: !isPlayerFocused,
     toggleControls,
     togglePlay,
     isProgressBarFocused,
