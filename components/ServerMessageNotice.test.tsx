@@ -1,6 +1,10 @@
+import type { Api } from "@jellyfin/sdk";
+import type { UserDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { Alert, AppState } from "react-native";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { ServerMessageNotice } from "./ServerMessageNotice";
 
 type Handler = (data: unknown) => void;
@@ -32,6 +36,10 @@ const message = (header: string) => ({
   Arguments: { Header: header, Text: header },
 });
 
+const store = getDefaultStore();
+const signIn = (id: string | null) =>
+  act(async () => store.set(userAtom, id ? ({ Id: id } as UserDto) : null));
+
 const tapOk = async () => {
   const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2];
   await act(async () => buttons?.[0]?.onPress?.());
@@ -46,6 +54,7 @@ const setAppState = (state: string) =>
 
 beforeEach(() => {
   mockHandlers = {};
+  store.set(userAtom, { Id: "user-1" });
   stubReactNative();
   setAppState("active");
   jest
@@ -143,6 +152,108 @@ test("shows a message again after another alert replaced it", async () => {
 
   await tapOk();
   expect(jest.mocked(Alert.alert).mock.calls[2][1]).toBe("second");
+});
+
+// Android drops an alert asked for as the app pauses, before AppState says so, and neither callback ever comes.
+test("asks again on Android for an alert the app left before answering", async () => {
+  stubReactNative({ OS: "android" });
+  await render(<ServerMessageNotice />);
+  await serverSends(message("first"));
+  await serverSends(message("second"));
+  const replaced = jest.mocked(Alert.alert).mock.calls[0][3];
+
+  await act(async () => emitAppState("active"));
+  // The first one was on screen after all: the new one takes its place.
+  await act(async () => replaced?.onDismiss?.());
+  expect(jest.mocked(Alert.alert).mock.calls.map((call) => call[1])).toEqual([
+    "first",
+    "first",
+  ]);
+
+  await tapOk();
+  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[1]).toBe("second");
+  await tapOk();
+  expect(Alert.alert).toHaveBeenCalledTimes(3);
+});
+
+// iOS keeps the alert while the app is away, and would stack a second one on it.
+test("leaves an open alert alone on iOS when the app comes back", async () => {
+  await render(<ServerMessageNotice />);
+  await serverSends(displayMessage);
+
+  await act(async () => emitAppState("active"));
+
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+});
+
+test("drops a message held for an account that signed out", async () => {
+  await render(<ServerMessageNotice />);
+  setAppState("background");
+  await serverSends(message("for user-1"));
+
+  await signIn(null);
+  setAppState("active");
+  await act(async () => emitAppState("active"));
+  await signIn("user-2");
+  await act(async () => emitAppState("active"));
+  expect(Alert.alert).not.toHaveBeenCalled();
+
+  await serverSends(message("for user-2"));
+  expect(jest.mocked(Alert.alert).mock.calls.map((call) => call[1])).toEqual([
+    "for user-2",
+  ]);
+});
+
+test("drops the messages behind an alert left open across a sign-out", async () => {
+  await render(<ServerMessageNotice />);
+  await serverSends(message("first"));
+  await serverSends(message("second"));
+
+  await signIn(null);
+  await tapOk();
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+
+  await signIn("user-2");
+  await serverSends(message("for user-2"));
+  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[1]).toBe("for user-2");
+});
+
+test("does not bring back a replaced message after a sign-out", async () => {
+  await render(<ServerMessageNotice />);
+  await serverSends(message("first"));
+  const options = jest.mocked(Alert.alert).mock.calls[0][3];
+
+  await signIn(null);
+  await act(async () => options?.onDismiss?.());
+  await act(async () => emitAppState("active"));
+
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+});
+
+// The home and the remote address swap the api on every network change, for the same account.
+test("keeps a held message when only the server address changes", async () => {
+  await render(<ServerMessageNotice />);
+  setAppState("background");
+  await serverSends(displayMessage);
+
+  await act(async () =>
+    store.set(apiAtom, { basePath: "http://home" } as unknown as Api),
+  );
+  setAppState("active");
+  await act(async () => emitAppState("active"));
+
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+});
+
+test("shows nothing more once unmounted", async () => {
+  const screen = await render(<ServerMessageNotice />);
+  await serverSends(message("first"));
+  await serverSends(message("second"));
+
+  await screen.unmount();
+  await tapOk();
+
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
 });
 
 test("stops listening once unmounted", async () => {

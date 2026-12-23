@@ -1,7 +1,9 @@
+import { useAtomValue } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { userAtom } from "@/utils/atoms/api";
 import { onAppForeground } from "@/utils/onAppForeground";
 
 type ServerMessage = { header?: string; text?: string };
@@ -14,28 +16,52 @@ type ServerMessage = { header?: string; text?: string };
 export function ServerMessageNotice() {
   const { t } = useTranslation();
   const { subscribe } = useWebSocketContext();
+  const userId = useAtomValue(userAtom)?.Id;
+  const waiting = useRef<ServerMessage[]>([]);
   const latestT = useRef(t);
   useLayoutEffect(() => {
     latestT.current = t;
   }, [t]);
 
+  // A message is for the account it was sent to. Not keyed on the api: the home and remote addresses swap it.
+  useEffect(
+    () => () => {
+      waiting.current = [];
+    },
+    [userId],
+  );
+
   useEffect(() => {
-    // One alert at a time, oldest first, so none is lost.
-    const queue: ServerMessage[] = [];
-    let showing = false;
+    // One alert at a time, oldest first, so none is lost. Set while one is up: puts its message back in the queue it
+    // came from, which is dropped by then if the account changed.
+    let putBack: (() => void) | null = null;
     const showNext = () => {
+      const queue = waiting.current;
       const next = queue.shift();
-      showing = next !== undefined;
-      if (!next) return;
+      if (!next) {
+        putBack = null;
+        return;
+      }
+      const putThisBack = () => {
+        queue.unshift(next);
+        putBack = null;
+      };
+      putBack = putThisBack;
       Alert.alert(
         latestT.current("player.message_from_server", { message: next.header }),
         next.text,
-        [{ text: latestT.current("common.ok"), onPress: showNext }],
+        [
+          {
+            text: latestT.current("common.ok"),
+            onPress: () => {
+              if (putBack === putThisBack) showNext();
+            },
+          },
+        ],
         // Another alert replaced it, which only happens on Android.
         {
           onDismiss: () => {
-            queue.unshift(next);
-            showing = false;
+            if (putBack === putThisBack) putThisBack();
           },
         },
       );
@@ -43,14 +69,17 @@ export function ServerMessageNotice() {
 
     const unsubscribe = subscribe("GeneralCommand", (data) => {
       if (data?.Name !== "DisplayMessage") return;
-      queue.push({
+      waiting.current.push({
         header: data.Arguments?.Header,
         text: data.Arguments?.Text,
       });
-      if (!showing && AppState.currentState === "active") showNext();
+      if (!putBack && AppState.currentState === "active") showNext();
     });
     const stopWaiting = onAppForeground(() => {
-      if (!showing) showNext();
+      // Android drops an alert asked for as the app pauses and calls nothing back, so ask again. One that is still
+      // up gives way to the new one.
+      if (Platform.OS === "android") putBack?.();
+      if (!putBack) showNext();
     });
     return () => {
       unsubscribe();
