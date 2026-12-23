@@ -1,3 +1,4 @@
+import { Api } from "@jellyfin/sdk";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
@@ -24,7 +25,20 @@ jest.mock(
 );
 
 const store = getDefaultStore();
-const { mock } = store.get(apiAtom) as unknown as ReturnType<typeof makeApi>;
+const api = store.get(apiAtom) as unknown as ReturnType<typeof makeApi>;
+const { mock } = api;
+// The app on another address, or signed in with another token.
+const connectTo = (basePath: string, accessToken: string) =>
+  store.set(
+    apiAtom,
+    new Api(
+      basePath,
+      api.clientInfo,
+      api.deviceInfo,
+      accessToken,
+      api.axiosInstance,
+    ),
+  );
 
 // The user's profile as the server holds it; a write waits for `answer`.
 let profile: Record<string, unknown>;
@@ -82,6 +96,7 @@ beforeEach(() => {
   userId = "user-1";
   landing = undefined;
   answer = [];
+  store.set(apiAtom, api);
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
   mock.reset();
@@ -392,6 +407,75 @@ describe("a setting of the Jellyfin profile", () => {
       RememberAudioSelections: false,
     });
     await again.unmount();
+  });
+
+  // A server restored from another one has the same users, ids included.
+  it("leaves the same user of another server alone", async () => {
+    const first = await open();
+    await change(first, { rememberSubtitleSelections: false });
+    await first.unmount();
+
+    client.clear();
+    connectTo("https://restored.example.com", "OTHER_TOKEN");
+    const other = await reopen();
+    expect(shown().RememberSubtitleSelections).toBe(true);
+    await change(other, { rememberAudioSelections: false });
+    const restored = {
+      RememberSubtitleSelections: true,
+      RememberAudioSelections: false,
+    };
+    expect(sent()[1]).toEqual(restored);
+    await act(async () => answer[1](204));
+    await other.unmount();
+
+    // The first server answers late.
+    await act(async () => answer[0](204));
+    profile = restored;
+    const again = await open();
+    expect(shown()).toEqual(restored);
+    await again.unmount();
+  });
+
+  it("keeps a change on its way when the app moves to the server's local address", async () => {
+    const first = await open();
+    await change(first, { rememberSubtitleSelections: false });
+    await first.unmount();
+
+    connectTo("http://jellyfin.local:8096", api.accessToken);
+    const second = await reopen();
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await second.unmount();
+    await act(async () => answer[0](204));
+
+    const third = await open();
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await third.unmount();
+  });
+
+  it("keeps what another client changed while the answer was on its way", async () => {
+    profile = { ...profile, SubtitleMode: "Default" };
+    const first = await open();
+    await change(first, { rememberSubtitleSelections: false });
+    await first.unmount();
+    // Applied by the server, then the other client's change: read here before
+    // the answer comes.
+    const held = { ...sent()[0], SubtitleMode: "Always" };
+    profile = held;
+    const second = await reopen();
+    await second.unmount();
+    await act(async () => answer[0](204));
+    profile = held;
+
+    // The next write goes out before the profile is read again.
+    let land = () => {};
+    landing = new Promise((resolve) => {
+      land = resolve;
+    });
+    const third = await open();
+    await change(third, { rememberAudioSelections: false });
+    expect(sent()[1]).toEqual({ ...held, RememberAudioSelections: false });
+    await act(async () => land());
+    await third.unmount();
   });
 
   // Jellyfin 12 with both the original language and the default track: the
