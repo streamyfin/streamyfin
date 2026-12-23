@@ -174,7 +174,7 @@ test.each([
     expect(cardAround("seerr.request_button").props.focusable).toBe(true);
 
     // From inside the page: a focus event bubbles up to it.
-    await fireEvent(screen.getByText(OVERVIEW), "focus");
+    await fireEvent(screen.getByText("2020"), "focus");
     expect(await screen.findByText("Reloaded")).toBeTruthy();
     expect(screen.queryByText("seerr.request_button")).toBeNull();
   },
