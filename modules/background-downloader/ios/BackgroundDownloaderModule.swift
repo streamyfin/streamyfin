@@ -558,7 +558,17 @@ public class BackgroundDownloaderModule: Module {
   // MARK: Reported by the session
   // Called on the URLSession delegate queue; each hops onto stateQueue before touching state.
 
+  /// The status of an answer that is not the file: its body is an error page, and the session
+  /// reports it as a download all the same.
+  private static func refusal(of task: URLSessionTask) -> Int? {
+    guard let status = (task.response as? HTTPURLResponse)?.statusCode,
+      !(200...299).contains(status)
+    else { return nil }
+    return status
+  }
+
   func handleProgress(of task: URLSessionTask, bytesWritten: Int64, totalBytes: Int64) {
+    guard Self.refusal(of: task) == nil else { return }
     stateQueue.async {
       guard let id = self.titleId(of: task) else { return }
       if self.queue.progressed(id, received: bytesWritten, expected: totalBytes) {
@@ -599,14 +609,9 @@ public class BackgroundDownloaderModule: Module {
       // A transfer that was replaced or given up: its file goes with the callback.
       guard let id = self.titleId(of: task), let entry = self.queue[id] else { return }
 
-      // The body of an answer such as 401 or 404 is an error page, and is delivered as a finished
-      // download all the same.
-      if let response = task.response as? HTTPURLResponse,
-        !(200...299).contains(response.statusCode)
-      {
+      if let status = Self.refusal(of: task) {
         self.failLocked(
-          id, .http(response.statusCode), keptBytes: 0,
-          message: "Server responded with HTTP \(response.statusCode)")
+          id, .http(status), keptBytes: 0, message: "Server responded with HTTP \(status)")
         self.advanceLocked()
         return
       }
@@ -650,7 +655,7 @@ public class BackgroundDownloaderModule: Module {
       switch TransferEnd(error, answered: task.response != nil) {
       case .interrupted:
         backgroundDownloaderLog.notice("Session task \(task.taskIdentifier) stopped by the system")
-        if self.queue.interrupt(id, keptBytes: keptBytes) == nil {
+        if self.queue.interrupt(id, keptBytes: keptBytes, now: Date()) == nil {
           self.forgetProgressLocked(of: entry)
         }
       case .failed(let failure):
@@ -709,7 +714,7 @@ public class BackgroundDownloaderModule: Module {
           && self.queue[entry.id].map(Self.transferName) == Self.transferName(of: entry)
         {
           backgroundDownloaderLog.error("Transfer of download \(entry.taskId ?? -1) is gone")
-          if self.queue.interrupt(entry.id, keptBytes: 0) == nil {
+          if self.queue.interrupt(entry.id, keptBytes: 0, now: Date()) == nil {
             self.forgetProgressLocked(of: entry)
           }
         }

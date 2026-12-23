@@ -72,13 +72,15 @@ struct DownloadEntry: Codable {
   /// The free space to wait for, after the disk was full.
   fileprivate(set) var roomNeeded: Int64?
   fileprivate(set) var restarted = false
+  /// Times iOS stopped the title since a byte last came in.
+  fileprivate var interruptions = 0
   fileprivate var receivedBytes: Int64 = 0
   fileprivate var expectedBytes: Int64 = 0
 
   private enum CodingKeys: String, CodingKey {
     case id, url, destinationPath, metadata, options, needsAppHeaders, createdAt, state, taskId,
       attempt, unnamedTaskId, keptBytes, reachedBytes, attempts, tries, retryAt, roomNeeded,
-      restarted, receivedBytes, expectedBytes
+      restarted, interruptions, receivedBytes, expectedBytes
   }
 
   init(
@@ -312,6 +314,7 @@ struct DownloadQueue: Codable {
     update(id) { entry in
       entry.receivedBytes = received
       entry.expectedBytes = expected
+      entry.interruptions = 0
       guard entry.state == .waiting else { return }
       entry.state = .running
       entry.retryAt = nil
@@ -320,11 +323,12 @@ struct DownloadQueue: Codable {
     return started
   }
 
-  /// iOS stopped the transfer and nobody asked for it. The title keeps its place and starts again.
+  /// iOS stopped the transfer and nobody asked for it. The title keeps its place and starts again,
+  /// at once unless iOS stopped it before it got anything the last time too.
   ///
   /// - Returns: the title when it does, nil when it is gone: it has no options, or the user was
   ///   pausing it.
-  mutating func interrupt(_ id: UUID, keptBytes: Int64) -> DownloadEntry? {
+  mutating func interrupt(_ id: UUID, keptBytes: Int64, now: Date) -> DownloadEntry? {
     guard let entry = self[id], entry.options != nil, entry.state != .pausing else {
       remove(id)
       return nil
@@ -332,7 +336,8 @@ struct DownloadQueue: Codable {
     update(id) { entry in
       entry.forgetTransfer()
       entry.note(keptBytes: keptBytes)
-      entry.state = .queued
+      entry.interruptions += 1
+      if entry.interruptions == 1 { entry.state = .queued } else { entry.wait(from: now) }
     }
     return self[id]
   }
@@ -359,11 +364,7 @@ struct DownloadQueue: Codable {
     case .wait, .count:
       if rule == .count, self[id]!.attempts >= options.retryLimit { break }
       update(id) { entry in
-        let delays = options.retryDelays
-        let delay = entry.tries < delays.count ? delays[entry.tries] : options.retryInterval
-        entry.state = .waiting
-        entry.retryAt = now.addingTimeInterval(delay)
-        entry.tries += 1
+        entry.wait(from: now)
         if rule == .count { entry.attempts += 1 }
       }
       return .retrying(self[id]!)
@@ -407,6 +408,14 @@ struct DownloadQueue: Codable {
 }
 
 extension DownloadEntry {
+  fileprivate mutating func wait(from now: Date) {
+    guard let options else { return }
+    let delays = options.retryDelays
+    state = .waiting
+    retryAt = now.addingTimeInterval(tries < delays.count ? delays[tries] : options.retryInterval)
+    tries += 1
+  }
+
   /// Notes where the transfer stopped. New ground clears the failures: they are not in a row.
   fileprivate mutating func note(keptBytes: Int64) {
     self.keptBytes = options?.transcoded == true ? 0 : keptBytes

@@ -56,6 +56,7 @@ enum DownloadQueueTests {
         interruptions()
         proxyHeaders()
         withoutOptions()
+        interruptedAgainAndAgain()
         pauses()
         try storage()
         print("DownloadQueue checks passed")
@@ -143,7 +144,7 @@ enum DownloadQueueTests {
             precondition(queue.progressed(id, received: 1, expected: 10) == true)
             precondition(queue.progressed(id, received: 2, expected: 10) == false)
             precondition(state(queue, id) == .running && queue[id]!.retryAt == nil)
-            _ = queue.interrupt(id, keptBytes: 0)
+            _ = queue.interrupt(id, keptBytes: 0, now: start)
             now += 1000
         }
 
@@ -288,12 +289,12 @@ enum DownloadQueueTests {
         // Swiped away: the title stays, at its place, and starts again by itself.
         var queue = filled(title("a"), title("b"))
         let a = begin(&queue)
-        precondition(queue.interrupt(a, keptBytes: 700)?.keptBytes == 700)
+        precondition(queue.interrupt(a, keptBytes: 700, now: start)?.keptBytes == 700)
         precondition(state(queue, a) == .queued && next(queue) == "a")
         precondition(queue[a]!.attempts == 0 && queue.takeFailed().isEmpty)
         let converted = filled(title("c", options: conversion))
         var other = converted
-        precondition(other.interrupt(begin(&other), keptBytes: 700)?.keptBytes == 0)
+        precondition(other.interrupt(begin(&other), keptBytes: 700, now: start)?.keptBytes == 0)
     }
 
     static func proxyHeaders() {
@@ -319,8 +320,27 @@ enum DownloadQueueTests {
         guard case .failed(let entry) = queue.fail(begin(&queue), .unreachable, keptBytes: 9, now: start)
         else { preconditionFailure("tried again without being asked") }
         precondition(entry.keptBytes == 0)
-        precondition(queue.interrupt(begin(&queue), keptBytes: 9) == nil)
+        precondition(queue.interrupt(begin(&queue), keptBytes: 9, now: start) == nil)
         precondition(queue.entries.isEmpty && queue.takeFailed().isEmpty)
+    }
+
+    static func interruptedAgainAndAgain() {
+        // iOS can refuse every transfer of a session: started again at once each time, they would
+        // follow one another without end.
+        var queue = filled(title("a"))
+        let a = begin(&queue)
+        precondition(queue.interrupt(a, keptBytes: 0, now: start)?.state == .queued)
+        begin(&queue)
+        let second = queue.interrupt(a, keptBytes: 0, now: start)!
+        precondition(second.state == .waiting && second.retryAt == start + options.retryDelays[0])
+        for _ in 1...20 {
+            begin(&queue)
+            precondition(queue.interrupt(a, keptBytes: 0, now: start)!.retryAt! > start, "given up or at once")
+        }
+        // Bytes came in: the next one is a swipe like any other.
+        begin(&queue)
+        _ = queue.progressed(a, received: 10, expected: 100)
+        precondition(queue.interrupt(a, keptBytes: 0, now: start)?.state == .queued)
     }
 
     static func pauses() {
@@ -332,7 +352,7 @@ enum DownloadQueueTests {
         precondition(next(queue) == nil && queue[a]!.reportedState == "running")
         precondition(queue.id(attempt: queue[a]!.attempt, sessionTaskId: 0) == a)
         // The app was swiped away in between: the user paused it, so it does not start again.
-        precondition(queue.interrupt(a, keptBytes: 5) == nil && next(queue) == "b")
+        precondition(queue.interrupt(a, keptBytes: 5, now: start) == nil && next(queue) == "b")
 
         // Between two tries there is nothing to wait for: it leaves with what it kept.
         var waiting = filled(title("a"), title("b"))
