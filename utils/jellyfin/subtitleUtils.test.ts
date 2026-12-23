@@ -441,7 +441,7 @@ describe("resolveSubtitleTrack — image tracks the library hides", () => {
 
 describe("resolveSubtitleTrack — a text track the source does not count as the file does", () => {
   // One Matroska file as ExoPlayer lists it, WebVTT or ASS first. ffmpeg has no
-  // codec for S_TEXT/WEBVTT, and a source can leave the ASS out.
+  // codec for S_TEXT/WEBVTT, so Jellyfin leaves it out of the source.
   test.each<[string, string, Partial<MediaStream> | null]>([
     [
       "WebVTT without a codec",
@@ -454,6 +454,7 @@ describe("resolveSubtitleTrack — a text track the source does not count as the
       "text/vtt",
       { Codec: "webvtt", DeliveryMethod: External },
     ],
+    ["WebVTT left out", "text/vtt", null],
     ["ASS left out", "text/x-ssa", null],
   ])("%s does not shift the SubRip tracks", (_, firstCodec, first) => {
     const srt = (Index: number) =>
@@ -472,6 +473,21 @@ describe("resolveSubtitleTrack — a text track the source does not count as the
       resolve(streams, index, playerTracks, urlBuilder("http://srv"), false);
     expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
     expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("a WebVTT of an unknown codec can still be picked", () => {
+    const streams = [
+      emb(2, { Codec: "unknown", Language: "eng" }),
+      emb(3, { Codec: "subrip", Language: "eng" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "en", codec: "text/vtt" }),
+      track({ id: 2, language: "en", codec: "application/x-subrip" }),
+    ];
+    expect(resolve(streams, 2, playerTracks, undefined, false)).toEqual({
+      kind: "select",
+      trackId: 1,
+    });
   });
 
   test("a transcode's WebVTT renditions still match SubRip streams", () => {

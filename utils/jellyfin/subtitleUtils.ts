@@ -657,23 +657,32 @@ export const resolveSubtitleTrack = (params: {
   );
   let playerEmbedded = playerTracks.filter((t) => t.external !== true);
 
-  // Each format is counted apart: MediaStreams can miss a track that is in the
-  // file, or not know its codec (ffmpeg has none for S_TEXT/WEBVTT, which
-  // ExoPlayer reads). A transcode's text tracks have its format, not the
-  // stream's: only images are told apart there. Only when the player names
-  // every codec, or the two sides would not count the same.
+  // Text and image tracks are counted apart: a library that hides embedded
+  // image subtitles drops them from MediaStreams, not from the file. Only when
+  // the player names every codec, or the two sides would not count the same.
   if (playerEmbedded.every((t) => t.codec)) {
-    const formatOf = (image: boolean, codec: string | null | undefined) => {
-      if (image) return "image";
-      return isTranscoding ? "text" : textFormat(codec);
-    };
-    const format = formatOf(isImageBasedSubtitle(target), target.Codec);
+    const image = isImageBasedSubtitle(target);
     embeddedStreams = embeddedStreams.filter(
-      (s) => formatOf(isImageBasedSubtitle(s), s.Codec) === format,
+      (s) => isImageBasedSubtitle(s) === image,
     );
     playerEmbedded = playerEmbedded.filter(
-      (t) => formatOf(isImageTrackCodec(t.codec ?? ""), t.codec) === format,
+      (t) => isImageTrackCodec(t.codec ?? "") === image,
     );
+
+    // So is each text format of the file: MediaStreams can miss a track, or not
+    // know its codec (ffmpeg has none for S_TEXT/WEBVTT, which ExoPlayer reads).
+    // Not in a transcode, whose tracks have its format, nor for a format the
+    // player does not list.
+    const format = textFormat(target.Codec);
+    const sameFormat = playerEmbedded.filter(
+      (t) => textFormat(t.codec) === format,
+    );
+    if (!image && !isTranscoding && sameFormat.length > 0) {
+      playerEmbedded = sameFormat;
+      embeddedStreams = embeddedStreams.filter(
+        (s) => textFormat(s.Codec) === format,
+      );
+    }
   }
 
   // 1) Identity by language/title (unique match wins).
