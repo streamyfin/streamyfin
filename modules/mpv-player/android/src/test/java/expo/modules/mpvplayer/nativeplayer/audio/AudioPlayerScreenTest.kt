@@ -7,11 +7,13 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerBookRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
@@ -162,6 +164,21 @@ class AudioPlayerScreenTest {
             assertEquals(listOf("Pause"), playButtonSays())
             pass(300)
         }
+    }
+
+    // Its texts said it a second time after the line's own name.
+    @Test
+    fun theChapterLineIsSaidOnce() {
+        session.update(config {
+            book = AudioPlayerBookRecord().also {
+                it.chapterTitle = "Down the hole"
+                it.chapterCount = "1 of 12"
+            }
+        })
+        PlayerTestLooper.run()
+        val line = node("Chapters, Down the hole, 1 of 12")
+        assertEquals(null, line.config.getOrNull(SemanticsProperties.Text))
+        assertTrue(SemanticsActions.OnClick in line.config)
     }
 
     /** Lets [ms] pass, drawing the frames of it. */

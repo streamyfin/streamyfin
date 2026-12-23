@@ -323,9 +323,12 @@ private fun ChapterLine(viewModel: PlayerViewModel, chapter: AudioChapterLine, e
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            // The line's own name says both texts: left theirs, TalkBack read them again after it.
+            modifier = Modifier.weight(1f).clearAndSetSemantics {},
         )
-        chapter.count?.let { Text(text = it, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1) }
+        chapter.count?.let {
+            Text(text = it, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+        }
     }
 }
 
