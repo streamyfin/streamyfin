@@ -285,6 +285,61 @@ describe("a setting of the Jellyfin profile", () => {
     await second.unmount();
   });
 
+  // Jellyfin resets what a write leaves out: one sent alone clears the rest.
+  it("sends the whole profile for changes made before its first read landed", async () => {
+    profile = { ...profile, SubtitleMode: "Always" };
+    let land = () => {};
+    landing = new Promise((resolve) => {
+      land = resolve;
+    });
+    const page = await renderHook(() => useMediaPreferences(), { wrapper });
+    await act(async () =>
+      page.result.current.updateMediaSettings({
+        rememberSubtitleSelections: false,
+      }),
+    );
+    await act(async () =>
+      page.result.current.updateMediaSettings({
+        rememberAudioSelections: false,
+      }),
+    );
+    await act(async () => land());
+    await waitFor(() => expect(answer).toHaveLength(2));
+    await waitFor(() => expect(page.result.current.isReady).toBe(true));
+
+    const both = {
+      RememberSubtitleSelections: false,
+      RememberAudioSelections: false,
+    };
+    expect(shown()).toEqual(both);
+    await act(async () => answer[0](204));
+    await act(async () => answer[1](204));
+    expect(profile).toEqual({ ...both, SubtitleMode: "Always" });
+    await page.unmount();
+  });
+
+  it("sends nothing when the profile cannot be read", async () => {
+    mock.onGet(/\/Users\/Me$/).reply(500);
+    const page = await renderHook(() => useMediaPreferences(), { wrapper });
+    await act(async () =>
+      page.result.current.updateMediaSettings({
+        rememberSubtitleSelections: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(["authUser"])).toMatchObject({
+        status: "error",
+        fetchStatus: "idle",
+      }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(sent()).toEqual([]);
+    await page.unmount();
+  });
+
   it("leaves the profile of another account alone", async () => {
     const first = await open();
     await change(first, { rememberSubtitleSelections: false });
