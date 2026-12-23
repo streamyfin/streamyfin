@@ -37,6 +37,11 @@ type UseAutoSubtitlesOnMuteParams = {
   allowStreamRestart: boolean;
   isMuted: boolean;
   tracksReady: boolean;
+  /**
+   * The audio track playing is not listed yet, so `audioLanguage` is not its
+   * own: a mute waits for it, since it picks the subtitle from that language.
+   */
+  awaitsAudioLanguage: boolean;
   isPipMode: boolean;
   itemId: string | undefined;
   currentSubtitleIndex: number;
@@ -85,9 +90,20 @@ export const useAutoSubtitlesOnMute = (
 
   const foreground = useSyncExternalStore(subscribeToAppState, isForeground);
   const active = enabled && tracksReady && !isPipMode && foreground;
+  // The sound coming back turns our subtitle off, which needs no language.
+  const waits = active && isMuted && params.awaitsAudioLanguage;
+
+  // A subtitle changed while a mute waits is the user's answer to that mute.
+  const waitedIndexRef = useRef<number | null>(null);
+  useEffect(() => {
+    const before = waitedIndexRef.current;
+    const now = params.currentSubtitleIndex;
+    waitedIndexRef.current = waits ? (before ?? now) : null;
+    if (before !== null && before !== now) wasMutedRef.current = true;
+  }, [waits, params.currentSubtitleIndex]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || waits) return;
 
     const timer = setTimeout(() => {
       // AppState can change before React clears this timer.
@@ -132,7 +148,7 @@ export const useAutoSubtitlesOnMute = (
     // reset), which would otherwise skip the adoption of a carried-over track.
     // Everything else is read from `latest` inside the timeout, by which point
     // the new item's state has settled.
-  }, [active, isMuted, itemId, params.currentSubtitleIndex]);
+  }, [active, waits, isMuted, itemId, params.currentSubtitleIndex]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
 

@@ -6,6 +6,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react-native";
@@ -16,10 +17,16 @@ import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
-import type { MpvPlayerViewProps, MpvSubtitleTrack } from "@/modules";
+import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
+import type {
+  MpvAudioTrack,
+  MpvPlayerViewProps,
+  MpvSubtitleTrack,
+} from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import {
   holdSharedValueWrites,
@@ -70,9 +77,15 @@ const mockReportProgress = jest.fn(
   async (_info: unknown, _signal: AbortSignal) => {},
 );
 const mockSaveLocalProgress = jest.fn();
+/** The audio tracks mpv finds in the file once it is open. */
+let mockAudioTracks: MpvAudioTrack[] = [];
+const mockUpdateDownload = jest.fn();
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
   stopPictureInPicture: jest.fn(async () => {}),
+  // A new list on each call, as the native bridge hands one.
+  getAudioTracks: jest.fn(async () => [...mockAudioTracks]),
+  setAudioTrack: jest.fn(async () => {}),
   seekTo: jest.fn(),
   play: jest.fn(),
   pause: jest.fn(async () => {}),
@@ -106,6 +119,8 @@ type ControlsProps = {
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
+  mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
+  audioIndex?: number;
   subtitleDelay?: number;
   onSubtitleDelayChange?: (seconds: number) => void;
   subtitleIndex?: number;
@@ -120,7 +135,14 @@ let mockSeekReaction:
   | null = null;
 /** Set to have the server answer with a transcode instead of a direct stream. */
 let mockTranscodingUrl: string | undefined;
+/** The streams the server lists for the source. */
 let mockMediaStreams: MediaStream[] = [];
+/** What the page last handed the automatic subtitle. */
+let mockAutoSubtitle: {
+  audioLanguage?: string | null;
+  awaitsAudioLanguage?: boolean;
+} | null = null;
+const mockAskedAudio: (number | undefined)[] = [];
 const mockAskedSubtitles: (number | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
@@ -188,6 +210,7 @@ jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
     getDownloadedItems: () => [],
     getDownloadedItemById: (id: string) => mockDownloads[id],
+    updateDownloadedItem: mockUpdateDownload,
   }),
 }));
 jest.mock("@/providers/InactivityProvider", () => ({
@@ -278,14 +301,17 @@ jest.mock("@/constants/Playback", () => ({
 jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getStreamUrl: async ({
     item,
+    audioStreamIndex,
     maxStreamingBitrate,
     subtitleStreamIndex,
   }: {
     item: { Id: string };
+    audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedAudio.push(audioStreamIndex);
     mockAskedSubtitles.push(subtitleStreamIndex);
     if (mockStreamHold.held) {
       await new Promise<void>((resolve) => (mockStreamHold.release = resolve));
@@ -336,12 +362,13 @@ jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   },
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
-  useAutoSubtitlesOnMute: ({
-    onSelect,
-  }: {
-    onSelect: typeof mockAutoSelect;
-  }) => {
-    mockAutoSelect = onSelect;
+  useAutoSubtitlesOnMute: (
+    options: NonNullable<typeof mockAutoSubtitle> & {
+      onSelect: typeof mockAutoSelect;
+    },
+  ) => {
+    mockAutoSubtitle = options;
+    mockAutoSelect = options.onSelect;
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
@@ -374,6 +401,11 @@ jest.mock("@/components/video-player/VideoPlayerView", () => {
 const api: ReturnType<typeof makeApi> = jest.requireMock(
   "@/providers/JellyfinProvider",
 ).mockApi;
+
+/** The real one, loaded here: its first load takes longer than a test may. */
+const { usePlaybackManager } = jest.requireActual<
+  typeof import("@/hooks/usePlaybackManager")
+>("@/hooks/usePlaybackManager");
 
 const stopReports = () =>
   api.mock.history.post
@@ -500,6 +532,11 @@ describe("direct player stop report", () => {
     mockControlsProps = null;
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
+    mockMediaStreams = [];
+    mockAudioTracks = [];
+    mockAutoSubtitle = null;
+    mockPlayer.getAudioTracks.mockClear();
+    mockPlayer.setAudioTrack.mockClear();
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
@@ -639,6 +676,43 @@ describe("direct player stop report", () => {
       }
       await waitFor(() => expect(startReports()).toHaveLength(2));
     });
+  });
+
+  // The position is saved from an effect: the error MMKV throws on a full disk
+  // replaced the player with "Something went wrong", over a file that plays.
+  test("plays a download to the end of the session when the disk is too full to save its position", async () => {
+    mockDownloads = {
+      "item-1": {
+        item: { Id: "item-1", Type: "Episode", RunTimeTicks: RUNTIME_TICKS },
+      },
+    };
+    mockUpdateDownload.mockImplementation(() => {
+      throw new Error("MMKV.set(...): Failed to set value");
+    });
+    const { result } = await renderHook(() => usePlaybackManager(), {
+      wrapper: QueryWrapper,
+    });
+    mockSaveLocalProgress.mockImplementation((info) =>
+      result.current.saveLocalPlaybackProgress(info),
+    );
+    try {
+      await openPlayer();
+      await announcePlaying();
+      await tick(1200);
+
+      expect(mockUpdateDownload).toHaveBeenCalled();
+      expect(screen.getByTestId("mpv-view")).toBeTruthy();
+      expect(mockReportProgress).toHaveBeenLastCalledWith(
+        expect.objectContaining({ PositionTicks: 12_000_000_000 }),
+        expect.anything(),
+      );
+      await leavePlayer();
+      expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+    } finally {
+      mockDownloads = {};
+      mockUpdateDownload.mockReset();
+      mockSaveLocalProgress.mockReset();
+    }
   });
 
   test("closes the first session once when a network change replaces the API", async () => {
@@ -1461,6 +1535,328 @@ describe("direct player stop report", () => {
     });
   });
 
+  // A server that names tracks from the file name (AIOStreams serving a debrid
+  // link) lists one audio stream for a MULTi release; mpv finds them all once
+  // the file is open.
+  describe("on TV, when mpv finds audio tracks the server does not list", () => {
+    beforeEach(() => {
+      stubReactNative({ isTV: true });
+      mockMediaStreams = [
+        { Type: "Video", Index: 0 },
+        { Type: "Audio", Index: 1, Language: "fre" },
+      ] as MediaStream[];
+      mockAudioTracks = [
+        { id: 1, lang: "fre" },
+        { id: 2, lang: "eng" },
+      ];
+    });
+    afterEach(() => stubReactNative());
+
+    /** What the native view sends once mpv has read the file's track list. */
+    const tracksReady = async () => {
+      await act(async () => {
+        mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onTracksReady"]>
+        >[0]);
+      });
+      await waitFor(() => expect(mockPlayer.getAudioTracks).toHaveBeenCalled());
+    };
+
+    test("switches mpv to a track only it found and hands its language to the automatic subtitle, without a reload", async () => {
+      await openPlayer();
+      await tracksReady();
+      await waitFor(() => expect(mockAutoSubtitle?.audioLanguage).toBe("fre"));
+
+      await act(async () =>
+        mockControlsProps?.onAudioIndexChange?.(PLAYER_AUDIO_INDEX_BASE + 1),
+      );
+
+      expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      await waitFor(() => expect(mockAutoSubtitle?.audioLanguage).toBe("eng"));
+    });
+
+    // The route carries English, which is in no list until mpv answers: the
+    // automatic subtitle would take the server's default, French, for it.
+    describe("and the route carries one of them", () => {
+      const list = mockPlayer.getAudioTracks.getMockImplementation();
+      beforeEach(() => {
+        mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      });
+      afterEach(() => {
+        mockParams.audioIndex = "";
+        mockPlayer.getAudioTracks.mockImplementation(list);
+      });
+
+      test("holds the automatic subtitle of a mute until mpv lists it", async () => {
+        const found = mockAudioTracks;
+        mockAudioTracks = [];
+        await openPlayer();
+        await tracksReady();
+        expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(true);
+
+        mockAudioTracks = found;
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+        );
+        expect(mockAutoSubtitle?.audioLanguage).toBe("eng");
+      });
+
+      // mpv then plays the server's default.
+      test("lets the automatic subtitle act when mpv fails to list them", async () => {
+        mockPlayer.getAudioTracks.mockImplementation(async () => {
+          throw new Error("no list");
+        });
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+        );
+        expect(mockAutoSubtitle?.audioLanguage).toBe("fre");
+      });
+    });
+
+    // The route's index comes from the stream's own list, which can hold more
+    // than the item's. Only a track the server never listed is kept from it.
+    test.each([
+      ["a track only the stream lists", 2, 2],
+      [
+        "no track for one only mpv found",
+        PLAYER_AUDIO_INDEX_BASE + 1,
+        undefined,
+      ],
+    ])("asks the server for %s", async (_, routed, asked) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "Movie",
+        RunTimeTicks: RUNTIME_TICKS,
+        MediaSources: [
+          {
+            Id: "source-1",
+            MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }],
+          },
+        ],
+      });
+      mockAskedAudio.length = 0;
+      mockParams.audioIndex = String(routed);
+      try {
+        await openPlayer();
+
+        expect(mockAskedAudio).toEqual([asked]);
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // A ready event names no stream: one left over from the previous stream
+    // can come in before the new file is open, when mpv lists no track yet.
+    test("reads mpv's audio tracks again on each ready event", async () => {
+      const found = mockAudioTracks;
+      mockAudioTracks = [];
+      await openPlayer();
+      await tracksReady();
+      mockAudioTracks = found;
+      await tracksReady();
+      // The controls are handed the row, so it can be picked from the menu.
+      const english = await waitFor(() => {
+        const row = mockControlsProps?.mediaSource?.MediaStreams?.find(
+          (s) => s.Type === "Audio" && s.Language === "eng",
+        );
+        expect(row?.Index).toBeDefined();
+        return row?.Index as number;
+      });
+
+      await act(async () => mockControlsProps?.onAudioIndexChange?.(english));
+
+      expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    // A transcode carries only the track the server encoded into it.
+    test("falls back to the server's default audio when a transcode cannot carry a track only mpv found", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        expect(mockControlsProps).not.toBeNull();
+        expect(mockControlsProps?.audioIndex).toBeUndefined();
+        expect(mockPlayer.setAudioTrack).not.toHaveBeenCalled();
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // A subtitle or bitrate change re-opens the route with the selection; the
+    // server was asked without it, so mpv starts on its first track.
+    test("puts mpv back on a track only it found when the route carries it", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // The server lists English since the route was written (it probed the
+    // file meanwhile): the track the route carries is the file's second, which
+    // the new list gives English's own index, whether the list still misses a
+    // track or names them all. The route takes it too, for the controls that
+    // read it.
+    test.each([
+      [
+        "misses one",
+        [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ],
+      ],
+      [
+        "names them all",
+        [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+          { Type: "Audio", Index: 3, Language: "ger" },
+        ],
+      ],
+    ])(
+      "follows a track the route carries onto the row the server now lists it under, when its list %s",
+      async (_, audio) => {
+        mockMediaStreams = [
+          { Type: "Video", Index: 0 },
+          ...audio,
+        ] as MediaStream[];
+        mockAudioTracks = [
+          { id: 1, lang: "fre" },
+          { id: 2, lang: "eng" },
+          { id: 3, lang: "ger" },
+        ];
+        mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+        try {
+          await openPlayer();
+          await tracksReady();
+
+          await waitFor(() =>
+            expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+          );
+          expect(mockControlsProps?.audioIndex).toBe(2);
+          expect(mockRouter.setParams).toHaveBeenCalledWith({
+            audioIndex: "2",
+          });
+        } finally {
+          mockParams.audioIndex = "";
+        }
+      },
+    );
+
+    // The first tracksReady comes as the file opens; at FILE_LOADED mpv then
+    // goes back to the stream's initial track, the server's default, and
+    // announces the tracks again, as many as before.
+    test("puts mpv back on a track the route carries once the loaded file resets its track", async () => {
+      mockMediaStreams = [
+        { Type: "Video", Index: 0 },
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ] as MediaStream[];
+      mockAudioTracks = [
+        { id: 1, lang: "fre" },
+        { id: 2, lang: "eng" },
+        { id: 3, lang: "ger" },
+      ];
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      try {
+        await openPlayer();
+        await tracksReady();
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+        mockPlayer.setAudioTrack.mockClear();
+
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // A switch mpv refuses is the player's to report: the effect that asked
+    // for it leaves no rejection unhandled, which Jest fails the test on.
+    test("leaves no unhandled rejection when mpv refuses to go back to a track only it found", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      mockPlayer.setAudioTrack.mockRejectedValueOnce(new Error("refused"));
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    test("stops reporting the listed audio index once mpv plays a track only it found", async () => {
+      mockParams.audioIndex = "1";
+      try {
+        await openPlayer();
+        await tracksReady();
+        await announcePlaying();
+        expect(mockReportProgress.mock.lastCall?.[0]).toHaveProperty(
+          "AudioStreamIndex",
+          1,
+        );
+
+        await act(async () =>
+          mockControlsProps?.onAudioIndexChange?.(PLAYER_AUDIO_INDEX_BASE + 1),
+        );
+        expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
+        await announcePlaying();
+
+        expect(mockReportProgress.mock.lastCall?.[0]).toHaveProperty(
+          "AudioStreamIndex",
+          undefined,
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+  });
+
+  // The phone's controls re-negotiate from the route (VideoContext), so the
+  // route has to drop a track a transcode cannot carry, or a later direct
+  // stream would put mpv back on it.
+  test("clears an mpv-only audio index from the route when a transcode plays the server's default", async () => {
+    mockMediaStreams = [
+      { Type: "Video", Index: 0 },
+      { Type: "Audio", Index: 1, Language: "fre" },
+    ] as MediaStream[];
+    mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    try {
+      await openPlayer();
+
+      await waitFor(() =>
+        expect(mockRouter.setParams).toHaveBeenCalledWith({ audioIndex: "" }),
+      );
+    } finally {
+      mockParams.audioIndex = "";
+    }
+  });
+
   describe("on TV, with subtitles saved on the TV", () => {
     const FRENCH = `${CACHE}/streamyfin-subtitles/item-1_fr.srt`;
     const GERMAN = `${CACHE}/streamyfin-subtitles/item-1_de.srt`;
@@ -1958,6 +2354,21 @@ describe("direct player subtitles", () => {
 
     await waitFor(() => expect(mockPlayer.disableSubtitles).toHaveBeenCalled());
     expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
+  });
+
+  // mpv is not asked for the audio tracks of a download: nothing to wait for,
+  // even when the route carries a track only mpv found in the stream.
+  test("lets the automatic subtitle act on a download", async () => {
+    mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+    try {
+      await openWithTracks();
+
+      await waitFor(() =>
+        expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+      );
+    } finally {
+      mockParams.audioIndex = "";
+    }
   });
 });
 

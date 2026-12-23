@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useTranslation } from "react-i18next";
-import { Alert, AppState, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
@@ -88,7 +87,6 @@ export const useWebSocket = ({
   const router = useRouter();
   const { lastMessage, clearLastMessage, retainInBackground } =
     useWebSocketContext();
-  const { t } = useTranslation();
 
   // Picture in picture is the background, where the socket closes unless
   // something holds it: a remote Stop, Pause or Play would never arrive.
@@ -309,11 +307,6 @@ export const useWebSocket = ({
       if (itemId) {
         playTrailers?.(itemId);
       }
-    } else if (command === "DisplayMessage") {
-      console.log("Command ~ DisplayMessage");
-      const title = args?.Header;
-      const body = args?.Text;
-      Alert.alert(t("player.message_from_server", { message: title }), body);
     }
   }, [
     lastMessage,
@@ -353,7 +346,6 @@ export const useWebSocket = ({
     sendKey,
     playMediaSource,
     playTrailers,
-    t,
     clearLastMessage,
   ]);
 };
