@@ -174,6 +174,13 @@ const card = (label: string) => {
   return node;
 };
 
+/** The options of the Order list that are drawn and can take the focus. */
+const canFocus = () =>
+  ["Name", "Date"].filter(
+    (label) =>
+      screen.queryByText(label) && card(label).props.focusable !== false,
+  );
+
 const openSheetOn = async (OS: "ios" | "android", button: string) => {
   stubReactNative({ OS, isTV: true });
   store.set(userAtom, { Id: "viewer" });
@@ -233,12 +240,45 @@ describe("the library sheet on Apple TV", () => {
     await openSheetOn("ios", "Open filters");
     await press("Order");
 
-    const canFocus = () =>
-      ["Name", "Date"].filter((label) => card(label).props.focusable !== false);
     expect(canFocus()).toEqual(["Name"]);
 
     await fireEvent(card("Name"), "focus");
     expect(canFocus()).toEqual(["Name", "Date"]);
+  });
+
+  test("a list opens on a pick that is not its first option", async () => {
+    await openSheetOn("ios", "Open filters");
+    await press("Order");
+    await press("Date");
+    await press("Order");
+
+    expect(preferredCards().at(-1)).toBe("Date");
+    expect(canFocus()).toEqual(["Date"]);
+  });
+
+  // The options come from the server: a refresh can drop the one the list was
+  // about to focus, and no card could take the focus any more.
+  test("a list that gets shorter before it has the focus can still take it", async () => {
+    await openSheetOn("ios", "Open filters");
+    await press("Order");
+    await press("Date");
+    await press("Order");
+
+    const sheet = store.get(tvLibrarySheetAtom);
+    if (!sheet) throw new Error("No sheet open");
+    await act(async () =>
+      store.set(tvLibrarySheetAtom, {
+        ...sheet,
+        groups: sheet.groups.map((group) => ({
+          ...group,
+          options: group.options.slice(0, 1),
+        })),
+      }),
+    );
+
+    expect(screen.queryByText("Date")).toBeNull();
+    expect(preferredCards().at(-1)).toBe("Name");
+    expect(canFocus()).toEqual(["Name"]);
   });
 
   test("one pick answers a list and goes back to its group", async () => {

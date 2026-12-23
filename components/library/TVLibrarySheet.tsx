@@ -183,6 +183,10 @@ export const TVLibrarySheet: React.FC<Props> = ({
           : []),
       ];
 
+  // The options can get shorter while the sheet is up: the index stays on a
+  // card, or a list waiting for its focus would have none that can take it.
+  const focusIndex = Math.max(0, Math.min(level.focusIndex, cards.length - 1));
+
   const isRight = placement === "right";
   const isCompact = !!openGroup?.compact;
   const size = isRight
@@ -201,12 +205,12 @@ export const TVLibrarySheet: React.FC<Props> = ({
   const renderCard = (card: Card, index: number, cardSize = size) => (
     <TVOptionCard
       key={card.key}
-      ref={index === level.focusIndex ? focusRef : undefined}
+      ref={index === focusIndex ? focusRef : undefined}
       label={card.label}
       sublabel={card.sublabel}
       selected={card.selected}
-      hasTVPreferredFocus={index === level.focusIndex}
-      focusable={!isFocusHeld || index === level.focusIndex}
+      hasTVPreferredFocus={index === focusIndex}
+      focusable={!isFocusHeld || index === focusIndex}
       onFocus={isFocusHeld ? () => setIsFocusHeld(false) : undefined}
       onPress={card.onPress}
       width={cardSize.width}
@@ -281,7 +285,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
                   // Android stops a focused card flush with the edge, which
                   // cuts what it grows by. The fade keeps it a gap away.
                   fadingEdgeLength={CARD_GAP}
-                  initialScrollIndex={level.focusIndex}
+                  initialScrollIndex={focusIndex}
                   getItemLayout={(_, index) => ({
                     length: step,
                     offset: step * index,
