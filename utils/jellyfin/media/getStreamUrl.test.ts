@@ -36,6 +36,75 @@ describe("getStreamUrl", () => {
     expect(url.searchParams.get("ApiKey")).toBe("SECRET_TOKEN");
   });
 
+  // The server embeds any text track it could convert as soon as one text format
+  // is embedded, but a direct play converts nothing: ExoPlayer skips WebVTT and
+  // plain text tracks of a Matroska file, and the pick finds no track.
+  describe("text tracks ExoPlayer cannot read in the file", () => {
+    const streamsFor = async (
+      target: "exoplayer" | "mpv",
+      source: Record<string, unknown> = {},
+    ) => {
+      const api = makeApi();
+      const embedded = (Index: number, Codec: string) => ({
+        Type: "Subtitle",
+        Index,
+        Codec,
+        IsExternal: false,
+        IsTextSubtitleStream: true,
+        DeliveryMethod: "Embed",
+      });
+      api.mock
+        .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+        .reply(200, {
+          MediaSources: [
+            {
+              Id: "media-1",
+              Container: "mkv",
+              MediaStreams: [
+                { Type: "Video", Index: 0, Codec: "h264" },
+                embedded(1, "subrip"),
+                embedded(2, "webvtt"),
+                embedded(3, "text"),
+              ],
+              ...source,
+            },
+          ],
+        });
+      const result = await getStreamUrl({
+        api,
+        item: { Id: "item-1", Type: "Movie" },
+        userId: "user-1",
+        startTimeTicks: 0,
+        deviceProfile: { SubtitleProfiles: getSubtitleProfiles({ target }) },
+        player: target,
+      });
+      return result!.mediaSource!.MediaStreams!.map((s) => [
+        s.DeliveryMethod,
+        s.DeliveryUrl,
+      ]);
+    };
+
+    test("come as sidecars, SubRip stays in the file", async () => {
+      const sidecar = (index: number) =>
+        `/Videos/item-1/media-1/Subtitles/${index}/0/Stream.srt?ApiKey=SECRET_TOKEN`;
+      expect(await streamsFor("exoplayer")).toEqual([
+        [undefined, undefined],
+        ["Embed", undefined],
+        ["External", sidecar(2)],
+        ["External", sidecar(3)],
+      ]);
+    });
+
+    test("stay in the file for mpv, which reads them", async () => {
+      expect((await streamsFor("mpv")).map(([method]) => method)).toEqual([
+        undefined,
+        "Embed",
+        "Embed",
+        "Embed",
+      ]);
+    });
+  });
+
   // A release build's console goes to logcat, where a user copying their logs
   // into an issue would hand out the session's token with the stream URL.
   test("logs the stream URL without its ApiKey", async () => {
@@ -357,7 +426,12 @@ describe("getStreamUrl forcing the original file", () => {
     {
       player = "mpv",
       transcodingUrl,
-    }: { player?: PlayerType; transcodingUrl?: string } = {},
+      streams = STREAMS,
+    }: {
+      player?: PlayerType;
+      transcodingUrl?: string;
+      streams?: Record<string, unknown>[];
+    } = {},
   ) => {
     const api = makeApi();
     api.mock.onPost(/\/PlaybackInfo/).reply(200, {
@@ -368,7 +442,7 @@ describe("getStreamUrl forcing the original file", () => {
           Container: "mkv",
           SupportsDirectPlay: !transcodingUrl,
           TranscodingUrl: transcodingUrl,
-          MediaStreams: STREAMS,
+          MediaStreams: streams,
         },
       ],
     });
@@ -377,7 +451,10 @@ describe("getStreamUrl forcing the original file", () => {
       item,
       userId: "user-1",
       startTimeTicks: 0,
-      deviceProfile: { TranscodingProfiles: TRANSCODING },
+      deviceProfile: {
+        TranscodingProfiles: TRANSCODING,
+        SubtitleProfiles: getSubtitleProfiles({ target: player }),
+      },
       player,
       forceOriginal,
     });
@@ -414,6 +491,31 @@ describe("getStreamUrl forcing the original file", () => {
     });
 
     expect(subtitles).toEqual([[1, "External"]]);
+  });
+
+  // ExoPlayer reads SubRip from the file and fetches the other text formats the
+  // server converts. ASS comes labelled to be burned in, which nothing will do.
+  test("lists for ExoPlayer the text subtitles it reads or fetches", async () => {
+    const text = (Index: number, Codec: string, DeliveryMethod: string) => ({
+      Type: "Subtitle",
+      Index,
+      Codec,
+      DeliveryMethod,
+    });
+
+    const { subtitles } = await negotiate(ITEMS[0], true, {
+      player: "exoplayer",
+      streams: [
+        text(1, "subrip", "Embed"),
+        text(2, "mov_text", "Embed"),
+        text(3, "ass", "Encode"),
+      ],
+    });
+
+    expect(subtitles).toEqual([
+      [1, "Embed"],
+      [2, "External"],
+    ]);
   });
 
   // A server policy can hand out a TranscodingUrl all the same.

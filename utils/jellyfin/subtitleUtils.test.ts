@@ -61,12 +61,14 @@ const resolve = (
   index: number | undefined,
   player: PlayerSubtitleTrack[],
   getExpectedExternalUrl = urlBuilder("http://srv"),
+  isTranscoding = true,
 ) =>
   resolveSubtitleTrack({
     subtitleStreams: streams,
     jellyfinSubtitleIndex: index,
     playerTracks: player,
     getExpectedExternalUrl,
+    isTranscoding,
   });
 
 // --- tests -----------------------------------------------------------------
@@ -295,7 +297,7 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
     });
   });
 
-  test("burned-in streams do not shift the embedded ordinal", () => {
+  test("while transcoding, burned-in streams do not shift the embedded ordinal", () => {
     // Player only demuxes the two untagged text subs; the burned PGS is pixels.
     const streams = [burned, emb(3), emb(4)];
     const playerTracks = [track({ id: 1 }), track({ id: 2 })];
@@ -306,6 +308,236 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
     expect(resolve([burned, emb(3)], 3, [track({ id: 1 })])).toEqual({
       kind: "select",
       trackId: 1,
+    });
+  });
+  // Direct play hands the player the whole file: it demuxes the PGS the
+  // profile marks Encode like any other track, so the PGS keeps its place.
+  test("in direct play, a burned-in stream still in the file keeps its ordinal", () => {
+    const forcedPgs = emb(2, {
+      DeliveryMethod: Encode,
+      IsTextSubtitleStream: false,
+      Codec: "pgssub",
+      Language: "eng",
+    });
+    const streams = [
+      forcedPgs,
+      emb(3, { Language: "eng" }),
+      emb(4, { Language: "fre" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "eng" }),
+      track({ id: 2, language: "eng" }),
+      track({ id: 3, language: "fre" }),
+    ];
+    const directPlay = (
+      s: MediaStream[],
+      i: number,
+      t: PlayerSubtitleTrack[],
+    ) => resolve(s, i, t, urlBuilder("http://srv"), false);
+    expect(directPlay(streams, 3, playerTracks)).toEqual({
+      kind: "select",
+      trackId: 2,
+    });
+    const untagged = [burned, emb(3), emb(4)];
+    const untaggedTracks = [
+      track({ id: 1 }),
+      track({ id: 2 }),
+      track({ id: 3 }),
+    ];
+    expect(directPlay(untagged, 3, untaggedTracks)).toEqual({
+      kind: "select",
+      trackId: 2,
+    });
+    expect(directPlay(untagged, 4, untaggedTracks)).toEqual({
+      kind: "select",
+      trackId: 3,
+    });
+  });
+  // A burned-in sidecar (.sup next to the video) is not in the file either.
+  test("in direct play, a burned-in external sidecar does not shift the ordinal", () => {
+    const supSidecar = sub({
+      Index: 2,
+      IsExternal: true,
+      DeliveryMethod: Encode,
+      IsTextSubtitleStream: false,
+      Language: "eng",
+    });
+    const streams = [
+      supSidecar,
+      emb(3, { Language: "eng" }),
+      emb(4, { Language: "eng" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "eng" }),
+      track({ id: 2, language: "eng" }),
+    ];
+    expect(
+      resolve(streams, 3, playerTracks, urlBuilder("http://srv"), false),
+    ).toEqual({
+      kind: "select",
+      trackId: 1,
+    });
+  });
+});
+
+// A library that hides embedded image subtitles drops them from MediaStreams,
+// but the player still finds them in the file.
+describe("resolveSubtitleTrack — image tracks the library hides", () => {
+  const text = (Index: number) =>
+    emb(Index, {
+      Codec: "subrip",
+      Language: "eng",
+      IsTextSubtitleStream: true,
+    });
+  const image = (Index: number) =>
+    emb(Index, { Language: "eng", IsTextSubtitleStream: false });
+
+  test.each([
+    ["ExoPlayer", "application/pgs", "application/x-subrip"],
+    ["mpv", "hdmv_pgs_subtitle", "subrip"],
+  ])("a text pick skips them (%s)", (_, pgs, srt) => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: pgs }),
+      track({ id: 2, language: "eng", codec: srt }),
+      track({ id: 3, language: "eng", codec: srt }),
+    ];
+    const pick = (index: number) =>
+      resolve(
+        [text(3), text(4)],
+        index,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      );
+    expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
+    expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("an image pick counts image tracks only", () => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: "subrip" }),
+      track({ id: 2, language: "eng", codec: "hdmv_pgs_subtitle" }),
+      track({ id: 3, language: "eng", codec: "dvd_subtitle" }),
+    ];
+    expect(
+      resolve(
+        [text(2), image(3), image(4)],
+        4,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      ),
+    ).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("one track without a codec keeps the plain order", () => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: "hdmv_pgs_subtitle" }),
+      track({ id: 2, language: "eng" }),
+    ];
+    expect(
+      resolve(
+        [image(2), text(3)],
+        3,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      ),
+    ).toEqual({ kind: "select", trackId: 2 });
+  });
+});
+
+describe("resolveSubtitleTrack — a text track the source does not count as the file does", () => {
+  // One Matroska file as ExoPlayer lists it, WebVTT or ASS first. ffmpeg has no
+  // codec for S_TEXT/WEBVTT, so Jellyfin leaves it out of the source.
+  test.each<[string, string, Partial<MediaStream> | null]>([
+    [
+      "WebVTT without a codec",
+      "text/vtt",
+      { IsTextSubtitleStream: false, DeliveryMethod: Encode },
+    ],
+    ["WebVTT of an unknown codec", "text/vtt", { Codec: "unknown" }],
+    [
+      "WebVTT fetched as a sidecar",
+      "text/vtt",
+      { Codec: "webvtt", DeliveryMethod: External },
+    ],
+    ["WebVTT left out", "text/vtt", null],
+    ["ASS left out", "text/x-ssa", null],
+  ])("%s does not shift the SubRip tracks", (_, firstCodec, first) => {
+    const srt = (Index: number) =>
+      emb(Index, { Codec: "subrip", Language: "eng" });
+    const streams = [
+      ...(first ? [emb(2, { Language: "eng", ...first })] : []),
+      srt(3),
+      srt(4),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "en", codec: firstCodec }),
+      track({ id: 2, language: "en", codec: "application/x-subrip" }),
+      track({ id: 3, language: "en", codec: "application/x-subrip" }),
+    ];
+    const pick = (index: number) =>
+      resolve(streams, index, playerTracks, urlBuilder("http://srv"), false);
+    expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
+    expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("a WebVTT of an unknown codec can still be picked", () => {
+    const streams = [
+      emb(2, { Codec: "unknown", Language: "eng" }),
+      emb(3, { Codec: "subrip", Language: "eng" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "en", codec: "text/vtt" }),
+      track({ id: 2, language: "en", codec: "application/x-subrip" }),
+    ];
+    expect(resolve(streams, 2, playerTracks, undefined, false)).toEqual({
+      kind: "select",
+      trackId: 1,
+    });
+  });
+
+  // Closed captions are text the server lists nowhere, in a format of their own.
+  test.each([
+    ["ExoPlayer", "application/cea-608", "text/vtt", "application/x-subrip"],
+    ["mpv", "eia_608", "webvtt", "subrip"],
+  ])(
+    "closed captions are not taken for a WebVTT of an unknown codec (%s)",
+    (_, captions, vtt, srt) => {
+      const playerTracks = [
+        track({ id: 1, language: "en", codec: vtt }),
+        track({ id: 2, language: "en", codec: srt }),
+        track({ id: 3, codec: captions }),
+      ];
+      const pick = (Codec: string | undefined) =>
+        resolve(
+          [
+            emb(2, { Codec, Language: "eng", IsTextSubtitleStream: true }),
+            emb(3, { Codec: "subrip", Language: "eng" }),
+          ],
+          2,
+          playerTracks,
+          undefined,
+          false,
+        );
+      expect(pick("unknown")).toEqual({ kind: "select", trackId: 1 });
+      expect(pick(undefined)).toEqual({ kind: "select", trackId: 1 });
+    },
+  );
+
+  test("a transcode's WebVTT renditions still match SubRip streams", () => {
+    const streams = [3, 4].map((Index) =>
+      emb(Index, { Codec: "subrip", Language: "eng", DeliveryMethod: Hls }),
+    );
+    const playerTracks = [
+      track({ id: 1, codec: "application/cea-608" }),
+      track({ id: 2, language: "en", codec: "text/vtt" }),
+      track({ id: 3, language: "en", codec: "text/vtt" }),
+    ];
+    expect(resolve(streams, 4, playerTracks)).toEqual({
+      kind: "select",
+      trackId: 3,
     });
   });
 });
@@ -384,6 +616,37 @@ describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedd
   });
 });
 
+describe("applyMpvSubtitleSelection — direct play", () => {
+  test("selects the text track behind a burned-in PGS the player demuxed", async () => {
+    let selected: number | undefined;
+    await applyMpvSubtitleSelection(
+      {
+        getSubtitleTracks: async () => [
+          { id: 1, lang: "eng" },
+          { id: 2, lang: "eng" },
+        ],
+        setSubtitleTrack: (id: number) => {
+          selected = id;
+        },
+        disableSubtitles: () => {},
+      },
+      {
+        subtitleStreams: [
+          emb(2, {
+            DeliveryMethod: Encode,
+            IsTextSubtitleStream: false,
+            Language: "eng",
+          }),
+          emb(3, { Language: "eng" }),
+        ],
+        jellyfinSubtitleIndex: 3,
+        isTranscoding: false,
+      },
+    );
+    expect(selected).toBe(2);
+  });
+});
+
 describe("applyMpvSubtitleSelection — short-circuits", () => {
   test("disable (-1) never reads the player track list", async () => {
     let enumerated = false;
@@ -399,7 +662,7 @@ describe("applyMpvSubtitleSelection — short-circuits", () => {
           disabled = true;
         },
       },
-      { subtitleStreams: [], jellyfinSubtitleIndex: -1 },
+      { subtitleStreams: [], jellyfinSubtitleIndex: -1, isTranscoding: false },
     );
     expect(r).toEqual({ kind: "disable" });
     expect(disabled).toBe(true);
@@ -422,6 +685,7 @@ describe("applyMpvSubtitleSelection — short-circuits", () => {
           emb(2, { DeliveryMethod: Encode, IsTextSubtitleStream: false }),
         ],
         jellyfinSubtitleIndex: 2,
+        isTranscoding: false,
       },
     );
     expect(r).toEqual({ kind: "burnedIn" });

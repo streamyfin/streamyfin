@@ -1273,6 +1273,7 @@ const NativePlayerProviderInner: React.FC<{
             offline: session.offline,
             basePath: apiRef.current?.basePath,
           }),
+        isTranscoding: Boolean(session.stream.mediaSource.TranscodingUrl),
       });
     },
     [],
