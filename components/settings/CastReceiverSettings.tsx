@@ -78,7 +78,7 @@ export const CastReceiverSettings: React.FC = () => {
           }
           className='mb-4'
         >
-          <ListItem title={version} disabled={locked}>
+          <ListItem title={version}>
             <PlatformDropdown
               title={version}
               disabled={locked}

@@ -93,7 +93,7 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
           }
           className='mb-4'
         >
-          <ListItem title={chromecast} disabled={locked}>
+          <ListItem title={chromecast}>
             <PlatformDropdown
               title={chromecast}
               disabled={locked}
@@ -115,7 +115,7 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
             const own = quality.byTarget[known.id];
             const targetLabel = own ? labelOf(own) : sameAsChromecast;
             return (
-              <ListItem key={known.id} title={known.name} disabled={locked}>
+              <ListItem key={known.id} title={known.name}>
                 <PlatformDropdown
                   title={known.name}
                   disabled={locked}
