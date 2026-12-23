@@ -675,6 +675,40 @@ test("drops the order with a sort the library does not offer, until one is picke
   expect(lastSort(api)).toEqual(["SortName", "Descending"]);
 });
 
+// The sheet shows Name, Ascending in place of the saved sort. A sort picked
+// there goes with the order on screen, not with the one kept from the old sort.
+test.each([
+  // Name is already ticked, and a press on it still picks it.
+  ["Studio", "SortName", "SortName", "Ascending"],
+  ["Studio", "PremiereDate", "PremiereDate", "Ascending"],
+  // Offered by a Movies library, so its order was on screen and stays.
+  ["PremiereDate", "SortName", "SortName", "Descending"],
+])(
+  "with %s saved newest first, picking %s sorts by %s %s",
+  async (saved, picked, sortBy, sortOrder) => {
+    stubReactNative({ OS: "android", isTV: true });
+    storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: saved }));
+    storage.set(
+      "sortOrderPreference",
+      JSON.stringify({ [LIBRARY_ID]: "Descending" }),
+    );
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText("Show 1");
+    await fireEvent.press(screen.getByText("library.sort"));
+
+    const groups = mockOpenSheet.mock.lastCall?.[0].groups ?? [];
+    await act(async () => groups[0].onSelect(picked));
+    await screen.findByText("Show 1");
+
+    expect(lastSort(api)).toEqual([sortBy, sortOrder]);
+    // And the library opens the same way next time.
+    const kept = (key: string) =>
+      JSON.parse(storage.getString(key) ?? "{}")[LIBRARY_ID];
+    expect(kept("sortByPreference")).toBe(sortBy);
+    expect(kept("sortOrderPreference")).toBe(sortOrder);
+  },
+);
+
 // TV opens a playlist in this page. It lists the videos in it, so it takes
 // their sorts and not those of a list of playlists.
 test("sorts an opened playlist by what its videos have", async () => {

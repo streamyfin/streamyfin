@@ -281,7 +281,7 @@ const LibraryPage = () => {
     ]),
   );
 
-  const setSortBy = useCallback(
+  const saveSortBy = useCallback(
     (sortBy: SortByOption[]) => {
       const sop = getSortByPreference(libraryId, sortByPreference);
       if (sortBy[0] !== sop) {
@@ -307,7 +307,7 @@ const LibraryPage = () => {
   );
 
   // Genres / years / tags: save the per-library memory then update the active
-  // atom (mirrors setSortBy, and avoids a save-effect that would write the
+  // atom (mirrors saveSortBy, and avoids a save-effect that would write the
   // outgoing library's selection onto the incoming one).
   const setGenres = useCallback(
     (genres: string[]) => {
@@ -426,10 +426,8 @@ const LibraryPage = () => {
     [heldFilters, sortOptions],
   );
 
-  const setSortOrder = useCallback(
+  const saveSortOrder = useCallback(
     (sortOrder: SortOrderOption[]) => {
-      // Picked for the sort on screen, so that sort is saved with it.
-      if (activeSort.sortBy !== sortBy) setSortBy(activeSort.sortBy);
       const sop = getSortOrderPreference(libraryId, sortOrderPreference);
       if (sortOrder[0] !== sop) {
         setOrderByPreference({
@@ -439,15 +437,25 @@ const LibraryPage = () => {
       }
       _setSortOrder(sortOrder);
     },
-    [
-      libraryId,
-      sortOrderPreference,
-      setOrderByPreference,
-      _setSortOrder,
-      activeSort,
-      sortBy,
-      setSortBy,
-    ],
+    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
+  );
+
+  // While Name stands in for the saved sort, a pick of either half saves the
+  // other half as shown. Kept as saved, it would come back with the pick.
+  const isFallbackSort = activeSort.sortBy !== sortBy;
+  const setSortBy = useCallback(
+    (sortBy: SortByOption[]) => {
+      if (isFallbackSort) saveSortOrder(activeSort.sortOrder);
+      saveSortBy(sortBy);
+    },
+    [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
+  const setSortOrder = useCallback(
+    (sortOrder: SortOrderOption[]) => {
+      if (isFallbackSort) saveSortBy(activeSort.sortBy);
+      saveSortOrder(sortOrder);
+    },
+    [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
   );
 
   const navigation = useNavigation();
