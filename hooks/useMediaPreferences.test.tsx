@@ -318,6 +318,34 @@ describe("a setting of the Jellyfin profile", () => {
     await page.unmount();
   });
 
+  it("never writes the profile of the account switched to during that read", async () => {
+    let land = () => {};
+    landing = new Promise((resolve) => {
+      land = resolve;
+    });
+    const first = await renderHook(() => useMediaPreferences(), { wrapper });
+    await act(async () =>
+      first.result.current.updateMediaSettings({
+        rememberSubtitleSelections: false,
+      }),
+    );
+    await first.unmount();
+
+    client.clear();
+    userId = "user-2";
+    profile = { ...profile, SubtitleMode: "Always" };
+    landing = undefined;
+    const other = await reopen();
+    await act(async () => {
+      land();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(sent().filter((write) => write.SubtitleMode)).toEqual([]);
+    expect(shown().RememberSubtitleSelections).toBe(true);
+    await other.unmount();
+  });
+
   it("sends nothing when the profile cannot be read", async () => {
     mock.onGet(/\/Users\/Me$/).reply(500);
     const page = await renderHook(() => useMediaPreferences(), { wrapper });
