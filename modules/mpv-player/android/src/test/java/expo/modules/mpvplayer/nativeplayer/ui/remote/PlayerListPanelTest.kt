@@ -20,6 +20,7 @@ import androidx.core.view.WindowInsetsCompat
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerListPromptRecord
+import expo.modules.mpvplayer.nativeplayer.AudioPlayerListActionRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRecord
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerListRowRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
@@ -417,6 +418,35 @@ class PlayerListPanelTest {
         keyboard(299)
 
         listOf("Playlist name", FAILED, "Create").forEach(::assertSeen)
+    }
+
+    // TalkBack's voice pauses a book: the time beside "Add a bookmark", read again each second, kept it from moving on.
+    @Test
+    fun theBookmarksTimeSaysNothingNewWhileItPlaysOn() {
+        fun saysAt(second: Double): List<String> {
+            session.update(config(bookmarks()).apply {
+                playing = true
+                positionSec = second
+            })
+            pass(500)
+            return node("Add a bookmark").config[SemanticsProperties.Text].map { it.text }
+        }
+
+        val first = saysAt(10.0)
+        assertEquals(listOf("Add a bookmark", "0:10"), first)
+        for (second in listOf(11.0, 12.0, 13.0)) assertEquals("at $second", first, saysAt(second))
+        // A skip is said at once.
+        assertEquals(listOf("Add a bookmark", "0:40"), saysAt(40.0))
+    }
+
+    private fun bookmarks() = AudioPlayerListRecord().apply {
+        id = "bookmarks"
+        title = "Bookmarks"
+        action = AudioPlayerListActionRecord().also {
+            it.id = "add"
+            it.title = "Add a bookmark"
+            it.showsPosition = true
+        }
     }
 
     private companion object {

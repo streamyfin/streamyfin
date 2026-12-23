@@ -116,6 +116,7 @@ import expo.modules.mpvplayer.nativeplayer.ui.DestructiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.LocalPlayerActiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
 import expo.modules.mpvplayer.nativeplayer.ui.formatTimeSec
+import expo.modules.mpvplayer.nativeplayer.ui.spokenAs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -469,7 +470,7 @@ private fun ActionRow(viewModel: PlayerViewModel, action: PlayerListActionRow, o
 @Composable
 private fun Position(viewModel: PlayerViewModel) {
     val text by remember(viewModel) { derivedStateOf { formatTimeSec(viewModel.displayPosition) } }
-    Text(text, color = Secondary, fontSize = TextSize, maxLines = 1)
+    Text(text, color = Secondary, fontSize = TextSize, maxLines = 1, modifier = Modifier.spokenAs(formatTimeSec(viewModel.spokenPosition)))
 }
 
 /** The bar again, under the current row's title. Only its drawing follows the clock. */

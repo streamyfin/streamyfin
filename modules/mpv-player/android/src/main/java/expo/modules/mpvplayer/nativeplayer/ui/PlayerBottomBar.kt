@@ -215,7 +215,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
 }
 
 /** What TalkBack reads of a time that moves each second: it reads a text again when it changes under its cursor. */
-private fun Modifier.spokenAs(time: String) = clearAndSetSemantics { text = AnnotatedString(time) }
+internal fun Modifier.spokenAs(time: String) = clearAndSetSemantics { text = AnnotatedString(time) }
 
 @Composable
 private fun ScrubberBar(
