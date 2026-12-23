@@ -210,7 +210,9 @@ does nothing, and the panel on the left says why.
 
 A number changes in place with left and right, through `useTVStepKeys`. It listens to the
 `left` and `right` presses only: the Apple TV remote names a swipe `swipeLeft` and
-`swipeRight`, and a thumb moving down a list is never quite vertical. The page's focus
+`swipeRight`, and a thumb moving down a list is never quite vertical. Both platforms send a
+press once, on its release (`eventKeyAction` 1), and a held key as `longLeft` or
+`longRight`; `test-utils/tvRemote.ts` sends the same. The page's focus
 guide traps both directions, or Android TV's tab bar catches the press. Give a row one
 focus stop: a text field is mounted while it is typed in, and no longer.
 
