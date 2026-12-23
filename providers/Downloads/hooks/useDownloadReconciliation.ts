@@ -10,10 +10,11 @@ import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { cutShortReason } from "../downloadErrors";
 import { notifyDownloadFailure } from "../failureNotice";
 import { deletePendingDownloadFiles } from "../fileOperations";
+import { finishDownload } from "../finishDownload";
 import {
-  finalizePendingDownload,
   getPendingDownload,
   getPendingDownloads,
+  isTransferOf,
   type PendingDownload,
   pendingDownloadFileUri,
   removePendingDownload,
@@ -58,6 +59,15 @@ function jobFromRecord(
 }
 
 /**
+ * Whether `record` is still the one stored for its item. While the run waits on native, a download
+ * can finish or fail, and the item can be started again: the stored record then has another start
+ * time, even for the same version.
+ */
+function isCurrent(record: PendingDownload): boolean {
+  return getPendingDownload(record.itemId)?.enqueuedAt === record.enqueuedAt;
+}
+
+/**
  * Hands a record back to the native queue, with the headers it has to be sent
  * with. Returns whether the record survived — a failed re-enqueue drops it.
  */
@@ -73,6 +83,7 @@ async function reEnqueue(
       record.activityMetadata,
       headers,
     );
+    if (!isCurrent(record)) return false;
     if (taskId !== -1) {
       updatePendingDownload(record.itemId, { status: "downloading", taskId });
     }
@@ -83,6 +94,7 @@ async function reEnqueue(
     logAndCaptureError("Re-enqueueing interrupted download failed", error, {
       itemType: record.item?.Type,
     });
+    if (!isCurrent(record)) return false;
     removePendingDownload(record.itemId);
     deletePendingDownloadFiles(record);
     return false;
@@ -128,16 +140,20 @@ export function useDownloadReconciliation({
         // in-flight download as lost or completed.
         logAndCaptureError("Querying native downloads failed", error);
       }
-      const nativeByItemId = new Map(
-        active
-          .filter((download) => download.itemId)
-          .map((download) => [download.itemId as string, download]),
-      );
 
       const restored: JobStatus[] = [];
 
       for (const record of pending) {
-        const nativeTask = nativeByItemId.get(record.itemId);
+        // Settled or replaced while an earlier step waited: its files may be another download's.
+        if (!isCurrent(record)) continue;
+
+        // Native lists what runs before what is queued. When both are there for one file, the queued
+        // transfer is the newer start.
+        const nativeTask = active.findLast(
+          ({ itemId, destinationPath }) =>
+            itemId === record.itemId &&
+            (!destinationPath || isTransferOf(record, destinationPath)),
+        );
 
         if (nativeTask?.state === "queued") {
           // A queued task hasn't sent its request yet, and the headers it was
@@ -197,7 +213,7 @@ export function useDownloadReconciliation({
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
-          finalizePendingDownload(record, file.size ?? 0);
+          finishDownload(record, file.size ?? 0);
           onDataChange?.();
           continue;
         }

@@ -41,6 +41,15 @@ jest.mock("@/modules", () => ({
     },
   },
 }));
+// useDownloadOperations is here for its real cancel; the test starts nothing through it.
+jest.mock("@/hooks/useImageStorage", () => ({
+  __esModule: true,
+  default: () => ({ saveImage: jest.fn() }),
+}));
+jest.mock("@/utils/download", () => ({
+  __esModule: true,
+  default: () => ({ saveSeriesPrimaryImage: jest.fn() }),
+}));
 const mockGetNotificationContent = jest.fn(() => ({ title: "", body: "" }));
 const mockSendDownloadNotification = jest.fn(async () => true);
 jest.mock("../notifications", () => ({
@@ -65,6 +74,7 @@ import {
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
+import { useDownloadOperations } from "./useDownloadOperations";
 
 const VIDEO = `${DOCUMENTS}/show_s01e01.mp4`;
 // One hour, in ticks: the runtime of every item below that carries one.
@@ -214,14 +224,205 @@ describe("a completed download whose record waits on another task", () => {
   });
 });
 
+// The same version again writes to the same file, and a record that waits in the queue has no task
+// id: neither tells the two transfers apart. Taken for the new download's completion, the event
+// finished it with the old bytes and removed the files of the copy it was going to replace.
+describe("a completed download that was cancelled, then started again", () => {
+  const FINISHED_COPY = `${DOCUMENTS}/item-2.source-9.mp4`;
+  const CANCELLED_VIDEO = `${DOCUMENTS}/item-1.source-1.mp4`;
+  const first: PendingDownload = {
+    ...record,
+    videoFileName: "item-1.source-1.mp4",
+    item: { ...item, SeriesId: "series-1" },
+  };
+  const again: PendingDownload = {
+    ...first,
+    status: "queued",
+    enqueuedAt: "2026-10-04T12:00:01.000Z",
+    taskId: undefined,
+  };
+  const lateFrom = (taskId: number): DownloadCompleteEvent => ({
+    ...completed,
+    taskId,
+    filePath: "/documents/item-1.source-1.mp4",
+  });
+
+  /** The same episode in another library, downloaded before. */
+  const addFinishedCopy = () => {
+    fakeFiles.add(FINISHED_COPY);
+    finalizePendingDownload(
+      {
+        ...first,
+        itemId: "item-2",
+        videoFileName: "item-2.source-9.mp4",
+        item: { ...first.item, Id: "item-2" },
+      },
+      1024,
+    );
+  };
+
+  const expectStillWaiting = () => {
+    expect(getPendingDownload("item-1")).toEqual(again);
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-2")).toBeDefined();
+    expect(fakeFiles.remaining()).toContain(FINISHED_COPY);
+  };
+
+  // Each test has a task id of its own: a cancelled one stays cancelled for the whole session.
+  it("leaves the new one waiting when the user cancelled the first", async () => {
+    addFinishedCopy();
+    savePendingDownload({ ...first, taskId: 21 });
+    const { result } = await renderHook(() =>
+      useDownloadOperations({
+        processes: [],
+        setProcesses: jest.fn(),
+        removeProcess: jest.fn(),
+        api: undefined,
+      }),
+    );
+    await result.current.cancelDownload("item-1");
+    expect(mockCancelDownload).toHaveBeenCalledWith(21);
+
+    fakeFiles.add(CANCELLED_VIDEO);
+    savePendingDownload(again);
+    await complete(lateFrom(21));
+
+    expectStillWaiting();
+  });
+
+  it("leaves the new one waiting when the first was cancelled as it started", async () => {
+    addFinishedCopy();
+    await start({ ...started, taskId: 22 });
+    expect(mockCancelDownload).toHaveBeenCalledWith(22);
+
+    fakeFiles.add(CANCELLED_VIDEO);
+    savePendingDownload(again);
+    await complete(lateFrom(22));
+
+    expectStillWaiting();
+  });
+
+  it("still finishes the new one with its own transfer", async () => {
+    addFinishedCopy();
+    await start({ ...started, taskId: 23 });
+    fakeFiles.add(CANCELLED_VIDEO);
+    savePendingDownload(again);
+    await complete(lateFrom(23));
+    fakeFiles.setSize(CANCELLED_VIDEO, 1024);
+    jest.useFakeTimers();
+
+    await complete(lateFrom(24));
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-1")).toBeDefined();
+    expect(fakeFiles.remaining()).toEqual([CANCELLED_VIDEO]);
+  });
+});
+
+// Another version of the item has a file of its own. A queued record has no task id to tell the
+// two transfers apart, so the first one's completion finished the second, whose video was not there.
+describe("a completed download of another version than the record's", () => {
+  const OTHER_VERSION = `${DOCUMENTS}/item-1.source-1.mp4`;
+  const late: DownloadCompleteEvent = {
+    ...completed,
+    filePath: "/documents/item-1.source-1.mp4",
+  };
+  const queued: PendingDownload = {
+    ...record,
+    status: "queued",
+    taskId: undefined,
+    videoFileName: "item-1.source-2.mp4",
+    item: { ...item, SeriesId: "series-1" },
+  };
+
+  it("leaves the queued record waiting and removes the leftover", async () => {
+    fakeFiles.add(OTHER_VERSION);
+    savePendingDownload(queued);
+
+    await complete(late);
+
+    expect(getPendingDownload("item-1")).toEqual(queued);
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  it("keeps the finished copy the queued one is going to replace", async () => {
+    fakeFiles.add(VIDEO, OTHER_VERSION);
+    finalizePendingDownload(
+      { ...record, itemId: "item-2", item: { ...queued.item, Id: "item-2" } },
+      1024,
+    );
+    savePendingDownload(queued);
+
+    await complete(late);
+
+    expect(getDownloadedItemById("item-2")).toBeDefined();
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  it("keeps its own file while a finished download is on it", async () => {
+    fakeFiles.add(OTHER_VERSION);
+    finalizePendingDownload(
+      { ...queued, videoFileName: "item-1.source-1.mp4" },
+      1024,
+    );
+    savePendingDownload(queued);
+
+    await complete(late);
+
+    expect(getPendingDownload("item-1")).toEqual(queued);
+    expect(getDownloadedItemById("item-1")?.videoFileName).toBe(
+      "item-1.source-1.mp4",
+    );
+    expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  it("keeps its own file while another queued download is going to write it", async () => {
+    fakeFiles.add(OTHER_VERSION);
+    savePendingDownload(queued);
+    savePendingDownload({
+      ...queued,
+      itemId: "item-2",
+      videoFileName: "item-1.source-1.mp4",
+    });
+
+    await complete(late);
+
+    expect(getPendingDownload("item-1")).toEqual(queued);
+    expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  // An update can move the app's container on iOS, and the name was made from the title then.
+  it("does not mistake an older name in an older container for one", async () => {
+    fakeFiles.add(VIDEO);
+    savePendingDownload({ ...record, taskId: undefined });
+    jest.useFakeTimers();
+
+    await complete({
+      ...completed,
+      filePath: "/old-container/Documents/show_s01e01.mp4",
+    });
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(getDownloadedItemById("item-1")?.videoFileName).toBe(
+      "show_s01e01.mp4",
+    );
+  });
+});
+
 describe("a download that starts", () => {
   // A cancel of a queued download only has the queue to try. When native had just taken the
   // download out of it, the cancel found nothing, the record went, and the transfer ran to the
   // end with no card.
   it("is cancelled when its record is already gone", async () => {
-    await start(started);
+    // An id of its own: a cancelled one stays cancelled for the whole session.
+    await start({ ...started, taskId: 25 });
 
-    expect(mockCancelDownload).toHaveBeenCalledWith(7);
+    expect(mockCancelDownload).toHaveBeenCalledWith(25);
   });
 
   it("gets its task id when its record is there", async () => {
@@ -460,6 +661,48 @@ describe("a completed download that is not all there", () => {
 
       expect(getDownloadedItemById("item-1")).toBeDefined();
     });
+  });
+
+  // The cut file goes, and nothing of what was already downloaded.
+  it.each([
+    ["the same episode from another library", "item-2"],
+    ["another version of the item", "item-1"],
+  ])("keeps the finished download of %s", async (_label, finishedId) => {
+    const FINISHED = `${DOCUMENTS}/${finishedId}.source-9.mp4`;
+    const CUT = `${DOCUMENTS}/item-1.source-1.mp4`;
+    const episode = { ...item, SeriesId: "series-1" };
+    fakeFiles.add(FINISHED, CUT);
+    fakeFiles.setSize(CUT, 2048);
+    finalizePendingDownload(
+      {
+        ...record,
+        itemId: finishedId,
+        videoFileName: `${finishedId}.source-9.mp4`,
+        item: { ...episode, Id: finishedId },
+      },
+      1024,
+    );
+    savePendingDownload({
+      ...record,
+      videoFileName: "item-1.source-1.mp4",
+      item: episode,
+      mediaSource: { Size: 100_000_000 },
+      hasContentLength: false,
+    });
+    jest.useFakeTimers();
+
+    await complete({
+      ...completed,
+      filePath: "/documents/item-1.source-1.mp4",
+    });
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(getDownloadedItemById(finishedId)?.videoFileName).toBe(
+      `${finishedId}.source-9.mp4`,
+    );
+    expect(fakeFiles.remaining()).toEqual([FINISHED]);
   });
 
   // A transcode has no Content-Length and its estimate is a cap: the file's

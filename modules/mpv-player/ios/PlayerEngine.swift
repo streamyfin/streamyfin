@@ -62,6 +62,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private var isPictureInPictureHostVisible = false
 	private var hasRenderedFirstFrame = false
 	private var pictureInPictureAutoStartEnabled = false
+	private let pictureInPictureAvailability = PictureInPictureAvailability()
 	/// From willEnterForeground to the next didBecomeActive.
 	private var isReturningFromBackground = false
 	#endif
@@ -79,6 +80,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 		renderer = MPVLayerRenderer(displayLayer: displayLayer)
 		renderer?.delegate = self
+		renderer?.isPictureInPictureActive = { [weak self] in self?.isPictureInPictureActive() ?? false }
 
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAudioSessionInterruption),
@@ -115,6 +117,10 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	#if os(iOS)
 	@objc private func handleDidBecomeActive() {
 		guard !isShutDown else { return }
+		// A layer that failed in the background failed because decoding was not
+		// allowed there, not because of the stream: the next failure starts a
+		// new run of decoder resets.
+		renderer?.resetDecoderRecoveryBudget()
 		renderer?.retryVideoToolboxAfterWake(.foreground)
 		let returning = isReturningFromBackground
 		isReturningFromBackground = false
@@ -553,11 +559,25 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		#endif
 	}
 
+	/// Off while an external display shows the video: picture in picture is
+	/// impossible then, its content source detached. The controller, its
+	/// delegate and the layer's timebase stay for the whole playback.
+	func setPictureInPictureAvailable(_ available: Bool) {
+		#if os(iOS)
+		pictureInPictureAvailability.set(available)
+		reconcilePictureInPictureState()
+		#endif
+	}
+
 	func setPictureInPictureHostVisible(_ visible: Bool) {
 		#if os(iOS)
 		isPictureInPictureHostVisible = visible
 		reconcilePictureInPictureState()
 		#endif
+		// A flush deferred while the player view had no window runs once it has one.
+		if visible {
+			renderer?.layerMayBeVisible()
+		}
 	}
 
 	func startPictureInPicture() {
@@ -635,6 +655,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				"PiP: controller prepared after hosted playback became ready "
 					+ "(position=\(cachedPosition) duration=\(cachedDuration))",
 				type: "Info")
+			// Created while the display already shows the video: detached at once.
+			pictureInPictureAvailability.controllerCreated(controller)
 		}
 		pipController?.setAutoStartEnabled(pictureInPictureAutoStartEnabled)
 	}
@@ -846,7 +868,11 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		print("[MPV] Audio output ready (\(audioOutput)), syncing Now Playing")
 		// mpv reconfigures the shared AVAudioSession when its audio unit spins up,
 		// overriding what play() set. Until ours is re-applied the system doesn't
-		// treat us as the Now Playing app and drops every info update.
+		// treat us as the Now Playing app and drops every info update, and mpv's
+		// movie mode takes the volume away on wired headphones.
+		// Only while play is asked: the event also comes for a filter change, and a
+		// paused video must not stop another app. play() asks for it again.
+		guard intendedPlayState else { return }
 		activateAudioSession { [weak self] in
 			// A shutdown in between has cleared Now Playing; leave it cleared.
 			guard let self, !self.isShutDown else { return }
@@ -911,6 +937,10 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		guard pipStart.finish(opened: didStartPictureInPicture) else { return }
 		// Ensure current time is synced when PiP starts
 		pipController?.setCurrentTimeFromSeconds(cachedPosition)
+		// The layer may have failed after the app left and before PiP showed it.
+		if didStartPictureInPicture {
+			renderer?.layerMayBeVisible()
+		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
 		delegate?.engine(self, didChangePictureInPicture: didStartPictureInPicture)
