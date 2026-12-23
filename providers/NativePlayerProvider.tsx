@@ -917,7 +917,7 @@ const NativePlayerProviderInner: React.FC<{
   );
 
   const reportPlaybackStart = useCallback(
-    (session: NativeSession) => {
+    (session: NativeSession, startsPaused: boolean) => {
       const currentApi = apiRef.current;
       // Gate on connectivity, not on the offline flag: a downloaded item
       // played with the server reachable still reports (direct-player.tsx).
@@ -925,8 +925,8 @@ const NativePlayerProviderInner: React.FC<{
       const playbackStartInfo = {
         ...buildProgressInfo(session),
         // The stream just resolved; describe the session that is starting
-        // (autoplay) instead of "paused at 0:00".
-        IsPaused: syncRef.current.enabled,
+        // (as it was asked to play) instead of "paused at 0:00".
+        IsPaused: syncRef.current.enabled || startsPaused,
         PositionTicks: session.startTicks,
       };
       const playstate = getSessionApi(currentApi);
@@ -1746,6 +1746,11 @@ const NativePlayerProviderInner: React.FC<{
             Platform.OS === "android"
               ? previous.pendingPresentation
               : undefined;
+          // Auto only asks for a stream while one plays: a pause since then is
+          // the viewer's, and the new stream would play over it.
+          if (options.byAuto && !previous.isPlaying) {
+            built.config.stream.autoplay = false;
+          }
           setSession(session);
           const load = loadNativePlayerStream(built.config);
           if (session.pendingPresentation) {
@@ -1869,7 +1874,7 @@ const NativePlayerProviderInner: React.FC<{
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
       if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
-      reportPlaybackStart(session);
+      reportPlaybackStart(session, !built.config.stream.autoplay);
       void pushSegments(session);
       void pushEpisodeList(session);
       // If the session's selected subtitle was not cached at config time, fetch

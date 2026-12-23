@@ -11,6 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { AppState } from "react-native";
+import { ADAPTIVE_START_BUDGET_MS } from "@/constants/Bitrate";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
@@ -42,7 +43,7 @@ jest.mock(
 );
 
 type MockListener = (payload: unknown) => void;
-type MockConfig = { stream: { url: string } };
+type MockConfig = { stream: { url: string; autoplay?: boolean } };
 
 /**
  * The NativePlayer module, with the lifecycle of its iOS implementation
@@ -60,6 +61,8 @@ const mockNative = {
   presented: [] as string[],
   /** Stream URL of every load call. */
   loaded: [] as string[],
+  /** Whether each load call asks the player to play. */
+  loadedAutoplay: [] as Array<boolean | undefined>,
   /** Keeps presentPlayer pending, as the presentation animation does. */
   holdPresentation: false,
   pendingPresentations: [] as Array<() => void>,
@@ -147,6 +150,7 @@ jest.mock("@/modules/mpv-player", () => {
     },
     loadNativePlayerStream: async (config: MockConfig) => {
       mockNative.loaded.push(config.stream.url);
+      mockNative.loadedAutoplay.push(config.stream.autoplay);
       if (mockNative.refuseLoad) throw new Error("load failed");
       if (!mockNative.session) {
         throw new Error(
@@ -867,6 +871,7 @@ beforeEach(() => {
   mockSocket.pendingStop = null;
   mockNative.presented = [];
   mockNative.loaded = [];
+  mockNative.loadedAutoplay = [];
   mockNative.holdPresentation = false;
   mockNative.pendingPresentations = [];
   mockNative.audioTracks = [];
@@ -3003,6 +3008,18 @@ describe("Auto during playback", () => {
     await settle();
   };
 
+  /** Loads past the start budget without an image. */
+  const waitWithoutImage = async () => {
+    await playerState(true);
+    await wait(ADAPTIVE_START_BUDGET_MS + 1_000);
+    await settle();
+  };
+  /** The start reports the server received. */
+  const startReports = () =>
+    api.mock.history.post
+      .filter((request) => REPORTS[request.url ?? ""] === "start")
+      .map((request) => JSON.parse(request.data));
+
   beforeEach(() => {
     jest.useFakeTimers({ now: 1_000_000 });
     mockDetectBitrate.mockReset();
@@ -3286,6 +3303,62 @@ describe("Auto during playback", () => {
     }
 
     expect(mockNegotiation.params).toHaveLength(1);
+  });
+
+  // The lower stream was built to play before the pause landed: the film
+  // started again on its own.
+  test("stays paused when the viewer pauses while a start is being lowered", async () => {
+    await mount();
+    await playAt("auto");
+    holdNegotiations();
+    await waitWithoutImage();
+    expect(mockNegotiation.params).toHaveLength(2);
+
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", {
+        isPlaying: false,
+        isLoading: true,
+      }),
+    );
+    await releaseNegotiations();
+
+    expect(mockNative.loadedAutoplay).toEqual([false]);
+    expect(startReports().map((report) => report.IsPaused)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  test("plays the lowered start when the viewer did not pause", async () => {
+    await mount();
+    await playAt("auto");
+    holdNegotiations();
+    await waitWithoutImage();
+    await releaseNegotiations();
+
+    expect(mockNative.loadedAutoplay).toEqual([true]);
+    expect(startReports().map((report) => report.IsPaused)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  test("plays the lowered start when the viewer paused, then resumed", async () => {
+    await mount();
+    await playAt("auto");
+    holdNegotiations();
+    await waitWithoutImage();
+    for (const isPlaying of [false, true]) {
+      await act(async () =>
+        mockNative.emit("onPlaybackStateChange", {
+          isPlaying,
+          isLoading: true,
+        }),
+      );
+    }
+    await releaseNegotiations();
+
+    expect(mockNative.loadedAutoplay).toEqual([true]);
   });
 
   // The join landed while the lower stream was being negotiated: the swap
