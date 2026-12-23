@@ -13,6 +13,8 @@ class MPVNowPlayingManager {
     private var artist: String?
     private var albumTitle: String?
     private var cachedArtwork: MPMediaItemArtwork?
+    /// Where `cachedArtwork` comes from, or the one on its way.
+    private var artworkUrl: String?
     private var duration: TimeInterval = 0
     private var position: TimeInterval = 0
     private var isPlaying: Bool = false
@@ -155,8 +157,10 @@ class MPVNowPlayingManager {
         
         print("[NowPlaying] Metadata: \(title ?? "nil")")
         
-        // Load artwork async
+        // Load artwork async. The one shown stays while the address does: a book's next chapter keeps its cover.
         artworkTask?.cancel()
+        if artworkUrl != self.artworkUrl { cachedArtwork = nil }
+        self.artworkUrl = artworkUrl
         if let urlString = artworkUrl, let url = URL(string: urlString) {
             var request = URLRequest(url: url)
             artworkHeaders?.forEach { key, value in
@@ -164,9 +168,13 @@ class MPVNowPlayingManager {
             }
             artworkTask = URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
                 if let data = data, let image = UIImage(data: data) {
-                    self?.cachedArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                    print("[NowPlaying] Artwork loaded")
-                    DispatchQueue.main.async { self?.refresh() }
+                    DispatchQueue.main.async {
+                        // Cancelled too late: it belongs to what played before.
+                        guard let self, self.artworkUrl == urlString else { return }
+                        self.cachedArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                        print("[NowPlaying] Artwork loaded")
+                        self.refresh()
+                    }
                 }
             }
             artworkTask?.resume()
@@ -191,6 +199,7 @@ class MPVNowPlayingManager {
         artist = nil
         albumTitle = nil
         cachedArtwork = nil
+        artworkUrl = nil
         duration = 0
         position = 0
         isPlaying = false
