@@ -29,6 +29,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   PLAYBACK_BITRATES,
   toBitrateRequest,
@@ -101,6 +102,8 @@ export interface NativePlayerSessionSeed {
    * old enough.
    */
   bitrateValue: BitrateRequest;
+  /** The stream was asked for as the original file, see `forcesOriginalFile`. */
+  forceOriginal: boolean;
   /**
    * The cap the stream was asked at, Auto's measure included; none for Max
    * or offline. A re-negotiation of the same item at the same quality reuses
@@ -573,6 +576,8 @@ export async function buildNativePlayerConfig(params: {
     liveTvBitrateRequest(item, req.bitrateValue),
     settings.defaultBitrate,
   );
+  const forceOriginal =
+    !offline && forcesOriginalFile(bitrateValue, settings, item);
   // The decoding engine — device profile and config must agree on it (see
   // getActivePlayerType).
   const engine = getActivePlayerType(settings);
@@ -609,6 +614,7 @@ export async function buildNativePlayerConfig(params: {
       maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
+      forceOriginal,
       deviceProfile: generateDeviceProfile({
         player: engine,
         audioMode: settings.audioTranscodeMode,
@@ -849,6 +855,7 @@ export async function buildNativePlayerConfig(params: {
       stream,
       mediaSourceId: req.mediaSourceId ?? mediaSource.Id ?? undefined,
       bitrateValue,
+      forceOriginal,
       maxStreamingBitrate,
       audioIndex,
       subtitleIndex,
