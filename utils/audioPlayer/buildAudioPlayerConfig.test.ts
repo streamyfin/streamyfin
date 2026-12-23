@@ -138,6 +138,12 @@ const running: SleepTimer = {
 };
 const queueOpen = { ...NOTHING_OPEN, list: { id: "queue", around: null } };
 const technicalOpen = { ...NOTHING_OPEN, technicalOpen: true };
+const described: BaseItemDto = {
+  MediaSources: [
+    { MediaStreams: [{ Type: "Audio", Codec: "mp3" }] },
+    { Size: 80_613_376, MediaStreams: [{ Type: "Audio", Codec: "flac" }] },
+  ],
+};
 
 const sleepLines = (config: AudioPlayerPresentConfig) =>
   (config.menu ?? []).filter(({ id }) => id.startsWith("sleep."));
@@ -382,6 +388,73 @@ it.each([
 ] as const)("repeat goes from %s to %s", (mode, next) => {
   expect(nextRepeat(mode)).toBe(next);
 });
+
+// No server describes a file kept on the phone, and it may have been replaced on the server since.
+test.each<[string, BaseItemDto, number | undefined, [string, string][]]>([
+  [
+    "its size and how it plays",
+    {},
+    80_613_376,
+    [
+      ["size", "76.88 MB"],
+      ["play_method", "Direct Play"],
+    ],
+  ],
+  [
+    "all its track says of it, when that is the same file",
+    described,
+    80_613_376,
+    [
+      ["audio_codec", "FLAC"],
+      ["size", "76.88 MB"],
+      ["play_method", "Direct Play"],
+    ],
+  ],
+  [
+    "nothing of what its track says of another file",
+    described,
+    3_000_000,
+    [
+      ["size", "2.86 MB"],
+      ["play_method", "Direct Play"],
+    ],
+  ],
+  [
+    "how it plays, its size unknown",
+    described,
+    undefined,
+    [["play_method", "Direct Play"]],
+  ],
+])(
+  "the technical info of a file on the phone: %s",
+  (_, item, storedSize, expected) => {
+    const { technicalLines } = build(
+      {
+        entries: [{ key: "key-1", item: { ...track(1), ...item } }],
+        index: 0,
+        media: {
+          "key-1": {
+            playSessionId: null,
+            url: "file:///data/item-1.flac",
+            isTranscoding: false,
+            mediaSource: null,
+          },
+        },
+      },
+      {
+        screen: technicalOpen,
+        trackOptions: { ...input().trackOptions, storedSize },
+      },
+    );
+
+    expect(technicalLines?.map(({ label, value }) => [label, value])).toEqual(
+      expected.map(([label, value]) => [
+        `player.technical_info.${label}`,
+        value,
+      ]),
+    );
+  },
+);
 
 describe("a book", () => {
   const book = makeAudiobook("1");

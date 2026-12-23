@@ -1,5 +1,6 @@
 import {
   downloadTrack,
+  getStoredSize,
   isCached,
   isPermanentDownloading,
   isPermanentlyDownloaded,
@@ -10,6 +11,7 @@ import { downloadTrackPermanently, trackOptionState } from "./trackDownloads";
 
 jest.mock("@/providers/AudioStorage", () => ({
   downloadTrack: jest.fn(async () => {}),
+  getStoredSize: jest.fn(),
   isCached: jest.fn(),
   isPermanentDownloading: jest.fn(),
   isPermanentlyDownloaded: jest.fn(),
@@ -70,6 +72,12 @@ test.each([
     });
   },
 );
+
+test("the size of the copy on the phone", () => {
+  jest.mocked(getStoredSize).mockReturnValue(1_234);
+  expect(trackOptionState({ Id: "track-1" }).storedSize).toBe(1_234);
+  expect(getStoredSize).toHaveBeenCalledWith("track-1");
+});
 
 test.each([
   [{ AlbumId: "a" }, true, false],

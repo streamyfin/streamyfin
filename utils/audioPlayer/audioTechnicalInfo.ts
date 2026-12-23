@@ -1,3 +1,7 @@
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import type { RemoteTechnicalLine } from "@/modules/mpv-player/src/RemotePlayerPresentation.types";
 import type { SessionMedia } from "@/services/audio/AudioSession";
@@ -15,6 +19,18 @@ export const formatSampleRate = (sampleRate?: number | null) => {
   if (!sampleRate) return null;
   return `${(sampleRate / 1000).toFixed(1)} kHz`;
 };
+
+/**
+ * What is known of a track's file on the phone, which no server describes as it plays: its size, and what the track
+ * says of a file of that very size. Another one was replaced on the server since, or converted.
+ */
+export const storedTrackSource = (
+  item: BaseItemDto,
+  size: number | undefined,
+): MediaSourceInfo =>
+  (size && item.MediaSources?.find((source) => source.Size === size)) || {
+    Size: size,
+  };
 
 /** The file playing, as the audio screen's technical info lists it; nothing until the server has described it. */
 export const audioTechnicalLines = (

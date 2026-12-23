@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   downloadTrack,
+  getStoredSize,
   isCached,
   isPermanentDownloading,
   isPermanentlyDownloaded,
@@ -39,6 +40,7 @@ export const trackOptionState = (item: BaseItemDto): TrackOptionState => ({
       ? "downloading"
       : "none",
   cached: isCached(item.Id),
+  storedSize: getStoredSize(item.Id),
   hasAlbum: !!trackAlbumId(item),
   hasArtist: !!trackArtistId(item),
 });

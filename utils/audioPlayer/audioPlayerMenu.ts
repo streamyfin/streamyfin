@@ -31,6 +31,8 @@ export interface TrackOptionState {
   download: "none" | "downloading" | "downloaded";
   /** A copy of the cache only. */
   cached: boolean;
+  /** The bytes of the copy on the phone, kept or of the cache. */
+  storedSize?: number;
   hasAlbum: boolean;
   hasArtist: boolean;
 }

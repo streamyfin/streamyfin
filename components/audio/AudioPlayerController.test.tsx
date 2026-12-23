@@ -131,6 +131,7 @@ jest.mock(
 const mockStorageListeners = new Map<string, (event: object) => void>();
 jest.mock("@/providers/AudioStorage", () => ({
   deleteTrack: jest.fn(async () => {}),
+  getStoredSize: jest.fn(),
   isCached: jest.fn(() => false),
   isPermanentDownloading: jest.fn(() => false),
   isPermanentlyDownloaded: jest.fn(() => false),
@@ -214,7 +215,12 @@ const playing = {
   output: "phone",
   live: true,
   features,
-  media: { "key-1": { mediaSource: { Size: 1024 } } },
+  media: {
+    "key-1": {
+      url: "https://server.example/audio",
+      mediaSource: { Size: 1024 },
+    },
+  },
 };
 const readOnly = { ...playing, features: { ...features, queueEdit: false } };
 const empty = { ...playing, kind: null, entries: [], index: 0 };

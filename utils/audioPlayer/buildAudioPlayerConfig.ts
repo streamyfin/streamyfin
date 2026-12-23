@@ -63,7 +63,7 @@ import {
   type TrackOptionState,
   trackOptionLines,
 } from "./audioPlayerMenu";
-import { audioTechnicalLines } from "./audioTechnicalInfo";
+import { audioTechnicalLines, storedTrackSource } from "./audioTechnicalInfo";
 import { bookNote, chapterBar } from "./chapterBar";
 
 /** What JS holds open on the audio screen. */
@@ -291,6 +291,7 @@ const trackShown = (input: AudioPlayerConfigInput): Shown | null => {
   const entry = entries[index];
   if (snapshot.kind !== "music" || !entry) return null;
   const { item } = entry;
+  const media = snapshot.media[entry.key];
   return {
     kind: "music",
     metadata: {
@@ -319,7 +320,20 @@ const trackShown = (input: AudioPlayerConfigInput): Shown | null => {
     rate: snapshot.rate,
     skips: { back: settings.rewindSkipTime, forward: settings.forwardSkipTime },
     ...(screen.technicalOpen
-      ? { technicalLines: audioTechnicalLines(snapshot.media[entry.key], t) }
+      ? {
+          technicalLines: audioTechnicalLines(
+            media?.url.startsWith("file://")
+              ? {
+                  mediaSource: storedTrackSource(
+                    item,
+                    input.trackOptions.storedSize,
+                  ),
+                  isTranscoding: false,
+                }
+              : media,
+            t,
+          ),
+        }
       : {}),
     menu: [
       ...trackOptionLines(input.trackOptions, t),
