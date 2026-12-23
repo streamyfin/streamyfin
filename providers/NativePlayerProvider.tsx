@@ -119,6 +119,7 @@ import {
 import {
   type BitrateRequest,
   bitrateLabel,
+  forcesOriginalFile,
   fromNativeQualityIndex,
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
@@ -155,12 +156,14 @@ import {
   getExternalSubtitleUrl,
   isImageBasedSubtitle,
   isPlayerAudioIndex,
+  listedSubtitleIndex,
   type PlayerAudioTrack,
   pickAutoSubtitleTrack,
   playerAudioRowIndex,
   resolveAudioSwitch,
   type SubtitleSelectablePlayer,
   serverAudioIndex,
+  sourceListingSubtitle,
   withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeErrorLog, writeToLog } from "@/utils/log";
@@ -908,7 +911,10 @@ const NativePlayerProviderInner: React.FC<{
       // Live selections so server-side session/resume state reflects
       // mid-playback track changes; 0 is valid, -1 means "off".
       AudioStreamIndex: serverAudioIndex(session.currentAudioIndex),
-      SubtitleStreamIndex: session.currentSubtitleIndex,
+      SubtitleStreamIndex: listedSubtitleIndex(
+        session.stream.mediaSource.MediaStreams,
+        session.currentSubtitleIndex,
+      ),
       MediaSourceId: session.mediaSourceId,
       PositionTicks: msToTicks(session.positionMs),
       IsPaused: !session.isPlaying,
@@ -1128,7 +1134,11 @@ const NativePlayerProviderInner: React.FC<{
             subtitleIndex: session.currentSubtitleIndex,
             audioIndex: session.currentAudioIndex,
           },
-          source: session.stream.mediaSource,
+          source: sourceListingSubtitle(
+            session.item,
+            session.stream.mediaSource,
+            session.currentSubtitleIndex,
+          ),
           offline: session.offline,
         });
         void warmUpcomingSubtitles({
@@ -1139,6 +1149,11 @@ const NativePlayerProviderInner: React.FC<{
           audioStreamIndex: nextSettings.audioIndex,
           subtitleStreamIndex: nextSettings.subtitleIndex,
           maxStreamingBitrate: session.maxStreamingBitrate,
+          forceOriginal: forcesOriginalFile(
+            session.bitrateValue,
+            currentSettings,
+            next,
+          ),
           deviceProfile: generateDeviceProfile({
             player: getActivePlayerType(currentSettings),
             audioMode: currentSettings?.audioTranscodeMode,
@@ -2060,7 +2075,11 @@ const NativePlayerProviderInner: React.FC<{
             subtitleIndex: session.currentSubtitleIndex,
             audioIndex: session.currentAudioIndex,
           },
-          source: session.stream.mediaSource,
+          source: sourceListingSubtitle(
+            session.item,
+            session.stream.mediaSource,
+            session.currentSubtitleIndex,
+          ),
           offline: session.offline,
         },
       );
@@ -2425,7 +2444,7 @@ const NativePlayerProviderInner: React.FC<{
       // than "off", exactly like the JS player does.
       const currentSubtitleIndex = session.localSubtitle?.active
         ? localSubtitleIndex(0)
-        : session.currentSubtitleIndex;
+        : listedSubtitleIndex(streams, session.currentSubtitleIndex);
 
       const audioStreams = streams.filter((s) => s.Type === "Audio");
       const audioLanguage = (
@@ -2447,6 +2466,7 @@ const NativePlayerProviderInner: React.FC<{
           subtitleStreams,
           currentSubtitleIndex,
         ),
+        pickedSubtitleIndex: session.currentSubtitleIndex,
         pick: () =>
           pickAutoSubtitleTrack({
             subtitleStreams,
@@ -2462,7 +2482,9 @@ const NativePlayerProviderInner: React.FC<{
       session.autoSubtitleWasMuted = isMuted;
 
       if (action.kind === "apply" || action.kind === "revert") {
-        const index = action.kind === "apply" ? action.index : SUBTITLES_OFF;
+        // A revert can give back a pick the source does not list: the player
+        // is told what of it shows.
+        const index = listedSubtitleIndex(streams, action.index);
         await handleSubtitleSelection(
           session,
           index,
@@ -2475,16 +2497,17 @@ const NativePlayerProviderInner: React.FC<{
         // the mute transition so foregrounding can retry it.
         if (
           current === session &&
-          current.currentSubtitleIndex === currentSubtitleIndex
+          listedSubtitleIndex(streams, current.currentSubtitleIndex) ===
+            currentSubtitleIndex
         ) {
           session.autoSubtitle = autoSubtitle;
           session.autoSubtitleWasMuted = autoSubtitleWasMuted;
-        } else if (
-          action.kind === "apply" &&
-          current.currentSubtitleIndex === index &&
-          AppState.currentState === "active"
-        ) {
-          void nativePlayerShowNotice(t("player.auto_subtitles_enabled"));
+        } else if (current.currentSubtitleIndex === index) {
+          if (action.kind === "revert") {
+            current.currentSubtitleIndex = action.index;
+          } else if (AppState.currentState === "active") {
+            void nativePlayerShowNotice(t("player.auto_subtitles_enabled"));
+          }
         }
       } else if (action.kind === "notice") {
         void nativePlayerShowNotice(
@@ -2569,10 +2592,20 @@ const NativePlayerProviderInner: React.FC<{
       session: NativeSession,
       result: SubtitleSearchResult,
     ): Promise<number | undefined> => {
+      const { mediaSource } = session.stream;
+      // A forced original leaves out the subtitles it cannot draw: the item's
+      // own version still lists them, and they are not new. Any other stream
+      // lists them all, and the item can be out of date.
+      const itemSource = session.forceOriginal
+        ? session.item.MediaSources?.find((s) => s.Id === mediaSource.Id)
+        : undefined;
       const before = new Set(
-        session.stream.mediaSource.MediaStreams?.filter(
-          (s) => s.Type === "Subtitle",
-        ).map((s) => s.Index),
+        [mediaSource, itemSource].flatMap(
+          (source) =>
+            source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(
+              (s) => s.Index,
+            ) ?? [],
+        ),
       );
       for (let attempt = 0; attempt < 8; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -2968,7 +3001,15 @@ const NativePlayerProviderInner: React.FC<{
           // attached here.
           void (async () => {
             const index = session.currentSubtitleIndex;
-            const result = await applySubtitleSelection(session, index);
+            // A pick the source does not list is off: the player is told so, or
+            // ExoPlayer shows a default text track of the file by itself.
+            const result = await applySubtitleSelection(
+              session,
+              listedSubtitleIndex(
+                session.stream.mediaSource.MediaStreams,
+                index,
+              ),
+            );
             if (
               result.kind !== "notFound" ||
               sessionRef.current !== session ||
