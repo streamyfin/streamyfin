@@ -179,6 +179,8 @@ let mockRealAutoSubtitles = false;
 let mockMuted = false;
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
+  isPlaying?: () => boolean;
+  togglePlay?: () => Promise<void>;
   seekPlayback?: (ticks: number) => void;
   isPlaybackStopped?: boolean;
   volumeUp?: () => Promise<void>;
@@ -2276,6 +2278,18 @@ describe("direct player stop report", () => {
     } finally {
       mockParams.playbackPosition = String(RESUME_TICKS);
     }
+  });
+
+  test("remote commands see a pause before the player renders again", async () => {
+    await openPlayer();
+    await announcePlaying();
+    const { isPlaying, togglePlay } = mockSocketCommands;
+    expect(isPlaying?.()).toBe(true);
+    await act(async () => {
+      const pause = togglePlay?.();
+      expect(isPlaying?.()).toBe(false);
+      await pause;
+    });
   });
 
   // The synchronous read is a round trip to the audio server on iOS, which

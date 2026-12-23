@@ -53,7 +53,30 @@ interface GlobalModalProviderProps {
   children: ReactNode;
 }
 
+// On TV <GlobalModal> is never mounted and TV consumers open modals via
+// navigation: a pass-through with no-ops keeps useGlobalModal total.
+const TV_VALUE: GlobalModalContextType = {
+  showModal: () => {},
+  hideModal: () => {},
+  isVisible: false,
+  modalState: { content: null },
+  modalRef: { current: null },
+};
+
 export const GlobalModalProvider: React.FC<GlobalModalProviderProps> = ({
+  children,
+}) => {
+  if (Platform.isTV) {
+    return (
+      <GlobalModalContext.Provider value={TV_VALUE}>
+        {children}
+      </GlobalModalContext.Provider>
+    );
+  }
+  return <GlobalModalProviderMobile>{children}</GlobalModalProviderMobile>;
+};
+
+const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
   children,
 }) => {
   const [modalState, setModalState] = useState<GlobalModalState>({

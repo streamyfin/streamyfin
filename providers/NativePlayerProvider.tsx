@@ -586,8 +586,7 @@ const NativePlayerProviderInner: React.FC<{
   const downloadUtilsRef = useRef(downloadUtils);
   downloadUtilsRef.current = downloadUtils;
   const revalidateProgressCache = useInvalidatePlaybackProgressCache();
-  const { subscribe, clearLastMessage, retainInBackground } =
-    useWebSocketContext();
+  const { subscribe, retainInBackground } = useWebSocketContext();
   const syncPlay = useSyncPlay();
   const syncRef = useRef(syncPlay);
   syncRef.current = syncPlay;
@@ -1869,10 +1868,6 @@ const NativePlayerProviderInner: React.FC<{
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
       if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
-      // Empty the legacy single-slot state before playback starts: it is
-      // still read by hooks/useWebsockets, and a stale coalesced "Stop" or
-      // "Seek" left over from browsing must not fire at the player.
-      clearLastMessage();
       reportPlaybackStart(session);
       void pushSegments(session);
       void pushEpisodeList(session);
@@ -1906,7 +1901,6 @@ const NativePlayerProviderInner: React.FC<{
       reportPlaybackStopped,
       releaseLiveStream,
       revalidateProgressCache,
-      clearLastMessage,
       pushSegments,
       pushEpisodeList,
       buildNextEpisodePayload,
@@ -3475,10 +3469,9 @@ const NativePlayerProviderInner: React.FC<{
   // native session are mutually exclusive, so handling these here cannot
   // double-handle with hooks/useWebsockets.
   //
-  // Subscribed rather than read off `lastMessage`: that slot keeps only the
-  // newest message, and the socket carries session broadcasts continuously, so
-  // a command could be overwritten before the effect ever ran. It made remote
-  // control look like it worked and then quietly stop.
+  // Subscribed: the old single-slot lastMessage held only the newest frame
+  // and a command could be overwritten before the effect ran — the remote
+  // control looked like it worked and then quietly stopped.
   useEffect(() => {
     const handle = (
       command: string | undefined,
@@ -3488,11 +3481,7 @@ const NativePlayerProviderInner: React.FC<{
       const session = sessionRef.current;
       // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
       // negotiating while the Stop closes the player it found.
-      if (command === "Stop") {
-        ++playRequestTokenRef.current;
-        // The JS player reads this slot on mount, even after native dismissal.
-        if (session) clearLastMessage();
-      }
+      if (command === "Stop") ++playRequestTokenRef.current;
       if (!session) return;
 
       if (syncRef.current.enabled) {
@@ -3609,7 +3598,6 @@ const NativePlayerProviderInner: React.FC<{
     };
   }, [
     subscribe,
-    clearLastMessage,
     handleAudioSelection,
     handleSubtitleSelection,
     playAdjacentItem,
