@@ -913,7 +913,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
      * extrapolate from the published position at the published rate.
      */
     private fun anchorOnEngineClock() {
-        if (!hasAuthoritativePosition || isScrubbing) return
+        // Only mpv's cached clock follows every frame and every seek target;
+        // ExoPlayerEngine's is a 1 s poll that a seek does not update, and
+        // anchoring on it would move the position back, before a recent seek.
+        if (!isMpvEngine || !hasAuthoritativePosition || isScrubbing) return
         val clock = engine?.currentPosition?.takeIf { it.isFinite() && it >= 0 } ?: return
         authoritativePosition = clock
         displayPosition = clock
