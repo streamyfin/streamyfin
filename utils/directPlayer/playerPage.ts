@@ -1,11 +1,19 @@
 import {
   router,
   useFocusEffect,
+  useIsFocused,
   unstable_useIsNavigating as useIsNavigating,
   useNavigation,
   usePreventRemove,
 } from "expo-router";
-import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type PlayRequest,
   toDirectPlayerQuery,
@@ -35,8 +43,10 @@ export const openPlayerPage = (request: PlayRequest) => {
     router.navigate(href);
   } else if (giveWay()) {
     playerPages.delete(giveWay);
-    // A stopped page can be under this one: the new page is on its way over it.
+    // A page can be under this one, stopped or still playing under a film chosen
+    // in Settings: it stops too, and the new page is on its way over it.
     pushedOver = [...playerPages].at(-1);
+    pushedOver?.();
     router.replace(href);
   } else {
     // A stopped page plays nothing more, so it is not one to take. It may be on
@@ -51,21 +61,35 @@ export const openPlayerPage = (request: PlayRequest) => {
  * stop() destroys the decoder, which has to happen before the next screen
  * mounts. Expo Router 58 removed `beforeRemove`, so the removal is held long
  * enough to stop, then let through.
+ *
+ * True while the page is stopped under the film that came in as it was closing.
+ * It must not answer the remote there, nor go on to its next episode: both would
+ * act on that film.
  */
 export const useStopBeforeLeaving = (
   stopRef: RefObject<() => void>,
   isStoppedRef: RefObject<boolean>,
 ) => {
   const navigation = useNavigation();
+  const isFocused = useIsFocused();
   const [leaving, setLeaving] = useState(false);
+  const [covered, setCovered] = useState(false);
+  /** The page did not leave, for one that was on its way over it. */
+  const stayedRef = useRef(false);
   const allowRemoval = usePreventRemove(!leaving, ({ data, repeat }) => {
-    stopRef.current();
+    // Once only: stopping writes the position to the page on top, which is
+    // already the next film's when a remote Stop came first.
+    if (!isStoppedRef.current) stopRef.current();
     setLeaving(true);
     // Going back closes the page on top, and a play that came in since put its
     // own there, or is about to: this one stays under it, and leaves when it is
     // back on screen.
-    const covered = pushedOver === giveWay || !navigation.isFocused();
-    if (data.action.type === "GO_BACK" && covered) return;
+    const isCovered = pushedOver === giveWay || !navigation.isFocused();
+    if (data.action.type === "GO_BACK" && isCovered) {
+      setCovered(true);
+      stayedRef.current = true;
+      return;
+    }
     // The next episode replaces the page. A play that comes in before the
     // episode is up takes its page: pushed over this one, it would leave the
     // episode playing underneath.
@@ -97,6 +121,14 @@ export const useStopBeforeLeaving = (
     if (!navigating) pushedOver = undefined;
   }, [navigating]);
 
+  // The page it stayed for can be gone before it is up, with a Back sent right
+  // after the play: this one was never covered, so no focus sends it back.
+  useEffect(() => {
+    if (navigating) return;
+    if (stayedRef.current && isFocused && router.canGoBack()) router.back();
+    stayedRef.current = false;
+  }, [navigating, isFocused]);
+
   // Stopped under another screen (a TV sheet, Settings), which the next film
   // replaced: this page is still behind it, and nothing to come back to. It may
   // have to stay up all the same, so it is listed again: a stopped page.
@@ -107,4 +139,6 @@ export const useStopBeforeLeaving = (
       if (router.canGoBack()) router.back();
     }, [isStoppedRef, giveWay]),
   );
+
+  return covered && !isFocused;
 };

@@ -89,6 +89,9 @@ function PlayerPage() {
   const stopped = useRef(false);
   const [isPlaybackStopped, setPlaybackStopped] = useState(false);
   const stop = () => {
+    // The page writes where it stopped to the route, as the real one does.
+    if (AppState.currentState === "active")
+      router.setParams({ playbackPosition: "77" });
     if (!stopped.current) log.push(`stop ${openedOn}`);
     stopped.current = true;
     setPlaybackStopped(true);
@@ -102,7 +105,7 @@ function PlayerPage() {
     onStopped = undefined;
     run?.();
   }, [isPlaybackStopped]);
-  useStopBeforeLeaving(useRef(stop), stopped);
+  const isUnderNextFilm = useStopBeforeLeaving(useRef(stop), stopped);
   useEffect(() => {
     stopPage = stop;
     log.push(`open ${openedOn}`);
@@ -121,7 +124,12 @@ function PlayerPage() {
     stopPlayback: stop,
     offline: false,
   });
-  return <Text>{film}</Text>;
+  return (
+    <>
+      <Text>{film}</Text>
+      {!isUnderNextFilm && <Text>{`controls of ${params.itemId}`}</Text>}
+    </>
+  );
 }
 
 const start = (initialUrl = "/") =>
@@ -153,6 +161,11 @@ const nextEpisode = (itemId: string) =>
     `/player/direct-player?itemId=${itemId}&playbackPosition=0` as any,
   );
 const back = () => act(async () => router.back());
+/** The pages whose controls are mounted, on screen or under another page. */
+const controls = () =>
+  screen
+    .queryAllByText(/^controls of /, { includeHiddenElements: true })
+    .map((node) => node.props.children);
 const opened = (film: string) =>
   log.filter((entry) => entry.endsWith(` ${film}`));
 
@@ -270,6 +283,7 @@ test.each([
   const last = `${films.at(-1)}@0`;
   expect(log).toEqual(["open a@0", "stop a@0", `open ${last}`]);
   expect(screen.getByText(last)).toBeTruthy();
+  expect(controls()).toEqual([`controls of ${films.at(-1)}`]);
 
   // Neither the stopped film nor another one is left under it.
   await back();
@@ -307,6 +321,23 @@ test("plays the last of two that arrive together over a film with a stopped page
   expect(screen.getByText("Home")).toBeTruthy();
 });
 
+// Settings opened from another client over a film, then a film chosen there.
+test.each([[["c"]], [["c", "d"]]])(
+  "leaves no film playing under the one that comes in, for %j",
+  async (films) => {
+    await start();
+    await act(async () => play("a"));
+    await act(async () => router.push("/(auth)/settings" as any));
+    await act(async () => playHere("b"));
+    log.length = 0;
+    await act(async () => {
+      for (const film of films) play(film);
+    });
+    expect(log).toContain("stop a@0");
+    expect(log.at(-1)).toBe(`open ${films.at(-1)}@0`);
+  },
+);
+
 test("closes a film under another screen when both are dismissed", async () => {
   await start();
   await act(async () => play("a"));
@@ -326,6 +357,42 @@ test("a Stop, a play and a Stop that arrive together leave nothing playing", asy
   });
   expect(opened("b@0")).toEqual(["open b@0", "stop b@0", "close b@0"]);
   expect(screen.getByText("Home")).toBeTruthy();
+});
+
+// The film is gone before it is up: the stopped page waits for nothing.
+test.each([
+  ["as Back stops the one on screen", back, "stopping"],
+  ["right after a Stop", () => act(async () => sendStop()), "stopped"],
+])(
+  "goes home when a film comes in and is left at once, %s",
+  async (_, leave, when) => {
+    await start();
+    await act(async () => play("a"));
+    const playAndLeave = () => {
+      play("b");
+      router.back();
+    };
+    if (when === "stopping") onStop = playAndLeave;
+    else onStopped = playAndLeave;
+    await leave();
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(controls()).toEqual([]);
+  },
+);
+
+// A TV menu is a screen too: it hands its choice to the controls under it.
+test("keeps the controls of a film that plays under another screen", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  expect(controls()).toEqual(["controls of a"]);
+});
+
+// The page is still the one on screen, with no film coming in.
+test("keeps the controls of a stopped page that stays up", async () => {
+  await start("/player/direct-player?itemId=a&playbackPosition=0");
+  await act(async () => sendStop());
+  expect(controls()).toEqual(["controls of a"]);
 });
 
 // A remote Stop with no screen to go back to leaves the page up.

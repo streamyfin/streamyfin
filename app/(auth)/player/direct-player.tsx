@@ -1126,7 +1126,7 @@ export default function DirectPlayerPage() {
     };
   }, [itemId, item?.Id, stream?.sessionId, mediaSourceId]);
 
-  useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
+  const isUnderNextFilm = useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
@@ -2307,6 +2307,7 @@ export default function DirectPlayerPage() {
             {isMounted === true &&
               item &&
               !isPipMode &&
+              !isUnderNextFilm &&
               (Platform.isTV ? (
                 <TVControls
                   mediaSource={trackMediaSource}
