@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import {
   forwardRef,
   type ReactNode,
@@ -12,7 +12,12 @@ import {
   GlobalModalProvider,
   useGlobalModal,
 } from "@/providers/GlobalModalProvider";
+import {
+  getServerCustomHeaders,
+  updateServerCustomHeaders,
+} from "@/utils/secureCredentials";
 import { GlobalModal } from "./GlobalModal";
+import { PreviousServersList } from "./PreviousServersList";
 
 /**
  * The library's real modal and portal run here. Only the sheet they drive is a
@@ -153,6 +158,7 @@ jest.mock("@gorhom/bottom-sheet", () => {
   return {
     __esModule: true,
     BottomSheetBackdrop: () => null,
+    BottomSheetScrollView: ({ children }: { children: ReactNode }) => children,
     BottomSheetModal: jest.requireActual(
       `${components}/bottomSheetModal/BottomSheetModal`,
     ).default,
@@ -161,6 +167,23 @@ jest.mock("@gorhom/bottom-sheet", () => {
     ).default,
   };
 });
+
+const mockServer = { address: "http://server.test", accounts: [] };
+jest.mock("react-native-mmkv", () => ({
+  ...jest.requireActual("@/test-utils/mmkv").mmkvModule,
+  useMMKVString: () => [JSON.stringify([mockServer]), () => {}],
+}));
+jest.mock("@/providers/JellyfinProvider", () => ({
+  useJellyfin: () => ({}),
+}));
+jest.mock("./AccountsSheet", () => ({ AccountsSheet: () => null }));
+jest.mock("./PINEntryModal", () => ({ PINEntryModal: () => null }));
+jest.mock("./PasswordEntryModal", () => ({ PasswordEntryModal: () => null }));
+jest.mock("react-native-gesture-handler/ReanimatedSwipeable", () => ({
+  __esModule: true,
+  default: ({ renderRightActions }: { renderRightActions: () => ReactNode }) =>
+    renderRightActions(),
+}));
 
 const { BottomSheetModalProvider } = jest.requireMock("@gorhom/bottom-sheet");
 
@@ -210,6 +233,7 @@ beforeEach(async () => {
     <GlobalModalProvider>
       <BottomSheetModalProvider>
         <Screen />
+        <PreviousServersList onServerSelect={() => {}} />
         <GlobalModal />
       </BottomSheetModalProvider>
     </GlobalModalProvider>,
@@ -396,6 +420,35 @@ describe("GlobalModal, opened again", () => {
       expect(isUp()).toBe(true);
     },
   );
+});
+
+describe("the custom headers of a saved server", () => {
+  const header = (value: string) => ({ key: "X-Key", value, enabled: true });
+  const editHeaders = () =>
+    fireEvent.press(screen.getByLabelText("custom_headers.title"));
+
+  // The first editor saves as it goes away, after the tap that asks for the
+  // second one.
+  it("keeps an edit when the editor is opened again as it closes", async () => {
+    modal.hideModal();
+    updateServerCustomHeaders(mockServer.address, [header("old")]);
+    await settle();
+    editHeaders();
+    await settle();
+    fireEvent.changeText(screen.getByDisplayValue("old"), "new");
+    await settle();
+
+    modal.hideModal();
+    await wait(CLOSE_MS / 2);
+    editHeaders();
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByDisplayValue(/^(old|new)$/).props.value).toBe("new");
+
+    modal.hideModal();
+    await settle();
+    expect(getServerCustomHeaders(mockServer.address)[0].value).toBe("new");
+  });
 });
 
 describe("GlobalModal, closing", () => {
