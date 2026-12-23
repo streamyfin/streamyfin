@@ -52,6 +52,8 @@ const catchUpUiThread = () => {
 
 /** Keeps JS busy from the moment a sheet starts to move. */
 let mockBusyAsItMovesMs = 0;
+/** Animations turned off in the phone's settings: over before JS hears of it. */
+let mockInstant = false;
 const blockJs = (ms: number) => {
   const end = Date.now() + ms;
   while (Date.now() < end);
@@ -95,6 +97,10 @@ const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
       }
       if (to === -1) setImmediate(() => latest.current.onClose());
     };
+    if (mockInstant) {
+      finish();
+      return;
+    }
     mockAnimations.push({ sheet, due: Date.now() + CLOSE_MS, finish });
     setTimeout(catchUpUiThread, CLOSE_MS + 1);
     if (mockBusyAsItMovesMs) blockJs(mockBusyAsItMovesMs);
@@ -105,6 +111,8 @@ const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
     animate(0);
     return () => {
       mockSheets.delete(sheet);
+      // As a shared value does when its component goes.
+      mockAnimations = mockAnimations.filter((a) => a.sheet !== sheet);
     };
   }, []);
 
@@ -196,6 +204,7 @@ beforeEach(async () => {
   mockAnimations = [];
   slowRenderMs = 0;
   mockBusyAsItMovesMs = 0;
+  mockInstant = false;
   onceClosed = undefined;
   await render(
     <GlobalModalProvider>
@@ -330,6 +339,42 @@ describe("GlobalModal, opened again", () => {
     await settle();
     modal.hideModal();
     await settle();
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  // The second one unmounts the sheet before the library has said that the first
+  // one started: what it says then is about a sheet that is gone.
+  it("opens after two closes in a row as it finishes opening", async () => {
+    modal.hideModal();
+    await settle();
+    tapChip();
+    while (!mockAnimations.length) await nextTask();
+    await nextTask();
+    blockJs(CLOSE_MS);
+    modal.hideModal();
+    modal.hideModal();
+    await settle();
+    expect(isUp()).toBe(false);
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  it("opens and closes with animations turned off", async () => {
+    modal.hideModal();
+    await settle();
+    mockInstant = true;
+    for (const close of [() => modal.hideModal(), () => swipe(-1)]) {
+      tapChip();
+      await settle();
+      expect(isUp()).toBe(true);
+      close();
+      await settle();
+      expect(isUp()).toBe(false);
+      expect(modal.isVisible).toBe(false);
+    }
     tapChip();
     await settle();
     expect(isUp()).toBe(true);

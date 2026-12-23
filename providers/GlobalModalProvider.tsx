@@ -48,10 +48,13 @@ interface GlobalModalContextType {
   isVisible: boolean;
   modalState: GlobalModalState;
   modalRef: React.RefObject<BottomSheetModal | null>;
-  /** What the sheet reports, for <GlobalModal> to pass on. */
-  onSheetAnimate: (fromIndex: number, toIndex: number) => void;
-  onSheetChange: (index: number) => void;
-  onSheetDismiss: () => void;
+  /**
+   * What the sheet reports, for <GlobalModal> to pass on with that sheet's
+   * `sheetKey`: some of it comes once the sheet is gone.
+   */
+  onSheetAnimate: (key: number, toIndex: number) => void;
+  onSheetChange: (key: number, index: number) => void;
+  onSheetDismiss: (key: number) => void;
 }
 
 const GlobalModalContext = createContext<GlobalModalContextType | undefined>(
@@ -110,8 +113,8 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
   const waiting = useRef<Pick<GlobalModalState, "content" | "options">>(null);
   // Closed before it could be: dismissed as soon as it moves.
   const closeOnceUp = useRef(false);
-  // Moves on each time a request ends, so what React still has to run for that
-  // one can tell it is over.
+  // Moves on each time a request ends, so what React still has to run and what
+  // the library still has to say for that one can be told apart.
   const sheetKey = useRef(0);
 
   // Safe on a sheet already leaving. A finger can catch that one and put it
@@ -169,27 +172,28 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
   }, [dismissSheet]);
 
   const onSheetAnimate = useCallback(
-    (_fromIndex: number, toIndex: number) => {
+    (key: number, toIndex: number) => {
+      if (key !== sheetKey.current) return;
       if (toIndex === -1) phase.current = "closing";
       else markUp();
     },
     [markUp],
   );
 
-  // When JS is busy for the whole opening, the library drops onAnimate and only
-  // reports the end of it. Without this the sheet would stay "rising" for good
-  // and never close.
+  // When JS is busy for the whole opening, or animations are turned off, the
+  // library drops onAnimate and only reports the end of it. Without this the
+  // sheet would stay "rising" for good and never close.
   const onSheetChange = useCallback(
-    (index: number) => {
-      if (index !== -1) markUp();
+    (key: number, index: number) => {
+      if (key === sheetKey.current && index !== -1) markUp();
     },
     [markUp],
   );
 
-  const onSheetDismiss = useCallback(() => {
+  const onSheetDismiss = useCallback((key: number) => {
     // Asked to dismiss a sheet that has just closed, the library reports it
     // twice, the second time with the next one already on its way.
-    if (phase.current === "down" || phase.current === "rising") return;
+    if (key !== sheetKey.current) return;
     phase.current = "down";
     const next = waiting.current;
     waiting.current = null;

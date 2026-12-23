@@ -56,16 +56,17 @@ export const GlobalModal = () => {
   // Kept as it is while only the visibility changes: a sheet drawn again as it
   // closes can come back in the portal, closed, and take the next opening.
   return useMemo(() => {
+    const { sheetKey } = modalState;
     const modalOptions = { ...DEFAULT_OPTIONS, ...modalState.options };
     return (
       <BottomSheetModal
-        key={modalState.sheetKey}
+        key={sheetKey}
         ref={modalRef}
         enableDynamicSizing={modalOptions.enableDynamicSizing}
         maxDynamicContentSize={maxDynamicContentSize}
-        onAnimate={onSheetAnimate}
-        onChange={onSheetChange}
-        onDismiss={onSheetDismiss}
+        onAnimate={(_from, to) => onSheetAnimate(sheetKey, to)}
+        onChange={(index) => onSheetChange(sheetKey, index)}
+        onDismiss={() => onSheetDismiss(sheetKey)}
         backdropComponent={renderBackdrop}
         handleIndicatorStyle={modalOptions.handleIndicatorStyle}
         backgroundStyle={modalOptions.backgroundStyle}

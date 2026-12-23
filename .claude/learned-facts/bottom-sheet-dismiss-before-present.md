@@ -42,8 +42,10 @@ each opening its own `key`. Go through `showModal` and `hideModal`; calling
 
 `onAnimate` alone is not enough to know that a sheet is up. The library
 compares the target with the current index when the call reaches JS, not when
-the animation starts, so with JS busy for the whole opening it drops the call.
-`onChange` still comes.
+the animation starts, so with JS busy for the whole opening, or with animations
+turned off on the phone, it drops the call. `onChange` still comes. A sheet can
+also report after `onDismiss`: each report carries the `key` of its sheet, and
+those of an old one are ignored.
 
 ## Symptom pattern
 
