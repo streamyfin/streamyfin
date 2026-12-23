@@ -1317,6 +1317,9 @@ class MPVLayerRenderer(
             "pause" -> {
                 if (value != _isPaused) {
                     _isPaused = value
+                    // The first time-pos after an unpause is where mpv really
+                    // restarted: let it through the throttle at once.
+                    if (!value) lastProgressUpdateTime = 0L
                     // time-pos notifications are throttled while playing, and
                     // seekTo's cache is optimistic. Read the physical clock so
                     // an immediate pause report includes the stopped frame.

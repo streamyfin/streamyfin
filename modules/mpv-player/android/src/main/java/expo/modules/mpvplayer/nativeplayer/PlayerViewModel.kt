@@ -1583,6 +1583,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     override fun onSeekCompleted(requestId: Long, position: Double, duration: Double, cacheSeconds: Double) {
         if (!pendingSeekReport.acceptCompletion(requestId, position)) return
         reportPosition(position, duration, cacheSeconds, requestId)
+        // seekLocal published the requested target; the decoder landed here
+        // (mpv seeks to a keyframe), often within the drift republish's threshold.
+        if (!isTearingDown) onPlaybackStateSync?.invoke()
     }
 
     private fun reportPosition(position: Double, duration: Double, cacheSeconds: Double, requestId: Long?) {

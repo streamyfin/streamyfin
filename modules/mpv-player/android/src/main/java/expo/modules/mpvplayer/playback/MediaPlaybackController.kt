@@ -119,9 +119,16 @@ class MediaPlaybackController(
     private var publishedDurationMs = -1L
 
     // What the last published PlaybackState said, to detect seeks between ticks.
-    private var publishedPositionMs = 0L
+    internal var publishedPositionMs = 0L
+        private set
     private var publishedAtRealtime = 0L
     private var publishedSpeed = 0f
+    // A start, a resume or the end of a buffering is published from the
+    // position the player is asked to move from (a load's start position, the
+    // paused one), but its clock starts later and often elsewhere (the
+    // keyframe before a start position). The session extrapolates from the
+    // publish: the first tick that has moved off it is republished.
+    private var startedFromMs: Long? = null
 
     val sessionToken: MediaSession.Token? get() = mediaSession?.sessionToken
 
@@ -252,10 +259,16 @@ class MediaPlaybackController(
         val session = mediaSession ?: return
         val playing = target.isPlaying
         val published = buildPlaybackState()
+        val wasMoving = publishedSpeed > 0f
         session.setPlaybackState(published)
         publishedPositionMs = published.position
         publishedAtRealtime = SystemClock.elapsedRealtime()
         publishedSpeed = published.playbackSpeed
+        startedFromMs = when {
+            published.playbackSpeed == 0f -> null
+            !wasMoving -> published.position
+            else -> startedFromMs
+        }
 
         if (playing) {
             // Never play over whoever holds the focus (a call): refused,
@@ -309,7 +322,13 @@ class MediaPlaybackController(
         val expected = publishedPositionMs +
             ((SystemClock.elapsedRealtime() - publishedAtRealtime) * publishedSpeed).toLong()
         val actual = (target.positionSeconds * 1000).toLong()
-        if (abs(actual - expected) > POSITION_DRIFT_REPUBLISH_MS) updatePlaybackState()
+        val startedFrom = startedFromMs
+        if (startedFrom != null && actual != startedFrom) {
+            startedFromMs = null
+            updatePlaybackState()
+        } else if (abs(actual - expected) > POSITION_DRIFT_REPUBLISH_MS) {
+            updatePlaybackState()
+        }
     }
 
     fun updateMetadata() {
