@@ -55,6 +55,18 @@ interface UseDownloadEventHandlersProps {
 }
 
 /**
+ * Whether an event of `taskId` comes from another transfer than the one `record` waits for: the
+ * item was cancelled and started again before the first transfer reported back. A record still in
+ * the queue has no task id, only the cancel tells then.
+ */
+function isFromOtherTransfer(record: PendingDownload, taskId: number): boolean {
+  return (
+    isCancelledTransfer(taskId) ||
+    (record.taskId !== undefined && record.taskId !== taskId)
+  );
+}
+
+/**
  * Hook to set up download event listeners (progress, complete, error, started).
  *
  * Events are correlated by the `itemId` native echoes back from the metadata passed at enqueue
@@ -254,13 +266,10 @@ export function useDownloadEventHandlers({
         if (!itemId) return;
 
         const record = getPendingDownload(itemId);
-        // The record belongs to another transfer when it is waiting on a different task or file:
-        // the item was cancelled and started again before the first transfer reported back. A
-        // record still in the queue has no task id, only the cancel and the file tell then.
+        // The file tells too: another version of the item has a file of its own.
         const isStale =
           !!record &&
-          (isCancelledTransfer(event.taskId) ||
-            (record.taskId !== undefined && record.taskId !== event.taskId) ||
+          (isFromOtherTransfer(record, event.taskId) ||
             !isTransferOf(record, event.filePath));
         if (!record || isStale) {
           // Either the download was finalized before this event arrived (reconciliation does
@@ -350,7 +359,7 @@ export function useDownloadEventHandlers({
         if (!itemId) return;
 
         const record = getPendingDownload(itemId);
-        if (!record) return;
+        if (!record || isFromOtherTransfer(record, event.taskId)) return;
 
         // User-environment failures stay in the local log; the rest is
         // reported once per distinct error per session, however many queued

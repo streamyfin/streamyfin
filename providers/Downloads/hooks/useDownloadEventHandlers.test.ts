@@ -530,6 +530,40 @@ describe("a download that fails", () => {
     },
   );
 
+  // The item was cancelled and started again before the first transfer's error came in. Taken for
+  // the new download's, it removed its record and its files, and said it had failed.
+  it.each<[string, number, Partial<PendingDownload>]>([
+    ["waits in the queue", 26, { status: "queued", taskId: undefined }],
+    ["runs as another task", 27, { taskId: 28 }],
+  ])(
+    "leaves the new download alone when it %s and the cancelled one reports an error",
+    async (_, cancelledTaskId, restarted) => {
+      await start({ ...started, taskId: cancelledTaskId });
+      expect(mockCancelDownload).toHaveBeenCalledWith(cancelledTaskId);
+      const again = { ...record, ...restarted };
+      savePendingDownload(again);
+      fakeFiles.add(VIDEO);
+      const error = await listenerFor("error");
+
+      await error({ ...failed("HTTP error: 500"), taskId: cancelledTaskId });
+
+      expect(getPendingDownload("item-1")).toEqual(again);
+      expect(fakeFiles.deleted()).toEqual([]);
+      expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+    },
+  );
+
+  // Replaced without a cancel this session knows of, as after a relaunch.
+  it("leaves the record alone when another task than its own reports an error", async () => {
+    savePendingDownload({ ...record, taskId: 8 });
+    const error = await listenerFor("error");
+
+    await error(failed("HTTP error: 500"));
+
+    expect(getPendingDownload("item-1")).toMatchObject({ taskId: 8 });
+    expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+  });
+
   it("tells the user the server could not convert it", async () => {
     savePendingDownload({
       ...record,
