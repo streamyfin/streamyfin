@@ -7,6 +7,7 @@ import {
   isNativePlayerPresented,
 } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import {
   audioPanelUpAtom,
   playerPanelExpandedAtom,
@@ -47,9 +48,10 @@ export function PlayerPanelController() {
   latest.current = { kind, open };
 
   /** What the window that got too narrow put away, and the end of its closing. */
-  const putAway = useRef<{ kind: MiniPlayerKind; gone: Promise<void> } | null>(
-    null,
-  );
+  const putAway = useRef<{
+    kind: MiniPlayerKind | null;
+    gone: Promise<void>;
+  } | null>(null);
 
   // First: what opens below reads whether the panel fits.
   useEffect(() => {
@@ -60,14 +62,18 @@ export function PlayerPanelController() {
       if (!away) return;
       void away.gone.then(() => {
         const { kind, open } = latest.current;
-        if (kind === away.kind && store.get(playerPanelFitsAtom)) open(kind);
+        if (kind && kind === away.kind && store.get(playerPanelFitsAtom))
+          open(kind);
       });
       return;
     }
-    const { kind } = latest.current;
     const shown = store.get(playerPanelShownAtom);
     // Full screen stays through a rotation; closed upright, it comes back as a panel too.
-    if (!kind || !(shown || store.get(playerPanelExpandedAtom))) return;
+    if (!shown && !store.get(playerPanelExpandedAtom)) return;
+    // The remote's own, not the bar's: between two films the bar has nothing to show, or the music kept from before.
+    const kind = store.get(audioPlayerOpenAtom)
+      ? latest.current.kind
+      : "remoteVideo";
     const close = async () => {
       if (!shown) return;
       if (store.get(audioPanelUpAtom)) await closeAudioScreen(store);

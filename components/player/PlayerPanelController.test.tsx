@@ -7,6 +7,7 @@ import {
   loadBook,
   loadFilm,
   loadTrack,
+  players,
   resetPlayers,
 } from "@/test-utils/miniPlayer";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -221,6 +222,34 @@ describe("the iPad turned", () => {
     await turn(couched);
     expect(opened()).toEqual([{ shown: "remoteVideo" }]);
   });
+
+  // The bar has nothing to show between two films, with the remote still up: on its next episode, or a film on its way.
+  test.each<[string, () => void]>([
+    ["nothing", () => loadFilm({ phase: "ended" })],
+    [
+      "the music kept from before",
+      () => {
+        loadTrack();
+        players.live = false;
+      },
+    ],
+  ])(
+    "upright puts the remote away while the bar shows %s",
+    async (_label, given) => {
+      given();
+      await mount();
+      await act(async () => store.set(remotePanelUpAtom, true));
+      jest.mocked(openPlayerScreen).mockClear();
+
+      await turn(upright);
+      expect(mockPlayer.dismissals).toBe(1);
+
+      await act(async () => store.set(remotePanelUpAtom, false));
+      await turn(couched);
+      // What it showed is over: no other player takes its place.
+      expect(opened()).toEqual([]);
+    },
+  );
 
   // iOS turns the window both ways as the app leaves, for its pictures: the panel is still closing when it is couched again.
   test("turned back while the panel closes, it waits for it to be gone", async () => {
