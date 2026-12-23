@@ -51,19 +51,22 @@ export interface PageResults {
 /**
  * Without accents nor capitals, and an apostrophe or a hyphen as a space:
  * keyboards type a curly apostrophe where a text has a straight one. The
- * accents are #1664's filter.
+ * accents are #1664's filter, with Arabic's marks, which few type. Other
+ * scripts keep theirs: in Thai or Hindi they are vowels. Turkish's dotless i
+ * is an i, as its capital is.
  */
 const fold = (text: string): string =>
   text
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "")
     .toLowerCase()
+    .replace(/ı/g, "i")
     .replace(/['’‘ʼ`´\-‐‑–—]/g, " ")
     .trim();
 
-/** Whether a query is long enough to look for. */
+/** Whether a query is long enough to look for. A Korean syllable is one character, not its two or three letters. */
 export const isSearchable = (query: string): boolean =>
-  fold(query).length >= SETTINGS_SEARCH_MIN_LENGTH;
+  fold(query).normalize("NFC").length >= SETTINGS_SEARCH_MIN_LENGTH;
 
 type RowTexts = Pick<
   KeylessRow,

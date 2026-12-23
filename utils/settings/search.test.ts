@@ -54,12 +54,51 @@ describe("the search of the settings", () => {
     expect(found(query, { texts: FRENCH })).toContain(row);
   });
 
+  // Titles of the Arabic, Turkish and Korean catalogues.
+  const HOLD = "home.settings.gesture_controls.hold_to_speed";
+  const SIZE = "home.settings.subtitles.subtitle_size";
+  it.each([
+    [
+      "Arabic without its marks",
+      "المطول",
+      { [HOLD]: "الضغط المطوّل لتغيير السرعة" },
+      "enableHoldToSpeed",
+    ],
+    [
+      "Arabic with its marks",
+      "المطوّل",
+      { [HOLD]: "الضغط المطول لتغيير السرعة" },
+      "enableHoldToSpeed",
+    ],
+    [
+      "Turkish in small letters",
+      "altyazı boyutu",
+      { [SIZE]: "Altyazı Boyutu" },
+      "subtitleSize",
+    ],
+    [
+      "Turkish in capitals",
+      "ALTYAZI BOYUTU",
+      { [SIZE]: "Altyazı Boyutu" },
+      "subtitleSize",
+    ],
+    [
+      "Turkish with a dotted capital",
+      "İNDİRME",
+      { [SIZE]: "indirme" },
+      "subtitleSize",
+    ],
+    ["Korean", "크기", { [SIZE]: "자막 크기" }, "subtitleSize"],
+  ])("finds a text in %s", (_how, query, texts, row) => {
+    expect(found(query, { texts })).toContain(row);
+  });
+
   it("takes a hyphen for a space", () => {
     expect(found("auto play")).toContain("autoPlayNextEpisode");
     expect(found("auto-play")).toContain("autoPlayNextEpisode");
   });
 
-  it.each(["", "   ", "s", " s ", "l'", "-"])(
+  it.each(["", "   ", "s", " s ", "l'", "-", "é", "앱"])(
     "looks for nothing with %p",
     (query) => {
       expect(isSearchable(query)).toBe(false);
