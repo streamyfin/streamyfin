@@ -15,6 +15,7 @@ import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import expo.modules.mpvplayer.nativeplayer.RemoteTechnicalLineRecord
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -162,6 +163,34 @@ class AudioPlayerScreenTest {
         // The slots do not fit, or there is nothing to see here.
         assertTrue("scrolls", scroll.config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f)
         assertEquals(scroll.positionInRoot.y, texts.positionInRoot.y, 0.5f)
+    }
+
+    // Upright on the smallest phone with the text at 200 %, the artwork is at its minimum: the card in it showed two
+    // letters of its title and not one line.
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h640dp-port", fontScale = 2f)
+    fun theTechnicalInfoIsReadableOverASmallArtwork() {
+        session.viewModel.showTechnicalInfo = true
+        // The card up, the screen empties the lines and asks JS for them.
+        PlayerTestLooper.run()
+        session.update(config { technicalLines = listOf(line("Codec", "FLAC"), line("Bitrate", "980 kbps")) })
+        repeat(3) {
+            PlayerTestLooper.run()
+            root().measureAndLayoutForTest()
+        }
+
+        for (text in listOf("Technical Info", "Codec", "FLAC", "Bitrate", "980 kbps")) {
+            val node = textNode(text)
+            // What its parents leave of it is all of it.
+            assertEquals(text, node.size.height.toFloat(), node.boundsInRoot.height, 0.5f)
+            assertEquals(text, node.size.width.toFloat(), node.boundsInRoot.width, 0.5f)
+            assertTrue("$text has a size", node.size.height > 0 && node.size.width > 0)
+        }
+    }
+
+    private fun line(label: String, value: String) = RemoteTechnicalLineRecord().also {
+        it.label = label
+        it.value = value
     }
 
     // The sheet's Remote over a TV that plays something else: a film, while the music waits here.

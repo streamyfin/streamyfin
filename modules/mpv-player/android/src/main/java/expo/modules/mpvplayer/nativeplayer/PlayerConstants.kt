@@ -63,6 +63,10 @@ object PlayerConstants {
     // The remote screen draws the technical info panel within the artwork, this far from its edges.
     // iOS: PlayerConstants.remoteTechnicalInfoInset.
     const val REMOTE_TECHNICAL_INFO_INSET_DP = 8.0
+    // Under this much artwork, at the text's scale, the card has no room for its title and five lines: it goes to the
+    // middle of the screen (TechnicalInfoPlace). iOS: PlayerConstants.remoteTechnicalInfoMinArtworkWidth and Height.
+    const val REMOTE_TECHNICAL_INFO_MIN_ARTWORK_WIDTH_DP = 200.0
+    const val REMOTE_TECHNICAL_INFO_MIN_ARTWORK_HEIGHT_DP = 160.0
     // The technical info panel's width, the local player's and, at most, the remote screen's card over its artwork.
     // iOS: PlayerConstants.remoteTechnicalInfoMaxWidth (its local panel has its own).
     const val TECHNICAL_INFO_WIDTH_DP = 320.0

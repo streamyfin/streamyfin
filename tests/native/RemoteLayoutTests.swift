@@ -422,13 +422,37 @@ enum RemoteLayoutTests {
 		}
 	}
 
+	// Over the artwork while the title and five lines fit in it at the text size asked for, else in the middle of the
+	// screen. Its full width is always enough: a larger text only wraps.
+	static func theTechnicalInfoLeavesAnArtworkTooSmallForIt() {
+		let cases: [(Double, Double, Double, TechnicalInfoPlace)] = [
+			(312, 312, 1, .artwork), (200, 160, 1, .artwork), (199, 160, 1, .screen), (200, 159, 1, .screen),
+			(312, 312, 2, .screen), (340, 320, 2, .artwork),
+			// The artwork at its minimum.
+			(96, 96, 2, .screen),
+			// A smaller text is no reason to go under the plain size.
+			(180, 150, 0.85, .screen),
+		]
+		for (width, height, scale, expected) in cases {
+			let place = TechnicalInfoPlace.of(asked: true, failure: nil, room: (width, height), textScale: scale)
+			check(place == expected, "theTechnicalInfoLeavesAnArtworkTooSmallForIt: \(width) x \(height) at \(scale)")
+		}
+	}
+
 	// The technical info card waits under the veil, its text would mix with the message's, and is back by itself once the
-	// failure goes. The panel leaves it where it is; not asked for, it never shows.
-	static func theTechnicalInfoWaitsUnderTheVeilAndComesBack() {
-		let failures: [RemoteFailureLayout?] = [nil, .veil, .panel, nil]
-		let shown = failures.map { RemoteFailureLayout.showsTechnicalInfo(asked: true, failure: $0) }
-		check(shown == [true, false, true, true], "theTechnicalInfoWaitsUnderTheVeilAndComesBack: \(shown)")
-		check(!RemoteFailureLayout.showsTechnicalInfo(asked: false, failure: nil), "theTechnicalInfoWaitsUnderTheVeilAndComesBack: not asked")
+	// failure goes. The panel leaves it on the artwork; in the middle of the screen it would hide the panel and its
+	// button, so it waits there too. Not asked for, it never shows.
+	static func theTechnicalInfoWaitsForAFailureItWouldHide() {
+		func shown(_ side: Double) -> [TechnicalInfoPlace?] {
+			let failures: [RemoteFailureLayout?] = [nil, .veil, .panel, nil]
+			return failures.map { TechnicalInfoPlace.of(asked: true, failure: $0, room: (side, side), textScale: 1) }
+		}
+		check(shown(312) == [.artwork, nil, .artwork, .artwork], "theTechnicalInfoWaitsForAFailureItWouldHide: \(shown(312))")
+		check(shown(96) == [.screen, nil, nil, .screen], "theTechnicalInfoWaitsForAFailureItWouldHide: \(shown(96))")
+		check(
+			TechnicalInfoPlace.of(asked: false, failure: nil, room: (312, 312), textScale: 1) == nil,
+			"theTechnicalInfoWaitsForAFailureItWouldHide: not asked"
+		)
 	}
 
 	// The veil alone holds the contrast, WCAG's 4.5 for text, over a white image: before Android 12 nothing blurs it.
@@ -486,7 +510,8 @@ enum RemoteLayoutTests {
 		thePanelSaysAsMuchAsTheVeil()
 		theFailureMessageNeverShrinksUnderItsPlainSize()
 		theFailureKeepsClearOfTheSkipBand()
-		theTechnicalInfoWaitsUnderTheVeilAndComesBack()
+		theTechnicalInfoLeavesAnArtworkTooSmallForIt()
+		theTechnicalInfoWaitsForAFailureItWouldHide()
 		theVeilKeepsWhiteTextReadableOnAWhiteImage()
 		couchedTheTopBarsInkMeetsTheMargins()
 		couchedTheTitlesRiseOnlyIntoFreeRoom()

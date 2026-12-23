@@ -201,14 +201,39 @@ enum class RemoteFailureLayout {
                 VEIL
             }
 
-        /** The technical info card, once [asked] for, waits under a veil: the two texts would mix. [failure]: null when none. */
-        fun showsTechnicalInfo(asked: Boolean, failure: RemoteFailureLayout?): Boolean = asked && failure != VEIL
-
         /**
          * How far a message too long for its lines shrinks: from [scaled], its size at the phone's text size, down to
          * [size], its size at 100 %. 1 at 100 % and under: it keeps its size.
          */
         fun messageMinShare(size: Double, scaled: Double): Double = minOf(1.0, size / scaled)
+    }
+}
+
+/**
+ * Where the technical info card is drawn: over the artwork, or in the middle of the screen when the artwork has no room
+ * for it. Twin: TechnicalInfoPlace in RemoteLayout.swift.
+ */
+enum class TechnicalInfoPlace {
+    ARTWORK, SCREEN;
+
+    companion object {
+        /**
+         * Null while it is not [asked] for, or waits for a [failure] (null when none): under a veil the two texts would
+         * mix, and in the middle of the screen it would hide the panel. [room] is what it may take around the artwork.
+         */
+        fun of(asked: Boolean, failure: RemoteFailureLayout?, room: RemoteBox, textScale: Double): TechnicalInfoPlace? {
+            val scale = maxOf(1.0, textScale)
+            // The card is no wider in the middle of the screen: at that width the artwork will do, whatever the text.
+            val fullWidth = PlayerConstants.TECHNICAL_INFO_WIDTH_DP + 2 * PlayerConstants.REMOTE_TECHNICAL_INFO_INSET_DP
+            val fits = room.widthDp >= minOf(PlayerConstants.REMOTE_TECHNICAL_INFO_MIN_ARTWORK_WIDTH_DP * scale, fullWidth) &&
+                room.heightDp >= PlayerConstants.REMOTE_TECHNICAL_INFO_MIN_ARTWORK_HEIGHT_DP * scale
+            return when {
+                !asked || failure == RemoteFailureLayout.VEIL -> null
+                fits -> ARTWORK
+                failure != null -> null
+                else -> SCREEN
+            }
+        }
     }
 }
 

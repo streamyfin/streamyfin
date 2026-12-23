@@ -380,14 +380,38 @@ class RemoteLayoutTest {
         }
     }
 
-    // The technical info card waits under the veil, its text would mix with the message's, and is back by itself once
-    // the failure goes. The panel leaves it where it is; not asked for, it never shows.
+    // Over the artwork while the title and five lines fit in it at the text size asked for, else in the middle of the
+    // screen. Its full width is always enough: a larger text only wraps.
     @Test
-    fun theTechnicalInfoWaitsUnderTheVeilAndComesBack() {
-        val shown = listOf(null, RemoteFailureLayout.VEIL, RemoteFailureLayout.PANEL, null)
-            .map { RemoteFailureLayout.showsTechnicalInfo(asked = true, failure = it) }
-        assertEquals(listOf(true, false, true, true), shown)
-        assertEquals(false, RemoteFailureLayout.showsTechnicalInfo(asked = false, failure = null))
+    fun theTechnicalInfoLeavesAnArtworkTooSmallForIt() {
+        for ((room, scale, expected) in listOf(
+            Triple(RemoteBox(312.0, 312.0), 1.0, TechnicalInfoPlace.ARTWORK),
+            Triple(RemoteBox(200.0, 160.0), 1.0, TechnicalInfoPlace.ARTWORK),
+            Triple(RemoteBox(199.0, 160.0), 1.0, TechnicalInfoPlace.SCREEN),
+            Triple(RemoteBox(200.0, 159.0), 1.0, TechnicalInfoPlace.SCREEN),
+            Triple(RemoteBox(312.0, 312.0), 2.0, TechnicalInfoPlace.SCREEN),
+            Triple(RemoteBox(340.0, 320.0), 2.0, TechnicalInfoPlace.ARTWORK),
+            // 360 x 640 upright with the text at 200 %: the artwork is at its minimum.
+            Triple(RemoteBox(96.0, 96.0), 2.0, TechnicalInfoPlace.SCREEN),
+            // A smaller text is no reason to go under the plain size.
+            Triple(RemoteBox(180.0, 150.0), 0.85, TechnicalInfoPlace.SCREEN),
+        )) {
+            assertEquals("$room at $scale", expected, TechnicalInfoPlace.of(asked = true, failure = null, room, scale))
+        }
+    }
+
+    // The technical info card waits under the veil, its text would mix with the message's, and is back by itself once
+    // the failure goes. The panel leaves it on the artwork; in the middle of the screen it would hide the panel and
+    // its button, so it waits there too. Not asked for, it never shows.
+    @Test
+    fun theTechnicalInfoWaitsForAFailureItWouldHide() {
+        fun shown(room: RemoteBox) = listOf(null, RemoteFailureLayout.VEIL, RemoteFailureLayout.PANEL, null)
+            .map { TechnicalInfoPlace.of(asked = true, failure = it, room, textScale = 1.0) }
+        val large = TechnicalInfoPlace.ARTWORK
+        val small = TechnicalInfoPlace.SCREEN
+        assertEquals(listOf(large, null, large, large), shown(RemoteBox(312.0, 312.0)))
+        assertEquals(listOf(small, null, null, small), shown(RemoteBox(96.0, 96.0)))
+        assertEquals(null, TechnicalInfoPlace.of(asked = false, failure = null, RemoteBox(312.0, 312.0), textScale = 1.0))
     }
 
     // The veil alone holds the contrast, WCAG's 4.5 for text, over a white image: before Android 12 nothing blurs it.

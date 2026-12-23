@@ -19,6 +19,7 @@ struct RemotePlayerRootView: View {
 
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
 	private static let infoInset = CGFloat(PlayerConstants.remoteTechnicalInfoInset)
+	private static let infoScreenInset = CGFloat(PlayerConstants.remoteTechnicalInfoScreenInset)
 
 	/// What the TV does; read in the body, the screen follows each snapshot, the next episode and the engine's error.
 	private var model: RemoteScreenModel { screen.model }
@@ -44,11 +45,23 @@ struct RemotePlayerRootView: View {
 			let fitted = RemoteMetrics.imageSize(box: box, aspectRatio: viewModel.metadata?.artworkAspectRatio)
 			let beside = RemoteMetrics.besideWidth(layout: layout, width: width).map { CGFloat($0) }
 			let arrangement = RemoteArrangement.of(layout)
-			// The panel's room: couched the whole half, it centers on the image there; else the image.
-			let infoWidth = (layout == .landscape ? beside ?? 0 : artwork.width) - 2 * Self.infoInset
+			// A failure is said on the image, or on a panel of its own when the image is too small.
+			let failureLayout = model.failure.map { _ in
+				RemoteFailureLayout.of(imageWidth: fitted.width, imageHeight: fitted.height)
+			}
+			// The card's room: couched the whole half, it centers on the image there; else the image.
+			let infoRoom = layout == .landscape
+				? (width: Double(beside ?? 0), height: height - (topBarHeight ?? PlayerConstants.remoteButtonSmall))
+				: (width: box.width, height: box.height)
+			// Its text keeps its size here, whatever the text size asked for.
+			let infoPlace = TechnicalInfoPlace.of(
+				asked: technicalInfoVisible, failure: failureLayout, room: infoRoom, textScale: 1
+			)
+			let infoWidth = CGFloat(infoRoom.width) - 2 * Self.infoInset
 			let slots = Slots(
 				layout: layout, artwork: artwork, image: CGSize(width: fitted.width, height: fitted.height),
-				infoWidth: max(min(TechnicalInfoOverlay.compactMaxWidth, infoWidth), 0)
+				infoWidth: max(min(TechnicalInfoOverlay.compactMaxWidth, infoWidth), 0),
+				failureLayout: failureLayout, infoPlace: infoPlace
 			)
 
 			VStack(spacing: 0) {
@@ -110,6 +123,17 @@ struct RemotePlayerRootView: View {
 				ForEach(arrangement.bottom, id: \.self) { slot($0, slots) }
 			}
 			.padding(.horizontal, Self.padding)
+			// In the middle of the screen, over the controls, when the artwork has no room for it.
+			.overlay {
+				if infoPlace == .screen {
+					TechnicalInfoOverlay(
+						viewModel: viewModel,
+						compactWidth: max(min(TechnicalInfoOverlay.compactMaxWidth, proxy.size.width - 2 * Self.infoScreenInset), 0),
+						reportsShown: false
+					)
+					.padding(.vertical, Self.infoScreenInset)
+				}
+			}
 		}
 		.onPreferenceChange(RemoteTopBarHeightKey.self) { topBarHeight = $0 > 0 ? Double($0) : nil }
 		.onPreferenceChange(RemoteTitlesExtraKey.self) { titlesExtra = Double($0) }
@@ -159,13 +183,15 @@ struct RemotePlayerRootView: View {
 
 	private var technicalInfoVisible: Bool { viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo }
 
-	/// What the slots are drawn at: the layout, the artwork's box, the image within it, and the technical info card's
-	/// width.
+	/// What the slots are drawn at: the layout, the artwork's box, the image within it, the technical info card's width
+	/// over it, where a failure is said and where the card is.
 	private struct Slots {
 		let layout: RemoteLayout
 		let artwork: CGSize
 		let image: CGSize
 		let infoWidth: CGFloat
+		let failureLayout: RemoteFailureLayout?
+		let infoPlace: TechnicalInfoPlace?
 	}
 
 	/// One slot, alone in its place: the column, the side or the bottom band. The top bar draws its own three.
@@ -178,13 +204,10 @@ struct RemotePlayerRootView: View {
 		case .header:
 			RemoteHeader(viewModel: viewModel, screen: screen, model: model)
 		case .artwork:
-			// A failure is said here, whatever the TV does, with Play here when it offers it: over the image, or on a panel
-			// of its own when the image is too small.
+			// A failure is said here, whatever the TV does, with Play here when it offers it.
 			let failure = model.failure
 			let playHere = model.canPlayHere ? viewModel.str("playHere", "Play on this device") : nil
-			let failureLayout = failure.map { _ in
-				RemoteFailureLayout.of(imageWidth: slots.image.width, imageHeight: slots.image.height)
-			}
+			let failureLayout = slots.failureLayout
 			let veiled = failureLayout == .veil
 			let skipRoom = model.showsSkip && RemoteSkipBanner.shows(viewModel)
 				? failureLayout?.skipBandRoom(artworkHeight: artwork.height, imageHeight: slots.image.height) ?? 0 : 0
@@ -199,7 +222,7 @@ struct RemotePlayerRootView: View {
 					.overlay { if model.seekEnabled && screen.audio?.skipsByAction != true { artworkTaps } }
 				// Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
 				// over it. It waits under a failure's veil.
-				if RemoteFailureLayout.showsTechnicalInfo(asked: technicalInfoVisible, failure: failureLayout) {
+				if slots.infoPlace == .artwork {
 					TechnicalInfoOverlay(viewModel: viewModel, compactWidth: slots.infoWidth, reportsShown: false)
 						.padding(Self.infoInset)
 						.frame(width: couched ? nil : artwork.width, height: couched ? nil : artwork.height)

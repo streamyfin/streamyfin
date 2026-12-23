@@ -70,11 +70,13 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenModel
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot
 import expo.modules.mpvplayer.nativeplayer.remote.TargetLabel
+import expo.modules.mpvplayer.nativeplayer.remote.TechnicalInfoPlace
 import expo.modules.mpvplayer.nativeplayer.ui.DoubleTapSeekPill
 import expo.modules.mpvplayer.nativeplayer.ui.EpisodeListSheet
 import expo.modules.mpvplayer.nativeplayer.ui.LocalPlayerActiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
 import expo.modules.mpvplayer.nativeplayer.ui.SubtitleSearchSheet
+import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoLayer
 import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoOverlay
 import expo.modules.mpvplayer.nativeplayer.ui.remoteImageHeaders
 import kotlin.math.floor
@@ -123,6 +125,23 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                 .artworkBox(layout, width, height, fontScale, viewModel.metadata?.artworkAspectRatio, topBarHeight, titlesExtra)
                 .let { DpSize(it.widthDp.dp, it.heightDp.dp) }
             val arrangement = RemoteArrangement.of(layout)
+            // A failure is said on the image, or on a panel of its own when the image is too small.
+            val image = RemoteMetrics.imageSize(
+                RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble()),
+                viewModel.metadata?.artworkAspectRatio,
+            )
+            val failureLayout = model.failure?.let { RemoteFailureLayout.of(image.widthDp, image.heightDp) }
+            // Couched, the card centers on the image within the whole half, wider than a poster.
+            val infoRoom = if (layout == RemoteLayout.LANDSCAPE) {
+                RemoteBox(
+                    RemoteMetrics.besideWidth(layout, width) ?: 0.0,
+                    height - (topBarHeight ?: PlayerConstants.REMOTE_BUTTON_SMALL_DP),
+                )
+            } else {
+                RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble())
+            }
+            val infoPlace = TechnicalInfoPlace.of(technicalInfoShown, failureLayout, infoRoom, fontScale)
+            val art = ArtworkSlot(artwork, DpSize(image.widthDp.dp, image.heightDp.dp), failureLayout, infoPlace)
 
             Column(
                 modifier = Modifier
@@ -145,7 +164,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         // A width, not a weight: weighed against the column's, the share would be of the row.
                         val besideWidth = RemoteMetrics.besideWidth(layout, width)?.let { Modifier.width(it.dp) } ?: Modifier
                         Box(besideWidth.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            Slot(slot, viewModel, screen, model, layout, artwork)
+                            Slot(slot, viewModel, screen, model, layout, art)
                         }
                         if (layout == RemoteLayout.LANDSCAPE) Spacer(Modifier.width(RemoteMetrics.landscapeGutter(width).dp))
                     }
@@ -184,7 +203,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                                     val lifted = layout == RemoteLayout.LANDSCAPE && slot == RemoteSlot.TITLES
                                     val lift = if (lifted) Modifier.capsAtTop(liftRoom) else Modifier
                                     Box(lift.onSizeChanged { slotHeights[slot] = it.height }) {
-                                        Slot(slot, viewModel, screen, model, layout, artwork) { titlesExtra = it }
+                                        Slot(slot, viewModel, screen, model, layout, art) { titlesExtra = it }
                                     }
                                 }
                                 if (arrangement.column.size in arrangement.spaces) Spacer(Modifier.weight(1f))
@@ -193,8 +212,11 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                     }
                 }
 
-                arrangement.bottom.forEach { slot -> Slot(slot, viewModel, screen, model, layout, artwork) }
+                arrangement.bottom.forEach { slot -> Slot(slot, viewModel, screen, model, layout, art) }
             }
+
+            // In the middle of the screen, over the controls, when the artwork has no room for it.
+            if (infoPlace == TechnicalInfoPlace.SCREEN) TechnicalInfoLayer(viewModel, compact = true, reportsShown = false)
 
             // Over the top bar, not in the column: showing it moves nothing.
             RemoteVolumeIndicator(screen.volumeIndicator, Modifier.align(Alignment.TopCenter))
@@ -229,6 +251,14 @@ private fun targetLabel(viewModel: PlayerViewModel, model: RemoteScreenModel): S
 internal fun seekPillAlignment(forward: Boolean): Alignment =
     if (forward) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
 
+/** What the artwork's slot draws: its box, the image within it, where a failure is said and where the technical info is. */
+private data class ArtworkSlot(
+    val box: DpSize,
+    val image: DpSize,
+    val failureLayout: RemoteFailureLayout?,
+    val infoPlace: TechnicalInfoPlace?,
+)
+
 /** One slot, alone in its place: the column, the side or the bottom band. The top bar draws its own three. */
 @Composable
 private fun Slot(
@@ -237,7 +267,7 @@ private fun Slot(
     screen: RemoteScreenState,
     model: RemoteScreenModel,
     layout: RemoteLayout,
-    artwork: DpSize,
+    art: ArtworkSlot,
     onTitlesExtra: (Double) -> Unit = {},
 ) {
     val targetName = targetLabel(viewModel, model)
@@ -252,14 +282,11 @@ private fun Slot(
                 RemoteLayout.LANDSCAPE -> Modifier.fillMaxSize()
             },
         ) {
-            // On the image, not its square: a poster is narrower, a wide image shorter.
-            val box = RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble())
-            val image = RemoteMetrics.imageSize(box, viewModel.metadata?.artworkAspectRatio).let { DpSize(it.widthDp.dp, it.heightDp.dp) }
-            // A failure is said here, whatever the TV does, with Play here when it offers it: over the image, or on a
-            // panel of its own when the image is too small.
+            // The bands lie on the image, not its square: a poster is narrower, a wide image shorter.
+            val (artwork, image, failureLayout, infoPlace) = art
+            // A failure is said here, whatever the TV does, with Play here when it offers it.
             val failure = model.failure
             val playHere = viewModel.strings.get("playHere", "Play on this device").takeIf { model.canPlayHere }
-            val failureLayout = failure?.let { RemoteFailureLayout.of(image.width.value.toDouble(), image.height.value.toDouble()) }
             val veiled = failureLayout == RemoteFailureLayout.VEIL
             val skipRoom = failureLayout?.takeIf { model.showsSkip && skipBannerShows(viewModel) }
                 ?.skipBandRoom(artwork.height.value.toDouble(), image.height.value.toDouble()) ?: 0.0
@@ -272,7 +299,7 @@ private fun Slot(
             RemoteArtwork(viewModel, artwork, image, veiled, screen.audio?.emptyArtwork, screen.imageHeaders, Modifier.align(place).then(taps))
             // Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
             // over it. Touches on the card stay on it. It waits under a failure's veil.
-            if (RemoteFailureLayout.showsTechnicalInfo(viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo, failureLayout)) {
+            if (infoPlace == TechnicalInfoPlace.ARTWORK) {
                 Box(
                     (if (couched) Modifier.matchParentSize() else Modifier.size(artwork))
                         .padding(PlayerConstants.REMOTE_TECHNICAL_INFO_INSET_DP.dp),

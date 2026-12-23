@@ -40,6 +40,12 @@ enum PlayerConstants {
 	/// The remote screen draws the technical info panel within the artwork, this far from its edges.
 	/// Android: REMOTE_TECHNICAL_INFO_INSET_DP.
 	static let remoteTechnicalInfoInset: Double = 8
+	/// Under this much artwork, at the text's scale, the card has no room for its title and five lines: it goes to the
+	/// middle of the screen (TechnicalInfoPlace), this far from its edges.
+	/// Android: REMOTE_TECHNICAL_INFO_MIN_ARTWORK_*_DP, and TechnicalInfoLayer's margin.
+	static let remoteTechnicalInfoMinArtworkWidth: Double = 200
+	static let remoteTechnicalInfoMinArtworkHeight: Double = 160
+	static let remoteTechnicalInfoScreenInset: Double = 16
 	/// The remote screen's technical info card is at most this wide, Android's panel; the local panel has its own.
 	/// Android: TECHNICAL_INFO_WIDTH_DP.
 	static let remoteTechnicalInfoMaxWidth: Double = 320

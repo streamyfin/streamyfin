@@ -191,15 +191,32 @@ enum RemoteFailureLayout: Equatable {
 		return roomy ? .veil : .panel
 	}
 
-	/// The technical info card, once `asked` for, waits under a veil: the two texts would mix. `failure`: nil when none.
-	static func showsTechnicalInfo(asked: Bool, failure: RemoteFailureLayout?) -> Bool {
-		asked && failure != .veil
-	}
-
 	/// How far a message too long for its lines shrinks: from `scaled`, its size at the phone's text size, down to
 	/// `size`, its size at 100 %. 1 at 100 % and under: it keeps its size.
 	static func messageMinShare(size: Double, scaled: Double) -> Double {
 		min(1, size / scaled)
+	}
+}
+
+/// Where the technical info card is drawn: over the artwork, or in the middle of the screen when the artwork has no room
+/// for it. Twin: TechnicalInfoPlace in RemoteLayout.kt.
+enum TechnicalInfoPlace: Equatable {
+	case artwork
+	case screen
+
+	/// Nil while it is not `asked` for, or waits for a `failure` (nil when none): under a veil the two texts would mix,
+	/// and in the middle of the screen it would hide the panel. `room` is what it may take around the artwork.
+	static func of(
+		asked: Bool, failure: RemoteFailureLayout?, room: (width: Double, height: Double), textScale: Double
+	) -> TechnicalInfoPlace? {
+		guard asked, failure != .veil else { return nil }
+		let scale = max(1, textScale)
+		// The card is no wider in the middle of the screen: at that width the artwork will do, whatever the text.
+		let fullWidth = PlayerConstants.remoteTechnicalInfoMaxWidth + 2 * PlayerConstants.remoteTechnicalInfoInset
+		let fits = room.width >= min(PlayerConstants.remoteTechnicalInfoMinArtworkWidth * scale, fullWidth)
+			&& room.height >= PlayerConstants.remoteTechnicalInfoMinArtworkHeight * scale
+		if fits { return .artwork }
+		return failure == nil ? .screen : nil
 	}
 }
 
