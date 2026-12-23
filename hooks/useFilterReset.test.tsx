@@ -13,6 +13,7 @@ import {
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -30,7 +31,7 @@ const renderReset = async (
   defaultSortBy?: SortByOption,
 ) => {
   const { result } = await renderHook(
-    () => useFilterReset("movies", defaultSortBy),
+    () => useFilterReset("movies", sortOptionsFor("movies"), defaultSortBy),
     {
       wrapper: ({ children }: { children: React.ReactNode }) => (
         <JotaiProvider store={store}>{children}</JotaiProvider>
@@ -148,4 +149,17 @@ describe("a playlist's baseline sort", () => {
     expect(store.get(sortByAtom)).toEqual([SortByOption.Default]);
     expect(result.current.hasActiveFilters).toBe(false);
   });
+});
+
+test.each([
+  // The list falls back to Name, A to Z: there is nothing on screen to reset.
+  [SortByOption.Studio, false],
+  [SortByOption.PremiereDate, true],
+])("a descending %s sort shows the reset: %s", async (sortBy, shown) => {
+  const store = libraryStore();
+  store.set(sortByAtom, [sortBy]);
+  store.set(sortOrderAtom, [SortOrderOption.Descending]);
+  const result = await renderReset(store);
+
+  expect(result.current.hasActiveFilters).toBe(shown);
 });

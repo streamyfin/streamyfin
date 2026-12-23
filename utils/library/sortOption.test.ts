@@ -1,6 +1,8 @@
-import { SortByOption, sortOptionsFor } from "@/utils/atoms/filters";
+import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
+import { sortOptionsFor } from "./librarySortOptions";
 import {
   defaultSortFor,
+  resolveSort,
   resolveSortKey,
   shouldSelectPlaylistDefault,
 } from "./sortOption";
@@ -14,13 +16,13 @@ describe("resolveSortKey", () => {
     ).toBe(SortByOption.PremiereDate);
   });
 
-  // The shared sort atom can hold the Shows-only key when a collection opens,
-  // and the shared list has no label for it (an empty chip on TV).
+  // The shared sort atom can hold the episode date when another library opens,
+  // and a list without it has no label for it (an empty chip on TV).
   test("falls back to Name for a key carried over from a Shows library", () => {
     expect(
       resolveSortKey(
         SortByOption.DateLastContentAdded,
-        sortOptionsFor(undefined),
+        sortOptionsFor("boxsets"),
       ),
     ).toBe(SortByOption.SortName);
   });
@@ -88,5 +90,35 @@ describe("shouldSelectPlaylistDefault", () => {
     ["already sorts by something else", { current: SortByOption.Runtime }],
   ])("does nothing when the page %s", (_name, change) => {
     expect(shouldSelectPlaylistDefault({ ...pristine, ...change })).toBe(false);
+  });
+});
+
+describe("resolveSort", () => {
+  const options = sortOptionsFor("movies");
+
+  test("keeps a sort the list offers, with its order", () => {
+    const selection = {
+      sortBy: [SortByOption.PremiereDate],
+      sortOrder: [SortOrderOption.Descending],
+    };
+    // The same object: the library screen keys its memos on it.
+    expect(resolveSort(selection, options)).toBe(selection);
+  });
+
+  test("lists by name from A to Z in place of one it does not", () => {
+    expect(
+      resolveSort(
+        {
+          sortBy: [SortByOption.Studio],
+          sortOrder: [SortOrderOption.Descending],
+          genres: ["Drama"],
+        },
+        options,
+      ),
+    ).toEqual({
+      sortBy: ["SortName"],
+      sortOrder: ["Ascending"],
+      genres: ["Drama"],
+    });
   });
 });

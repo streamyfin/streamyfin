@@ -16,12 +16,30 @@ const section = (source: string, start: string, end: string) =>
   source.split(start, 2)[1]?.split(end, 1)[0] ?? "";
 
 // Comments quote the code they explain, so the specs that look for a word
-// (guard, return, var) read the source without them.
-const withoutComments = (source: string) => source.replace(/\/\/.*$/gm, "");
+// (guard, return, var) read the source without them. Strings are matched first
+// and kept: an address holds a "//". Swift block comments nest, once here.
+const withoutComments = (source: string) =>
+  source.replace(
+    /("(?:\\.|[^"\\\n])*")|\/\/.*$|\/\*(?:\/\*[\s\S]*?\*\/|[\s\S])*?\*\//gm,
+    (_, string?: string) => string ?? "",
+  );
 
-const rendererSource = sourceOf("MPVLayerRenderer.swift");
+const rendererSource = withoutComments(sourceOf("MPVLayerRenderer.swift"));
 const engineSource = withoutComments(sourceOf("PlayerEngine.swift"));
 const sessionSource = withoutComments(sourceOf("PlayerAudioSession.swift"));
+const audioEngineSource = withoutComments(sourceOf("Audio/AudioEngine.swift"));
+
+describe("withoutComments", () => {
+  test.each([
+    ["a(); // b()\nc()", "a(); \nc()"],
+    ["a() /* b()\n c() */ d()", "a()  d()"],
+    ["a() /* b() /* c() */ d() */ e()", "a()  e()"],
+    ['open("https://x/*y") // z', 'open("https://x/*y") '],
+    ['log("\\"// kept") /* z */', 'log("\\"// kept") '],
+  ])("%j", (source, code) => {
+    expect(withoutComments(source)).toBe(code);
+  });
+});
 
 describe("iOS audio session", () => {
   test("only PlayerAudioSession changes the session", () => {
@@ -93,6 +111,66 @@ describe("iOS audio session", () => {
     );
   });
 
+  // The movie mode's signal processing all but cancels the volume on wired
+  // headphones: on an iPhone 13 mini (iOS 27.2.1) with EarPods the system
+  // volume went from 5 to 100 % and the sound stayed about as loud.
+  test("only a video on tvOS plays in the movie mode", () => {
+    const mode = section(
+      sessionSource,
+      "\tprivate static func mode(for purpose: Purpose) -> AVAudioSession.Mode {",
+      "\n\t}\n",
+    );
+
+    expect(mode).toMatch(
+      /case \.video:\s*#if os\(tvOS\)\s*return \.moviePlayback\s*#else\s*return \.default\s*#endif\s*case /,
+    );
+    expect(mode).toMatch(/case \.music: return \.default\s/);
+    expect(mode).toMatch(/case \.spokenAudio: return \.spokenAudio\s/);
+    expect(sessionSource.match(/\.moviePlayback/g)).toHaveLength(1);
+    expect(sessionSource).toMatch(
+      /setCategory\(\.playback, mode: Self\.mode\(for: purpose\), policy: \.longFormAudio/,
+    );
+  });
+
+  // mpv sets the movie mode and mixing back each time it opens its audio
+  // output. A file that swaps in at another sample rate reopens it without
+  // "current-ao" changing, so only the event mpv sends for it will do.
+  test("the session is applied again whenever mpv reopens its audio output", () => {
+    const reconfig = section(
+      rendererSource,
+      "case MPV_EVENT_AUDIO_RECONFIG:",
+      "case MPV_EVENT_",
+    );
+    const notify = section(
+      rendererSource,
+      "    private func notifyAudioOutputOpened() {",
+      "\n    }\n",
+    );
+
+    // Both whole: an output with a name always reaches the delegate.
+    expect(reconfig).toMatch(/^\s*notifyAudioOutputOpened\(\)\s*$/);
+    expect(notify).toMatch(
+      /^\s*guard let handle = mpv,\s*let aoName = getStringProperty\(handle: handle, name: "current-ao"\) else \{ return \}\s*print\("[^"\n]*"\)\s*DispatchQueue\.main\.async \{ \[weak self\] in\s*guard let self else \{ return \}\s*self\.delegate\?\.renderer\(self, didSelectAudioOutput: aoName\)\s*\}\s*$/,
+    );
+    // An observed property is followed by its format, a read one is not.
+    expect(rendererSource).not.toMatch(/"current-ao"\s*,/);
+  });
+
+  // mpv sends the same event when a filter changes (dialogue boost) and the
+  // output stays open. On a paused video that took the session back, and
+  // stopped the app that was playing. play() asks for it again anyway.
+  test("the video engine takes the session back only while play is asked", () => {
+    const didSelect = section(
+      engineSource,
+      "\tfunc renderer(_: MPVLayerRenderer, didSelectAudioOutput ",
+      "\n\t}\n",
+    );
+
+    expect(didSelect).toMatch(
+      /^[^\n]*\{\s*print\("[^"\n]*"\)\s*guard intendedPlayState else \{ return \}\s*activateAudioSession \{ \[weak self\] in\s*guard let self, !self\.isShutDown else \{ return \}\s*self\.syncNowPlaying\(isPlaying: self\.intendedPlayState\)\s*\}\s*$/,
+    );
+  });
+
   test("the session is settled before mpv is told to load", () => {
     const load = section(
       rendererSource,
@@ -113,6 +191,29 @@ describe("iOS audio session", () => {
     expect(play).toMatch(
       /waitForPendingChanges\(\)[\s\S]*setProperty\(name: "pause", value: "no"\)/,
     );
+  });
+
+  // Each time mpv opens its audiounit output, it sets the session up itself:
+  // playback with MixWithOthers, in moviePlayback mode (ao_audiounit.m, mpv
+  // 0.41, as the MPVKit 0.41.0-av5 build ships it). A mixable session never
+  // makes the app the Now Playing app. At the first start after a launch, a
+  // headset press then went to the app that played before, and both played
+  // at once (#442). A book started after a stop and paused in the app left no
+  // player on the lock screen. The engine applied its session before the load
+  // only, and the output undid it. Taken back only while play is asked, so a
+  // load that stays paused does not stop other apps. Not waited on: the
+  // output is already open, and the engine queue carries the lock screen's
+  // commands.
+  test("the audio engine takes the session back when mpv reconfigures its audio while playing", () => {
+    const reconfig = section(
+      audioEngineSource,
+      "case MPV_EVENT_AUDIO_RECONFIG:",
+      "\n\t\tcase ",
+    );
+
+    expect(reconfig).toMatch(/guard core\.playWhenReady else \{ return \}/);
+    expect(reconfig).toMatch(/PlayerAudioSession\.shared\.activate\(for: /);
+    expect(reconfig).not.toMatch(/waitForPendingChanges/);
   });
 
   test("the route log reads the session off the main thread", () => {

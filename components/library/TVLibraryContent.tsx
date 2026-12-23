@@ -53,7 +53,6 @@ import {
   type FilterByOption,
   type SortByOption,
   type SortOrderOption,
-  sortOptionsFor,
   sortOrderOptions,
   type useFilterOptions,
 } from "@/utils/atoms/filters";
@@ -68,6 +67,7 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
 import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
 import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
 import { withSelectedRatings } from "@/utils/library/officialRatings";
 import { defaultSortFor } from "@/utils/library/sortOption";
@@ -312,6 +312,7 @@ export function TVLibraryContent({
   // used to be reset on neither).
   const { hasActiveFilters, resetAllFilters } = useFilterReset(
     libraryId,
+    sortOptions,
     defaultSortFor(library?.Type === "Playlist"),
   );
 

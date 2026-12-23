@@ -29,6 +29,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   PLAYBACK_BITRATES,
   toBitrateRequest,
@@ -70,6 +71,7 @@ import { buildSubtitleStyle } from "@/utils/subtitles/subtitleStyle";
 import {
   buildAudioMenu,
   buildSubtitleMenu,
+  burnedInDownloadSubtitle,
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
 import { ticksToSeconds } from "@/utils/time";
@@ -100,6 +102,8 @@ export interface NativePlayerSessionSeed {
    * old enough.
    */
   bitrateValue: BitrateRequest;
+  /** The stream was asked for as the original file, see `forcesOriginalFile`. */
+  forceOriginal: boolean;
   /**
    * The cap the stream was asked at, Auto's measure included; none for Max
    * or offline. A re-negotiation of the same item at the same quality reuses
@@ -137,6 +141,7 @@ export const buildNativePlayerStrings = (
   segmentSkippedCommercial: t(SEGMENT_SKIPPED_KEY.Commercial),
   segmentSkippedPreview: t(SEGMENT_SKIPPED_KEY.Preview),
   nextEpisode: t("player.next_episode"),
+  previousEpisode: t("player.previous_episode"),
   playNow: t("common.play"),
   cancel: t("common.cancel"),
   episodes: t("common.episodes"),
@@ -153,6 +158,8 @@ export const buildNativePlayerStrings = (
   subtitleSize: t("player.menu.subtitle_scale"),
   zoomToFill: t("player.zoom_to_fill"),
   pictureInPicture: t("player.picture_in_picture"),
+  // Where the video was, while an external display plays it (iOS).
+  playingOnExternalDisplay: t("player.playing_on_external_display"),
   subtitleSync: t("player.subtitle_sync"),
   audioSync: t("player.audio_sync"),
   volumeBoost: t("player.volume_boost"),
@@ -351,6 +358,8 @@ export const buildTrackMenus = (options: {
   offLabel: string;
   /** Localized tag for the original-language audio track. */
   originalLabel: string;
+  /** Localized label of the subtitle a transcoded download burned in. */
+  burnedInLabel: (subtitle: string) => string;
   /** The localized name of a quality (`bitrateLabel`). */
   qualityLabel: (bitrate: Bitrate) => string;
   /** The quality the stream plays at, marked in the quality menu. */
@@ -394,6 +403,15 @@ export const buildTrackMenus = (options: {
       selectedIndex: options.subtitleIndex,
       offLabel: options.offLabel,
       isTranscoding,
+      offline: options.offline,
+      // The same burned-in row as the JS player's menu.
+      offlineTranscoded: offlineTranscoded
+        ? {
+            burnedInIndex:
+              options.downloadedItem?.userData?.subtitleStreamIndex,
+          }
+        : undefined,
+      burnedInLabel: options.burnedInLabel,
       formatLabel: menuLabel,
       localSubs: options.localSubtitle
         ? // The native session carries at most one sidecar, so it always occupies
@@ -481,6 +499,8 @@ export async function buildNativePlayerConfig(params: {
   originalLabel: string;
   /** The name of a quality, finished in JS for the same reason. */
   qualityLabel: (bitrate: Bitrate) => string;
+  /** The label of a subtitle a download burned in, finished in JS too. */
+  burnedInLabel: (subtitle: string) => string;
   /** The words of the track rows' detail lines, finished in JS for the same reason. */
   trackTags: TrackTags;
   /** Skip the item refetch when the caller already has it (episode switch). */
@@ -532,17 +552,23 @@ export async function buildNativePlayerConfig(params: {
   // playMedia({ itemId }) — would otherwise fall through to the server's
   // defaults, silently bypassing the per-series memory and the language
   // preferences. Offline, the download record outranks any such resolution.
-  const { audioIndex, subtitleIndex } = resolveTrackIndexes({
-    item,
-    settings,
-    offline,
-    downloaded: downloadedItem?.userData,
-    requested: {
-      audioIndex: req.audioIndex,
-      subtitleIndex: req.subtitleIndex,
-      mediaSourceId: req.mediaSourceId,
-    },
-  });
+  const { audioIndex, subtitleIndex: resolvedSubtitleIndex } =
+    resolveTrackIndexes({
+      item,
+      settings,
+      offline,
+      downloaded: downloadedItem?.userData,
+      requested: {
+        audioIndex: req.audioIndex,
+        subtitleIndex: req.subtitleIndex,
+        mediaSourceId: req.mediaSourceId,
+      },
+    });
+  // A subtitle burned into the download shows whatever was asked for (the next
+  // episode asks by language): another one would draw over it, with no row left
+  // in the menu to turn it off.
+  const subtitleIndex =
+    burnedInDownloadSubtitle(downloadedItem)?.Index ?? resolvedSubtitleIndex;
   // A request that names no quality (a Play command from another client, a
   // Top Shelf tile, a SyncPlay group) plays at the default one, but for Live
   // TV, which plays uncapped.
@@ -550,6 +576,8 @@ export async function buildNativePlayerConfig(params: {
     liveTvBitrateRequest(item, req.bitrateValue),
     settings.defaultBitrate,
   );
+  const forceOriginal =
+    !offline && forcesOriginalFile(bitrateValue, settings, item);
   // The decoding engine — device profile and config must agree on it (see
   // getActivePlayerType).
   const engine = getActivePlayerType(settings);
@@ -586,10 +614,12 @@ export async function buildNativePlayerConfig(params: {
       maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
+      forceOriginal,
       deviceProfile: generateDeviceProfile({
         player: engine,
         audioMode: settings.audioTranscodeMode,
       }),
+      player: engine,
     });
     if (!res?.url || !res.mediaSource || !res.sessionId) return null;
     stream = {
@@ -758,6 +788,7 @@ export async function buildNativePlayerConfig(params: {
       downloadedItem,
       offLabel: strings.off ?? "None",
       originalLabel: params.originalLabel,
+      burnedInLabel: params.burnedInLabel,
       qualityLabel: params.qualityLabel,
       bitrateValue,
       trackTags: params.trackTags,
@@ -824,6 +855,7 @@ export async function buildNativePlayerConfig(params: {
       stream,
       mediaSourceId: req.mediaSourceId ?? mediaSource.Id ?? undefined,
       bitrateValue,
+      forceOriginal,
       maxStreamingBitrate,
       audioIndex,
       subtitleIndex,

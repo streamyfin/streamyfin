@@ -57,8 +57,12 @@ export const usePlayMedia = () => {
   const router = useRouter();
   const { settings } = useSettings();
   const setShuffleQueue = useSetAtom(shuffleQueueAtom);
-  const { presentFromRequest } = useNativePlayer();
-  const syncPlay = useSyncPlay();
+  const { presentFromRequest, returnToPlayer, closePictureInPicture } =
+    useNativePlayer();
+  const currentSyncPlay = useSyncPlay();
+  // Read when a play starts, which can be after its caller waited for something, a group left or joined meanwhile.
+  const syncPlayRef = useRef(currentSyncPlay);
+  syncPlayRef.current = currentSyncPlay;
   const { t } = useTranslation();
 
   // False once the screen that asked for the play is gone.
@@ -85,6 +89,7 @@ export const usePlayMedia = () => {
 
       const isLive = isLiveTvItem(options?.item);
 
+      const syncPlay = syncPlayRef.current;
       if (syncPlay.enabled) {
         if (req.offline || isLive) {
           Alert.alert(t("syncplay.title"), t("syncplay.online_video_only"));
@@ -98,16 +103,19 @@ export const usePlayMedia = () => {
             : syncPlay.playlist.find((entry) => entry.ItemId === req.itemId);
           if (queued) {
             await syncPlay.requestPlaylistItem(queued.PlaylistItemId);
-            return true;
+          } else {
+            const itemIds = options?.queueItemIds?.length
+              ? options.queueItemIds
+              : [req.itemId];
+            await syncPlay.playItems(
+              itemIds,
+              Math.max(0, itemIds.indexOf(req.itemId)),
+              req.playbackPositionTicks ?? 0,
+            );
           }
-          const itemIds = options?.queueItemIds?.length
-            ? options.queueItemIds
-            : [req.itemId];
-          await syncPlay.playItems(
-            itemIds,
-            Math.max(0, itemIds.indexOf(req.itemId)),
-            req.playbackPositionTicks ?? 0,
-          );
+          // The group's launch leaves a player in its picture in picture
+          // window: this play is the viewer's, who wants to see it.
+          returnToPlayer();
           return true;
         } catch {
           Alert.alert(t("syncplay.title"), t("syncplay.errors.request_failed"));
@@ -146,6 +154,13 @@ export const usePlayMedia = () => {
       if (request !== latestPlayRequest) return true;
       if (isCurrent?.() === false) return false;
 
+      // A native player left in its picture in picture window gives way.
+      if (isNativePlayerPresented()) {
+        await closePictureInPicture();
+        if (request !== latestPlayRequest) return true;
+        if (isCurrent?.() === false) return false;
+      }
+
       // Never stack the JS route under a still-presented native player (a
       // failed in-place swap keeps the old native session on screen). From
       // the user's side this is a Play tap that did nothing, so record it.
@@ -163,6 +178,14 @@ export const usePlayMedia = () => {
       router.push(`/player/direct-player?${toDirectPlayerQuery(routeReq)}`);
       return true;
     },
-    [router, settings, setShuffleQueue, presentFromRequest, syncPlay, t],
+    [
+      router,
+      settings,
+      setShuffleQueue,
+      presentFromRequest,
+      returnToPlayer,
+      closePictureInPicture,
+      t,
+    ],
   );
 };

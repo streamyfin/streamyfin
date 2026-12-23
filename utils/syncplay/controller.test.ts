@@ -1002,6 +1002,28 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(joinedAgain()).toBe(2);
     });
 
+    test("reopens playback at the group's position after a background PiP close", async () => {
+      await join();
+      queue();
+      await ready();
+      await controller.suspendGroup();
+      player.stop();
+      await controller.resumeGroup();
+      expect(joinedAgain()).toBe(2);
+      controller.handleGroupUpdate({
+        GroupId: group.GroupId,
+        Type: "GroupJoined",
+        Data: group,
+      });
+      queue(100_000_000);
+      await ready();
+      expect(launch).toHaveBeenCalledTimes(2);
+      command("Unpause", 0, 100_000_000);
+      await tick(0);
+      expect(state.isPlaying).toBe(true);
+      expect(state.positionTicks).toBe(100_000_000);
+    });
+
     test("a lost socket is rejoined once it is back", async () => {
       await join();
       controller.setConnected(false);
@@ -1043,13 +1065,48 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(joinedAgain()).toBe(1);
     });
 
+    test("a background queue restart retries a failed leave before the app returns", async () => {
+      await join();
+      queue();
+      await ready();
+      transport.leaveGroup.mockRejectedValueOnce(new Error("timeout"));
+      launch.mockImplementationOnce(async () => {
+        void controller.suspendGroup().catch(() => {});
+      });
+      queue(0, "movie-2", "playlist-2");
+      await settle();
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
+      expect(controller.getSnapshot().group).toBeNull();
+      await controller.resumeGroup();
+      expect(joinedAgain()).toBe(2);
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
+    });
+
+    test.each(["dispose", "disconnect"])(
+      "does not retry a failed suspension after %s while Leave settles",
+      async (event) => {
+        await join();
+        transport.leaveGroup.mockRejectedValueOnce(new Error("timeout"));
+        const suspended = controller.suspendGroup();
+        // Let the failed request reach the retry, which waits for the first Leave.
+        await Promise.resolve();
+        await Promise.resolve();
+        if (event === "dispose") controller.dispose();
+        else controller.setConnected(false);
+
+        await expect(suspended).rejects.toThrow("timeout");
+        expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+      },
+    );
+
     test("the leave still owed goes out before the rejoin", async () => {
       await join();
-      transport.leaveGroup.mockRejectedValueOnce(new Error("offline"));
-      await controller.suspendGroup().catch(() => {});
+      transport.leaveGroup.mockRejectedValue(new Error("offline"));
+      await expect(controller.suspendGroup()).rejects.toThrow("offline");
+      transport.leaveGroup.mockResolvedValue(undefined);
       await controller.resumeGroup();
-      expect(transport.leaveGroup).toHaveBeenCalledTimes(2);
-      expect(transport.leaveGroup.mock.invocationCallOrder[1]).toBeLessThan(
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(3);
+      expect(transport.leaveGroup.mock.invocationCallOrder[2]).toBeLessThan(
         transport.joinGroup.mock.invocationCallOrder[1],
       );
     });
