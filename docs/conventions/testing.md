@@ -15,6 +15,8 @@ bun run test:coverage         # the suite plus a coverage report in coverage/
 
 - **A bug fix.** Write the failing test first, from the reported behaviour. A fix whose
   test passes before the fix is a fix for something else.
+  When unchanged data should skip a write, assert reference identity with `toBe`.
+  A fresh copy with the same contents also passes `toEqual`.
 - **A pure function or a utility.** Anything under `utils/` that takes values and returns
   values has no excuse: it is the cheapest test in the codebase.
 - **A policy.** Resolution order, precedence, thresholds, anything with the shape "when A

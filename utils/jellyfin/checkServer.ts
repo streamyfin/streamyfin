@@ -4,8 +4,8 @@ import { JELLYFIN_PRODUCT_NAME } from "@/constants/Jellyfin";
 import { REDACTED_SERVER } from "@/constants/Sentry";
 import {
   type CustomHeader,
+  hasHeaders,
   normalizeCustomHeaders,
-  optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
 import { writeInfoLog, writeToLog } from "@/utils/log";
 import {
@@ -13,6 +13,7 @@ import {
   updateServerCustomHeaders,
 } from "@/utils/secureCredentials";
 import { stripLegacyRoutePrefix } from "@/utils/serverUrl/legacyRoutePrefix";
+import { fetchProbe } from "@/utils/serverUrl/probes/fetchProbe";
 
 /** Thrown when the server answered but is older than Streamyfin supports. */
 export class ServerTooOldError extends Error {
@@ -22,12 +23,37 @@ export class ServerTooOldError extends Error {
   }
 }
 
+/**
+ * Thrown when https answered, but not as a usable Jellyfin server, and http was
+ * left out because the custom headers would have crossed it in clear text. An
+ * https server that is failing does not count: that one is out of reach.
+ */
+export class HttpNotTriedError extends Error {
+  constructor() {
+    super("https answered, http not tried");
+    this.name = "HttpNotTriedError";
+  }
+}
+
 export interface CheckedServer {
   /** The URL that answered, including the protocol that worked. */
   url: string;
   name: string;
   /** The server's own id, which stays the same whatever address reaches it. */
   id?: string;
+  /** The root answered in place of the address as typed, under /emby or
+   * /mediabrowser. It can be another server. */
+  isRoot?: boolean;
+  /** The answer came through a redirect, which may have gone over http. */
+  redirected?: boolean;
+}
+
+interface CheckOptions {
+  /** Asked before the headers are saved: a check its caller has dropped saves
+   * nothing and resolves to undefined. */
+  isWanted?: () => boolean;
+  /** Tries an address under /emby or /mediabrowser before its root. */
+  typedFirst?: boolean;
 }
 
 /** LAN probes either answer near-instantly or never; don't let one candidate
@@ -42,6 +68,16 @@ function isSupportedVersion(version?: string | null): boolean {
   if (!Number.isFinite(major) || !Number.isFinite(minor)) return true;
   return major > 10 || (major === 10 && minor >= 10);
 }
+
+/** Whether two spellings (case, default port) are the same address. */
+const isSameUrl = (a: string, b: string): boolean => {
+  if (a === b) return true;
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+};
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -96,12 +132,17 @@ function describeProbeFailure(error: unknown, host: string): string {
  * replace whatever is saved and are persisted once the server answers. Omit it
  * to reuse the headers already stored for the server.
  *
+ * The headers are secrets: with any set, a schemeless address goes on to http
+ * only when https gives no answer at all (refused, timed out, TLS error).
+ *
  * @throws ServerTooOldError when the server is reachable but unsupported.
+ * @throws HttpNotTriedError when https answered wrong and http was left out.
  */
 export async function checkJellyfinServer(
   input: string,
   customHeaders?: CustomHeader[],
   probeTimeoutMs: number = PROBE_TIMEOUT_MS,
+  { isWanted = () => true, typedFirst = false }: CheckOptions = {},
 ): Promise<CheckedServer | undefined> {
   const trimmed = input.trim();
   const typedScheme = /^(https?):\/\//i.exec(trimmed)?.[1]?.toLowerCase();
@@ -109,9 +150,15 @@ export async function checkJellyfinServer(
   const protocols = typedScheme ? [typedScheme] : ["https", "http"];
   // Jellyfin 12 no longer answers under /emby or /mediabrowser, and older
   // servers answer at the root as well, so the root goes first. The address
-  // as typed stays a fallback, for a proxy that serves Jellyfin there.
+  // as typed stays a fallback, for a proxy that serves Jellyfin there, unless
+  // the caller wants it first.
   const rootHost = stripLegacyRoutePrefix(host);
-  const hosts = rootHost === host ? [host] : [rootHost, host];
+  const hosts =
+    rootHost === host
+      ? [host]
+      : typedFirst
+        ? [host, rootHost]
+        : [rootHost, host];
   const candidates = protocols.flatMap((protocol) =>
     hosts.map((candidate) => ({
       url: `${protocol}://${candidate}`,
@@ -129,12 +176,19 @@ export async function checkJellyfinServer(
     typed,
   );
 
+  let httpsAnswered = false;
+  // Answered with something other than a failure of its own (a 5xx, or a body
+  // that never ends).
+  let httpsRefused = false;
+  let withHeaders = false;
   for (const { url, typedUrl } of candidates) {
     const isRoot = url !== typedUrl;
     // A dead HTTPS port on a LAN IP can leave the connection hanging instead
     // of refusing it, which would block the http fallback forever.
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), probeTimeoutMs);
+    let answered = false;
+    let failing = false;
     try {
       // The root has no saved headers of its own yet: it borrows those of
       // the address as typed, and keeps them once they get through.
@@ -143,14 +197,24 @@ export async function checkJellyfinServer(
         customHeaders === undefined && isRoot && saved.length === 0;
       const sentHeaders = borrowed ? getServerCustomHeaders(typedUrl) : saved;
       const headers = normalizeCustomHeaders(sentHeaders);
-      const response = await fetch(
-        `${url}/System/Info/Public`,
-        optionsWithOptionalHeaders(
-          { mode: "cors" as const, signal: abort.signal },
-          headers,
-        ),
-      );
+      withHeaders ||= hasHeaders(headers);
+      // https answered, even if only to refuse: the headers stay off http. A
+      // typed http:// never stops here, as no https probe came before it.
+      if (httpsAnswered && withHeaders && url.startsWith("http://")) {
+        writeToLog(
+          "WARN",
+          "Server check: https answered, http not tried with custom headers",
+          typed,
+        );
+        if (httpsRefused) throw new HttpNotTriedError();
+        break;
+      }
+      const infoUrl = `${url}/System/Info/Public`;
+      const response = await fetchProbe(infoUrl, abort.signal, headers);
+      answered = url.startsWith("https://");
+      httpsAnswered ||= answered;
       if (!response.ok) {
+        failing = response.status >= 500;
         // WARN, not ERROR: probe failures are routine (http probe against an
         // https-only server, typos, offline) and must not become Sentry
         // events — they stay in the local log and breadcrumb trail.
@@ -177,6 +241,7 @@ export async function checkJellyfinServer(
         continue;
       }
       if (!supported) throw new ServerTooOldError();
+      if (!isWanted()) return undefined;
 
       // Only persist the headers once they are known to reach the server.
       if (customHeaders !== undefined) {
@@ -188,9 +253,19 @@ export async function checkJellyfinServer(
       writeInfoLog(`Server check: ${url} OK — v${data.Version}`, {
         name: data.ServerName,
       });
-      return { url, name: data.ServerName || "", id: data.Id ?? undefined };
+      return {
+        url,
+        name: data.ServerName || "",
+        id: data.Id ?? undefined,
+        isRoot: isRoot || undefined,
+        // Not response.redirected: Android leaves it false once followed.
+        redirected:
+          (!!response.url && !isSameUrl(response.url, infoUrl)) || undefined,
+      };
     } catch (e) {
-      if (e instanceof ServerTooOldError) throw e;
+      if (e instanceof ServerTooOldError || e instanceof HttpNotTriedError)
+        throw e;
+      failing = abort.signal.aborted;
       // The error as it came goes with the entry as data: the lines cut
       // from the message are what a user fixing their certificate reads.
       writeToLog(
@@ -204,6 +279,7 @@ export async function checkJellyfinServer(
       );
     } finally {
       clearTimeout(timeout);
+      httpsRefused ||= answered && !failing;
     }
   }
 

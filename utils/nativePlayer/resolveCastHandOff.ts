@@ -2,12 +2,24 @@ import type {
   BaseItemDto,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
+import type { RemoteTarget } from "@/modules/mpv-player/src/cast";
 import {
   type AutoSubtitleState,
   showsAutoSubtitle,
 } from "@/utils/autoSubtitleOnMute";
-import type { ReceiverPlay, SendResult } from "@/utils/cast/sendToReceiver";
-import { findSubtitleTrackIdentity } from "@/utils/jellyfin/subtitleUtils";
+import {
+  findSubtitleTrackIdentity,
+  serverAudioIndex,
+} from "@/utils/jellyfin/subtitleUtils";
+import type {
+  ReceiverPlay,
+  SendResult,
+} from "@/utils/remotePlayer/playOnRemote";
+import {
+  castSessionFor,
+  playOnRemote,
+  type RemotePlayDeps,
+} from "@/utils/remotePlayer/playOnRemote";
 import {
   SUBTITLES_OFF,
   toServerSubtitleIndex,
@@ -29,16 +41,8 @@ export interface HandOffSession {
   stream: { mediaSource: { MediaStreams?: MediaStream[] | null } };
 }
 
-/**
- * What the player does once the receiver answered the hand-off; nothing when a newer hand-off owns the player. A
- * notice resumes the player only if it was playing; `stopReceiver` stops an item the player has moved on from.
- */
-export type HandOffStep =
-  | { kind: "dismiss" }
-  | { kind: "notice"; message: string; resume: boolean }
-  | { kind: "resume" }
-  | { kind: "stopReceiver" }
-  | { kind: "none" };
+/** What the player does after a hand-off that goes nowhere. */
+export type HandOffStep = { kind: "resume" } | { kind: "none" };
 
 /** The player's hand-off, and what the app holds when it arrives. */
 export interface HandOffRequest {
@@ -65,7 +69,8 @@ export const mayHandOff = (request: HandOffRequest): boolean =>
 
 /**
  * The item the player plays, for the receiver: where the player stopped, from the source and the streams chosen in
- * it. A subtitle file on this device has no server stream, so the receiver plays without subtitles. A live channel
+ * it. A subtitle file on this device has no server stream, so the receiver plays without subtitles; an audio track only
+ * the player found has none either, so the receiver plays the server's default audio. A live channel
  * has no position to go on from: the receiver joins it live, as the item page's Play sends it. During an in-place
  * swap the player still reports the outgoing stream, so the incoming item goes from the position JS tracks for it.
  * A subtitle the mute automation switched on stands in for the phone's sound, which the receiver has its own of: it
@@ -83,7 +88,7 @@ export const resolveCastHandOff = (
           session.awaitingLoad ? session.positionMs / 1000 : positionSec,
         ),
   mediaSourceId: session.mediaSourceId,
-  audioIndex: session.currentAudioIndex,
+  audioIndex: serverAudioIndex(session.currentAudioIndex),
   subtitleIndex: showsAutoSubtitle(
     session.autoSubtitle,
     session.currentSubtitleIndex,
@@ -107,40 +112,38 @@ export const stepAfterRefusal = (request: HandOffRequest): HandOffStep =>
     ? { kind: "none" }
     : { kind: "resume" };
 
+/** How a hand-off went; `localKept` when it stopped while the local player was still up, which is then the caller's. */
+export type HandOffResult = SendResult & { localKept?: true };
+
 /**
- * Loaded, the player closes and the receiver's controls open; refused, the player stays, says why and plays on if it
- * was playing; replaced by another send, it plays on without a word if it was playing. A hand-off a newer one
- * replaced (`latest` false) leaves the player to the newer one. A player that moved on meanwhile (`movedOn`: another
- * episode, or played here again), or that now plays for a SyncPlay group joined meanwhile (`inSyncPlay`), keeps
- * going, and the receiver stops the item it loaded.
+ * The hand-off once it goes: the local player closes, then the remote player opens on the TV where it was, and the
+ * TV loads it. Native refuses the remote screen over the local one. A load the TV does not start is said on the remote
+ * screen, with Play here; only a screen that could not open is the caller's to say. A hand-off already stale, or with
+ * no Cast session for the TV, stops before the local player closes (`localKept`), as develop's send did.
  */
-export const nextStepAfterSend = (
-  result: SendResult,
-  {
-    latest = true,
-    inSyncPlay = false,
-    wasPlaying = true,
-    movedOn = false,
-  }: {
-    latest?: boolean;
-    inSyncPlay?: boolean;
-    wasPlaying?: boolean;
-    movedOn?: boolean;
-  } = {},
-): HandOffStep => {
-  if (!latest) return { kind: "none" };
-  if (movedOn || inSyncPlay) {
-    return result.status === "loaded"
-      ? { kind: "stopReceiver" }
-      : { kind: "none" };
+export const handOffToRemote = async (
+  deps: RemotePlayDeps & {
+    inGroup: () => boolean;
+    closeLocalPlayer: () => Promise<void>;
+  },
+  session: HandOffSession,
+  positionSec: number,
+  remote: RemoteTarget,
+  isStale: () => boolean,
+): Promise<HandOffResult> => {
+  // Read before the player closes: the session goes with it.
+  const play = resolveCastHandOff(session, positionSec);
+  if (isStale()) return { status: "superseded", localKept: true };
+  // A TV that just connected can still be starting its session: waited for with the player up.
+  const cast = await castSessionFor(remote);
+  if (isStale()) return { status: "superseded", localKept: true };
+  if (!cast) {
+    return {
+      status: "failed",
+      message: deps.t("cast.output.failed"),
+      localKept: true,
+    };
   }
-  switch (result.status) {
-    case "loaded":
-      return { kind: "dismiss" };
-    case "notStarted":
-    case "failed":
-      return { kind: "notice", message: result.message, resume: wasPlaying };
-    case "superseded":
-      return wasPlaying ? { kind: "resume" } : { kind: "none" };
-  }
+  await deps.closeLocalPlayer();
+  return playOnRemote(deps, play, remote, isStale);
 };

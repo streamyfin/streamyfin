@@ -1,8 +1,5 @@
 import ExpoModulesCore
 import UIKit
-#if os(iOS) && !targetEnvironment(macCatalyst)
-import GoogleCast
-#endif
 
 enum PlayerDismissReason: String {
 	case closeButton
@@ -11,6 +8,8 @@ enum PlayerDismissReason: String {
 	case error
 	/// The connection to the TV is over (the remote player).
 	case remoteEnded
+	/// The TV was stopped, from its remote or a sender (the remote player).
+	case remoteStopped
 }
 
 internal final class NoPresenterException: Exception, @unchecked Sendable {
@@ -35,6 +34,9 @@ final class NativePlayerSession: PresentedPlayer {
 	private let presenterProvider: () -> UIViewController?
 	private var isDismissing = false
 	private var backgroundObserver: NSObjectProtocol?
+	#if os(iOS)
+	private var pipScreen = PictureInPictureScreen()
+	#endif
 
 	init(
 		engine: ChromeEngine,
@@ -55,6 +57,9 @@ final class NativePlayerSession: PresentedPlayer {
 		viewModel.onDismissRequested = { [weak self] reason in
 			self?.dismiss(reason: reason)
 		}
+		#if os(iOS)
+		followPictureInPicture()
+		#endif
 		engine.delegate = viewModel
 		backgroundObserver = NotificationCenter.default.addObserver(
 			forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -108,19 +113,19 @@ final class NativePlayerSession: PresentedPlayer {
 
 	#if os(iOS) && !targetEnvironment(macCatalyst)
 	// The Cast button's glyph follows the receiver, and its sheet hands the video off: the sheet closes, then the view
-	// model pauses here and asks JS to send the item. Remote opens the receiver's controls over the player, as the
-	// app's sheet does.
+	// model pauses here and asks JS to send the item. Remote closes this player for the remote player, asked once the
+	// cross-dissolve has ended: the module refuses a player while the closing one is still on screen.
 	private func followCast() {
 		viewModel.followCast()
-		viewModel.onOutputSheetRequested = { [weak viewModel] anchor in
+		viewModel.onOutputSheetRequested = { [weak self, weak viewModel] anchor in
 			guard let viewModel else { return }
 			let presenter = OutputPickerPresenter.shared
 			presenter.strings = OutputPickerStrings(viewModel.outputPickerStrings)
 			presenter.present(
 				anchor: anchor, playingHere: viewModel.metadata?.title,
 				onHandOff: { [weak viewModel] in viewModel?.requestCastHandOff() }
-			) {
-				GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()
+			) { [weak self] in
+				self?.dismiss(reason: .closeButton) { RemotePlayerRequests.shared.request() }
 			}
 		}
 	}
@@ -263,6 +268,119 @@ final class NativePlayerSession: PresentedPlayer {
 		resolvePlayerPresenter(from: presenterProvider())
 	}
 
+	// MARK: - Picture in picture
+
+	#if os(iOS)
+	/// The screen closes when the window opens over the app, which gives the page it covered back, and the same screen
+	/// returns with the video. The session, its engine and its view model live on meanwhile.
+	private func followPictureInPicture() {
+		// The player's button: the screen goes as AVKit starts, so the page shows instead of iOS's grey message.
+		viewModel.onPictureInPictureWillStart = { [weak self] isRequested in
+			guard let self else { return }
+			if self.pipScreen.windowWillOpen(
+				isRequested: isRequested, appIsActive: UIApplication.shared.applicationState == .active
+			) {
+				self.takeScreenAway()
+			}
+			// A silent automatic start can also keep SyncPlay waiting in the background.
+			let start = self.pipScreen.start
+			DispatchQueue.main.asyncAfter(deadline: .now() + PlayerConstants.pipWindowOpenTimeout) { [weak self] in
+				guard let self, !self.isDismissing, self.pipScreen.windowFailedToOpen(start: start) else { return }
+				self.rendering?.expirePictureInPictureStart()
+				let suspended = UIApplication.shared.applicationState == .background
+					&& self.viewModel.syncPlayDidEnterBackground()
+				if self.pipScreen.isAway { self.bringScreenBack(suspended: suspended) }
+			}
+		}
+		viewModel.onPictureInPictureChanged = { [weak self] isActive, isRestore, suspended in
+			guard let self else { return }
+			if isActive {
+				if self.pipScreen.windowOpened(appIsActive: UIApplication.shared.applicationState == .active) {
+					self.takeScreenAway()
+				}
+			} else if self.pipScreen.windowClosed(isRestore: isRestore) {
+				// Once the engine is done with the stop it is reporting.
+				DispatchQueue.main.async { [weak self] in
+					// A closeButton dismissal would mark a suspended member as away.
+					self?.dismiss(reason: suspended ? .programmatic : .closeButton)
+				}
+			} else if self.pipScreen.windowFailedToOpen(), self.pipScreen.isAway {
+				self.bringScreenBack(suspended: suspended)
+			}
+		}
+		viewModel.onScreenNeeded = { [weak self] completion in
+			guard let self else { return completion(false) }
+			self.showScreenAgain(completion: completion)
+		}
+	}
+
+	private func takeScreenAway() {
+		guard let presenter = viewController?.presentingViewController else { return }
+		// Told first, as for a player that closes: JS frees the orientation while this screen still holds its own.
+		emit("onPlayerScreenChange", ["isShown": false])
+		presenter.dismiss(animated: true) {
+			// iOS does not read the page's orientations again on its own (see dismiss()).
+			presenter.setNeedsUpdateOfSupportedInterfaceOrientations()
+		}
+	}
+
+	/// The window did not open: the screen comes back over the page, the session playing on from where it was. A
+	/// screen the page keeps refusing would leave a sound nothing on screen can stop, so the player closes then.
+	private func bringScreenBack(suspended: Bool) {
+		Logger.shared.log("PiP: the window did not open, the player's screen comes back", type: "Warn")
+		showScreenAgain { [weak self] isThere in
+			if !isThere { self?.dismiss(reason: suspended ? .programmatic : .closeButton) }
+		}
+	}
+
+	/// Without animation, as Apple asks: AVKit brings the video back into place itself.
+	private func showScreenAgain(
+		attemptsLeft: Int = PlayerConstants.pipScreenReturnTries,
+		completion: @escaping (Bool) -> Void
+	) {
+		guard !isDismissing, let vc = viewController else { return completion(false) }
+		guard pipScreen.isAway else { return completion(true) }
+		if !isScreenUp, let presenter = stillPresenter() {
+			presenter.present(vc, animated: false) { completion(true) }
+		}
+		if isScreenUp {
+			pipScreen.cameBack()
+			emit("onPlayerScreenChange", ["isShown": true])
+			return
+		}
+		guard attemptsLeft > 1 else {
+			Logger.shared.log("PiP: the player's screen could not come back", type: "Error")
+			return completion(false)
+		}
+		DispatchQueue.main.asyncAfter(deadline: .now() + PlayerConstants.pipScreenReturnRetryDelay) { [weak self] in
+			guard let self else { return completion(false) }
+			self.showScreenAgain(attemptsLeft: attemptsLeft - 1, completion: completion)
+		}
+	}
+
+	/// False while it still fades out for the window.
+	private var isScreenUp: Bool {
+		guard let vc = viewController else { return false }
+		return vc.presentingViewController != nil && !vc.isBeingDismissed
+	}
+
+	/// The page, once nothing moves on it. While it opens or closes something of its own, an alert say, UIKit puts a
+	/// presentation off without a word, and asked again it throws.
+	private func stillPresenter() -> UIViewController? {
+		guard let presenter = resolvePresenter(), !presenter.isBeingPresented,
+			presenter.presentedViewController == nil, presenter.transitionCoordinator == nil
+		else { return nil }
+		return presenter
+	}
+
+	/// A Play on a page wants the player. In the background the window stays: the return to the app brings the player
+	/// back.
+	func showPlayer() {
+		guard pipScreen.isAway, UIApplication.shared.applicationState == .active else { return }
+		rendering?.bringPlayerBackFromPictureInPicture()
+	}
+	#endif
+
 	// MARK: - Teardown
 
 	/// Every dismissal path (close button, programmatic dismiss(), EOF
@@ -314,6 +432,18 @@ final class NativePlayerSession: PresentedPlayer {
 			completion?()
 		}
 
+		#if os(iOS) && !targetEnvironment(macCatalyst)
+		// Not left to the view's disappearance: a sheet over the player is
+		// dismissed with it, and the last frame fades out on the device.
+		viewController?.releaseExternalDisplay()
+		#endif
+		#if os(iOS)
+		// The screen is closing for picture in picture already, and UIKit drops a dismissal asked for meanwhile.
+		if let vc = viewController, vc.isBeingDismissed, let transition = vc.transitionCoordinator {
+			transition.animate(alongsideTransition: nil) { _ in finish() }
+			return
+		}
+		#endif
 		if let vc = viewController, let presenter = vc.presentingViewController {
 			presenter.dismiss(animated: true) {
 				// The landscape lock died with the VC, but iOS never re-reads
@@ -341,6 +471,7 @@ final class NativePlayerSession: PresentedPlayer {
 		viewModel.willTeardown()
 		#if os(iOS) && !targetEnvironment(macCatalyst)
 		OutputPickerPresenter.shared.releasePlayerSheet()
+		viewController?.releaseExternalDisplay()
 		#endif
 		let presenter = viewController?.presentingViewController
 		presenter?.dismiss(animated: false)

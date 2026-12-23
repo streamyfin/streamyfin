@@ -103,6 +103,8 @@
 
 > [!TIP]
 > Server admins can install the [Streamyfin plugin](https://github.com/streamyfin/jellyfin-plugin-streamyfin) to set Streamyfin's settings once for every user: Seerr sign-in, the default audio and subtitle languages, the download method, the search provider and the layout of the Home tab.
+>
+> A Jellyfin server whose administrator restricted the allowed origins (CORS) must add `https://streamyfin.github.io`, where Streamyfin's Cast receiver is served. By default Jellyfin accepts every origin.
 
 ## 📲 Install
 
