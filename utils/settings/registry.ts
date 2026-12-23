@@ -374,6 +374,16 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
         "the plugin sends the bitrate, which the app looks up in PLAYBACK_BITRATES; null is Auto",
     },
   },
+  neverTranscodeAtMax: {
+    kind: "boolean",
+    default: false,
+    control: SWITCH,
+    titleKey: "home.settings.quality.never_transcode_at_max",
+    descriptionKey: "home.settings.quality.never_transcode_at_max_hint",
+    platforms: EVERYWHERE,
+    scope: "device",
+    lockable: true,
+  },
   autoBitrateRatio: {
     kind: "decimal",
     default: DETECTED_BITRATE_RATIO,

@@ -7,7 +7,10 @@ import {
   type AutoSubtitleState,
   showsAutoSubtitle,
 } from "@/utils/autoSubtitleOnMute";
-import { findSubtitleTrackIdentity } from "@/utils/jellyfin/subtitleUtils";
+import {
+  findSubtitleTrackIdentity,
+  serverAudioIndex,
+} from "@/utils/jellyfin/subtitleUtils";
 import type {
   ReceiverPlay,
   SendResult,
@@ -17,10 +20,7 @@ import {
   playOnRemote,
   type RemotePlayDeps,
 } from "@/utils/remotePlayer/playOnRemote";
-import {
-  SUBTITLES_OFF,
-  toServerSubtitleIndex,
-} from "@/utils/subtitles/subtitleIndex";
+import { toServerSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 import { secondsToTicks } from "@/utils/time";
 
 /** What the hand-off reads from the native player's session. */
@@ -66,11 +66,12 @@ export const mayHandOff = (request: HandOffRequest): boolean =>
 
 /**
  * The item the player plays, for the receiver: where the player stopped, from the source and the streams chosen in
- * it. A subtitle file on this device has no server stream, so the receiver plays without subtitles. A live channel
+ * it. A subtitle file on this device has no server stream, so the receiver plays without subtitles; an audio track only
+ * the player found has none either, so the receiver plays the server's default audio. A live channel
  * has no position to go on from: the receiver joins it live, as the item page's Play sends it. During an in-place
  * swap the player still reports the outgoing stream, so the incoming item goes from the position JS tracks for it.
  * A subtitle the mute automation switched on stands in for the phone's sound, which the receiver has its own of: it
- * plays with the user's choice, which was none.
+ * plays with the user's pick from before, none or one the phone's source does not list.
  */
 export const resolveCastHandOff = (
   session: HandOffSession,
@@ -84,7 +85,7 @@ export const resolveCastHandOff = (
           session.awaitingLoad ? session.positionMs / 1000 : positionSec,
         ),
   mediaSourceId: session.mediaSourceId,
-  audioIndex: session.currentAudioIndex,
+  audioIndex: serverAudioIndex(session.currentAudioIndex),
   subtitleIndex: showsAutoSubtitle(
     session.autoSubtitle,
     session.currentSubtitleIndex,
@@ -95,7 +96,7 @@ export const resolveCastHandOff = (
       session.currentSubtitleIndex,
     ),
   )
-    ? SUBTITLES_OFF
+    ? session.autoSubtitle.replacedIndex
     : toServerSubtitleIndex(session.currentSubtitleIndex),
 });
 

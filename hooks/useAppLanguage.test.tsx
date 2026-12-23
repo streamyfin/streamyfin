@@ -1,6 +1,8 @@
-import { renderHook } from "@testing-library/react-native";
+import { act, renderHook } from "@testing-library/react-native";
+import { getDefaultStore, type PrimitiveAtom } from "jotai";
 import { Platform } from "react-native";
-import { useAppLanguage } from "./useAppLanguage";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
+import { useAppLanguage, useShownLanguage } from "./useAppLanguage";
 
 let mockLanguage = "en";
 const mockChangeLanguage = jest.fn((language: string) => {
@@ -30,6 +32,28 @@ const mockInvalidate = jest.fn();
 jest.mock("@/utils/query/networkAwareInvalidate", () => ({
   invalidateQueriesWhenOnline: (...args: unknown[]) => mockInvalidate(...args),
 }));
+jest.mock("@/utils/atoms/settings", () => ({
+  effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+}));
+
+// The phone's own language, and who is told when it changes.
+let mockLocale = { languageTag: "en-US" };
+const mockLocaleListeners = new Set<() => void>();
+jest.mock("expo-localization", () => {
+  const { useEffect, useReducer } =
+    jest.requireActual<typeof import("react")>("react");
+  return {
+    getLocales: () => [mockLocale],
+    useLocales: () => {
+      const [, changed] = useReducer((count: number) => count + 1, 0);
+      useEffect(() => {
+        mockLocaleListeners.add(changed);
+        return () => void mockLocaleListeners.delete(changed);
+      }, []);
+      return [mockLocale];
+    },
+  };
+});
 
 const queryClient = {} as never;
 const notifications = {} as never;
@@ -105,5 +129,49 @@ describe("the app's language", () => {
     expect(mockInvalidate).toHaveBeenCalledTimes(1);
     expect(mockChannels).not.toHaveBeenCalled();
     expect(mockCategories).not.toHaveBeenCalled();
+  });
+});
+
+describe("the language to show the app in", () => {
+  const settings = effectiveSettingsAtom as unknown as PrimitiveAtom<{
+    preferedLanguage?: string;
+  }>;
+  const setPhoneTo = (languageTag: string) =>
+    act(async () => {
+      mockLocale = { languageTag };
+      for (const changed of mockLocaleListeners) changed();
+    });
+
+  beforeEach(() => {
+    mockLocale = { languageTag: "en-US" };
+    getDefaultStore().set(settings, {});
+  });
+
+  // Android keeps the app running through a change of the phone's language.
+  test("follows the phone when its language changes while the app runs", async () => {
+    const { result } = await renderHook(() => useShownLanguage());
+    expect(result.current).toBe("en");
+    await setPhoneTo("fr-FR");
+    expect(result.current).toBe("fr");
+  });
+
+  test("stays in the language picked in the settings", async () => {
+    getDefaultStore().set(settings, { preferedLanguage: "de" });
+    const { result } = await renderHook(() => useShownLanguage());
+    await setPhoneTo("fr-FR");
+    expect(result.current).toBe("de");
+  });
+
+  test("ignores the other settings", async () => {
+    let renders = 0;
+    await renderHook(() => {
+      renders += 1;
+      return useShownLanguage();
+    });
+    const before = renders;
+    await act(async () =>
+      getDefaultStore().set(settings, { showCustomMenuLinks: true } as never),
+    );
+    expect(renders).toBe(before);
   });
 });

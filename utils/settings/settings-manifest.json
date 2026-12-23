@@ -130,7 +130,8 @@
           "title": null,
           "description": null,
           "settings": [
-            "defaultBitrate"
+            "defaultBitrate",
+            "neverTranscodeAtMax"
           ]
         },
         {
@@ -1615,7 +1616,7 @@
       "secret": false,
       "onlyLocked": null,
       "title": "Default quality",
-      "description": "Auto measures the connection to the server before a stream and asks for one that fits in it. During playback it steps down when the stream stalls, and back up once the connection allows. The rows under the default quality set how it measures.",
+      "description": "Auto measures the connection to the server before a stream and asks for one that fits in it. During playback it steps down when the stream stalls, and back up once the connection allows. The rows below the first switch set how it measures.",
       "page": "quality",
       "group": "default",
       "platforms": {
@@ -3139,6 +3140,43 @@
         },
         "visibleWhen": null
       },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "neverTranscodeAtMax",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Never transcode at Max",
+      "description": "Plays the original file. Some may not play.",
+      "page": "quality",
+      "group": "default",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": true,
+        "androidtv": true
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
       "internal": null,
       "scope": "device"
     },
