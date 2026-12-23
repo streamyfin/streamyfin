@@ -212,6 +212,23 @@ const refreshServiceTo = async (id: 0 | 5) => {
   return details;
 };
 
+/** Drops everything but the defaults on a refresh, the service unchanged. */
+const refreshWithoutExtras = async () => {
+  const { seerrApi } = mockSeerr;
+  const { profiles, rootFolders, ...rest } = await seerrApi.serviceDetails();
+  const users = await seerrApi.user();
+  jest.spyOn(seerrApi, "serviceDetails").mockResolvedValue({
+    ...rest,
+    profiles: [{ ...profiles[1], name: "HD renamed" }],
+    rootFolders: rootFolders.slice(0, 1),
+    tags: [{ id: 8, label: "family" }],
+  });
+  jest.spyOn(seerrApi, "user").mockResolvedValue(users.slice(0, 1));
+  await act(async () => onlineManager.setOnline(false));
+  await act(async () => onlineManager.setOnline(true));
+  await screen.findByText("HD renamed", { includeHiddenElements: true });
+};
+
 afterEach(() => {
   jest.restoreAllMocks();
   store.set(tvRequestModalAtom, null);
@@ -335,6 +352,35 @@ describe("the request sheet on Apple TV", () => {
     expect(await send()).toMatchObject({ serverId: 5, tags: [] });
     await press("kids");
     expect(await send()).toMatchObject({ serverId: 5, tags: [7] });
+  });
+
+  // The open list still offers what a refresh removed: the row fell back to the
+  // default while the request left with the removed entry.
+  test.each([
+    [PROFILE, "UHD", expect.objectContaining({ profileId: 2 })],
+    [FOLDER, "/archive", expect.objectContaining({ rootFolder: "/films" })],
+    [USER, "Guest", expect.not.objectContaining({ userId: 2 })],
+  ])(
+    "a %s removed while its list is open is not sent",
+    async (row, option, sent) => {
+      await openRequestOn("ios");
+      await press(row, option);
+      await refreshWithoutExtras();
+      await press(option);
+
+      expect(screen.queryByText(option)).toBeNull();
+      expect(await send()).toEqual(sent);
+    },
+  );
+
+  test("a picked tag the service no longer has is not sent", async () => {
+    await openRequestOn("ios");
+    await press("kids");
+    await refreshWithoutExtras();
+    expect(await send()).toMatchObject({ tags: [] });
+
+    await press("family");
+    expect(await send()).toMatchObject({ tags: [8] });
   });
 
   // Back on the first service while its details are still being read again, the
