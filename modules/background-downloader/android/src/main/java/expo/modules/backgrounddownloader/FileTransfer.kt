@@ -46,7 +46,7 @@ internal class FileTransfer(
   private val request: TransferRequest,
   /** The bytes on disk and the total, -1 when the server does not say. On the thread of [run]. */
   private val onProgress: (bytesWritten: Long, totalBytes: Long) -> Unit
-) {
+) : Transfer {
   private val client = client.newBuilder()
     .addNetworkInterceptor(ScopedHeaders(request.headers))
     .build()
@@ -63,7 +63,7 @@ internal class FileTransfer(
   private class ChangedFile(message: String) : IOException(message)
 
   /** Any thread, any time. [run] then returns, [TransferResult.Completed] if it was too late. */
-  fun stop() {
+  override fun stop() {
     synchronized(lock) {
       stopped = true
       call
@@ -71,7 +71,7 @@ internal class FileTransfer(
   }
 
   /** Blocks until the file is in place, the transfer fails or [stop] is called. */
-  fun run(): TransferResult {
+  override fun run(): TransferResult {
     if (!request.resume || request.transcoded) partial.discard()
     val kept = partial.kept()
     val overlap = ResumeValidation.verifyOverlap(kept?.bytes ?: 0)

@@ -1,0 +1,561 @@
+package expo.modules.backgrounddownloader
+
+import expo.modules.backgrounddownloader.TransferFailure.Companion.CUT
+import expo.modules.backgrounddownloader.TransferFailure.Companion.FILE_CHANGED
+import expo.modules.backgrounddownloader.TransferFailure.Companion.NO_SPACE
+import expo.modules.backgrounddownloader.TransferFailure.Companion.OTHER
+import expo.modules.backgrounddownloader.TransferFailure.Companion.UNREACHABLE
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Runs when the test says so, and ends the way it says. */
+private class FakeTransfer(val request: TransferRequest, val progress: (Long, Long) -> Unit) :
+  Transfer {
+  var stopped = false
+  var result: TransferResult? = null
+  var crash: RuntimeException? = null
+
+  override fun run(): TransferResult {
+    crash?.let { throw it }
+    return result!!
+  }
+
+  override fun stop() {
+    stopped = true
+  }
+}
+
+private class FakeHost : QueueHost {
+  var time = 1_000_000L
+  var free = Long.MAX_VALUE
+  var allows = true
+  var wake: Long? = null
+  var status = QueueStatus()
+  val log = mutableListOf<String>()
+  var pending: (() -> Unit)? = null
+  private var lastTaskId = 0
+
+  override fun now() = time
+  override fun execute(transfer: () -> Unit) {
+    check(pending == null) { "Two transfers at once" }
+    log += "execute"
+    pending = transfer
+  }
+  override fun wakeAt(instant: Long?) {
+    wake = instant
+  }
+  override fun freeBytes(path: String) = free
+  override fun nextTaskId() = ++lastTaskId
+  override fun onStatus(status: QueueStatus): Boolean {
+    log += "status"
+    this.status = status
+    return allows
+  }
+}
+
+private class FakeListener : QueueListener {
+  val events = mutableListOf<String>()
+
+  override fun onStarted(taskId: Int, download: QueuedDownload) {
+    events += "started $taskId ${download.details.itemId}"
+  }
+  override fun onProgress(taskId: Int, download: QueuedDownload, bytesWritten: Long, totalBytes: Long) {
+    events += "progress $taskId $bytesWritten/$totalBytes"
+  }
+  override fun onCompleted(taskId: Int, download: QueuedDownload) {
+    events += "completed $taskId ${download.details.itemId}"
+  }
+  override fun onRetrying(taskId: Int, download: QueuedDownload, failure: TransferFailure) {
+    events += "retrying $taskId ${failure.kind.code} ${download.keptBytes} ${download.retryAt}"
+  }
+  override fun onFailed(
+    taskId: Int, download: QueuedDownload, failure: TransferFailure, keptBytes: Long, message: String
+  ) {
+    events += "failed $taskId ${download.details.itemId} ${failure.kind.code} $keptBytes"
+  }
+
+  fun take() = events.toList().also { events.clear() }
+}
+
+class DownloadQueueTest {
+  @get:Rule
+  val folder = TemporaryFolder()
+
+  private val box = FakeSecretBox()
+  private var host = FakeHost()
+  private var listener = FakeListener()
+  private val transfers = mutableListOf<FakeTransfer>()
+  private val file by lazy { File(folder.root, "queue.json") }
+  private var queue: DownloadQueue? = null
+
+  /** The queue of a new process. */
+  private fun open(network: NetworkAccess = NetworkAccess.UNMETERED): DownloadQueue {
+    host = FakeHost().also { it.time = host.time }
+    listener = FakeListener()
+    transfers.clear()
+    return DownloadQueue(DownloadQueueStore(file, box), host, listener, network) { request, progress ->
+      FakeTransfer(request, progress).also(transfers::add)
+    }.also { queue = it }
+  }
+
+  private fun path(name: String) = File(folder.root, "$name.mp4").path
+
+  private fun title(name: String, limit: Int = 5) =
+    managed(name, limit).copy(destinationPath = path(name))
+
+  private fun unmanaged(name: String) = title(name).copy(retry = null)
+
+  private fun end(result: TransferResult) {
+    transfers.last().result = result
+    val run = host.pending!!
+    host.pending = null
+    run()
+  }
+
+  private fun fail(failure: TransferFailure, keptBytes: Long = 0) =
+    end(TransferResult.Failed(failure, keptBytes, "broken"))
+
+  private fun saved() = DownloadQueueStore(file, box).load()
+
+  private fun DownloadQueue.states() = active().map { "${it.itemId} ${it.taskId} ${it.state}" }
+
+  /** What a transfer leaves behind. */
+  private fun leavePart(name: String, bytes: Int = 10) {
+    File("${path(name)}.part").writeBytes(ByteArray(bytes))
+    File("${path(name)}.part.validator").writeText("\"etag\"\n100")
+  }
+
+  private fun hasPart(name: String) =
+    File("${path(name)}.part").exists() || File("${path(name)}.part.validator").exists()
+
+  // One at a time.
+
+  @Test
+  fun `downloads run one after the other, in the order they were asked for`() {
+    val queue = open()
+    assertEquals(1, queue.enqueue(title("a")))
+    assertEquals(-1, queue.enqueue(title("b")))
+    assertEquals(listOf("a 1 running", "b -1 queued"), queue.states())
+
+    end(TransferResult.Completed)
+
+    assertEquals("https://media.test/b", transfers.last().request.url)
+    assertEquals(mapOf("X-Proxy" to "secret"), transfers.last().request.headers)
+    assertEquals(listOf("b 2 running"), queue.states())
+    end(TransferResult.Completed)
+    assertEquals(listOf("completed 1 a", "completed 2 b"), listener.take())
+    assertEquals(SavedQueue(), saved())
+    assertEquals(QueueStatus(), host.status)
+  }
+
+  @Test
+  fun `the host is told before a transfer starts, and the queue is saved as running`() {
+    open().enqueue(title("a"))
+
+    assertEquals(listOf("status", "execute"), host.log)
+    assertTrue(host.status.goesOnAlone && host.status.needsAwake)
+    assertEquals("Title a", host.status.shown?.details?.title)
+    assertEquals(QueueState.RUNNING, saved().downloads.single().state)
+  }
+
+  @Test
+  fun `nothing starts while the system refuses, and it does once it no longer does`() {
+    val queue = open()
+    host.allows = false
+    assertEquals(-1, queue.enqueue(title("a")))
+    assertEquals(listOf("a -1 queued"), queue.states())
+    assertEquals(QueueState.QUEUED, saved().downloads.single().state)
+
+    host.allows = true
+    queue.advance()
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  @Test
+  fun `each try says that it started at its first byte, under the same task`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    assertEquals(emptyList<String>(), listener.take())
+    transfers.last().progress(0, 100)
+    transfers.last().progress(40, 100)
+    assertEquals(listOf("started 1 a", "progress 1 0/100", "progress 1 40/100"), listener.take())
+    assertEquals(40L, host.status.shown?.bytesWritten)
+    assertEquals(100L, saved().downloads.single().totalBytes)
+
+    fail(CUT, 40)
+    assertEquals(listOf("retrying 1 cut 40 ${host.time + 1_000}"), listener.take())
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(host.time + 1_000, host.wake)
+
+    host.time += 1_000
+    queue.advance()
+    assertTrue(transfers.last().request.resume)
+    transfers.last().progress(40, 100)
+    assertEquals(listOf("started 1 a", "progress 1 40/100"), listener.take())
+  }
+
+  @Test
+  fun `a transfer that crashes fails its download and not the queue`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.enqueue(title("b"))
+    transfers.last().crash = IllegalArgumentException("Unexpected char in header value: secret")
+    end(TransferResult.Completed)
+
+    assertEquals(listOf("failed 1 a other 0"), listener.take())
+    assertEquals(listOf("b 2 running"), queue.states())
+  }
+
+  // Asked again.
+
+  @Test
+  fun `asking for a running download changes nothing`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    assertEquals(1, queue.enqueue(title("a").copy(access = DownloadAccess("https://new.test", emptyMap()))))
+
+    assertEquals(1, transfers.size)
+    assertEquals("https://media.test/a", queue.active().single().url)
+  }
+
+  @Test
+  fun `asking for one that waits refreshes it in its place`() {
+    val queue = open()
+    listOf("a", "b", "c").forEach { queue.enqueue(title(it)) }
+    queue.enqueue(title("b").copy(access = DownloadAccess("https://new.test", emptyMap())))
+    end(TransferResult.Completed)
+
+    assertEquals("https://new.test", transfers.last().request.url)
+    assertEquals(listOf("b 2 running", "c -1 queued"), queue.states())
+  }
+
+  @Test
+  fun `a new download does not continue what an old one left, unless the app says so`() {
+    leavePart("a")
+    leavePart("b")
+    val queue = open()
+    queue.enqueue(title("x"))
+    queue.enqueue(title("a"))
+    queue.enqueue(title("b").copy(keptBytes = 10))
+
+    assertFalse(hasPart("a"))
+    assertTrue(hasPart("b"))
+  }
+
+  // Failures.
+
+  @Test
+  fun `without options the first failure is final, and is not kept for later`() {
+    val queue = open()
+    queue.enqueue(unmanaged("a"))
+    leavePart("a")
+    fail(FILE_CHANGED, 10)
+
+    assertEquals(listOf("failed 1 a file_changed 0"), listener.take())
+    assertFalse(hasPart("a"))
+    assertEquals(emptyList<FailedTransfer>(), queue.takeFailed())
+  }
+
+  @Test
+  fun `a final failure is kept without its secrets until it is taken, once`() {
+    open().enqueue(title("a"))
+    leavePart("a")
+    fail(OTHER, 10)
+    assertEquals(listOf("failed 1 a other 10"), listener.take())
+    assertTrue(hasPart("a"))
+    assertFalse("1:" in file.readText())
+
+    val next = open()
+    assertEquals(listOf(FailedTransfer(path("a"), "a", OTHER, 10, host.time)), next.takeFailed())
+    assertEquals(emptyList<FailedTransfer>(), next.takeFailed())
+    assertEquals(emptyList<FailedTransfer>(), open().takeFailed())
+  }
+
+  @Test
+  fun `asking again for a download that failed forgets the failure`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    fail(OTHER)
+    queue.enqueue(title("a"))
+
+    assertEquals(emptyList<FailedTransfer>(), queue.takeFailed())
+  }
+
+  @Test
+  fun `a last cut is final once the network had its time`() {
+    val queue = open()
+    queue.enqueue(title("a", limit = 0))
+    fail(CUT)
+    assertEquals(listOf("retrying 1 cut 0 null"), listener.take())
+    assertEquals(host.time + 10_000, host.wake)
+
+    host.time += 10_000
+    queue.advance()
+    assertEquals(listOf("failed 1 a cut 0"), listener.take())
+    assertEquals(QueueStatus(), host.status)
+  }
+
+  @Test
+  fun `a full disk is looked at again`() {
+    val queue = open()
+    queue.enqueue(title("a").copy(totalBytes = 100))
+    host.free = 50
+    fail(NO_SPACE)
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertFalse(host.status.needsAwake)
+
+    host.time += 60_000
+    queue.advance()
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    host.time += 60_000
+    host.free = 100
+    queue.advance()
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  // Pause and cancel.
+
+  @Test
+  fun `a pause gives the bytes once the transfer has let go of the file`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.enqueue(title("b"))
+    val paused = mutableListOf<Long?>()
+    queue.pause(1) { paused += it }
+
+    assertTrue(transfers.single().stopped)
+    assertEquals(emptyList<Long?>(), paused)
+    assertEquals(listOf("b -1 queued"), queue.states())
+
+    end(TransferResult.Stopped(40))
+    assertEquals(listOf<Long?>(40), paused)
+    assertEquals(listOf("b 2 running"), queue.states())
+    assertEquals(emptyList<String>(), listener.take())
+  }
+
+  @Test
+  fun `a pause that comes too late is a finished download`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    val paused = mutableListOf<Long?>()
+    queue.pause(1) { paused += it }
+    end(TransferResult.Completed)
+
+    assertEquals(listOf<Long?>(null), paused)
+    assertEquals(listOf("completed 1 a"), listener.take())
+  }
+
+  @Test
+  fun `a download between two tries can be paused, one that is gone cannot`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    leavePart("a", 40)
+    fail(UNREACHABLE, 40)
+    val paused = mutableListOf<Long?>()
+    queue.pause(1) { paused += it }
+    queue.pause(1) { paused += it }
+
+    assertEquals(listOf<Long?>(40, null), paused)
+    assertTrue(hasPart("a"))
+    assertEquals(SavedQueue(), saved())
+  }
+
+  @Test
+  fun `a cancelled download leaves nothing, even finished in the meantime`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    assertTrue(queue.cancel(1))
+    assertFalse(queue.cancel(1))
+    assertFalse(host.status.goesOnAlone)
+    // Late news from a transfer nobody follows any more.
+    transfers.last().progress(50, 100)
+    File(path("a")).writeText("whole")
+    end(TransferResult.Completed)
+
+    assertFalse(File(path("a")).exists())
+    assertEquals(emptyList<String>(), listener.take())
+  }
+
+  @Test
+  fun `a download asked for again right after its cancel waits for the file`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.cancel(1)
+    assertEquals(-1, queue.enqueue(title("a")))
+    leavePart("a")
+    assertEquals(1, transfers.size)
+    // Still the old transfer.
+    transfers.last().progress(10, 100)
+    assertEquals(emptyList<String>(), listener.take())
+
+    end(TransferResult.Stopped(10))
+    assertFalse(hasPart("a"))
+    assertEquals(2, transfers.size)
+    assertFalse(transfers.last().request.resume)
+    assertEquals(listOf("a 2 running"), queue.states())
+  }
+
+  @Test
+  fun `a download that waits is cancelled by its address`() {
+    val queue = open()
+    listOf("a", "b", "c").forEach { queue.enqueue(title(it)) }
+    leavePart("b")
+    queue.cancelWaiting("https://media.test/a")
+    queue.cancelWaiting("https://media.test/b")
+
+    assertEquals(listOf("a 1 running", "c -1 queued"), queue.states())
+    assertFalse(hasPart("b"))
+  }
+
+  @Test
+  fun `cancelling everything empties the queue and its file`() {
+    val queue = open()
+    listOf("a", "b").forEach { queue.enqueue(title(it)) }
+    queue.cancelAll()
+    end(TransferResult.Stopped(0))
+
+    assertEquals(1, transfers.size)
+    assertEquals(SavedQueue(), saved())
+    assertEquals(QueueStatus(), host.status)
+  }
+
+  // Network.
+
+  @Test
+  fun `a lost network stops the transfer, which goes on when it is back`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.onNetwork(NetworkAccess.NONE)
+    assertTrue(transfers.single().stopped)
+    end(TransferResult.Stopped(40))
+    assertEquals(listOf("retrying 1 cut 40 null"), listener.take())
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(0, saved().downloads.single().attempts)
+    assertTrue(host.status.goesOnAlone)
+    assertFalse(host.status.needsAwake)
+
+    queue.onNetwork(NetworkAccess.UNMETERED)
+    assertTrue(transfers.last().request.resume)
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  @Test
+  fun `a transfer that broke as the network went is not counted`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.onNetwork(NetworkAccess.NONE)
+    fail(CUT, 40)
+
+    assertEquals(listOf("retrying 1 cut 40 null"), listener.take())
+    assertEquals(0, saved().downloads.single().attempts)
+  }
+
+  @Test
+  fun `nor is one that ends after the network is already back`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.onNetwork(NetworkAccess.NONE)
+    queue.onNetwork(NetworkAccess.UNMETERED)
+    fail(CUT, 40)
+
+    assertEquals(listOf("retrying 1 cut 40 null"), listener.take())
+    assertEquals(0, saved().downloads.single().attempts)
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  @Test
+  fun `mobile data lets through only the downloads that accept it`() {
+    val queue = open(NetworkAccess.METERED)
+    queue.enqueue(title("a").copy(allowMetered = false))
+    queue.enqueue(title("b"))
+
+    assertEquals(listOf("a -1 waiting", "b 1 running"), queue.states())
+  }
+
+  // After the process died.
+
+  @Test
+  fun `a killed process picks up where the file is, with its headers`() {
+    val first = open()
+    first.enqueue(title("a"))
+    first.enqueue(title("b"))
+    leavePart("a", 40)
+
+    val queue = open()
+    assertEquals(listOf("a -1 queued", "b -1 queued"), queue.states())
+    assertTrue(transfers.isEmpty())
+    queue.advance()
+
+    assertTrue(transfers.single().request.resume)
+    assertEquals("https://media.test/a", transfers.single().request.url)
+    assertEquals(mapOf("X-Proxy" to "secret"), transfers.single().request.headers)
+    assertEquals(40L, host.status.shown?.bytesWritten)
+  }
+
+  @Test
+  fun `a download that finished as the process died is not started over`() {
+    open().enqueue(title("a"))
+    File(path("a")).writeText("whole")
+    File("${path("a")}.part.validator").writeText("\"etag\"\n5")
+
+    val queue = open()
+    queue.advance()
+    assertTrue(transfers.isEmpty())
+    assertEquals(SavedQueue(), saved())
+    assertFalse(hasPart("a"))
+    assertEquals("whole", File(path("a")).readText())
+  }
+
+  @Test
+  fun `a conversion starts over after the process died`() {
+    open().enqueue(title("a").copy(transcoded = true))
+    leavePart("a", 40)
+    open().advance()
+
+    assertFalse(transfers.single().request.resume)
+  }
+
+  @Test
+  fun `a download whose address is lost waits, unseen, for the app to ask again`() {
+    val first = open()
+    first.enqueue(title("a"))
+    first.enqueue(title("b"))
+    leavePart("a", 40)
+    box.loseKey()
+
+    val queue = open()
+    queue.advance()
+    assertTrue(transfers.isEmpty())
+    assertEquals(emptyList<String>(), queue.states())
+    assertEquals(emptyList<String>(), listener.take())
+    assertEquals(QueueStatus(), host.status)
+
+    // Asked for in another order, they keep the one they had.
+    host.allows = false
+    queue.enqueue(title("b").copy(keptBytes = 0))
+    queue.enqueue(title("a").copy(keptBytes = 40))
+    host.allows = true
+    queue.advance()
+    assertEquals("https://media.test/a", transfers.single().request.url)
+    assertTrue(transfers.single().request.resume)
+  }
+
+  @Test
+  fun `a queue that cannot be saved still runs, and is saved later`() {
+    val blocker = File("${file.path}.tmp").also { it.mkdirs() }
+    val queue = open()
+    queue.enqueue(title("a"))
+    assertEquals(listOf("a 1 running"), queue.states())
+    assertFalse(file.exists())
+
+    blocker.delete()
+    transfers.last().progress(0, 100)
+    assertEquals(1, saved().downloads.size)
+  }
+}

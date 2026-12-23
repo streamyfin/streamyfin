@@ -1,0 +1,433 @@
+package expo.modules.backgrounddownloader
+
+import java.io.File
+
+/** One try at one file, see [FileTransfer]. */
+internal interface Transfer {
+  /** Blocks until it is over. */
+  fun run(): TransferResult
+
+  fun stop()
+}
+
+/** What the queue needs from what keeps it alive. Called under the queue's lock. */
+internal interface QueueHost {
+  fun now(): Long
+
+  /** Runs [transfer] on a thread of its own. */
+  fun execute(transfer: () -> Unit)
+
+  /** Calls [DownloadQueue.advance] then. Replaces the last request, null for none. */
+  fun wakeAt(instant: Long?)
+
+  fun freeBytes(path: String): Long
+
+  fun nextTaskId(): Int
+
+  /**
+   * What is about to run, before it does, and after each change. False when the system does not
+   * let the app work now: nothing is then started, until the next [DownloadQueue.advance].
+   */
+  fun onStatus(status: QueueStatus): Boolean
+}
+
+internal data class QueueStatus(
+  /** Whether a download gets further without the app: the process is worth keeping. */
+  val goesOnAlone: Boolean = false,
+  /** Whether the device must not sleep. */
+  val needsAwake: Boolean = false,
+  /** The download to show, the one that runs or else the first that will. */
+  val shown: Shown? = null
+) {
+  data class Shown(
+    val details: DownloadDetails,
+    val state: QueueState,
+    val bytesWritten: Long,
+    val totalBytes: Long
+  )
+}
+
+/** Called under the queue's lock, so in the order things happened. */
+internal interface QueueListener {
+  /** The first byte of each try. */
+  fun onStarted(taskId: Int, download: QueuedDownload)
+  fun onProgress(taskId: Int, download: QueuedDownload, bytesWritten: Long, totalBytes: Long)
+  fun onCompleted(taskId: Int, download: QueuedDownload)
+  fun onRetrying(taskId: Int, download: QueuedDownload, failure: TransferFailure)
+  fun onFailed(
+    taskId: Int,
+    download: QueuedDownload,
+    failure: TransferFailure,
+    keptBytes: Long,
+    message: String
+  )
+}
+
+/** A download of the queue as the app sees it. */
+internal data class ActiveDownload(
+  val taskId: Int,
+  val url: String,
+  val itemId: String?,
+  val destinationPath: String,
+  val state: String
+)
+
+/**
+ * The downloads that the app asked for, one transfer at a time, kept on disk. One per process. It
+ * knows nothing of Android: [host] keeps it alive, [listener] is the app when it is there.
+ *
+ * A transfer that is told to stop still holds its file until it returns. So the next one only
+ * starts after that, even when the download it was for is already gone from the list.
+ */
+internal class DownloadQueue(
+  private val store: DownloadQueueStore,
+  private val host: QueueHost,
+  private val listener: QueueListener,
+  private var network: NetworkAccess,
+  private val newTransfer: (TransferRequest, (Long, Long) -> Unit) -> Transfer
+) {
+  private enum class Stop { CANCELLED, PAUSED, NETWORK }
+
+  private class Running(val taskId: Int, val download: QueuedDownload) {
+    lateinit var transfer: Transfer
+    var stop: Stop? = null
+    var onPaused: ((Long?) -> Unit)? = null
+    var hasStarted = false
+    var bytesWritten = 0L
+  }
+
+  private val lock = Any()
+  private var downloads: List<QueuedDownload>
+  private var failed: List<FailedTransfer>
+  private var saved: SavedQueue
+  private var running: Running? = null
+
+  /** Given at the first try and kept for the next ones, by destination. */
+  private val taskIds = mutableMapOf<String, Int>()
+
+  init {
+    saved = store.load()
+    downloads = saved.downloads.mapNotNull(::reopened)
+    failed = saved.failed
+  }
+
+  /** The queue as the last process left it, corrected by what is on disk. */
+  private fun reopened(download: QueuedDownload): QueuedDownload? {
+    val destination = File(download.destinationPath)
+    val partial = PartialFile(destination)
+    val wasRunning = download.state == QueueState.RUNNING
+    if (wasRunning && partial.length == 0L && destination.exists()) {
+      // Killed between the rename and the note of it.
+      partial.discard()
+      return null
+    }
+    val keptBytes = if (download.transcoded) 0 else partial.kept()?.bytes ?: 0
+    return if (wasRunning) {
+      QueueRules.interrupted(download, keptBytes)
+    } else {
+      download.copy(keptBytes = keptBytes)
+    }
+  }
+
+  /** Starts what can start. For any moment where that may have changed. */
+  fun advance() = synchronized(lock) { settle() }
+
+  /**
+   * Adds a download, or refreshes the one with the same destination, which keeps its place. One
+   * that is running is left alone.
+   *
+   * @return its task, or -1 when it has none yet.
+   */
+  fun enqueue(request: QueuedDownload): Int = synchronized(lock) {
+    val path = request.destinationPath
+    val known = find(path)
+    failed = failed.filter { it.destinationPath != path }
+    if (known == null) {
+      // Else the next process would take those bytes for the start of this download. A transfer
+      // that is still stopping has its own way of ending with them.
+      if (request.keptBytes == 0L && running?.download?.destinationPath != path) discard(path)
+      downloads = downloads + request
+    } else if (known.state != QueueState.RUNNING) {
+      replace(QueueRules.askedAgain(known, request))
+    }
+    settle()
+    taskIds[path] ?: NO_TASK
+  }
+
+  /**
+   * Takes a download out of the queue and keeps what can be resumed.
+   *
+   * @param onPaused gets the bytes kept, or null when there is nothing left to pause. Called once
+   * the file is settled, on any thread.
+   */
+  fun pause(taskId: Int, onPaused: (Long?) -> Unit): Unit = synchronized(lock) {
+    val download = find(taskId)
+    if (download == null) {
+      onPaused(null)
+      return
+    }
+    if (download.state == QueueState.RUNNING) {
+      stopRunning(Stop.PAUSED, onPaused)
+    } else {
+      onPaused(download.keptBytes)
+    }
+    remove(download.destinationPath)
+    settle()
+  }
+
+  /** @return false when the task is not one of the queue. */
+  fun cancel(taskId: Int): Boolean = synchronized(lock) {
+    val download = find(taskId) ?: return false
+    drop(download)
+    settle()
+    true
+  }
+
+  /** Takes out the downloads that wait with this address. */
+  fun cancelWaiting(url: String) = synchronized(lock) {
+    downloads.filter { it.access?.url == url && it.state != QueueState.RUNNING }.forEach(::drop)
+    settle()
+  }
+
+  fun cancelAll() = synchronized(lock) {
+    downloads.forEach(::drop)
+    failed = emptyList()
+    settle()
+  }
+
+  /** Each failure is given once. */
+  fun takeFailed(): List<FailedTransfer> = synchronized(lock) {
+    failed.also {
+      failed = emptyList()
+      settle()
+    }
+  }
+
+  /** Without the downloads whose address is lost, so that the app asks for them again. */
+  fun active(): List<ActiveDownload> = synchronized(lock) {
+    downloads.mapNotNull { download ->
+      val url = download.access?.url ?: return@mapNotNull null
+      val state = when {
+        download.state == QueueState.RUNNING -> "running"
+        download.state != QueueState.QUEUED -> "waiting"
+        QueueRules.missesNetwork(download, network) -> "waiting"
+        else -> "queued"
+      }
+      ActiveDownload(
+        taskIds[download.destinationPath] ?: NO_TASK, url, download.details.itemId,
+        download.destinationPath, state
+      )
+    }
+  }
+
+  fun onNetwork(access: NetworkAccess) = synchronized(lock) {
+    if (access == network) return
+    network = access
+    val now = host.now()
+    downloads = downloads.map {
+      if (QueueRules.missesNetwork(it, access)) QueueRules.withoutNetwork(it, now) else it
+    }
+    val current = downloads.find { it.state == QueueState.RUNNING }
+    if (current != null && QueueRules.missesNetwork(current, access)) stopRunning(Stop.NETWORK)
+    settle()
+  }
+
+  // Everything below assumes the lock is held.
+
+  private fun find(path: String) = downloads.find { it.destinationPath == path }
+
+  private fun find(taskId: Int) = downloads.find { taskIds[it.destinationPath] == taskId }
+
+  private fun replace(download: QueuedDownload) {
+    downloads = downloads.map {
+      if (it.destinationPath == download.destinationPath) download else it
+    }
+  }
+
+  private fun remove(path: String) {
+    downloads = downloads.filter { it.destinationPath != path }
+    taskIds.remove(path)
+  }
+
+  private fun discard(path: String) = PartialFile(File(path)).discard()
+
+  private fun drop(download: QueuedDownload) {
+    if (download.state == QueueState.RUNNING) {
+      stopRunning(Stop.CANCELLED)
+    } else if (running?.download?.destinationPath != download.destinationPath) {
+      discard(download.destinationPath)
+    }
+    remove(download.destinationPath)
+  }
+
+  private fun stopRunning(why: Stop, onPaused: ((Long?) -> Unit)? = null) {
+    val current = running ?: return
+    current.stop = why
+    current.onPaused = onPaused
+    current.transfer.stop()
+  }
+
+  /** Ends each change: what is due, what starts, what the host and the disk have to know. */
+  private fun settle() {
+    val now = host.now()
+    for (download in downloads.filter { QueueRules.isOver(it, now) }) {
+      fail(download, TransferFailure.CUT, download.keptBytes, "The connection was lost")
+    }
+    downloads = downloads.map {
+      if (it.state == QueueState.WAITING_SPACE && QueueRules.isDue(it, now)) {
+        QueueRules.afterSpaceCheck(it, host.freeBytes(it.destinationPath), now)
+      } else {
+        it
+      }
+    }
+
+    val next = if (running == null) QueueRules.nextToStart(downloads, network, now) else null
+    val before = downloads
+    // Told first: the process must be kept alive before there is something to lose.
+    if (next != null) replace(QueueRules.started(next))
+    val allowed = host.onStatus(status())
+    if (next != null && !allowed) downloads = before
+    save()
+    if (next != null && allowed) start(next)
+    host.wakeAt(QueueRules.nextLookAt(downloads, now))
+  }
+
+  private fun save() {
+    val queue = SavedQueue(downloads, failed)
+    // One that could not be written is tried again at the next change.
+    if (queue != saved && store.save(queue)) saved = queue
+  }
+
+  private fun status(): QueueStatus {
+    val shown = downloads.find { it.state == QueueState.RUNNING }
+      ?: downloads.find(QueueRules::goesOnAlone)
+    return QueueStatus(
+      goesOnAlone = downloads.any(QueueRules::goesOnAlone),
+      needsAwake = downloads.any(QueueRules::needsAwake),
+      shown = shown?.let {
+        val bytes = if (it.state == QueueState.RUNNING) running?.bytesWritten else null
+        QueueStatus.Shown(it.details, it.state, bytes ?: it.keptBytes, it.totalBytes)
+      }
+    )
+  }
+
+  private fun start(download: QueuedDownload) {
+    val access = download.access ?: return
+    val taskId = taskIds.getOrPut(download.destinationPath, host::nextTaskId)
+    val current = Running(taskId, download)
+    current.bytesWritten = download.keptBytes
+    val request = TransferRequest(
+      access.url, File(download.destinationPath), access.headers, download.transcoded,
+      resume = download.keptBytes > 0
+    )
+    current.transfer = newTransfer(request) { bytesWritten, totalBytes ->
+      synchronized(lock) { progressed(current, bytesWritten, totalBytes) }
+    }
+    running = current
+    host.execute {
+      val result = try {
+        current.transfer.run()
+      } catch (e: RuntimeException) {
+        // A header that OkHttp refuses, for one. The queue must not stop on it.
+        TransferResult.Failed(TransferFailure.OTHER, 0, "Download failed: ${e.javaClass.simpleName}")
+      }
+      synchronized(lock) { ended(current, result) }
+    }
+  }
+
+  private fun progressed(current: Running, bytesWritten: Long, totalBytes: Long) {
+    if (current.stop != null) return
+    var download = find(current.download.destinationPath) ?: return
+    current.bytesWritten = bytesWritten
+    if (totalBytes > 0 && totalBytes != download.totalBytes) {
+      download = download.copy(totalBytes = totalBytes)
+      replace(download)
+      save()
+    }
+    if (!current.hasStarted) {
+      current.hasStarted = true
+      listener.onStarted(current.taskId, download)
+    }
+    listener.onProgress(current.taskId, download, bytesWritten, totalBytes)
+    host.onStatus(status())
+  }
+
+  private fun ended(current: Running, result: TransferResult) {
+    running = null
+    when (current.stop) {
+      Stop.CANCELLED -> endCancelled(current, result)
+      Stop.PAUSED -> endPaused(current, result)
+      Stop.NETWORK, null -> endInQueue(current, result)
+    }
+    settle()
+  }
+
+  private fun endCancelled(current: Running, result: TransferResult) {
+    val path = current.download.destinationPath
+    // Too late to stop it: nobody wants that file any more.
+    if (result == TransferResult.Completed) File(path).delete()
+    discard(path)
+  }
+
+  private fun endPaused(current: Running, result: TransferResult) {
+    if (result == TransferResult.Completed) complete(current)
+    current.onPaused?.invoke(
+      when (result) {
+        TransferResult.Completed -> null
+        is TransferResult.Stopped -> result.keptBytes
+        is TransferResult.Failed -> result.keptBytes
+      }
+    )
+  }
+
+  private fun endInQueue(current: Running, result: TransferResult) {
+    val download = find(current.download.destinationPath) ?: return
+    when (result) {
+      TransferResult.Completed -> complete(current)
+      is TransferResult.Stopped -> interrupt(current, download, result.keptBytes)
+      is TransferResult.Failed -> {
+        if (current.stop == Stop.NETWORK) return interrupt(current, download, result.keptBytes)
+        // Without the app's options, the first failure is final.
+        val waiting = if (download.retry == null) null else QueueRules.afterFailure(
+          download, result.failure, result.keptBytes, network, host.now()
+        )
+        if (waiting == null) return fail(download, result.failure, result.keptBytes, result.message)
+        replace(waiting)
+        listener.onRetrying(current.taskId, waiting, result.failure)
+      }
+    }
+  }
+
+  private fun interrupt(current: Running, download: QueuedDownload, keptBytes: Long) {
+    val waiting = QueueRules.interrupted(download, keptBytes)
+    replace(waiting)
+    listener.onRetrying(current.taskId, waiting, TransferFailure.CUT)
+  }
+
+  private fun complete(current: Running) {
+    val download = find(current.download.destinationPath) ?: current.download
+    remove(download.destinationPath)
+    listener.onCompleted(current.taskId, download)
+  }
+
+  private fun fail(
+    download: QueuedDownload,
+    failure: TransferFailure,
+    keptBytes: Long,
+    message: String
+  ) {
+    val path = download.destinationPath
+    val taskId = taskIds[path] ?: NO_TASK
+    val kept = if (download.retry == null || download.transcoded) 0 else keptBytes
+    if (kept == 0L) discard(path)
+    remove(path)
+    if (download.retry != null) {
+      failed = failed + FailedTransfer(path, download.details.itemId, failure, kept, host.now())
+    }
+    listener.onFailed(taskId, download, failure, kept, message)
+  }
+
+  internal companion object {
+    const val NO_TASK = -1
+  }
+}
