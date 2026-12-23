@@ -1065,6 +1065,39 @@ describe("a send where the panel fits", () => {
     expect(store.get(remotePlayAtom)?.noScreen).toBeUndefined();
   });
 
+  // Held as on its way, it would keep the mini player and Remote from opening what the TV plays next.
+  test.each([
+    ["for a play made here", "play"],
+    ["as the TV took another", "tv"],
+  ] as const)(
+    "the panel closed, a send given up %s is let go",
+    async (_label, by) => {
+      closedPanel();
+      let stale = false;
+      if (by === "tv")
+        jest
+          .mocked(CastNative!.loadOnReceiver)
+          .mockResolvedValueOnce({ outcome: "superseded" } as RemoteLoadResult);
+
+      const { resolveMaxStreamingBitrate } = jest.requireMock(
+        "@/utils/jellyfin/maxStreamingBitrate",
+      );
+      // Auto measures: the send is on its way.
+      jest
+        .mocked(resolveMaxStreamingBitrate)
+        .mockImplementationOnce(async () => {
+          stale = by === "play";
+          return 30_000_000;
+        });
+
+      await expect(
+        playOnRemote(deps(), play, livingRoom, () => stale),
+      ).resolves.toEqual({ status: "superseded" });
+
+      expect(store.get(remotePlayAtom)).toBeNull();
+    },
+  );
+
   // No screen to say it on: the caller does, as for a screen that did not open.
   test("the panel closed, a load the TV does not start is the caller's to say", async () => {
     closedPanel();

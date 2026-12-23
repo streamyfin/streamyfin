@@ -395,6 +395,12 @@ export const playOnRemote = async (
   // Read while Auto measures: the screen is up already, the list comes to it in place.
   const listing = episodeListing(deps, play, settings);
 
+  // With no screen to close, nothing else lets go of a send given up: held as on its way, it would keep the remote from
+  // opening on what the TV plays next.
+  const givenUp = (): SendResult => {
+    if (!screenUp && send === sends) deps.store.set(remotePlayAtom, null);
+    return { status: "superseded" };
+  };
   const failed = async (message: string): Promise<SendResult> => {
     if (!screenUp) {
       if (send === sends) deps.store.set(remotePlayAtom, null);
@@ -416,9 +422,9 @@ export const playOnRemote = async (
     // A press made meanwhile owns the screen now, or another TV took the session: this one sends nothing.
     const superseded = () =>
       isStale() || send !== sends || currentCastSession()?.id !== session.id;
-    if (superseded()) return { status: "superseded" };
+    if (superseded()) return givenUp();
     const listed = await listing;
-    if (superseded()) return { status: "superseded" };
+    if (superseded()) return givenUp();
     if (listed) {
       const nextUp = listed.episodes.find(
         ({ id }) => id === listed.queue.nextUpId,
@@ -431,7 +437,7 @@ export const playOnRemote = async (
         ),
         nextEpisode: remoteNextUp(deps.api, nextUp),
       });
-      if (superseded()) return { status: "superseded" };
+      if (superseded()) return givenUp();
     }
     // The session's TV, with its id: a name the receiver cleans to nothing goes with the end of it, as the stop
     // reporter and the music casts name the TV, and a press can hold an older render's target.
@@ -466,7 +472,7 @@ export const playOnRemote = async (
     // A music cast still waiting on the TV would stop this load when its wait runs out, and its PlayNow, still out,
     // could land after it.
     await takeReceiverTurn(session.id);
-    if (superseded()) return { status: "superseded" };
+    if (superseded()) return givenUp();
     const result = await loadOnReceiver(
       {
         serverAddress: deps.api.basePath,
@@ -483,7 +489,7 @@ export const playOnRemote = async (
       writeErrorLog("The TV did not start the remote play", result);
       return failed(message);
     }
-    if (result.outcome !== "loaded") return { status: "superseded" };
+    if (result.outcome !== "loaded") return givenUp();
     if (send === sends) {
       deps.store.set(remotePlayAtom, {
         play,
