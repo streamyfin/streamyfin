@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react-native";
+import { act, render, waitFor } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import {
   AUDIO_PLAYER_BOOKMARK_SHOWN_MS,
@@ -315,6 +315,31 @@ describe("the screen goes up and down with its atom", () => {
 
     expect(mockPlayer.audioDismissals).toBe(1);
     expect(isOpen()).toBe(false);
+  });
+
+  // iOS keeps a screen until its closing animation ends, after onDismiss, and refuses another one until then.
+  test("asked again as its closing by hand ends, it comes back", async () => {
+    await openOn();
+    mockPlayer.presentedAnswer = true;
+    await dismissed(true);
+    await setOpen(true);
+    expect(presented()).toHaveLength(1);
+
+    mockPlayer.presentedAnswer = false;
+    await waitFor(() => expect(presented()).toHaveLength(2));
+    expect(isOpen()).toBe(true);
+  });
+
+  test("not wanted any more by the time the last one is gone, it stays down", async () => {
+    mockPlayer.presentedAnswer = true;
+    await openOn();
+    await setOpen(false);
+    mockPlayer.presentedAnswer = false;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+
+    expect(presented()).toEqual([]);
+    await setOpen(true);
+    expect(presented()).toHaveLength(1);
   });
 
   test("a refusal gives up", async () => {

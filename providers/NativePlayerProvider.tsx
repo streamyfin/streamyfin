@@ -39,8 +39,6 @@ import {
   JELLYFIN_TICKS_PER_SECOND,
 } from "@/constants/Jellyfin";
 import {
-  NATIVE_PLAYER_CLOSE_POLL_MS,
-  NATIVE_PLAYER_CLOSE_WAIT_MS,
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
   SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
@@ -187,6 +185,7 @@ import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBu
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
 import { onAppForeground } from "@/utils/onAppForeground";
 import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
+import { waitForClosingNativePlayer } from "@/utils/player/waitForClosingPlayer";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import {
   fetchAndParseSegments,
@@ -415,23 +414,6 @@ const rememberSeriesSelection = (
     (s) => s.Index === jellyfinIndex && s.Type === "Subtitle",
   )?.Language;
   if (lang) rememberSeriesTrack(item.SeriesId, { subtitleLang: lang });
-};
-
-/**
- * Waits, briefly, for a native player that is closing to be gone. On iOS the
- * module keeps its session until the cross-dissolve of the closing player has
- * ended, a few hundred ms after onDismiss tore the JS session down, and
- * refuses a new player until then (Sentry REACT-NATIVE-BR). Android drops it
- * within the pass that emits onDismiss. Past the wait the present goes ahead,
- * and a refusal then is reported as before.
- */
-const waitForClosingNativePlayer = async () => {
-  const deadline = Date.now() + NATIVE_PLAYER_CLOSE_WAIT_MS;
-  while (isNativePlayerPresented() && Date.now() < deadline) {
-    await new Promise((resolve) =>
-      setTimeout(resolve, NATIVE_PLAYER_CLOSE_POLL_MS),
-    );
-  }
 };
 
 /**

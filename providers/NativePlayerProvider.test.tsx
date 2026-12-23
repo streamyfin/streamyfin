@@ -170,6 +170,11 @@ jest.mock("@/modules/mpv-player", () => {
   };
 });
 
+jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
+  isNativePlayerPresented: () => mockNative.session !== null,
+}));
+
 // The audio screen holds the same one place: its dismissal frees it.
 jest.mock("@/modules/mpv-player/src/AudioPlayerPresentation", () => ({
   dismissAudioPlayer: jest.fn(async () => {

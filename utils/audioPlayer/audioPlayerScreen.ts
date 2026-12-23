@@ -5,6 +5,7 @@ import {
 } from "@/modules/mpv-player/src/AudioPlayerPresentation";
 import type { AudioPlayerPresentConfig } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { waitForClosingNativePlayer } from "@/utils/player/waitForClosingPlayer";
 
 /**
  * The native audio screen, brought to what is wanted of it: up on a config,
@@ -29,7 +30,11 @@ export const createAudioPlayerScreen = (onGone: () => void) => {
   const present = async (config: AudioPlayerPresentConfig) => {
     sent = config;
     try {
-      await presentAudioPlayer(config);
+      // The one closed by hand is still there while its animation lasts.
+      await waitForClosingNativePlayer();
+      sent = wanted;
+      if (!wanted) return;
+      await presentAudioPlayer(wanted);
     } catch (error) {
       writeErrorLog("The audio player did not open", error);
       lost();
