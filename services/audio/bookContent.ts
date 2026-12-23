@@ -25,6 +25,7 @@ import {
 } from "@/utils/audiobooks/books";
 import { readBookParts } from "@/utils/audiobooks/detail";
 import { audiobookFileExtension } from "@/utils/audiobooks/fileExtension";
+import { audiobookCoverUrl } from "@/utils/audiobooks/images";
 import {
   isServerAhead,
   type ResumePoint,
@@ -49,6 +50,7 @@ import {
 } from "@/utils/audiobooks/storage";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+import { trackArtwork } from "@/utils/jellyfin/image/trackArtwork";
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { type AudioSession, audioSession } from "./AudioSession";
@@ -243,6 +245,22 @@ export const createBookContent = ({
     });
   };
 
+  /**
+   * The cover of the part playing, at the address its track was loaded with:
+   * another one makes the engine drop it and fetch it again. A part without a
+   * cover of its own shows the book's.
+   */
+  const coverPlaying = (book: Audiobook) => {
+    const api = store.get(apiAtom);
+    const own = trackArtwork(api, book.parts[partIndexNow()]);
+    if (own.artworkUrl) return own;
+    const artworkUrl = audiobookCoverUrl(api, book) ?? undefined;
+    return {
+      artworkUrl,
+      artworkHeaders: getJellyfinHeadersForUrl(artworkUrl, api?.basePath),
+    };
+  };
+
   /** Shows the chapter playing on the lock screen; true when it changed. */
   const showChapter = (force = false): boolean => {
     const { book, chapters } = state;
@@ -254,6 +272,8 @@ export const createBookContent = ({
       title: chapters[index].title,
       artist: book.authors.join(", ") || undefined,
       album: book.title,
+      // It replaces all the lock screen shows of the track, the cover included.
+      ...coverPlaying(book),
     });
     return true;
   };

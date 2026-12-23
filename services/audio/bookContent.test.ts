@@ -6,11 +6,13 @@ import {
   AUDIOBOOK_SLEEP_FADE_MS,
 } from "@/constants/Audiobooks";
 import { downloadTrack } from "@/providers/AudioStorage";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import { resolveTrackSource } from "@/utils/audio/trackSource";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import {
   getBookmarks,
@@ -19,12 +21,16 @@ import {
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createBookContent } from "./bookContent";
 import type { OutputEvent, OutputStart } from "./output";
 
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 jest.mock("@/providers/AudioStorage", () => ({
   getLocalPath: jest.fn(() => null),
   isDownloading: jest.fn(() => false),
@@ -152,6 +158,7 @@ const started = (context: ReturnType<typeof setup>) => {
 
 beforeEach(() => {
   clearMmkv();
+  setJellyfinHeaders({});
   store.set(apiAtom, api);
   store.set(userAtom, { Id: "user-a" });
   store.set(settingsAtom, {});
@@ -388,6 +395,117 @@ describe("the lock screen's controls", () => {
       skipBackSeconds: 15,
       skipForwardSeconds: 45,
       askPlayAfterPausedMs: 60_000,
+    });
+  });
+});
+
+// The chapter's title replaces all the lock screen shows of the track: sent
+// without its cover, the notification lost it as the book loaded.
+describe("the cover on the lock screen", () => {
+  const proxy = { "X-Proxy-Auth": "proxy-secret" };
+  const covered = (item: BaseItemDto): BaseItemDto => ({
+    ...item,
+    ImageTags: { Primary: `cover-${item.Id}` },
+  });
+  const coveredBook = (): Audiobook => ({
+    ...bookWith(),
+    parts: bookWith().parts.map(covered),
+  });
+  const singleChapter = (): Audiobook => ({
+    ...bookWith(),
+    parts: [covered(part("p1", []))],
+  });
+
+  type Shown = {
+    title: string;
+    artworkUrl?: string;
+    artworkHeaders?: Record<string, string>;
+  };
+  const shown = (context: ReturnType<typeof setup>) =>
+    context.output.argsOf("setNowPlaying") as Shown[];
+  const coverOf = ({ artworkUrl, artworkHeaders }: Omit<Shown, "title">) => ({
+    artworkUrl,
+    artworkHeaders,
+  });
+  /** What the engine loads a part with: the same address, or it fetches the cover again. */
+  const loadedWith = async (item: BaseItemDto) => {
+    const { track } = await resolveTrackSource(
+      { key: "k", item },
+      {
+        api,
+        userId: "user-a",
+        profile: generateAudioProfile(),
+        localPath: () => "/book.mp3",
+        volumeFor: () => 1,
+      },
+    );
+    return coverOf(track);
+  };
+
+  beforeEach(() => setJellyfinHeaders(proxy, api.basePath));
+
+  it.each([
+    ["one chapter", singleChapter, false],
+    ["several chapters", coveredBook, false],
+    ["one chapter, downloaded and offline", singleChapter, true],
+  ])("stays as a book of %s loads", async (_label, book, offline) => {
+    const context = started(setup(undefined, () => offline));
+    await context.content.resumeBook(book());
+    await flush();
+
+    const loaded = await loadedWith(book().parts[0]);
+    expect(loaded.artworkUrl).toContain("/Items/p1/Images/Primary");
+    expect(loaded.artworkHeaders).toEqual(proxy);
+    expect(shown(context).length).toBeGreaterThan(0);
+    for (const info of shown(context)) expect(coverOf(info)).toEqual(loaded);
+  });
+
+  it("stays as the chapter changes, then is the next part's own", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(coveredBook(), { position: 590 });
+    await flush();
+    playing(context, "k0", 590);
+    context.reset();
+
+    context.output.emit(progress("k0", 601));
+    await flush();
+    expect(shown(context).at(-1)).toMatchObject({
+      title: "B",
+      ...(await loadedWith(coveredBook().parts[0])),
+    });
+
+    context.output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 1000,
+      toKey: "k1",
+    });
+    await flush();
+    expect(shown(context).at(-1)).toMatchObject({
+      title: "C",
+      ...(await loadedWith(coveredBook().parts[1])),
+    });
+  });
+
+  it("is the book's when the part has none of its own", async () => {
+    const context = started(setup());
+    await context.content.resumeBook({ ...bookWith(), imageItemId: "folder" });
+    await flush();
+
+    const last = shown(context).at(-1);
+    expect(last?.artworkUrl).toContain("/Items/folder/Images/Primary");
+    expect(last?.artworkHeaders).toEqual(proxy);
+  });
+
+  it("a book without a cover shows none", async () => {
+    const context = started(setup());
+    await context.content.resumeBook({ ...bookWith(), imageItemId: null });
+    await flush();
+
+    expect(shown(context).at(-1)).toMatchObject({ title: "A" });
+    expect(coverOf(shown(context).at(-1) as Shown)).toEqual({
+      artworkUrl: undefined,
+      artworkHeaders: undefined,
     });
   });
 });
