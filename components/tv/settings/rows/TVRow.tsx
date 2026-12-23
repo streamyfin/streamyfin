@@ -116,7 +116,7 @@ export const TVRow = ({
         onFocus={handleFocus}
         onBlur={handleBlur}
         accessibilityLabel={title}
-        accessibilityValue={{ text: value ?? "" }}
+        accessibilityValue={value === undefined ? undefined : { text: value }}
         // Android takes a view said disabled out of the focus order
         // (.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md).
         accessibilityState={
@@ -155,7 +155,13 @@ export const TVRow = ({
           >
             {title}
           </Text>
-          <View style={[styles.value, { gap: scaleSize(10) }]}>
+          <View
+            style={[
+              styles.value,
+              active && styles.grown,
+              { gap: scaleSize(10) },
+            ]}
+          >
             {accessory?.(ink) ??
               (value === undefined ? null : (
                 <Text style={[styles.valueText, ink]}>{value}</Text>
@@ -187,5 +193,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: "60%",
   },
+  grown: { flexGrow: 1 },
   valueText: { flexShrink: 1, textAlign: "right" },
 });

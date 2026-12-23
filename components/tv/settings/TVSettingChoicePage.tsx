@@ -70,15 +70,18 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
   const control = row.control as SettingControl<unknown>;
   const value: unknown = row.appliedValue;
   const set = row.set as (value: unknown) => void;
+  // The list keeps the order it opened with: it still shows as the page goes.
+  const opened: unknown = useRef(value).current;
   const words = { t, language: i18n.language, sources };
   const options: ResolvedOption[] =
     control.kind === "stepper"
-      ? stepValues(control, typeof value === "number" ? value : undefined).map(
-          (number) => ({
-            value: number,
-            label: labelOf(control, number, words),
-          }),
-        )
+      ? stepValues(
+          control,
+          typeof opened === "number" ? opened : undefined,
+        ).map((number) => ({
+          value: number,
+          label: labelOf(control, number, words),
+        }))
       : choicesOf(row, words);
   const several =
     control.kind === "multiselect"
@@ -87,15 +90,15 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
         : []
       : null;
   // Nothing stored reads as the choice that means none, as the row says.
-  const current =
-    value === undefined || value === null
+  const choiceOf = (stored: unknown): unknown =>
+    stored === undefined || stored === null
       ? options.find((option) => (option.value ?? null) === null)?.value
-      : value;
+      : stored;
   const suggestions =
     control.kind === "select" &&
     "source" in control &&
     control.source === "cultures"
-      ? suggestedLanguages(options, current, [
+      ? suggestedLanguages(options, choiceOf(opened), [
           ...getLocales().map(({ languageTag }) => languageTag),
           i18n.language,
         ])
@@ -103,7 +106,7 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
   const holds = (option: ResolvedOption) =>
     several
       ? several.some((chosen) => sameChoice(chosen, option.value))
-      : sameChoice(option.value, current);
+      : sameChoice(option.value, choiceOf(value));
   const linesOf = (list: readonly ResolvedOption[], part: string): Line[] =>
     list.map((option, index) => ({ id: `${part}-${index}`, option }));
   const lines: Line[] = suggestions.length

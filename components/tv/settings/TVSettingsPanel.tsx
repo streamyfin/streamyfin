@@ -13,7 +13,10 @@ import {
   TVBelowTabBar,
   useTVBelowTabBarContentTop,
 } from "@/components/tv/TVBelowTabBar";
-import { TV_SETTINGS_PANEL_WIDTH } from "@/constants/Settings";
+import {
+  TV_SETTINGS_CONTENT_TOP,
+  TV_SETTINGS_PANEL_WIDTH,
+} from "@/constants/Settings";
 import { TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -142,7 +145,7 @@ export const TVSettingsSplit = ({
   readonly children: ReactNode;
 }) => {
   const [content, setContent] = useState<TVPanelContent | null>(null);
-  const top = useTVBelowTabBarContentTop(120);
+  const top = useTVBelowTabBarContentTop(TV_SETTINGS_CONTENT_TOP);
   return (
     <TVBelowTabBar>
       <View style={styles.split}>

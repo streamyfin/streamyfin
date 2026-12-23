@@ -33,3 +33,6 @@ export const TV_SETTINGS_FOCUS_SCALE = 1.02;
 
 /** The share of the TV screen the panel on the left takes, the rows have the rest. */
 export const TV_SETTINGS_PANEL_WIDTH = "40%";
+
+/** Where the panel and the rows of a TV page start on Android TV, under its tab bar. */
+export const TV_SETTINGS_CONTENT_TOP = 120;

@@ -404,6 +404,26 @@ describe("the page of choices", () => {
     });
   });
 
+  // The page still shows while it slides away.
+  it("keeps its order once a choice is made", async () => {
+    appRouter.back.mockImplementation(() => undefined);
+    keep({ defaultSubtitleLanguage: FRENCH, subtitleMarginY: 23 });
+    await show();
+    await press("defaultSubtitleLanguage");
+    const languages = choices();
+    await fireEvent.press(choice("German"));
+    expect(checked()).toContain("German");
+    expect(choices()).toEqual(languages);
+
+    await act(async () => store.set(tvSettingChoiceAtom, null));
+    await press("subtitleMarginY");
+    expect(checked()).toEqual(["23"]);
+    const margins = choices();
+    await fireEvent.press(choice("30"));
+    expect(checked()).toEqual(["30"]);
+    expect(choices()).toEqual(margins);
+  });
+
   it("checks none when no language is stored", async () => {
     keep({ defaultSubtitleLanguage: undefined });
     await showForFocus();
@@ -490,6 +510,22 @@ describe("a text", () => {
     expect(mockRequestTVFocus.mock.calls.at(-1)?.[0].props.testID).toBe(
       "setting-openSubtitlesApiKey",
     );
+  });
+
+  // Android ends the editing and hides the keyboard, then the field goes.
+  it("is written once, however many ways its end comes", async () => {
+    await show();
+    await press("openSubtitlesApiKey");
+    await fireEvent.changeText(field(), "typed");
+    const written = jest.fn();
+    const stop = store.sub(settingsAtom, written);
+    const typedIn = field();
+    await act(async () => {
+      void fireEvent(typedIn, "endEditing");
+      void fireEvent(typedIn, "endEditing");
+    });
+    stop();
+    expect(written).toHaveBeenCalledTimes(1);
   });
 
   it("drops what is being typed when a lock comes", async () => {
