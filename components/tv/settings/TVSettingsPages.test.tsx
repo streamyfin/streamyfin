@@ -1,7 +1,10 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react-native";
 import i18n from "i18next";
@@ -9,6 +12,7 @@ import { getDefaultStore } from "jotai";
 import { initReactI18next } from "react-i18next";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
@@ -53,6 +57,11 @@ jest.mock(
   () => jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
 );
 
+const mockUserViews = jest.fn();
+jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
+  ...jest.requireActual("@jellyfin/sdk/lib/utils/api"),
+  getUserViewApi: () => ({ getUserViews: mockUserViews }),
+}));
 // What Auto last measured from the server, and a measure that stays under way.
 const mockDetection = { current: {} as { bitrate?: number; failure?: string } };
 const mockDetect = jest.fn(() => new Promise<void>(() => {}));
@@ -275,5 +284,59 @@ describe("quality", () => {
     await press("measure-now");
     expect(mockDetect).toHaveBeenCalledTimes(1);
     expect(control("measure-now").props.focusable).not.toBe(false);
+  });
+});
+
+describe("interface", () => {
+  const open = () => {
+    const Screen =
+      require("@/app/(auth)/(tabs)/(tv-settings)/interface").default;
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <Screen />
+      </QueryClientProvider>,
+    );
+  };
+  const { tvSettingChoiceAtom } =
+    require("@/utils/atoms/tvSettingChoice") as typeof import("@/utils/atoms/tvSettingChoice");
+
+  it("opens the user's libraries once the server gave them", async () => {
+    let answer = (_reply: unknown) => {};
+    mockUserViews.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await open();
+    expect(rows()).toEqual([
+      "preferedLanguage",
+      "hiddenLibraries",
+      "hideWatchlistsTab",
+      "tvTypographyScale",
+      "showSeriesPosterOnEpisode",
+      "tvThemeMusicEnabled",
+    ]);
+    expect(row("preferedLanguage").getByText("System")).toBeOnTheScreen();
+
+    await focus("hiddenLibraries");
+    expect(panel().getByText(en.home.settings.tv.waiting)).toBeOnTheScreen();
+    await press("hiddenLibraries");
+    expect(appRouter.push).not.toHaveBeenCalled();
+
+    await act(async () =>
+      answer({ data: { Items: [{ Id: "lib-movies", Name: "Movies" }] } }),
+    );
+    await waitFor(() =>
+      expect(panel().queryByText(en.home.settings.tv.waiting)).toBeNull(),
+    );
+    await press("hiddenLibraries");
+    expect(appRouter.push).toHaveBeenCalledTimes(1);
+    expect(store.get(tvSettingChoiceAtom)?.sources?.libraries).toEqual([
+      { value: "lib-movies", label: "Movies" },
+    ]);
+    store.set(tvSettingChoiceAtom, null);
   });
 });

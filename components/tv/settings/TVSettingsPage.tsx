@@ -20,6 +20,8 @@ interface PageProps {
   readonly page: PageId;
   /** The choices of the selects that name a source, but the languages of the profile. */
   readonly sources?: OptionSources;
+  /** Rows whose choices are still on their way: closed until they come. */
+  readonly loading?: SettingRowEnv["loading"];
   /**
    * What draws each row that has no setting. A component of its own, not one
    * made in the page's render: that one would mount again, and lose the focus.
@@ -75,6 +77,7 @@ export const TVSettingsPage = (props: PageProps) =>
 const PageBody = ({
   page,
   sources: given,
+  loading,
   pieces,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
@@ -82,8 +85,12 @@ const PageBody = ({
   const rowsList = useTVRowsList();
   const { available: syncPlay } = useSyncPlay();
   const env = useMemo<SettingRowEnv>(
-    () => ({ ...profile, syncPlay }),
-    [profile, syncPlay],
+    () => ({
+      ...profile,
+      syncPlay,
+      loading: new Set([...(loading ?? []), ...(profile.loading ?? [])]),
+    }),
+    [profile, syncPlay, loading],
   );
   const sources = useMemo(
     () => ({ ...given, ...profile.sources }),
