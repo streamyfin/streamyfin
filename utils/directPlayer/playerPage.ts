@@ -36,17 +36,22 @@ let pushedOver: GiveWay | undefined;
 export const openPlayerPage = (request: PlayRequest) => {
   const href =
     `/(auth)/player/direct-player?${toDirectPlayerQuery(request)}` as any;
-  const giveWay = [...playerPages].at(-1);
+  const pagesUnder = [...playerPages];
+  const giveWay = pagesUnder.pop();
   if (!giveWay || giveWay === pushedOver) {
     // Not push: a second play can arrive before the page of the first is up,
     // and takes that page instead of opening one over it.
     router.navigate(href);
-  } else if (giveWay()) {
+    return;
+  }
+  const wasPlaying = giveWay();
+  // Pages can be under this one, stopped or still playing under a film chosen in
+  // Settings: they stop too.
+  for (const stopUnder of pagesUnder) stopUnder();
+  if (wasPlaying) {
     playerPages.delete(giveWay);
-    // A page can be under this one, stopped or still playing under a film chosen
-    // in Settings: it stops too, and the new page is on its way over it.
-    pushedOver = [...playerPages].at(-1);
-    pushedOver?.();
+    // The new page is on its way over the next one down, if any.
+    pushedOver = pagesUnder.at(-1);
     router.replace(href);
   } else {
     // A stopped page plays nothing more, so it is not one to take. It may be on
@@ -62,7 +67,7 @@ export const openPlayerPage = (request: PlayRequest) => {
  * mounts. Expo Router 58 removed `beforeRemove`, so the removal is held long
  * enough to stop, then let through.
  *
- * True while the page is stopped under the film that came in as it was closing.
+ * True while the page is stopped under a film that came in.
  * It must not answer the remote there, nor go on to its next episode: both would
  * act on that film.
  */
@@ -98,6 +103,8 @@ export const useStopBeforeLeaving = (
   });
 
   const giveWay = useCallback(() => {
+    // Under another screen, or stopped already, the page stays under the film.
+    setCovered(true);
     if (isStoppedRef.current) return false;
     stopRef.current();
     setLeaving(true);

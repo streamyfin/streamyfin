@@ -230,6 +230,7 @@ test("stops a film left playing under another screen", async () => {
 
   expect(log).toEqual(["open a@0", "stop a@0", "open b@0"]);
   expect(screen.getByText("b@0")).toBeTruthy();
+  expect(controls()).toEqual(["controls of b"]);
 
   // The stopped film is not a screen to come back to.
   await back();
@@ -335,8 +336,36 @@ test.each([[["c"]], [["c", "d"]]])(
     });
     expect(log).toContain("stop a@0");
     expect(log.at(-1)).toBe(`open ${films.at(-1)}@0`);
+    expect(controls()).toEqual([`controls of ${films.at(-1)}`]);
   },
 );
+
+test("leaves none of two films playing under the one that comes in", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => playHere("b"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => playHere("c"));
+  await act(async () => play("d"));
+  expect(opened("a@0")).toEqual(["open a@0", "stop a@0"]);
+  expect(opened("b@0")).toEqual(["open b@0", "stop b@0"]);
+  expect(controls()).toEqual(["controls of d"]);
+});
+
+test("leaves no film playing under a stopped page the next one opens over", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => playHere("b"));
+  await act(async () => {
+    leaveStopped();
+    play("c");
+  });
+  expect(opened("a@0")).toEqual(["open a@0", "stop a@0"]);
+  expect(screen.getByText("c@0")).toBeTruthy();
+  expect(controls()).toEqual(["controls of c"]);
+});
 
 test("closes a film under another screen when both are dismissed", async () => {
   await start();
@@ -405,6 +434,7 @@ test("opens over a stopped page that stayed up", async () => {
 
   // Still not one to take once it is on screen again: it would never load.
   await back();
+  expect(controls()).toEqual(["controls of a"]);
   await act(async () => play("c"));
   expect(log.at(-1)).toBe("open c@0");
 });
@@ -423,6 +453,7 @@ test.each(["on screen", "under another screen"])(
     });
     expect(log).toEqual(["open c@0"]);
     expect(screen.getByText("c@0")).toBeTruthy();
+    expect(controls()).toEqual(["controls of c"]);
 
     // The next one stops it: no other player is left under it.
     await act(async () => play("d"));
