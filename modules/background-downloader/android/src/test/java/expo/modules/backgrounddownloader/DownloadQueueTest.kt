@@ -483,6 +483,113 @@ class DownloadQueueTest {
     assertEquals(listOf("a -1 waiting", "b 1 running"), queue.states())
   }
 
+  @Test
+  fun `the host knows whether anything that goes on may use mobile data`() {
+    val queue = open()
+    queue.enqueue(title("a").copy(allowMetered = false))
+    assertFalse(host.status.allowsMetered)
+
+    queue.enqueue(title("b"))
+    assertTrue(host.status.allowsMetered)
+
+    queue.cancelWaiting("https://media.test/b")
+    assertFalse(host.status.allowsMetered)
+  }
+
+  @Test
+  fun `without options a download takes any network, whatever it says`() {
+    open().enqueue(unmanaged("a").copy(allowMetered = false))
+
+    assertTrue(host.status.allowsMetered)
+  }
+
+  // The system takes the work back.
+
+  @Test
+  fun `an interrupted transfer keeps its bytes and its place, and counts for nothing`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.enqueue(title("b"))
+    host.allows = false
+    queue.interrupt()
+    assertTrue(transfers.single().stopped)
+    end(TransferResult.Stopped(40))
+
+    assertEquals(listOf("retrying 1 cut 40 null"), listener.take())
+    assertEquals(listOf("a 1 queued", "b -1 queued"), queue.states())
+    assertEquals(0, saved().downloads.first().attempts)
+    assertEquals(1, transfers.size)
+
+    host.allows = true
+    queue.advance()
+    assertEquals("https://media.test/a", transfers.last().request.url)
+    assertTrue(transfers.last().request.resume)
+  }
+
+  @Test
+  fun `an interrupted transfer that breaks instead of stopping is not counted either`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    host.allows = false
+    queue.interrupt()
+    fail(CUT, 40)
+
+    assertEquals(listOf("a 1 queued"), queue.states())
+    assertEquals(0, saved().downloads.single().attempts)
+  }
+
+  @Test
+  fun `without options an interrupted download goes on as well`() {
+    val queue = open()
+    queue.enqueue(unmanaged("a"))
+    host.allows = false
+    queue.interrupt()
+    assertTrue(transfers.single().stopped)
+    end(TransferResult.Stopped(40))
+    assertEquals(emptyList<String>(), listener.take())
+
+    host.allows = true
+    queue.advance()
+    assertTrue(transfers.last().request.resume)
+  }
+
+  @Test
+  fun `an interruption leaves a cancelled transfer to end as one`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    leavePart("a")
+    queue.cancel(1)
+    queue.interrupt()
+    end(TransferResult.Stopped(10))
+
+    assertFalse(hasPart("a"))
+    assertEquals(emptyList<String>(), queue.states())
+  }
+
+  @Test
+  fun `an interruption leaves a paused transfer to end as one`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    var paused: Long? = -1
+    queue.pause(1) { paused = it }
+    queue.interrupt()
+    end(TransferResult.Stopped(40))
+
+    assertEquals(40L, paused)
+  }
+
+  @Test
+  fun `a finished transfer is not lost to an interruption that comes too late`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    host.allows = false
+    queue.interrupt()
+    end(TransferResult.Completed)
+
+    assertEquals(listOf("completed 1 a"), listener.take())
+    assertEquals(SavedQueue(), saved())
+  }
+
   // After the process died.
 
   @Test

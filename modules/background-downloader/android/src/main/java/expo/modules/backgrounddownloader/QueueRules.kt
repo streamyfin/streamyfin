@@ -40,8 +40,12 @@ internal object QueueRules {
       // Its first failure is final, and would cost the bytes that it has.
       network == NetworkAccess.NONE && download.keptBytes > 0
     } else {
-      network == NetworkAccess.NONE || (network == NetworkAccess.METERED && !download.allowMetered)
+      network == NetworkAccess.NONE || (network == NetworkAccess.METERED && !allowsMetered(download))
     }
+
+  /** Without the app's options, a download takes the network there is. */
+  fun allowsMetered(download: QueuedDownload): Boolean =
+    download.retry == null || download.allowMetered
 
   /** Whether it can get further without the app. */
   fun goesOnAlone(download: QueuedDownload): Boolean = download.access != null &&
