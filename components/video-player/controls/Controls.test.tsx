@@ -247,9 +247,7 @@ beforeEach(() => {
   mockNextItem = episode("ep2");
 });
 
-// The sheets are routes over the player: picking a subtitle with the arrows
-// moved the film 10 seconds at each press as well.
-test("TV arrows seek only while no sheet is over the player", async () => {
+describe("TV arrows with a sheet over the player", () => {
   const seek = jest.fn();
   const player = () => (
     <TVControls
@@ -267,20 +265,51 @@ test("TV arrows seek only while no sheet is over the player", async () => {
       cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
     />
   );
-  const press = () =>
+  const press = (eventType: string, eventKeyAction = 1) =>
     act(async () =>
-      mockRemote({ eventType: "left", eventKeyAction: 1 } as TVRemoteKeyEvent),
+      mockRemote({ eventType, eventKeyAction } as TVRemoteKeyEvent),
     );
 
-  mockIsFocused = false;
-  const { rerender } = await render(player(), { wrapper: JotaiQueryWrapper });
-  await press();
-  expect(seek).not.toHaveBeenCalled();
+  beforeEach(() => seek.mockClear());
+  afterEach(() => jest.useRealTimers());
 
-  mockIsFocused = true;
-  await rerender(player());
-  await press();
-  expect(seek).toHaveBeenCalledTimes(1);
+  // The sheets are routes over the player: picking a subtitle with the arrows
+  // moved the film 10 seconds at each press as well.
+  test("seek only once it closes", async () => {
+    mockIsFocused = false;
+    const { rerender } = await render(player(), { wrapper: JotaiQueryWrapper });
+    await press("left");
+    expect(seek).not.toHaveBeenCalled();
+
+    mockIsFocused = true;
+    await rerender(player());
+    await press("left");
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  // Tapping a second arrow during a hold loses its release on Android, so the
+  // next hold starts on top of it.
+  test.each(["longLeft", "longRight"])(
+    "stop seeking when it opens, even after %s began twice",
+    async (hold) => {
+      const { rerender } = await render(player(), {
+        wrapper: JotaiQueryWrapper,
+      });
+      jest.useFakeTimers();
+      await press(hold, 0);
+      await press(hold, 0);
+      seek.mockClear();
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(seek).toHaveBeenCalled();
+
+      mockIsFocused = false;
+      await rerender(player());
+      seek.mockClear();
+      await act(async () => jest.advanceTimersByTime(3000));
+
+      expect(seek).not.toHaveBeenCalled();
+    },
+  );
 });
 
 test("TV can turn off subtitles before the track list is ready", async () => {
