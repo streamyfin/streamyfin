@@ -50,9 +50,8 @@ const inScope = (scope: ResetScope, context: RowContext): SettingKey[] =>
  * A locked setting does not move. One its page hides for now does: the setting
  * that hides it may go back with it, and show it again.
  *
- * `profileReady` is false until the server's profile has answered. What is
- * written before that comes back with it, and the copy on the device cannot
- * tell whether the profile holds a change.
+ * `profileReady` is false until the server's profile has answered: before that,
+ * the copy on the device cannot tell whether the profile holds a change.
  */
 export const resetPlan = (
   scope: ResetScope,
