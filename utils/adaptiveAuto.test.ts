@@ -1,3 +1,4 @@
+import { ADAPTIVE_RETRY_AFTER_FAILURE_MS } from "@/constants/Bitrate";
 import {
   AdaptiveAuto,
   type AdaptiveStream,
@@ -147,6 +148,37 @@ describe("stepping down", () => {
 
     expect(auto.check(33_000)).toBeNull();
     expect(auto.check(77_000)).toBeNull();
+  });
+
+  // A server can send the file itself again, whatever cap it was asked for:
+  // each new request cut the same start before its image, every 15 seconds.
+  test("step down once when the server sends the same file back", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+
+    auto.startStream(direct(17_000));
+    auto.state(17_500, true, true);
+    expect(auto.check(33_000)).toBeNull();
+    expect(auto.check(77_000)).toBeNull();
+
+    // Its first image came: a stall counts again.
+    auto.state(80_000, true, false);
+    auto.state(86_000, true, true);
+    expect(auto.check(88_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("ask again for a start whose lower stream could not be had", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+    auto.swapFailed(17_000);
+
+    expect(auto.check(17_000 + ADAPTIVE_RETRY_AFTER_FAILURE_MS)).toMatchObject({
+      kind: "stepDown",
+    });
   });
 
   test("step down when a transcode stalls after its first image", () => {

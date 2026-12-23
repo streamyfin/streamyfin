@@ -113,6 +113,8 @@ export class AdaptiveAuto {
   private loadingSince: number | undefined;
   /** Since when a stream that has shown no image yet loads. */
   private startingSince: number | undefined;
+  /** This stream replaces one that showed no image: a start is lowered once. */
+  private startLowered = false;
   private lowSince: number | undefined;
   /** In the last seconds of a file, where the cache empties by itself. */
   private nearEnd = false;
@@ -130,6 +132,7 @@ export class AdaptiveAuto {
 
   /** A stream starts: the first one, or one asked for since. */
   startStream(stream: AdaptiveStream): void {
+    this.startLowered = !this.started && (this.startLowered || this.busy);
     this.stream = stream;
     this.samples = [];
     this.stalls = [];
@@ -273,8 +276,10 @@ export class AdaptiveAuto {
     if (this.busy || !this.playing || this.nearEnd) return null;
     if (!this.started) {
       // A transcode's first image waits on the server, not on the link: a
-      // lower one would only make it start over.
+      // lower one would only make it start over. So would asking again a
+      // server that sent the same file back.
       return this.stream.playMethod !== "Transcode" &&
+        !this.startLowered &&
         this.startingSince !== undefined &&
         now >= this.graceUntil &&
         now - this.startingSince >= ADAPTIVE_START_BUDGET_MS
