@@ -1633,6 +1633,7 @@ final class CastEngine: RemoteEngine {
     if !keptStopped { log("stopped without media, item kept") }
     hasMedia = false
     playerState = State.idle
+    timeSubtitleAsk()
     stopTicking()
     setPause(true)
     if sure {

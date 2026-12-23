@@ -878,6 +878,18 @@ enum CastEngineTests {
       check("theWaitOfAPausedTvEndsWithItsSession", subtitle(engine) == 3)
     }
 
+    // Stopped, the TV reports nothing more either: the item kept to play again keeps the subtitle asked for. Android's
+    // stop keeps the media, and reads as any status.
+    do {
+      let bench = Bench()
+      let engine = bench.playing(42.5, ["subtitleStreamIndex": -1])
+      engine.setSubtitleTrack(9)
+      reportsSubtitle(bench, -1)
+      bench.media.report(snapshot(playerState: "idle", idleReason: "cancelled", customData: nil, hasMedia: false), position: 0)
+      bench.clock.advance(CastEngineConstants.subtitleReportWaitMs)
+      check("anOldReportOfATvStoppedSinceDoesNotUndoTheSubtitleAskedFor", engine.currentItemId == "item-1" && subtitle(engine) == 9)
+    }
+
     // A subtitle the receiver has not loaded goes by a reload: the stream it replaces still reports the old one.
     do {
       let bench = Bench()
