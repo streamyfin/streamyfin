@@ -3,21 +3,36 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react-native";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { SPEC_LANGUAGE } from "@/test-utils/i18next";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { scaleSize } from "@/utils/scaleSize";
 
+// The app's language, which a spec can switch.
+let mockLanguage = SPEC_LANGUAGE;
+jest.mock("react-i18next", () => {
+  const actual = jest.requireActual("react-i18next");
+  return {
+    ...actual,
+    useTranslation: () => ({
+      ...actual.useTranslation(),
+      i18n: { language: mockLanguage },
+    }),
+  };
+});
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
   useLocalSearchParams: () => ({ collectionId: "collection-1" }),
@@ -96,6 +111,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockWindowWidth = 1552;
+  mockLanguage = SPEC_LANGUAGE;
 });
 
 const renderCollection = async (total: number, pageSize?: number) => {
@@ -241,6 +257,27 @@ test("keeps Android TV row navigation native and traps horizontal exits", async 
   });
 });
 
+// A box set lists the movies and shows in it, so it takes their sorts and not
+// those of a list of box sets.
+test("sorts an opened box set by what its movies have", async () => {
+  const showOptions = jest.fn();
+  jest.mocked(useTVOptionModal).mockReturnValue({ showOptions });
+  await renderTVCollection(1);
+  await fireEvent.press(screen.getByText("library.filters.sort_by"));
+
+  const labels = showOptions.mock.calls[0][0].options.map(
+    (option: { label: string }) => option.label,
+  );
+  expect(labels).toEqual(
+    expect.arrayContaining([
+      "Critics Rating",
+      "Date Played",
+      "Premiere Date",
+      "Runtime",
+    ]),
+  );
+});
+
 test("keeps paging when three pages fit the same unscrollable row", async () => {
   stubReactNative({ OS: "ios", isTV: true });
   const api = await renderCollection(7, 3);
@@ -325,4 +362,61 @@ test("keeps the phone list and skips TV modal hooks on a phone", async () => {
   });
   expect(useTVItemActionModal).not.toHaveBeenCalled();
   expect(useTVOptionModal).not.toHaveBeenCalled();
+});
+
+test("sorts the cached TV genres again in a new app language", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const api = makeApi();
+  api.mock
+    .onGet(/\/Items\/Filters/)
+    .reply(200, { Genres: ["Zorro", "Äventyr", "Drama"] });
+  const { Wrapper } = createPerfWrapper((store) => {
+    store.set(apiAtom, api);
+    store.set(userAtom, { Id: "viewer" });
+  });
+  // The page's own wiring: the hook's options, handed to the TV content.
+  const Content = () => (
+    <TVCollectionContent
+      filterOptions={useQueryFilterOptions("collection-1")}
+      collection={{ Id: "collection-1", Type: "BoxSet" }}
+      flatData={[{ Id: "item-1", Name: "Movie 1" }]}
+      resultKey='collection-1'
+      pagination={{
+        hasNextPage: false,
+        isFetching: false,
+        isFetchNextPageError: false,
+        isFetchingNextPage: false,
+        fetchNextPage: jest.fn(),
+      }}
+      isLoading={false}
+    />
+  );
+  // A new element each time: React skips one it has already rendered.
+  const content = () => <Content />;
+  const view = await render(content(), { wrapper: Wrapper });
+  // What the genre sheet lists once its button is pressed, after "All".
+  const offeredGenres = () => {
+    fireEvent.press(screen.getByText("library.filters.genres"));
+    const { showOptions } = jest.mocked(useTVOptionModal).mock.results.at(-1)!
+      .value as ReturnType<typeof useTVOptionModal>;
+    return jest
+      .mocked(showOptions)
+      .mock.lastCall?.[0].options.slice(1)
+      .map(({ label }) => label);
+  };
+  const filterRequests = () =>
+    api.mock.history.get.filter(({ url }) => url?.includes("/Items/Filters"))
+      .length;
+
+  await waitFor(() =>
+    expect(offeredGenres()).toEqual(["Äventyr", "Drama", "Zorro"]),
+  );
+  const requests = filterRequests();
+  // Offline, a language change refetches nothing: the cached names are sorted
+  // again where they are shown.
+  mockLanguage = "sv-SE";
+  await view.rerender(content());
+
+  expect(offeredGenres()).toEqual(["Drama", "Zorro", "Äventyr"]);
+  expect(filterRequests()).toBe(requests);
 });

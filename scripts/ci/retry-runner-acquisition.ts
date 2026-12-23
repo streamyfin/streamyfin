@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 
 /** Re-run a workflow attempt that failed only because no hosted runner was acquired.
  *
@@ -10,8 +11,10 @@ import { execFileSync } from "node:child_process";
  * downstream failure must have its own missing-input guard annotation and
  * every unsuccessful need must trace back to a runner acquisition failure.
  *
- * Usage: `bun scripts/ci/retry-runner-acquisition.ts <run id> <attempt>` with
- * GH_TOKEN and GITHUB_REPOSITORY set, from a checkout of the default branch.
+ * Usage: `bun scripts/ci/retry-runner-acquisition.ts <run id> <attempt> [--check]`
+ * with GH_TOKEN and GITHUB_REPOSITORY set, from a checkout of the default branch.
+ * `--check` re-runs nothing and writes `retry=true|false` to GITHUB_OUTPUT, so
+ * the failure notification can stay quiet for an attempt that is being retried.
  */
 
 export const ACQUISITION_FAILURE =
@@ -205,11 +208,36 @@ const attemptJobs = (
   throw new Error("attempt job list exceeds bounded review budget");
 };
 
-const main = () => {
-  const [runId, attempt] = process.argv.slice(2);
-  if (!runId || !attempt) {
-    throw new Error("Usage: retry-runner-acquisition.ts <run id> <attempt>");
+const writeRetryOutput = (retry: boolean) => {
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `retry=${retry}\n`);
   }
+};
+
+const USAGE = "Usage: retry-runner-acquisition.ts <run id> <attempt> [--check]";
+
+export const parseArgs = (args: string[]) => {
+  const unknown = args.filter((arg) => arg[0] === "-" && arg !== "--check");
+  if (unknown.length > 0) {
+    throw new Error(`Unknown option ${unknown.join(", ")}. ${USAGE}`);
+  }
+  const positional = args.filter((arg) => arg[0] !== "-");
+  if (
+    positional.length !== 2 ||
+    !positional.every((arg) => /^[1-9]\d*$/.test(arg))
+  ) {
+    throw new Error(USAGE);
+  }
+  const [runId, attempt] = positional;
+  return { runId, attempt, check: args.includes("--check") };
+};
+
+/** Only a strictly newer attempt owns the result: a missing or lower one must still notify. */
+export const supersededBy = (runAttempt: unknown, attempt: string) =>
+  Number(runAttempt) > Number(attempt);
+
+export const main = () => {
+  const { runId, attempt, check } = parseArgs(process.argv.slice(2));
   const repository = process.env.GITHUB_REPOSITORY;
   if (!repository) throw new Error("GITHUB_REPOSITORY is not set");
 
@@ -219,6 +247,7 @@ const main = () => {
     console.log(
       `Run ${runId} is at attempt ${run.run_attempt}, not ${attempt}; nothing to do`,
     );
+    if (check) writeRetryOutput(supersededBy(run.run_attempt, attempt));
     return;
   }
   const jobs = attemptJobs(repository, runId, attempt);
@@ -250,6 +279,10 @@ const main = () => {
     needsByName,
   );
   console.log(decision.reason);
+  if (check) {
+    writeRetryOutput(decision.retry);
+    return;
+  }
   if (decision.retry) {
     execFileSync(
       "gh",

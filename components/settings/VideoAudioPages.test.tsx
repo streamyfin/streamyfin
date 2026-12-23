@@ -381,6 +381,59 @@ describe("the quality page", () => {
     );
   });
 
+  // Its text says "the rows below the first switch": the place is part of it.
+  it("says what never transcoding at Max does, once, under the default quality", async () => {
+    await renderPage("quality");
+
+    expect(
+      screen
+        .getAllByTestId(/^setting-row-/)
+        .slice(0, 3)
+        .map((row) => row.props.testID),
+    ).toEqual([
+      "setting-row-defaultBitrate",
+      "setting-row-neverTranscodeAtMax",
+      "setting-row-autoBitrateRatio",
+    ]);
+    expect(
+      screen.getAllByText(en.home.settings.quality.never_transcode_at_max),
+    ).toHaveLength(1);
+    expect(
+      rowOf("neverTranscodeAtMax").getByText(
+        en.home.settings.quality.never_transcode_at_max_hint,
+      ),
+    ).toBeTruthy();
+  });
+
+  describe.each<[SettingKey, boolean]>([
+    ["neverTranscodeAtMax", false],
+    ["autoBitrateAdapt", true],
+  ])("the %s switch", (key, initial) => {
+    const toggle = () => screen.getByRole("switch", { name: titleOf(key) });
+
+    it("stores what it is turned to", async () => {
+      await renderPage("quality");
+      expect(toggle().props.accessibilityState.checked).toBe(initial);
+
+      await fireEvent.press(toggle());
+
+      expect(stored()[key]).toBe(!initial);
+      expect(toggle().props.accessibilityState.checked).toBe(!initial);
+    });
+
+    it("is the only one locked when the admin locked it", async () => {
+      lockAll([key]);
+      await renderPage("quality");
+
+      expect(notices()).toHaveLength(1);
+      expect(
+        rowOf(key).getByText(en.home.settings.disabled_by_admin),
+      ).toBeTruthy();
+      await fireEvent.press(toggle());
+      expect(stored()[key]).toBeUndefined();
+    });
+  });
+
   it.each<[SettingKey, string[], string, unknown]>([
     ["autoBitrateRatio", ["50%", "60%", "70%", "80%", "90%"], "50%", 0.5],
     [
