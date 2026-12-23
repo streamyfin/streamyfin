@@ -98,7 +98,6 @@ const foreground = [
   "SendKey",
   "PlayMediaSource",
   "PlayTrailers",
-  "DisplayMessage",
 ];
 
 // Supply even the optional handlers the page leaves unwired. A new command

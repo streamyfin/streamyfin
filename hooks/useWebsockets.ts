@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useTranslation } from "react-i18next";
-import { Alert, AppState, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
@@ -54,12 +53,11 @@ export const useWebSocket = (props: UseWebSocketProps) => {
   const { offline, isPlaybackStopped } = props;
   const { subscribe, consumePendingStop, retainInBackground } =
     useWebSocketContext();
-  const { t } = useTranslation();
 
   // Callbacks arrive via props and change every render: read through a ref,
   // the subscription never re-registers and each command sees the latest.
-  const latest = useRef({ ...props, router, t });
-  latest.current = { ...props, router, t };
+  const latest = useRef({ ...props, router });
+  latest.current = { ...props, router };
 
   // Picture in picture is the background, where the socket closes unless
   // something holds it: a remote Stop, Pause or Play would never arrive.
@@ -89,7 +87,6 @@ export const useWebSocket = (props: UseWebSocketProps) => {
         togglePlay,
         stopPlayback,
         router,
-        t,
         nextTrack,
         previousTrack,
         rewindPlayback,
@@ -311,11 +308,6 @@ export const useWebSocket = (props: UseWebSocketProps) => {
         if (itemId) {
           playTrailers?.(itemId);
         }
-      } else if (command === "DisplayMessage") {
-        console.log("Command ~ DisplayMessage");
-        const title = args?.Header;
-        const body = args?.Text;
-        Alert.alert(t("player.message_from_server", { message: title }), body);
       }
     };
 

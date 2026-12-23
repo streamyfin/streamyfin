@@ -63,6 +63,7 @@ jest.mock("@/modules/mpv-player", () => {
     cancelNativePlayerSyncPlayCommands: done,
     nativePlayerAddExternalSubtitle: done,
     nativePlayerDisableSubtitles: done,
+    nativePlayerGetAudioTracks: async () => [],
     nativePlayerGetSubtitleTracks: async () => [],
     nativePlayerPause: done,
     nativePlayerPlay: done,
