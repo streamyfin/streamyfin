@@ -92,6 +92,14 @@ swiftc -module-cache-path "$test_dir/modules" \
 
 swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/RemoteLayout.swift \
+  modules/mpv-player/ios/NativePlayer/Views/Remote/RemoteColumnStack.swift \
+  tests/native/RemoteColumnStackTests.swift \
+  -o "$test_dir/remote-column-stack"
+"$test_dir/remote-column-stack"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
   modules/mpv-player/ios/NativePlayer/Remote/RemoteGestures.swift \
   tests/native/RemoteGesturesTests.swift \
   -o "$test_dir/remote-gestures"

@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerBookRecord
@@ -368,6 +369,42 @@ class AudioPlayerScreenTest {
         // The slots do not fit, or there is nothing to see here.
         assertTrue("scrolls", scroll.config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f)
         assertEquals(scroll.positionInRoot.y, texts.positionInRoot.y, 0.5f)
+    }
+
+    // The artwork gives up the title's second line, and the title must not lose that line for it: cut, it asks for
+    // nothing, the artwork grows back, and an iPhone laid its screen out again without end.
+    @Test
+    @Config(sdk = [34], qualifiers = "w375dp-h647dp-port", fontScale = 2f)
+    fun aTitleOnTwoLinesLeavesTheScreenStillAtTheLargestTextSize() {
+        val title = "Blue in Green, first take"
+        for (kind in listOf("music", "book")) {
+            session.update(config {
+                this.kind = kind
+                metadata!!.title = title
+                metadata!!.subtitle = "Miles Davis"
+                if (kind == "book") book = AudioPlayerBookRecord().also {
+                    it.chapterTitle = "Chapter 1"
+                    it.chapterCount = "1 / 12"
+                    it.speedLabel = "1x"
+                }
+            })
+            // The two measures answered, then as many passes again: nothing moves any more.
+            val passes = List(12) {
+                PlayerTestLooper.run()
+                root().measureAndLayoutForTest()
+                val text = textNode(title)
+                Triple(text.positionInRoot.y, text.size.height, node("Play").positionInRoot.y)
+            }
+            assertEquals("$kind: $passes", 1, passes.drop(6).distinct().size)
+
+            // Each text whole: the subtitle comes last, so it is the first one short of room.
+            for ((text, lines) in listOf(title to 2, "Miles Davis" to 1)) {
+                val laidOut = mutableListOf<TextLayoutResult>()
+                textNode(text).config[SemanticsActions.GetTextLayoutResult].action!!(laidOut)
+                assertEquals("$kind: $text", lines, laidOut.single().lineCount)
+                assertFalse("$kind: $text cut", laidOut.single().hasVisualOverflow)
+            }
+        }
     }
 
     // Upright on the smallest phone with the text at 200 %, the artwork is at its minimum: the card in it showed two

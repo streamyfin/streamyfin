@@ -15,7 +15,6 @@ struct RemotePlayerRootView: View {
 	@State private var titlesExtra: Double = 0
 	/// Measured: the column's slots, which its gaps give way to (RemoteArrangement.fittingGaps).
 	@State private var columnSlotsHeight: Double = 0
-	@Environment(\.displayScale) private var displayScale
 
 	private static let padding = CGFloat(PlayerConstants.remoteHorizontalPadding)
 	private static let infoInset = CGFloat(PlayerConstants.remoteTechnicalInfoInset)
@@ -93,25 +92,14 @@ struct RemotePlayerRootView: View {
 							viewport: Double(viewport.size.height), column: Double(slotsHeight), slots: columnSlotsHeight, gaps: gaps.reduce(0, +)
 						)) : nil
 						ScrollView {
-							VStack(alignment: .leading, spacing: 0) {
-								// The two ends' shares stand beside the slots, not in them: a stack shares its height between
-								// its children, so a spacer sharing one with a taller slot would get less.
-								if arrangement.spaces.contains(0) { Spacer(minLength: 0) }
-								ForEach(Array(arrangement.column.enumerated()), id: \.element) { index, item in
-									spaced(index, of: arrangement, gap: gaps[index]) {
-										slot(item, slots).background {
-											GeometryReader { box in
-												Color.clear.preference(key: RemoteColumnSlotsHeightKey.self, value: box.size.height)
-											}
-										}
-										.modifier(RemoteCapsLift(room: item == .titles ? liftRoom : nil))
+							RemoteColumnStack(arrangement: arrangement, gaps: gaps, height: slotsHeight) { item in
+								slot(item, slots).background {
+									GeometryReader { box in
+										Color.clear.preference(key: RemoteColumnSlotsHeightKey.self, value: box.size.height)
 									}
 								}
-								if arrangement.spaces.contains(arrangement.column.count) { Spacer(minLength: 0) }
+								.modifier(RemoteCapsLift(room: item == .titles ? liftRoom : nil))
 							}
-							.frame(maxWidth: .infinity, minHeight: slotsHeight, alignment: .top)
-							// Sized by its slots and slotsHeight alone, so the spacers share slotsHeight, never the viewport.
-							.fixedSize(horizontal: false, vertical: true)
 							.frame(maxWidth: .infinity, minHeight: viewport.size.height)
 						}
 						.scrollBounceBehavior(.basedOnSize)
@@ -314,20 +302,6 @@ struct RemotePlayerRootView: View {
 		.animation(.easeInOut(duration: 0.15), value: viewModel.doubleTapSeekForward)
 	}
 
-	/// A column slot with the free height `spaces` gives it above it; the column's two ends have theirs beside the slots.
-	/// Nested, so the column's own gap is not added around the spacer.
-	private func spaced<Content: View>(
-		_ index: Int, of arrangement: RemoteArrangement, gap: Double, @ViewBuilder _ content: () -> Content
-	) -> some View {
-		VStack(alignment: .leading, spacing: 0) {
-			// The fixed gap first, as the stack's spacing put it, then the share of the free height. Floored to the
-			// pixel: rounded up, two gaps could leave the column a pixel to scroll.
-			if index > 0 { Color.clear.frame(height: floor(CGFloat(gap) * displayScale) / displayScale) }
-			if index > 0 && arrangement.spaces.contains(index) { Spacer(minLength: 0) }
-			content()
-		}
-	}
-
 	/// The text's scale against the default size, as RemoteMetrics counts it: the body style at this Dynamic Type
 	/// size over the body style at the default one.
 	private var fontScale: Double {
@@ -342,15 +316,6 @@ private struct RemoteTopBarHeightKey: PreferenceKey {
 
 	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
 		value = max(value, nextValue())
-	}
-}
-
-/// The column's slots, their own heights added up, without the gaps and spacers between them.
-private struct RemoteColumnSlotsHeightKey: PreferenceKey {
-	static let defaultValue: CGFloat = 0
-
-	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-		value += nextValue()
 	}
 }
 
