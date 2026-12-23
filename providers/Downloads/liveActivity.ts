@@ -16,8 +16,8 @@ import { liveActivityPosterFileName } from "./utils";
  * torn down the JS runtime. Nothing here can therefore be resolved later — every string and the
  * poster file must be in place before the download starts.
  *
- * iOS-only. Android already shows download progress through the foreground service in
- * `modules/background-downloader/android/.../DownloadService.kt`.
+ * iOS-only. Android already shows download progress in the notification of
+ * `modules/background-downloader/android/.../DownloadNotification.kt`.
  */
 
 const isSupported = Platform.OS === "ios" && !Platform.isTV;

@@ -1,15 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <application>
+    <!-- Before Android 14. Disabled after, so that nothing can fall back to it, not even a restart
+         that the system still owed to the version before an update. -->
     <service
       android:name=".DownloadService"
+      android:enabled="@bool/downloads_run_in_service"
       android:foregroundServiceType="dataSync"
+      android:exported="false" />
+
+    <!-- Android 14 and later. -->
+    <service
+      android:name=".DownloadJobService"
+      android:permission="android.permission.BIND_JOB_SERVICE"
       android:exported="false" />
   </application>
 </manifest>
-

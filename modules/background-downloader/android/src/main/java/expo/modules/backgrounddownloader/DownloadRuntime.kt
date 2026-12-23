@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
@@ -15,8 +16,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The downloads of this process, for the module and for the service. Either may be the first
- * here: the system starts the service again without the app.
+ * The downloads of this process, for the module and for the service, a job from Android 14 on.
+ * Either may be the first here: the system starts the service again without the app.
  *
  * Locks: the queue's or the direct downloads', then the keeper's. Never the other way, so nothing
  * here calls the queue from inside the keeper.
@@ -33,7 +34,11 @@ internal class DownloadRuntime private constructor(private val context: Context)
     .readTimeout(60, TimeUnit.SECONDS)
     .build()
 
-  private val keeper = ServiceKeeper(::startService)
+  private val keeper = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    ServiceKeeper(isHeldToNetwork = true) { DownloadJobService.schedule(context, it) }
+  } else {
+    ServiceKeeper { startService() }
+  }
 
   /** The app, when it is there. What happens without it, it finds on disk. */
   @Volatile
@@ -76,7 +81,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
     queue.advance()
   }
 
-  /** From onStartCommand(), see [ServiceKeeper.onStarted]. */
+  /** From onStartCommand() or onStartJob(), see [ServiceKeeper.onStarted]. */
   fun onServiceStarted(service: ServiceKeeper.Service, promoted: Boolean) {
     keeper.onStarted(service, promoted)
     // Always tells the keeper what there is to do, so shows the service or stops it.
@@ -84,6 +89,14 @@ internal class DownloadRuntime private constructor(private val context: Context)
   }
 
   fun onServiceDestroyed(service: ServiceKeeper.Service) = keeper.onDestroyed(service)
+
+  /** From onStopJob(), see [ServiceKeeper.onStopped]. */
+  fun onJobStopped(job: ServiceKeeper.Service): Boolean {
+    val isNeeded = keeper.onStopped(job)
+    // Not here: the main thread would wait for a queue that is being written to disk.
+    if (isNeeded) threads.execute { queue.interrupt() }
+    return isNeeded
+  }
 
   override fun now() = System.currentTimeMillis()
 
