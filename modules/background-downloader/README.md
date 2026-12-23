@@ -225,11 +225,14 @@ interface ActiveDownload {
 - Address and custom headers are encrypted with a key of the Android Keystore, and leave the file when
   the download ends (`KeystoreSecretBox.kt`). If they can no longer be read, the title waits for the
   app to enqueue it again
-- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept
+- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept. They ask for
+  the job too, but go on without it if the system stops it
 - A title with `allowMetered: false` holds the job to unmetered networks. One that allows mobile data
   then replaces that job, and the transfer goes on meanwhile
-- While a server is out of reach the job keeps running, and with it the wake lock that the system holds
-  for it. The service lets the device sleep during such a wait
+- While a server is out of reach or the disk is full the job keeps running, and with it the wake lock
+  that the system holds for it. The service lets the device sleep during such a wait
+- The user can turn off long tasks in the background for the app, and the system then refuses every
+  job. The queue runs without one while the app is in front, and stops when it is left
 - The files without an Android import have JVM tests:
   `cd android && ./gradlew :background-downloader:testDebugUnitTest`
 

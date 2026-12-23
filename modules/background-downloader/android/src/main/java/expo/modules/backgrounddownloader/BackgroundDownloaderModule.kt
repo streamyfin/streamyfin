@@ -60,6 +60,10 @@ class BackgroundDownloaderModule : Module() {
       downloads.resume()
     }
 
+    OnActivityEntersBackground {
+      downloads.leave()
+    }
+
     OnDestroy {
       downloads.detach(listener)
     }

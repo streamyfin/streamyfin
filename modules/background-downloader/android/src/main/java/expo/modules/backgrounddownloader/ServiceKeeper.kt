@@ -16,10 +16,14 @@ internal data class ServiceNeed(
  */
 internal class ServiceKeeper(
   /**
-   * Whether it only runs on the networks it was started for, as a job does. It can then be started
-   * again to replace the first one, which a service cannot, see above.
+   * Whether it is a job. One only runs on the networks it was started for, and can be replaced or
+   * taken back before it runs, which a service cannot, see above.
    */
-  private val isHeldToNetwork: Boolean = false,
+  private val isJob: Boolean = false,
+  /** Takes back the job that does not run yet. */
+  private val cancel: () -> Unit = {},
+  /** Whether the user lets the app have no job at all. Asked after a refusal. */
+  private val isBarred: () -> Boolean = { false },
   /** Context.startForegroundService() or JobScheduler.schedule(). False when the system refused. */
   private val start: (allowsMetered: Boolean) -> Boolean
 ) {
@@ -40,6 +44,13 @@ internal class ServiceKeeper(
 
   /** Kept until [allow], or each step of a running transfer would ask again. */
   private var isRefused = false
+
+  /** Whether the system has a job to run later. The process before this one may have left it. */
+  private var isScheduled = isJob
+  private var isAppOpen = false
+
+  /** Refused for good, so there is only the open app to keep the process alive. */
+  private var needsApp = false
   private var queue = QueueStatus()
   private var direct = 0
 
@@ -57,22 +68,47 @@ internal class ServiceKeeper(
     return sync()
   }
 
-  /** The app is in front: a refusal may be over. */
+  /** The app asks for something: a refusal may be over. */
   @Synchronized
   fun allow() {
     isRefused = false
   }
 
+  /** The app is in front. */
+  @Synchronized
+  fun onAppOpened() {
+    isAppOpen = true
+    isRefused = false
+  }
+
+  /** @return whether what runs has to stop: nothing keeps the process alive any more. */
+  @Synchronized
+  fun onAppLeft(): Boolean {
+    isAppOpen = false
+    return needsApp
+  }
+
   /**
-   * From onStartCommand(), once the start is answered, or from onStartJob(). [DownloadQueue.advance] has to follow: the
-   * system may have started the service in a new process, where only the queue on disk tells
-   * whether there is something to do.
+   * To call before the queue hears of it. The system takes its time to start a stopped job again,
+   * up to minutes after a few losses. With the app open, a new one starts at once.
+   */
+  @Synchronized
+  fun onNetworkGained() {
+    if (isAppOpen) isRefused = false
+  }
+
+  /**
+   * From onStartCommand(), once the start is answered, or from onStartJob(). [DownloadQueue.advance]
+   * has to follow: the system may have started the service in a new process, where only the queue on
+   * disk tells whether there is something to do.
    *
    * @param promoted whether the service is in the foreground.
    */
   @Synchronized
   fun onStarted(started: Service, promoted: Boolean) {
     starting = null
+    isScheduled = false
+    needsApp = false
     isRefused = !promoted
     service = if (promoted) started else null
     if (!promoted) started.stop()
@@ -95,6 +131,7 @@ internal class ServiceKeeper(
   fun onStopped(stopped: Service): Boolean {
     if (service !== stopped) return false
     service = null
+    isScheduled = true
     isRefused = true
     return true
   }
@@ -104,21 +141,33 @@ internal class ServiceKeeper(
     if (!queue.goesOnAlone && direct == 0) {
       service = null
       current?.stop()
+      if (isScheduled) takeBack()
       return true
     }
     current?.show(ServiceNeed(queue.needsAwake || direct > 0, queue.shown))
 
-    val needsMetered = !isHeldToNetwork || queue.allowsMetered || direct > 0
+    val needsMetered = !isJob || queue.allowsMetered || direct > 0
     val allowsMetered = current?.allowsMetered ?: starting
-    val isKept = allowsMetered != null
-    if (isKept && (allowsMetered == true || !needsMetered)) return true
-    if (isRefused) return isKept
-    if (!start(needsMetered)) {
+    if (allowsMetered != null && (allowsMetered || !needsMetered)) return true
+    if (!isRefused) {
+      if (start(needsMetered)) {
+        service = null
+        starting = needsMetered
+        isScheduled = isJob
+        needsApp = false
+        return true
+      }
       isRefused = true
-      return isKept
+      needsApp = isBarred()
     }
-    service = null
-    starting = needsMetered
-    return true
+    // The job that is there may do for a part of the work, but only once it runs.
+    return current != null || (needsApp && isAppOpen)
+  }
+
+  /** Else the system would start the app for it, days later maybe, with nothing left to do. */
+  private fun takeBack() {
+    cancel()
+    isScheduled = false
+    starting = null
   }
 }

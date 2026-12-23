@@ -35,7 +35,11 @@ internal class DownloadRuntime private constructor(private val context: Context)
     .build()
 
   private val keeper = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-    ServiceKeeper(isHeldToNetwork = true) { DownloadJobService.schedule(context, it) }
+    ServiceKeeper(
+      isJob = true,
+      cancel = { DownloadJobService.cancel(context) },
+      isBarred = { DownloadJobService.isBarred(context) }
+    ) { DownloadJobService.schedule(context, it) }
   } else {
     ServiceKeeper { startService() }
   }
@@ -75,10 +79,15 @@ internal class DownloadRuntime private constructor(private val context: Context)
   /** For a request of the app: the system may let the service start again. */
   fun allow() = keeper.allow()
 
-  /** The app is in front. */
-  fun resume() = threads.execute {
-    keeper.allow()
-    queue.advance()
+  /** The app is in front. The keeper hears of it here, so in the same order as of [leave]. */
+  fun resume() {
+    keeper.onAppOpened()
+    threads.execute { queue.advance() }
+  }
+
+  /** The app is no longer in front. */
+  fun leave() {
+    if (keeper.onAppLeft()) threads.execute { queue.interrupt() }
   }
 
   /** From onStartCommand() or onStartJob(), see [ServiceKeeper.onStarted]. */
@@ -132,6 +141,8 @@ internal class DownloadRuntime private constructor(private val context: Context)
 
   private fun watchNetwork(connectivity: ConnectivityManager, queue: DownloadQueue) {
     val callback = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) = keeper.onNetworkGained()
+
       override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
         queue.onNetwork(accessOf(capabilities))
 

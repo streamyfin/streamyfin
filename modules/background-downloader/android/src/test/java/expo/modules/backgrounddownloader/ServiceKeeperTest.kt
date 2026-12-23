@@ -140,7 +140,11 @@ class ServiceKeeperTest {
 
   /** For each job asked for, whether it may use mobile data. */
   private val jobs = mutableListOf<Boolean>()
-  private val jobKeeper = ServiceKeeper(isHeldToNetwork = true) { allowsMetered ->
+  private var cancels = 0
+  private var isBarred = false
+  private val jobKeeper = ServiceKeeper(
+    isJob = true, cancel = { cancels++ }, isBarred = { isBarred }
+  ) { allowsMetered ->
     jobs += allowsMetered
     accepts
   }
@@ -251,5 +255,145 @@ class ServiceKeeperTest {
 
     assertTrue(jobs.isEmpty())
     assertEquals(2, job.shown.size)
+  }
+
+  @Test
+  fun `a refused replacement of a job that does not run yet starts nothing`() {
+    jobKeeper.onQueue(BUSY_ON_WIFI)
+    accepts = false
+
+    assertFalse(jobKeeper.onQueue(BUSY))
+    assertFalse(jobKeeper.onQueue(BUSY))
+    assertEquals(listOf(false, true), jobs)
+  }
+
+  // A job that waits for its network, or for the system to start it again, outlives the app.
+
+  @Test
+  fun `a job on its way is taken back once there is nothing left to do`() {
+    jobKeeper.onQueue(BUSY)
+    jobKeeper.onQueue(IDLE)
+    jobKeeper.onQueue(IDLE)
+    assertEquals(1, cancels)
+
+    jobKeeper.onQueue(BUSY)
+    assertEquals(2, jobs.size)
+  }
+
+  @Test
+  fun `a job that the system would start again is taken back as well`() {
+    jobKeeper.onStopped(startedJob(BUSY))
+    jobKeeper.onQueue(IDLE)
+
+    assertEquals(1, cancels)
+  }
+
+  @Test
+  fun `a job of an earlier process is taken back when nothing needs it`() {
+    jobKeeper.onQueue(IDLE)
+
+    assertEquals(1, cancels)
+  }
+
+  @Test
+  fun `a job that runs ends by itself`() {
+    val job = startedJob(BUSY)
+    jobKeeper.onQueue(IDLE)
+
+    assertEquals(1, job.stops)
+    assertEquals(0, cancels)
+  }
+
+  @Test
+  fun `a service on its way is not taken back, its start is owed an answer`() {
+    keeper.onQueue(BUSY)
+    keeper.onQueue(IDLE)
+    keeper.onQueue(BUSY)
+
+    assertEquals(1, starts)
+  }
+
+  // The network is back.
+
+  @Test
+  fun `with the app open a new job is asked for as soon as there is a network again`() {
+    jobKeeper.onAppOpened()
+    jobKeeper.onStopped(startedJob(BUSY))
+    jobKeeper.onNetworkGained()
+
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertEquals(1, jobs.size)
+  }
+
+  @Test
+  fun `without the app the system starts the job again, not the network`() {
+    jobKeeper.onAppOpened()
+    jobKeeper.onAppLeft()
+    jobKeeper.onStopped(startedJob(BUSY))
+    jobKeeper.onNetworkGained()
+
+    assertFalse(jobKeeper.onQueue(BUSY))
+    assertEquals(0, jobs.size)
+  }
+
+  // The user turned off long tasks in the background for the app: no job is ever accepted.
+
+  @Test
+  fun `without the right to any job the downloads run while the app is open`() {
+    accepts = false
+    isBarred = true
+    jobKeeper.onAppOpened()
+
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertEquals(1, jobs.size)
+  }
+
+  @Test
+  fun `any other refusal makes the downloads wait, the app open or not`() {
+    accepts = false
+    jobKeeper.onAppOpened()
+
+    assertFalse(jobKeeper.onQueue(BUSY))
+    assertFalse(jobKeeper.onAppLeft())
+  }
+
+  @Test
+  fun `without the right to any job what runs stops as the app is left, and goes on after`() {
+    accepts = false
+    isBarred = true
+    jobKeeper.onAppOpened()
+    jobKeeper.onQueue(BUSY)
+
+    assertTrue(jobKeeper.onAppLeft())
+    assertFalse(jobKeeper.onQueue(BUSY))
+
+    jobKeeper.onAppOpened()
+    assertTrue(jobKeeper.onQueue(BUSY))
+  }
+
+  @Test
+  fun `once the right is back the next visit of the app asks for a job`() {
+    accepts = false
+    isBarred = true
+    jobKeeper.onAppOpened()
+    jobKeeper.onQueue(BUSY)
+    jobKeeper.onAppLeft()
+
+    accepts = true
+    isBarred = false
+    jobKeeper.onAppOpened()
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertEquals(2, jobs.size)
+    assertFalse(jobKeeper.onAppLeft())
+  }
+
+  @Test
+  fun `with a job the downloads go on as the app is left`() {
+    jobKeeper.onAppOpened()
+    startedJob(BUSY)
+
+    assertFalse(jobKeeper.onAppLeft())
+    assertTrue(jobKeeper.onQueue(BUSY))
   }
 }

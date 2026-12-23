@@ -89,8 +89,7 @@ class DownloadJobService : JobService() {
         .setExtras(PersistableBundle().apply { putBoolean(ALLOWS_METERED, allowsMetered) })
         .build()
       return try {
-        val scheduler = context.getSystemService(JobScheduler::class.java).forNamespace(NAMESPACE)
-        (scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS).also {
+        (scheduler(context).schedule(job) == JobScheduler.RESULT_SUCCESS).also {
           if (!it) Log.w(TAG, "The system does not take the downloads now")
         }
       } catch (e: RuntimeException) {
@@ -98,6 +97,16 @@ class DownloadJobService : JobService() {
         false
       }
     }
+
+    /** For a job that does not run yet. One that runs ends by itself, see [Run.stop]. */
+    fun cancel(context: Context) = scheduler(context).cancel(JOB_ID)
+
+    /** The user can turn off long tasks in the background, for one app, in the system's settings. */
+    fun isBarred(context: Context): Boolean =
+      !context.getSystemService(JobScheduler::class.java).canRunUserInitiatedJobs()
+
+    private fun scheduler(context: Context): JobScheduler =
+      context.getSystemService(JobScheduler::class.java).forNamespace(NAMESPACE)
 
     /**
      * Not setRequiredNetworkType(), which asks for a VALIDATED network: a home server is reached
