@@ -82,6 +82,26 @@ test("Show more gets the focus back when the overview changed behind the dialog"
   expect(opener.props.hasTVPreferredFocus).toBe(true);
 });
 
+test("Show more stays for the focus when the overview got short behind the dialog", async () => {
+  jest.useFakeTimers();
+  const { rerender } = await render(<OverviewText text='A long overview' />);
+  await measure("A long overview", 5);
+  const opener = showMore()!;
+  await fireEvent.press(opener);
+
+  await rerender(<OverviewText text='Short' />);
+  await measure("Short", 1);
+  await act(async () => {
+    store.set(tvOverviewModalAtom, null);
+    for (const listener of mockFocusListeners) listener();
+    jest.runAllTimers();
+  });
+
+  expect(showMore()).toBe(opener);
+  expect(opener.props.focusable).toBe(true);
+  expect(opener.props.hasTVPreferredFocus).toBe(true);
+});
+
 test("a new overview is measured again", async () => {
   const { rerender } = await render(<OverviewText text='A long overview' />);
   await measure("A long overview", 5);

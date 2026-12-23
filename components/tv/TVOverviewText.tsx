@@ -96,11 +96,14 @@ export function TVOverviewText({
             >
               <Text
                 style={textStyle}
-                onTextLayout={({ nativeEvent }) =>
-                  setTruncated(
-                    nativeEvent.lines.length > OVERVIEW_PREVIEW_LINES,
-                  )
-                }
+                onTextLayout={({ nativeEvent }) => {
+                  const clipped =
+                    nativeEvent.lines.length > OVERVIEW_PREVIEW_LINES;
+                  // The open dialog hands the focus back here: stay focusable
+                  // even if a refresh made the overview short.
+                  if (clipped || store.get(tvOverviewModalAtom) === null)
+                    setTruncated(clipped);
+                }}
               >
                 {text}
               </Text>
