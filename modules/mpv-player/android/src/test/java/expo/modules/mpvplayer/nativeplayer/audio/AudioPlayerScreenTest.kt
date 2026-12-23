@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -18,8 +19,10 @@ import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
+import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.RemoteTechnicalLineRecord
 import expo.modules.mpvplayer.nativeplayer.TalkBackCursor
+import expo.modules.mpvplayer.nativeplayer.ui.PlayerBottomBar
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -216,6 +219,49 @@ class AudioPlayerScreenTest {
         pass(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
         PlayerTestLooper.run()
         assertEquals("0:52", bar()[SemanticsProperties.StateDescription])
+    }
+
+    private fun timeLeftSays() = nodes().first { it.config.getOrNull(SemanticsProperties.TestTag) == "player-remaining" }
+        .config[SemanticsProperties.Text].single().text
+
+    /** The open screen moves on to something of another length: the next track, or a book's next chapter. */
+    private fun next(itemId: String, positionSec: Double, durationSec: Double) {
+        session.update(config {
+            metadata?.itemId = itemId
+            playing = true
+            this.positionSec = positionSec
+            this.durationSec = durationSec
+        })
+        PlayerTestLooper.run()
+    }
+
+    @Test
+    fun theTimeLeftIsTheOneOfWhatPlaysNow() {
+        for (underTheCursor in listOf(false, true)) {
+            next("a", 10.0, 240.0)
+            cursorTo(if (underTheCursor) times().last() else node("Pause"))
+            assertEquals("-3:50", timeLeftSays())
+            next("b", 0.0, 105.0)
+            assertEquals("next track, under the cursor: $underTheCursor", "-1:45", timeLeftSays())
+            // The same book, its next chapter.
+            next("b", 0.0, 1977.0)
+            assertEquals("next chapter, under the cursor: $underTheCursor", "-32:57", timeLeftSays())
+        }
+    }
+
+    // The video player's bar has the whole length there.
+    @Test
+    fun theWholeLengthIsTheOneOfWhatPlaysNow() {
+        val film = PlayerViewModel().apply {
+            displayPosition = 10.0
+            duration = 600.0
+        }
+        activity.setContentView(ComposeView(activity).apply { setContent { PlayerBottomBar(film) } })
+        PlayerTestLooper.run()
+        assertEquals("10:00", timeLeftSays())
+        film.duration = 1500.0
+        PlayerTestLooper.run()
+        assertEquals("25:00", timeLeftSays())
     }
 
     private fun playButtonSays() = nodes().flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }

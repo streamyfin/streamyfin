@@ -199,14 +199,16 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                     )
                 }
 
-                fun timeAt(sec: Double) =
+                // Not a local fun: two references to one are equal whatever it captured, and TalkBack kept the last length.
+                val timeAt = { sec: Double ->
                     if (audioTimes != null) "-" + formatTimeSec(audioTimes.remaining(sec, duration, viewModel.speed)) else formatTimeSec(duration)
+                }
                 Text(
                     text = timeAt(position),
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.spokenAs("player-remaining", viewModel, ::timeAt)
+                    modifier = Modifier.spokenAs("player-remaining", viewModel, timeAt)
                 )
             }
         }
