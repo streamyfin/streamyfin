@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/streamyfin/.github/refs/heads/main/streamyfin-github-banner.png" alt="Streamyfin" width="100%">
+  <img src="https://raw.githubusercontent.com/streamyfin/.github/refs/heads/main/brand/exports/github/banner@2x.png" alt="Streamyfin: your Jellyfin library, beautifully at home on every screen" width="100%">
 </p>
-
-<h3 align="center">Your Jellyfin library, beautifully at home on every screen</h3>
 
 <p align="center">
   Movies and shows on iPhone, iPad, Android, Apple TV and Android TV, plus music and audiobooks on phones.<br>
