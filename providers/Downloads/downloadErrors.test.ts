@@ -4,7 +4,7 @@ const environment = { kind: "environment" };
 const reportedAs = (detail: string) => ({ kind: "report", detail });
 
 // The ways the native downloaders word a download the server refused:
-// - Android (OkHttpDownloadManager.kt): "HTTP error: <code> <reason phrase>",
+// - Android (FileTransfer.kt): "HTTP error: <code> <reason phrase>",
 //   the phrase being the server's own and empty over HTTP/2
 // - iOS (BackgroundDownloaderModule.swift): "HTTP error: <code>" from the
 //   session delegate, "Server responded with HTTP <code>" when a transfer
@@ -147,8 +147,10 @@ describe("classifyDownloadError — HTTP statuses", () => {
 // What the natives report that is neither a status nor the environment.
 describe("classifyDownloadError — everything else", () => {
   test.each([
-    // Android, OkHttpDownloadManager.kt
-    ["Failed to get response body"],
+    // Android, FileTransfer.kt and PartialFile.kt
+    ["The server sent an empty file"],
+    ["The file changed on the server"],
+    ["The file does not have the length the server gave"],
     ["Failed to move completed file into place"],
     // Android's fallback for an exception that carries no message
     ["Download failed"],

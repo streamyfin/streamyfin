@@ -194,7 +194,8 @@ internal class FileTransfer(
     }
     // Measured, not counted. Bytes that do not add up are worth nothing.
     if (partial.length != bytesWritten || (totalBytes > 0 && bytesWritten != totalBytes)) {
-      throw ChangedFile("Got ${partial.length} of $totalBytes bytes")
+      // Without the numbers: the app reports each wording as an issue of its own.
+      throw ChangedFile("The file does not have the length the server gave")
     }
     // A stop that lands with the last bytes wins until here, and has no effect after.
     synchronized(lock) {
