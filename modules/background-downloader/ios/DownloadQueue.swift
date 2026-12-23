@@ -224,6 +224,17 @@ struct DownloadQueue: Codable {
     entries.removeAll()
   }
 
+  /// Readies a queue read from disk: drops what is not worth keeping, and follows the container an
+  /// app update may have moved.
+  mutating func restore(documents: URL, keeping isKept: (DownloadEntry) -> Bool) {
+    entries.removeAll { !isKept($0) }
+    for index in entries.indices {
+      entries[index].destinationPath = entries[index].destinationPath.map {
+        AppContainerPath.current($0, documents: documents)
+      }
+    }
+  }
+
   mutating func takeFailed() -> [FailedDownload] {
     defer { failures.removeAll() }
     return failures
