@@ -1,6 +1,6 @@
 # Background Downloader Module
 
-A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and `DownloadManager` (Android).
+A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and a foreground service with OkHttp (Android).
 
 ## Features
 
@@ -204,11 +204,25 @@ interface ActiveDownload {
 
 ### Android Background Downloads
 
-- Uses Android's `DownloadManager` API
-- Downloads are managed by the system and continue in the background
-- Shows download notification in the notification tray
-- Downloads continue even if the app is closed
-- Requires `INTERNET` permission (automatically added by Expo)
+- `DownloadRuntime.kt` holds the downloads of the process, and `DownloadService.kt` is the `dataSync`
+  foreground service that keeps the process alive and shows the notification. The service starts with
+  the first download and stops when none can get further without the app
+- The queue (`DownloadQueue.kt`) runs one title at a time and is written to
+  `noBackupFilesDir/downloads-queue.json` after every change. A title is known by its
+  `destinationPath`. When the system kills the process and starts the service again, the queue goes on
+  without the app. After a reboot it waits until the app is opened
+- A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
+  reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final
+- The bytes go to `<destination>.part`, and `<destination>.part.validator` says which file of the
+  server they are from. An original resumes from the byte it stopped at once the server has proved
+  that the file is still the same (`ResumeValidation.kt`). A conversion starts over
+- Address and custom headers are encrypted with a key of the Android Keystore, and leave the file when
+  the download ends (`KeystoreSecretBox.kt`). If they can no longer be read, the title waits for the
+  app to enqueue it again
+- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept
+- Not handled yet: Android 15 and later stop a `dataSync` service after 6 hours in a day
+- The files without an Android import have JVM tests:
+  `cd android && ./gradlew :background-downloader:testDebugUnitTest`
 
 ### Background Modes
 
