@@ -1,5 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { pickPlaylistEntryId, resolvePlaylistEntryId } from "./playlistEntries";
+import {
+  pageItemsWithEntryIds,
+  pickPlaylistEntryId,
+  withPlaylistEntries,
+} from "./playlistEntries";
 
 const mockGetPlaylistItems = jest.fn();
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
@@ -23,48 +27,63 @@ describe("pickPlaylistEntryId", () => {
     expect(pickPlaylistEntryId(entries, "x", 1)).toBe("E3");
   });
 
-  test("refuses a listing the playlist no longer holds instead of picking another copy", () => {
-    // The grid showed two copies of "x"; another editor removed the second.
-    const afterRemoval = [entry("x", "E1"), entry("y", "E2")];
-    expect(pickPlaylistEntryId(afterRemoval, "x", 1)).toBeUndefined();
-  });
-
-  test("answers nothing for a video the playlist does not hold", () => {
+  test("answers nothing for a listing the playlist does not hold", () => {
+    expect(pickPlaylistEntryId(entries, "x", 2)).toBeUndefined();
     expect(pickPlaylistEntryId(entries, "z", 0)).toBeUndefined();
   });
 });
 
-describe("resolvePlaylistEntryId", () => {
+describe("withPlaylistEntries", () => {
   beforeEach(() => mockGetPlaylistItems.mockReset());
 
-  test("uses the entry id the list carries and asks the server nothing", async () => {
-    const id = await resolvePlaylistEntryId(
-      {} as never,
-      "u",
-      "p",
-      entry("x", "E9"),
-      0,
-    );
-    expect(id).toBe("E9");
+  const fetch = (Items: BaseItemDto[]) =>
+    withPlaylistEntries({} as never, "u", "p", { Items });
+
+  test("asks nothing when the rows carry their entry ids", async () => {
+    await fetch([entry("x", "E1")]);
     expect(mockGetPlaylistItems).not.toHaveBeenCalled();
   });
 
-  test("looks it up in the playlist when the list has none, as on Jellyfin 10.10", async () => {
+  test("keeps the playlist's entries with a page that lacks them, as on Jellyfin 10.10", async () => {
     mockGetPlaylistItems.mockResolvedValue({
-      data: { Items: [entry("x", "E1"), entry("x", "E2")] },
+      data: { Items: [{ ...entry("x", "E1"), Name: "Film" }] },
     });
-    const id = await resolvePlaylistEntryId(
-      {} as never,
-      "u",
-      "p",
-      { Id: "x" },
-      1,
-    );
+    const page = await fetch([{ Id: "x" }]);
     expect(mockGetPlaylistItems).toHaveBeenCalledWith({
       playlistId: "p",
       userId: "u",
     });
-    // The media id "x" must never be sent as the entry id.
-    expect(id).toBe("E2");
+    expect(page.PlaylistEntries).toEqual([entry("x", "E1")]);
+  });
+
+  test("still answers the page when the entries cannot be read", async () => {
+    mockGetPlaylistItems.mockRejectedValue(new Error("offline"));
+    await expect(fetch([{ Id: "x" }])).resolves.toEqual({
+      Items: [{ Id: "x" }],
+    });
+  });
+});
+
+describe("pageItemsWithEntryIds", () => {
+  const snapshot = [entry("x", "E1"), entry("x", "E2"), entry("x", "E3")];
+  const ids = (items: BaseItemDto[]) => items.map((i) => i.PlaylistItemId);
+
+  // The id is fixed when the row is drawn: another editor removing E1 later
+  // must not turn a removal of the E2 row into a removal of E3.
+  test("gives each copy its own entry id, across pages", () => {
+    const rows = pageItemsWithEntryIds([
+      { Items: [{ Id: "x" }, { Id: "x" }], PlaylistEntries: snapshot },
+      { Items: [{ Id: "x" }], PlaylistEntries: snapshot },
+    ]);
+    expect(ids(rows)).toEqual(["E1", "E2", "E3"]);
+  });
+
+  test("keeps an id the server sent, and never invents one", () => {
+    const rows = pageItemsWithEntryIds([
+      { Items: [entry("y", "E9")] },
+      { Items: [{ Id: "x" }] },
+      null,
+    ]);
+    expect(ids(rows)).toEqual(["E9", undefined]);
   });
 });

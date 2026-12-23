@@ -38,11 +38,8 @@ type Options = {
   onLongPressId?: (id: string) => void;
   /** Long press opens the played/favorite sheet (items mode). Default: off. */
   enableActionSheet?: boolean;
-  /**
-   * Adds "Remove from playlist" to the action sheet (items mode). The ordinal
-   * says which of several entries of the same item was long-pressed.
-   */
-  onRemoveFromPlaylist?: (item: BaseItemDto, ordinal: number) => void;
+  /** Adds "Remove from playlist" to the action sheet (items mode). */
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**
@@ -154,12 +151,6 @@ export function useItemCardBehavior({
 
   const closeActionSheet = useCallback(() => setActionSheetEntry(null), []);
 
-  const removeSheetEntry = useMemo(() => {
-    if (!onRemoveFromPlaylist || !actionSheetEntry) return undefined;
-    const { ordinal } = actionSheetEntry;
-    return (item: BaseItemDto) => onRemoveFromPlaylist(item, ordinal);
-  }, [onRemoveFromPlaylist, actionSheetEntry]);
-
   // Only media items have a played/favorite state to act on — but a screen
   // that handles the long press itself always gets it.
   const allowLongPress =
@@ -176,7 +167,7 @@ export function useItemCardBehavior({
         key={`${actionSheetEntry.item.Id}#${actionSheetEntry.ordinal}`}
         item={actionSheetEntry.item}
         onClose={closeActionSheet}
-        onRemoveFromPlaylist={removeSheetEntry}
+        onRemoveFromPlaylist={onRemoveFromPlaylist}
       />
     ) : null,
   };

@@ -17,7 +17,7 @@ type Options = {
   onLongPressItem?: (item: BaseItemDto) => void;
   enableActionSheet?: boolean;
   /** Adds "Remove from playlist" to the action sheet. */
-  onRemoveFromPlaylist?: (item: BaseItemDto, ordinal: number) => void;
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**

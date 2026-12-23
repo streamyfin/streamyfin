@@ -113,7 +113,10 @@ import {
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
-import { resolvePlaylistEntryId } from "@/utils/library/playlistEntries";
+import {
+  pageItemsWithEntryIds,
+  withPlaylistEntries,
+} from "@/utils/library/playlistEntries";
 import {
   defaultSortFor,
   resolveSort,
@@ -647,9 +650,21 @@ const LibraryPage = () => {
         hasFilterBar ? libraryLanguageOptions(libraryFilter) : undefined,
       );
 
-      return response.data || null;
+      const page = response.data || null;
+      // TV offers no removal, so it has no use for the entry ids.
+      if (!page || library.Type !== "Playlist" || Platform.isTV) return page;
+      return withPlaylistEntries(api, user?.Id, libraryId, page);
     },
-    [api, library, libraryFilter, activeTab, hasFilterBar, jumpParams],
+    [
+      api,
+      user?.Id,
+      libraryId,
+      library,
+      libraryFilter,
+      activeTab,
+      hasFilterBar,
+      jumpParams,
+    ],
   );
 
   const itemsQueryKey = [
@@ -688,12 +703,10 @@ const LibraryPage = () => {
     }) > 0;
   const isJumpLanding = jumpLetter !== null && isFirstFetch;
 
-  const flatData = useMemo(() => {
-    return (
-      (data?.pages.flatMap((p) => p?.Items).filter(Boolean) as BaseItemDto[]) ||
-      []
-    );
-  }, [data]);
+  const flatData = useMemo(
+    () => pageItemsWithEntryIds(data?.pages ?? []),
+    [data],
+  );
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that
@@ -710,31 +723,21 @@ const LibraryPage = () => {
 
   // A playlist page can edit its playlist, as the music screen does. The
   // entry id is the row's own, which differs from the item id: the same video
-  // listed twice has two, and a server that leaves it out of the item list
-  // (10.10) only removes by it, so it is looked up before anything is sent.
+  // listed twice has two.
   const removeFromPlaylist = useRemoveFromPlaylist();
   const removePlaylistEntry = useCallback(
-    async (item: BaseItemDto, ordinal: number) => {
-      if (!libraryId || !api) return;
-      let entryId: string | undefined;
-      try {
-        entryId = await resolvePlaylistEntryId(
-          api,
-          user?.Id,
-          libraryId,
-          item,
-          ordinal,
-        );
-      } catch {
-        entryId = undefined;
-      }
-      if (!entryId) {
+    (item: BaseItemDto) => {
+      if (!libraryId) return;
+      if (!item.PlaylistItemId) {
         toast.error(t("music.playlists.failed_to_remove"));
         return;
       }
-      removeFromPlaylist.mutate({ playlistId: libraryId, entryIds: [entryId] });
+      removeFromPlaylist.mutate({
+        playlistId: libraryId,
+        entryIds: [item.PlaylistItemId],
+      });
     },
-    [api, user?.Id, libraryId, removeFromPlaylist, t],
+    [libraryId, removeFromPlaylist, t],
   );
 
   const grid = useCardGrid({
