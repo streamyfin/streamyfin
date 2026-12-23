@@ -52,3 +52,20 @@ export const DOWNLOAD_RECORD_KEY_PREFIX = "downloads.v3.record.";
 export const DOWNLOAD_REQUEST_KEY_PREFIX = "downloads.v3.request.";
 // The ids in the store, in the order they were added.
 export const DOWNLOAD_STORE_INDEX_KEY = "downloads.v3.index";
+
+// How many downloads run at once in each lane (providers/Downloads/engine/lanes.ts), so that a
+// long film does not hold back the music. One video at a time is what the native queue has always
+// done. Three audio files is a starting point, not a measurement.
+export const DOWNLOAD_LANE_LIMITS = { video: 1, audio: 3, cache: 1 } as const;
+
+// How long a download waits before each new try when the network is there: quick at first, for a
+// server that hiccuped, then at the steady interval below, for one that is down.
+export const DOWNLOAD_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+export const DOWNLOAD_RETRY_INTERVAL_MS = 60_000;
+
+// New tries in a row a cut transfer gets before it shows as failed. An original resumes where it
+// stopped, so a try costs next to nothing.
+export const DOWNLOAD_ORIGINAL_RETRY_LIMIT = 5;
+// A conversion starts over each time: one that always breaks at the same place would download
+// hundreds of megabytes, and make the server work, once per try.
+export const DOWNLOAD_CONVERSION_RETRY_LIMIT = 1;
