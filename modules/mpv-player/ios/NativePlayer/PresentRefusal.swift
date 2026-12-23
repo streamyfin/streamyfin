@@ -9,7 +9,7 @@ enum PresentRefusal: Error, Equatable {
 	case noRemoteEngine
 	/// presentRemotePlayer on a device that does not cast: tvOS and Catalyst.
 	case remoteUnsupported
-	/// presentAudioPlayer where the app keeps its own music screen: tvOS and Catalyst.
+	/// presentAudioPlayer on a device without the audio screen: tvOS and Catalyst.
 	case audioUnsupported
 
 	/// The engine to build when the player can be presented, the refusal otherwise: the module

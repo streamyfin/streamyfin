@@ -7,8 +7,8 @@ import type { NativePlayerEvents } from "./NativePlayerPresentation.types";
 
 /**
  * The audio player: the native chrome over the app's audio session, music or
- * a book, presented apart from the local player and the remote one. TVs keep
- * their own music screen, so it is never available there.
+ * a book, presented apart from the local player and the remote one. TVs have
+ * no audio screen, so it is never available there.
  */
 export const isAudioPlayerAvailable = (): boolean =>
   !Platform.isTV &&

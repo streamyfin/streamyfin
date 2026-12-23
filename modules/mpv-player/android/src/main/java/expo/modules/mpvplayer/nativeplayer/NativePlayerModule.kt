@@ -49,8 +49,8 @@ internal fun remotePresentRefusal(presented: Boolean, hasRemoteEngine: Boolean, 
 }
 
 /**
- * Why presentAudioPlayer refuses, checked in this order: a player already up, whatever it plays, then a TV, which keeps
- * its own music screen; null when it presents. It drives no engine, so it needs none.
+ * Why presentAudioPlayer refuses, checked in this order: a player already up, whatever it plays, then a TV, which has
+ * no audio screen; null when it presents. It drives no engine, so it needs none.
  */
 internal fun audioPresentRefusal(presented: Boolean, isTv: Boolean): CodedException? = when {
     presented -> PlayerAlreadyPresentedException()
