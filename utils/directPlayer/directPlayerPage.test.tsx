@@ -6,6 +6,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react-native";
@@ -25,6 +26,7 @@ import type {
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import {
   holdSharedValueWrites,
@@ -77,6 +79,7 @@ const mockReportProgress = jest.fn(
 const mockSaveLocalProgress = jest.fn();
 /** The audio tracks mpv finds in the file once it is open. */
 let mockAudioTracks: MpvAudioTrack[] = [];
+const mockUpdateDownload = jest.fn();
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
   stopPictureInPicture: jest.fn(async () => {}),
@@ -207,6 +210,7 @@ jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
     getDownloadedItems: () => [],
     getDownloadedItemById: (id: string) => mockDownloads[id],
+    updateDownloadedItem: mockUpdateDownload,
   }),
 }));
 jest.mock("@/providers/InactivityProvider", () => ({
@@ -397,6 +401,11 @@ jest.mock("@/components/video-player/VideoPlayerView", () => {
 const api: ReturnType<typeof makeApi> = jest.requireMock(
   "@/providers/JellyfinProvider",
 ).mockApi;
+
+/** The real one, loaded here: its first load takes longer than a test may. */
+const { usePlaybackManager } = jest.requireActual<
+  typeof import("@/hooks/usePlaybackManager")
+>("@/hooks/usePlaybackManager");
 
 const stopReports = () =>
   api.mock.history.post
@@ -667,6 +676,43 @@ describe("direct player stop report", () => {
       }
       await waitFor(() => expect(startReports()).toHaveLength(2));
     });
+  });
+
+  // The position is saved from an effect: the error MMKV throws on a full disk
+  // replaced the player with "Something went wrong", over a file that plays.
+  test("plays a download to the end of the session when the disk is too full to save its position", async () => {
+    mockDownloads = {
+      "item-1": {
+        item: { Id: "item-1", Type: "Episode", RunTimeTicks: RUNTIME_TICKS },
+      },
+    };
+    mockUpdateDownload.mockImplementation(() => {
+      throw new Error("MMKV.set(...): Failed to set value");
+    });
+    const { result } = await renderHook(() => usePlaybackManager(), {
+      wrapper: QueryWrapper,
+    });
+    mockSaveLocalProgress.mockImplementation((info) =>
+      result.current.saveLocalPlaybackProgress(info),
+    );
+    try {
+      await openPlayer();
+      await announcePlaying();
+      await tick(1200);
+
+      expect(mockUpdateDownload).toHaveBeenCalled();
+      expect(screen.getByTestId("mpv-view")).toBeTruthy();
+      expect(mockReportProgress).toHaveBeenLastCalledWith(
+        expect.objectContaining({ PositionTicks: 12_000_000_000 }),
+        expect.anything(),
+      );
+      await leavePlayer();
+      expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+    } finally {
+      mockDownloads = {};
+      mockUpdateDownload.mockReset();
+      mockSaveLocalProgress.mockReset();
+    }
   });
 
   test("closes the first session once when a network change replaces the API", async () => {
