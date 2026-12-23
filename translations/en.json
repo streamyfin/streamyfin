@@ -725,7 +725,7 @@
       },
       "reset": {
         "page": "Reset the settings on this page",
-        "page_confirm_title": "Reset the settings on this page?",
+        "page_confirm_title": "Reset this page?",
         "erases_seerr_address": "Your Seerr address will be erased.",
         "erases_seerr_key": "Your Seerr API key will be erased.",
         "erases_streamystats_address": "Your Streamystats address will be erased.",
