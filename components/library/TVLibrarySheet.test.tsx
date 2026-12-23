@@ -5,7 +5,6 @@ import type {
   TVLibrarySheetGroup,
   TVLibrarySheetState,
 } from "@/utils/atoms/tvLibrarySheet";
-import { ALL_OPTION } from "@/utils/library/librarySheet";
 import { TVLibrarySheet } from "./TVLibrarySheet";
 
 jest.mock("@/providers/JellyfinProvider", () =>
@@ -137,18 +136,19 @@ describe.each(["bottom", "right"] as const)(
         group({
           key: "Genres",
           multi: true,
-          options: [
+          settings: [
             {
+              key: "all",
               label: "All",
-              value: ALL_OPTION,
               selected: selected.length === 0,
+              onSelect: () => {},
             },
-            ...["Action", "Comedy", "Drama"].map((label) => ({
-              label,
-              value: label,
-              selected: selected.includes(label),
-            })),
           ],
+          options: ["Action", "Comedy", "Drama"].map((label) => ({
+            label,
+            value: label,
+            selected: selected.includes(label),
+          })),
         });
       const sheetWith = (groups: TVLibrarySheetGroup[]) => (
         <TVLibrarySheet
@@ -217,6 +217,44 @@ describe.each(["bottom", "right"] as const)(
         ]);
         await fireEvent.press(screen.getByText("OLD"));
         expect(unpicked.onSelect).toHaveBeenCalledWith("OLD");
+      });
+
+      // The server names the values, and can use any text.
+      test("keeps a setting apart from the values that have its name", async () => {
+        const logged = jest.spyOn(console, "error").mockImplementation();
+        const onAll = jest.fn();
+        const values = ["all", "setting:all"];
+        const named = group({
+          key: "Genres",
+          multi: true,
+          settings: [
+            { key: "all", label: "All", selected: true, onSelect: onAll },
+          ],
+          options: values.map((value) => ({
+            label: value,
+            value,
+            selected: false,
+          })),
+        });
+        await render(sheetWith([named]));
+
+        for (const value of values)
+          await fireEvent.press(screen.getByText(value));
+        expect(named.onSelect).toHaveBeenCalledTimes(2);
+        expect(named.onSelect).toHaveBeenNthCalledWith(1, "all");
+        expect(named.onSelect).toHaveBeenNthCalledWith(2, "setting:all");
+        expect(onAll).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByText("All"));
+        expect(onAll).toHaveBeenCalledTimes(1);
+        expect(named.onSelect).toHaveBeenCalledTimes(2);
+        // React says so when two cards have one key.
+        expect(
+          logged.mock.calls.filter(([message]) =>
+            String(message).includes("same key"),
+          ),
+        ).toEqual([]);
+        logged.mockRestore();
       });
 
       test("a sheet with one group starts with its pick", async () => {
