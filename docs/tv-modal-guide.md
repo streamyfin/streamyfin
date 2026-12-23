@@ -414,6 +414,8 @@ second step a route of its own, pushed over the first with `router.push()`:
 - To open the upper route on a card other than the first, make that card the only
   `focusable` one until it has the focus. `hasTVPreferredFocus` and `requestTVFocus`
   do nothing inside a modal route on tvOS.
+- Open the list scrolled so that card is in the window: `initialScrollIndex` on a
+  `FlatList`, `contentOffset` on a `ScrollView`. Outside it, nothing gets the focus.
 - Draw the dimmed backdrop in the lower route only.
 - When the session ends, the redirect replaces the top route only. The upper route pops
   the lower one with `useTVSheetEndsWithSession`.

@@ -9,10 +9,11 @@ import {
   screen,
 } from "@testing-library/react-native";
 import { Provider } from "jotai";
-import { Pressable, Text } from "react-native";
+import { Dimensions, Pressable, Text } from "react-native";
 import TVOptionModal from "@/app/(auth)/tv-option-modal";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 
 /** What reached the router and the caller, in order. */
@@ -171,5 +172,66 @@ describe("TV option sheet", () => {
       "choice failed",
     );
     expect(mockCalls).toEqual(["back"]);
+  });
+});
+
+// On tvOS only the current pick can take the focus until it has, and UIKit does
+// not give it to a card outside the window: the app language list opened on
+// "Magyar" had no focus at all, and no press moved it.
+describe("TV option sheet, where the list opens", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** The pick's left and right edges in the window, on a list of 160 wide cards. */
+  const openOn = async (pick: number, count: number) => {
+    const { result } = await renderHook(() => useTVOptionModal());
+    await act(async () => {
+      result.current.showOptions({
+        title: "App language",
+        options: Array.from({ length: count }, (_, index) => ({
+          label: `Language ${index}`,
+          value: index,
+          selected: index === pick,
+        })),
+        onSelect: () => {},
+      });
+    });
+    await render(
+      <Provider store={store}>
+        <TVOptionModal />
+      </Provider>,
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(TVSheetTiming.contentDelayMs);
+    });
+    const [list] = screen.root!.queryAll(
+      (node) => node.type === "RCTScrollView",
+    );
+    const offset = list.props.contentOffset?.x ?? 0;
+    const left = scaleSize(48) + pick * scaleSize(160 + 12) - offset;
+    return { offset, left, right: left + scaleSize(160) };
+  };
+  const { width } = Dimensions.get("window");
+
+  test.each([11, 23, 34])(
+    "shows the current pick when it is card %i of 35",
+    async (pick) => {
+      const { left, right } = await openOn(pick, 35);
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(width);
+    },
+  );
+
+  // Past the end, the strip would open on a blank stretch after the last card.
+  test("stops at the last card's own margin", async () => {
+    const { right } = await openOn(34, 35);
+    expect(right).toBeCloseTo(width - scaleSize(48));
+  });
+
+  test.each([
+    ["the pick is the first card", 0, 35],
+    ["every card fits", 3, 4],
+  ])("opens at the start when %s", async (_, pick, count) => {
+    expect((await openOn(pick, count)).offset).toBe(0);
   });
 });

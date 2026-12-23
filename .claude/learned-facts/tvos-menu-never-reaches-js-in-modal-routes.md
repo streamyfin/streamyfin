@@ -55,6 +55,12 @@ on "Default" instead of the current sort. To choose the card, make it the only
 `focusable` one until it has the focus, as `TVLibrarySheet` and `tv-option-modal`
 do for a list.
 
+That card must also be inside the window when the list mounts. UIKit does not
+scroll to it, and with nothing else focusable the list has no focus and no press
+moves it (app language list on "Magyar", simulator, tvOS 27.3, 2026-12-23). Open
+the list scrolled on the card: `initialScrollIndex` on a `FlatList`,
+`contentOffset` on a `ScrollView`, kept within the ends of the content.
+
 A route over a route needs two more things. Only the lower one draws the dimmed
 backdrop, or the page darkens twice. And a redirect (`router.replace`) takes
 the top route only, so the upper route pops the lower one when the session

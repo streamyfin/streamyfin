@@ -9,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
+  useWindowDimensions,
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
@@ -38,12 +39,16 @@ import { createSubmission } from "@/utils/submission";
  */
 const VIRTUALIZE_ABOVE = 60;
 
+/** The room before the first card and after the last one. */
+const STRIP_PADDING = scaleSize(48);
+
 // Spec: hooks/useTVOptionModal.test.tsx. It cannot sit next to this file,
 // Expo Router turns everything under app/ into a route.
 export default function TVOptionModal() {
   const router = useRouter();
   const modalState = useAtomValue(tvOptionModalAtom);
   const typography = useScaledTVTypography();
+  const { width: windowWidth } = useWindowDimensions();
 
   const [isReady, setIsReady] = useState(false);
   // Neither way of asking for the focus works in a modal route on tvOS, where
@@ -164,6 +169,18 @@ export default function TVOptionModal() {
   // cards, same layout; only the mounting strategy differs.
   const shouldVirtualize = options.length > VIRTUALIZE_ABOVE;
 
+  // UIKit never gives the focus to a card outside the window, and the held
+  // focus leaves it no other: open with the current pick in the middle, or as
+  // near as the ends of the strip allow.
+  const cardStep = scaledCardWidth + cardGap;
+  const stripWidth = 2 * STRIP_PADDING + options.length * cardStep - cardGap;
+  const pickCenter =
+    STRIP_PADDING + initialSelectedIndex * cardStep + scaledCardWidth / 2;
+  const startOffset = Math.max(
+    0,
+    Math.min(pickCenter - windowWidth / 2, stripWidth - windowWidth),
+  );
+
   const renderCard = (option: TVOptionItem, index: number) => (
     <TVOptionCard
       key={index}
@@ -219,8 +236,8 @@ export default function TVOptionModal() {
                   // Fixed card metrics, so this is exact rather than estimated —
                   // and initialScrollIndex needs it to open on the current pick.
                   getItemLayout={(_, index) => ({
-                    length: scaledCardWidth + cardGap,
-                    offset: (scaledCardWidth + cardGap) * index,
+                    length: cardStep,
+                    offset: cardStep * index,
                     index,
                   })}
                   // Render a generous buffer either side of the viewport: TV
@@ -237,6 +254,10 @@ export default function TVOptionModal() {
                   showsHorizontalScrollIndicator={false}
                   style={styles.scrollView}
                   contentContainerStyle={styles.scrollContent}
+                  // Only tvOS holds the focus.
+                  contentOffset={
+                    Platform.OS === "ios" ? { x: startOffset, y: 0 } : undefined
+                  }
                 >
                   {options.map(renderCard)}
                 </ScrollView>
@@ -281,7 +302,7 @@ const styles = StyleSheet.create({
     overflow: "visible",
   },
   scrollContent: {
-    paddingHorizontal: scaleSize(48),
+    paddingHorizontal: STRIP_PADDING,
     paddingVertical: scaleSize(20),
     gap: scaleSize(12),
   },
