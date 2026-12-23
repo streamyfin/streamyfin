@@ -1,6 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
 import { tvSeriesSeasonModalAtom } from "@/utils/atoms/tvSeriesSeasonModal";
 import { TVSeriesPage } from "./TVSeriesPage";
 
@@ -9,8 +13,12 @@ jest.mock("@/hooks/useSeerrSeriesRequest", () => ({
   useSeerrSeriesRequest: () => mockRequestMore,
 }));
 
+let mockScreenFocus: (() => void) | undefined;
 jest.mock("expo-router", () => ({
   useSegments: () => ["(auth)", "(tabs)", "(home)"],
+  useFocusEffect: (callback: () => void) => {
+    mockScreenFocus = callback;
+  },
 }));
 jest.mock(
   "@/hooks/useAppRouter",
@@ -90,11 +98,27 @@ const SERIES = {
   Name: "Show",
 } as never;
 
-const renderPage = async (store: ReturnType<typeof createStore>) =>
+const SEASONS = [1, 2].map((n) => ({
+  Id: `season-${n}`,
+  Name: `Season ${n}`,
+  Type: "Season",
+  IndexNumber: n,
+})) as BaseItemDto[];
+const EPISODES = [1, 2].map((n) => ({
+  Id: `episode-${n}`,
+  Type: "Episode",
+  ParentIndexNumber: n,
+  IndexNumber: 1,
+})) as BaseItemDto[];
+
+const renderPage = async (
+  store: ReturnType<typeof createStore>,
+  allEpisodes: BaseItemDto[] = [],
+) =>
   render(
     <QueryWrapper>
       <JotaiProvider store={store}>
-        <TVSeriesPage item={SERIES} allEpisodes={[]} />
+        <TVSeriesPage item={SERIES} allEpisodes={allEpisodes} />
       </JotaiProvider>
     </QueryWrapper>,
   );
@@ -138,6 +162,32 @@ describe("TVSeriesPage Request more", () => {
     await fireEvent.press(await screen.findByText("seerr.request_more"));
 
     expect(mockRequestMore).not.toHaveBeenCalled();
+  });
+});
+
+describe("TVSeriesPage Shuffle", () => {
+  afterEach(() => jest.useRealTimers());
+
+  test("takes the focus back once its option sheet has closed on Android TV", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    const store = createStore();
+    store.set(apiAtom, makeApi({ Items: SEASONS }));
+    store.set(userAtom, { Id: "user-1" });
+    await renderPage(store, EPISODES);
+    // Shuffle only opens its sheet once there are two seasons to choose from.
+    await screen.findByRole("button", { name: "Season 1" });
+    const shuffleButton = () =>
+      screen.getByRole("button", { name: /player\.shuffle/ });
+    expect(shuffleButton().props.hasTVPreferredFocus).toBe(false);
+
+    jest.useFakeTimers();
+    await fireEvent.press(shuffleButton());
+    await act(async () => {
+      mockScreenFocus?.();
+      jest.advanceTimersByTime(1000);
+    });
+
+    expect(shuffleButton().props.hasTVPreferredFocus).toBe(true);
   });
 });
 

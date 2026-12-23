@@ -1,19 +1,23 @@
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import { File } from "expo-file-system";
+import { toast } from "sonner-native";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { transcodedMp4 } from "@/test-utils/mp4";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 const mockGetActiveDownloads = jest.fn();
 const mockEnqueueDownload = jest.fn();
 const mockCancelQueuedDownload = jest.fn();
 const mockCancelDownload = jest.fn();
+// Not a jest.fn: the run is in beforeAll, and clearMocks would forget its calls.
+const mockRejectedActivities: string[] = [];
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     getActiveDownloads: () => mockGetActiveDownloads(),
     enqueueDownload: (...args: unknown[]) => mockEnqueueDownload(...args),
     cancelQueuedDownload: (url: string) => mockCancelQueuedDownload(url),
     cancelDownload: (taskId: number) => mockCancelDownload(taskId),
+    rejectLiveActivity: (itemId: string) => mockRejectedActivities.push(itemId),
   },
 }));
 const mockHeaders = { "X-Proxy-Auth": "token" };
@@ -26,7 +30,12 @@ jest.mock("@/utils/customHeaders", () => ({
   },
 }));
 
-import { clearAllDownloadedItems, getAllDownloadedItems } from "../database";
+import { DOWNLOAD_FAILURE_TOAST_DURATION_MS } from "@/constants/Downloads";
+import {
+  clearAllDownloadedItems,
+  getAllDownloadedItems,
+  getDownloadedItemById,
+} from "../database";
 import { finishDownload } from "../finishDownload";
 import {
   getPendingDownload,
@@ -35,7 +44,7 @@ import {
   savePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
-import { subtitleFileName } from "../utils";
+import { getDownloadToastId, subtitleFileName } from "../utils";
 import { useDownloadReconciliation } from "./useDownloadReconciliation";
 
 const pending = (
@@ -67,6 +76,34 @@ const episode = (itemId: string, videoFileName: string): PendingDownload =>
     },
   });
 
+/** A direct download whose response had no length, so the size of its source is its measure. */
+const direct = (itemId: string, videoFileName: string): PendingDownload =>
+  pending(itemId, videoFileName, {
+    status: "downloading",
+    mediaSource: { Size: 100_000_000 },
+    hasContentLength: false,
+  });
+
+/** A transcode of an hour: only its own media says how far it got. */
+const transcode = (itemId: string): PendingDownload =>
+  pending(itemId, `${itemId}.source-1.mp4`, {
+    status: "downloading",
+    item: { Id: itemId, Type: "Movie", RunTimeTicks: 36_000_000_000 },
+    mediaSource: {
+      Size: 100_000_000,
+      Bitrate: 15_000_000,
+      TranscodingUrl: `/videos/${itemId}/stream.mp4`,
+    },
+    maxBitrate: { key: "2 Mb/s", value: 2_000_000 },
+  });
+
+const documents = (name: string) => `${DOCUMENTS}/${name}`;
+
+const addSized = (name: string, bytes: number) => {
+  fakeFiles.add(documents(name));
+  fakeFiles.setSize(documents(name), bytes);
+};
+
 /** The download of `itemId` fails, and the user starts one again while the run is waiting. */
 const startAgain = (itemId: string, videoFileName: string) => {
   removePendingDownload(itemId);
@@ -88,14 +125,19 @@ describe("the downloads a relaunch finds", () => {
   // Jest clears the mocks before each test, so what the run enqueued is kept here.
   const enqueued = new Map<string, unknown>();
   const cancelled: number[] = [];
+  const failureToasts = new Map<unknown, unknown>();
+  const completeMedia = transcodedMp4({ mediaSeconds: 3600 });
 
   beforeAll(async () => {
     clearMmkv();
     clearAllDownloadedItems();
     fakeFiles.clear();
     jest.spyOn(console, "log").mockImplementation(() => {});
-    // The double has no sizes, and an empty file does not count as a finished download.
-    Object.defineProperty(File.prototype, "size", { get: () => 1 });
+    // Notification permission is undetermined in the double, so a failure falls back to a toast.
+    jest.mocked(toast.error).mockImplementation((_title, options) => {
+      failureToasts.set(options?.id, options);
+      return "";
+    });
 
     savePendingDownload(pending("restarted", "restarted.source-2.mp4"));
     savePendingDownload(pending("older", "some_movie_1999.mp4"));
@@ -121,16 +163,45 @@ describe("the downloads a relaunch finds", () => {
     savePendingDownload(pending("refused", "refused.source-1.mp4"));
     savePendingDownload(pending("accepted", "accepted.source-1.mp4"));
 
+    // Finished while the app was dead, whole or cut short.
+    savePendingDownload(direct("cut", "cut.source-1.mp4"));
+    addSized("cut.source-1.mp4", 2048);
+    // Without a runtime there is nothing to compare its media with.
+    savePendingDownload({
+      ...transcode("no-runtime"),
+      item: { Id: "no-runtime", Type: "Movie" },
+    });
+    addSized("no-runtime.source-1.mp4", 20_000_000);
+    savePendingDownload(transcode("cut-transcode"));
+    fakeFiles.add(documents("cut-transcode.source-1.mp4"));
+    fakeFiles.setContent(
+      documents("cut-transcode.source-1.mp4"),
+      transcodedMp4({ mediaSeconds: 3 }),
+    );
+    savePendingDownload(transcode("whole-transcode"));
+    fakeFiles.add(documents("whole-transcode.source-1.mp4"));
+    fakeFiles.setContent(
+      documents("whole-transcode.source-1.mp4"),
+      completeMedia,
+    );
+    // Cut short too, but next to a finished download: the other version of its item, then
+    // another movie an older version put on the same file.
+    finishDownload(pending("two-versions", "two-versions.source-1.mp4"), 1);
+    addSized("two-versions.source-1.mp4", 1);
+    savePendingDownload(direct("two-versions", "two-versions.source-2.mp4"));
+    addSized("two-versions.source-2.mp4", 2048);
+    finishDownload(pending("same-title", "same_title_1999.mp4"), 1);
+    savePendingDownload(direct("cut-same-title", "same_title_1999.mp4"));
+    addSized("same_title_1999.mp4", 2048);
+
     // Asked again once the queued one is taken out: the older transfer of its file still runs.
     mockGetActiveDownloads.mockResolvedValue([
       running(6, "proxied", "/documents/proxied.source-1.mp4"),
     ]);
     mockGetActiveDownloads.mockImplementationOnce(async () => {
       // Both copies of the episode finish, and the second takes the place of the first.
-      fakeFiles.add(
-        `${DOCUMENTS}/show_s01e01.mp4`,
-        `${DOCUMENTS}/replacing.source-1.mp4`,
-      );
+      addSized("show_s01e01.mp4", 1);
+      addSized("replacing.source-1.mp4", 1);
       finishDownload(episode("settled", "show_s01e01.mp4"), 1);
       finishDownload(episode("replacing", "replacing.source-1.mp4"), 1);
       startAgain("other-version", "other-version.source-2.mp4");
@@ -226,6 +297,61 @@ describe("the downloads a relaunch finds", () => {
     });
     expect(getPendingDownload("accepted")?.taskId).toBeUndefined();
   });
+
+  it.each(["cut", "cut-transcode"])(
+    "drops a download that is cut short and says so: %s",
+    (itemId) => {
+      expect(getPendingDownload(itemId)).toBeUndefined();
+      expect(getDownloadedItemById(itemId)).toBeUndefined();
+      expect(fakeFiles.remaining()).not.toContain(
+        documents(`${itemId}.source-1.mp4`),
+      );
+      expect(failureToasts.get(getDownloadToastId(itemId))).toEqual({
+        id: getDownloadToastId(itemId),
+        description: expect.any(String),
+        duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
+      });
+      // Native may still show it as downloaded.
+      expect(mockRejectedActivities).toContain(itemId);
+    },
+  );
+
+  // A complete encode can weigh a fraction of its bitrate cap, and doubt is no proof of a cut.
+  it.each([
+    [
+      "whose media reaches the runtime",
+      "whole-transcode",
+      completeMedia.length,
+    ],
+    ["that cannot be compared with a runtime", "no-runtime", 20_000_000],
+  ])("finishes a transcode %s", (_label, itemId, videoFileSize) => {
+    expect(getPendingDownload(itemId)).toBeUndefined();
+    expect(getDownloadedItemById(itemId)).toMatchObject({ videoFileSize });
+    expect(fakeFiles.remaining()).toContain(
+      documents(`${itemId}.source-1.mp4`),
+    );
+    expect(failureToasts.has(getDownloadToastId(itemId))).toBe(false);
+    expect(mockRejectedActivities).not.toContain(itemId);
+  });
+
+  it("keeps the finished version of an item when the other one is cut short", () => {
+    expect(getPendingDownload("two-versions")).toBeUndefined();
+    expect(getDownloadedItemById("two-versions")).toMatchObject({
+      videoFileName: "two-versions.source-1.mp4",
+    });
+    expect(fakeFiles.remaining()).toContain(
+      documents("two-versions.source-1.mp4"),
+    );
+    expect(fakeFiles.remaining()).not.toContain(
+      documents("two-versions.source-2.mp4"),
+    );
+  });
+
+  it("leaves a cut file on disk when a finished download is on it too", () => {
+    expect(getPendingDownload("cut-same-title")).toBeUndefined();
+    expect(getDownloadedItemById("same-title")).toBeDefined();
+    expect(fakeFiles.remaining()).toContain(documents("same_title_1999.mp4"));
+  });
 });
 
 describe("a download that was running when the app was killed", () => {
@@ -272,10 +398,10 @@ describe("a download that was running when the app was killed", () => {
         hook: require("./useDownloadReconciliation"),
       };
     });
-    Object.defineProperty(app.disk.fileSystemModule.File.prototype, "size", {
-      get: () => 1,
-    });
-    app.disk.fakeFiles.add(...files.map((name) => `${DOCUMENTS}/${name}`));
+    for (const name of files) {
+      app.disk.fakeFiles.add(documents(name));
+      app.disk.fakeFiles.setSize(documents(name), 1);
+    }
     for (const record of records) app.store.savePendingDownload(record);
 
     if (list)

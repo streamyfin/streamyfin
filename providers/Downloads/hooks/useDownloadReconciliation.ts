@@ -1,11 +1,15 @@
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
-import { logAndCaptureError } from "@/utils/log";
+import { isDownloadIncomplete } from "@/utils/downloadedMedia";
+import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { cancelTransfer } from "../cancelledTransfers";
+import { cutShortReason } from "../downloadErrors";
+import { notifyDownloadFailure } from "../failureNotice";
 import { deletePendingDownloadFiles } from "../fileOperations";
 import { finishDownload } from "../finishDownload";
 import {
@@ -166,7 +170,8 @@ async function reEnqueue(
  * - still queued natively (iOS persists its queue and re-arms it on launch) → resurrect the UI
  *   process as queued; native starts it when its turn comes. Custom proxy headers don't survive
  *   that persistence, so a download that needs them is re-queued with them
- * - video file exists → the download finished while JS was dead; finalize it into the database
+ * - video file exists → the download finished while JS was dead; finalize it into the database,
+ *   or drop it and say so when the file is cut short
  * - no task and no file → native lost it, waiting or running (Android process death; on iOS a
  *   force-quit cancels background transfers); re-enqueue it. One that was running starts again
  *   from zero. A link the server no longer accepts ends in the usual download error, which drops
@@ -179,6 +184,8 @@ export function useDownloadReconciliation({
   setProcesses,
   onDataChange,
 }: UseDownloadReconciliationProps) {
+  const { t } = useTranslation();
+
   useEffect(() => {
     if (Platform.isTV || hasReconciled) return;
     hasReconciled = true;
@@ -249,6 +256,22 @@ export function useDownloadReconciliation({
           ? new File(Paths.document, record.videoFileName)
           : undefined;
         if (!nativeTask && file?.exists && (file.size ?? 0) > 0) {
+          if (isDownloadIncomplete(file, record)) {
+            writeToLog("WARN", "Downloaded file is cut short", {
+              bytes: file.size,
+            });
+            removePendingDownload(record.itemId);
+            deletePendingDownloadFiles(record);
+            BackgroundDownloader.rejectLiveActivity(record.itemId);
+            // Nothing else tells the user: the record is gone, and so is its card.
+            await notifyDownloadFailure(
+              record.itemId,
+              record.item,
+              cutShortReason(!!record.mediaSource.TranscodingUrl),
+              t,
+            );
+            continue;
+          }
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
@@ -288,5 +311,5 @@ export function useDownloadReconciliation({
         });
       }
     })();
-  }, [setProcesses, onDataChange]);
+  }, [setProcesses, onDataChange, t]);
 }
