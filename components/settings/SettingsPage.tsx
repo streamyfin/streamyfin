@@ -17,22 +17,16 @@ import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {
   type KeylessRowId,
   type LayoutGroup,
-  type LayoutPage,
   type LayoutRow,
   rowsOf,
-  SETTINGS_LAYOUT,
   settingRowKey,
 } from "@/utils/settings/layout";
+import { shownGroups, writesToProfile } from "@/utils/settings/pages";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import { isResettable } from "@/utils/settings/reset";
 import { platformFamilyOf, resolveRow } from "@/utils/settings/rowModel";
 import type { SearchEntry } from "@/utils/settings/search";
-import type {
-  CustomControl,
-  PageId,
-  PlatformFamily,
-  SettingKey,
-} from "@/utils/settings/types";
+import type { CustomControl, PageId, SettingKey } from "@/utils/settings/types";
 import { ResetPageLink } from "./ResetSettings";
 import type { OptionSources } from "./rows/options";
 import { ChangedDot, RowChangedContext } from "./rows/RowFrame";
@@ -46,26 +40,6 @@ import {
 } from "./rows/SettingsGroup";
 import type { TextRowProps } from "./rows/TextRow";
 import { cultureChoices } from "./sources";
-
-const PAGES: readonly LayoutPage[] = [
-  ...SETTINGS_LAYOUT.sections.flatMap((section) => section.pages),
-  SETTINGS_LAYOUT.account,
-];
-
-const pageOf = (id: PageId): LayoutPage => {
-  const page = PAGES.find((candidate) => candidate.id === id);
-  if (!page) throw new Error(`No settings page ${id} in the layout.`);
-  return page;
-};
-
-/** A row that writes to the Jellyfin profile, shown on this platform. */
-const writesToProfile = (page: PageId, platform: PlatformFamily): boolean =>
-  rowsOf(page, platform).some((row) => {
-    const key = settingRowKey(row);
-    if (key === null) return false;
-    const entry = SETTINGS_REGISTRY[key];
-    return !isInternal(entry) && entry.write === "media";
-  });
 
 const customOf = (row: string): CustomControl | null => {
   const key = settingRowKey(row as never);
@@ -246,18 +220,8 @@ const PageBody = ({
   const context = useRowContext(env);
   const found = useContext(FoundRowsContext);
 
-  const shown = new Set(rowsOf(page, platform));
-  const onPage = [...shown].map(settingRowKey);
-  const groups = pageOf(page)
-    .groups.map((group) => ({
-      group,
-      rows: group.rows.filter((row) => {
-        if (!shown.has(row)) return false;
-        const key = settingRowKey(row);
-        return key === null || resolveRow(key, context).visible;
-      }),
-    }))
-    .filter(({ rows }) => rows.length > 0);
+  const onPage = rowsOf(page, platform).map(settingRowKey);
+  const groups = shownGroups(page, context);
 
   const pieceOf = (name: KeylessRowId | CustomControl): ReactNode => {
     const piece = pieces?.[name];
