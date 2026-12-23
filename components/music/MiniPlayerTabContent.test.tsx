@@ -52,6 +52,16 @@ jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
 jest.mock("@/modules/system-volume/TabBottomInset", () => ({
   TabBottomInset: "TabBottomInset",
 }));
+/** iPadOS 26 and later, as playerPanel.test.ts holds. */
+let mockCapsule = false;
+jest.mock("@/utils/player/playerPanel", () =>
+  // Not a getter beside a spread: Babel would read it once, on load.
+  Object.defineProperty(
+    { ...jest.requireActual("@/utils/player/playerPanel") },
+    "tabsAreCapsule",
+    { get: () => mockCapsule },
+  ),
+);
 /** Null off an iPad, as TabBarPlacement.test.ts holds. */
 let mockPlacement: string | null = null;
 jest.mock("@/modules/system-volume/TabBarPlacement", () => ({
@@ -63,7 +73,13 @@ let mockBarLoads = 0;
 jest.mock("./MiniPlayerBar", () => {
   mockBarLoads += 1;
   const { Text: Label } = require("react-native");
-  return { MiniPlayerBar: () => <Label>bar</Label> };
+  return {
+    MiniPlayerBar: ({ rowHeight }: { rowHeight?: number }) => (
+      <Label testID='bar' accessibilityHint={String(rowHeight)}>
+        bar
+      </Label>
+    ),
+  };
 });
 
 /** The tab as iOS measures it: the floating tabs count in the bottom inset. */
@@ -122,6 +138,7 @@ beforeEach(() => {
   stubReactNative({ OS: "ios" });
   resetPlayers();
   mockPlacement = null;
+  mockCapsule = false;
   pageMounts = 0;
   turnWindow(402, 874);
 });
@@ -393,6 +410,56 @@ describe("an iPad's tabs, held at the bottom", () => {
     loadTrack();
     await render(tab());
     expect(reserves()).toEqual([410]);
+  });
+
+  describe("with a track playing", () => {
+    const couched = (
+      <WindowBottomInsetContext.Provider value={20}>
+        <SafeAreaProvider
+          initialMetrics={{
+            frame: { x: 0, y: 0, width: 1210, height: 834 },
+            insets: { top: 32, left: 0, right: 0, bottom: 77 },
+          }}
+        >
+          <MiniPlayerTabContent>{null}</MiniPlayerTabContent>
+        </SafeAreaProvider>
+      </WindowBottomInsetContext.Provider>
+    );
+    beforeEach(() => {
+      turnWindow(1210, 834);
+      loadTrack();
+    });
+
+    test("have the bar beside their capsule, over the pages", async () => {
+      mockCapsule = true;
+      await render(couched);
+
+      expect(StyleSheet.flatten(box().props.style)).toMatchObject({
+        left: 800,
+        width: 400,
+        height: 62,
+        bottom: 15,
+      });
+      expect(marginBottom()).toBe(0);
+      expect(raisedInsets()).toEqual([]);
+      // The progress line takes 3 of the 62.
+      expect(screen.getByTestId("bar").props.accessibilityHint).toBe("59");
+    });
+
+    test("have it docked on all of the width before iPadOS 26", async () => {
+      await render(couched);
+
+      expect(StyleSheet.flatten(box().props.style)).toMatchObject({
+        left: 0,
+        width: 1210,
+        height: 144,
+        bottom: 0,
+      });
+      expect(marginBottom()).toBe(144);
+      expect(screen.getByTestId("bar").props.accessibilityHint).toBe(
+        "undefined",
+      );
+    });
   });
 
   test("fall back to their short labels once one is cut, and say it once", async () => {

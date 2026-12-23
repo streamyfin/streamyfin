@@ -47,14 +47,19 @@ const PLACEHOLDERS = {
 } as const;
 
 /** The bar over the tabs. It fills the box `MiniPlayerTabContent` gives it. */
-export function MiniPlayerBar() {
+export function MiniPlayerBar({
+  rowHeight = MINI_PLAYER_ROW_HEIGHT,
+}: {
+  rowHeight?: number;
+}) {
   const view = useMiniPlayerSource();
-  return view ? <Bar view={view} /> : null;
+  return view ? <Bar view={view} rowHeight={rowHeight} /> : null;
 }
 
 // Memoized: the players' contexts change with the position, each second, and
 // the view does not.
-const Bar = memo(({ view }: { view: MiniPlayerView }) => {
+const Bar = memo((props: { view: MiniPlayerView; rowHeight: number }) => {
+  const { view, rowHeight } = props;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { showsClose } = view;
@@ -89,9 +94,11 @@ const Bar = memo(({ view }: { view: MiniPlayerView }) => {
         />
         <MiniPlayerProgress kind={view.kind} />
         <View
+          testID='mini-player-row'
           style={[
             styles.row,
             {
+              height: rowHeight,
               gap: showsClose ? MINI_PLAYER_CLOSE_GAP : MINI_PLAYER_GAP,
               paddingLeft:
                 insets.left +
@@ -265,7 +272,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   row: {
-    height: MINI_PLAYER_ROW_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
   },
@@ -309,13 +315,14 @@ const styles = StyleSheet.create({
     color: "rgba(255, 255, 255, 0.7)",
   },
   buttons: {
+    height: "100%",
     flexDirection: "row",
   },
   button: {
     width: MINI_PLAYER_BUTTON_SIZE,
     // As tall as the row: iOS reads what starts higher first, and the cross
     // would come after the title.
-    height: MINI_PLAYER_ROW_HEIGHT,
+    height: "100%",
     alignItems: "center",
     justifyContent: "center",
   },

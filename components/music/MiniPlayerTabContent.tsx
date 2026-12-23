@@ -13,6 +13,7 @@ import {
   SafeAreaProvider,
   useSafeAreaFrame,
 } from "react-native-safe-area-context";
+import { MINI_PLAYER_PROGRESS_HEIGHT } from "@/constants/MiniPlayer";
 import { PLAYER_PANEL_RESERVE } from "@/constants/PlayerPanel";
 import {
   useSafeAreaInsets,
@@ -24,7 +25,7 @@ import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
 import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
 import { writeErrorLog } from "@/utils/log";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
-import { usePlayerPanelFits } from "@/utils/player/playerPanel";
+import { tabsAreCapsule, usePlayerPanelFits } from "@/utils/player/playerPanel";
 
 interface Props {
   children: ReactNode;
@@ -122,13 +123,15 @@ export const MiniPlayerTabContent = phone
         // inset read here is the window's and would count that bar again.
         bottomInset: Platform.OS === "android" ? 0 : tabBottomInset,
         windowBottomInset,
+        besideTabs: tabsAreCapsule && panelFits,
       });
       const raises = shown && placement.covered > 0 && TabBottomInset !== null;
       // As TabBottomInset counts it, which starts from the window's inset.
       added.current = raises
         ? Math.max(0, placement.covered - windowBottomInset)
         : 0;
-      const { width, height, bottom } = placement;
+      const { left, width, height, bottom } = placement;
+      const beside = placement.kind === "beside";
       // iOS pages end above the tabs once the bar is there, and the tab's
       // inset, which counts the tabs, would leave them that much empty at the
       // bottom: a provider of their own, always mounted, measures what is left
@@ -170,7 +173,7 @@ export const MiniPlayerTabContent = phone
               testID='mini-player-box'
               style={{
                 position: "absolute",
-                left: (windowWidth - width) / 2,
+                left,
                 width,
                 height,
                 bottom,
@@ -178,8 +181,12 @@ export const MiniPlayerTabContent = phone
                 overflow: "hidden",
               }}
             >
-              <MiniPlayerBar />
-              {placement.kind === "centered" ? (
+              <MiniPlayerBar
+                rowHeight={
+                  beside ? height - MINI_PLAYER_PROGRESS_HEIGHT : undefined
+                }
+              />
+              {beside || placement.kind === "centered" ? (
                 <View
                   pointerEvents='none'
                   style={[

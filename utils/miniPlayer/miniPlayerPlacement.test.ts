@@ -10,12 +10,20 @@ const phone = (width: number, bottomInset: number): Input => ({
   width,
   bottomInset,
   windowBottomInset: 34,
+  besideTabs: false,
 });
 const pad = (
   width: number,
   bottomInset = 20,
   windowBottomInset = 20,
-): Input => ({ isPad: true, width, bottomInset, windowBottomInset });
+  besideTabs = false,
+): Input => ({
+  isPad: true,
+  width,
+  bottomInset,
+  windowBottomInset,
+  besideTabs,
+});
 
 test.each<[string, Input, MiniPlayerPlacement]>([
   [
@@ -23,6 +31,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     phone(402, 83),
     {
       kind: "docked",
+      left: 0,
       width: 402,
       bottom: 0,
       height: 150,
@@ -36,6 +45,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     phone(390, 83),
     {
       kind: "docked",
+      left: 0,
       width: 390,
       bottom: 0,
       height: 150,
@@ -49,6 +59,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     phone(402, 34),
     {
       kind: "docked",
+      left: 0,
       width: 402,
       bottom: 0,
       height: 101,
@@ -62,6 +73,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     phone(360, 0),
     {
       kind: "docked",
+      left: 0,
       width: 360,
       bottom: 0,
       height: 67,
@@ -75,6 +87,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     phone(800, 0),
     {
       kind: "docked",
+      left: 0,
       width: 800,
       bottom: 0,
       height: 67,
@@ -88,6 +101,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     pad(834),
     {
       kind: "centered",
+      left: 137,
       width: 560,
       bottom: 28,
       height: 67,
@@ -101,6 +115,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     pad(375, 62, 0),
     {
       kind: "docked",
+      left: 0,
       width: 375,
       bottom: 0,
       height: 129,
@@ -115,6 +130,7 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     pad(695, 20, 10),
     {
       kind: "centered",
+      left: 67.5,
       width: 560,
       bottom: 28,
       height: 67,
@@ -128,12 +144,97 @@ test.each<[string, Input, MiniPlayerPlacement]>([
     pad(400),
     {
       kind: "centered",
+      left: 16,
       width: 368,
       bottom: 28,
       height: 67,
       radius: 16,
       reserved: 0,
       covered: 95,
+    },
+  ],
+  [
+    "a couched iPad has it beside its capsule",
+    pad(1210, 77, 20, true),
+    {
+      kind: "beside",
+      left: 800,
+      width: 400,
+      bottom: 15,
+      height: 62,
+      radius: 16,
+      reserved: 0,
+      covered: 0,
+    },
+  ],
+  [
+    "a couched iPad mini does too",
+    pad(1133, 77, 20, true),
+    {
+      kind: "beside",
+      left: 723,
+      width: 400,
+      bottom: 15,
+      height: 62,
+      radius: 16,
+      reserved: 0,
+      covered: 0,
+    },
+  ],
+  [
+    "the same iPad upright docks it to its tabs",
+    pad(834, 77),
+    {
+      kind: "docked",
+      left: 0,
+      width: 834,
+      bottom: 0,
+      height: 144,
+      radius: 0,
+      reserved: 144,
+      covered: 0,
+    },
+  ],
+  [
+    "a couched iPad before the capsule docks it too",
+    pad(1210, 70),
+    {
+      kind: "docked",
+      left: 0,
+      width: 1210,
+      bottom: 0,
+      height: 137,
+      radius: 0,
+      reserved: 137,
+      covered: 0,
+    },
+  ],
+  [
+    "tabs left at the top have it float, capsule or not",
+    pad(1210, 20, 20, true),
+    {
+      kind: "centered",
+      left: 325,
+      width: 560,
+      bottom: 28,
+      height: 67,
+      radius: 16,
+      reserved: 0,
+      covered: 95,
+    },
+  ],
+  [
+    "a couched Android tablet is docked as before",
+    { ...phone(1280, 0), windowBottomInset: 0 },
+    {
+      kind: "docked",
+      left: 0,
+      width: 1280,
+      bottom: 0,
+      height: 67,
+      radius: 0,
+      reserved: 67,
+      covered: 0,
     },
   ],
 ])("%s", (_label, input, placement) => {
