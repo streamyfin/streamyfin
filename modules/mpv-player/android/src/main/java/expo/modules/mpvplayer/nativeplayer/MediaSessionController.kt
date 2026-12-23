@@ -20,7 +20,7 @@ class MediaSessionController(
         override val isBuffering get() = viewModel.isBuffering
         override val positionSeconds get() = viewModel.displayPosition
         override val durationSeconds get() = viewModel.duration
-        override val playbackSpeed get() = viewModel.speed
+        override val playbackSpeed get() = viewModel.playbackRate
         override val isNetworkSource get() = viewModel.sourceUrl.startsWith("http", ignoreCase = true)
         override val nowPlaying get() = nowPlayingInfo(viewModel.metadata)
         // The skips the on-screen and remote buttons use.
