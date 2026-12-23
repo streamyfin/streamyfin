@@ -1,5 +1,6 @@
 import {
   AUDIOBOOK_AUTO_REWIND_STEPS,
+  AUDIOBOOK_CHAPTER_STOP_SETTLE_SECONDS,
   AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS,
   AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
   AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS,
@@ -122,6 +123,8 @@ export const createBookContent = ({
   let ended = false;
   // The end of chapter timer waits for the end of the part's file.
   let stopsAtPartEnd = false;
+  // Where that timer stops inside the part's file, in the book, null when it does not.
+  let chapterStop: number | null = null;
   // That end came: settled on the session's next snapshot.
   let timerSpentAtPartEnd = false;
   // The book's last place, kept for the moment music takes the session; null
@@ -273,6 +276,8 @@ export const createBookContent = ({
     // A chapter that ends with its part stops where the file really ends: the
     // server's length can run past it, and a stop point there is never reached.
     stopsAtPartEnd = chapter.partIndex === partIndex && chapter.end >= partEnd;
+    chapterStop =
+      !stopsAtPartEnd && chapter.partIndex === partIndex ? chapter.end : null;
     if (stopsAtPartEnd) {
       void session
         .setStopAt(null)
@@ -280,9 +285,21 @@ export const createBookContent = ({
       return;
     }
     // A chapter that ends in a later part stops there once that part plays.
-    void session.setStopAt(
-      chapter.partIndex === partIndex ? chapter.end - offset : null,
-    );
+    void session.setStopAt(chapterStop === null ? null : chapterStop - offset);
+  };
+
+  /** Another chapter, whatever moved there (the lock screen's bar too): the end of chapter timer follows it. */
+  const followChapter = () => {
+    const changed = showChapter();
+    // The chapter after the stop shows a hair before it, and until the output
+    // says it stopped there: that stop stays, unless the place is well past it.
+    const follows =
+      chapterStop !== null &&
+      state.chapters[shownChapter]?.start === chapterStop
+        ? bookPosition().position >=
+          chapterStop + AUDIOBOOK_CHAPTER_STOP_SETTLE_SECONDS
+        : changed;
+    if (follows) armChapterStop();
   };
 
   // The time a duration timer has left, counted as the engine does: only
@@ -798,9 +815,7 @@ export const createBookContent = ({
         partIndex: partIndexNow(),
         partPosition: session.getPosition(),
       };
-      // Another chapter, whatever moved there (the lock screen's bar too): the
-      // end of chapter timer follows it.
-      if (showChapter()) armChapterStop();
+      followChapter();
       showSleepTime();
       if (now() - lastSaveAt >= AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS) persist();
     });
