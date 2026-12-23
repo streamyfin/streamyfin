@@ -53,21 +53,26 @@ const controls = (showControls: boolean) => (
 
 type Node = ReturnType<typeof screen.toJSON> | string;
 
-/** `collapsable` of every view that ignores touches. */
-const untouchable = (node: Node | Node[]): unknown[] => {
+/** Touches and `collapsable` of the views that let touches through. */
+const wrappers = (node: Node | Node[]): unknown[] => {
   if (!node || typeof node === "string") return [];
-  if (Array.isArray(node)) return node.flatMap(untouchable);
-  const own =
-    node.props.pointerEvents === "none" ? [node.props.collapsable] : [];
-  return [...own, ...untouchable((node.children ?? []) as Node[])];
+  if (Array.isArray(node)) return node.flatMap(wrappers);
+  const { pointerEvents, collapsable } = node.props;
+  const own = ["none", "box-none"].includes(pointerEvents)
+    ? [{ pointerEvents, collapsable }]
+    : [];
+  return [...own, ...wrappers((node.children ?? []) as Node[])];
 };
 
 // Same crash as in HeaderControls.test.tsx: the title and the seek bar must be
 // native views before the controls hide, not become ones while the screen goes.
 test("keeps the title and the seek bar native views when the controls hide", async () => {
+  const shown = { pointerEvents: "box-none", collapsable: false };
+  const hidden = { pointerEvents: "none", collapsable: false };
+
   await render(controls(true));
-  expect(untouchable(screen.toJSON())).toEqual([]);
+  expect(wrappers(screen.toJSON())).toEqual([shown, shown]);
 
   await screen.rerender(controls(false));
-  expect(untouchable(screen.toJSON())).toEqual([false, false]);
+  expect(wrappers(screen.toJSON())).toEqual([hidden, hidden]);
 });
