@@ -3,8 +3,8 @@ name: 🏷️🔀Merge Conflict Labeler
 # pull_request_target is blocked by default on public repositories since 2026-12-02.
 # workflow_run still runs from the base branch with the base repo's token, so the
 # label is refreshed after a push to any PR, forks included (same pattern as
-# pr-title-comment.yml). The action re-checks every open PR and reads nothing from
-# the run that triggered it.
+# pr-title-comment.yml). scripts/ci/label-merge-conflicts.ts re-checks every open PR
+# and reads nothing from the run that triggered it.
 on:
   push:
     branches: [develop]
@@ -12,19 +12,39 @@ on:
     workflows: ["📝 PR Title"]
     types: [completed]
 
+# Every run checks all open PRs, so one running and one waiting are enough. The
+# running one is never cancelled: it could stop between a label and its comment.
+# A run the job skips (merge queue) gets a group of its own, otherwise it
+# would cancel the one waiting.
+concurrency:
+  group: ${{ (github.event_name == 'push' || github.event.workflow_run.event == 'pull_request') && 'merge-conflict-labeler' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   label:
     name: 🏷️ Labeling Merge Conflicts
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     # PR Title also runs in the merge queue: only its pull request runs matter here.
     if: ${{ github.repository == 'streamyfin/streamyfin' && (github.event_name == 'push' || github.event.workflow_run.event == 'pull_request') }}
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - name: 🚩 Apply merge conflict label
-        uses: eps1lon/actions-label-merge-conflict@0273be72a0bbd58fcd71d0d6c02c209b50d1e5e1 # v3.1.0
+      - name: 📥 Checkout develop
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dirtyLabel: '⚔️ merge-conflict'
-          commentOnDirty: 'This pull request has merge conflicts. Please resolve the conflicts so the PR can be successfully reviewed and merged.'
-          repoToken: '${{ secrets.GITHUB_TOKEN }}'
+          ref: develop
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.4.5"
+
+      - name: 🚩 Apply merge conflict label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/label-merge-conflicts.ts
