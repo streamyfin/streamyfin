@@ -9,15 +9,16 @@ import {
 
 /**
  * Who is on screen and when in the media source playing, from the X-Ray server
- * plugin. Null without the plugin or a timeline; never fetched offline.
+ * plugin. Null without the plugin or a timeline, and always null offline: a
+ * timeline cached while online would offer headshots that need the server.
  */
 export const useInSceneTimeline = (
   api: Api | null | undefined,
   item: BaseItemDto | null | undefined,
   mediaSourceId: string | null | undefined,
   offline: boolean,
-) =>
-  useQuery({
+) => {
+  const { data } = useQuery({
     queryKey: ["xray", mediaSourceId],
     queryFn: async (): Promise<InSceneTimeline | null> => {
       if (!api || !mediaSourceId) return null;
@@ -25,6 +26,11 @@ export const useInSceneTimeline = (
       return timeline ? toInSceneTimeline(timeline, api, item?.People) : null;
     },
     enabled: !!api && !!mediaSourceId && !offline,
-    // A timeline changes only when the server analyses the file again.
-    staleTime: Number.POSITIVE_INFINITY,
-  }).data ?? null;
+    // A timeline changes only when the server analyses the file again. No
+    // timeline (no plugin yet, not analysed yet, a failed request) is asked
+    // again the next time the player opens.
+    staleTime: (query) =>
+      query.state.data == null ? 0 : Number.POSITIVE_INFINITY,
+  });
+  return offline ? null : (data ?? null);
+};
