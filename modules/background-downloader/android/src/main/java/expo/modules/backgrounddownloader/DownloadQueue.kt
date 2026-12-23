@@ -10,6 +10,13 @@ internal interface Transfer {
   fun stop()
 }
 
+/** A header that OkHttp refuses, for one, throws. What runs the transfers must not stop on it. */
+internal fun Transfer.runGuarded(): TransferResult = try {
+  run()
+} catch (e: RuntimeException) {
+  TransferResult.Failed(TransferFailure.OTHER, 0, "Download failed: ${e.javaClass.simpleName}")
+}
+
 /** What the queue needs from what keeps it alive. Called under the queue's lock. */
 internal interface QueueHost {
   fun now(): Long
@@ -220,7 +227,7 @@ internal class DownloadQueue(
     }
   }
 
-  fun onNetwork(access: NetworkAccess) = synchronized(lock) {
+  fun onNetwork(access: NetworkAccess): Unit = synchronized(lock) {
     if (access == network) return
     network = access
     val now = host.now()
@@ -325,12 +332,7 @@ internal class DownloadQueue(
     }
     running = current
     host.execute {
-      val result = try {
-        current.transfer.run()
-      } catch (e: RuntimeException) {
-        // A header that OkHttp refuses, for one. The queue must not stop on it.
-        TransferResult.Failed(TransferFailure.OTHER, 0, "Download failed: ${e.javaClass.simpleName}")
-      }
+      val result = current.transfer.runGuarded()
       synchronized(lock) { ended(current, result) }
     }
   }

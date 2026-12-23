@@ -33,21 +33,10 @@ internal class ForegroundPromotion(
     return promoted
   }
 
-  /**
-   * Follows the number of running downloads.
-   *
-   * @return false when the service should stop.
-   */
+  /** Before the service stops. Its next start is then promoted anew. */
   @Synchronized
-  fun onActiveDownloads(count: Int): Boolean {
-    if (count > 0) {
-      if (!promoted) promoted = promote()
-      return promoted
-    }
-    if (promoted) {
-      demote()
-      promoted = false
-    }
-    return false
+  fun leave() {
+    if (promoted) demote()
+    promoted = false
   }
 }
