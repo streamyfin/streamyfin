@@ -1,4 +1,5 @@
 import type { EventSubscription } from "expo-modules-core";
+import type { TransferFailure } from "@/providers/Downloads/engine/types";
 
 export interface DownloadProgressEvent {
   taskId: number;
@@ -17,11 +18,61 @@ export interface DownloadCompleteEvent {
   itemId?: string;
 }
 
+/** The download is over. Native does not try it again by itself. */
 export interface DownloadErrorEvent {
   taskId: number;
   error: string;
+  /** Why, as a kind. Absent where the native side only has a sentence. */
+  failure?: TransferFailure;
+  /** What a new start can resume from, 0 for nothing. */
+  keptBytes?: number;
   /** Jellyfin item id, echoed from the metadata passed at enqueue time (absent without metadata). */
   itemId?: string;
+}
+
+/**
+ * The transfer stopped and native starts it again by itself, under the same task id. Only a
+ * download enqueued with {@link ManagedDownloadOptions} gets one.
+ */
+export interface DownloadRetryingEvent {
+  taskId: number;
+  failure: TransferFailure;
+  keptBytes: number;
+  /** When the next try is due, in ms since the epoch. Absent when it waits for something else. */
+  retryAt?: number;
+  /** Jellyfin item id, echoed from the metadata passed at enqueue time (absent without metadata). */
+  itemId?: string;
+}
+
+/** How native tries a download again, with the app closed as well. */
+export interface DownloadRetryPolicy {
+  /** New tries in a row for a transfer that broke while the server was there. */
+  limit: number;
+  delaysMs: number[];
+  /** Between two tries once the delays above are used up. */
+  intervalMs: number;
+  /** A cut this recent is put down to the network when the network goes. */
+  networkLossGraceMs: number;
+}
+
+/** What makes native keep a download going instead of reporting its first failure. */
+export interface ManagedDownloadOptions {
+  /** Whether the server converts the file: such a transfer starts over each time. */
+  transcoded: boolean;
+  /** Where to resume. At 0, what an earlier transfer left is deleted. */
+  keptBytes: number;
+  allowMetered: boolean;
+  retry: DownloadRetryPolicy;
+}
+
+/** A download that failed for good, kept for an app that was not there to hear it. */
+export interface FailedDownload {
+  itemId?: string;
+  destinationPath: string;
+  failure: TransferFailure;
+  keptBytes: number;
+  /** In ms since the epoch. */
+  failedAt: number;
 }
 
 export interface DownloadStartedEvent {
@@ -38,8 +89,12 @@ export interface ActiveDownload {
   /** Jellyfin item id, echoed from the metadata passed at enqueue time (absent without metadata). */
   itemId?: string;
   destinationPath?: string;
-  /** `running` for the transfer in flight, `queued` for entries waiting behind it. */
-  state?: "running" | "queued";
+  /**
+   * `running` for the transfer in flight, `queued` for entries waiting behind it, `waiting` for
+   * one that waits for its server, a network or room. Only a download enqueued with
+   * {@link ManagedDownloadOptions} waits.
+   */
+  state?: "running" | "queued" | "waiting";
 }
 
 /**
@@ -75,7 +130,12 @@ export interface BackgroundDownloaderModuleType {
     destinationPath?: string,
     metadata?: DownloadActivityMetadata,
     headers?: Record<string, string>,
+    options?: ManagedDownloadOptions,
   ): Promise<number>;
+  /** Android only for now. */
+  pauseDownload?(taskId: number): Promise<number | null>;
+  /** Android only for now. */
+  takeFailedDownloads?(): Promise<FailedDownload[]>;
   cancelDownload(taskId: number): void;
   cancelQueuedDownload(url: string): void;
   cancelAllDownloads(): void;
