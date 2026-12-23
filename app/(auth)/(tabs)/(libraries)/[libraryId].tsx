@@ -107,6 +107,7 @@ import {
 } from "@/utils/library/libraryTabs";
 import { resolveSort } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
+import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
 const PAGE_SIZE = 36;
@@ -129,7 +130,7 @@ const LibraryPage = () => {
 
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const filterOptions = useQueryFilterOptions(libraryId);
+  const serverOptions = useQueryFilterOptions(libraryId);
   const { width: windowWidth } = useWindowDimensions();
 
   const [selectedGenres, setSelectedGenres] = useScreenFilter(
@@ -154,6 +155,16 @@ const LibraryPage = () => {
   );
   const [selectedSubtitleLanguages, setSelectedSubtitleLanguages] =
     useScreenFilter(subtitleLanguageFilterAtom, libraryId);
+  const filterOptions = useMemo(() => {
+    // None while they load: a phone list keeps the entries it opened with.
+    const offer = (options: string[], selected: string[]) =>
+      options.length > 0 ? withSelected(options, selected) : options;
+    return {
+      genres: offer(serverOptions.genres, selectedGenres),
+      years: offer(serverOptions.years, selectedYears),
+      tags: offer(serverOptions.tags, selectedTags),
+    };
+  }, [serverOptions, selectedGenres, selectedYears, selectedTags]);
   const [sortBy, _setSortBy] = useScreenFilter(sortByAtom, libraryId);
   const [filterBy, _setFilterBy] = useScreenFilter(filterByAtom, libraryId);
   const [sortOrder, _setSortOrder] = useScreenFilter(sortOrderAtom, libraryId);

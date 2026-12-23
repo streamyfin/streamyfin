@@ -412,6 +412,26 @@ test.each([
   },
 );
 
+// The server stops listing a genre once its last item is gone, but the library
+// still filters on it: picks add up, so it has to be there to be taken back.
+test.each([
+  ["genres", genrePreferenceAtom, "Western", ["Western", "Drama"]],
+  ["years", yearPreferenceAtom, "1950", ["1950", "2021"]],
+  ["tags", tagPreferenceAtom, "Gone", ["Gone", "Family"]],
+] as const)(
+  "offers a saved pick the server no longer lists among the %s",
+  async (filter, preferenceAtom, gone, offered) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(preferenceAtom, { [LIBRARY_ID]: [gone] }));
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.initialValues).toEqual([gone]);
+    expect([...list.data].sort()).toEqual([...offered].sort());
+  },
+);
+
 // The list is drawn over the app, so it is still open when a link or a
 // notification brings another library or a collection to the front.
 test.each([

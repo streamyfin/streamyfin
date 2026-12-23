@@ -68,7 +68,7 @@ import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
 import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
-import { withSelectedRatings } from "@/utils/library/officialRatings";
+import { withSelected } from "@/utils/selectedFirst";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
@@ -221,8 +221,7 @@ export function TVLibraryContent({
     !!library,
   );
   const officialRatings = useMemo(
-    () =>
-      withSelectedRatings(officialRatingOptions ?? [], selectedOfficialRatings),
+    () => withSelected(officialRatingOptions ?? [], selectedOfficialRatings),
     [officialRatingOptions, selectedOfficialRatings],
   );
 

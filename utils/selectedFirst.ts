@@ -12,3 +12,16 @@ export const selectedFirst = <T>(
   const [selected, others] = partition(entries, isSelected);
   return [...selected, ...others];
 };
+
+/**
+ * A library's options plus any selected one the server no longer reports, so a
+ * saved selection can always be seen and taken back, as the language filters
+ * do with withSelectedLanguages.
+ */
+export const withSelected = (
+  options: string[],
+  selected: string[],
+): string[] => {
+  const missing = selected.filter((value) => !options.includes(value));
+  return missing.length === 0 ? options : [...options, ...missing];
+};
