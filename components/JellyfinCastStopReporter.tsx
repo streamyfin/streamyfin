@@ -41,7 +41,7 @@ interface LastCast {
   // The receiver's last status heard, which a session back from its suspension weighs an empty answer against.
   heard?: CastMediaStatus;
   // The output sheet's Stop stopped its media: when the receiver has had its time to report that stop. A TV picked
-  // meanwhile ends the session before then.
+  // meanwhile ends the session before then. On performance.now(), which a change of the phone's clock does not move.
   stopWaitedAt?: number;
 }
 
@@ -51,6 +51,13 @@ const noteItem = (last: LastCast, status: CastMediaStatus | null) => {
     | { itemId?: string; playSessionId?: string }
     | undefined;
   if (customData?.itemId) {
+    // A session can outlive the Stop (iOS refused its end): what plays next on it had no wait.
+    if (
+      customData.itemId !== last.itemId ||
+      customData.playSessionId !== last.playSessionId
+    ) {
+      last.stopWaitedAt = undefined;
+    }
     last.itemId = customData.itemId;
     last.playSessionId = customData.playSessionId;
   }
@@ -155,7 +162,8 @@ export function JellyfinCastStopReporter() {
         deviceName: last.deviceName,
         receiverClosed,
         stopWaited:
-          last.stopWaitedAt !== undefined && Date.now() >= last.stopWaitedAt,
+          last.stopWaitedAt !== undefined &&
+          performance.now() >= last.stopWaitedAt,
         itemId: last.itemId,
         playSessionId: last.playSessionId,
         signal: controller.signal,
@@ -298,7 +306,7 @@ export function JellyfinCastStopReporter() {
       ) {
         return;
       }
-      last.stopWaitedAt = Date.now() + RECEIVER_CLOSED_STOP_GRACE_MS;
+      last.stopWaitedAt = performance.now() + RECEIVER_CLOSED_STOP_GRACE_MS;
       stopWatch?.abort();
       const watch = new AbortController();
       stopWatch = watch;
@@ -311,7 +319,10 @@ export function JellyfinCastStopReporter() {
       })
         .then((stopped) => {
           if (!stopped || watch.signal.aborted) return;
-          last.stopWaitedAt = Date.now();
+          // Gone once another playback started meanwhile.
+          if (last.stopWaitedAt !== undefined) {
+            last.stopWaitedAt = performance.now();
+          }
           writeInfoLog("Cast: the server has the receiver's stop, closing it");
           return reportReceiverStopped(deviceId);
         })

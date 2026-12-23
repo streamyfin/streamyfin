@@ -137,6 +137,51 @@ describe("a Stop that waits on the receiver", () => {
 
     expect(signal?.aborted).toBe(true);
   });
+
+  // iOS can refuse the end a Stop asks for: the session stays, and what plays next on it had no wait of its own.
+  // Only the end of the playback stopped skips the grace.
+  test.each([
+    { name: "the playback it stopped", itemId: "item-1", play: "ps-1" },
+    { name: "another item", itemId: "item-2", play: "ps-2" },
+    { name: "the same item played again", itemId: "item-1", play: "ps-2" },
+    {
+      name: "another item, the server's answer in after it started",
+      itemId: "item-2",
+      play: "ps-2",
+      answersLate: true,
+    },
+  ])("the end of $name", async (next) => {
+    let answer: (stopped: boolean) => void = () => {};
+    if (next.answersLate) {
+      mockWatch.mockImplementation(
+        () => new Promise<boolean>((resolve) => (answer = resolve)),
+      );
+    }
+    await stopping();
+    await act(async () => {
+      const status = finishedStatus("playing");
+      emitCastEvent(mockCast, "onMediaStatusChanged", {
+        status: {
+          ...status,
+          mediaInfo: {
+            contentId: null,
+            customData: { itemId: next.itemId, playSessionId: next.play },
+            metadata: null,
+          },
+        },
+      });
+    });
+    await act(async () => answer(true));
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      itemId: next.itemId,
+      stopWaited: next.play === "ps-1",
+    });
+  });
 });
 
 // The SDK's own Stop (the notification, its dialog) closes the receiver app at once, as a switch does: those ends
@@ -357,12 +402,20 @@ describe("the stops the server gets for one Stop", () => {
     picked?: { at: number; tv: typeof SECOND_TV };
     receiverAt?: number;
     lostAt?: number;
+    clockForwardAt?: number;
     stops: [string, number][];
   }>([
     {
       name: "another TV picked, then the receiver's stop",
       picked: { at: 2_000, tv: SECOND_TV },
       receiverAt: 3_000,
+      stops: [["receiver", 3_000]],
+    },
+    {
+      name: "another TV picked after the phone's clock moved forward",
+      picked: { at: 2_000, tv: SECOND_TV },
+      receiverAt: 3_000,
+      clockForwardAt: 1_000,
       stops: [["receiver", 3_000]],
     },
     {
@@ -390,13 +443,13 @@ describe("the stops the server gets for one Stop", () => {
       lostAt: 1_000,
       stops: [["phone", NATIVE_WAIT_MS]],
     },
-  ])("$name", async ({ picked, receiverAt, lostAt, stops }) => {
+  ])("$name", async ({ picked, receiverAt, lostAt, clockForwardAt, stops }) => {
     const sent: [string, number][] = [];
     let playing = true;
-    const start = Date.now();
+    const start = performance.now();
     const stop = (from: string) => {
       playing = false;
-      sent.push([from, Date.now() - start]);
+      sent.push([from, performance.now() - start]);
     };
     const api = makeApi();
     api.mock.onGet(/\/Sessions/).reply(() => [
@@ -429,6 +482,7 @@ describe("the stops the server gets for one Stop", () => {
       await act(async () => {
         await jest.advanceTimersByTimeAsync(100);
         if (at === receiverAt) stop("receiver");
+        if (at === clockForwardAt) jest.setSystemTime(Date.now() + 60_000);
         if (at === lostAt) emitCastSessionEvent(mockCast, "suspended");
         if (lostAt && at === lostAt + 1_000) {
           emitCastSessionEvent(mockCast, "resumed");
