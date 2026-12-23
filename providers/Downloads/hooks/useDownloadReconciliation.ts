@@ -93,10 +93,10 @@ async function reEnqueue(
  * matched against reality:
  *
  * - task still running natively → resurrect the UI process; progress events flow again
- * - still queued natively (iOS persists its queue and re-arms it on launch) → resurrect the UI
+ * - still queued natively (both persist their queue and re-arm it on launch) → resurrect the UI
  *   process as queued; native starts it when its turn comes. Custom proxy headers don't survive
- *   that persistence, so a download that needs them is re-queued with them
- * - never started (`queued`) and native lost it (Android process death) → re-enqueue as a backstop
+ *   that persistence on iOS, so a download that needs them is re-queued with them
+ * - never started (`queued`) and native lost it → re-enqueue as a backstop
  * - video file exists → the download finished while JS was dead; finalize it into the database
  * - started but no task and no file → genuinely lost (e.g. force-quit cancels background
  *   transfers); drop the record
@@ -133,7 +133,13 @@ export function useDownloadReconciliation({
         const nativeTask = nativeByItemId.get(record.itemId);
 
         if (nativeTask?.state === "queued") {
-          // A queued task hasn't sent its request yet, and the headers it was
+          // One that ran when the process died is back in the queue without its task. Task ids
+          // start over with the process, so a cancel by the old one would stop another download.
+          updatePendingDownload(record.itemId, {
+            status: "queued",
+            taskId: undefined,
+          });
+          // A queued task hasn't sent its request yet, and on iOS the headers it was
           // enqueued with are gone (they must not be written to the App Group
           // container). Behind a gateway it would start and 403, so it is
           // re-armed with them; without headers it can simply carry on.
@@ -149,7 +155,10 @@ export function useDownloadReconciliation({
           console.log(
             `[RECONCILE] Re-arming queued download with headers: ${record.item.Name}`,
           );
-          BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
+          // Android refreshes the one it has. Cancelled first, it would lose its partial file.
+          if (Platform.OS !== "android") {
+            BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
+          }
           if (await reEnqueue(record, headers)) {
             restored.push(jobFromRecord(record, "queued"));
           }
@@ -181,8 +190,7 @@ export function useDownloadReconciliation({
         }
 
         if (record.status === "queued") {
-          // Backstop: native lost the queued item (Android queue dies with the process; on iOS
-          // this only fires if the persisted queue failed to restore).
+          // Backstop: native lost the queued item, its persisted queue failed to restore.
           console.log(`[RECONCILE] Re-enqueueing: ${record.item.Name}`);
           if (await reEnqueue(record, getHeadersForUrl(record.inputUrl, {}))) {
             restored.push(jobFromRecord(record, "queued"));
