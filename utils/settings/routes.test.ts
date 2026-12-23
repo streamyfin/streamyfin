@@ -18,7 +18,12 @@ const SOURCES = [
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return walk(path);
+    if (entry.isDirectory()) {
+      // A hidden folder holds no source. The lint specs write their probes in
+      // components/tv/.lint-probe-* and remove them while this scan, in another
+      // worker, may be reading them: the suite failed on ENOENT.
+      return entry.name.startsWith(".") ? [] : walk(path);
+    }
     return /\.tsx?$/.test(entry.name) ? [path] : [];
   });
 
