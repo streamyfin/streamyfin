@@ -629,6 +629,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 			subtitleSearchError = nil
 			downloadingResultId = nil
 			subtitleSearchLanguage = config.ui.subtitleSearchDefaultLanguage
+			// The previous item's cast must not show against this item's position until its own timeline comes.
+			xray = nil
 		}
 		currentItemId = newItemId
 		metadata = config.metadata

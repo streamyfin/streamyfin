@@ -108,7 +108,9 @@ struct InSceneOverlay: View {
 	@ViewBuilder
 	private func headshot(_ person: XRayPersonRecord) -> some View {
 		if let string = person.imageUrl, let url = URL(string: string) {
+			// Keyed on the URL: a row reused for the next person starts from the placeholder, never the last face.
 			RemoteImage(url: url, headers: viewModel.imageHeaders) { placeholder }
+				.id(url)
 		} else {
 			placeholder
 		}

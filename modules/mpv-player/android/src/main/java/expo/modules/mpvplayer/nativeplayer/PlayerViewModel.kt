@@ -518,6 +518,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
             subtitleSearchError = null
             downloadingResultId = null
             subtitleSearchLanguage = config.ui.subtitleSearchDefaultLanguage
+            // The previous item's cast must not show against this item's position until its own timeline comes.
+            xray = null
         }
         currentItemId = newItemId
         metadata = config.metadata
