@@ -186,6 +186,7 @@ import {
 import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBuffering";
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import {
   fetchAndParseSegments,
@@ -1652,6 +1653,8 @@ const NativePlayerProviderInner: React.FC<{
             await load;
           }
         } else {
+          // A play from elsewhere can come over the audio screen.
+          await closeAudioScreen(store);
           // iOS refuses a new player while the one that closed is still
           // fading out, after it has emitted onDismiss.
           await waitForClosingNativePlayer();
@@ -1803,6 +1806,7 @@ const NativePlayerProviderInner: React.FC<{
       deliverPendingSubtitles,
       reportQueue,
       setSession,
+      store,
     ],
   );
 
@@ -3224,6 +3228,7 @@ const NativePlayerProviderInner: React.FC<{
             const token = playRequestTokenRef.current;
             // iOS keeps a closing player presented through its fade-out, so
             // wait it out first, as a native present does.
+            await closeAudioScreen(store);
             await waitForClosingNativePlayer();
             if (!isLatestPlayChoice(choice)) return;
             // A native player asked for since owns playback too: a SyncPlay
@@ -3238,7 +3243,7 @@ const NativePlayerProviderInner: React.FC<{
           }
         })();
       }),
-    [subscribe, presentFromRequest],
+    [subscribe, presentFromRequest, store],
   );
 
   // Remote control while the native player is up. The JS player route and a

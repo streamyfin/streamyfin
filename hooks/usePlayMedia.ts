@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { useSetAtom } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
@@ -18,6 +18,7 @@ import {
   type PlayRequest,
   toDirectPlayerQuery,
 } from "@/utils/nativePlayer/playRequest";
+import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
 import { resetStillWatchingSession } from "@/utils/stillWatching";
 
 interface PlayMediaOptions {
@@ -57,6 +58,7 @@ export const usePlayMedia = () => {
   const router = useRouter();
   const { settings } = useSettings();
   const setShuffleQueue = useSetAtom(shuffleQueueAtom);
+  const store = useStore();
   const { presentFromRequest, returnToPlayer, closePictureInPicture } =
     useNativePlayer();
   const syncPlay = useSyncPlay();
@@ -150,9 +152,11 @@ export const usePlayMedia = () => {
       if (request !== latestPlayRequest) return true;
       if (isCurrent?.() === false) return false;
 
-      // A native player left in its picture in picture window gives way.
+      // A native player left in its picture in picture window gives way, and so
+      // does the audio screen: its output sheet can start a film here.
       if (isNativePlayerPresented()) {
         await closePictureInPicture();
+        await closeAudioScreen(store);
         if (request !== latestPlayRequest) return true;
         if (isCurrent?.() === false) return false;
       }
@@ -182,6 +186,7 @@ export const usePlayMedia = () => {
       returnToPlayer,
       closePictureInPicture,
       syncPlay,
+      store,
       t,
     ],
   );

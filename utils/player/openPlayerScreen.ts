@@ -1,8 +1,8 @@
-import { dismissAudioPlayer } from "@/modules/mpv-player/src/AudioPlayerPresentation";
 import { type RemoteTarget, remoteTarget } from "@/modules/mpv-player/src/cast";
 import { audioSession } from "@/services/audio/AudioSession";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import type { MiniPlayerKind } from "@/utils/miniPlayer/miniPlayerSource";
+import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
 import {
   openRemotePlayer,
   type ShownRemoteItem,
@@ -30,11 +30,7 @@ const openWhatTheTvPlays = async (
   const { output, live } = audioSession.getSnapshot();
   // The session's own: no need to ask the server what it is.
   if (output === "cast" && live) return openAudio(deps);
-  // One native screen at a time: the remote is refused until this one is gone.
-  if (deps.store.get(audioPlayerOpenAtom)) {
-    deps.store.set(audioPlayerOpenAtom, false);
-    await dismissAudioPlayer();
-  }
+  await closeAudioScreen(deps.store);
   return openRemotePlayer(
     { ...deps, openMusicPlayer: () => void openAudio(deps) },
     tv,
