@@ -5,6 +5,7 @@ import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { logAndCaptureError } from "@/utils/log";
+import { cancelTransfer } from "../cancelledTransfers";
 import { deletePendingDownloadFiles } from "../fileOperations";
 import { finishDownload } from "../finishDownload";
 import {
@@ -60,6 +61,13 @@ function isCurrent(record: PendingDownload): boolean {
   return getPendingDownload(record.itemId)?.enqueuedAt === record.enqueuedAt;
 }
 
+const isNativeTaskOf = (
+  record: PendingDownload,
+  { itemId, destinationPath }: ActiveDownload,
+): boolean =>
+  itemId === record.itemId &&
+  (!destinationPath || isTransferOf(record, destinationPath));
+
 /**
  * The headers `record` has to be sent with, or undefined when it cannot be sent on this launch:
  * native did not say what still runs, or iOS refuses to read them (a locked phone that was not
@@ -79,6 +87,31 @@ function sendingFor(
   } catch (error) {
     logAndCaptureError("Reading the headers of a download failed", error);
     return undefined;
+  }
+}
+
+/**
+ * Stops the transfers native started from its queue before `records` were taken out of it. They
+ * went without their headers, and each would be a second copy of a download about to be sent
+ * again. Returns false when native cannot say whether there are any.
+ */
+async function stopStartedFromQueue(
+  records: PendingDownload[],
+): Promise<boolean> {
+  if (records.length === 0) return true;
+  try {
+    const active = await BackgroundDownloader.getActiveDownloads();
+    for (const record of records.filter(isCurrent)) {
+      for (const task of active) {
+        if (task.state !== "queued" && isNativeTaskOf(record, task)) {
+          cancelTransfer(task.taskId);
+        }
+      }
+    }
+    return true;
+  } catch (error) {
+    logAndCaptureError("Querying native downloads failed", error);
+    return false;
   }
 }
 
@@ -167,10 +200,8 @@ export function useDownloadReconciliation({
       const found = pending.filter(isCurrent).map((record) => {
         // Native lists what runs before what is queued. When both are there for one file, the queued
         // transfer is the newer start.
-        const nativeTask = active?.findLast(
-          ({ itemId, destinationPath }) =>
-            itemId === record.itemId &&
-            (!destinationPath || isTransferOf(record, destinationPath)),
+        const nativeTask = active?.findLast((task) =>
+          isNativeTaskOf(record, task),
         );
         const sending = sendingFor(record, active, nativeTask);
 
@@ -178,15 +209,21 @@ export function useDownloadReconciliation({
         // (they must not be written to the App Group container). Behind a gateway it would start
         // and 403, so it leaves the queue here, before the loop below waits on anything: iOS
         // starts the next one by itself once it reports the interrupted transfer gone.
-        if (nativeTask?.state === "queued" && sending?.headers) {
+        const isTakenOut = nativeTask?.state === "queued" && !!sending?.headers;
+        if (isTakenOut) {
           BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
         }
-        return { record, nativeTask, sending };
+        return { record, nativeTask, sending, isTakenOut };
       });
+
+      // Asked after the cancels: nothing they missed can still be waiting to start.
+      const canSendAgain = await stopStartedFromQueue(
+        found.flatMap(({ record, isTakenOut }) => (isTakenOut ? record : [])),
+      );
 
       const restored: string[] = [];
 
-      for (const { record, nativeTask, sending } of found) {
+      for (const { record, nativeTask, sending, isTakenOut } of found) {
         // Again, for what happened while an earlier step waited.
         if (!isCurrent(record)) continue;
 
@@ -220,7 +257,7 @@ export function useDownloadReconciliation({
           continue;
         }
 
-        if (!sending) {
+        if (!sending || (isTakenOut && !canSendAgain)) {
           console.log(
             `[RECONCILE] Left for the next launch: ${record.item.Name}`,
           );

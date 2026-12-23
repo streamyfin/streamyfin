@@ -7,11 +7,13 @@ import { stubReactNative } from "@/test-utils/reactNative";
 const mockGetActiveDownloads = jest.fn();
 const mockEnqueueDownload = jest.fn();
 const mockCancelQueuedDownload = jest.fn();
+const mockCancelDownload = jest.fn();
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     getActiveDownloads: () => mockGetActiveDownloads(),
     enqueueDownload: (...args: unknown[]) => mockEnqueueDownload(...args),
     cancelQueuedDownload: (url: string) => mockCancelQueuedDownload(url),
+    cancelDownload: (taskId: number) => mockCancelDownload(taskId),
   },
 }));
 const mockHeaders = { "X-Proxy-Auth": "token" };
@@ -85,6 +87,7 @@ const running = (taskId: number, itemId: string, destinationPath: string) => ({
 describe("the downloads a relaunch finds", () => {
   // Jest clears the mocks before each test, so what the run enqueued is kept here.
   const enqueued = new Map<string, unknown>();
+  const cancelled: number[] = [];
 
   beforeAll(async () => {
     clearMmkv();
@@ -118,7 +121,11 @@ describe("the downloads a relaunch finds", () => {
     savePendingDownload(pending("refused", "refused.source-1.mp4"));
     savePendingDownload(pending("accepted", "accepted.source-1.mp4"));
 
-    mockGetActiveDownloads.mockImplementation(async () => {
+    // Asked again once the queued one is taken out: the older transfer of its file still runs.
+    mockGetActiveDownloads.mockResolvedValue([
+      running(6, "proxied", "/documents/proxied.source-1.mp4"),
+    ]);
+    mockGetActiveDownloads.mockImplementationOnce(async () => {
       // Both copies of the episode finish, and the second takes the place of the first.
       fakeFiles.add(
         `${DOCUMENTS}/show_s01e01.mp4`,
@@ -139,6 +146,7 @@ describe("the downloads a relaunch finds", () => {
         },
       ];
     });
+    mockCancelDownload.mockImplementation((id) => cancelled.push(id));
     mockEnqueueDownload.mockImplementation(
       async (_url, destination, _metadata, headers) => {
         enqueued.set(destination, headers);
@@ -180,6 +188,7 @@ describe("the downloads a relaunch finds", () => {
     expect(enqueued.get("/documents/proxied.source-1.mp4")).toEqual(
       mockHeaders,
     );
+    expect(cancelled).toEqual([6]);
   });
 
   it("keeps the copy that took the place of a download finished during the run", () => {
@@ -308,6 +317,7 @@ describe("a download that was running when the app was killed", () => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockGetActiveDownloads.mockReset().mockResolvedValue([]);
     mockCancelQueuedDownload.mockReset();
+    mockCancelDownload.mockReset();
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -461,6 +471,46 @@ describe("a download that was running when the app was killed", () => {
       { destination: "/documents/movie.source-1.mp4", headers: undefined },
       { destination: "/documents/waiting.source-1.mp4", headers: mockHeaders },
     ]);
+  });
+
+  // Native can start it between its list and the cancel, which then finds nothing in the queue.
+  describe("when native starts a queued one before it is taken out of the queue", () => {
+    const inputUrl = "https://proxied.example/waiting";
+    const waiting = pending("waiting", "waiting.source-1.mp4", { inputUrl });
+    const transfer = (taskId: number, state: string) => ({
+      ...running(taskId, "waiting", "/documents/waiting.source-1.mp4"),
+      url: inputUrl,
+      state,
+    });
+
+    it("stops that transfer, which has no headers, and sends it once with them", async () => {
+      mockGetActiveDownloads
+        .mockResolvedValueOnce([transfer(-1, "queued")])
+        .mockResolvedValue([transfer(4, "running")]);
+
+      const app = await relaunch([waiting]);
+
+      expect(mockCancelDownload.mock.calls).toEqual([[4]]);
+      expect(app.enqueued).toEqual([
+        {
+          destination: "/documents/waiting.source-1.mp4",
+          headers: mockHeaders,
+        },
+      ]);
+      expect(app.record("waiting")).toMatchObject({ taskId: 9 });
+    });
+
+    it("leaves it for the next launch when native cannot say whether it did", async () => {
+      mockGetActiveDownloads
+        .mockResolvedValueOnce([transfer(-1, "queued")])
+        .mockRejectedValue(new Error("no list"));
+
+      const app = await relaunch([waiting]);
+
+      expect(app.enqueued).toEqual([]);
+      expect(app.record("waiting")).toMatchObject({ status: "queued" });
+      expect(app.cards).toEqual([["waiting", "queued"]]);
+    });
   });
 
   it("leaves alone a download started again while an earlier one was handed back", async () => {
