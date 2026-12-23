@@ -199,12 +199,13 @@ export async function deleteAccountCredential(
   serverUrl: string,
   userId: string,
 ): Promise<void> {
+  // Forgetting the account also forgets its Seerr password: it must
+  // not outlive the credential it belongs to. It goes first: if the keychain
+  // refuses, the account stays listed and still signs in.
+  await deleteSeerrPassword(serverUrl, userId);
+
   const key = credentialKey(serverUrl, userId);
   await SecureStore.deleteItemAsync(key);
-
-  // Forgetting the account also forgets its Seerr password: it must
-  // not outlive the credential it belongs to.
-  await deleteSeerrPassword(serverUrl, userId);
 
   // Remove account from previousServers
   removeAccountFromServer(serverUrl, userId);

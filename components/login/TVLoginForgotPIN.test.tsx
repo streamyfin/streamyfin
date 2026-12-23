@@ -131,3 +131,17 @@ test("still opens the password sign-in when the account cannot be removed", asyn
   expect(savedNames()).toEqual(["Ada", "Bea"]);
   expect(screen.getByPlaceholderText(FORM_FIELD)).toBeTruthy();
 });
+
+// Its Seerr password goes with the account: one the keychain kept left the
+// account among the users with nothing to sign in with.
+test("an account that is only half removed can still sign in", async () => {
+  const remove = SecureStore.deleteItemAsync;
+  jest.spyOn(SecureStore, "deleteItemAsync").mockImplementation(async (key) => {
+    if (/seerr/i.test(key)) throw new Error("keychain");
+    return remove(key);
+  });
+  await forgetPIN("common.continue");
+
+  expect(savedNames()).toEqual(["Ada", "Bea"]);
+  expect(await getAccountCredential(SERVER, "user-2")).not.toBeNull();
+});
