@@ -50,6 +50,30 @@ const picksFor = (
 ): Partial<MediaRequestBody> =>
   picks.serverId === serverId ? picks : { userId: picks.userId, serverId };
 
+/**
+ * The picks still on offer. A refresh can remove an entry already picked, or
+ * one an open list still shows: its row falls back to the default, and so does
+ * the request. A dropped key is left out, undefined would hide the default.
+ * Of picked tags, only those left are sent, as the row shows them.
+ */
+const stillOffered = (
+  { profileId, rootFolder, userId, tags, ...rest }: Partial<MediaRequestBody>,
+  service:
+    | { profiles: QualityProfile[]; rootFolders: RootFolder[]; tags: Tag[] }
+    | undefined,
+  users: { id: number }[] | undefined,
+): Partial<MediaRequestBody> => ({
+  ...rest,
+  ...(service?.profiles.some((p) => p.id === profileId) && { profileId }),
+  ...(service?.rootFolders.some((f) => f.path === rootFolder) && {
+    rootFolder,
+  }),
+  ...(users?.some((u) => u.id === userId) && { userId }),
+  ...(tags && {
+    tags: tags.filter((id) => service?.tags.some((tag) => tag.id === id)),
+  }),
+});
+
 // Its lists are covered by hooks/useTVRequestModal.test.tsx.
 export default function TVRequestModalPage() {
   const typography = useScaledTVTypography();
@@ -125,12 +149,6 @@ export default function TVRequestModalPage() {
   );
 
   const serverId = defaultService?.id;
-  // Read on each render, never stored when the service changes: what is shown
-  // and what is sent always belong to the same service.
-  const requestOverrides = useMemo(
-    () => picksFor(picks, serverId),
-    [picks, serverId],
-  );
 
   const { data: defaultServiceDetails } = useQuery({
     queryKey: [
@@ -148,6 +166,13 @@ export default function TVRequestModalPage() {
       ),
     enabled: !!seerrApi && !!seerrUser && !!defaultService && !!modalState,
   });
+
+  // Read on each render, never stored when the service or its entries change:
+  // what is shown and what is sent always come from the same picks.
+  const requestOverrides = useMemo(
+    () => stillOffered(picksFor(picks, serverId), defaultServiceDetails, users),
+    [picks, serverId, defaultServiceDetails, users],
+  );
 
   const defaultProfile: QualityProfile | undefined = useMemo(
     () =>
