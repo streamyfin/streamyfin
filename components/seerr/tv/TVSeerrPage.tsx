@@ -45,6 +45,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
+import { useTVHeldUnderSheet } from "@/hooks/useTVHeldUnderSheet";
 import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
@@ -213,7 +214,7 @@ export const TVSeerrPage: React.FC = () => {
     useState<ViewInstance | null>(null);
 
   const {
-    data: details,
+    data: latestDetails,
     isError,
     isFetching,
     isFetchedAfterMount,
@@ -230,6 +231,18 @@ export const TVSeerrPage: React.FC = () => {
         : seerrApi?.tvDetails(result.id!);
     },
   });
+
+  const seasonModalOpen = useAtomValue(tvSeasonSelectModalAtom) !== null;
+  const requestModalOpen = useAtomValue(tvRequestModalAtom) !== null;
+  const issueModalOpen = useAtomValue(tvIssueModalAtom) !== null;
+  const modalOpen = seasonModalOpen || requestModalOpen || issueModalOpen;
+
+  // A request changes the page, its Request button first, and must not while
+  // tvOS closes the sheet: see useTVHeldUnderSheet.
+  const { shown: details, onFocus: handlePageFocus } = useTVHeldUnderSheet(
+    latestDetails,
+    modalOpen,
+  );
 
   // The title and year come with the route from search, not from Discover's
   // rows: Seerr's details give them either way.
@@ -420,10 +433,6 @@ export const TVSeerrPage: React.FC = () => {
   // modal's close() nulls it before router.back(), while its focus trap is
   // still mounted — so the remount also waits for the screen's focus, which
   // only lands once the pop has finished.
-  const seasonModalOpen = useAtomValue(tvSeasonSelectModalAtom) !== null;
-  const requestModalOpen = useAtomValue(tvRequestModalAtom) !== null;
-  const issueModalOpen = useAtomValue(tvIssueModalAtom) !== null;
-  const modalOpen = seasonModalOpen || requestModalOpen || issueModalOpen;
   const modalWasOpenRef = useRef(false);
   const [focusEpoch, setFocusEpoch] = useState(0);
   useEffect(() => {
@@ -468,8 +477,8 @@ export const TVSeerrPage: React.FC = () => {
     pendingRequest?.requestedBy?.jellyfinUsername ||
     t("seerr.unknown_user");
 
-  // Only until the first answer. A reload keeps the page up: swapped for the
-  // spinner as a sheet closed over it, tvOS closed the page as well.
+  // Only until the first answer: a reload keeps the page up, for the same
+  // reason (useTVHeldUnderSheet).
   if (isLoading || (isFetching && !isFetchedAfterMount)) {
     return (
       <View
@@ -486,7 +495,10 @@ export const TVSeerrPage: React.FC = () => {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#000" }}>
+    <View
+      style={{ flex: 1, backgroundColor: "#000" }}
+      onFocus={handlePageFocus}
+    >
       {/* Full-screen backdrop */}
       <View
         style={{

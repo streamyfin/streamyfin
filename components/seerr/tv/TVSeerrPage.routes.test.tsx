@@ -42,10 +42,11 @@ jest.mock("@/components/Ratings", () => ({ SeerrRatings: () => null }));
 
 let mockAdvanced = true;
 jest.mock("@/hooks/useSeerrRequestOffer", () => ({
-  useSeerrRequestOffer: () => ({
+  useSeerrRequestOffer: (details?: { mediaInfo?: unknown }) => ({
     hasAdvancedRequestPermission: mockAdvanced,
     requestMore: false,
-    offersRequest: true,
+    // As Seerr's own rule: not again once the title is requested.
+    offersRequest: !details?.mediaInfo,
     isSettingsLoading: false,
   }),
 }));
@@ -129,13 +130,14 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-// The page swapped itself for a spinner while it reloaded, with nothing left
-// to focus. On Apple TV, a sheet closing at that moment took the page with it.
+// The button the sheet was opened from left the page while the sheet closed,
+// for a spinner or because the title is now requested. tvOS then closed the
+// page as well.
 test.each([
   ["request", MediaType.MOVIE, true, "seerr.quality_profile", REQUEST],
   ["season", MediaType.TV, false, "seerr.request_series", SEASONS],
 ])(
-  "an accepted %s sheet closes over a page that keeps its buttons while it reloads",
+  "an accepted %s sheet closes over a page that changes only once it has the focus back",
   async (_sheet, mediaType, advanced, opened, route) => {
     mockAdvanced = advanced;
     const app = await openPage(mediaType);
@@ -158,11 +160,22 @@ test.each([
     expect(mockDetails).toHaveBeenCalledTimes(2);
     expect(cardAround("seerr.request_button").props.focusable).toBe(true);
 
-    // What they would act on is out of date until the answer.
+    // What it would act on is out of date until the answer.
     await fireEvent.press(screen.getByText("seerr.request_button"));
     expect(openRoutes(app)).toEqual(["index"]);
 
-    await act(async () => answer({ ...details, overview: "Reloaded" }));
+    // The answer lands while tvOS is still closing the sheet.
+    await act(async () => {
+      answer({ ...details, overview: "Reloaded", mediaInfo: { id: 9 } });
+      // React Query tells its readers on a timer.
+      await jest.advanceTimersByTimeAsync(20);
+    });
+    expect(screen.queryByText("Reloaded")).toBeNull();
+    expect(cardAround("seerr.request_button").props.focusable).toBe(true);
+
+    // From inside the page: a focus event bubbles up to it.
+    await fireEvent(screen.getByText(OVERVIEW), "focus");
     expect(await screen.findByText("Reloaded")).toBeTruthy();
+    expect(screen.queryByText("seerr.request_button")).toBeNull();
   },
 );
