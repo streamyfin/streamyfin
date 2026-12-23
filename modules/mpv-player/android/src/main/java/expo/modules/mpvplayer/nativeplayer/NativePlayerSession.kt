@@ -775,7 +775,7 @@ class NativePlayerSession(
     }
 
     // MARK: - In-Place Stream Swap (load)
-    fun load(config: PlayerPresentConfigRecord) {
+    fun load(config: PlayerPresentConfigRecord, onApplied: () -> Unit = {}) {
         // Setup and renderer startup use the same queue to assign the host and consume pendingConfig.
         runOnMain {
             val activity = hostActivity
@@ -797,6 +797,7 @@ class NativePlayerSession(
                 startStream(config)
             }
         }
+        onApplied()
     }
 
     private fun startStream(config: PlayerPresentConfigRecord) {
