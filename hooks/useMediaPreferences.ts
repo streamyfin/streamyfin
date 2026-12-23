@@ -97,13 +97,14 @@ export function useMediaPreferences(): MediaPreferences {
   const api = useAtomValue(apiAtom);
   const queryClient = useNetworkAwareQueryClient();
 
+  const readProfile = useCallback(async () => {
+    if (!api) return;
+    const res = await getUserApi(api).getCurrentUser();
+    return res.data;
+  }, [api]);
   const { data: user } = useQuery({
     queryKey: PROFILE_KEY,
-    queryFn: async () => {
-      if (!api) return;
-      const res = await getUserApi(api).getCurrentUser();
-      return res.data;
-    },
+    queryFn: readProfile,
     enabled: !!api,
     staleTime: 0,
   });
@@ -156,12 +157,18 @@ export function useMediaPreferences(): MediaPreferences {
       { invalidateItems = false }: { invalidateItems?: boolean } = {},
     ): Promise<boolean> => {
       if (!api) return false;
+      // Waits for the first read when it has not landed: a write sent without
+      // the rest of the profile would reset it.
+      await queryClient
+        .ensureQueryData({ queryKey: PROFILE_KEY, queryFn: readProfile })
+        .catch(() => undefined);
       const profile = queryClient.getQueryData<UserDto>(PROFILE_KEY);
-      const writes = pendingWritesOf(profile?.Id);
+      if (!profile) return false;
+      const writes = pendingWritesOf(profile.Id);
       const write = { ...writes.at(-1), ...configuration };
       writes.push(write);
       const merged = {
-        ...profile?.Configuration,
+        ...profile.Configuration,
         ...write,
       } as UserConfiguration;
       try {
@@ -179,7 +186,7 @@ export function useMediaPreferences(): MediaPreferences {
       // first. The cache may also hold another account by now.
       const answered = writes.splice(0, writes.indexOf(write) + 1);
       const cached = queryClient.getQueryData<UserDto>(PROFILE_KEY);
-      if (answered.length > 0 && cached && cached.Id === profile?.Id) {
+      if (answered.length > 0 && cached && cached.Id === profile.Id) {
         // A read under way may bring the profile from before this write.
         void queryClient.cancelQueries({ queryKey: PROFILE_KEY });
         // Set here, as nothing reads the profile again with no screen open.
@@ -196,7 +203,7 @@ export function useMediaPreferences(): MediaPreferences {
       }
       return true;
     },
-    [api, queryClient],
+    [api, queryClient, readProfile],
   );
 
   const updateMediaSettings = useCallback(
