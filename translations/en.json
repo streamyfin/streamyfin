@@ -181,6 +181,7 @@
         "title": "Switch user",
         "account": "Account",
         "switch_user": "Switch user on this server",
+        "no_other_account": "No other account is saved on this TV for this server.",
         "current": "current"
       },
       "remote_quality": {
