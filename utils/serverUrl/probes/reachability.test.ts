@@ -29,17 +29,19 @@ test.each<[string, FakeAnswer]>([
 
 // Android decodes Brotli before it hands over the status, and waits for 4 KB of
 // body to do so: a stalled one would look like no answer at all.
-test.each([
+test.each<[string, Record<string, string> | undefined]>([
   ["with headers", headers],
   ["without headers", undefined],
+  ["with an Accept-Encoding header", { ...headers, "Accept-Encoding": "br" }],
+  ["with an accept-encoding header", { ...headers, "accept-encoding": "br" }],
 ])("does not let the server answer in Brotli, %s", async (_, sent) => {
   const asked = serveOrigins({ [HTTPS]: { status: 200 } });
 
   await reachabilityProbe(HTTPS, new AbortController().signal, sent);
 
   expect(asked.mock.calls[0][1]?.headers).toEqual({
+    ...(sent && headers),
     "Accept-Encoding": "gzip",
-    ...sent,
   });
 });
 
