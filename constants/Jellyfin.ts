@@ -8,6 +8,9 @@ export const DEFAULT_MESSAGE_HEADER = "Message from Server";
 export const JELLYFIN_TICKS_PER_SECOND = 10_000_000;
 export const JELLYFIN_TICKS_PER_MS = 10_000;
 
+/** How long the server makes a segment of a video it converts. One it copies gets 6 s. */
+export const TRANSCODE_SEGMENT_SECONDS = 3;
+
 // A GUID written with its dashes, which the bracketed forms wrap.
 const DASHED_GUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";

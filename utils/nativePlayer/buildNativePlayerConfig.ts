@@ -48,6 +48,7 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
+import { streamRequestUrl } from "@/utils/jellyfin/media/resumePlaylist";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -680,6 +681,7 @@ export async function buildNativePlayerConfig(params: {
   let headers: Record<string, string> | undefined;
   if (!offline) {
     const built: Record<string, string> = {};
+    const requestUrl = streamRequestUrl(stream.url, api?.basePath);
     const isRemoteStream =
       mediaSource.IsRemote && mediaSource.Protocol === "Http";
     if (api?.accessToken && !isRemoteStream) {
@@ -690,7 +692,7 @@ export async function buildNativePlayerConfig(params: {
     // sending them with a remote/external stream would leak them.
     Object.assign(
       built,
-      getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
+      getJellyfinHeadersForUrl(requestUrl, api?.basePath) ?? {},
     );
     // What the source requires is for whoever fetches it: the server, unless
     // the player streams the source's own Path (remote and not transcoded).
@@ -704,7 +706,7 @@ export async function buildNativePlayerConfig(params: {
     // Last, so a custom or required header of the same name is kept as is.
     const withLanguage = withAcceptLanguageForUrl(
       built,
-      stream.url,
+      requestUrl,
       api?.basePath,
     );
     if (Object.keys(withLanguage).length > 0) headers = withLanguage;

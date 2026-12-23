@@ -1,0 +1,86 @@
+import type { Api } from "@jellyfin/sdk";
+import { Directory, File, Paths } from "expo-file-system";
+import { TRANSCODE_SEGMENT_SECONDS } from "@/constants/Jellyfin";
+import { RESUME_PLAYLIST_CACHE_DIR } from "@/constants/Playback";
+
+const isAddress = (line: string) => line !== "" && !line.startsWith("#");
+
+/** The lines of a server playlist, every address in it made absolute. */
+const readPlaylist = async (api: Api, url: string): Promise<string[]> => {
+  const { data } = await api.axiosInstance.get<string>(url, {
+    responseType: "text",
+  });
+  return data.split(/\r?\n/).map((line) =>
+    isAddress(line)
+      ? new URL(line, url).href
+      : line.replace(/URI="([^"]+)"/, (_, uri) => {
+          return `URI="${new URL(uri, url).href}"`;
+        }),
+  );
+};
+
+/**
+ * A local copy of a transcode's playlist that mpv opens at the resume point, or
+ * null to play the server's own.
+ *
+ * FFmpeg opens a complete playlist by its first segment and seeks afterwards, so
+ * Jellyfin converted the film's beginning, then started again at the resume
+ * point. It reads EXT-X-START only while a playlist can still grow: this copy is
+ * left open, and the renderer closes it once the file is loaded.
+ */
+export const localResumePlaylist = async (
+  api: Api,
+  masterUrl: string,
+  sessionId: string,
+  startSeconds: number,
+): Promise<string | null> => {
+  try {
+    const master = await readPlaylist(api, masterUrl);
+    const [mediaUrl, ...others] = new Set(master.filter(isAddress));
+    if (!mediaUrl || others.length > 0) return null;
+    const media = await readPlaylist(api, mediaUrl);
+    const segment =
+      media.filter(isAddress)[
+        Math.floor(startSeconds / TRANSCODE_SEGMENT_SECONDS)
+      ];
+    // A copied video is cut on its own keyframes, not at the times listed.
+    const isConverted = media.includes(
+      `#EXT-X-TARGETDURATION:${TRANSCODE_SEGMENT_SECONDS}`,
+    );
+    if (!segment || !isConverted || !media.includes("#EXT-X-ENDLIST")) {
+      return null;
+    }
+
+    const folder = new Directory(
+      Paths.cache,
+      RESUME_PLAYLIST_CACHE_DIR,
+      sessionId,
+    );
+    folder.create({ intermediates: true });
+    new File(folder, "main.m3u8").write(
+      media
+        .filter((line) => line !== "#EXT-X-ENDLIST")
+        .join("\n")
+        .replace(
+          "#EXT-X-PLAYLIST-TYPE:VOD",
+          `#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=${startSeconds}`,
+        ),
+    );
+    const file = new File(folder, "master.m3u8");
+    file.write(
+      master.map((line) => (line === mediaUrl ? "main.m3u8" : line)).join("\n"),
+    );
+
+    // The header of MP4 segments starts a conversion at 0 unless one is running.
+    api.axiosInstance
+      .get(segment, { headers: { Range: "bytes=0-0" } })
+      .catch(() => {});
+    return file.uri;
+  } catch {
+    return null;
+  }
+};
+
+/** The address a stream's requests go to: the server's for a local playlist. */
+export const streamRequestUrl = (url: string, serverUrl?: string) =>
+  url.startsWith("file:") ? serverUrl : url;

@@ -854,3 +854,70 @@ describe("getDownloadStreamUrl", () => {
     });
   });
 });
+
+describe("a converted film resumed partway", () => {
+  const SERVER = "https://jellyfin.example.com";
+  const TRANSCODE = "/videos/item-1/master.m3u8?ApiKey=SECRET_TOKEN";
+  const LOCAL = "file:///cache/resume-playlist/session-1/master.m3u8";
+
+  const urlFor = async ({
+    os = "android" as "android" | "ios",
+    player = "mpv" as PlayerType,
+    startTimeTicks = 40_000_000,
+    transcodingUrl = TRANSCODE as string | null,
+  } = {}) => {
+    stubReactNative({ OS: os });
+    const api = makeApi();
+    api.mock.onPost(/\/PlaybackInfo/).reply(200, {
+      PlaySessionId: "session-1",
+      MediaSources: [
+        { Id: "media-1", Container: "mkv", TranscodingUrl: transcodingUrl },
+      ],
+    });
+    api.mock
+      .onGet(/master\.m3u8/)
+      .reply(200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8\n");
+    api.mock
+      .onGet(/main\.m3u8/)
+      .reply(
+        200,
+        "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:3\n#EXTINF:3,\n0.ts\n#EXTINF:3,\n1.ts\n#EXT-X-ENDLIST\n",
+      );
+    api.mock.onGet(/\.ts/).reply(206, "G");
+    const result = await getStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      startTimeTicks,
+      deviceProfile: {},
+      player,
+    });
+    return { url: result!.url, asked: api.mock.history.get.length };
+  };
+
+  afterEach(() => stubReactNative());
+
+  test("opens on a local playlist that starts at the resume point", async () => {
+    expect((await urlFor()).url).toBe(LOCAL);
+  });
+
+  // iOS and Apple TV ship an FFmpeg that seeks to the wrong place in such a
+  // playlist, and ExoPlayer starts at the right segment by itself.
+  test.each([
+    ["on iOS", { os: "ios" as const }],
+    ["with ExoPlayer", { player: "exoplayer" as const }],
+    ["from the start", { startTimeTicks: 0 }],
+  ])("keeps the server's playlist %s", async (_, options) => {
+    expect(await urlFor(options)).toEqual({
+      url: `${SERVER}${TRANSCODE}`,
+      asked: 0,
+    });
+  });
+
+  test("asks nothing more for a film played without conversion or as one file", async () => {
+    expect((await urlFor({ transcodingUrl: null })).asked).toBe(0);
+    expect(
+      (await urlFor({ transcodingUrl: "/videos/item-1/stream.mp4?a=1" })).asked,
+    ).toBe(0);
+  });
+});

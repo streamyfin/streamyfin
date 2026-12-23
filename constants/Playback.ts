@@ -120,6 +120,9 @@ export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
 export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 
+/** Where a resumed transcode keeps its playlist, under Paths.cache. MpvResumePlaylist.kt empties it. */
+export const RESUME_PLAYLIST_CACHE_DIR = "resume-playlist";
+
 /** Where the TV keeps the subtitles downloaded from OpenSubtitles, under Paths.cache. */
 export const SAVED_SUBTITLES_CACHE_DIR = "streamyfin-subtitles";
 

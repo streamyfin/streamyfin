@@ -155,6 +155,7 @@ const mockStreamHold: {
   release?: () => void;
   liveStreamId?: string;
   requiredHttpHeaders?: Record<string, string>;
+  url?: string;
   remote?: boolean;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
@@ -344,7 +345,9 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
         ...(mockStreamHold.remote ? { IsRemote: true, Protocol: "Http" } : {}),
       },
       sessionId: `session-${item.Id}`,
-      url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      url:
+        mockStreamHold.url ??
+        `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
       requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
@@ -563,6 +566,7 @@ describe("direct player stop report", () => {
     mockPlayer.setAudioTrack.mockClear();
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
+    mockStreamHold.url = undefined;
     mockStreamHold.remote = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
@@ -2247,6 +2251,17 @@ describe("direct player stop report", () => {
       "Accept-Language": "sv",
       Authorization: 'MediaBrowser Token="SECRET_TOKEN"',
     });
+  });
+
+  // The file is local, its segments still come from the server.
+  test("asks for the app language on a local resume playlist too", async () => {
+    mockStreamHold.url = "file:///cache/resume-playlist/s1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toHaveProperty(
+      "Accept-Language",
+      "sv",
+    );
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner

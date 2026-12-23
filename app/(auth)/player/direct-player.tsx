@@ -112,6 +112,7 @@ import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
+import { streamRequestUrl } from "@/utils/jellyfin/media/resumePlaylist";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -1414,6 +1415,7 @@ export default function DirectPlayerPage() {
     // Add headers for online streaming (not for local file:// URLs)
     if (!offline) {
       const headers: Record<string, string> = {};
+      const requestUrl = streamRequestUrl(stream.url, api?.basePath);
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
@@ -1427,7 +1429,7 @@ export default function DirectPlayerPage() {
       // sending them with a remote/external stream would leak them.
       Object.assign(
         headers,
-        getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
+        getJellyfinHeadersForUrl(requestUrl, api?.basePath) ?? {},
       );
 
       // What the source requires is for whoever fetches it: the server, unless
@@ -1443,7 +1445,7 @@ export default function DirectPlayerPage() {
       // Last, so a custom or required header of the same name is kept as is.
       const withLanguage = withAcceptLanguageForUrl(
         headers,
-        stream.url,
+        requestUrl,
         api?.basePath,
       );
       if (Object.keys(withLanguage).length > 0) {

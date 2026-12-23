@@ -774,7 +774,8 @@ class MPVLayerRenderer(
 
         // Load the file
         mpv?.let {
-            it.command(arrayOf("loadfile", url, "replace"))
+            // Read back from mpv: a reload carries no cache setting of its own.
+            it.command(mpvLoadCommand(url, it.getPropertyString("cache")))
             // loadfile left this file as the playlist's only entry; its
             // MPV_EVENT_START_FILE is matched by that entry's id.
             val entryId = it.getPropertyInt("playlist/0/id")?.toLong()
@@ -1416,6 +1417,7 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 didNotifyPlaybackEnd = false
+                closeResumePlaylist(currentUrl)
                 // Add external subtitles now that file is loaded
                 if (pendingExternalSubtitles.isNotEmpty()) {
                     pendingExternalSubtitles.forEachIndexed { index, subUrl ->

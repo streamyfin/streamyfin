@@ -137,6 +137,21 @@ describe("the native player's stream headers", () => {
     });
   });
 
+  // The file is local, its segments still come from the server.
+  test("go with a local resume playlist too", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: "file:///cache/resume-playlist/session-1/master.m3u8",
+      }),
+    ).toEqual({
+      "X-Proxy": "secret",
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token="token"',
+    });
+  });
+
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
   // with it; sent to the server, it reads as a browser to a proxy in front.
   test("leave out what the source requires when the server serves the stream", async () => {

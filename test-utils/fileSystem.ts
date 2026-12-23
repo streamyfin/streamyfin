@@ -2,6 +2,7 @@ const existing = new Set<string>();
 const deleted: string[] = [];
 const undeletable = new Set<string>();
 const downloaded: { url: string; destination: string }[] = [];
+const contents = new Map<string, string>();
 
 const withoutTrailingSlash = (uri: string) => uri.replace(/\/+$/, "");
 
@@ -47,6 +48,12 @@ class FakeFile extends FakeEntry {
     );
     existing.delete(this.location);
     existing.add(to);
+  }
+
+  /** Creates the file when it is missing, like the real one. */
+  write(content: string) {
+    existing.add(this.location);
+    contents.set(this.location, content);
   }
 
   /** Sizes are not modelled: every file reports 0 bytes. */
@@ -101,7 +108,8 @@ export const DISK_AVAILABLE = 10_000_000_000;
  *
  * Only what the app's delete and download paths call is implemented: the `File` and `Directory`
  * constructors, `uri`, `exists`, `delete()`, `File.downloadFileAsync()`, `File.move()`,
- * `File.info()` for the completion handler, and `create()` and `list()` on a directory.
+ * `File.info()` for the completion handler, `File.write()`, and `create()` and `list()` on a
+ * directory.
  */
 export const fileSystemModule = {
   File: FakeFile,
@@ -125,6 +133,8 @@ export const fakeFiles = {
   },
   /** Everything still on the fake disk. */
   remaining: () => [...existing],
+  /** What was last written to `path`, if anything was. */
+  content: (path: string) => contents.get(path),
   /** Every path deleted so far, in order. */
   deleted: () => [...deleted],
   /** Every download so far, in order. */
@@ -134,6 +144,7 @@ export const fakeFiles = {
   /** Empties the fake disk. Call it from `beforeEach` so tests stay isolated. */
   clear: () => {
     existing.clear();
+    contents.clear();
     deleted.length = 0;
     downloaded.length = 0;
     undeletable.clear();
