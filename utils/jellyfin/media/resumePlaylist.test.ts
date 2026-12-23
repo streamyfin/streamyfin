@@ -19,6 +19,8 @@ const media = (seconds = 3, head = "") => `#EXTM3U
 ${head}${[0, 1, 2, 3].map((n) => `#EXTINF:${seconds}.000000, nodesc\nhls1/main/${n}.ts?runtimeTicks=${n}\n`).join("")}#EXT-X-ENDLIST
 `;
 
+const MP4_HEADER = '#EXT-X-MAP:URI="hls1/main/-1.mp4?a=1"\n';
+
 const serve = (mediaPlaylist: string, masterPlaylist = master()) => {
   const api = makeApi();
   api.mock.onGet(MASTER).reply(200, masterPlaylist);
@@ -59,21 +61,55 @@ describe("localResumePlaylist", () => {
     );
   });
 
-  // The header of MP4 segments makes the server convert from the film's start,
-  // unless a conversion that already wrote it is running.
-  test("asks for one byte of the segment that holds the resume point, ahead of the player", async () => {
+  // Asking twice for a segment that is not ready makes the server start over.
+  test("leaves the segments to the player", async () => {
     const api = serve(media());
     await open(api);
+
+    expect(api.mock.history.get.map(({ url }) => url)).toEqual([
+      MASTER,
+      `${VIDEO}/main.m3u8?ApiKey=SECRET_TOKEN`,
+    ]);
+  });
+
+  // The header of MP4 segments makes the server convert from the film's start,
+  // unless a conversion that already wrote it is running.
+  test("waits for the MP4 segment that holds the resume point before the player asks for the header", async () => {
+    const api = serve(media(3, MP4_HEADER));
+    let answer = () => {};
+    api.mock.onGet(/hls1/).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([206, "G"]);
+        }),
+    );
+    let opened = false;
+    const opening = open(api).then((uri) => {
+      opened = true;
+      return uri;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     const last = api.mock.history.get.at(-1)!;
     expect(last.url).toBe(`${VIDEO}/hls1/main/2.ts?runtimeTicks=2`);
     expect(last.headers?.Range).toBe("bytes=0-0");
+    expect(opened).toBe(false);
+
+    answer();
+    expect(await opening).toBe(`${LOCAL}/master.m3u8`);
+  });
+
+  test("still opens an MP4 playlist when that segment fails", async () => {
+    const api = serve(media(3, MP4_HEADER));
+    api.mock.onGet(/hls1/).reply(500);
+
+    expect(await open(api)).toBe(`${LOCAL}/master.m3u8`);
   });
 
   test("gives the MP4 header and the subtitle renditions their full address", async () => {
     await open(
       serve(
-        media(3, '#EXT-X-MAP:URI="hls1/main/-1.mp4?a=1"\n'),
+        media(3, MP4_HEADER),
         master(
           '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",URI="item-1/Subtitles/3/subtitles.m3u8?a=1"\n',
         ),

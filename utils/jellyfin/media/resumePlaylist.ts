@@ -1,7 +1,10 @@
 import type { Api } from "@jellyfin/sdk";
 import { Directory, File, Paths } from "expo-file-system";
 import { TRANSCODE_SEGMENT_SECONDS } from "@/constants/Jellyfin";
-import { RESUME_PLAYLIST_CACHE_DIR } from "@/constants/Playback";
+import {
+  RESUME_PLAYLIST_CACHE_DIR,
+  RESUME_SEGMENT_TIMEOUT_MS,
+} from "@/constants/Playback";
 
 const isAddress = (line: string) => line !== "" && !line.startsWith("#");
 
@@ -71,10 +74,17 @@ export const localResumePlaylist = async (
       master.map((line) => (line === mediaUrl ? "main.m3u8" : line)).join("\n"),
     );
 
-    // The header of MP4 segments starts a conversion at 0 unless one is running.
-    api.axiosInstance
-      .get(segment, { headers: { Range: "bytes=0-0" } })
-      .catch(() => {});
+    // MP4 segments share a header, and asking for it starts a conversion at 0
+    // unless one already wrote it. TS segments have none: asking for one ahead
+    // of the player would only make the server start over.
+    if (media.some((line) => line.startsWith("#EXT-X-MAP"))) {
+      await api.axiosInstance
+        .get(segment, {
+          headers: { Range: "bytes=0-0" },
+          timeout: RESUME_SEGMENT_TIMEOUT_MS,
+        })
+        .catch(() => {});
+    }
     return file.uri;
   } catch {
     return null;

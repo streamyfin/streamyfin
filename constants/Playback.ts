@@ -122,6 +122,8 @@ export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 
 /** Where a resumed transcode keeps its playlist, under Paths.cache. MpvResumePlaylist.kt empties it. */
 export const RESUME_PLAYLIST_CACHE_DIR = "resume-playlist";
+/** How long the player waits for a slow server to convert the segment it resumes at. */
+export const RESUME_SEGMENT_TIMEOUT_MS = 30_000;
 
 /** Where the TV keeps the subtitles downloaded from OpenSubtitles, under Paths.cache. */
 export const SAVED_SUBTITLES_CACHE_DIR = "streamyfin-subtitles";
