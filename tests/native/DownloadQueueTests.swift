@@ -1,0 +1,362 @@
+import Foundation
+
+@main
+enum DownloadQueueTests {
+    static let start = Date(timeIntervalSince1970: 1_000_000)
+    static let gigabyte: Int64 = 1_000_000_000
+    static let options = DownloadOptions(
+        transcoded: false, allowMetered: true, retryLimit: 5,
+        retryDelays: [1, 2, 4, 8, 15], retryInterval: 60)
+    static let conversion = DownloadOptions(
+        transcoded: true, allowMetered: true, retryLimit: 1,
+        retryDelays: [1, 2, 4, 8, 15], retryInterval: 60)
+
+    static func title(
+        _ name: String, options: DownloadOptions? = options, needsAppHeaders: Bool = false,
+        headers: [String: String]? = nil, estimated: Int64 = 0
+    ) -> DownloadEntry {
+        DownloadEntry(
+            url: "https://a.example/\(name)", destinationPath: "/d/\(name)",
+            metadata: DownloadActivityMetadata(
+                itemId: name, title: name, subtitle: "", posterFileName: nil,
+                estimatedTotalBytes: estimated, labels: [:]),
+            options: options, needsAppHeaders: needsAppHeaders, headers: headers, createdAt: start)
+    }
+
+    /// The name of what starts next, with the seconds it has to wait.
+    static func next(_ queue: DownloadQueue, at now: Date = start, free: Int64 = 0) -> String? {
+        queue.nextStart(now: now, freeSpace: free).map { next in
+            let name = queue[next.id]!.metadata!.itemId
+            return next.notBefore.map { "\(name)+\(Int($0.timeIntervalSince(now)))" } ?? name
+        }
+    }
+
+    @discardableResult
+    static func begin(_ queue: inout DownloadQueue, at now: Date = start, free: Int64 = 0) -> UUID {
+        let next = queue.nextStart(now: now, freeSpace: free)!
+        queue.begin(next.id, attempt: UUID().uuidString, notBefore: next.notBefore)
+        return next.id
+    }
+
+    static func filled(_ titles: DownloadEntry...) -> DownloadQueue {
+        var queue = DownloadQueue()
+        titles.forEach { queue.enqueue($0) }
+        return queue
+    }
+
+    static func state(_ queue: DownloadQueue, _ id: UUID) -> DownloadEntry.State? { queue[id]?.state }
+
+    static func main() throws {
+        order()
+        refresh()
+        events()
+        retries()
+        turns()
+        space()
+        interruptions()
+        proxyHeaders()
+        withoutOptions()
+        pauses()
+        try storage()
+        print("DownloadQueue checks passed")
+    }
+
+    static func order() {
+        // One at a time, in the order they came.
+        var queue = filled(title("a"), title("b"))
+        precondition(next(queue) == "a")
+        let a = begin(&queue)
+        precondition(state(queue, a) == .running && queue[a]!.taskId == 1)
+        precondition(next(queue) == nil && queue.queuedCount == 1 && !queue.isIdle)
+        queue.remove(a)
+        precondition(next(queue) == "b")
+        let b = begin(&queue)
+        // The number JS knows a download by is never given twice.
+        precondition(queue[b]!.taskId == 2)
+        queue.remove(b)
+        precondition(queue.isIdle && queue.entries.isEmpty)
+    }
+
+    static func refresh() {
+        // Already waiting: same place, new address and headers.
+        var queue = filled(title("a"), title("b"), title("c"))
+        begin(&queue)
+        var again = title("b", needsAppHeaders: true, headers: ["X": "1"])
+        again.url = "https://a.example/b?new"
+        let b = queue.enqueue(again)
+        precondition(queue.entries.map { $0.metadata!.itemId } == ["a", "b", "c"])
+        precondition(queue[b]!.url == "https://a.example/b?new" && queue[b]!.headers == ["X": "1"])
+        precondition(queue[b]!.needsAppHeaders)
+        // Running: left alone.
+        var running = title("a")
+        running.url = "https://a.example/a?new"
+        let a = queue.enqueue(running)
+        precondition(queue[a]!.url == "https://a.example/a" && state(queue, a) == .running)
+        // Without a destination, the address tells one from another.
+        var loose = title("x")
+        loose.destinationPath = nil
+        var other = title("y")
+        other.destinationPath = nil
+        precondition(queue.enqueue(loose) == queue.enqueue(loose))
+        precondition(queue.enqueue(loose) != queue.enqueue(other))
+    }
+
+    static func events() {
+        // Only the current attempt is heard.
+        var queue = filled(title("a"))
+        let a = queue.entries[0].id
+        queue.begin(a, attempt: "first", notBefore: nil)
+        precondition(queue.id(attempt: "first", sessionTaskId: 9) == a)
+        _ = queue.fail(a, .cut, keptBytes: 0, now: start)
+        precondition(queue.id(attempt: "first", sessionTaskId: 9) == nil)
+        queue.begin(a, attempt: "second", notBefore: nil)
+        precondition(queue.id(attempt: "first", sessionTaskId: 9) == nil)
+        precondition(queue.id(attempt: "second", sessionTaskId: 9) == a)
+        // A bare number is only believed for a transfer older than the attempts.
+        precondition(queue.id(attempt: nil, sessionTaskId: 1) == nil)
+        queue.adopt(url: "u", destinationPath: "/d/old", metadata: nil, createdAt: start, sessionTaskId: 7)
+        let old = queue.id(attempt: nil, sessionTaskId: 7)!
+        precondition(state(queue, old) == .running && queue[old]!.taskId == 7)
+        precondition(queue.id(attempt: "7", sessionTaskId: 7) == nil)
+        // And the next number starts past it.
+        let b = queue.enqueue(title("b"))
+        queue.begin(b, attempt: "b", notBefore: nil)
+        precondition(queue[b]!.taskId == 8)
+    }
+
+    static func retries() {
+        // The server is out of reach: again after 1, 2, 4, 8, 15 s, then every minute, for good.
+        var queue = filled(title("a"))
+        var now = start
+        for (index, delay) in [1, 2, 4, 8, 15, 60, 60, 60].enumerated() {
+            let failure: TransferFailure = index % 2 == 0 ? .unreachable : .http(503)
+            let a = begin(&queue, at: now)
+            guard case .retrying(let entry) = queue.fail(a, failure, keptBytes: 0, now: now) else {
+                preconditionFailure("try \(index) gave up")
+            }
+            precondition(entry.state == .waiting && entry.taskId == 1)
+            precondition(entry.retryAt == now.addingTimeInterval(TimeInterval(delay)), "try \(index)")
+            precondition(next(queue, at: now) == "a+\(delay)", "try \(index)")
+            // Handed to the system with its delay, it waits; the first byte makes it run.
+            let id = begin(&queue, at: now)
+            precondition(state(queue, id) == .waiting)
+            precondition(queue.progressed(id, received: 1, expected: 10) == true)
+            precondition(queue.progressed(id, received: 2, expected: 10) == false)
+            precondition(state(queue, id) == .running && queue[id]!.retryAt == nil)
+            _ = queue.interrupt(id, keptBytes: 0)
+            now += 1000
+        }
+
+        // The server was there: five new tries for an original, one for a conversion.
+        for (options, limit) in [(options, 5), (conversion, 1)] {
+            var queue = filled(title("a", options: options))
+            for failure in Array(repeating: TransferFailure.cut, count: limit) {
+                let a = begin(&queue)
+                guard case .retrying = queue.fail(a, failure, keptBytes: 0, now: start) else {
+                    preconditionFailure("\(limit): gave up early")
+                }
+            }
+            let a = begin(&queue)
+            guard case .failed(let entry) = queue.fail(a, .http(500), keptBytes: 0, now: start) else {
+                preconditionFailure("\(limit): never gave up")
+            }
+            precondition(entry.metadata!.itemId == "a" && queue.entries.isEmpty)
+            precondition(queue.takeFailed().count == 1)
+        }
+
+        // Going further than ever clears the count. A conversion has nothing to go further from.
+        for (options, survives) in [(options, true), (conversion, false)] {
+            var queue = filled(title("a", options: options))
+            var retrying = true
+            for bytes in 1...8 where retrying {
+                let a = begin(&queue)
+                let outcome = queue.fail(a, .cut, keptBytes: Int64(bytes) * 1000, now: start)
+                if case .retrying(let entry) = outcome {
+                    precondition(entry.keptBytes == (options.transcoded ? 0 : Int64(bytes) * 1000))
+                    precondition(entry.retryAt == start.addingTimeInterval(1))
+                } else {
+                    retrying = false
+                }
+            }
+            precondition(retrying == survives)
+        }
+
+        // What JS kept is where it starts from, not new ground.
+        var kept = title("a")
+        kept.keptBytes = 5000
+        kept.reachedBytes = 5000
+        queue = filled(kept)
+        for _ in 1...5 { _ = queue.fail(begin(&queue), .cut, keptBytes: 5000, now: start) }
+        guard case .failed(let entry) = queue.fail(begin(&queue), .cut, keptBytes: 5000, now: start) else {
+            preconditionFailure("no progress, and it never gave up")
+        }
+        precondition(entry.keptBytes == 5000 && queue.takeFailed()[0].keptBytes == 5000)
+
+        // An answer in error on a resume costs the bytes kept: iOS gives nothing back.
+        queue = filled(kept)
+        guard case .retrying(let refused) = queue.fail(
+            begin(&queue), .http(502), keptBytes: 5000, now: start)
+        else { preconditionFailure("502 gave up") }
+        precondition(refused.keptBytes == 0)
+
+        // What only the app can mend, or nobody.
+        for failure in [TransferFailure.http(401), .http(403), .http(404), .http(400), .other] {
+            queue = filled(title("a"))
+            guard case .failed = queue.fail(begin(&queue), failure, keptBytes: 0, now: start) else {
+                preconditionFailure("\(failure) was tried again")
+            }
+        }
+        for status in [408, 425, 429, 421, 444, 502, 504, 520, 526, 530] {
+            queue = filled(title("a", options: conversion))
+            for _ in 1...3 {
+                guard case .retrying = queue.fail(begin(&queue), .http(status), keptBytes: 0, now: start)
+                else { preconditionFailure("\(status) gave up") }
+            }
+        }
+
+        // A shorter file on the server: from the start, at once, and only once.
+        queue = filled(kept)
+        guard case .retrying(let restarted) = queue.fail(
+            begin(&queue), .http(416), keptBytes: 0, now: start)
+        else { preconditionFailure("416 gave up") }
+        precondition(restarted.keptBytes == 0 && restarted.retryAt == nil && next(queue) == "a")
+        guard case .failed = queue.fail(begin(&queue), .http(416), keptBytes: 0, now: start) else {
+            preconditionFailure("416 twice")
+        }
+    }
+
+    static func turns() {
+        // Between two quick tries a title keeps its turn, then it goes behind the others.
+        var queue = filled(title("a"), title("b"))
+        for _ in 1...5 {
+            _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start)
+            precondition(next(queue)!.hasPrefix("a+"))
+        }
+        let a = begin(&queue)
+        precondition(next(queue) == nil, "its try is with the system, and it still has its turn")
+        _ = queue.fail(a, .unreachable, keptBytes: 0, now: start)
+        precondition(next(queue) == "b")
+        let b = begin(&queue)
+        precondition(next(queue) == nil)
+        queue.remove(b)
+        precondition(next(queue) == "a+60")
+        // Once handed over like that it holds nobody back.
+        begin(&queue)
+        queue.enqueue(title("c"))
+        precondition(next(queue) == "c")
+
+        // The longest wait first among the late ones.
+        queue = filled(title("a"), title("b"))
+        for name in ["b", "a"] {
+            let id = queue.entries.first { $0.metadata!.itemId == name }!.id
+            for _ in 1...6 {
+                queue.begin(id, attempt: UUID().uuidString, notBefore: nil)
+                _ = queue.fail(id, .unreachable, keptBytes: 0, now: start.addingTimeInterval(name == "a" ? 5 : 0))
+            }
+        }
+        precondition(next(queue, at: start) == "b+60")
+        // The clock went back since: do not wait for a date years away.
+        precondition(next(queue, at: start.addingTimeInterval(-100_000)) == "b")
+    }
+
+    static func space() {
+        // No room: it keeps its turn and starts when there is enough for the rest of it.
+        var queue = filled(title("a", estimated: 3 * gigabyte), title("b"))
+        var a = begin(&queue)
+        _ = queue.progressed(a, received: gigabyte, expected: 4 * gigabyte)
+        guard case .retrying(let entry) = queue.fail(a, .noSpace, keptBytes: gigabyte, now: start) else {
+            preconditionFailure("a full disk is not final")
+        }
+        precondition(entry.state == .waiting && entry.retryAt == nil && entry.keptBytes == gigabyte)
+        precondition(next(queue, free: 3 * gigabyte) == nil)
+        precondition(next(queue, free: 3 * gigabyte + DownloadQueue.spareRoom) == "a")
+        precondition(queue.isIdle, "nothing to keep the app awake for")
+
+        // A size that was guessed too low: what was received and did not fit is not enough room.
+        queue = filled(title("a", options: conversion, estimated: gigabyte))
+        a = begin(&queue)
+        _ = queue.progressed(a, received: 2 * gigabyte, expected: -1)
+        _ = queue.fail(a, .noSpace, keptBytes: 0, now: start)
+        precondition(next(queue, free: 2 * gigabyte) == nil)
+        precondition(next(queue, free: 2 * gigabyte + DownloadQueue.spareRoom) == "a")
+        // The app asks again: it is tried now.
+        queue.enqueue(title("a", options: conversion))
+        precondition(next(queue, free: 0) == "a")
+    }
+
+    static func interruptions() {
+        // Swiped away: the title stays, at its place, and starts again by itself.
+        var queue = filled(title("a"), title("b"))
+        let a = begin(&queue)
+        precondition(queue.interrupt(a, keptBytes: 700)?.keptBytes == 700)
+        precondition(state(queue, a) == .queued && next(queue) == "a")
+        precondition(queue[a]!.attempts == 0 && queue.takeFailed().isEmpty)
+        let converted = filled(title("c", options: conversion))
+        var other = converted
+        precondition(other.interrupt(begin(&other), keptBytes: 700)?.keptBytes == 0)
+    }
+
+    static func proxyHeaders() {
+        // Its headers went with the process: it lets the others pass until the app gives them back.
+        var queue = filled(title("a", needsAppHeaders: true), title("b"))
+        precondition(next(queue) == "b" && queue.entries[0].reportedState == "queued")
+        queue.enqueue(title("a", needsAppHeaders: true, headers: ["X": "1"]))
+        precondition(next(queue) == "a")
+        // The same after a failure, whose wait then belongs to nobody.
+        let a = begin(&queue)
+        queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        guard case .retrying(let entry) = queue.fail(a, .unreachable, keptBytes: 0, now: start) else {
+            preconditionFailure("gave up")
+        }
+        precondition(entry.reportedState == "queued" && next(queue) == "b")
+        queue.remove(begin(&queue))
+        precondition(next(queue) == nil && queue.isIdle)
+    }
+
+    static func withoutOptions() {
+        // As before: the first failure is final, a swipe forgets it, and nothing is noted.
+        var queue = filled(title("a", options: nil), title("b", options: nil))
+        guard case .failed(let entry) = queue.fail(begin(&queue), .unreachable, keptBytes: 9, now: start)
+        else { preconditionFailure("tried again without being asked") }
+        precondition(entry.keptBytes == 0)
+        precondition(queue.interrupt(begin(&queue), keptBytes: 9) == nil)
+        precondition(queue.entries.isEmpty && queue.takeFailed().isEmpty)
+    }
+
+    static func pauses() {
+        // It holds its turn until iOS hands the bytes over, and can still finish meanwhile.
+        var queue = filled(title("a"), title("b"))
+        let a = begin(&queue)
+        precondition(queue.pausing(taskId: 99) == nil)
+        precondition(queue.pausing(taskId: 1) == a)
+        precondition(next(queue) == nil && queue[a]!.reportedState == "running")
+        precondition(queue.id(attempt: queue[a]!.attempt, sessionTaskId: 0) == a)
+        // The app was swiped away in between: the user paused it, so it does not start again.
+        precondition(queue.interrupt(a, keptBytes: 5) == nil && next(queue) == "b")
+    }
+
+    static func storage() throws {
+        // Everything comes back but the user's headers.
+        var queue = filled(
+            title("a", needsAppHeaders: true, headers: ["X-Proxy": "witness"]), title("b"))
+        let a = begin(&queue)
+        _ = queue.fail(a, .unreachable, keptBytes: 0, now: start)
+        let id = queue.enqueue(title("f"))
+        queue.begin(id, attempt: "f", notBefore: nil)
+        _ = queue.fail(id, .http(404), keptBytes: 0, now: start)
+        let data = try JSONEncoder().encode(queue)
+        precondition(data.range(of: Data("witness".utf8)) == nil)
+        precondition(data.range(of: Data("a.example/f".utf8)) == nil, "the address holds the token")
+        var copy = try JSONDecoder().decode(DownloadQueue.self, from: data)
+        precondition(copy.entries.count == 2 && copy[a]!.headers == nil && copy[a]!.needsAppHeaders)
+        precondition(copy[a]!.tries == 1 && copy[a]!.options == options)
+        begin(&copy)
+        precondition(copy.entries[1].taskId == 3, "a number JS knows was given again")
+        // A failure is told once, and forgotten when the title is asked for again.
+        precondition(copy.takeFailed() == [FailedDownload(
+            itemId: "f", destinationPath: "/d/f", failure: .http(404), keptBytes: 0, failedAt: start)])
+        precondition(copy.takeFailed().isEmpty)
+        queue.enqueue(title("f"))
+        precondition(queue.takeFailed().isEmpty)
+    }
+}

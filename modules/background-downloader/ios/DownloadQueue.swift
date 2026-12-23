@@ -1,0 +1,428 @@
+import Foundation
+
+/// Metadata JS attaches to a download so the Live Activity can render without a JS runtime.
+/// All user-visible strings are resolved in JS, so Swift never needs its own translations.
+struct DownloadActivityMetadata: Codable {
+  var itemId: String
+  var title: String
+  var subtitle: String
+  var posterFileName: String?
+  var estimatedTotalBytes: Int64
+  var labels: [String: String]
+}
+
+/// `ManagedDownloadOptions` (src/BackgroundDownloader.types.ts), without what iOS has no use for:
+/// a background session waits for the network by itself and resumes there, so a lost network never
+/// shows as a failure to forgive.
+struct DownloadOptions: Codable, Equatable {
+  /// The server converts the file: such a transfer starts over each time.
+  var transcoded: Bool
+  var allowMetered: Bool
+  var retryLimit: Int
+  var retryDelays: [TimeInterval]
+  var retryInterval: TimeInterval
+}
+
+/// A download that failed for good, kept for an app that was not there to hear it. The address
+/// is left out: it holds the user's token.
+struct FailedDownload: Codable, Equatable {
+  let itemId: String?
+  let destinationPath: String
+  let failure: TransferFailure
+  let keptBytes: Int64
+  let failedAt: Date
+}
+
+/// One title of the queue, from the moment it is asked for until it is there or given up.
+struct DownloadEntry: Codable {
+  enum State: String, Codable {
+    case queued, running, waiting
+    /// Still running for iOS, until it hands over what the title can resume from.
+    case pausing
+  }
+
+  let id: UUID
+  var url: String
+  var destinationPath: String?
+  var metadata: DownloadActivityMetadata?
+  /// Without them the first failure is final, and a swipe forgets the title.
+  var options: DownloadOptions?
+  /// Whether the request needs the user's own headers, for a server behind an access gateway.
+  var needsAppHeaders: Bool
+  /// Those headers. They are credentials and this queue is saved unencrypted, so they stay out of
+  /// `CodingKeys` and go with the process.
+  var headers: [String: String]?
+  let createdAt: Date
+
+  fileprivate(set) var state = State.queued
+  /// The number JS knows the title by. It outlives the tries, which each have a new number in the
+  /// session.
+  fileprivate(set) var taskId: Int?
+  /// The transfer to listen to, by the name its session task carries.
+  fileprivate(set) var attempt: String?
+  /// The transfer to listen to when it was started by a version that did not name them.
+  fileprivate(set) var unnamedTaskId: Int?
+
+  var keptBytes: Int64 = 0
+  /// The furthest the title ever got. Past it, the failures are no longer in a row.
+  var reachedBytes: Int64 = 0
+  fileprivate(set) var attempts = 0
+  fileprivate(set) var tries = 0
+  fileprivate(set) var retryAt: Date?
+  /// The free space to wait for, after the disk was full.
+  fileprivate(set) var roomNeeded: Int64?
+  fileprivate(set) var restarted = false
+  fileprivate var receivedBytes: Int64 = 0
+  fileprivate var expectedBytes: Int64 = 0
+
+  private enum CodingKeys: String, CodingKey {
+    case id, url, destinationPath, metadata, options, needsAppHeaders, createdAt, state, taskId,
+      attempt, unnamedTaskId, keptBytes, reachedBytes, attempts, tries, retryAt, roomNeeded,
+      restarted, receivedBytes, expectedBytes
+  }
+
+  init(
+    url: String, destinationPath: String?, metadata: DownloadActivityMetadata?,
+    options: DownloadOptions?, needsAppHeaders: Bool, headers: [String: String]?, createdAt: Date
+  ) {
+    id = UUID()
+    self.url = url
+    self.destinationPath = destinationPath
+    self.metadata = metadata
+    self.options = options
+    self.needsAppHeaders = needsAppHeaders
+    self.headers = headers
+    self.createdAt = createdAt
+  }
+
+  /// `ActiveDownload.state` in JS. A title that waits for the app's headers is one JS has to queue
+  /// again, whatever it was doing before.
+  var reportedState: String {
+    switch state {
+    case .running, .pausing: return "running"
+    case .waiting: return hasTransfer || isReady ? "waiting" : "queued"
+    case .queued: return "queued"
+    }
+  }
+
+  var hasTransfer: Bool { attempt != nil || unnamedTaskId != nil }
+
+  fileprivate var isReady: Bool { !needsAppHeaders || headers != nil }
+
+  /// Between two quick tries, or short of space, a title keeps its turn: the next one would meet
+  /// the same server or the same full disk.
+  fileprivate var keepsItsTurn: Bool {
+    roomNeeded != nil || tries <= (options?.retryDelays.count ?? 0)
+  }
+
+  fileprivate mutating func forgetTransfer() {
+    attempt = nil
+    unnamedTaskId = nil
+    retryAt = nil
+    roomNeeded = nil
+  }
+}
+
+/// The downloads of the app and what each does next. No session and no clock in here: the module
+/// tells it what happened and starts what it says.
+///
+/// The rules are those of the engine (providers/Downloads/engine), for the one lane iOS keeps
+/// going with the app closed.
+struct DownloadQueue: Codable {
+  enum Outcome {
+    /// The title is still in the queue and starts again by itself.
+    case retrying(DownloadEntry)
+    /// It is no longer in the queue.
+    case failed(DownloadEntry)
+  }
+
+  /// Free space to leave on top of what a title still needs.
+  static let spareRoom: Int64 = 200_000_000
+
+  private(set) var entries: [DownloadEntry] = []
+  private var failures: [FailedDownload] = []
+  private var nextTaskId = 1
+
+  subscript(id: UUID) -> DownloadEntry? { entries.first { $0.id == id } }
+
+  var queuedCount: Int { entries.filter { $0.state == .queued }.count }
+
+  /// Nothing is moving, and nothing will without the app, room on the disk or a server that has
+  /// been away for a while.
+  var isIdle: Bool {
+    let isFull = entries.contains { $0.roomNeeded != nil && $0.isReady }
+    return !entries.contains { entry in
+      switch entry.state {
+      case .running, .pausing: return true
+      case .queued: return entry.isReady && !isFull
+      case .waiting:
+        return entry.roomNeeded == nil && entry.keepsItsTurn && (entry.hasTransfer || entry.isReady)
+      }
+    }
+  }
+
+  // MARK: - Asked by the app
+
+  /// Adds a title, or refreshes the one that already waits under the same destination: it keeps
+  /// its place. One whose transfer exists is left alone.
+  @discardableResult
+  mutating func enqueue(_ entry: DownloadEntry) -> UUID {
+    failures.removeAll { $0.destinationPath == entry.destinationPath }
+    let known = entries.firstIndex {
+      $0.destinationPath == entry.destinationPath
+        && (entry.destinationPath != nil || $0.url == entry.url)
+    }
+    guard let known else {
+      entries.append(entry)
+      return entry.id
+    }
+    if !entries[known].hasTransfer {
+      entries[known].url = entry.url
+      entries[known].metadata = entry.metadata
+      entries[known].options = entry.options
+      entries[known].needsAppHeaders = entry.needsAppHeaders
+      entries[known].headers = entry.headers
+      entries[known].keptBytes = min(entries[known].keptBytes, entry.keptBytes)
+      // The app may just have made room.
+      if entries[known].roomNeeded != nil {
+        entries[known].roomNeeded = nil
+        entries[known].state = .queued
+      }
+    }
+    return entries[known].id
+  }
+
+  /// Takes over a transfer an earlier version of the app started, known by its number only.
+  mutating func adopt(
+    url: String, destinationPath: String?, metadata: DownloadActivityMetadata?, createdAt: Date,
+    sessionTaskId: Int
+  ) {
+    var entry = DownloadEntry(
+      url: url, destinationPath: destinationPath, metadata: metadata, options: nil,
+      needsAppHeaders: false, headers: nil, createdAt: createdAt)
+    entry.state = .running
+    entry.taskId = sessionTaskId
+    entry.unnamedTaskId = sessionTaskId
+    entries.append(entry)
+    nextTaskId = max(nextTaskId, sessionTaskId + 1)
+  }
+
+  /// - Returns: the title, unless it has no transfer to pause.
+  mutating func pausing(taskId: Int) -> UUID? {
+    guard let index = entries.firstIndex(where: { $0.taskId == taskId }), entries[index].hasTransfer
+    else { return nil }
+    entries[index].state = .pausing
+    return entries[index].id
+  }
+
+  @discardableResult
+  mutating func remove(_ id: UUID) -> DownloadEntry? {
+    entries.firstIndex { $0.id == id }.map { entries.remove(at: $0) }
+  }
+
+  mutating func removeAll() {
+    entries.removeAll()
+  }
+
+  mutating func takeFailed() -> [FailedDownload] {
+    defer { failures.removeAll() }
+    return failures
+  }
+
+  // MARK: - What starts
+
+  /// The title to hand to the session now, with the date before which it must not start.
+  func nextStart(now: Date, freeSpace: Int64) -> (id: UUID, notBefore: Date?)? {
+    let holdsTheLane = entries.contains { entry in
+      switch entry.state {
+      case .running, .pausing: return true
+      case .waiting: return entry.hasTransfer && entry.keepsItsTurn
+      case .queued: return false
+      }
+    }
+    if holdsTheLane { return nil }
+
+    let ready = entries.filter { $0.isReady && !$0.hasTransfer }
+    let waiting = ready.filter { $0.state == .waiting }
+    func afterItsWait(_ entry: DownloadEntry) -> (id: UUID, notBefore: Date?) {
+      guard let retryAt = entry.retryAt, retryAt > now,
+        // No wait is longer than the interval, unless the clock went back since.
+        retryAt.timeIntervalSince(now) <= entry.options?.retryInterval ?? 0
+      else { return (entry.id, nil) }
+      return (entry.id, retryAt)
+    }
+
+    if let next = waiting.first(where: { $0.roomNeeded == nil && $0.keepsItsTurn }) {
+      return afterItsWait(next)
+    }
+    let shortOfRoom = waiting.filter { $0.roomNeeded != nil }
+    if !shortOfRoom.isEmpty {
+      return shortOfRoom.first { $0.roomNeeded! <= freeSpace }.map { ($0.id, nil) }
+    }
+    if let next = ready.first(where: { $0.state == .queued }) { return (next.id, nil) }
+    return waiting.min { ($0.retryAt ?? now) < ($1.retryAt ?? now) }.map(afterItsWait)
+  }
+
+  /// Notes the transfer made for a title. With a date it still waits: iOS starts it then, with
+  /// the app closed as well.
+  mutating func begin(_ id: UUID, attempt: String, notBefore: Date?) {
+    update(id) { entry in
+      entry.forgetTransfer()
+      entry.attempt = attempt
+      entry.retryAt = notBefore
+      entry.state = notBefore == nil ? .running : .waiting
+      entry.receivedBytes = 0
+    }
+    guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].taskId == nil
+    else { return }
+    entries[index].taskId = nextTaskId
+    nextTaskId += 1
+  }
+
+  // MARK: - What happened
+
+  /// The title a session event is about, or nil for a transfer that was replaced or given up: a
+  /// late error must not reach the try that came after it.
+  func id(attempt: String?, sessionTaskId: Int) -> UUID? {
+    entries.first {
+      if let attempt { return $0.attempt == attempt }
+      return $0.unnamedTaskId == sessionTaskId
+    }?.id
+  }
+
+  /// - Returns: whether these are the first bytes of a transfer that had to wait.
+  mutating func progressed(_ id: UUID, received: Int64, expected: Int64) -> Bool {
+    var started = false
+    update(id) { entry in
+      entry.receivedBytes = received
+      entry.expectedBytes = expected
+      guard entry.state == .waiting else { return }
+      entry.state = .running
+      entry.retryAt = nil
+      started = true
+    }
+    return started
+  }
+
+  /// iOS stopped the transfer and nobody asked for it. The title keeps its place and starts again.
+  ///
+  /// - Returns: the title when it does, nil when it is gone: it has no options, or the user was
+  ///   pausing it.
+  mutating func interrupt(_ id: UUID, keptBytes: Int64) -> DownloadEntry? {
+    guard let entry = self[id], entry.options != nil, entry.state != .pausing else {
+      remove(id)
+      return nil
+    }
+    update(id) { entry in
+      entry.forgetTransfer()
+      entry.note(keptBytes: keptBytes)
+      entry.state = .queued
+    }
+    return self[id]
+  }
+
+  mutating func fail(
+    _ id: UUID, _ failure: TransferFailure, keptBytes: Int64, now: Date
+  ) -> Outcome? {
+    guard let before = self[id] else { return nil }
+    guard let options = before.options else {
+      remove(id)
+      return .failed(before)
+    }
+
+    // iOS drops what it had when a resume is answered with an error.
+    var kept = keptBytes
+    if case .http = failure { kept = 0 }
+    update(id) { entry in
+      entry.forgetTransfer()
+      entry.note(keptBytes: kept)
+    }
+
+    let rule = FailureRule(failure)
+    switch rule {
+    case .wait, .count:
+      if rule == .count, self[id]!.attempts >= options.retryLimit { break }
+      update(id) { entry in
+        let delays = options.retryDelays
+        let delay = entry.tries < delays.count ? delays[entry.tries] : options.retryInterval
+        entry.state = .waiting
+        entry.retryAt = now.addingTimeInterval(delay)
+        entry.tries += 1
+        if rule == .count { entry.attempts += 1 }
+      }
+      return .retrying(self[id]!)
+    case .space:
+      update(id) { entry in
+        let total = max(entry.expectedBytes, entry.metadata?.estimatedTotalBytes ?? 0)
+        // What was received did not fit, however small the file was thought to be.
+        let missing = max(total, entry.receivedBytes) - entry.keptBytes
+        entry.state = .waiting
+        entry.roomNeeded = missing + Self.spareRoom
+      }
+      return .retrying(self[id]!)
+    case .restart where !before.restarted:
+      update(id) { entry in
+        entry.state = .queued
+        entry.keptBytes = 0
+        entry.reachedBytes = 0
+        entry.attempts = 0
+        entry.tries = 0
+        entry.restarted = true
+      }
+      return .retrying(self[id]!)
+    case .restart, .fail:
+      break
+    }
+
+    let entry = remove(id)!
+    if let destinationPath = entry.destinationPath {
+      failures.append(
+        FailedDownload(
+          itemId: entry.metadata?.itemId, destinationPath: destinationPath, failure: failure,
+          keptBytes: entry.keptBytes, failedAt: now))
+    }
+    return .failed(entry)
+  }
+
+  private mutating func update(_ id: UUID, _ change: (inout DownloadEntry) -> Void) {
+    guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+    change(&entries[index])
+  }
+}
+
+extension DownloadEntry {
+  /// Notes where the transfer stopped. New ground clears the failures: they are not in a row.
+  fileprivate mutating func note(keptBytes: Int64) {
+    self.keptBytes = options?.transcoded == true ? 0 : keptBytes
+    guard self.keptBytes > reachedBytes else { return }
+    reachedBytes = self.keptBytes
+    attempts = 0
+    tries = 0
+  }
+}
+
+/// What a failure calls for: `failureRule` in providers/Downloads/engine/retryPolicy.ts. A refused
+/// address is final here, only the app can build another.
+private enum FailureRule {
+  case wait, count, space, restart, fail
+
+  /// The answers that change by themselves, then those of a proxy whose server did not answer
+  /// (`GATEWAY_STATUSES` in utils/errors.ts).
+  private static let tryLater: Set<Int> = [408, 425, 429]
+  private static let gateway: Set<Int> = [
+    421, 444, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530,
+  ]
+
+  init(_ failure: TransferFailure) {
+    switch failure {
+    case .unreachable: self = .wait
+    case .cut: self = .count
+    case .noSpace: self = .space
+    case .other: self = .fail
+    case .http(416): self = .restart
+    case .http(let status) where Self.tryLater.contains(status) || Self.gateway.contains(status):
+      self = .wait
+    case .http(let status): self = status >= 500 ? .count : .fail
+    }
+  }
+}
