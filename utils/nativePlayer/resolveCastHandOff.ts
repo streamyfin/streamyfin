@@ -20,10 +20,7 @@ import {
   playOnRemote,
   type RemotePlayDeps,
 } from "@/utils/remotePlayer/playOnRemote";
-import {
-  SUBTITLES_OFF,
-  toServerSubtitleIndex,
-} from "@/utils/subtitles/subtitleIndex";
+import { toServerSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 import { secondsToTicks } from "@/utils/time";
 
 /** What the hand-off reads from the native player's session. */
@@ -74,7 +71,7 @@ export const mayHandOff = (request: HandOffRequest): boolean =>
  * has no position to go on from: the receiver joins it live, as the item page's Play sends it. During an in-place
  * swap the player still reports the outgoing stream, so the incoming item goes from the position JS tracks for it.
  * A subtitle the mute automation switched on stands in for the phone's sound, which the receiver has its own of: it
- * plays with the user's choice, which was none.
+ * plays with the user's pick from before, none or one the phone's source does not list.
  */
 export const resolveCastHandOff = (
   session: HandOffSession,
@@ -99,7 +96,7 @@ export const resolveCastHandOff = (
       session.currentSubtitleIndex,
     ),
   )
-    ? SUBTITLES_OFF
+    ? session.autoSubtitle.replacedIndex
     : toServerSubtitleIndex(session.currentSubtitleIndex),
 });
 
