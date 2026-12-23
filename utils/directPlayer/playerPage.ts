@@ -2,6 +2,7 @@ import {
   router,
   useFocusEffect,
   unstable_useIsNavigating as useIsNavigating,
+  useNavigation,
   usePreventRemove,
 } from "expo-router";
 import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
@@ -34,6 +35,8 @@ export const openPlayerPage = (request: PlayRequest) => {
     router.navigate(href);
   } else if (giveWay()) {
     playerPages.delete(giveWay);
+    // A stopped page can be under this one: the new page is on its way over it.
+    pushedOver = [...playerPages].at(-1);
     router.replace(href);
   } else {
     // A stopped page plays nothing more, so it is not one to take. It may be on
@@ -53,10 +56,16 @@ export const useStopBeforeLeaving = (
   stopRef: RefObject<() => void>,
   isStoppedRef: RefObject<boolean>,
 ) => {
+  const navigation = useNavigation();
   const [leaving, setLeaving] = useState(false);
   const allowRemoval = usePreventRemove(!leaving, ({ data, repeat }) => {
     stopRef.current();
     setLeaving(true);
+    // Going back closes the page on top, and a play that came in since put its
+    // own there, or is about to: this one stays under it, and leaves when it is
+    // back on screen.
+    const covered = pushedOver === giveWay || !navigation.isFocused();
+    if (data.action.type === "GO_BACK" && covered) return;
     // The next episode replaces the page. A play that comes in before the
     // episode is up takes its page: pushed over this one, it would leave the
     // episode playing underneath.

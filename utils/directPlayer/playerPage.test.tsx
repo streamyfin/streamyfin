@@ -153,6 +153,8 @@ const nextEpisode = (itemId: string) =>
     `/player/direct-player?itemId=${itemId}&playbackPosition=0` as any,
   );
 const back = () => act(async () => router.back());
+const opened = (film: string) =>
+  log.filter((entry) => entry.endsWith(` ${film}`));
 
 beforeEach(() => {
   AppState.currentState = "active";
@@ -245,20 +247,86 @@ test("opens nothing when the film on screen is left right after", async () => {
   expect(screen.getByText("Home")).toBeTruthy();
 });
 
-test.each([[["b"]], [["b", "c"]]])(
-  "never takes the screen behind a film that is closing, for %j",
-  async (films) => {
-    await start();
-    await act(async () => play("a"));
-    await act(async () => {
-      stopPage();
-      router.back();
-      for (const film of films) play(film);
-    });
-    if (!screen.queryByText("Home")) await back();
-    expect(screen.getByText("Home")).toBeTruthy();
-  },
-);
+/** Back on a film that has just stopped: what a remote Stop does. */
+const leaveStopped = () => {
+  stopPage();
+  router.back();
+};
+
+// The way back is asked for twice, before and after the page stops: a play that
+// comes in between is not the page it closes.
+test.each([
+  ["a Stop", sendStop, ["b"]],
+  ["a Stop", sendStop, ["b", "c"]],
+  ["Back on a stopped film", leaveStopped, ["b"]],
+  ["Back on a stopped film", leaveStopped, ["b", "c"]],
+])("plays the film that comes right after %s", async (_, leave, films) => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => {
+    leave();
+    for (const film of films) play(film);
+  });
+  const last = `${films.at(-1)}@0`;
+  expect(log).toEqual(["open a@0", "stop a@0", `open ${last}`]);
+  expect(screen.getByText(last)).toBeTruthy();
+
+  // Neither the stopped film nor another one is left under it.
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("plays a film that comes in as Back stops the one on screen", async () => {
+  await start();
+  await act(async () => play("a"));
+  onStop = () => play("b");
+  await back();
+  expect(log).toEqual(["open a@0", "stop a@0", "open b@0"]);
+  expect(screen.getByText("b@0")).toBeTruthy();
+
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("plays the last of two that arrive together over a film with a stopped page under it", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => {
+    sendStop();
+    play("b");
+  });
+  log.length = 0;
+  await act(async () => {
+    play("c");
+    play("d");
+  });
+  expect(log).toEqual(["stop b@0", "close b@0", "open d@0"]);
+  expect(screen.getByText("d@0")).toBeTruthy();
+
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("closes a film under another screen when both are dismissed", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => router.dismissAll());
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("a Stop, a play and a Stop that arrive together leave nothing playing", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => {
+    sendStop();
+    play("b");
+    sendStop();
+  });
+  expect(opened("b@0")).toEqual(["open b@0", "stop b@0", "close b@0"]);
+  expect(screen.getByText("Home")).toBeTruthy();
+});
 
 // A remote Stop with no screen to go back to leaves the page up.
 test("opens over a stopped page that stayed up", async () => {
@@ -309,8 +377,6 @@ test("opens over a stopped page after a play that never came up", async () => {
 });
 
 // Who a Stop is for when it comes in between two pages.
-const opened = (film: string) =>
-  log.filter((entry) => entry.endsWith(` ${film}`));
 const nextPlays = [
   ["another client", play],
   ["the app", playHere],

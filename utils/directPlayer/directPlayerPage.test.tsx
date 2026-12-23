@@ -192,6 +192,7 @@ jest.mock("expo-router", () => ({
     return mockNoop; // The same one at every render, as the router's.
   },
   unstable_useIsNavigating: () => false,
+  useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
     .useFocusEffect,
 }));
