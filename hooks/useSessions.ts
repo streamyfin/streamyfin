@@ -1,8 +1,10 @@
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { textCollator } from "@/utils/collation";
 
 const _Notifications = !Platform.isTV ? require("expo-notifications") : null;
 
@@ -17,6 +19,7 @@ export const useSessions = ({
 }: useSessionsProps) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
+  const { i18n } = useTranslation();
 
   const { data, isLoading } = useQuery({
     queryKey: ["sessions"],
@@ -31,11 +34,15 @@ export const useSessions = ({
       // A reverse proxy can answer this route with a non-array body (an HTML
       // error page, an error object) that axios passes through as-is.
       const sessions = Array.isArray(response.data) ? response.data : [];
+      // By what is playing, A to Z in the app's language, so the list holds
+      // still between refreshes.
+      const collator = textCollator(i18n.language);
       const result = sessions
         .filter((s) => s.NowPlayingItem)
         .sort((a, b) =>
-          (b.NowPlayingItem?.Name ?? "").localeCompare(
+          collator.compare(
             a.NowPlayingItem?.Name ?? "",
+            b.NowPlayingItem?.Name ?? "",
           ),
         );
 

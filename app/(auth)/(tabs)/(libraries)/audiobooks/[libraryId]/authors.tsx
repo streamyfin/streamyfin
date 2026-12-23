@@ -17,11 +17,14 @@ const COVER_SIZE = 52;
 /** The library's authors, with how many of their books it holds. */
 export default function AudiobookAuthorsScreen() {
   const libraryId = useAudiobookLibraryId();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
-  const authors = useMemo(() => groupByAuthor(books), [books]);
+  const authors = useMemo(
+    () => groupByAuthor(books, i18n.language),
+    [books, i18n.language],
+  );
 
   if (isLoading && books.length === 0) {
     return (
