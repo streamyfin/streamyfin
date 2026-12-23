@@ -67,6 +67,8 @@ export const moveRemoteScreen = async (
   store: Store,
   place: PlayerScreenPlace,
 ): Promise<void> => {
+  // Only the panel's full screen goes back to it: one that closed meanwhile has nothing left to move.
+  if (place === "panel" && !store.get(playerPanelExpandedAtom)) return;
   if (place === "panel" && !store.get(playerPanelFitsAtom)) {
     await dismissNativePlayer();
     return;

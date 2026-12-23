@@ -45,7 +45,8 @@ final class AudioPlayerSession: PresentedPlayer {
 
 		viewModel.emit = { name, body in emit(name, markAudio(body)) }
 		viewModel.onDismissRequested = { [weak self] reason in
-			guard let self else { return }
+			// A drag can end while the screen slides away.
+			guard let self, !self.closed else { return }
 			if let place = PlayerPanelFrame.closeAsks(reason: reason.rawValue, closesToPanel: self.screen.closesToPanel) {
 				emit("onPlaceRequested", markAudio(["place": place.rawValue]))
 			} else {

@@ -2292,6 +2292,16 @@ describe("the remote's panel on a couched iPad", () => {
     expect(pinned()).toBe(true);
   });
 
+  // A drag begun on the full screen can end while it slides away: the page would keep room for a panel that never comes.
+  test("the panel asked back by a remote on its way out brings nothing", async () => {
+    await askPlace("fullScreen");
+    await closes("remoteEnded");
+    await askPlace("panel");
+
+    expect(up()).toBe(false);
+    expect(mockPlayer.remotePlaces).toEqual([["fullScreen", true]]);
+  });
+
   test("closed by hand, the panel stays closed", async () => {
     await closes("closeButton");
 
