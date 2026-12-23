@@ -288,25 +288,31 @@ describe("Home (mobile)", () => {
 
   // The plugin's limit is a page, not a total: a full page smaller than the
   // home's own must not read as the last one.
-  it("asks for the next page of an upcoming section whose page is shorter than the home's", async () => {
-    stubServer();
-    const airing = makeItems(8, "Airing", "Movie");
-    api.mock.onGet(/\/Shows\/Upcoming/).reply((config) => {
-      const params = new URL(config.url!).searchParams;
-      const start = Number(params.get("startIndex"));
-      const limit = Number(params.get("limit"));
-      return [200, { Items: airing.slice(start, start + limit) }];
-    });
-    setMockSettings({
-      home: { sections: [{ title: "Airing soon", upcoming: { limit: 5 } }] },
-    });
+  it.each([
+    ["an upcoming", /\/Shows\/Upcoming/, { upcoming: { limit: 5 } }],
+    ["an items", /\/Items\?/, { items: { limit: 5 } }],
+  ])(
+    "asks for the next page of %s section whose page is shorter than the home's",
+    async (_kind, route, resolver) => {
+      stubServer();
+      const airing = makeItems(8, "Airing", "Movie");
+      api.mock.onGet(route).reply((config) => {
+        const params = new URL(config.url!).searchParams;
+        const start = Number(params.get("startIndex"));
+        const limit = Number(params.get("limit"));
+        return [200, { Items: airing.slice(start, start + limit) }];
+      });
+      setMockSettings({
+        home: { sections: [{ title: "Airing soon", ...resolver }] },
+      });
 
-    await render(<Home />, { wrapper: QueryWrapper });
-    await fireEvent(await screen.findByText("Airing 0"), "endReached");
+      await render(<Home />, { wrapper: QueryWrapper });
+      await fireEvent(await screen.findByText("Airing 0"), "endReached");
 
-    expect(await screen.findByText("Airing 7")).toBeTruthy();
-    await flushQueryUpdates();
-  });
+      expect(await screen.findByText("Airing 7")).toBeTruthy();
+      await flushQueryUpdates();
+    },
+  );
 
   // Regression: pull-to-refresh clears loadedSections before invalidating
   // queries. Without resetting hasCalledOnLoaded while isFetching is true,

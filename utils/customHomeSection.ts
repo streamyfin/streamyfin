@@ -87,6 +87,21 @@ const leaveEmpty = (
   return [];
 };
 
+const DEFAULT_PAGE_SIZE = 10;
+
+/**
+ * How many items fetchCustomHomeSection asks for at a time, by its own order
+ * of precedence. A row ends at a page shorter than this, so it has to match
+ * the request. The limit of a latest section is its total, which is cut into
+ * pages of the default size.
+ */
+export const homeSectionPageSize = (section: HomeSection): number => {
+  if (section.items) return section.items.limit || DEFAULT_PAGE_SIZE;
+  if (section.nextUp) return section.nextUp.limit || DEFAULT_PAGE_SIZE;
+  if (section.latest) return DEFAULT_PAGE_SIZE;
+  return section.upcoming?.limit || DEFAULT_PAGE_SIZE;
+};
+
 /**
  * One page of a home section the server's plugin describes, for the phone and
  * the TV home alike. Covered by utils/customHomeSection.test.ts.

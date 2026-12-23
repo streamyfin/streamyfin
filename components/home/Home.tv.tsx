@@ -46,7 +46,10 @@ import {
   userAtom,
 } from "@/providers/JellyfinProvider";
 import { type HomeSection, useSettings } from "@/utils/atoms/settings";
-import { fetchCustomHomeSection } from "@/utils/customHomeSection";
+import {
+  fetchCustomHomeSection,
+  homeSectionPageSize,
+} from "@/utils/customHomeSection";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
@@ -524,8 +527,7 @@ export const Home = () => {
     const ss: Section[] = [];
     settings.home.sections.forEach((section, index) => {
       const id = section.title || `section-${index}`;
-      // The row ends at a page shorter than this, so it must match the request.
-      const pageSize = section.upcoming?.limit || 10;
+      const pageSize = homeSectionPageSize(section);
       ss.push({
         title: t(`${id}`),
         queryKey: ["home", "custom", String(index), section.title ?? null],

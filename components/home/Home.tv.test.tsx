@@ -981,24 +981,30 @@ describe("Home.tv behaviours", () => {
 
   // The plugin's limit is a page, not a total: a full page smaller than the
   // home's own must not read as the last one.
-  test("an upcoming section whose page is shorter than the home's asks for the next one", async () => {
-    const airing = items("Airing", "Episode").slice(0, 8);
-    api.mock.onGet(/\/Shows\/Upcoming/).reply((config) => {
-      const params = new URL(config.url!).searchParams;
-      const start = Number(params.get("startIndex"));
-      const limit = Number(params.get("limit"));
-      return [200, { Items: airing.slice(start, start + limit) }];
-    });
-    withSettings({
-      showHeroCarousel: false,
-      home: { sections: [{ title: "Airing soon", upcoming: { limit: 5 } }] },
-    });
+  test.each([
+    ["an upcoming", /\/Shows\/Upcoming/, { upcoming: { limit: 5 } }],
+    ["an items", /\/Items(?!\/(Latest|Suggestions))/, { items: { limit: 5 } }],
+  ])(
+    "%s section whose page is shorter than the home's asks for the next one",
+    async (_kind, route, resolver) => {
+      const airing = items("Airing", "Episode").slice(0, 8);
+      api.mock.onGet(route).reply((config) => {
+        const params = new URL(config.url!).searchParams;
+        const start = Number(params.get("startIndex"));
+        const limit = Number(params.get("limit"));
+        return [200, { Items: airing.slice(start, start + limit) }];
+      });
+      withSettings({
+        showHeroCarousel: false,
+        home: { sections: [{ title: "Airing soon", ...resolver }] },
+      });
 
-    await render(<Home />, { wrapper: Wrapper });
-    await fireEvent(await screen.findByText("Airing 0"), "endReached");
+      await render(<Home />, { wrapper: Wrapper });
+      await fireEvent(await screen.findByText("Airing 0"), "endReached");
 
-    expect(await screen.findByText("Airing 7")).toBeTruthy();
-  });
+      expect(await screen.findByText("Airing 7")).toBeTruthy();
+    },
+  );
 
   test("Streamystats rows keep their position after recently added sections", async () => {
     withSettings({

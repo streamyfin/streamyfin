@@ -45,7 +45,10 @@ import {
   userAtom,
 } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { fetchCustomHomeSection } from "@/utils/customHomeSection";
+import {
+  fetchCustomHomeSection,
+  homeSectionPageSize,
+} from "@/utils/customHomeSection";
 import { eventBus } from "@/utils/eventBus";
 import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
 import { storage } from "@/utils/mmkv";
@@ -443,8 +446,7 @@ const HomeMobile = () => {
     const ss: Section[] = [];
     settings.home.sections.forEach((section, index) => {
       const id = section.title || `section-${index}`;
-      // The row ends at a page shorter than this, so it must match the request.
-      const pageSize = section.upcoming?.limit || 10;
+      const pageSize = homeSectionPageSize(section);
       ss.push({
         title: t(`${id}`),
         queryKey: ["home", "custom", String(index), section.title ?? null],

@@ -5,6 +5,7 @@ import { makeApi } from "@/test-utils/jellyfinApi";
 import type { HomeSection } from "@/utils/atoms/settings";
 import {
   fetchCustomHomeSection,
+  homeSectionPageSize,
   resetLoggedHomeSections,
 } from "./customHomeSection";
 
@@ -185,6 +186,36 @@ describe("an items section", () => {
     await fetchPage(api, section, 4, "user-2");
 
     expect(mockWriteToLog).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("the page size of a section", () => {
+  test.each<[string, HomeSection, number]>([
+    ["an items section", { items: { limit: 5 } }, 5],
+    ["a next up section", { nextUp: { limit: 5 } }, 5],
+    ["an upcoming section", { upcoming: { limit: 5 } }, 5],
+    ["a limit above the default", { items: { limit: 40 } }, 40],
+    ["a section without a limit", { items: {} }, 10],
+    ["a section with two queries", { items: {}, upcoming: { limit: 20 } }, 10],
+  ])("is what the request asks for: %s", async (_name, section, expected) => {
+    const api = homeServer();
+    const pageSize = homeSectionPageSize(section);
+
+    await fetchCustomHomeSection(api, {
+      section,
+      index: 0,
+      userId: "user-1",
+      pageParam: 0,
+      pageSize,
+    });
+
+    const { searchParams } = new URL(api.mock.history.get[0].url!);
+    expect(searchParams.get("limit")).toBe(String(expected));
+    expect(pageSize).toBe(expected);
+  });
+
+  test("is the default for a latest section, whose limit is a total", () => {
+    expect(homeSectionPageSize({ latest: { limit: 5 } })).toBe(10);
   });
 });
 
