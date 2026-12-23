@@ -35,8 +35,12 @@ internal object QueueRules {
   }
 
   fun missesNetwork(download: QueuedDownload, network: NetworkAccess): Boolean =
-    download.retry != null &&
-      (network == NetworkAccess.NONE || (network == NetworkAccess.METERED && !download.allowMetered))
+    if (download.retry == null) {
+      // Its first failure is final, and would cost the bytes that it has.
+      network == NetworkAccess.NONE && download.keptBytes > 0
+    } else {
+      network == NetworkAccess.NONE || (network == NetworkAccess.METERED && !download.allowMetered)
+    }
 
   /** Whether it can get further without the app. */
   fun goesOnAlone(download: QueuedDownload): Boolean = download.access != null &&
@@ -67,8 +71,8 @@ internal object QueueRules {
     if (rule == Rule.RESTART) {
       if (running.restarted) return null
       return download.copy(
-        state = QueueState.QUEUED, keptBytes = 0, reachedBytes = 0, attempts = 0, tries = 0,
-        cutAt = null, restarted = true
+        state = QueueState.QUEUED, keptBytes = 0, reachedBytes = 0, totalBytes = -1, attempts = 0,
+        tries = 0, cutAt = null, restarted = true
       )
     }
 
@@ -142,7 +146,8 @@ internal object QueueRules {
 
   /**
    * The download to start now, if any. One in a short wait, or without room, keeps its turn: the
-   * next one would meet the same server or the same full disk. After that its server may be the
+   * next one would meet the same server or the same full disk. Unless nothing tells how much room
+   * it needs: only the app starts that one again. After the short waits its server may be the
    * only one that is down, and it goes behind the queue.
    */
   fun nextToStart(
@@ -155,7 +160,7 @@ internal object QueueRules {
     val ready = reachable.filterNot { missesNetwork(it, network) }
 
     ready.firstOrNull { isShortWait(it) && isDue(it, now) }?.let { return it }
-    if (reachable.any { it.state == QueueState.WAITING_SPACE || isShortWait(it) }) return null
+    if (reachable.any { holdsForSpace(it) || isShortWait(it) }) return null
     return ready.firstOrNull { it.state == QueueState.QUEUED }
       ?: ready.filter { it.state == QueueState.WAITING_SERVER && isDue(it, now) }
         .minByOrNull { it.retryAt ?: 0 }
@@ -176,9 +181,13 @@ internal object QueueRules {
       allowMetered = request.allowMetered, retry = request.retry,
       state = QueueState.QUEUED, tries = 0, retryAt = null, failsAt = null,
       keptBytes = if (sameFile) download.keptBytes else 0,
-      reachedBytes = if (sameFile) download.reachedBytes else 0
+      reachedBytes = if (sameFile) download.reachedBytes else 0,
+      totalBytes = if (sameFile) download.totalBytes else -1
     )
   }
+
+  private fun holdsForSpace(download: QueuedDownload): Boolean =
+    download.state == QueueState.WAITING_SPACE && download.retryAt != null
 
   private fun isShortWait(download: QueuedDownload): Boolean =
     download.state == QueueState.WAITING_SERVER &&

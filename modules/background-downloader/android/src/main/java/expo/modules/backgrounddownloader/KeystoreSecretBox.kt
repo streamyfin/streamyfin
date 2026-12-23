@@ -17,6 +17,9 @@ import javax.crypto.spec.GCMParameterSpec
  * device: the queue goes on with the screen locked.
  */
 internal class KeystoreSecretBox : SecretBox {
+  override var renewals = 0
+    private set
+
   override fun seal(text: String): String? = guarded("encrypt") {
     try {
       encrypt(key() ?: newKey(), text)
@@ -55,7 +58,7 @@ internal class KeystoreSecretBox : SecretBox {
           .setKeySize(KEY_BITS)
           .build()
       )
-    }.generateKey()
+    }.generateKey().also { renewals++ }
 
   private inline fun guarded(what: String, work: () -> String): String? = try {
     work()

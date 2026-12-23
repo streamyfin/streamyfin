@@ -21,6 +21,8 @@ internal class FakeSecretBox : SecretBox {
     key++
   }
 
+  override val renewals get() = key
+
   override fun seal(text: String): String? {
     if (!works) return null
     sealed++
@@ -171,5 +173,18 @@ class DownloadQueueStoreTest {
 
     assertFalse(store().save(SavedQueue(listOf(managed("b")))))
     assertEquals("a", store().load().downloads.single().details.itemId)
+  }
+
+  @Test
+  fun `a key replaced along the way takes the addresses known here with it`() {
+    val store = store()
+    store.save(SavedQueue(listOf(managed("a"))))
+    box.loseKey()
+    store.save(SavedQueue(listOf(managed("a"), managed("b"))))
+
+    assertEquals(
+      listOf(managed("a").access, managed("b").access),
+      store().load().downloads.map { it.access }
+    )
   }
 }

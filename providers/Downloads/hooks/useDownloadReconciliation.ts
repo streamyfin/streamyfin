@@ -142,9 +142,10 @@ export function useDownloadReconciliation({
           // A queued task hasn't sent its request yet, and on iOS the headers it was
           // enqueued with are gone (they must not be written to the App Group
           // container). Behind a gateway it would start and 403, so it is
-          // re-armed with them; without headers it can simply carry on.
+          // re-armed with them; without headers it can simply carry on, unless
+          // Android could not read back the address it kept.
           const headers = getHeadersForUrl(record.inputUrl, {});
-          if (!headers) {
+          if (!headers && nativeTask.url) {
             console.log(
               `[RECONCILE] Still queued natively: ${record.item.Name}`,
             );
@@ -153,7 +154,7 @@ export function useDownloadReconciliation({
           }
 
           console.log(
-            `[RECONCILE] Re-arming queued download with headers: ${record.item.Name}`,
+            `[RECONCILE] Re-arming queued download: ${record.item.Name}`,
           );
           // Android refreshes the one it has. Cancelled first, it would lose its partial file.
           if (Platform.OS !== "android") {

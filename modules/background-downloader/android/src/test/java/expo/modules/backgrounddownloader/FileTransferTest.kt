@@ -316,4 +316,14 @@ class FileTransferTest {
     assertFalse(coversHeaders("http://jf.example:8096/a", "http://jf.example:8920/b"))
     assertFalse(coversHeaders("https://jf.example/a", "https://cdn.example/a"))
   }
+
+  /** Its name is longer than the one of the file: it can be too long where the other is not. */
+  @Test
+  fun aValidatorThatCannotBeWrittenOnlyCostsTheResume() {
+    serve()
+    validator.mkdirs()
+    File(validator, "x").writeText("x")
+    assertEquals(TransferResult.Completed, transfer(resume = false).run())
+    assertArrayEquals(content, destination.readBytes())
+  }
 }

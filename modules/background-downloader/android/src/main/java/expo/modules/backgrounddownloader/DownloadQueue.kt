@@ -73,6 +73,7 @@ internal interface QueueListener {
 /** A download of the queue as the app sees it. */
 internal data class ActiveDownload(
   val taskId: Int,
+  /** Empty when it can no longer be read back: the app has to ask for the download again. */
   val url: String,
   val itemId: String?,
   val destinationPath: String,
@@ -144,10 +145,15 @@ internal class DownloadQueue(
    * that is running is left alone.
    *
    * @return its task, or -1 when it has none yet.
+   * @throws IllegalStateException when another item has that destination: their files would mix.
    */
   fun enqueue(request: QueuedDownload): Int = synchronized(lock) {
     val path = request.destinationPath
     val known = find(path)
+    val knownItem = known?.details?.itemId
+    check(knownItem == null || knownItem == (request.details.itemId ?: knownItem)) {
+      "Another download is already using this file"
+    }
     failed = failed.filter { it.destinationPath != path }
     if (known == null) {
       // Else the next process would take those bytes for the start of this download. A transfer
@@ -190,9 +196,14 @@ internal class DownloadQueue(
     true
   }
 
-  /** Takes out the downloads that wait with this address. */
+  /**
+   * Takes out the downloads with this address that wait, for their turn or for the first byte: the
+   * app does not know the task before that.
+   */
   fun cancelWaiting(url: String) = synchronized(lock) {
-    downloads.filter { it.access?.url == url && it.state != QueueState.RUNNING }.forEach(::drop)
+    downloads.filter {
+      it.access?.url == url && (it.state != QueueState.RUNNING || running?.hasStarted == false)
+    }.forEach(::drop)
     settle()
   }
 
@@ -210,19 +221,18 @@ internal class DownloadQueue(
     }
   }
 
-  /** Without the downloads whose address is lost, so that the app asks for them again. */
   fun active(): List<ActiveDownload> = synchronized(lock) {
-    downloads.mapNotNull { download ->
-      val url = download.access?.url ?: return@mapNotNull null
+    downloads.map { download ->
       val state = when {
+        download.access == null -> "queued"
         download.state == QueueState.RUNNING -> "running"
         download.state != QueueState.QUEUED -> "waiting"
-        QueueRules.missesNetwork(download, network) -> "waiting"
+        download.retry != null && QueueRules.missesNetwork(download, network) -> "waiting"
         else -> "queued"
       }
       ActiveDownload(
-        taskIds[download.destinationPath] ?: NO_TASK, url, download.details.itemId,
-        download.destinationPath, state
+        taskIds[download.destinationPath] ?: NO_TASK, download.access?.url.orEmpty(),
+        download.details.itemId, download.destinationPath, state
       )
     }
   }
@@ -389,21 +399,26 @@ internal class DownloadQueue(
       is TransferResult.Stopped -> interrupt(current, download, result.keptBytes)
       is TransferResult.Failed -> {
         if (current.stop == Stop.NETWORK) return interrupt(current, download, result.keptBytes)
-        // Without the app's options, the first failure is final.
-        val waiting = if (download.retry == null) null else QueueRules.afterFailure(
+        // Without the app's options, the first failure is final, but for bytes of an earlier
+        // process that turn out to be worth nothing.
+        val mayGoOn = download.retry != null || current.download.keptBytes > 0
+        val waiting = if (!mayGoOn) null else QueueRules.afterFailure(
           download, result.failure, result.keptBytes, network, host.now()
         )
         if (waiting == null) return fail(download, result.failure, result.keptBytes, result.message)
-        replace(waiting)
-        listener.onRetrying(current.taskId, waiting, result.failure)
+        waitAgain(current, waiting, result.failure)
       }
     }
   }
 
   private fun interrupt(current: Running, download: QueuedDownload, keptBytes: Long) {
-    val waiting = QueueRules.interrupted(download, keptBytes)
+    waitAgain(current, QueueRules.interrupted(download, keptBytes), TransferFailure.CUT)
+  }
+
+  private fun waitAgain(current: Running, waiting: QueuedDownload, failure: TransferFailure) {
     replace(waiting)
-    listener.onRetrying(current.taskId, waiting, TransferFailure.CUT)
+    // Part of the contract of the options.
+    if (waiting.retry != null) listener.onRetrying(current.taskId, waiting, failure)
   }
 
   private fun complete(current: Running) {

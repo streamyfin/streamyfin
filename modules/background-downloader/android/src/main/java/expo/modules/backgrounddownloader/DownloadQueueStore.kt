@@ -9,6 +9,9 @@ import java.io.IOException
 
 /** Encrypts what must not be on disk in clear. Neither call throws. */
 internal interface SecretBox {
+  /** Changes when the key was replaced: what was sealed before no longer opens. */
+  val renewals: Int
+
   /** Null when the device cannot encrypt. */
   fun seal(text: String): String?
 
@@ -38,6 +41,8 @@ internal class DownloadQueueStore(private val file: File, private val box: Secre
   /** What is already encrypted: the queue is written far more often than an address changes. */
   private var sealedAccess = emptyMap<DownloadAccess, String>()
 
+  private var renewals = box.renewals
+
   /** What did not open, by destination. The key may only be out of reach until the next launch. */
   private var unopened = emptyMap<String, String>()
 
@@ -66,9 +71,11 @@ internal class DownloadQueueStore(private val file: File, private val box: Secre
 
   /** False when it could not be written, a full disk for one. The last saved queue is then kept. */
   fun save(queue: SavedQueue): Boolean {
-    val sealed = mutableMapOf<DownloadAccess, String>()
-    for (access in queue.downloads.mapNotNull { it.access }) {
-      (sealedAccess[access] ?: box.seal(write(access).toString()))?.let { sealed[access] = it }
+    var sealed = sealEach(queue)
+    if (box.renewals != renewals) {
+      renewals = box.renewals
+      sealedAccess = emptyMap()
+      sealed = sealEach(queue)
     }
     sealedAccess = sealed
     unopened = unopened.filterKeys { path ->
@@ -82,6 +89,14 @@ internal class DownloadQueueStore(private val file: File, private val box: Secre
       }))
       .put("failed", JSONArray(queue.failed.map(::write)))
     return writeAtomically(root.toString())
+  }
+
+  private fun sealEach(queue: SavedQueue): Map<DownloadAccess, String> {
+    val sealed = mutableMapOf<DownloadAccess, String>()
+    for (access in queue.downloads.mapNotNull { it.access }) {
+      (sealedAccess[access] ?: box.seal(write(access).toString()))?.let { sealed[access] = it }
+    }
+    return sealed
   }
 
   private fun writeAtomically(text: String): Boolean {

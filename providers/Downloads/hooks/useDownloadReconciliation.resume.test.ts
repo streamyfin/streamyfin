@@ -103,4 +103,14 @@ describe("a download that native still has in its queue", () => {
     expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
     expect(getPendingDownload("item-1")?.taskId).toBeUndefined();
   });
+
+  // Native could not read its address back, and waits for the app to give it again.
+  test("is asked for again when native lost its address", async () => {
+    stubReactNative({ OS: "android" });
+    mockActive = [{ taskId: -1, url: "", itemId: "item-1", state: "queued" }];
+    await relaunch();
+
+    expect(mockEnqueue.mock.calls[0]?.[0]).toBe(URL);
+    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
+  });
 });

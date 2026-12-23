@@ -295,4 +295,19 @@ class QueueRulesTest {
   fun `an address is not printed`() {
     assertFalse(managed().toString().contains("media.test") || managed().toString().contains("secret"))
   }
+
+  @Test
+  fun `one that waits for room nobody can tell lets the others through`() {
+    val stuck = failed(conversion(), NO_SPACE)!!
+    assertNull(stuck.retryAt)
+    assertEquals("b", next(stuck, managed("b")))
+  }
+
+  @Test
+  fun `the size of a file goes with its bytes`() {
+    val sized = managed().copy(totalBytes = 900, keptBytes = 70)
+    assertEquals(900, QueueRules.askedAgain(sized, managed()).totalBytes)
+    assertEquals(-1, QueueRules.askedAgain(sized, conversion()).totalBytes)
+    assertEquals(-1, failed(sized, FILE_CHANGED)!!.totalBytes)
+  }
 }

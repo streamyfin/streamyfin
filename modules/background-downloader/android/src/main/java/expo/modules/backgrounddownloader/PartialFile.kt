@@ -46,7 +46,10 @@ internal class PartialFile(private val destination: File) {
 
   fun append() = FileOutputStream(part, true)
 
-  /** Starts the file over. A process killed in here leaves a .part that is never continued. */
+  /**
+   * Starts the file over. A process killed in here leaves a .part that is never continued, and so
+   * does a validator that cannot be written: its name can be too long where the file's is not.
+   */
   fun restart(validator: String?, totalBytes: Long): FileOutputStream {
     destination.parentFile?.mkdirs()
     sidecar.delete()
@@ -55,8 +58,7 @@ internal class PartialFile(private val destination: File) {
       try {
         sidecar.writeText("$validator\n$totalBytes")
       } catch (e: IOException) {
-        output.close()
-        throw e
+        sidecar.delete()
       }
     }
     return output

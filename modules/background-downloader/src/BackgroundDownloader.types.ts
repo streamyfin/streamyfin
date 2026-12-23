@@ -89,6 +89,7 @@ export interface DownloadStartedEvent {
 export interface ActiveDownload {
   /** Native task id; `-1` for queued entries, which have no task yet. */
   taskId: number;
+  /** Empty when Android can no longer read it back: the download waits to be enqueued again. */
   url: string;
   /** Jellyfin item id, echoed from the metadata passed at enqueue time (absent without metadata). */
   itemId?: string;

@@ -8,6 +8,7 @@ import expo.modules.backgrounddownloader.TransferFailure.Companion.UNREACHABLE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -386,9 +387,12 @@ class DownloadQueueTest {
   fun `a download asked for again right after its cancel waits for the file`() {
     val queue = open()
     queue.enqueue(title("a"))
+    leavePart("a")
     queue.cancel(1)
     assertEquals(-1, queue.enqueue(title("a")))
-    leavePart("a")
+    queue.cancelWaiting("https://media.test/a")
+    assertEquals(-1, queue.enqueue(title("a")))
+    assertTrue("deleted under the old transfer", hasPart("a"))
     assertEquals(1, transfers.size)
     // Still the old transfer.
     transfers.last().progress(10, 100)
@@ -406,6 +410,7 @@ class DownloadQueueTest {
     val queue = open()
     listOf("a", "b", "c").forEach { queue.enqueue(title(it)) }
     leavePart("b")
+    transfers.single().progress(0, 100)
     queue.cancelWaiting("https://media.test/a")
     queue.cancelWaiting("https://media.test/b")
 
@@ -522,7 +527,7 @@ class DownloadQueueTest {
   }
 
   @Test
-  fun `a download whose address is lost waits, unseen, for the app to ask again`() {
+  fun `a download whose address is lost waits for the app to ask again`() {
     val first = open()
     first.enqueue(title("a"))
     first.enqueue(title("b"))
@@ -532,7 +537,8 @@ class DownloadQueueTest {
     val queue = open()
     queue.advance()
     assertTrue(transfers.isEmpty())
-    assertEquals(emptyList<String>(), queue.states())
+    assertEquals(listOf("a -1 queued", "b -1 queued"), queue.states())
+    assertEquals(listOf("", ""), queue.active().map { it.url })
     assertEquals(emptyList<String>(), listener.take())
     assertEquals(QueueStatus(), host.status)
 
@@ -555,7 +561,61 @@ class DownloadQueueTest {
     assertFalse(file.exists())
 
     blocker.delete()
-    transfers.last().progress(0, 100)
+    // Nothing changed since, except that the disk has room again.
+    queue.advance()
     assertEquals(1, saved().downloads.size)
+  }
+
+  @Test
+  fun `another item with the same file is refused, not mixed up with the first`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.enqueue(title("b"))
+    for (path in listOf("a", "b")) {
+      assertThrows(IllegalStateException::class.java) {
+        queue.enqueue(title("c").copy(destinationPath = path(path)))
+      }
+    }
+    assertEquals(listOf("a 1 running", "b -1 queued"), queue.states())
+  }
+
+  /** The app only learns the task at the first byte, and goes by the address until then. */
+  @Test
+  fun `a transfer that still waits for its answer is cancelled by its address`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.cancelWaiting("https://media.test/a")
+    assertTrue(transfers.single().stopped)
+    assertEquals(emptyList<String>(), queue.states())
+  }
+
+  @Test
+  fun `without options, bytes that are kept wait for a network`() {
+    val first = open()
+    first.enqueue(unmanaged("a"))
+    leavePart("a", 40)
+
+    val queue = open(NetworkAccess.NONE)
+    queue.advance()
+    assertTrue(transfers.isEmpty())
+    assertEquals(listOf("a -1 queued"), queue.states())
+
+    queue.onNetwork(NetworkAccess.METERED)
+    assertTrue(transfers.single().request.resume)
+  }
+
+  @Test
+  fun `without options, a file that changed since the last process starts over once`() {
+    open().enqueue(unmanaged("a"))
+    leavePart("a", 40)
+    val queue = open()
+    queue.advance()
+    fail(FILE_CHANGED)
+    assertFalse(transfers.last().request.resume)
+    assertEquals(emptyList<String>(), listener.take())
+
+    fail(FILE_CHANGED)
+    assertEquals(listOf("failed 1 a file_changed 0"), listener.take())
+    assertEquals(emptyList<String>(), queue.states())
   }
 }
