@@ -40,6 +40,7 @@ import {
 } from "@/constants/StillWatching";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
@@ -105,6 +106,9 @@ export default function SettingsTV() {
   // The title rests where it did, whether or not the area starts below a tab bar.
   const contentTop = useTVBelowTabBarContentTop(120);
   const { settings, updateSettings, pluginSettings } = useSettings();
+  // For its read alone: opening Settings brings in the languages and track
+  // choices another client changed in the Jellyfin profile.
+  useMediaPreferences();
   const { available: syncPlayAvailable } = useSyncPlay();
   const { logout, loginWithSavedCredential, loginWithPassword } = useJellyfin();
   const [user] = useAtom(userAtom);
