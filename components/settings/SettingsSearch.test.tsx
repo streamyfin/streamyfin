@@ -254,6 +254,35 @@ describe("a result", () => {
     },
   );
 
+  // The cross takes the press without the field being left first.
+  it("writes what was typed in its field when the search is cleared", async () => {
+    await search("api key");
+    await fireEvent.changeText(
+      screen.getByTestId("setting-openSubtitlesApiKey"),
+      "typed",
+    );
+    await fireEvent.press(screen.getByTestId("settings-search-clear"));
+
+    expect(row("openSubtitlesApiKey")).toBeNull();
+    expect(setting("openSubtitlesApiKey")).toBe("typed");
+  });
+
+  it("tells a screen reader where it lives and why it is locked", async () => {
+    lock({ skipOutro: "auto" });
+    await search("skip outro");
+
+    expect(
+      screen.getByTestId("setting-row-skipOutro-open").props.accessibilityLabel,
+    ).toBe(
+      [
+        en.home.settings.other.skip_outro,
+        en.home.settings.other.skip_outro_description,
+        en.home.settings.pages.segment_skip,
+        en.home.settings.disabled_by_admin,
+      ].join(", "),
+    );
+  });
+
   // A switch or a stepper is one element to a screen reader: its title cannot be pressed alone.
   it.each([
     ["haptic", "setting-disableHapticFeedback", "gestures"],

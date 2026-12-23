@@ -160,7 +160,10 @@ export const RowFrame = ({
       style={textStyle}
       accessible={!oneElement}
       accessibilityRole='link'
-      accessibilityLabel={title}
+      // One element, which hides its texts: it says them all.
+      accessibilityLabel={[title, description, place.name, notice?.text]
+        .filter(Boolean)
+        .join(", ")}
       accessibilityHint={place.openLabel}
     >
       {words}
