@@ -22,8 +22,10 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import {
   backdropCount,
   cardAround,
+  listenForBack,
   openRoutes,
   preferredCards,
+  pressBack,
   pressMenu,
   SignInRedirect,
 } from "@/test-utils/tvModalRoutes";
@@ -38,6 +40,11 @@ jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
 
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
+);
+
+// The suite stubs it: Back is pressed here, down to the navigator's handler.
+jest.mock("@/hooks/useTVBackPress", () =>
+  jest.requireActual("@/hooks/useTVBackPress"),
 );
 
 jest.mock("@/constants/TVTypography", () => ({
@@ -339,3 +346,27 @@ test("on Android TV a list opens inside the request and its pick is kept", async
   await waitFor(() => expect(screen.queryByText("SD")).toBeNull());
   expect(await send()).toMatchObject({ profileId: 3 });
 });
+
+// Nothing in the sheet listened to Back, so the navigator took the whole
+// request away, list and picks with it.
+test.each([
+  [PROFILE, "UHD"],
+  [FOLDER, "/archive"],
+  [USER, "Guest"],
+])(
+  "on Android TV, Back leaves the %s list first, back on its row, then the request",
+  async (row, option) => {
+    listenForBack();
+    const app = await openRequestOn("android");
+    await press(row, option);
+
+    await pressBack();
+    expect(openRoutes(app)).toEqual(["index", REQUEST]);
+    expect(screen.queryByText(option)).toBeNull();
+    expect(preferredCards()).toEqual([row]);
+
+    await pressBack();
+    expect(openRoutes(app)).toEqual(["index"]);
+    expect(store.get(tvRequestModalAtom)).toBeNull();
+  },
+);

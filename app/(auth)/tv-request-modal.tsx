@@ -21,6 +21,7 @@ import type { TVOptionItem } from "@/components/tv/TVOptionSelector";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { canRequestForOthers, requestTagIds } from "@/utils/seerr/requests";
@@ -298,6 +299,14 @@ export default function TVRequestModalPage() {
     },
     [defaultTags],
   );
+
+  // Back leaves a list open inside the sheet first. Without one the navigator
+  // closes the sheet.
+  useTVBackPress(() => {
+    if (!activeSelector) return false;
+    setActiveSelector(null);
+    return true;
+  }, [activeSelector]);
 
   const openSelector = (selector: Selector) => {
     // The answer to a request on its way closes the top route, this one only
