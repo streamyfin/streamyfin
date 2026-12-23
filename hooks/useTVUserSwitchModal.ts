@@ -9,7 +9,7 @@ import { store } from "@/utils/store";
 
 type UseTVUserSwitchModalOptions = Pick<
   NonNullable<TVUserSwitchModalState>,
-  "onAccountSelect" | "onPasswordSubmit"
+  "onAccountSelect" | "onPasswordSubmit" | "onAccountRemove"
 >;
 
 export function useTVUserSwitchModal() {

@@ -42,6 +42,9 @@ export default function TVUserSwitchModalPage() {
   // The card the focus comes back to once its step is gone, on Apple TV.
   const [focusIndex, setFocusIndex] = useState(0);
   const focusCardRef = useRef<ViewInstance>(null);
+  const accounts = modalState?.accounts;
+  // "Forgot PIN?" can take the last card away.
+  const focusedCard = Math.min(focusIndex, (accounts?.length ?? 1) - 1);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -85,7 +88,8 @@ export default function TVUserSwitchModalPage() {
     };
   }, [overlayOpacity, sheetTranslateY, submission]);
 
-  // Request focus on the card when ready
+  // Request focus on the card when ready, and again once one has gone: the
+  // focus was on it.
   useEffect(() => {
     if (isReady && !entry && focusCardRef.current) {
       const timer = setTimeout(() => {
@@ -93,7 +97,7 @@ export default function TVUserSwitchModalPage() {
       }, TVSheetTiming.focusDelayMs);
       return () => clearTimeout(timer);
     }
-  }, [isReady, entry]);
+  }, [isReady, entry, accounts]);
 
   const close = useCallback(
     (account?: SavedServerAccount) => {
@@ -114,6 +118,11 @@ export default function TVUserSwitchModalPage() {
   useEffect(() => {
     if (modalState && userId && userId !== modalState.currentUserId) close();
   }, [modalState, userId, close]);
+
+  // Every account was forgotten: nothing is left to focus.
+  useEffect(() => {
+    if (accounts?.length === 0 && !entry) close();
+  }, [accounts, entry, close]);
 
   const handleBack = () => {
     // A PIN check can finish after Back, even after another card opens.
@@ -186,10 +195,10 @@ export default function TVUserSwitchModalPage() {
                   return (
                     <TVUserCard
                       key={account.userId}
-                      ref={index === focusIndex ? focusCardRef : undefined}
+                      ref={index === focusedCard ? focusCardRef : undefined}
                       username={account.username}
                       securityType={account.securityType}
-                      hasTVPreferredFocus={index === focusIndex}
+                      hasTVPreferredFocus={index === focusedCard}
                       isCurrent={isCurrent}
                       onPress={() => handleSelect(account, index)}
                     />

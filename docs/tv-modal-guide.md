@@ -399,7 +399,8 @@ A switch closes both routes with `router.dismiss(2)`: it leaves a user signed in
 or a route parameter. While the picker is open,
 `settings.tv.tsx` blocks background focus with `TVFocusGuideView`. The atom clears
 before the route pops, so Settings waits for navigation focus before handing focus
-back to the Switch user row.
+back to the Switch user row, or to the row after it once "Forgot PIN?" has left nobody
+to switch to: a disabled row drops the request.
 
 ---
 

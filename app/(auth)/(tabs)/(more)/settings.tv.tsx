@@ -112,7 +112,12 @@ export default function SettingsTV() {
   const contentTop = useTVBelowTabBarContentTop(120);
   const { settings, updateSettings, pluginSettings } = useSettings();
   const { available: syncPlayAvailable } = useSyncPlay();
-  const { logout, loginWithSavedCredential, loginWithPassword } = useJellyfin();
+  const {
+    logout,
+    loginWithSavedCredential,
+    loginWithPassword,
+    removeSavedCredential,
+  } = useJellyfin();
   const [user] = useAtom(userAtom);
   const [api] = useAtom(apiAtom);
   const [, setCacheVersion] = useAtom(cacheVersionAtom);
@@ -135,6 +140,7 @@ export default function SettingsTV() {
   const switchOpen = useAtomValue(tvUserSwitchModalAtom) !== null;
   const isFocused = useIsFocused();
   const switchUserRowRef = useRef<ViewInstance>(null);
+  const inactivityRowRef = useRef<ViewInstance>(null);
   const switchWasOpen = useRef(false);
   useEffect(() => {
     if (switchOpen) {
@@ -146,17 +152,21 @@ export default function SettingsTV() {
     if (!switchWasOpen.current || !isFocused) return;
     const frame = requestAnimationFrame(() => {
       switchWasOpen.current = false;
-      requestTVFocus(switchUserRowRef.current);
+      // Disabled once every other account was forgotten, the row would drop
+      // the request.
+      requestTVFocus(
+        (hasOtherAccounts ? switchUserRowRef : inactivityRowRef).current,
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused]);
 
-  // Get current server and other accounts
+  // Get current server and other accounts. The switch sheet can forget some.
   const currentServer = useMemo(() => {
     if (!api?.basePath) return null;
     const servers = getPreviousServers();
     return servers.find((s) => s.address === api.basePath) || null;
-  }, [api?.basePath]);
+  }, [api?.basePath, switchOpen]);
 
   const otherAccounts = useMemo(() => {
     if (!currentServer || !user?.Id) return [];
@@ -198,6 +208,8 @@ export default function SettingsTV() {
       // the account switch they already confirmed.
       onPasswordSubmit: (username, password) =>
         loginWithPassword(currentServer.address, username, password),
+      onAccountRemove: (account) =>
+        removeSavedCredential(currentServer.address, account.userId),
     });
   };
 
@@ -848,6 +860,7 @@ export default function SettingsTV() {
           {/* Security Section */}
           <TVSectionHeader title={t("home.settings.security.title")} />
           <TVSettingsOptionButton
+            ref={inactivityRowRef}
             label={t("home.settings.security.inactivity_timeout.title")}
             value={inactivityTimeoutLabel}
             onPress={() =>

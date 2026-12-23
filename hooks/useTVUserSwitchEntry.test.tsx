@@ -10,7 +10,7 @@ import {
   screen,
 } from "expo-router/testing-library";
 import { Provider } from "jotai";
-import { StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 import TVUserSwitchEntryModal from "@/app/(auth)/tv-user-switch-entry-modal";
 import TVUserSwitchModalPage from "@/app/(auth)/tv-user-switch-modal";
 import { TV_PANEL_BACKING } from "@/constants/Colors";
@@ -29,7 +29,10 @@ import {
   tvUserSwitchEntryAtom,
   tvUserSwitchModalAtom,
 } from "@/utils/atoms/tvUserSwitchModal";
-import { verifyAccountPIN } from "@/utils/secureCredentials";
+import {
+  type AccountSecurityType,
+  verifyAccountPIN,
+} from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
 
 // The unit config maps expo-router to a stub with no navigators, and this
@@ -56,6 +59,15 @@ const PASSWORD_FIELD = "login.password_placeholder";
 
 const onAccountSelect = jest.fn();
 const onPasswordSubmit = jest.fn<Promise<void>, [string, string]>();
+const onAccountRemove = jest.fn<Promise<void>, [{ username: string }]>();
+
+type Saved = [userId: string, username: string, AccountSecurityType];
+const EVERY_KIND: Saved[] = [
+  ["user-1", "Ada", "none"],
+  ["user-2", "Bea", "pin"],
+  ["user-3", "Cyd", "password"],
+];
+let saved = EVERY_KIND;
 
 function SettingsPage() {
   const { showUserSwitchModal } = useTVUserSwitchModal();
@@ -66,13 +78,7 @@ function SettingsPage() {
           {
             address: "http://jellyfin.test",
             name: "Home",
-            accounts: (
-              [
-                ["user-1", "Ada", "none"],
-                ["user-2", "Bea", "pin"],
-                ["user-3", "Cyd", "password"],
-              ] as const
-            ).map(([userId, username, securityType]) => ({
+            accounts: saved.map(([userId, username, securityType]) => ({
               userId,
               username,
               securityType,
@@ -80,7 +86,7 @@ function SettingsPage() {
             })),
           },
           "user-1",
-          { onAccountSelect, onPasswordSubmit },
+          { onAccountSelect, onPasswordSubmit, onAccountRemove },
         )
       }
     >
@@ -153,7 +159,25 @@ afterEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
   store.set(tvUserSwitchModalAtom, null);
+  saved = EVERY_KIND;
 });
+
+/** Opens an account's PIN step, asks for "Forgot PIN?" and answers the alert. */
+const forgetPIN = async (
+  name: string,
+  answer: "common.cancel" | "common.continue",
+) => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await press(name, PIN_TITLE);
+  await press("pin.forgot_pin");
+  const buttons = alert.mock.lastCall?.[2];
+  await act(async () => {
+    buttons?.find(({ text }) => text === answer)?.onPress?.();
+  });
+};
+
+const cards = () =>
+  ["Ada", "Bea", "Cyd"].filter((name) => screen.queryByText(name));
 
 // tvOS hands Menu to the top screen, never to JavaScript: a step drawn inside
 // the sheet's own route closed the whole sheet with it.
@@ -308,4 +332,71 @@ test("on Android TV a step opens inside the sheet and Back returns to the first 
   expect(openRoutes(app)).toEqual(["index", SHEET]);
   await screen.findByText("Cyd");
   expect(preferredCards()).toEqual(["Ada"]);
+});
+
+// The alert says the saved account goes away. It only closed the step.
+describe.each(["ios", "android"] as const)("Forgot PIN? on %s", (OS) => {
+  test("removes the account and returns to the cards that are left", async () => {
+    onAccountRemove.mockResolvedValueOnce();
+    const app = await openSheetOn(OS);
+    await forgetPIN("Bea", "common.continue");
+
+    expect(
+      onAccountRemove.mock.calls.map(([{ username }]) => username),
+    ).toEqual(["Bea"]);
+    expect(openRoutes(app)).toEqual(["index", SHEET]);
+    await screen.findByText("Cyd");
+    expect(cards()).toEqual(["Ada", "Cyd"]);
+    expect(preferredCards()).toEqual([OS === "ios" ? "Cyd" : "Ada"]);
+    expect(onAccountSelect).not.toHaveBeenCalled();
+  });
+
+  test("the last card going away leaves the focus on the one before", async () => {
+    saved = [
+      ["user-1", "Ada", "none"],
+      ["user-2", "Bea", "pin"],
+    ];
+    onAccountRemove.mockResolvedValueOnce();
+    const app = await openSheetOn(OS);
+    await forgetPIN("Bea", "common.continue");
+
+    expect(openRoutes(app)).toEqual(["index", SHEET]);
+    expect(cards()).toEqual(["Ada"]);
+    expect(preferredCards()).toEqual(["Ada"]);
+  });
+
+  // The account in use can be forgotten too: its session goes on.
+  test("closes the sheet once no card is left", async () => {
+    saved = [
+      ["user-1", "Ada", "pin"],
+      ["user-2", "Bea", "pin"],
+    ];
+    onAccountRemove.mockResolvedValue();
+    const app = await openSheetOn(OS);
+    await forgetPIN("Ada", "common.continue");
+    expect(openRoutes(app)).toEqual(["index", SHEET]);
+    expect(cards()).toEqual(["Bea"]);
+
+    await forgetPIN("Bea", "common.continue");
+    expect(openRoutes(app)).toEqual(["index"]);
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
+
+  test("Cancel removes nothing and stays on the PIN", async () => {
+    await openSheetOn(OS);
+    await forgetPIN("Bea", "common.cancel");
+
+    expect(onAccountRemove).not.toHaveBeenCalled();
+    expect(screen.getByText(PIN_TITLE)).toBeTruthy();
+  });
+
+  test("keeps the card of an account that could not be removed", async () => {
+    onAccountRemove.mockRejectedValueOnce(new Error("keychain"));
+    await openSheetOn(OS);
+    await forgetPIN("Bea", "common.continue");
+
+    expect(onAccountRemove).toHaveBeenCalledTimes(1);
+    await screen.findByText("Bea");
+    expect(cards()).toEqual(["Ada", "Bea", "Cyd"]);
+  });
 });

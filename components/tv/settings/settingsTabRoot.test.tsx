@@ -41,6 +41,12 @@ let mockFocused = true;
 const mockRequestTVFocus = jest.fn();
 const mockSavedLogin = jest.fn();
 const mockPasswordLogin = jest.fn();
+const mockRemoveSaved = jest.fn(async (_server: string, userId: string) => {
+  mockServers = mockServers.map((server) => ({
+    ...server,
+    accounts: server.accounts.filter((account) => account.userId !== userId),
+  }));
+});
 
 jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
 jest.mock("@/utils/requestTVFocus", () => ({
@@ -72,6 +78,7 @@ jest.mock("@/providers/JellyfinProvider", () => {
     useJellyfin: () => ({
       loginWithSavedCredential: mockSavedLogin,
       loginWithPassword: mockPasswordLogin,
+      removeSavedCredential: mockRemoveSaved,
     }),
   };
 });
@@ -243,5 +250,63 @@ describe("TV settings tab", () => {
       "secret",
     );
     expect(mockSavedLogin).not.toHaveBeenCalled();
+  });
+
+  // Switch user has nobody left to offer then, and a row that is disabled
+  // drops the focus request.
+  test("forgets an account for good and gives the focus to a row that takes it", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const [server] = mockServers;
+    const { getByText } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+    await act(async () => {
+      await store
+        .get(tvUserSwitchModalAtom)
+        ?.onAccountRemove(server.accounts[1]);
+      store.set(tvUserSwitchModalAtom, null);
+    });
+    expect(mockRemoveSaved.mock.calls).toEqual([[server.address, "user-2"]]);
+
+    await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
+    expect(
+      textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
+    ).toContain("home.settings.security.inactivity_timeout.title");
+    await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
+
+  test("does not offer a forgotten account again", async () => {
+    const server = serverWithTwoAccounts();
+    server.accounts.push({
+      userId: "user-3",
+      username: "guest",
+      securityType: "pin",
+      savedAt: 3,
+    });
+    mockServers = [server];
+    const { getByText } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    const row = "home.settings.switch_user.switch_user";
+    await fireEvent.press(getByText(row));
+    await act(async () => {
+      await store
+        .get(tvUserSwitchModalAtom)
+        ?.onAccountRemove(server.accounts[1]);
+      store.set(tvUserSwitchModalAtom, null);
+    });
+    await fireEvent.press(getByText(row));
+    expect(
+      store.get(tvUserSwitchModalAtom)?.accounts.map(({ userId }) => userId),
+    ).toEqual(["user-1", "user-3"]);
+    await act(async () => store.set(tvUserSwitchModalAtom, null));
   });
 });
