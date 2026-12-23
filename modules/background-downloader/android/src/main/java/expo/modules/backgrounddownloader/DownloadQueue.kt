@@ -43,6 +43,8 @@ internal data class QueueStatus(
   val goesOnAlone: Boolean = false,
   /** Whether the device must not sleep. */
   val needsAwake: Boolean = false,
+  /** Whether a download that [goesOnAlone] may use mobile data. */
+  val allowsMetered: Boolean = true,
   /** The download to show, the one that runs or else the first that will. */
   val shown: Shown? = null
 ) {
