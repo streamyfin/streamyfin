@@ -1,14 +1,17 @@
+import type { UserConfiguration } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   act,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react-native";
 import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import { initReactI18next } from "react-i18next";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
@@ -34,6 +37,21 @@ jest.mock("@/utils/atoms/api", () => ({
     .requireActual("jotai")
     .atom({ basePath: "https://jellyfin.example.com" }),
   userAtom: jest.requireActual("jotai").atom({ Id: "user-1", Name: "Alex" }),
+}));
+// The real one loads the native download module.
+jest.mock("@/providers/JellyfinProvider", () => require("@/utils/atoms/api"));
+const mockProfile = { Id: "user-1", Configuration: {} as UserConfiguration };
+jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
+  ...jest.requireActual("@jellyfin/sdk/lib/utils/api"),
+  getUserApi: () => ({ getCurrentUser: async () => ({ data: mockProfile }) }),
+  getSystemApi: () => ({
+    getPublicSystemInfo: async () => ({ data: { Version: "10.11.0" } }),
+  }),
+  getLocalizationApi: () => ({
+    getCultures: async () => ({
+      data: [{ DisplayName: "French", ThreeLetterISOLanguageName: "fra" }],
+    }),
+  }),
 }));
 let mockSyncPlay = false;
 jest.mock("@/providers/SyncPlayProvider", () => ({
@@ -75,6 +93,7 @@ beforeEach(() => {
   clearMmkv();
   mockSyncPlay = false;
   mockFocused = true;
+  mockProfile.Configuration = {};
   mockRequestTVFocus.mockReset();
   store.set(settingsAtom, { ...defaultValues });
 });
@@ -85,7 +104,7 @@ const Root = () => (
     <TabRoot />
   </View>
 );
-const show = () => render(<Root />);
+const show = () => render(<Root />, { wrapper: QueryWrapper });
 const rows = () =>
   screen
     .getAllByTestId(/^setting-row-/)
@@ -163,6 +182,17 @@ describe("the root of the TV settings", () => {
     await show();
     await fireEvent(row("page-playback"), "focus");
     expect(panel().getByText(/SyncPlay/)).toBeOnTheScreen();
+  });
+
+  it("applies the languages of the Jellyfin profile as it opens", async () => {
+    mockProfile.Configuration = { SubtitleLanguagePreference: "fra" };
+    await show();
+    await waitFor(() =>
+      expect(
+        store.get(settingsAtom)?.defaultSubtitleLanguage
+          ?.ThreeLetterISOLanguageName,
+      ).toBe("fra"),
+    );
   });
 
   it("opens a page, and takes the focus back from it", async () => {

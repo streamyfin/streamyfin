@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
+import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { userAtom } from "@/utils/atoms/api";
@@ -61,6 +62,9 @@ export const TVSettingsHome = () => {
   const user = useAtomValue(userAtom);
   const { available: syncPlay } = useSyncPlay();
   const rowsList = useTVRowsList();
+  // Only for what it does as it mounts: a language changed on the phone holds
+  // on the TV without opening the page of the languages.
+  useMediaPreferences();
   // The server's version changes the choices of a row, never which rows show.
   const context = useRowContext({ syncPlay, serverVersion: null });
   const shown = new Set(
