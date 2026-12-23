@@ -1885,12 +1885,14 @@ export default function DirectPlayerPage() {
       isPipMode,
       itemId: item?.Id ?? undefined,
       currentSubtitleIndex: listedSubtitle,
+      pickedSubtitleIndex: currentSubtitleIndex,
       subtitleStreams,
       isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       preferredLanguage:
         settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName,
       audioLanguage: currentAudioLanguage,
       onSelect: handleSubtitleIndexChange,
+      onPickRestored: setCurrentSubtitleIndex,
     });
 
   // Technical info toggle handler

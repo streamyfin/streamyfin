@@ -2484,6 +2484,41 @@ describe("a picked subtitle the stream does not list", () => {
     },
   );
 
+  // Turning the automatic subtitle off with the sound back dropped the pick, and
+  // the next quality asked for no subtitle.
+  test("is still the pick after subtitles on mute", async () => {
+    mockSeed.subtitleDeliveryUrls = { 4: "file:///cache/subtitles/4.srt" };
+    mockSettings.subtitlesOnMute = true;
+    const setMuted = async (muted: boolean) => {
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted, positionSec: 5 }),
+      );
+      await settle();
+    };
+    try {
+      await mount();
+      await open("item-1");
+      await setMuted(true);
+      nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+      const asked = mockNegotiation.params.length;
+
+      await setMuted(false);
+
+      expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+      expect(mockNegotiation.params).toHaveLength(asked);
+      await act(async () =>
+        mockNative.emit("onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 60,
+        }),
+      );
+      await settle();
+      expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(3);
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+    }
+  });
+
   test("counts as off for subtitles on mute", async () => {
     const sidecar = "file:///cache/subtitles/4.srt";
     mockSeed.subtitleDeliveryUrls = { 4: sidecar };

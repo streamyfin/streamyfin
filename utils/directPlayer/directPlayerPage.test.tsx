@@ -162,6 +162,7 @@ const mockAskedBitrates: (number | undefined)[] = [];
 const mockSettings: {
   defaultBitrate?: { key: string; value?: number };
   rememberSubtitleSelections?: boolean;
+  subtitlesOnMute?: boolean;
   videoPlayer?: VideoPlayer;
   nativeVideoPlayerAndroidTV?: boolean;
 } = {};
@@ -171,6 +172,9 @@ let mockNextItem: BaseItemDto | null = null;
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
 let mockAutoSelect: (index: number) => Promise<void>;
+/** Set to run the real subtitles-on-mute hook rather than record its inputs. */
+let mockRealAutoSubtitles = false;
+let mockMuted = false;
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
   seekPlayback?: (ticks: number) => void;
@@ -373,12 +377,19 @@ jest.mock("@/components/video-player/controls/hooks", () => ({
       onSelect: typeof mockAutoSelect;
     },
   ) => {
+    if (mockRealAutoSubtitles) {
+      return jest
+        .requireActual(
+          "@/components/video-player/controls/hooks/useAutoSubtitlesOnMute",
+        )
+        .useAutoSubtitlesOnMute(options);
+    }
     mockAutoSubtitle = options;
     mockAutoSelect = options.onSelect;
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
-    isMuted: false,
+    isMuted: mockMuted,
     toggleMute: mockNoop,
     reapplyPlayerMute: mockNoop,
   }),
@@ -2844,7 +2855,10 @@ describe("direct player, a pick the stream does not list", () => {
     mockParams.bitrateValue = "";
     mockMediaStreams = [];
     mockNextItem = null;
+    mockRealAutoSubtitles = false;
+    mockMuted = false;
     delete mockSettings.rememberSubtitleSelections;
+    delete mockSettings.subtitlesOnMute;
     jest.restoreAllMocks();
   });
 
@@ -2870,6 +2884,36 @@ describe("direct player, a pick the stream does not list", () => {
 
   test("asks for the pick again at another quality", async () => {
     await openPlayer();
+
+    await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
+
+    expect(restartParam("subtitleIndex")).toBe("2");
+  });
+
+  // Turning the automatic subtitle off with the sound back dropped the pick, and
+  // the next quality asked for no subtitle.
+  test("keeps the pick across a mute and its return", async () => {
+    mockRealAutoSubtitles = true;
+    mockSettings.subtitlesOnMute = true;
+    const setMuted = async (muted: boolean) => {
+      mockMuted = muted;
+      await screen.rerender(<DirectPlayerPage />);
+    };
+    await openPlayer();
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    await setMuted(true);
+    await waitFor(() =>
+      expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(1),
+    );
+    mockPlayer.disableSubtitles.mockClear();
+    await setMuted(false);
+    await waitFor(() => expect(mockPlayer.disableSubtitles).toHaveBeenCalled());
+    expect(mockRouter.replace).not.toHaveBeenCalled();
 
     await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
 
