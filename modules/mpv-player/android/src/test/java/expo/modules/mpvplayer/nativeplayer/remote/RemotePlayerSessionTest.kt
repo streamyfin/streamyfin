@@ -857,6 +857,7 @@ class RemotePlayerSessionTest {
     // The panel takes the touches on it: a double tap on its text seeks nothing, where one on the artwork above it
     // still seeks, which also says the taps reached the screen. The TV is mid-film so a seek either way shows.
     @Test
+    @Config(qualifiers = "w411dp-h891dp")
     fun aDoubleTapOnThePanelStaysOnIt() {
         engine.seekTo(30.0)
         val session = presentedWithPanel()
@@ -869,6 +870,27 @@ class RemotePlayerSessionTest {
         assertTrue("the artwork's double tap did not seek", afterArtwork != 30.0)
 
         doubleTap(title.center.x, title.center.y)
+        assertEquals("the panel's double tap seeked", afterArtwork, session.viewModel.authoritativePosition, 0.0)
+    }
+
+    // Too small for the panel, the artwork leaves it to the middle of the screen, and keeps its own double tap.
+    @Test
+    @Config(qualifiers = "w360dp-h640dp", fontScale = 2f)
+    fun aDoubleTapOnASmallArtworkStillSeeksBesideThePanel() {
+        engine.seekTo(30.0)
+        val session = presentedWithPanel()
+        val panel = semanticsNodes().first { "Technical Info" in texts(it) }.boundsInWindow
+        val title = semanticsNodes().first { "Bench episode" in texts(it) }.boundsInWindow
+        val chevron = semanticsNodes().first { it.label() == "Close" }.boundsInWindow
+
+        // The artwork is alone between the top bar and the film's title.
+        val y = (chevron.bottom + title.top) / 2
+        assertTrue("the panel is on the artwork", panel.top > y)
+        doubleTap(activity.window.decorView.width / 2f, y)
+        val afterArtwork = session.viewModel.authoritativePosition
+        assertTrue("the artwork's double tap did not seek", afterArtwork != 30.0)
+
+        doubleTap(panel.center.x, panel.center.y)
         assertEquals("the panel's double tap seeked", afterArtwork, session.viewModel.authoritativePosition, 0.0)
     }
 
