@@ -28,7 +28,8 @@ So it is the removal, not the missing focus. Why UIKit does it was not found.
 ## How to apply
 
 - Closing a sheet and changing the page under it in one go: pass what the page
-  shows through `useTVHeldUnderSheet`, and its `onFocus` to the outermost view.
+  shows through `useTVHeldUnderSheet`, and its `onFocus` and
+  `onBlur` to the outermost view.
 - `useIsFocused` and the modal's atom both change at the start of the closing.
   The native focus event is the only sign of its end that reaches JavaScript.
 - A bench that fakes the server's answer has to change the data as well: with

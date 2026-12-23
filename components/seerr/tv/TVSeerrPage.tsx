@@ -239,10 +239,11 @@ export const TVSeerrPage: React.FC = () => {
 
   // A request changes the page, its Request button first, and must not while
   // tvOS closes the sheet: see useTVHeldUnderSheet.
-  const { shown: details, onFocus: handlePageFocus } = useTVHeldUnderSheet(
-    latestDetails,
-    modalOpen,
-  );
+  const {
+    shown: details,
+    onFocus: handlePageFocus,
+    onBlur: handlePageBlur,
+  } = useTVHeldUnderSheet(latestDetails, modalOpen);
 
   // The title and year come with the route from search, not from Discover's
   // rows: Seerr's details give them either way.
@@ -477,9 +478,11 @@ export const TVSeerrPage: React.FC = () => {
     pendingRequest?.requestedBy?.jellyfinUsername ||
     t("seerr.unknown_user");
 
-  // Only until the first answer: a reload keeps the page up, for the same
-  // reason (useTVHeldUnderSheet).
-  if (isLoading || (isFetching && !isFetchedAfterMount)) {
+  // On Apple TV only until the first answer: a reload keeps the page up, for the
+  // same reason (useTVHeldUnderSheet). On Android TV the row takes the focus as
+  // it mounts, and a reload can take the focused button away: it still remounts.
+  const keepsPage = Platform.OS === "ios" && isFetchedAfterMount;
+  if (isLoading || (isFetching && !keepsPage)) {
     return (
       <View
         style={{
@@ -498,6 +501,7 @@ export const TVSeerrPage: React.FC = () => {
     <View
       style={{ flex: 1, backgroundColor: "#000" }}
       onFocus={handlePageFocus}
+      onBlur={handlePageBlur}
     >
       {/* Full-screen backdrop */}
       <View

@@ -179,3 +179,26 @@ test.each([
     expect(screen.queryByText("seerr.request_button")).toBeNull();
   },
 );
+
+// Its row takes the focus as it mounts, so there the spinner still has a use.
+test("on Android TV the page is remounted by a reload", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  mockAdvanced = true;
+  await openPage(MediaType.MOVIE);
+  await fireEvent.press(screen.getByText("seerr.request_button"));
+  await screen.findByText("seerr.quality_profile");
+
+  let answer = (_details: unknown) => {};
+  mockDetails.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const send = () => screen.getAllByText("seerr.request_button").at(-1)!;
+  await waitFor(() => expect(send()).toBeEnabled());
+  await fireEvent.press(send());
+  await waitFor(() => expect(screen.queryByText(OVERVIEW)).toBeNull());
+
+  await act(async () => answer({ ...details, overview: "Reloaded" }));
+  expect(await screen.findByText("Reloaded")).toBeTruthy();
+});

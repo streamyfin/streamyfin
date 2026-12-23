@@ -10,19 +10,30 @@ import { Platform } from "react-native";
  * navigation state well before that ends, and the focus coming back is the only
  * sign of it that reaches JS. Android TV has no such closing to wait for.
  *
- * Give `onFocus` to the page's outermost view: focus events bubble up to it.
+ * Give `onFocus` and `onBlur` to the page's outermost view: focus events bubble
+ * up to it.
  */
 export function useTVHeldUnderSheet<T>(latest: T, sheetOpen: boolean) {
   const [held, setHeld] = useState(latest);
   const [covered, setCovered] = useState(false);
+  const [refocused, setRefocused] = useState(false);
 
-  if (sheetOpen && !covered && Platform.OS === "ios") setCovered(true);
+  if (sheetOpen && !covered && Platform.OS === "ios") {
+    setCovered(true);
+    setRefocused(false);
+  }
+  // In either order: Menu closes the sheet natively, and the focus can be back
+  // before JS hears that the sheet is gone.
+  if (covered && !sheetOpen && refocused) setCovered(false);
   if (!covered && !sheetOpen && held !== latest) setHeld(latest);
 
   return {
     shown: covered ? held : latest,
     onFocus: () => {
-      if (!sheetOpen) setCovered(false);
+      if (covered) setRefocused(true);
+    },
+    onBlur: () => {
+      if (covered) setRefocused(false);
     },
   };
 }
