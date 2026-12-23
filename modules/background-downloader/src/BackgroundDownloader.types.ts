@@ -59,7 +59,11 @@ export interface DownloadRetryPolicy {
 export interface ManagedDownloadOptions {
   /** Whether the server converts the file: such a transfer starts over each time. */
   transcoded: boolean;
-  /** Where to resume. At 0, what an earlier transfer left is deleted. */
+  /**
+   * Where to resume. At 0, the app no longer counts on what an earlier transfer left. For a
+   * download already in the queue, native may still resume from it once it has checked that the
+   * server's file is the same.
+   */
   keptBytes: number;
   allowMetered: boolean;
   retry: DownloadRetryPolicy;

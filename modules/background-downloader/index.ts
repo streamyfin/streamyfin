@@ -51,8 +51,9 @@ export interface BackgroundDownloader {
    * keeps its place and takes the new address and headers; one already running is left alone.
    *
    * @param headers Custom proxy auth headers for a server behind an access gateway. Android keeps
-   * them with the queue, in a private file that is never backed up, until the download ends. iOS
-   * does not, so a queued download that outlives the process has to be restarted from the app.
+   * them with the queue, encrypted, in a private file that is never backed up, until the download
+   * ends. iOS does not, so a queued download that outlives the process has to be restarted from the
+   * app.
    * @param options From {@link managedDownload}. Without them, the first failure is final.
    */
   enqueueDownload(
@@ -63,9 +64,10 @@ export interface BackgroundDownloader {
     options?: ManagedDownloadOptions,
   ): Promise<number>;
   /**
-   * Stops a running download and takes it out of the native queue, keeping what can be resumed.
+   * Takes a download out of the native queue and keeps what can be resumed: one that runs, which is
+   * stopped first, or one that waits between two tries.
    *
-   * @returns the bytes kept, or `null` when that transfer is not running (any more).
+   * @returns the bytes kept, or `null` when native does not have that task (any more).
    */
   pauseDownload(taskId: number): Promise<number | null>;
   /**
