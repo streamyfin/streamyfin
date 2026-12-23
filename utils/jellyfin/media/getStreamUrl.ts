@@ -114,6 +114,41 @@ const getPlaybackUrl = (
 };
 
 /**
+ * Jellyfin embeds every text track it could convert to an Embed format, but a
+ * direct play converts nothing: the track stays as it is in the file. A profile
+ * that limits Embed to a container (ExoPlayer's) lists all the formats its
+ * player reads there, so the other ones go back to the sidecar the server
+ * serves without that Embed entry. mpv's entries have no container: it reads
+ * them all.
+ */
+const withSidecarsForUnreadTracks = (
+  mediaSource: MediaSourceInfo,
+  deviceProfile: DeviceProfile,
+  itemId: string,
+  accessToken: string,
+): MediaSourceInfo => {
+  const embedded = (deviceProfile.SubtitleProfiles ?? []).filter(
+    (profile) => profile.Method === "Embed",
+  );
+  if (!embedded.length || embedded.some((profile) => !profile.Container)) {
+    return mediaSource;
+  }
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+      stream.DeliveryMethod !== "Embed" ||
+      embedded.some((profile) => profile.Format === stream.Codec?.toLowerCase())
+        ? stream
+        : {
+            ...stream,
+            DeliveryMethod: "External" as SubtitleDeliveryMethod,
+            DeliveryUrl: `/Videos/${itemId}/${mediaSource.Id}/Subtitles/${stream.Index}/0/Stream.srt?ApiKey=${accessToken}`,
+          },
+    ),
+  };
+};
+
+/**
  * The source as its original file holds it. When the server planned a transcode it cannot offer
  * (an account that may not transcode), the answer has neither direct play nor a TranscodingUrl:
  * the app plays or downloads the original file, yet every subtitle is labelled for that planned
@@ -327,6 +362,13 @@ export const getStreamUrl = async ({
     );
   }
   mediaSource = asOriginalFile(mediaSource, player);
+
+  mediaSource = withSidecarsForUnreadTracks(
+    mediaSource,
+    deviceProfile,
+    item.Id,
+    api.accessToken,
+  );
 
   const url = getPlaybackUrl(api, item.Id!, mediaSource, {
     subtitleStreamIndex,

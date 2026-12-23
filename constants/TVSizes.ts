@@ -1,6 +1,8 @@
+import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { Platform } from "react-native";
-import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
+import { tvTypographyScaleAtom } from "@/constants/TVTypography";
+import { TVTypographyScale } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
 /**
@@ -168,9 +170,9 @@ export type ScaledTVSizes = {
  * <View style={{ width: sizes.posters.poster, marginRight: sizes.gaps.item }}>
  */
 export const useScaledTVSizes = (): ScaledTVSizes => {
-  const { settings } = useSettings();
+  const tvTypographyScale = useAtomValue(tvTypographyScaleAtom);
   const scale =
-    sizeScaleMultipliers[settings.tvTypographyScale] ??
+    sizeScaleMultipliers[tvTypographyScale] ??
     sizeScaleMultipliers[TVTypographyScale.Default];
 
   return useMemo(

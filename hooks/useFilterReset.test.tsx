@@ -10,10 +10,13 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  SortOrderOption,
   sortByAtom,
+  sortOrderAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { storage } from "@/utils/mmkv";
 import { useFilterReset } from "./useFilterReset";
 
@@ -28,11 +31,14 @@ const libraryStore = () => {
 };
 
 const renderReset = async (store: ReturnType<typeof createStore>) => {
-  const { result } = await renderHook(() => useFilterReset("movies"), {
-    wrapper: ({ children }: { children: React.ReactNode }) => (
-      <JotaiProvider store={store}>{children}</JotaiProvider>
-    ),
-  });
+  const { result } = await renderHook(
+    () => useFilterReset("movies", sortOptionsFor("movies")),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      ),
+    },
+  );
   return result;
 };
 
@@ -127,4 +133,17 @@ test("offers no reset for a match mode without picks", async () => {
   const result = await renderReset(store);
 
   expect(result.current.hasActiveFilters).toBe(false);
+});
+
+test.each([
+  // The list falls back to Name, A to Z: there is nothing on screen to reset.
+  [SortByOption.Studio, false],
+  [SortByOption.PremiereDate, true],
+])("a descending %s sort shows the reset: %s", async (sortBy, shown) => {
+  const store = libraryStore();
+  store.set(sortByAtom, [sortBy]);
+  store.set(sortOrderAtom, [SortOrderOption.Descending]);
+  const result = await renderReset(store);
+
+  expect(result.current.hasActiveFilters).toBe(shown);
 });

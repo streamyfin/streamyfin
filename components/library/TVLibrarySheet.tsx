@@ -265,31 +265,39 @@ export const TVLibrarySheet: React.FC<Props> = ({
                 )}
               </View>
             ) : (
-              // Keyed by level, so each one mounts on the card it opens on.
-              // Windowed: a language filter carries the server's whole list.
-              <FlatList
-                key={level.group ?? "groups"}
-                horizontal={!isRight}
-                data={cards}
-                style={styles.list}
-                contentContainerStyle={styles.listContent}
-                keyExtractor={(card) => card.key}
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={false}
-                // An open group starts at its top, where its picks are.
-                initialScrollIndex={openGroup ? 0 : level.focusIndex}
-                getItemLayout={(_, index) => ({
-                  length: step,
-                  offset: step * index,
-                  index,
-                })}
-                // A generous buffer: the focus moves card by card, and one
-                // landing on a card not mounted yet drops to the overlay.
-                initialNumToRender={24}
-                windowSize={11}
-                removeClippedSubviews={false}
-                renderItem={({ item, index }) => renderCard(item, index)}
-              />
+              // On TV the list sits in a focus guide of its own that takes no
+              // style and grows to its content, so a column had nothing to
+              // scroll. Stretched across a row, it stops at the panel's height.
+              <View style={isRight ? styles.column : undefined}>
+                {/* Keyed by level, so each one mounts on the card it opens on.
+                    Windowed: a language filter carries the server's whole list. */}
+                <FlatList
+                  key={level.group ?? "groups"}
+                  horizontal={!isRight}
+                  data={cards}
+                  style={isRight ? undefined : styles.row}
+                  contentContainerStyle={styles.listContent}
+                  keyExtractor={(card) => card.key}
+                  showsHorizontalScrollIndicator={false}
+                  showsVerticalScrollIndicator={false}
+                  // Android stops a focused card flush with the edge, which
+                  // cuts what it grows by. The fade keeps it a gap away.
+                  fadingEdgeLength={CARD_GAP}
+                  // An open group starts at its top, where its picks are.
+                  initialScrollIndex={openGroup ? 0 : level.focusIndex}
+                  getItemLayout={(_, index) => ({
+                    length: step,
+                    offset: step * index,
+                    index,
+                  })}
+                  // A generous buffer: the focus moves card by card, and one
+                  // landing on a card not mounted yet drops to the overlay.
+                  initialNumToRender={24}
+                  windowSize={11}
+                  removeClippedSubviews={false}
+                  renderItem={({ item, index }) => renderCard(item, index)}
+                />
+              </View>
             )}
           </TVFocusGuideView>
         </BlurView>
@@ -337,7 +345,8 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 1,
   },
-  list: { overflow: "visible" },
+  column: { flex: 1, flexDirection: "row" },
+  row: { overflow: "visible" },
   listContent: {
     paddingHorizontal: EDGE_PADDING,
     paddingVertical: scaleSize(20),

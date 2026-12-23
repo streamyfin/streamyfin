@@ -34,7 +34,6 @@ import {
   SortByOption,
   SortOrderOption,
   sortByAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   tagsFilterAtom,
@@ -49,6 +48,7 @@ import {
   leadsFilterList,
   MATCH_ALL_OPTION,
 } from "@/utils/library/librarySheet";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
 import { selectedFirst } from "@/utils/selectedFirst";
 
