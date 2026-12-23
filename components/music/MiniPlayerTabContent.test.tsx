@@ -3,6 +3,7 @@ import { createStore, Provider } from "jotai";
 import { createContext, useEffect } from "react";
 import { Dimensions, Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { MINI_PLAYER_PLACE_WAIT_MS } from "@/constants/MiniPlayer";
 import {
   useSafeAreaInsets,
   WindowBottomInsetContext,
@@ -474,6 +475,78 @@ describe("an iPad's tabs, held at the bottom", () => {
       expect(screen.getByTestId("bar").props.accessibilityHint).toBe(
         "undefined",
       );
+    });
+  });
+
+  // A tab mounts with the window's inset: iOS counts the tabs in it a few
+  // images later.
+  describe("before iOS counts them in the tab's inset", () => {
+    // A store of its own, as at launch: no inset measured yet.
+    const early = (width: number, height: number) => (
+      <Provider store={createStore()}>
+        <WindowBottomInsetContext.Provider value={20}>
+          <SafeAreaProvider
+            testID='tab'
+            initialMetrics={{
+              frame: { x: 0, y: 0, width, height },
+              insets: { top: 32, left: 0, right: 0, bottom: 20 },
+            }}
+          >
+            <MiniPlayerTabContent>{null}</MiniPlayerTabContent>
+          </SafeAreaProvider>
+        </WindowBottomInsetContext.Provider>
+      </Provider>
+    );
+    const boxes = () => screen.queryAllByTestId("mini-player-box");
+    const CENTERED = { left: 325, width: 560, bottom: 28 };
+
+    beforeEach(() => {
+      mockCapsule = true;
+      turnWindow(1210, 834);
+      loadTrack();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    test("the bar waits, and adds nothing to the inset", async () => {
+      await render(early(1210, 834));
+
+      expect(boxes()).toEqual([]);
+      expect(raisedInsets()).toEqual([]);
+    });
+
+    test.each([
+      ["couched", 1210, 834, { left: 800, width: 400, height: 62 }],
+      ["upright", 834, 1210, { left: 0, width: 834, height: 144 }],
+    ])("it comes at its place at once, %s", async (_, width, height, place) => {
+      turnWindow(width, height);
+      await render(early(width, height));
+      expect(boxes()).toEqual([]);
+
+      await measure("tab", width, height, 77);
+      expect(StyleSheet.flatten(box().props.style)).toMatchObject(place);
+      expect(raisedInsets()).toEqual([]);
+    });
+
+    test("it floats after a while should iOS never count them", async () => {
+      jest.useFakeTimers();
+      await render(early(1210, 834));
+      await act(async () => {
+        jest.advanceTimersByTime(MINI_PLAYER_PLACE_WAIT_MS - 1);
+      });
+      expect(boxes()).toEqual([]);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(StyleSheet.flatten(box().props.style)).toMatchObject(CENTERED);
+      expect(raisedInsets()).toEqual([95]);
+    });
+
+    test("it floats at once where nothing holds the tabs", async () => {
+      mockPlacement = null;
+      await render(early(1210, 834));
+
+      expect(StyleSheet.flatten(box().props.style)).toMatchObject(CENTERED);
     });
   });
 

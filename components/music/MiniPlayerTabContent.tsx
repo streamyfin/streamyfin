@@ -7,13 +7,17 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   SafeAreaProvider,
   useSafeAreaFrame,
 } from "react-native-safe-area-context";
-import { MINI_PLAYER_PROGRESS_HEIGHT } from "@/constants/MiniPlayer";
+import {
+  MINI_PLAYER_PLACE_WAIT_MS,
+  MINI_PLAYER_PROGRESS_HEIGHT,
+} from "@/constants/MiniPlayer";
 import { PLAYER_PANEL_RESERVE } from "@/constants/PlayerPanel";
 import {
   useSafeAreaInsets,
@@ -90,6 +94,20 @@ const useTabBottomInset = (added: RefObject<number>) => {
   return known[sizeKey(window)] ?? bottom;
 };
 
+/** Whether `pending` still is worth waiting for: no longer than `ms`. */
+const useBoundedWait = (pending: boolean, ms: number) => {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setOver(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setOver(false);
+    };
+  }, [pending, ms]);
+  return pending && !over;
+};
+
 /** Each tab is told: the first one to hear of a cut label speaks for all. */
 const useLabelsFit = () => {
   const store = useStore();
@@ -111,8 +129,7 @@ export const MiniPlayerTabContent = phone
   ? ({ children }: Props) => {
       const { MiniPlayerBar, useMiniPlayerSource } = phone;
       const panelShown = useAtomValue(playerPanelShownAtom);
-      // The panel shows what plays already.
-      const shown = useMiniPlayerSource() !== null && !panelShown;
+      const source = useMiniPlayerSource();
       const windowBottomInset = useContext(WindowBottomInsetContext);
       const added = useRef(0);
       const tabBottomInset = useTabBottomInset(added);
@@ -128,6 +145,14 @@ export const MiniPlayerTabContent = phone
         windowBottomInset,
         besideTabs: tabsAreCapsule && panelFits,
       });
+      // The app holds the tabs at the bottom: a floating bar only means that iOS
+      // has not counted them yet, and it would jump from there to its place.
+      const unplaced = useBoundedWait(
+        TabBarPlacement !== null && placement.kind === "centered",
+        MINI_PLAYER_PLACE_WAIT_MS,
+      );
+      // The panel shows what plays already.
+      const shown = source !== null && !panelShown && !unplaced;
       const raises = shown && placement.covered > 0 && TabBottomInset !== null;
       // As TabBottomInset counts it, which starts from the window's inset.
       added.current = raises

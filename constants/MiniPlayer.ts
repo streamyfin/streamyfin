@@ -23,6 +23,13 @@ export const MINI_PLAYER_PAD_RADIUS = 16;
  * bottom, at least: they take 52 or more, a home indicator read late 20.
  */
 export const MINI_PLAYER_PAD_TABS_MIN_HEIGHT = 40;
+/**
+ * How long the bar waits for iOS to count an iPad's tabs in the tab's inset
+ * before it floats: that takes 150 to 200 ms at launch on a debug build. Past
+ * it the tabs are not at the bottom after all, and a bar that never comes
+ * would leave no way to the player.
+ */
+export const MINI_PLAYER_PLACE_WAIT_MS = 1000;
 /** Beside a couched iPad's tabs from iPadOS 26: the height of their capsule. */
 export const MINI_PLAYER_BESIDE_HEIGHT = 62;
 /** What a window narrower than the bar keeps on each side of it. */
