@@ -10,6 +10,7 @@ import i18n from "i18next";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { createContext } from "react";
 import { initReactI18next } from "react-i18next";
+import { Keyboard } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -510,6 +511,24 @@ describe("a text", () => {
     expect(mockRequestTVFocus.mock.calls.at(-1)?.[0].props.testID).toBe(
       "setting-openSubtitlesApiKey",
     );
+  });
+
+  // Android gives the focus of a field that lets go to the first row in sight.
+  it("hands the focus to its row before the keyboard of Android TV closes", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    const order: string[] = [];
+    const dismiss = jest
+      .spyOn(Keyboard, "dismiss")
+      .mockImplementation(() => void order.push("keyboard"));
+    await show();
+    await press("openSubtitlesApiKey");
+    expect(field().props.submitBehavior).toBe("submit");
+    mockRequestTVFocus.mockImplementationOnce((view) =>
+      order.push(view.props.testID),
+    );
+    await fireEvent(field(), "submitEditing");
+    expect(order).toEqual(["setting-openSubtitlesApiKey", "keyboard"]);
+    dismiss.mockRestore();
   });
 
   // Android ends the editing and hides the keyboard, then the field goes.

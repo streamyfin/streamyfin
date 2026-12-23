@@ -25,6 +25,7 @@ const Field = ({
   placeholder,
   ink,
   onChange,
+  onLeave,
   onDone,
 }: {
   readonly testID: string;
@@ -34,6 +35,8 @@ const Field = ({
   readonly placeholder?: string;
   readonly ink: TVRowInk;
   readonly onChange: (next: string) => void;
+  /** Android TV: takes the focus from the field, which is about to go. */
+  readonly onLeave: () => void;
   readonly onDone: () => void;
 }) => {
   const { text, setDraft, commit } = useTextDraft({
@@ -47,15 +50,16 @@ const Field = ({
   };
   // Back closes the keyboard of Android TV and leaves the field focused, with
   // no end of editing: the row would keep a field nothing types in.
-  const latestFinish = useRef(finish);
+  const latest = useRef({ finish, onLeave });
   useLayoutEffect(() => {
-    latestFinish.current = finish;
+    latest.current = { finish, onLeave };
   });
   useEffect(() => {
     if (Platform.OS !== "android") return;
-    const hidden = Keyboard.addListener("keyboardDidHide", () =>
-      latestFinish.current(),
-    );
+    const hidden = Keyboard.addListener("keyboardDidHide", () => {
+      latest.current.onLeave();
+      latest.current.finish();
+    });
     return () => hidden.remove();
   }, []);
 
@@ -66,6 +70,13 @@ const Field = ({
       value={text}
       onChangeText={setDraft}
       onEndEditing={finish}
+      {...(Platform.OS === "android" && {
+        submitBehavior: "submit",
+        onSubmitEditing: () => {
+          onLeave();
+          Keyboard.dismiss();
+        },
+      })}
       secureTextEntry={secret}
       placeholder={placeholder}
       placeholderTextColor={ink.color}
@@ -136,6 +147,9 @@ export const TVTextRow = ({
                 placeholder={placeholder}
                 ink={ink}
                 onChange={onChange}
+                // Android gives the focus of a field that lets go, or goes, to
+                // the first row in sight: it lit up until this one had it back.
+                onLeave={() => requestTVFocus(rowRef.current)}
                 onDone={() => setTyping(false)}
               />
             )
