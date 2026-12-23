@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type FC, memo, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Image } from "@/components/common/ServerImage";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -35,6 +41,9 @@ export const InSceneOverlay: FC<InSceneOverlayProps> = memo(
     const typography = useScaledTVTypography();
     const insets = useSafeAreaInsets();
     const safeInsets = useControlsSafeAreaInsets();
+    // Tablets get the larger panel: the phone sizes read too small there.
+    const { width, height } = useWindowDimensions();
+    const tablet = !Platform.isTV && Math.min(width, height) >= 600;
     const shown = visible && !!timeline && (showControls || !isPlaying);
     const [people, setPeople] = useState<InScenePerson[]>([]);
 
@@ -62,20 +71,33 @@ export const InSceneOverlay: FC<InSceneOverlayProps> = memo(
         };
     const nameStyle = Platform.isTV
       ? [styles.name, { fontSize: typography.body }]
-      : styles.name;
+      : tablet
+        ? [styles.name, styles.nameTablet]
+        : styles.name;
     const roleStyle = Platform.isTV
       ? [styles.role, { fontSize: typography.callout }]
-      : styles.role;
+      : tablet
+        ? [styles.role, styles.roleTablet]
+        : styles.role;
     const titleStyle = Platform.isTV
       ? [styles.title, { fontSize: typography.callout }]
-      : styles.title;
+      : tablet
+        ? [styles.title, styles.titleTablet]
+        : styles.title;
     const imageSize = Platform.isTV
       ? IN_SCENE_IMAGE_SIZE * 1.5
-      : IN_SCENE_IMAGE_SIZE;
+      : tablet
+        ? IN_SCENE_IMAGE_SIZE * 1.3
+        : IN_SCENE_IMAGE_SIZE;
+    const boxStyle = Platform.isTV
+      ? styles.boxTV
+      : tablet
+        ? styles.boxTablet
+        : styles.box;
 
     return (
       <View style={[styles.container, containerStyle]} pointerEvents='none'>
-        <View style={Platform.isTV ? styles.boxTV : styles.box}>
+        <View style={boxStyle}>
           <Text style={titleStyle}>{t("player.menu.in_scene")}</Text>
           {people.length === 0 ? (
             <Text style={roleStyle}>{t("player.no_one_in_scene")}</Text>
@@ -105,7 +127,7 @@ export const InSceneOverlay: FC<InSceneOverlayProps> = memo(
                     />
                   )}
                 </View>
-                <View style={styles.text}>
+                <View style={[styles.text, tablet && styles.textTablet]}>
                   <Text style={nameStyle} numberOfLines={1}>
                     {person.name}
                   </Text>
@@ -139,6 +161,14 @@ const styles = StyleSheet.create({
     gap: 8,
     maxWidth: 260,
   },
+  boxTablet: {
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+    maxWidth: 380,
+  },
   boxTV: {
     backgroundColor: "rgba(0, 0, 0, 0.6)",
     borderRadius: 12,
@@ -166,13 +196,25 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     flexShrink: 1,
   },
+  textTablet: {
+    marginLeft: 12,
+  },
   name: {
     color: "white",
     fontSize: 13,
     fontWeight: "600",
   },
+  nameTablet: {
+    fontSize: 17,
+  },
   role: {
     color: "rgba(255, 255, 255, 0.6)",
     fontSize: 11,
+  },
+  roleTablet: {
+    fontSize: 14,
+  },
+  titleTablet: {
+    fontSize: 14,
   },
 });

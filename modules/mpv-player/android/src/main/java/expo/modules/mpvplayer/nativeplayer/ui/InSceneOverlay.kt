@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,11 +19,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,7 +33,8 @@ import expo.modules.mpvplayer.nativeplayer.XRayPersonRecord
 
 /**
  * The In scene panel where the touch player draws it: top right, clear of the bars, across from the technical info.
- * Shown while the controls are, or while paused, as the X-Ray plugin's web overlay is.
+ * Shown while the controls are, or while paused, as the X-Ray plugin's web overlay is. Information only: it takes no
+ * touches, so taps on it reach the player and toggle the controls. Tablets get the larger panel.
  */
 @Composable
 fun InSceneLayer(viewModel: PlayerViewModel) {
@@ -48,14 +47,7 @@ fun InSceneLayer(viewModel: PlayerViewModel) {
             .padding(top = 64.dp, end = 16.dp),
         contentAlignment = Alignment.TopEnd
     ) {
-        InSceneOverlay(
-            viewModel = viewModel,
-            // A tap closes it, and the layers under the card no longer get the touch (a double tap there seeked).
-            modifier = Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { viewModel.showInScene = false }
-        )
+        InSceneOverlay(viewModel = viewModel, large = LocalConfiguration.current.smallestScreenWidthDp >= 600)
     }
 }
 
@@ -64,40 +56,41 @@ fun InSceneLayer(viewModel: PlayerViewModel) {
  * first. Shared by the touch player and the TV status layer, which scales it up for viewing distance.
  */
 @Composable
-fun InSceneOverlay(viewModel: PlayerViewModel, modifier: Modifier = Modifier) {
+fun InSceneOverlay(viewModel: PlayerViewModel, modifier: Modifier = Modifier, large: Boolean = false) {
     val people = viewModel.peopleInScene(viewModel.displayPosition)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(if (large) 14.dp else 10.dp))
             .background(Color.Black.copy(alpha = 0.7f))
-            .padding(10.dp)
-            .widthIn(max = 260.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(if (large) 16.dp else 10.dp)
+            .widthIn(max = if (large) 380.dp else 260.dp),
+        verticalArrangement = Arrangement.spacedBy(if (large) 12.dp else 8.dp)
     ) {
         Text(
             text = viewModel.strings.get("inScene", "In scene"),
             color = Color.White.copy(alpha = 0.6f),
             fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp
+            fontSize = if (large) 15.sp else 12.sp
         )
         if (people.isEmpty()) {
             Text(
                 text = viewModel.strings.get("noOneInScene", "No one recognized in this scene"),
                 color = Color.White.copy(alpha = 0.8f),
-                fontSize = 12.sp
+                fontSize = if (large) 15.sp else 12.sp
             )
         } else {
-            people.forEach { InScenePersonRow(it) }
+            people.forEach { InScenePersonRow(it, large) }
         }
     }
 }
 
 @Composable
-private fun InScenePersonRow(person: XRayPersonRecord) {
+private fun InScenePersonRow(person: XRayPersonRecord, large: Boolean) {
+    val imageSize = if (large) 52.dp else 32.dp
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(imageSize)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
@@ -106,18 +99,18 @@ private fun InScenePersonRow(person: XRayPersonRecord) {
                 Icons.Default.Person,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(imageSize * 0.55f)
             )
             if (!person.imageUrl.isNullOrBlank()) {
-                RemoteImage(url = person.imageUrl, modifier = Modifier.size(32.dp))
+                RemoteImage(url = person.imageUrl, modifier = Modifier.size(imageSize))
             }
         }
-        Column(modifier = Modifier.padding(start = 8.dp)) {
+        Column(modifier = Modifier.padding(start = if (large) 12.dp else 8.dp)) {
             Text(
                 text = person.name,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = if (large) 17.sp else 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -125,7 +118,7 @@ private fun InScenePersonRow(person: XRayPersonRecord) {
                 Text(
                     text = it,
                     color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 11.sp,
+                    fontSize = if (large) 14.sp else 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

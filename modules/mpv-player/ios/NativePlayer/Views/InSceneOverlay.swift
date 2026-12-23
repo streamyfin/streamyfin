@@ -17,6 +17,8 @@ struct InSceneLayer: View {
 			}
 			.padding(.top, 56)
 			.padding(.trailing, 24)
+			// Information only, like the technical info: taps reach the video and toggle the controls.
+			.allowsHitTesting(false)
 			.transition(.opacity)
 		}
 	}
@@ -24,21 +26,29 @@ struct InSceneLayer: View {
 
 /// Who is on screen, from the X-Ray plugin's timeline: each person's headshot, name and character, leading roles
 /// first. Shared by the iOS touch chrome and the tvOS status layer, which scales it up for viewing distance.
+/// On iPad (regular width) everything is drawn larger, as the phone sizes read too small on a big screen.
 struct InSceneOverlay: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var time: PlaybackTimeModel
 
-	private static let imageSize: CGFloat = 32
+	#if os(iOS)
+	@Environment(\.horizontalSizeClass) private var sizeClass
+	private var large: Bool { sizeClass == .regular }
+	#else
+	private let large = false
+	#endif
+
+	private var imageSize: CGFloat { large ? 52 : 36 }
 
 	var body: some View {
 		let people = viewModel.peopleInScene(at: time.displayPosition)
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: large ? 12 : 8) {
 			Text(viewModel.str("inScene", "In scene"))
-				.font(.caption.weight(.semibold))
+				.font((large ? Font.subheadline : .caption).weight(.semibold))
 				.foregroundStyle(.white.opacity(0.6))
 			if people.isEmpty {
 				Text(viewModel.str("noOneInScene", "No one recognized in this scene"))
-					.font(.caption)
+					.font(large ? .body : .caption)
 					.foregroundStyle(.white.opacity(0.8))
 			} else {
 				ForEach(people.indices, id: \.self) { index in
@@ -47,27 +57,24 @@ struct InSceneOverlay: View {
 			}
 		}
 		.foregroundStyle(.white)
-		.padding(10)
-		.frame(maxWidth: 260, alignment: .leading)
-		.background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
-		#if os(iOS)
-		.onTapGesture { viewModel.showInScene = false }
-		#endif
+		.padding(large ? 16 : 10)
+		.frame(maxWidth: large ? 380 : 260, alignment: .leading)
+		.background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: large ? 14 : 10))
 		.animation(.easeInOut(duration: 0.2), value: people.map(\.name))
 	}
 
 	private func row(_ person: XRayPersonRecord) -> some View {
-		HStack(spacing: 8) {
+		HStack(spacing: large ? 12 : 8) {
 			headshot(person)
-				.frame(width: Self.imageSize, height: Self.imageSize)
+				.frame(width: imageSize, height: imageSize)
 				.clipShape(Circle())
-			VStack(alignment: .leading, spacing: 1) {
+			VStack(alignment: .leading, spacing: large ? 2 : 1) {
 				Text(person.name)
-					.font(.footnote.weight(.semibold))
+					.font((large ? Font.body : .subheadline).weight(.semibold))
 					.lineLimit(1)
 				if let role = person.role, !role.isEmpty {
 					Text(role)
-						.font(.caption2)
+						.font(large ? .subheadline : .footnote)
 						.foregroundStyle(.white.opacity(0.6))
 						.lineLimit(1)
 				}
@@ -90,7 +97,7 @@ struct InSceneOverlay: View {
 			.fill(.white.opacity(0.15))
 			.overlay(
 				Image(systemName: "person.fill")
-					.font(.system(size: 14))
+					.font(.system(size: imageSize * 0.45))
 					.foregroundStyle(.white.opacity(0.6))
 			)
 	}
