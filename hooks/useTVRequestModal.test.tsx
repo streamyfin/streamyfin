@@ -1,0 +1,318 @@
+// Spec for the TV request sheet and its lists, app/(auth)/tv-request-modal and
+// tv-option-modal, on real routes. It lives here rather than next to them
+// because Expo Router turns every file under app/ into a route.
+import { Stack } from "expo-router";
+import {
+  act,
+  fireEvent,
+  renderRouter,
+  screen,
+  waitFor,
+} from "expo-router/testing-library";
+import { Provider } from "jotai";
+import { Text } from "react-native";
+import TVOptionModal from "@/app/(auth)/tv-option-modal";
+import TVRequestModalPage from "@/app/(auth)/tv-request-modal";
+import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { useTVRequestModal } from "@/hooks/useTVRequestModal";
+import { userAtom } from "@/providers/JellyfinProvider";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  backdropCount,
+  cardAround,
+  openRoutes,
+  preferredCards,
+  pressMenu,
+  SignInRedirect,
+} from "@/test-utils/tvModalRoutes";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
+import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
+import { MediaType } from "@/utils/seerr/types";
+import { store } from "@/utils/store";
+
+// The unit config maps expo-router to a stub with no navigators, and this
+// spec renders real routes: it takes the package itself, which loads in Jest.
+jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
+
+jest.mock("@/constants/TVTypography", () => ({
+  useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 18 }),
+}));
+
+// The barrel carries every TV component, down to the players. The sheets only
+// take these, which stay real.
+jest.mock("@/components/tv", () => ({
+  TVButton: jest.requireActual("@/components/tv/TVButton").TVButton,
+  TVOptionCard: jest.requireActual("@/components/tv/TVOptionCard").TVOptionCard,
+  TVOptionSelector: jest.requireActual("@/components/tv/TVOptionSelector")
+    .TVOptionSelector,
+}));
+
+const mockRequestMedia = jest.fn();
+const mockSeerr = {
+  // May request for others, so the sheet offers the user as well.
+  seerrUser: { id: 1, displayName: "Admin", permissions: 2 },
+  seerrApi: {
+    service: async () => [{ id: 0, name: "Radarr", isDefault: true }],
+    serviceDetails: async () => ({
+      server: { activeProfileId: 2, activeDirectory: "/films", activeTags: [] },
+      profiles: [
+        { id: 1, name: "SD" },
+        { id: 2, name: "HD" },
+        { id: 3, name: "UHD" },
+      ],
+      rootFolders: [
+        { id: 1, path: "/films" },
+        { id: 2, path: "/archive" },
+      ],
+      tags: [],
+    }),
+    user: async () => [
+      { id: 1, displayName: "Admin" },
+      { id: 2, displayName: "Guest" },
+    ],
+  },
+  requestMedia: mockRequestMedia,
+};
+jest.mock("@/hooks/useSeerr", () => ({ useSeerr: () => mockSeerr }));
+
+const REQUEST = "(auth)/tv-request-modal";
+const LIST = "(auth)/tv-option-modal";
+
+const PROFILE = "seerr.quality_profile";
+const FOLDER = "seerr.root_folder";
+const USER = "seerr.request_as";
+
+/** Stands for the title's page, and for any other page that opens a list. */
+function TitlePage() {
+  const { showRequestModal } = useTVRequestModal();
+  const { showOptions } = useTVOptionModal();
+  return (
+    <>
+      <Text
+        onPress={() =>
+          showRequestModal({
+            requestBody: { mediaId: 1, mediaType: MediaType.MOVIE },
+            title: "Movie",
+            id: 1,
+            mediaType: MediaType.MOVIE,
+            onRequested: () => {},
+          })
+        }
+      >
+        Request
+      </Text>
+      <Text
+        onPress={() =>
+          showOptions({
+            title: "Audio",
+            options: ["English", "French"].map((label) => ({
+              label,
+              value: label,
+              selected: label === "French",
+            })),
+            onSelect: () => {},
+          })
+        }
+      >
+        Open audio
+      </Text>
+    </>
+  );
+}
+
+const renderApp = () =>
+  renderRouter({
+    _layout: () => (
+      <Provider store={store}>
+        <QueryWrapper>
+          <SignInRedirect />
+          <Stack>
+            <Stack.Screen
+              name={REQUEST}
+              options={{ presentation: "transparentModal" }}
+            />
+            <Stack.Screen
+              name={LIST}
+              options={{ presentation: "transparentModal" }}
+            />
+          </Stack>
+        </QueryWrapper>
+      </Provider>
+    ),
+    index: TitlePage,
+    login: () => <Text>Sign in</Text>,
+    [REQUEST]: TVRequestModalPage,
+    [LIST]: TVOptionModal,
+  });
+
+/** Presses a label, then waits for what it brings up. */
+const press = async (label: string, brings?: string) => {
+  await fireEvent.press(screen.getByText(label));
+  if (brings) await screen.findByText(brings);
+};
+
+const start = async (OS: "ios" | "android") => {
+  stubReactNative({ OS, isTV: true });
+  store.set(userAtom, { Id: "viewer" });
+  return renderApp();
+};
+
+const openRequestOn = async (OS: "ios" | "android") => {
+  const app = await start(OS);
+  await press("Request", PROFILE);
+  expect(openRoutes(app)).toEqual(["index", REQUEST]);
+  return app;
+};
+
+const send = async () => {
+  await press("seerr.request_button");
+  return mockRequestMedia.mock.calls.at(-1)?.[1];
+};
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  store.set(tvRequestModalAtom, null);
+  store.set(tvOptionModalAtom, null);
+});
+
+// tvOS hands Menu to the top screen, never to JavaScript: a list drawn inside
+// the request's own route closed the whole request with it, and never took
+// the focus from the rows behind it.
+describe("the request sheet on Apple TV", () => {
+  test.each([
+    [PROFILE, "UHD"],
+    [FOLDER, "/archive"],
+    [USER, "Guest"],
+  ])(
+    "Menu leaves the %s list first, back on its row, then the request",
+    async (row, option) => {
+      const app = await openRequestOn("ios");
+      await press(row, option);
+      expect(openRoutes(app)).toEqual(["index", REQUEST, LIST]);
+
+      await pressMenu();
+      expect(openRoutes(app)).toEqual(["index", REQUEST]);
+      expect(screen.queryByText(option)).toBeNull();
+      expect(preferredCards()).toEqual([row]);
+      expect(store.get(tvRequestModalAtom)).not.toBeNull();
+
+      await pressMenu();
+      expect(openRoutes(app)).toEqual(["index"]);
+      expect(store.get(tvRequestModalAtom)).toBeNull();
+    },
+  );
+
+  test("the picks come back to the request and leave with it", async () => {
+    const app = await openRequestOn("ios");
+    await press(PROFILE, "UHD");
+    await press("UHD");
+    expect(openRoutes(app)).toEqual(["index", REQUEST]);
+    expect(screen.getByText("UHD")).toBeTruthy();
+
+    await press(FOLDER, "/archive");
+    await press("/archive");
+    expect(preferredCards()).toEqual([FOLDER]);
+
+    // A list left with Menu changes nothing that was picked.
+    await press(PROFILE, "SD");
+    await pressMenu();
+
+    expect(await send()).toMatchObject({
+      mediaId: 1,
+      profileId: 3,
+      rootFolder: "/archive",
+    });
+  });
+
+  // Two routes, one backdrop: a second one darkened the page again.
+  test("an open list does not dim the page twice", async () => {
+    await openRequestOn("ios");
+    expect(backdropCount()).toBe(1);
+
+    await press(PROFILE, "UHD");
+    expect(backdropCount()).toBe(1);
+  });
+
+  // The answer closes the top route: a list opened meanwhile would have been
+  // the one to go, and the request would have stayed up, spent.
+  test("no list opens over a request that is on its way", async () => {
+    let answer = () => {};
+    mockRequestMedia.mockImplementationOnce(
+      (_title, _body, onSuccess: () => void) =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            onSuccess();
+            resolve();
+          };
+        }),
+    );
+    const app = await openRequestOn("ios");
+    // Not fireEvent: it waits for what the press starts, here until the answer.
+    await act(async () => {
+      cardAround("seerr.request_button").props.onClick({ eventType: "select" });
+    });
+    expect(mockRequestMedia).toHaveBeenCalledTimes(1);
+    await press(PROFILE);
+    expect(openRoutes(app)).toEqual(["index", REQUEST]);
+
+    await act(async () => answer());
+    expect(openRoutes(app)).toEqual(["index"]);
+  });
+
+  // The redirect replaces the top route only: the request stayed in the stack
+  // under the sign-in page.
+  test("the session ending over an open list takes the request away too", async () => {
+    const app = await openRequestOn("ios");
+    await press(PROFILE, "UHD");
+    expect(openRoutes(app)).toEqual(["index", REQUEST, LIST]);
+
+    await act(async () => store.set(userAtom, null));
+
+    expect(openRoutes(app)).toEqual(["index", "login"]);
+    expect(store.get(tvRequestModalAtom)).toBeNull();
+  });
+});
+
+describe("a list opened from a page", () => {
+  // tvOS ignores a card asking for the focus in a modal route and takes the
+  // first one it can: the list opened on its first option instead.
+  test("only the current pick can take the focus on Apple TV, until it has it", async () => {
+    await start("ios");
+    await press("Open audio", "French");
+
+    const canFocus = () =>
+      ["English", "French"].filter(
+        (label) => cardAround(label).props.focusable !== false,
+      );
+    expect(canFocus()).toEqual(["French"]);
+
+    await fireEvent(cardAround("French"), "focus");
+    expect(canFocus()).toEqual(["English", "French"]);
+  });
+
+  test("dims the page itself, and leaves it alone when the session ends", async () => {
+    const app = await start("ios");
+    await press("Open audio", "French");
+    expect(backdropCount()).toBe(1);
+
+    await act(async () => store.set(userAtom, null));
+    expect(openRoutes(app)).toEqual(["index", "login"]);
+  });
+});
+
+// Back reaches JavaScript there, and a closed modal route leaves nothing
+// focused: the lists stay inside the sheet.
+test("on Android TV a list opens inside the request and its pick is kept", async () => {
+  const app = await openRequestOn("android");
+  await press(PROFILE, "UHD");
+  expect(openRoutes(app)).toEqual(["index", REQUEST]);
+
+  await press("UHD");
+  await waitFor(() => expect(screen.queryByText("SD")).toBeNull());
+  expect(await send()).toMatchObject({ profileId: 3 });
+});

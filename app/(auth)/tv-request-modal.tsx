@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import {
   Animated,
   Easing,
+  Platform,
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
@@ -20,6 +21,7 @@ import type { TVOptionItem } from "@/components/tv/TVOptionSelector";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { canRequestForOthers, requestTagIds } from "@/utils/seerr/requests";
 import { rootFolderLabel } from "@/utils/seerr/rootFolder";
@@ -32,6 +34,13 @@ import type {
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
 
+const REQUEST_ROUTE = "(auth)/tv-request-modal";
+// Wide enough for a path.
+const FOLDER_CARD_WIDTH = 280;
+
+type Selector = "profile" | "folder" | "user";
+
+// Its lists are covered by hooks/useTVRequestModal.test.tsx.
 export default function TVRequestModalPage() {
   const typography = useScaledTVTypography();
   const router = useRouter();
@@ -49,9 +58,10 @@ export default function TVRequestModalPage() {
   >({});
   const forOthers = canRequestForOthers(seerrUser?.permissions ?? 0);
 
-  const [activeSelector, setActiveSelector] = useState<
-    "profile" | "folder" | "user" | null
-  >(null);
+  const [activeSelector, setActiveSelector] = useState<Selector | null>(null);
+  // The row the focus comes back to once its list is gone.
+  const [focusRow, setFocusRow] = useState<Selector>("profile");
+  const { showOptions } = useTVOptionModal();
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -273,6 +283,45 @@ export default function TVRequestModalPage() {
     [defaultTags],
   );
 
+  const openSelector = (selector: Selector) => {
+    // The answer to a request on its way closes the top route, this one only
+    // while no list lies over it.
+    if (!submission.start()) return;
+    submission.finish();
+    setFocusRow(selector);
+    // Back reaches JavaScript on Android TV, where a closed modal route would
+    // also leave nothing focused: the lists open inside the sheet there.
+    if (Platform.OS !== "ios") {
+      setActiveSelector(selector);
+      return;
+    }
+    // Menu closes the top route whole on Apple TV, without asking JavaScript,
+    // so a list takes a route of its own over this one.
+    if (selector === "profile") {
+      showOptions({
+        title: t("seerr.quality_profile"),
+        options: qualityProfileOptions,
+        onSelect: handleProfileChange,
+        over: REQUEST_ROUTE,
+      });
+    } else if (selector === "folder") {
+      showOptions({
+        title: t("seerr.root_folder"),
+        options: rootFolderOptions,
+        onSelect: handleFolderChange,
+        cardWidth: FOLDER_CARD_WIDTH,
+        over: REQUEST_ROUTE,
+      });
+    } else {
+      showOptions({
+        title: t("seerr.request_as"),
+        options: userOptions,
+        onSelect: handleUserChange,
+        over: REQUEST_ROUTE,
+      });
+    }
+  };
+
   // One request at a time, and none closing a screen once this sheet is gone.
   const handleRequest = useCallback(async () => {
     if (!modalState) return;
@@ -361,19 +410,21 @@ export default function TVRequestModalPage() {
                   <TVRequestOptionRow
                     label={t("seerr.quality_profile")}
                     value={selectedProfileName}
-                    onPress={() => setActiveSelector("profile")}
-                    hasTVPreferredFocus
+                    onPress={() => openSelector("profile")}
+                    hasTVPreferredFocus={focusRow === "profile"}
                   />
                   <TVRequestOptionRow
                     label={t("seerr.root_folder")}
                     value={selectedFolderName}
-                    onPress={() => setActiveSelector("folder")}
+                    onPress={() => openSelector("folder")}
+                    hasTVPreferredFocus={focusRow === "folder"}
                   />
                   {forOthers && (
                     <TVRequestOptionRow
                       label={t("seerr.request_as")}
                       value={selectedUserName}
-                      onPress={() => setActiveSelector("user")}
+                      onPress={() => openSelector("user")}
+                      hasTVPreferredFocus={focusRow === "user"}
                     />
                   )}
 
@@ -436,7 +487,7 @@ export default function TVRequestModalPage() {
         onSelect={handleFolderChange}
         onClose={() => setActiveSelector(null)}
         cancelLabel={t("seerr.cancel")}
-        cardWidth={280}
+        cardWidth={FOLDER_CARD_WIDTH}
       />
       <TVOptionSelector
         visible={activeSelector === "user"}

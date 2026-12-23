@@ -5,6 +5,7 @@ import {
   Animated,
   Easing,
   FlatList,
+  Platform,
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
@@ -12,11 +13,16 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv";
+import { TV_PANEL_BACKING } from "@/constants/Colors";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
-import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
+import { useTVSheetEndsWithSession } from "@/hooks/useTVSheetEndsWithSession";
+import {
+  type TVOptionItem,
+  tvOptionModalAtom,
+} from "@/utils/atoms/tvOptionModal";
 import { deferToMicrotask } from "@/utils/deferToMicrotask";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -40,6 +46,10 @@ export default function TVOptionModal() {
   const typography = useScaledTVTypography();
 
   const [isReady, setIsReady] = useState(false);
+  // Neither way of asking for the focus works in a modal route on tvOS, where
+  // it goes to the first card it can. Only the current pick can take it there,
+  // until it has.
+  const [isFocusHeld, setIsFocusHeld] = useState(Platform.OS === "ios");
   const firstCardRef = useRef<ViewInstance>(null);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
@@ -136,14 +146,16 @@ export default function TVOptionModal() {
     return true;
   }, [handleClose]);
 
+  useTVSheetEndsWithSession(modalState?.over);
+
   // If no modal state, just go back (shouldn't happen in normal usage)
   if (!modalState) {
     return null;
   }
 
-  const { title, options } = modalState;
-  const scaledCardWidth = scaleSize(160);
-  const scaledCardHeight = scaleSize(75);
+  const { title, options, cardWidth = 160, cardHeight = 75, over } = modalState;
+  const scaledCardWidth = scaleSize(cardWidth);
+  const scaledCardHeight = scaleSize(cardHeight);
   const cardGap = scaleSize(12);
   // Every sheet is the same card strip. Past a few dozen options the plain
   // ScrollView becomes the problem — it mounts a Pressable and a focus
@@ -152,8 +164,30 @@ export default function TVOptionModal() {
   // cards, same layout; only the mounting strategy differs.
   const shouldVirtualize = options.length > VIRTUALIZE_ABOVE;
 
+  const renderCard = (option: TVOptionItem, index: number) => (
+    <TVOptionCard
+      key={index}
+      ref={index === initialSelectedIndex ? firstCardRef : undefined}
+      label={option.label}
+      sublabel={option.sublabel}
+      selected={option.selected}
+      hasTVPreferredFocus={index === initialSelectedIndex}
+      focusable={!isFocusHeld || index === initialSelectedIndex}
+      onFocus={isFocusHeld ? () => setIsFocusHeld(false) : undefined}
+      onPress={() => handleSelect(option.value)}
+      width={scaledCardWidth}
+      height={scaledCardHeight}
+    />
+  );
+
   return (
-    <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
+    <Animated.View
+      style={[
+        styles.overlay,
+        !over && styles.backdrop,
+        { opacity: overlayOpacity },
+      ]}
+    >
       <Animated.View
         style={[
           styles.sheetContainer,
@@ -167,7 +201,7 @@ export default function TVOptionModal() {
             trapFocusDown
             trapFocusLeft
             trapFocusRight
-            style={styles.content}
+            style={[styles.content, !!over && styles.contentOver]}
           >
             <Text style={[styles.title, { fontSize: typography.callout }]}>
               {title}
@@ -195,22 +229,7 @@ export default function TVOptionModal() {
                   initialNumToRender={24}
                   windowSize={11}
                   removeClippedSubviews={false}
-                  renderItem={({ item, index }) => (
-                    <TVOptionCard
-                      ref={
-                        index === initialSelectedIndex
-                          ? firstCardRef
-                          : undefined
-                      }
-                      label={item.label}
-                      sublabel={item.sublabel}
-                      selected={item.selected}
-                      hasTVPreferredFocus={index === initialSelectedIndex}
-                      onPress={() => handleSelect(item.value)}
-                      width={scaledCardWidth}
-                      height={scaledCardHeight}
-                    />
-                  )}
+                  renderItem={({ item, index }) => renderCard(item, index)}
                 />
               ) : (
                 <ScrollView
@@ -219,23 +238,7 @@ export default function TVOptionModal() {
                   style={styles.scrollView}
                   contentContainerStyle={styles.scrollContent}
                 >
-                  {options.map((option, index) => (
-                    <TVOptionCard
-                      key={index}
-                      ref={
-                        index === initialSelectedIndex
-                          ? firstCardRef
-                          : undefined
-                      }
-                      label={option.label}
-                      sublabel={option.sublabel}
-                      selected={option.selected}
-                      hasTVPreferredFocus={index === initialSelectedIndex}
-                      onPress={() => handleSelect(option.value)}
-                      width={scaledCardWidth}
-                      height={scaledCardHeight}
-                    />
-                  ))}
+                  {options.map(renderCard)}
                 </ScrollView>
               ))}
           </TVFocusGuideView>
@@ -248,9 +251,9 @@ export default function TVOptionModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-end",
   },
+  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
   sheetContainer: {
     width: "100%",
   },
@@ -264,6 +267,8 @@ const styles = StyleSheet.create({
     paddingBottom: scaleSize(50),
     overflow: "visible",
   },
+  // Hides the part of the sheet a list lies over.
+  contentOver: { backgroundColor: TV_PANEL_BACKING },
   title: {
     fontWeight: "500",
     color: "rgba(255,255,255,0.6)",

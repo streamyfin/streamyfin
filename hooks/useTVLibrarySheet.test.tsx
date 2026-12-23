@@ -1,23 +1,30 @@
 // Spec for the TV library sheet's two routes, app/(auth)/tv-library-sheet-modal
 // and tv-library-list-modal, on real routes. It lives here rather than next to
 // them because Expo Router turns every file under app/ into a route.
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import {
   act,
   fireEvent,
   renderRouter,
   screen,
-  within,
 } from "expo-router/testing-library";
-import { Provider, useAtomValue } from "jotai";
+import { Provider } from "jotai";
 import { useEffect, useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { Text } from "react-native";
 import TVLibraryListModal from "@/app/(auth)/tv-library-list-modal";
 import TVLibrarySheetModal from "@/app/(auth)/tv-library-sheet-modal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { pressTVBack } from "@/test-utils/tvBackPress";
+import {
+  backdropCount,
+  cardAround,
+  openRoutes,
+  preferredCards,
+  pressMenu,
+  SignInRedirect,
+} from "@/test-utils/tvModalRoutes";
 import {
   type TVLibrarySheetGroup,
   tvLibrarySheetAtom,
@@ -99,15 +106,6 @@ function LibraryPage() {
   );
 }
 
-/** The app's own redirect, mounted above the screens as JellyfinProvider does. */
-function SignInRedirect() {
-  const user = useAtomValue(userAtom);
-  useEffect(() => {
-    if (!user) router.replace("/login");
-  }, [user]);
-  return null;
-}
-
 const renderApp = () =>
   renderRouter({
     _layout: () => (
@@ -131,47 +129,9 @@ const renderApp = () =>
     [LIST]: TVLibraryListModal,
   });
 
-type App = Awaited<ReturnType<typeof renderApp>>;
-
-const openRoutes = (app: App) =>
-  (app.getRouterState()?.routes[0]?.state?.routes ?? []).map(
-    (route) => route.name,
-  );
-
 const press = async (label: string) => {
   await fireEvent.press(screen.getByText(label));
   await act(async () => {});
-};
-
-/**
- * Menu on the Apple TV remote. UIKit takes the top screen away by itself and
- * the navigator only hears of it afterwards, so no back handler runs.
- */
-const pressMenu = async () => {
-  const top = screen.container
-    .queryAll((node) => typeof node.props.onDismissed === "function")
-    .at(-1);
-  await act(async () => {
-    top?.props.onDismissed({ nativeEvent: { dismissCount: 1 } });
-  });
-};
-
-/** The cards that ask for the focus, one per screen that is up, top one last. */
-const preferredCards = () =>
-  screen.container
-    .queryAll((node) => node.props.hasTVPreferredFocus === true)
-    .map(
-      (card) =>
-        within(card).getAllByText(/.+/, { includeHiddenElements: true })[0]
-          .props.children,
-    );
-
-/** The pressable a label sits in. */
-const card = (label: string) => {
-  let node = screen.getByText(label).parent;
-  while (node && node.props.focusable === undefined) node = node.parent;
-  if (!node) throw new Error(`No card around ${label}`);
-  return node;
 };
 
 const openSheetOn = async (OS: "ios" | "android", button: string) => {
@@ -212,12 +172,7 @@ describe("the library sheet on Apple TV", () => {
     await openSheetOn("ios", "Open filters");
     await press("Genres");
 
-    const backdrops = screen.container.queryAll(
-      (node) =>
-        StyleSheet.flatten(node.props.style)?.backgroundColor ===
-        "rgba(0, 0, 0, 0.5)",
-    );
-    expect(backdrops).toHaveLength(1);
+    expect(backdropCount()).toBe(1);
   });
 
   test("a list opens on its current pick", async () => {
@@ -234,10 +189,12 @@ describe("the library sheet on Apple TV", () => {
     await press("Order");
 
     const canFocus = () =>
-      ["Name", "Date"].filter((label) => card(label).props.focusable !== false);
+      ["Name", "Date"].filter(
+        (label) => cardAround(label).props.focusable !== false,
+      );
     expect(canFocus()).toEqual(["Name"]);
 
-    await fireEvent(card("Name"), "focus");
+    await fireEvent(cardAround("Name"), "focus");
     expect(canFocus()).toEqual(["Name", "Date"]);
   });
 

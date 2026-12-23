@@ -27,6 +27,9 @@ jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => mockRouter,
 }));
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
 /** The sheet's back and menu handler, as it last handed it over. */
 let mockBackPress: () => boolean | null | undefined = () => false;
 jest.mock("@/hooks/useTVBackPress", () => ({
