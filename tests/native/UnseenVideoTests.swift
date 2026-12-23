@@ -80,6 +80,28 @@ enum UnseenVideoTests {
         expect(video.nothingToPlay(), true, "a silent file that inherited the off track is opened again with its video")
         expect(video.isOff, false, "and the track is on")
         expect(video.nothingToPlay(), false, "a file with nothing to play either way fails the second time")
+        // The picture can be seen again after mpv gave up on the file but before
+        // its END_FILE is handled: the track is on by then, the file still failed
+        // for having opened with it off.
+        video = opened()
+        _ = video.hidden(videoSelected: true, audioSelected: true)
+        video.loadRequested(videoAtHand: true)
+        expect(video.shown(), true, "seen again before the silent file's failure is handled")
+        expect(video.nothingToPlay(), true, "the silent file is still opened again with its video")
+        expect(video.nothingToPlay(), false, "once")
+        // The other way round: a file that opened with its track on gains
+        // nothing from a second open, and its track is still off in mpv.
+        video = opened()
+        _ = video.hidden(videoSelected: true, audioSelected: true)
+        expect(video.nothingToPlay(), false, "a file loaded with its track on is not opened again")
+        expect(video.shown(), true, "and its track, off since, still comes on once seen")
+        // Only the current load counts.
+        video = opened()
+        _ = video.hidden(videoSelected: true, audioSelected: true)
+        video.loadRequested(videoAtHand: true)
+        _ = video.shown()
+        video.loadRequested(videoAtHand: true)
+        expect(video.nothingToPlay(), false, "the next file, loaded with the track on, is not opened again")
         expect(opened(keepsDeselectedVideo: false).isOff, false, "an mpv without the option never has the track off")
 
         // A layer flushed while paused holds no frame, and mpv sends none until play.

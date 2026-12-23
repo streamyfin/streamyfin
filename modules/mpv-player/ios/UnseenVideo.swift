@@ -35,6 +35,10 @@ struct UnseenVideo {
     /// track selection across files, so a file loaded meanwhile opens with no
     /// video, and comes on when the picture can be seen.
     private(set) var isOff = false
+    /// The current load was handed to mpv with the track off. Kept apart from
+    /// `isOff`: the picture can be seen again, and the track be on, before the
+    /// failure of a silent file is handled.
+    private var loadedOff = false
 
     init(keepsDeselectedVideo: Bool) {
         self.keepsDeselectedVideo = keepsDeselectedVideo
@@ -56,9 +60,10 @@ struct UnseenVideo {
     mutating func loadRequested(videoAtHand: Bool) -> Bool {
         self.videoAtHand = videoAtHand
         opened = false
-        guard isOff, !videoAtHand else { return false }
-        isOff = false
-        return true
+        let selectsVideoFirst = isOff && !videoAtHand
+        if selectsVideoFirst { isOff = false }
+        loadedOff = isOff
+        return selectsVideoFirst
     }
 
     /// A playback restart of the current load. True for its first, which ends
@@ -78,10 +83,13 @@ struct UnseenVideo {
     }
 
     /// mpv found nothing to play in the current load. True: the file has no sound
-    /// and inherited the track turned off, so select the video and open it again.
+    /// and inherited the track turned off, so select the video and open it again,
+    /// once.
     mutating func nothingToPlay() -> Bool {
-        defer { isOff = false }
-        return isOff
+        guard loadedOff else { return false }
+        loadedOff = false
+        isOff = false
+        return true
     }
 
     /// The picture can be seen again. True: select the video track again.
