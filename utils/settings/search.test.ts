@@ -93,10 +93,28 @@ describe("the search of the settings", () => {
     expect(found(query, { texts })).toContain(row);
   });
 
-  it("takes a hyphen for a space", () => {
-    expect(found("auto play")).toContain("autoPlayNextEpisode");
-    expect(found("auto-play")).toContain("autoPlayNextEpisode");
+  it.each([
+    ["auto play", "Auto-play"],
+    ["auto-play", "Auto-play"],
+    ["autoplay", "Auto-play"],
+    ["auto-play", "Autoplay"],
+    ["auto-play", "Auto play"],
+    ["dont", "Don't play"],
+    ["don’t", "Don't play"],
+    ["play don't", "Don't play"],
+  ])("takes %s for %s", (query, title) => {
+    expect(found(query, { texts: { [SIZE]: title } })).toContain(
+      "subtitleSize",
+    );
   });
+
+  // Cut at its hyphen, "wi" and "fi" are in half of the texts.
+  it.each(["wifi", "wi-fi", "Wi-Fi", "home network", "ssid"])(
+    "finds the home networks alone by %s",
+    (query) => {
+      expect(found(query)).toEqual(["local-network"]);
+    },
+  );
 
   it.each(["", "   ", "s", " s ", "l'", "-", "é", "앱"])(
     "looks for nothing with %p",

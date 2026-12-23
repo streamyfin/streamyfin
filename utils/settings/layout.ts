@@ -129,6 +129,7 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   },
   "local-network": {
     titleKey: "home.settings.network.local_network",
+    searchKey: "home.settings.search.words.local_network",
     kind: "link",
     platforms: phoneOnly("A TV does not move between networks"),
   },
