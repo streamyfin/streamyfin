@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import expo.modules.kotlin.Promise
 import org.junit.After
@@ -9,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -66,6 +68,12 @@ class NativePlayerSessionLateDataTest {
         MpvOwnership.release(previousPlayer)
         PlayerTestLooper.run()
         assertEquals(MpvOwnership.Owner.NATIVE_SESSION, MpvOwnership.owner)
+    }
+
+    /** Robolectric lays out no window, so it never creates the surface a stream waits for. */
+    private fun createTheSurface() {
+        session.surfaceCreated(SurfaceView(RuntimeEnvironment.getApplication()).holder)
+        PlayerTestLooper.run()
     }
 
     @Test
@@ -127,8 +135,33 @@ class NativePlayerSessionLateDataTest {
         viewModel.updateNextEpisode(NextEpisodeRecord().apply { itemId = "second" })
         viewModel.playNextEpisodeNow()
         startTheEngine()
+        createTheSurface()
         viewModel.playNextEpisodeNow()
         assertEquals(2, emitted.count { it == "onNextEpisodeRequested" })
+    }
+
+    // The engine can be up before its surface, and the stream still waits then: JS refuses this tap as well.
+    @Test
+    fun aNextEpisodeTappedBeforeTheSurfaceIsReadyCanBeTappedAgain() {
+        startTheEngine()
+        viewModel.updateNextEpisode(NextEpisodeRecord().apply { itemId = "second" })
+        viewModel.playNextEpisodeNow()
+        createTheSurface()
+        viewModel.playNextEpisodeNow()
+        assertEquals(2, emitted.count { it == "onNextEpisodeRequested" })
+    }
+
+    // The same episode loaded again, for another audio track: a countdown the user cancelled stays cancelled.
+    @Test
+    fun aReloadOfTheEpisodeKeepsItsCountdownCancelled() {
+        startTheEngine()
+        createTheSurface()
+        viewModel.updateNextEpisode(NextEpisodeRecord().apply { itemId = "second"; countdownSeconds = 30.0 })
+        viewModel.cancelNextEpisodeCountdown()
+        session.load(config("first"))
+        PlayerTestLooper.run()
+        viewModel.onPlaybackEnded()
+        assertEquals(0, emitted.count { it == "onNextEpisodeRequested" })
     }
 
     // No engine will load what comes next: the error stays, rather than a spinner nothing ends.
