@@ -629,13 +629,8 @@ public class BackgroundDownloaderModule: Module {
   // MARK: Reported by the session
   // Called on the URLSession delegate queue; each hops onto stateQueue before touching state.
 
-  /// The status of an answer that is not the file: its body is an error page, and the session
-  /// reports it as a download all the same.
-  private static func refusal(of task: URLSessionTask) -> Int? {
-    guard let status = (task.response as? HTTPURLResponse)?.statusCode,
-      !(200...299).contains(status)
-    else { return nil }
-    return status
+  private static func refusal(of task: URLSessionTask) -> TransferFailure? {
+    (task.response as? HTTPURLResponse).flatMap(TransferFailure.init(refusing:))
   }
 
   func handleProgress(of task: URLSessionTask, bytesWritten: Int64, totalBytes: Int64) {
@@ -680,9 +675,11 @@ public class BackgroundDownloaderModule: Module {
       // A transfer that was replaced or given up: its file goes with the callback.
       guard let id = self.titleId(of: task), let entry = self.queue[id] else { return }
 
-      if let status = Self.refusal(of: task) {
+      if let refusal = Self.refusal(of: task) {
+        let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         self.failLocked(
-          id, .http(status), keptBytes: 0, message: "Server responded with HTTP \(status)")
+          id, refusal, keptBytes: 0,
+          message: "Server responded with HTTP \(status) and no file")
         self.advanceLocked()
         return
       }

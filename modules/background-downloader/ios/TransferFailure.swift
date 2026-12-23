@@ -11,6 +11,19 @@ enum TransferFailure: Equatable, Codable {
   case noSpace
   case other
 
+  /// The answer is not the file, though the session reports its body as a download: an error, or a
+  /// web page sent as a success (a proxy's sign-in, the portal of a hotel's Wi-Fi).
+  init?(refusing response: HTTPURLResponse) {
+    // The header, not `mimeType`, which iOS can guess from the content.
+    let type = response.value(forHTTPHeaderField: "Content-Type")?
+      .prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+    let isFile = (200...299).contains(response.statusCode) && !Self.webPages.contains(type ?? "")
+    if isFile { return nil }
+    self = .http(response.statusCode)
+  }
+
+  private static let webPages: Set<String> = ["text/html", "application/xhtml+xml"]
+
   var payload: [String: Any] {
     switch self {
     case .unreachable: return ["kind": "unreachable"]

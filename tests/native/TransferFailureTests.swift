@@ -70,6 +70,24 @@ enum TransferFailureTests {
             expect(url(code), answered: true, .failed(.other))
         }
 
+        // An answer that is not the file: an error, or a web page sent as a success.
+        func refusal(_ status: Int, _ contentType: String?) -> TransferFailure? {
+            TransferFailure(refusing: HTTPURLResponse(
+                url: URL(string: "https://server/file")!, statusCode: status, httpVersion: nil,
+                headerFields: contentType.map { ["Content-Type": $0] })!)
+        }
+        for page in ["text/html", "text/html; charset=utf-8", "Text/HTML;charset=UTF-8",
+                     " text/html ", "application/xhtml+xml"] {
+            precondition(refusal(200, page) == .http(200), page)
+            precondition(refusal(206, page) == .http(206), page)
+        }
+        for file in ["video/x-matroska", "video/mp4", "application/octet-stream", "text/plain",
+                     "text/html-sandboxed", "", nil] {
+            precondition(refusal(200, file) == nil && refusal(206, file) == nil, file ?? "no type")
+            precondition(refusal(404, file) == .http(404), file ?? "no type")
+        }
+        precondition(refusal(503, "text/html") == .http(503))
+
         // What JS reads, in the words of TransferFailure in providers/Downloads/engine/types.ts.
         let kinds: [(TransferFailure, String)] = [
             (.unreachable, "unreachable"), (.cut, "cut"), (.noSpace, "no_space"), (.other, "other"),

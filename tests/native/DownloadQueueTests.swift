@@ -277,6 +277,20 @@ enum DownloadQueueTests {
         else { preconditionFailure("502 gave up") }
         precondition(refused.keptBytes == 0)
 
+        // A web page instead of the file: gone once the user signed in to the network, so it gets
+        // the usual tries, then it shows.
+        for status in [200, 206] {
+            queue = filled(kept)
+            for _ in 1...5 {
+                guard case .retrying(let entry) = queue.fail(
+                    begin(&queue), .http(status), keptBytes: 0, now: start), entry.retryAt != nil
+                else { preconditionFailure("\(status) gave up early") }
+                precondition(entry.keptBytes == 0)
+            }
+            guard case .failed = queue.fail(begin(&queue), .http(status), keptBytes: 0, now: start)
+            else { preconditionFailure("\(status) never gave up") }
+        }
+
         // What only the app can mend, or nobody.
         for failure in [TransferFailure.http(401), .http(403), .http(404), .http(400), .other] {
             queue = filled(title("a"))

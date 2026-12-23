@@ -483,6 +483,8 @@ private enum FailureRule {
     case .http(416): self = .restart
     case .http(let status) where Self.tryLater.contains(status) || Self.gateway.contains(status):
       self = .wait
+    // A success is a web page in place of the file: gone once the user signed in to the network.
+    case .http(200...299): self = .count
     case .http(let status): self = status >= 500 ? .count : .fail
     }
   }
