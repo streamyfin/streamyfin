@@ -1,6 +1,9 @@
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
-import { RECEIVER_STATUS_TIMEOUT_MS } from "@/constants/Cast";
+import {
+  RECEIVER_CLOSED_STOP_GRACE_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
+} from "@/constants/Cast";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import {
   type CastMediaStatus,
@@ -37,8 +40,9 @@ interface LastCast {
   lost?: boolean;
   // The receiver's last status heard, which a session back from its suspension weighs an empty answer against.
   heard?: CastMediaStatus;
-  // The output sheet's Stop stopped its media and waited on the receiver before it closed the app.
-  stopWaited?: boolean;
+  // The output sheet's Stop stopped its media: when the receiver has had its time to report that stop. A TV picked
+  // meanwhile ends the session before then.
+  stopWaitedAt?: number;
 }
 
 // The item a status names, from the customData the cast handed the receiver.
@@ -150,7 +154,8 @@ export function JellyfinCastStopReporter() {
         userId: user.Id,
         deviceName: last.deviceName,
         receiverClosed,
-        stopWaited: last.stopWaited,
+        stopWaited:
+          last.stopWaitedAt !== undefined && Date.now() >= last.stopWaitedAt,
         itemId: last.itemId,
         playSessionId: last.playSessionId,
         signal: controller.signal,
@@ -293,7 +298,7 @@ export function JellyfinCastStopReporter() {
       ) {
         return;
       }
-      last.stopWaited = true;
+      last.stopWaitedAt = Date.now() + RECEIVER_CLOSED_STOP_GRACE_MS;
       stopWatch?.abort();
       const watch = new AbortController();
       stopWatch = watch;
@@ -306,6 +311,7 @@ export function JellyfinCastStopReporter() {
       })
         .then((stopped) => {
           if (!stopped || watch.signal.aborted) return;
+          last.stopWaitedAt = Date.now();
           writeInfoLog("Cast: the server has the receiver's stop, closing it");
           return reportReceiverStopped(deviceId);
         })
