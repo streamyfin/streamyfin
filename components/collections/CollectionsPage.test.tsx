@@ -293,6 +293,25 @@ test("keeps Android TV row navigation native and traps horizontal exits", async 
   });
 });
 
+// A box set lists the movies and shows in it, so it takes their sorts and not
+// those of a list of box sets.
+test("sorts an opened box set by what its movies have", async () => {
+  await renderTVCollection(1);
+  await fireEvent.press(screen.getByText("library.filters.sort_by"));
+
+  const labels = mockShowOptions.mock.lastCall?.[0].options.map(
+    (option: { label: string }) => option.label,
+  );
+  expect(labels).toEqual(
+    expect.arrayContaining([
+      "Critics Rating",
+      "Date Played",
+      "Premiere Date",
+      "Runtime",
+    ]),
+  );
+});
+
 // Where all the genres picked must match, a page can add as little as one item.
 test("keeps paging when three pages fit the same unscrollable row", async () => {
   stubReactNative({ OS: "ios", isTV: true });

@@ -61,6 +61,9 @@ export const FilterButton = <T,>({
     if (!filters?.length) return;
     showModal(
       <FilterSheetContent<T>
+        // The modal swaps its content in place, and the list keeps the rows it
+        // opened with: another chip's list must not inherit them.
+        key={title}
         title={title}
         data={filters}
         initialValues={values}

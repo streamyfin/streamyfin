@@ -78,7 +78,6 @@ import {
   SortOrderOption,
   sortByAtom,
   sortByPreferenceAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   sortOrderPreferenceAtom,
@@ -105,13 +104,16 @@ import {
   type MatchList,
   withMatchAll,
 } from "@/utils/library/libraryItemsQuery";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import {
   getLibraryTabFilters,
   getLibraryTabQuery,
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
+import { resolveSort } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
+import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
 const PAGE_SIZE = 36;
@@ -134,7 +136,7 @@ const LibraryPage = () => {
 
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const filterOptions = useQueryFilterOptions(libraryId);
+  const serverOptions = useQueryFilterOptions(libraryId);
   const { width: windowWidth } = useWindowDimensions();
 
   const [selectedGenres, setSelectedGenres] = useScreenFilter(
@@ -160,6 +162,16 @@ const LibraryPage = () => {
   );
   const [selectedSubtitleLanguages, setSelectedSubtitleLanguages] =
     useScreenFilter(subtitleLanguageFilterAtom, libraryId);
+  const filterOptions = useMemo(() => {
+    // None while they load: a phone list keeps the entries it opened with.
+    const offer = (options: string[], selected: string[]) =>
+      options.length > 0 ? withSelected(options, selected) : options;
+    return {
+      genres: offer(serverOptions.genres, selectedGenres),
+      years: offer(serverOptions.years, selectedYears),
+      tags: offer(serverOptions.tags, selectedTags),
+    };
+  }, [serverOptions, selectedGenres, selectedYears, selectedTags]);
   const [sortBy, _setSortBy] = useScreenFilter(sortByAtom, libraryId);
   const [filterBy, _setFilterBy] = useScreenFilter(filterByAtom, libraryId);
   const [sortOrder, _setSortOrder] = useScreenFilter(sortOrderAtom, libraryId);
@@ -169,7 +181,7 @@ const LibraryPage = () => {
   // effect below has written it, so the query waits for that instead of
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
-  const ownFilters = useLibraryFilters(libraryId);
+  const heldFilters = useLibraryFilters(libraryId);
   const [sortByPreference, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [filterByPreference, setFilterByPreference] = useAtom(
     FilterByPreferenceAtom,
@@ -304,7 +316,7 @@ const LibraryPage = () => {
     ]),
   );
 
-  const setSortBy = useCallback(
+  const saveSortBy = useCallback(
     (sortBy: SortByOption[]) => {
       const sop = getSortByPreference(libraryId, sortByPreference);
       if (sortBy[0] !== sop) {
@@ -313,20 +325,6 @@ const LibraryPage = () => {
       _setSortBy(sortBy);
     },
     [libraryId, sortByPreference, setSortByPreference, _setSortBy],
-  );
-
-  const setSortOrder = useCallback(
-    (sortOrder: SortOrderOption[]) => {
-      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
-      if (sortOrder[0] !== sop) {
-        setOrderByPreference({
-          ...sortOrderPreference,
-          [libraryId]: sortOrder[0],
-        });
-      }
-      _setSortOrder(sortOrder);
-    },
-    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
   );
 
   const setFilter = useCallback(
@@ -344,9 +342,9 @@ const LibraryPage = () => {
   );
 
   // Genres / years / tags, and how the picks of a list combine: save the
-  // per-library memory then update the active atom (mirrors setSortBy, and
+  // per-library memory then update the active atom (mirrors saveSortBy, and
   // avoids a save-effect that would write the outgoing library's selection
-  // onto the incoming one). A functional update, unlike setSortBy: a multiple
+  // onto the incoming one). A functional update, unlike saveSortBy: a multiple
   // choice applies as its list closes, with the setter of the render that
   // opened it, so nothing here or in the setters below may be read from that
   // render.
@@ -469,7 +467,49 @@ const LibraryPage = () => {
     } as any);
   }, [router, libraryId]);
 
+  // A saved sort this type of library does not offer acts as Name, A to Z. The
+  // saved preference is left alone.
   const sortOptions = sortOptionsFor(library?.CollectionType);
+  const activeSort = useMemo(
+    () => resolveSort({ sortBy, sortOrder }, sortOptions),
+    [sortBy, sortOrder, sortOptions],
+  );
+  const ownFilters = useMemo(
+    () => heldFilters && resolveSort(heldFilters, sortOptions),
+    [heldFilters, sortOptions],
+  );
+
+  const saveSortOrder = useCallback(
+    (sortOrder: SortOrderOption[]) => {
+      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
+      if (sortOrder[0] !== sop) {
+        setOrderByPreference({
+          ...sortOrderPreference,
+          [libraryId]: sortOrder[0],
+        });
+      }
+      _setSortOrder(sortOrder);
+    },
+    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
+  );
+
+  // While Name stands in for the saved sort, a pick of either half saves the
+  // other half as shown. Kept as saved, it would come back with the pick.
+  const isFallbackSort = activeSort.sortBy !== sortBy;
+  const setSortBy = useCallback(
+    (sortBy: SortByOption[]) => {
+      if (isFallbackSort) saveSortOrder(activeSort.sortOrder);
+      saveSortBy(sortBy);
+    },
+    [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
+  const setSortOrder = useCallback(
+    (sortOrder: SortOrderOption[]) => {
+      if (isFallbackSort) saveSortBy(activeSort.sortBy);
+      saveSortOrder(sortOrder);
+    },
+    [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
 
   const navigation = useNavigation();
   useEffect(() => {
@@ -519,7 +559,7 @@ const LibraryPage = () => {
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
-    sortBy[0] === SortByOption.SortName &&
+    activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
   // `serial` tells one jump from the next, the same letter again included:
   // that is the way back to the first of its titles, so every jump starts the
@@ -717,7 +757,12 @@ const LibraryPage = () => {
         data={[
           {
             key: "reset",
-            component: <ResetFiltersButton libraryId={libraryId} />,
+            component: (
+              <ResetFiltersButton
+                libraryId={libraryId}
+                sortOptions={sortOptions}
+              />
+            ),
           },
           {
             key: "genre",
@@ -809,7 +854,7 @@ const LibraryPage = () => {
                 queryKey={`sortBy:${library?.CollectionType ?? ""}`}
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
-                values={sortBy}
+                values={activeSort.sortBy}
                 title={t("library.filters.sort_by")}
                 renderItemLabel={(item) =>
                   sortOptions.find((i) => i.key === item)?.value || ""
@@ -826,7 +871,7 @@ const LibraryPage = () => {
                 queryKey='sortOrder'
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
                 set={setSortOrder}
-                values={sortOrder}
+                values={activeSort.sortOrder}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
                   sortOrderOptions.find((i) => i.key === item)?.value || ""
@@ -871,9 +916,8 @@ const LibraryPage = () => {
       selectedOfficialRatings,
       setOfficialRatings,
       languageFilterEntries,
-      sortBy,
+      activeSort,
       setSortBy,
-      sortOrder,
       setSortOrder,
       filterBy,
       setFilter,
@@ -949,8 +993,8 @@ const LibraryPage = () => {
           matchAll: [matchAll, setListMatchAll],
           officialRatings: [selectedOfficialRatings, setOfficialRatings],
           languages: languageFilterEntries,
-          sortBy: [sortBy, setSortBy],
-          sortOrder: [sortOrder, setSortOrder],
+          sortBy: [activeSort.sortBy, setSortBy],
+          sortOrder: [activeSort.sortOrder, setSortOrder],
           filterBy: [filterBy, setFilter],
           options: generalFilters,
         }}

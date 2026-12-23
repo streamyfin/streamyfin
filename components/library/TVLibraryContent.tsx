@@ -53,7 +53,6 @@ import {
   type FilterByOption,
   type SortByOption,
   type SortOrderOption,
-  sortOptionsFor,
   sortOrderOptions,
   type useFilterOptions,
 } from "@/utils/atoms/filters";
@@ -73,8 +72,9 @@ import {
   isPicked,
   MATCH_ALL_OPTION,
 } from "@/utils/library/librarySheet";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
-import { withSelectedRatings } from "@/utils/library/officialRatings";
+import { withSelected } from "@/utils/selectedFirst";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
@@ -230,8 +230,7 @@ export function TVLibraryContent({
     !!library,
   );
   const officialRatings = useMemo(
-    () =>
-      withSelectedRatings(officialRatingOptions ?? [], selectedOfficialRatings),
+    () => withSelected(officialRatingOptions ?? [], selectedOfficialRatings),
     [officialRatingOptions, selectedOfficialRatings],
   );
 
@@ -317,7 +316,10 @@ export function TVLibraryContent({
   // Filter bar reset and its visibility, shared with the mobile
   // ResetFiltersButton so sort and order can't be forgotten on one path (they
   // used to be reset on neither).
-  const { hasActiveFilters, resetAllFilters } = useFilterReset(libraryId);
+  const { hasActiveFilters, resetAllFilters } = useFilterReset(
+    libraryId,
+    sortOptions,
+  );
 
   // TV Filter options - with "All" option for clearable filters
   const tvGenreFilterOptions = useMemo(

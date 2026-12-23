@@ -151,6 +151,14 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
 ];
 
 /**
+ * First index given to an audio track only the player found, far above any
+ * index a server gives its streams. withPlayerAudioTracks numbers such tracks
+ * from here, and serverAudioIndex keeps every index from here up out of what
+ * the server is asked for.
+ */
+export const PLAYER_AUDIO_INDEX_BASE = 1000;
+
+/**
  * How long, in ms, a Play press may take before the button shows it is starting. Auto quality's speed test, the
  * server's PlaybackInfo and the player's present take from a tenth of a second to several seconds; a start under
  * this looks the same as before.

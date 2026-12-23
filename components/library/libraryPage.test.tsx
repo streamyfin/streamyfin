@@ -40,6 +40,7 @@ import {
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
 import { ALL_OPTION, MATCH_ALL_OPTION } from "@/utils/library/librarySheet";
 import { writeToLog } from "@/utils/log";
+import { storage } from "@/utils/mmkv";
 import { scaleSize } from "@/utils/scaleSize";
 
 let mockTopInset = 0;
@@ -204,7 +205,12 @@ const VALIDATION_PROBLEM = {
   errors: { itemId: ["The value is not valid."] },
 };
 
-const libraryServer = (items: { Id: string; Name: string }[] = []) => {
+const MOVIES = { Type: "CollectionFolder", CollectionType: "movies" };
+
+const libraryServer = (
+  items: { Id: string; Name: string }[] = [],
+  library: { Type: string; CollectionType?: string } = MOVIES,
+) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, {
     Genres: ["Drama"],
@@ -214,8 +220,7 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
     Id: LIBRARY_ID,
     Name: "Films",
-    Type: "CollectionFolder",
-    CollectionType: "movies",
+    ...library,
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
@@ -236,9 +241,10 @@ const libraryServer = (items: { Id: string; Name: string }[] = []) => {
 const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
+  library?: { Type: string; CollectionType?: string },
 ) => {
   mockParams.current = { libraryId };
-  const api = libraryServer(items);
+  const api = libraryServer(items, library);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
   const client = new QueryClient({
@@ -289,6 +295,25 @@ describe.each([
       );
     });
     expect(requests).toHaveLength(1);
+  });
+
+  test.each([
+    // Offered by a Movies library, so a saved choice keeps working.
+    ["PremiereDate", "PremiereDate"],
+    // Not offered there: the grid falls back to the name.
+    ["Studio", "SortName"],
+  ])("sends a sort saved as %s as %s", async (saved, sent) => {
+    const preference = JSON.stringify({ [LIBRARY_ID]: saved });
+    storage.set("sortByPreference", preference);
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText(isTV ? "Show 1" : "library.filters.genres");
+
+    const requests = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname === "/Items");
+    expect(requests.at(-1)?.searchParams.getAll("sortBy")[0]).toBe(sent);
+    // The saved choice itself is left alone.
+    expect(storage.getString("sortByPreference")).toBe(preference);
   });
 
   // Sentry REACT-NATIVE-EM and EN: the music notification's link reached this
@@ -386,6 +411,26 @@ test.each([
       .filter(({ pathname }) => pathname === "/Items")
       .map(({ searchParams }) => searchParams.getAll(filter));
     expect(asked).toEqual([picks]);
+  },
+);
+
+// The server stops listing a genre once its last item is gone, but the library
+// still filters on it: picks add up, so it has to be there to be taken back.
+test.each([
+  ["genres", genrePreferenceAtom, "Western", ["Western", "Drama"]],
+  ["years", yearPreferenceAtom, "1950", ["1950", "2021"]],
+  ["tags", tagPreferenceAtom, "Gone", ["Gone", "Family"]],
+] as const)(
+  "offers a saved pick the server no longer lists among the %s",
+  async (filter, preferenceAtom, gone, offered) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(preferenceAtom, { [LIBRARY_ID]: [gone] }));
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.initialValues).toEqual([gone]);
+    expect([...list.data].sort()).toEqual([...offered].sort());
   },
 );
 
@@ -774,4 +819,88 @@ test("keeps left and right presses inside the TV grid", async () => {
   );
   expect(grid?.props?.trapFocusUp).toBeFalsy();
   expect(grid?.props?.trapFocusDown).toBeFalsy();
+});
+
+const lastSort = (api: ReturnType<typeof libraryServer>) => {
+  const { url } = api.mock.history.get
+    .filter(({ url }) => new URL(url!).pathname === "/Items")
+    .at(-1)!;
+  const params = new URL(url!).searchParams;
+  return [params.getAll("sortBy")[0], params.get("sortOrder")];
+};
+
+// The order was picked for the sort that is gone: kept, it would open the
+// library from Z to A.
+test("drops the order with a sort the library does not offer, until one is picked", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: "Studio" }));
+  storage.set(
+    "sortOrderPreference",
+    JSON.stringify({ [LIBRARY_ID]: "Descending" }),
+  );
+  const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+  await screen.findByText("Show 1");
+  expect(lastSort(api)).toEqual(["SortName", "Ascending"]);
+
+  await fireEvent.press(screen.getByText("library.sort"));
+  const groups = mockOpenSheet.mock.lastCall?.[0].groups ?? [];
+  const selected = groups.flatMap((group) =>
+    group.options.filter((option) => option.selected).map((o) => o.label),
+  );
+  expect(selected).toEqual(["Name", "Ascending"]);
+
+  await act(async () => groups[1].onSelect("Descending"));
+  await screen.findByText("Show 1");
+  expect(lastSort(api)).toEqual(["SortName", "Descending"]);
+});
+
+// The sheet shows Name, Ascending in place of the saved sort. A sort picked
+// there goes with the order on screen, not with the one kept from the old sort.
+test.each([
+  // Name is already ticked, and a press on it still picks it.
+  ["Studio", "SortName", "SortName", "Ascending"],
+  ["Studio", "PremiereDate", "PremiereDate", "Ascending"],
+  // Offered by a Movies library, so its order was on screen and stays.
+  ["PremiereDate", "SortName", "SortName", "Descending"],
+])(
+  "with %s saved newest first, picking %s sorts by %s %s",
+  async (saved, picked, sortBy, sortOrder) => {
+    stubReactNative({ OS: "android", isTV: true });
+    storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: saved }));
+    storage.set(
+      "sortOrderPreference",
+      JSON.stringify({ [LIBRARY_ID]: "Descending" }),
+    );
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText("Show 1");
+    await fireEvent.press(screen.getByText("library.sort"));
+
+    const groups = mockOpenSheet.mock.lastCall?.[0].groups ?? [];
+    await act(async () => groups[0].onSelect(picked));
+    await screen.findByText("Show 1");
+
+    expect(lastSort(api)).toEqual([sortBy, sortOrder]);
+    // And the library opens the same way next time.
+    const kept = (key: string) =>
+      JSON.parse(storage.getString(key) ?? "{}")[LIBRARY_ID];
+    expect(kept("sortByPreference")).toBe(sortBy);
+    expect(kept("sortOrderPreference")).toBe(sortOrder);
+  },
+);
+
+// TV opens a playlist in this page. It lists the videos in it, so it takes
+// their sorts and not those of a list of playlists.
+test("sorts an opened playlist by what its videos have", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  await renderLibrary(LIBRARY_ID, shows(1), { Type: "Playlist" });
+  await screen.findByText("Show 1");
+  await fireEvent.press(screen.getByText("library.sort"));
+
+  const labels = mockOpenSheet.mock.lastCall?.[0].groups.flatMap((group) =>
+    group.options.map((option) => option.label),
+  );
+  expect(labels).toEqual(
+    expect.arrayContaining(["Community Rating", "Date Played", "Runtime"]),
+  );
+  expect(labels).not.toContain("Date Playlist Updated");
 });
