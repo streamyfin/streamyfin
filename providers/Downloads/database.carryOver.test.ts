@@ -501,8 +501,7 @@ describe("a new download", () => {
     ).toHaveLength(1);
   });
 
-  // A library scan can give an episode a new id. Both would be the same line on the page and
-  // the same file on the disk.
+  // A library scan can give an episode a new id. Both would be the same line on the page.
   it("takes the place of the same episode under an older id", () => {
     addDownloadedItem(
       download(episodeItem("rescanned", 1, 2), "series_s01e02.mp4"),

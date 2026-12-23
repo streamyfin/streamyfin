@@ -186,7 +186,7 @@ export function getDownloadedItemById(id: string): DownloadedItem | undefined {
 
 /**
  * Whether a new download leaves nothing of an older one: another version of the title, or the
- * same episode under the id it had before a library scan. Both have the same file name.
+ * same episode under the id it had before a library scan.
  */
 function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
   if (old.itemId === record.itemId) return true;
@@ -202,14 +202,18 @@ function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
   );
 }
 
-/** Adds a finished download, in place of the one it replaces. */
-export function addDownloadedItem(download: DownloadedItem): void {
+/**
+ * Adds a finished download and returns those it replaces, whose files are for the caller to
+ * delete. One the storage refused to remove is among them but stays listed: its files stay too.
+ */
+export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
   const itemId = download.item.Id;
-  if (!itemId) return;
+  if (!itemId) return [];
   const isComplete = ensureCarriedOver();
 
   const { record, request } = toRecord(download, itemId, Date.now());
   const replaced = listRecords().filter((old) => isReplacedBy(old, record));
+  const outdated = [...replaced];
   putRequest(request);
   putRecord(record);
   if (!isComplete) {
@@ -217,8 +221,8 @@ export function addDownloadedItem(download: DownloadedItem): void {
     const legacy = convertLegacyDownloads()
       .map((converted) => converted.record)
       .filter((old) => isReplacedBy(old, record));
-    const outdated = [...replaced, ...legacy].map((old) => old.itemId);
-    settleBeforeCarryOver(itemId, ...outdated);
+    outdated.push(...legacy);
+    settleBeforeCarryOver(itemId, ...outdated.map((old) => old.itemId));
   }
   // Last, so that an app killed on the way has a title twice rather than not at all. The download
   // is stored by now, so a refusal here must not make it look failed.
@@ -230,6 +234,7 @@ export function addDownloadedItem(download: DownloadedItem): void {
   } catch (error) {
     writeErrorLog("Could not remove a download that was replaced", error);
   }
+  return outdated.flatMap(downloadedItemOf);
 }
 
 /** Forgets a download and returns it. Its files are still there, for the caller to delete. */

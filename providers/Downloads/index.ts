@@ -56,4 +56,4 @@ export type {
   TrickPlayData,
 } from "./types";
 // Utility functions
-export { generateFilename, uriToFilePath } from "./utils";
+export { uriToFilePath } from "./utils";

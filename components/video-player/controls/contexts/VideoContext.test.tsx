@@ -2,6 +2,7 @@ import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import type { DownloadedSubtitle } from "@/utils/atoms/downloadedSubtitles";
 import type { Track } from "../types";
@@ -21,7 +22,13 @@ const mockMediaSource = {
     },
     { Type: "Video", Index: 2, Codec: "hevc" },
     { Type: "Audio", Index: 3, Codec: "truehd", DisplayTitle: "TrueHD" },
-    { Type: "Audio", Index: 4, Codec: "ac3", DisplayTitle: "AC-3" },
+    {
+      Type: "Audio",
+      Index: 4,
+      Codec: "ac3",
+      DisplayTitle: "AC-3",
+      Language: "fra",
+    },
   ] as MediaStream[],
 };
 const mockControls = {
@@ -42,7 +49,7 @@ jest.mock("./PlayerContext", () => ({
     tracksReady: true,
     mediaSource: mockMediaSource,
     downloadedItem: mockDownloadedItem,
-    item: { Id: "item-1" },
+    item: { Id: "item-1", Type: "Episode", SeriesId: "series-1" },
   }),
   usePlayerControls: () => mockControls,
 }));
@@ -70,9 +77,6 @@ jest.mock("@/providers/OfflineModeProvider", () => ({
 const mockSavedSubtitles: DownloadedSubtitle[] = [];
 jest.mock("@/utils/atoms/downloadedSubtitles", () => ({
   getSubtitlesForItem: () => mockSavedSubtitles,
-}));
-jest.mock("@/utils/seriesTrackMemory", () => ({
-  rememberSeriesTrackFromRow: () => {},
 }));
 
 let audioTracks: Track[] | null = null;
@@ -105,6 +109,19 @@ test("plays the embedded track that was picked, after an external one", async ()
   await pick("AC-3");
 
   expect(mockControls.setAudioTrack.mock.calls).toEqual([[1], [2]]);
+});
+
+// The pick is remembered for the series before the track changes.
+test("changes the audio track when the disk is too full to remember the pick", async () => {
+  fillDisk();
+  try {
+    await pick("AC-3");
+  } finally {
+    clearMmkv();
+  }
+
+  expect(mockControls.setAudioTrack).toHaveBeenLastCalledWith(2);
+  expect(mockRouter.setParams).toHaveBeenLastCalledWith({ audioIndex: "4" });
 });
 
 // An external audio file never reaches mpv in a direct stream: the server has
@@ -195,8 +212,9 @@ describe("a subtitle saved on the TV", () => {
         </VideoProvider>,
       );
 
+      // The specs' `t` answers its key: the row's label is the translated one.
       expect(subtitleTracks?.map((track) => track.name)).toEqual([
-        "French (burned in)",
+        "player.menu.subtitle_burned_in",
       ]);
       await act(async () => subtitleTracks?.[0].setTrack());
       expect(select).not.toHaveBeenCalled();

@@ -181,6 +181,15 @@ export function getRequest(id: string): DownloadRequest | undefined {
   return loaded().requests.byId.get(id);
 }
 
+/**
+ * Whether the storage holds this request, even one that cannot be read. To delete what nothing
+ * wants, ask this and not {@link getRequest}, which cannot tell the two apart.
+ */
+export function isRequestSaved(id: string): boolean {
+  const { byId, prefix } = loaded().requests;
+  return byId.has(id) || storage.contains(`${prefix}${id}`);
+}
+
 export function listRequests(): DownloadRequest[] {
   return [...loaded().requests.byId.values()];
 }
