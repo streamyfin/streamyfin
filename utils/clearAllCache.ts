@@ -36,10 +36,7 @@ export const clearAllCache = async (
   storage.remove("downloadedSubtitles.json");
   // The downloaded remote subtitles, and the sidecars the player
   // prefetches before an ExoPlayer session.
-  for (const name of [
-    SAVED_SUBTITLES_CACHE_DIR,
-    SUBTITLE_PREFETCH_CACHE_DIR,
-  ]) {
+  for (const name of [SAVED_SUBTITLES_CACHE_DIR, SUBTITLE_PREFETCH_CACHE_DIR]) {
     const subtitlesDir = new Directory(Paths.cache, name);
     if (subtitlesDir.exists) {
       await subtitlesDir.delete();

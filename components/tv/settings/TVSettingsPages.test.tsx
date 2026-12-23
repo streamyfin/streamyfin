@@ -17,9 +17,16 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
+import {
+  type CustomHeader,
+  HEADER_PRESETS,
+  presetRows,
+} from "@/utils/customHeaders";
 import { storeLogEntry } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
 import type { LayoutRow } from "@/utils/settings/layout";
+import { store as appStore } from "@/utils/store";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 import { getVersionInfo } from "@/utils/version";
 
@@ -72,6 +79,14 @@ jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
 jest.mock("expo-file-system", () => ({
   ...jest.requireActual("expo-file-system"),
   Paths: { totalDiskSpace: 64e9, availableDiskSpace: 40e9 },
+}));
+const mockSaveHeaders = jest.fn();
+let mockServerHeaders: CustomHeader[] = [];
+jest.mock("@/utils/secureCredentials", () => ({
+  ...jest.requireActual("@/utils/secureCredentials"),
+  getServerCustomHeaders: () => mockServerHeaders,
+  updateServerCustomHeaders: (url: string, headers: CustomHeader[]) =>
+    mockSaveHeaders(url, headers),
 }));
 const mockClearAll = jest.fn();
 jest.mock("@/utils/clearAllCache", () => ({
@@ -502,5 +517,95 @@ describe("storage and cache", () => {
       en.home.settings.storage.clear_all_cache_error_desc,
     );
     expect(store.get(cacheVersionAtom)).toBe(0);
+  });
+});
+
+/** Types in a row's field, and closes its keyboard. */
+const type = async (id: string, text: string) => {
+  await fireEvent.press(screen.getByTestId(`setting-${id}`));
+  const field = screen.getByTestId(`setting-${id}-field`);
+  await fireEvent.changeText(field, text);
+  await fireEvent(field, "endEditing");
+};
+/** Picks an option of the modal the last press opened. */
+const pick = (label: string) => {
+  const modal = appStore.get(tvOptionModalAtom);
+  const option = modal?.options.find((each) => each.label === label);
+  return act(async () => modal?.onSelect(option?.value));
+};
+
+describe("network", () => {
+  const SERVER = "https://jellyfin.example.com";
+  const open = () => {
+    const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/network").default;
+    return render(<Screen />);
+  };
+  beforeEach(() => {
+    mockSaveHeaders.mockReset();
+    mockServerHeaders = [];
+    storage.set("serverUrl", SERVER);
+  });
+
+  it("says where the server is, and that it sends no header", async () => {
+    await open();
+    expect(rows()).toEqual([
+      "remote-url",
+      "active-url",
+      "jellyfin-no-headers",
+      "jellyfin-add-preset",
+      "jellyfin-add-header",
+    ]);
+    expect(preferred()).toEqual(["setting-remote-url"]);
+    expect(
+      within(screen.getByTestId("setting-row-active-url")).getByText(SERVER),
+    ).toBeOnTheScreen();
+  });
+
+  it("adds a header, typed in two rows, its value never shown", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("setting-jellyfin-add-header"));
+    await type("jellyfin-header-0-name", "X-Auth");
+    await type("jellyfin-header-0-value", "s3cret");
+
+    expect(mockSaveHeaders).toHaveBeenLastCalledWith(SERVER, [
+      { key: "X-Auth", value: "s3cret", enabled: true },
+    ]);
+    expect(screen.queryByText("s3cret")).toBeNull();
+    expect(
+      within(
+        screen.getByTestId("setting-row-jellyfin-header-0-value"),
+      ).getByText("••••••••"),
+    ).toBeOnTheScreen();
+  });
+
+  it("turns a header off, removes one, and clears them all", async () => {
+    mockServerHeaders = [
+      { key: "X-One", value: "1", enabled: true },
+      { key: "X-Two", value: "2", enabled: true },
+    ];
+    await open();
+    await fireEvent.press(screen.getByTestId("setting-jellyfin-header-0"));
+    expect(mockSaveHeaders.mock.lastCall?.[1][0].enabled).toBe(false);
+
+    await fireEvent.press(
+      screen.getByTestId("setting-jellyfin-header-0-remove"),
+    );
+    expect(mockSaveHeaders.mock.lastCall?.[1]).toEqual([
+      { key: "X-Two", value: "2", enabled: true },
+    ]);
+
+    await fireEvent.press(screen.getByTestId("setting-jellyfin-clear-headers"));
+    expect(mockSaveHeaders.mock.lastCall?.[1]).toEqual([]);
+  });
+
+  it("adds the headers of a preset", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("setting-jellyfin-add-preset"));
+    const preset = HEADER_PRESETS[0];
+    await pick(preset.label);
+    expect(mockSaveHeaders).toHaveBeenLastCalledWith(
+      SERVER,
+      presetRows(preset),
+    );
   });
 });
