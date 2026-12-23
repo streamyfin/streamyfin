@@ -273,7 +273,7 @@ export const SETTINGS_LAYOUT: {
           id: "quality",
           titleKey: "home.settings.quality.title",
           groups: [
-            { id: "default", rows: ["defaultBitrate"] },
+            { id: "default", rows: ["defaultBitrate", "neverTranscodeAtMax"] },
             {
               id: "auto",
               rows: [
