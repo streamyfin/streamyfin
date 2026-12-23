@@ -172,6 +172,38 @@ export function useMediaPreferences(): MediaPreferences {
     [api, queryClient],
   );
 
+  /**
+   * Puts the user's edit in the cached profile at once. The next mount seeds
+   * from that cache, and nothing refetches it while no screen is mounted: the
+   * old profile would undo the edit. Returns what takes it back out.
+   *
+   * Only for the user's edits: the correction below runs again on each new
+   * profile, so taking its own refused write back would send it without end.
+   */
+  const cacheConfiguration = useCallback(
+    (configuration: Partial<UserConfiguration>) => {
+      const key = ["authUser"];
+      const before = queryClient.getQueryData<UserDto>(key);
+      // The first read is still on its way, and brings the server's answer.
+      if (!before) return () => undefined;
+      // A read under way would put the old profile back.
+      void queryClient.cancelQueries({ queryKey: key });
+      const edited = queryClient.setQueryData<UserDto>(key, {
+        ...before,
+        Configuration: {
+          ...before.Configuration,
+          ...configuration,
+        } as UserConfiguration,
+      });
+      return () => {
+        if (queryClient.getQueryData(key) === edited) {
+          queryClient.setQueryData(key, before);
+        }
+      };
+    },
+    [queryClient],
+  );
+
   const updateMediaSettings = useCallback(
     (update: Partial<Settings>) => {
       // Admin-locked audio keys must reach neither local storage nor the server.
@@ -220,9 +252,15 @@ export function useMediaPreferences(): MediaPreferences {
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
       if (Object.keys(configuration).length === 0) return;
-      void updateUserConfiguration(configuration, { invalidateItems: true });
+      const takeBack = cacheConfiguration(configuration);
+      void updateUserConfiguration(configuration, {
+        invalidateItems: true,
+      }).then((ok) => {
+        if (!ok) takeBack();
+      });
     },
     [
+      cacheConfiguration,
       isReady,
       pluginSettings?.defaultAudioLanguage?.locked,
       pluginSettings?.playDefaultAudioTrack?.locked,
