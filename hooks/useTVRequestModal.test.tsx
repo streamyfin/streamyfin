@@ -59,7 +59,7 @@ const mockSeerr = {
   seerrUser: { id: 1, displayName: "Admin", permissions: 2 },
   seerrApi: {
     service: async () => [{ id: 0, name: "Radarr", isDefault: true }],
-    serviceDetails: async () => ({
+    serviceDetails: async (_type?: string, _id?: number) => ({
       server: { activeProfileId: 2, activeDirectory: "/films", activeTags: [] },
       profiles: [
         { id: 1, name: "SD" },
@@ -70,7 +70,7 @@ const mockSeerr = {
         { id: 1, path: "/films" },
         { id: 2, path: "/archive" },
       ],
-      tags: [],
+      tags: [{ id: 7, label: "kids" }],
     }),
     user: async () => [
       { id: 1, displayName: "Admin" },
@@ -175,6 +175,36 @@ const send = async () => {
   return mockRequestMedia.mock.calls.at(-1)?.[1];
 };
 
+/**
+ * Makes `id` the default service on a refresh, and waits for the sheet to show
+ * its profile. Service 5 names its own "HD 2"; service 0 never answers again.
+ */
+const refreshServiceTo = async (id: 0 | 5) => {
+  const { seerrApi } = mockSeerr;
+  jest.restoreAllMocks();
+  const { profiles, ...rest } = await seerrApi.serviceDetails();
+  jest
+    .spyOn(seerrApi, "service")
+    .mockResolvedValue([{ id, name: "Radarr", isDefault: true }]);
+  const details = jest
+    .spyOn(seerrApi, "serviceDetails")
+    .mockImplementation((_type, asked) =>
+      asked === 0
+        ? new Promise(() => {})
+        : Promise.resolve({
+            ...rest,
+            profiles: profiles.map((p) => ({ ...p, name: `${p.name} 2` })),
+          }),
+    );
+  await act(async () => onlineManager.setOnline(false));
+  await act(async () => onlineManager.setOnline(true));
+  // Hidden while a list lies over it.
+  await screen.findByText(id === 0 ? "HD" : "HD 2", {
+    includeHiddenElements: true,
+  });
+  return details;
+};
+
 afterEach(() => {
   jest.restoreAllMocks();
   store.set(tvRequestModalAtom, null);
@@ -274,18 +304,52 @@ describe("the request sheet on Apple TV", () => {
       await press(PROFILE, "UHD");
       if (when === "before") await press("UHD");
 
-      jest
-        .spyOn(mockSeerr.seerrApi, "service")
-        .mockResolvedValue([{ id: 5, name: "Radarr 2", isDefault: true }]);
-      const details = jest.spyOn(mockSeerr.seerrApi, "serviceDetails");
-      await act(async () => onlineManager.setOnline(false));
-      await act(async () => onlineManager.setOnline(true));
-      await waitFor(() => expect(details).toHaveBeenCalledWith("radarr", 5));
+      await refreshServiceTo(5);
 
       if (when === "after") await press("UHD");
       expect(await send()).toMatchObject({ serverId: 5, profileId: 2 });
+
+      await press(FOLDER, "/archive");
+      await press("/archive");
+      expect(await send()).toMatchObject({
+        serverId: 5,
+        profileId: 2,
+        rootFolder: "/archive",
+      });
     },
   );
+
+  test("a tag picked on the first service does not count on the new one", async () => {
+    await openRequestOn("ios");
+    await press("kids");
+    expect(await send()).toMatchObject({ serverId: 0, tags: [7] });
+
+    await refreshServiceTo(5);
+    expect(await send()).toMatchObject({ serverId: 5, tags: [] });
+    await press("kids");
+    expect(await send()).toMatchObject({ serverId: 5, tags: [7] });
+  });
+
+  // Back on the first service while its details are still being read again, the
+  // query is not run a second time: the sheet kept naming the other service.
+  test("a pick made once the first service is the default again leaves with it", async () => {
+    await openRequestOn("ios");
+    await press(USER, "Guest");
+    await press("Guest");
+
+    await refreshServiceTo(5);
+    const details = await refreshServiceTo(0);
+    expect(details).not.toHaveBeenCalledWith("radarr", 0);
+    expect(await send()).toMatchObject({ serverId: 0, profileId: 2 });
+
+    await press(PROFILE, "UHD");
+    await press("UHD");
+    expect(await send()).toMatchObject({
+      serverId: 0,
+      profileId: 3,
+      userId: 2,
+    });
+  });
 
   // The redirect replaces the top route only: the request stayed in the stack
   // under the sign-in page.
