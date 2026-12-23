@@ -6,6 +6,7 @@ import {
   tvUserSwitchModalAtom,
 } from "@/utils/atoms/tvUserSwitchModal";
 import { store } from "@/utils/store";
+import { whileRemovingAccount } from "@/utils/tvAccountRemoval";
 
 interface Props {
   onBack: () => void;
@@ -28,7 +29,9 @@ export const TVUserSwitchEntry: React.FC<Props> = ({ onBack, over }) => {
   // The step is already closing: the cards drop the account once it is gone.
   const forgetAccount = async () => {
     try {
-      await sheet.onAccountRemove(account);
+      await whileRemovingAccount(sheet.serverUrl, account.userId, () =>
+        sheet.onAccountRemove(account),
+      );
     } catch {
       // Still saved, so its card stays.
       return;

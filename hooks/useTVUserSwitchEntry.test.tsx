@@ -400,6 +400,106 @@ describe.each(["ios", "android"] as const)("Forgot PIN? on %s", (OS) => {
     expect(cards()).toEqual(["Ada", "Bea", "Cyd"]);
   });
 
+  describe("while the keychain has not answered", () => {
+    let removal: PromiseWithResolvers<void>;
+    // The wait outlives the sheet: left open, it would reach the next test.
+    afterEach(async () => {
+      await act(async () => removal.resolve());
+      jest.mocked(verifyAccountPIN).mockReset();
+    });
+
+    /** Bea's removal, confirmed and still waiting, back on the cards. */
+    const waitingRemoval = async () => {
+      removal = Promise.withResolvers<void>();
+      onAccountRemove.mockReturnValueOnce(removal.promise);
+      const app = await openSheetOn(OS);
+      await forgetPIN("Bea", "common.continue");
+      await screen.findByText("Bea");
+      return app;
+    };
+
+    test("its card opens no PIN step that would outlive the account", async () => {
+      const app = await waitingRemoval();
+      await press("Bea");
+      await act(async () => removal.resolve());
+
+      expect(screen.queryByText(PIN_TITLE)).toBeNull();
+      expect(openRoutes(app)).toEqual(["index", SHEET]);
+      expect(cards()).toEqual(["Ada", "Cyd"]);
+    });
+
+    test("the right PIN cannot switch to it", async () => {
+      jest.mocked(verifyAccountPIN).mockResolvedValue(true);
+      await waitingRemoval();
+      await press("Bea");
+      if (screen.queryByText(PIN_TITLE)) await enterPIN();
+
+      expect(onAccountSelect).not.toHaveBeenCalled();
+    });
+
+    test("its card keeps the focus", async () => {
+      await waitingRemoval();
+      const focused = preferredCards();
+      await press("Bea");
+
+      expect(focused).toEqual([OS === "ios" ? "Bea" : "Ada"]);
+      expect(preferredCards()).toEqual(focused);
+    });
+
+    test("its card answers again once the removal failed", async () => {
+      await waitingRemoval();
+      await act(async () => removal.reject(new Error("keychain")));
+
+      await press("Bea", PIN_TITLE);
+    });
+
+    test("another account can still be picked", async () => {
+      saved = [...EVERY_KIND, ["user-4", "Dan", "none"]];
+      const app = await waitingRemoval();
+      await press("Dan");
+
+      expect(
+        onAccountSelect.mock.calls.map(([{ username }]) => username),
+      ).toEqual(["Dan"]);
+      expect(openRoutes(app)).toEqual(["index"]);
+    });
+
+    test("a second account can be removed, each card waiting for its own", async () => {
+      saved = [
+        ["user-1", "Ada", "none"],
+        ["user-2", "Bea", "pin"],
+        ["user-3", "Cyd", "pin"],
+      ];
+      await waitingRemoval();
+      const second = Promise.withResolvers<void>();
+      onAccountRemove.mockReturnValueOnce(second.promise);
+      await forgetPIN("Cyd", "common.continue");
+      await act(async () => second.reject(new Error("keychain")));
+
+      await screen.findByText("Bea");
+      await press("Bea");
+      expect(screen.queryByText(PIN_TITLE)).toBeNull();
+      await act(async () => removal.resolve());
+      expect(cards()).toEqual(["Ada", "Cyd"]);
+      await press("Cyd", PIN_TITLE);
+    });
+
+    test("its card stays inert in a sheet closed and opened again", async () => {
+      const app = await waitingRemoval();
+      await act(async () => {
+        if (OS === "android") pressTVBack();
+      });
+      if (OS === "ios") await pressMenu();
+      expect(openRoutes(app)).toEqual(["index"]);
+
+      await press("Switch user", "Bea");
+      await press("Bea");
+      expect(screen.queryByText(PIN_TITLE)).toBeNull();
+      await act(async () => removal.resolve());
+      expect(cards()).toEqual(["Ada", "Cyd"]);
+    });
+  });
+
   // The keychain can answer once the sheet was closed and opened again. The
   // same server reached at another address has the same user ids.
   test.each([

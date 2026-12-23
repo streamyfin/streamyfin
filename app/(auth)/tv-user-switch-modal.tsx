@@ -27,6 +27,7 @@ import { requestTVFocus } from "@/utils/requestTVFocus";
 import type { SavedServerAccount } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
+import { isRemovingAccount } from "@/utils/tvAccountRemoval";
 
 // Specs: hooks/useTVUserSwitchModal.test.tsx and, for its steps on Apple TV,
 // hooks/useTVUserSwitchEntry.test.tsx. They cannot sit next to this file, Expo
@@ -133,6 +134,9 @@ export default function TVUserSwitchModalPage() {
   useTVBackPress(handleBack, [entry, close]);
 
   const handleSelect = (account: SavedServerAccount, index: number) => {
+    if (modalState && isRemovingAccount(modalState.serverUrl, account.userId)) {
+      return;
+    }
     if (account.securityType === "none") {
       close(account);
       return;

@@ -29,6 +29,10 @@ import {
   type SavedServer,
   type SavedServerAccount,
 } from "@/utils/secureCredentials";
+import {
+  isRemovingAccount,
+  whileRemovingAccount,
+} from "@/utils/tvAccountRemoval";
 import { TVAddServerForm } from "./TVAddServerForm";
 import { TVAddUserForm } from "./TVAddUserForm";
 import { TVPasswordEntryModal } from "./TVPasswordEntryModal";
@@ -311,6 +315,7 @@ export const TVLogin: React.FC = () => {
   // Handle user selection
   const handleUserSelect = async (account: SavedServerAccount) => {
     if (!currentServer) return;
+    if (isRemovingAccount(currentServer.address, account.userId)) return;
 
     switch (account.securityType) {
       case "none":
@@ -429,7 +434,9 @@ export const TVLogin: React.FC = () => {
     const { address } = currentServer;
     openAddUser(address);
     try {
-      await removeSavedCredential(address, selectedAccount.userId);
+      await whileRemovingAccount(address, selectedAccount.userId, () =>
+        removeSavedCredential(address, selectedAccount.userId),
+      );
     } catch {
       // Still saved, so it stays among the users. The password still works.
       return;

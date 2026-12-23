@@ -145,3 +145,43 @@ test("an account that is only half removed can still sign in", async () => {
   expect(savedNames()).toEqual(["Ada", "Bea"]);
   expect(await getAccountCredential(SERVER, "user-2")).not.toBeNull();
 });
+
+describe("going back while the keychain has not answered", () => {
+  /** Bea's removal waits on its first keychain call; ends it either way. */
+  const waitingRemoval = async () => {
+    const answer = Promise.withResolvers<void>();
+    jest
+      .spyOn(SecureStore, "deleteItemAsync")
+      .mockReturnValueOnce(answer.promise);
+    await forgetPIN("common.continue");
+    await act(async () => {
+      pressTVBack();
+    });
+    return answer;
+  };
+
+  test("the account's card opens no PIN pad", async () => {
+    const answer = await waitingRemoval();
+    await fireEvent.press(screen.getByText("Bea"));
+    expect(screen.queryByText("pin.enter_pin")).toBeNull();
+
+    await act(async () => answer.resolve());
+    expect(screen.queryByText("Bea")).toBeNull();
+    expect(screen.getByText("Ada")).toBeTruthy();
+  });
+
+  test("it answers again once the removal failed", async () => {
+    const answer = await waitingRemoval();
+    await act(async () => answer.reject(new Error("keychain")));
+
+    await fireEvent.press(screen.getByText("Bea"));
+    expect(screen.getByText("pin.enter_pin")).toBeTruthy();
+  });
+
+  test("another account still opens", async () => {
+    const answer = await waitingRemoval();
+    await fireEvent.press(screen.getByText("Ada"));
+    expect(screen.getByText("pin.enter_pin")).toBeTruthy();
+    await act(async () => answer.resolve());
+  });
+});
