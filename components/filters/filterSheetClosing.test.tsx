@@ -2,7 +2,13 @@
 // together, with only gorhom's sheet stood in for.
 import type { BottomSheetModalProps } from "@gorhom/bottom-sheet";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { type ReactNode, StrictMode, useState } from "react";
 import { BackHandler, Text } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
@@ -24,22 +30,33 @@ jest.mock("@gorhom/bottom-sheet", () => {
 
 let leavePage: () => void;
 const set = jest.fn();
+const setSort = jest.fn();
 
 const Page = () => {
   const [genres, setGenres] = useState(["Drama"]);
   return (
-    <FilterButton
-      id='movies'
-      title='Genres'
-      options={["Action", "Comedy", "Drama"]}
-      values={genres}
-      set={(values) => {
-        set(values);
-        setGenres(values);
-      }}
-      renderItemLabel={(item) => item}
-      multiple
-    />
+    <>
+      <FilterButton
+        id='movies'
+        title='Genres'
+        options={["Action", "Comedy", "Drama"]}
+        values={genres}
+        set={(values) => {
+          set(values);
+          setGenres(values);
+        }}
+        renderItemLabel={(item) => item}
+        multiple
+      />
+      <FilterButton
+        id='movies'
+        title='Sort by'
+        options={["Name", "Runtime"]}
+        values={["Name"]}
+        set={setSort}
+        renderItemLabel={(item) => item}
+      />
+    </>
   );
 };
 
@@ -174,4 +191,23 @@ test("opens again on what was applied, with that first", async () => {
   await sheetClosed();
 
   expect(set.mock.calls).toEqual([[["Comedy"]]]);
+});
+
+// Two quick taps: the second chip is reached before the first one's sheet
+// covers it, and the one modal swaps its content in place.
+test("a second chip tapped before the sheet is up opens its own list", async () => {
+  await openGenres();
+  await pick("Action");
+  await fireEvent.press(screen.getByText("Sort by"));
+
+  expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  expect(
+    screen.getAllByRole("radio").map((row) => row.props.accessibilityState),
+  ).toEqual([{ checked: true }, { checked: false }]);
+  expect(set.mock.calls).toEqual([[["Drama", "Action"]]]);
+
+  await fireEvent.press(screen.getByRole("radio", { name: "Runtime" }));
+  // A single choice closes its list by itself, a moment later.
+  await waitFor(() => expect(screen.queryAllByRole("radio")).toEqual([]));
+  expect(setSort.mock.calls).toEqual([[["Runtime"]]]);
 });
