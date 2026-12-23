@@ -2,6 +2,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import { Alert } from "react-native";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { appRouter } from "@/test-utils/stubModules";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
@@ -49,7 +50,16 @@ const mockRemoveSaved = jest.fn(async (_server: string, userId: string) => {
   }));
 });
 
-jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual("react");
+  return {
+    useIsFocused: () => mockFocused,
+    useFocusEffect: (effect: React.EffectCallback) => {
+      const focused = mockFocused;
+      useEffect(() => (focused ? effect() : undefined), [effect, focused]);
+    },
+  };
+});
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
 }));
@@ -213,18 +223,53 @@ describe("TV settings tab", () => {
       mockServers[0].address,
       "user-2",
     );
-    await act(
-      () =>
-        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-    );
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await act(nextFrame);
     expect(mockRequestTVFocus).not.toHaveBeenCalled();
     mockFocused = true;
     await rerender(page());
-    await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
+    await act(nextFrame);
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
     // The row that opened the picker, not just any view.
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  test("tvOS accepts Select again after Menu dismisses the user picker", async () => {
+    mockServers = [serverWithTwoAccounts()];
+    const page = () => (
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>
+    );
+    const { getByText, rerender, container } = await render(page(), {
+      wrapper: QueryWrapper,
+    });
+    const row = () => getByText("home.settings.switch_user.switch_user");
+    const guide = () =>
+      container.queryAll((node) => node.props.tvFocusable !== undefined)[0];
+
+    await fireEvent.press(row());
+    mockFocused = false;
+    await rerender(page());
+    expect(guide().props.isTVSelectable).toBe(false);
+
+    // Menu pops natively. Only the picker's unmount clears the atom.
+    mockFocused = true;
+    await rerender(page());
+    await act(async () => {
+      store.set(tvUserSwitchModalAtom, null);
+    });
+    // The native guide installed while blocked survives a prop-only update.
+    // tvOS gates interaction with every row on the guide's isTVSelectable.
+    expect(guide().props.isTVSelectable).toBe(true);
+    await fireEvent.press(row());
+    expect(appRouter.push).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      store.set(tvUserSwitchModalAtom, null);
+    });
   });
 
   test("submits the password for the selected user on the current server", async () => {

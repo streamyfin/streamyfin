@@ -826,6 +826,9 @@ export default function SettingsTV() {
 
   return (
     <TVFocusGuideView
+      // tvOS keeps the native guide after focusable flips back. Without
+      // autoFocus it stays nonselectable and blocks every Settings row.
+      autoFocus={Platform.OS === "ios"}
       focusable={!switchOpen}
       pointerEvents={switchOpen ? "none" : "auto"}
       style={{ flex: 1, backgroundColor: "#000000" }}
