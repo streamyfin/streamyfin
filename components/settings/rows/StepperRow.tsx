@@ -7,11 +7,14 @@ const StepButton = ({
   testID,
   icon,
   disabled,
+  atBound,
   onPress,
 }: {
   readonly testID: string;
   readonly icon: "add" | "remove";
   readonly disabled: boolean;
+  /** Greyed on its own: a closed row greys its whole control already. */
+  readonly atBound: boolean;
   readonly onPress: () => void;
 }) => (
   <Pressable
@@ -19,7 +22,7 @@ const StepButton = ({
     onPress={onPress}
     disabled={disabled}
     hitSlop={8}
-    style={[styles.button, disabled && styles.off]}
+    style={[styles.button, atBound && styles.off]}
   >
     <Ionicons name={icon} size={18} color='white' />
   </Pressable>
@@ -79,6 +82,7 @@ export const StepperRow = ({
             testID={`${look.testID}-decrease`}
             icon='remove'
             disabled={!canLower}
+            atBound={look.canOpen && !canLower}
             onPress={() => move(-1)}
           />
           <RowText style={styles.value}>{valueLabel}</RowText>
@@ -86,6 +90,7 @@ export const StepperRow = ({
             testID={`${look.testID}-increase`}
             icon='add'
             disabled={!canRaise}
+            atBound={look.canOpen && !canRaise}
             onPress={() => move(1)}
           />
         </View>

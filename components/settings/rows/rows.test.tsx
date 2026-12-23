@@ -11,6 +11,7 @@ import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
 import { Dimensions, Platform, StyleSheet } from "react-native";
+import { drawnOpacity } from "@/test-utils/drawnOpacity";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -368,6 +369,28 @@ describe("a row's writes", () => {
     );
 
     expect(stored().forwardSkipTime).toBe(60);
+  });
+
+  // The row greys its control already: the buttons greyed again came out at a fifth.
+  it("greys the buttons of a locked stepper once, and keeps them off", async () => {
+    lock("forwardSkipTime", 60);
+    await renderRow("forwardSkipTime");
+
+    for (const side of ["decrease", "increase"]) {
+      const button = screen.getByTestId(`setting-forwardSkipTime-${side}`);
+      expect(drawnOpacity(button)).toBe(0.5);
+      expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    }
+  });
+
+  it("greys only the button at its bound on an open stepper", async () => {
+    store.set(settingsAtom, { ...defaultValues, forwardSkipTime: 60 });
+    await renderRow("forwardSkipTime");
+
+    const opacityOf = (side: string) =>
+      drawnOpacity(screen.getByTestId(`setting-forwardSkipTime-${side}`));
+    expect(opacityOf("increase")).toBe(0.4);
+    expect(opacityOf("decrease")).toBe(1);
   });
 });
 
