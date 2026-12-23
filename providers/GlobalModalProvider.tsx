@@ -50,6 +50,7 @@ interface GlobalModalContextType {
   modalRef: React.RefObject<BottomSheetModal | null>;
   /** What the sheet reports, for <GlobalModal> to pass on. */
   onSheetAnimate: (fromIndex: number, toIndex: number) => void;
+  onSheetChange: (index: number) => void;
   onSheetDismiss: () => void;
 }
 
@@ -78,6 +79,7 @@ const TV_VALUE: GlobalModalContextType = {
   modalState: { content: null, sheetKey: 0 },
   modalRef: { current: null },
   onSheetAnimate: () => {},
+  onSheetChange: () => {},
   onSheetDismiss: () => {},
 };
 
@@ -160,16 +162,28 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
     modalRef.current.present();
   }, [modalState]);
 
+  const markUp = useCallback(() => {
+    if (phase.current !== "rising") return;
+    phase.current = "up";
+    if (closeOnceUp.current) dismissSheet();
+  }, [dismissSheet]);
+
   const onSheetAnimate = useCallback(
     (_fromIndex: number, toIndex: number) => {
-      if (toIndex === -1) {
-        phase.current = "closing";
-      } else if (phase.current === "rising") {
-        phase.current = "up";
-        if (closeOnceUp.current) dismissSheet();
-      }
+      if (toIndex === -1) phase.current = "closing";
+      else markUp();
     },
-    [dismissSheet],
+    [markUp],
+  );
+
+  // When JS is busy for the whole opening, the library drops onAnimate and only
+  // reports the end of it. Without this the sheet would stay "rising" for good
+  // and never close.
+  const onSheetChange = useCallback(
+    (index: number) => {
+      if (index !== -1) markUp();
+    },
+    [markUp],
   );
 
   const onSheetDismiss = useCallback(() => {
@@ -210,6 +224,7 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
       modalState,
       modalRef,
       onSheetAnimate,
+      onSheetChange,
       onSheetDismiss,
     }),
     [
@@ -218,6 +233,7 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
       isVisible,
       modalState,
       onSheetAnimate,
+      onSheetChange,
       onSheetDismiss,
     ],
   );

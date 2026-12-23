@@ -50,6 +50,14 @@ const catchUpUiThread = () => {
   for (const animation of due) animation.finish();
 };
 
+/** Keeps JS busy from the moment a sheet starts to move. */
+let mockBusyAsItMovesMs = 0;
+const blockJs = (ms: number) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end);
+  catchUpUiThread();
+};
+
 const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
   const latest = useRef(props);
   latest.current = props;
@@ -67,9 +75,10 @@ const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
     mockAnimations = mockAnimations.filter((a) => a.sheet !== sheet);
     sheet.next = to;
     sheet.position = Number.NaN;
-    if (to !== sheet.index) {
-      setImmediate(() => latest.current.onAnimate(sheet.index, to, 0, 0));
-    }
+    // Asked as it is delivered: with JS busy until the end, it is never said.
+    setImmediate(() => {
+      if (to !== sheet.index) latest.current.onAnimate(sheet.index, to, 0, 0);
+    });
     const finish = () => {
       const changed = sheet.index !== to;
       Object.assign(sheet, {
@@ -88,6 +97,7 @@ const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
     };
     mockAnimations.push({ sheet, due: Date.now() + CLOSE_MS, finish });
     setTimeout(catchUpUiThread, CLOSE_MS + 1);
+    if (mockBusyAsItMovesMs) blockJs(mockBusyAsItMovesMs);
   };
 
   useEffect(() => {
@@ -152,11 +162,7 @@ let slowRenderMs = 0;
 /** Stands for the screen behind, which renders again when the modal closes. */
 const Screen = () => {
   modal = useGlobalModal();
-  if (slowRenderMs && !modal.isVisible) {
-    const end = Date.now() + slowRenderMs;
-    while (Date.now() < end);
-    catchUpUiThread();
-  }
+  if (slowRenderMs && !modal.isVisible) blockJs(slowRenderMs);
   return null;
 };
 
@@ -189,6 +195,7 @@ beforeEach(async () => {
   mockSheets.clear();
   mockAnimations = [];
   slowRenderMs = 0;
+  mockBusyAsItMovesMs = 0;
   onceClosed = undefined;
   await render(
     <GlobalModalProvider>
@@ -347,6 +354,23 @@ describe("GlobalModal, opened again", () => {
 });
 
 describe("GlobalModal, closing", () => {
+  // The library then never says that the sheet started to move.
+  it("closes a sheet that opened while the app was busy", async () => {
+    modal.hideModal();
+    await settle();
+    mockBusyAsItMovesMs = CLOSE_MS * 2;
+    tapChip();
+    await settle();
+    mockBusyAsItMovesMs = 0;
+    expect(isUp()).toBe(true);
+    modal.hideModal();
+    await settle();
+    expect(isUp()).toBe(false);
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
   it("keeps its content until it is gone", async () => {
     modal.hideModal();
     await wait(CLOSE_MS / 2);
@@ -354,6 +378,31 @@ describe("GlobalModal, closing", () => {
     expect(modal.isVisible).toBe(false);
     await settle();
     expect(screen.queryByText("filters")).toBeNull();
+  });
+
+  // How the custom headers are saved: from the unmount, so once and only once.
+  it("unmounts its content once, however it closes", async () => {
+    const saved = jest.fn();
+    const Draft = () => {
+      useEffect(() => saved, []);
+      return null;
+    };
+    modal.showModal(<Draft />);
+    await settle();
+    slowRenderMs = CLOSE_MS * 2;
+    modal.hideModal();
+    await settle();
+    await settle();
+    expect(saved).toHaveBeenCalledTimes(1);
+    slowRenderMs = 0;
+
+    modal.showModal(<Draft />);
+    await settle();
+    swipe(-1);
+    await wait(CLOSE_MS / 2);
+    tapChip();
+    await settle();
+    expect(saved).toHaveBeenCalledTimes(2);
   });
 
   // The finger cancels the close and the library reports nothing: only asking
