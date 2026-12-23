@@ -19,6 +19,7 @@ import { GlobalModal } from "@/components/GlobalModal";
 import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
+import { ServerMessageNotice } from "@/components/ServerMessageNotice";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
@@ -395,6 +396,7 @@ function Layout() {
                                         {OutputPickerActions && (
                                           <OutputPickerActions />
                                         )}
+                                        <ServerMessageNotice />
                                         <Stack>
                                           <Stack.Screen
                                             name='(auth)/(tabs)'

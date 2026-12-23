@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { createStore } from "jotai";
+import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import type { RemoteTarget } from "@/modules/mpv-player/src/cast";
 import {
   type CastDoubleState,
@@ -67,6 +68,7 @@ const session: HandOffSession = {
   stream: {
     mediaSource: {
       MediaStreams: [
+        { Type: "Audio", Index: 2, Language: "fra" },
         { Type: "Subtitle", Index: 3, Language: "eng", IsForced: false },
         { Type: "Subtitle", Index: 4, Language: "fra", IsForced: false },
       ],
@@ -192,6 +194,24 @@ test("the hand-off sends the session's streams at the position", () => {
     audioIndex: 2,
     subtitleIndex: 4,
   });
+});
+
+// The server lists French only; mpv found English in the file too, under an index of the player's own. The server
+// resolves an index it does not list to one of its tracks, so the receiver is left on the server's default.
+test("an audio track only the player found goes to the receiver as the server's default", () => {
+  expect(
+    resolveCastHandOff(
+      { ...session, currentAudioIndex: PLAYER_AUDIO_INDEX_BASE + 1 },
+      0,
+    ).audioIndex,
+  ).toBeUndefined();
+});
+
+// The source's list can be short: an index that is not the player's own came from the server, which decides.
+test("an audio track the source does not list goes to the receiver when the server gave it", () => {
+  expect(
+    resolveCastHandOff({ ...session, currentAudioIndex: 5 }, 0).audioIndex,
+  ).toBe(5);
 });
 
 // During an in-place swap the native position is still the outgoing stream's: the incoming item goes from where its
