@@ -1464,8 +1464,9 @@ class MPVLayerRenderer(
                 // Seek started - show loading indicator and enable immediate progress updates
                 _isSeeking = true
                 activeSeekReportRequestId = seekReportRequestId
-                // A seek of the film being replaced is not the new one's start.
-                if (loadGenerations.current != null) startFallback.onSeekStarted()
+                // A seek of the film being replaced is not the new one's start. Under the lock
+                // begin() takes, so a load cannot arm its own start between the check and the call.
+                loadGenerations.ifCurrent { startFallback.onSeekStarted() }
                 if (!_isLoading) {
                     _isLoading = true
                     mainHandler.post { delegate?.onLoadingChanged(true) }
@@ -1473,7 +1474,7 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
                 // Video playback has started/restarted (including after seek)
-                if (loadGenerations.current != null) startFallback.cancel()
+                loadGenerations.ifCurrent { startFallback.cancel() }
                 val generation = seekReportGeneration
                 val requestId = if (_isSeeking) activeSeekReportRequestId else null
                 val currentRequestId = seekReportRequestId

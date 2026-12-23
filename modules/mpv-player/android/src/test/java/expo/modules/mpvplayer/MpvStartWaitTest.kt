@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer
 
 import android.os.Looper
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
 import org.junit.Assert.assertEquals
@@ -12,6 +13,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** What the renderer shows and does between the start of a resumed film and its first image. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,12 +44,13 @@ class MpvStartWaitTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
+    private val generations = MPVLayerRenderer::class.java.getDeclaredField("loadGenerations")
+        .apply { isAccessible = true }
+        .get(renderer) as MpvLoadGenerations
+
     private fun load(startPosition: Double, generation: Long = 1) {
         renderer.load(VideoLoadConfig(url = "https://server/film", startPosition = startPosition))
         // Without mpv, load() queues no playlist entry.
-        val generations = MPVLayerRenderer::class.java.getDeclaredField("loadGenerations")
-            .apply { isAccessible = true }
-            .get(renderer) as MpvLoadGenerations
         generations.queue(generation, entryId = generation)
         idle()
         if (generation == 1L) generations.onStartFile(generation)
@@ -129,6 +133,54 @@ class MpvStartWaitTest {
         load(startPosition = 30.0, generation = 2)
 
         renderer.event(MPVLib.MPV_EVENT_PLAYBACK_RESTART)
+
+        assertTrue(renderer.startFallback.isArmed)
+    }
+
+    /**
+     * Swaps the film while mpv's thread is inside [event] of the old one: past its check that the old
+     * film is current, and held at the fallback. The load lands there if nothing holds it back.
+     */
+    private fun swapDuring(event: Int) {
+        load(startPosition = 612.4)
+        val next = VideoLoadConfig(url = "https://server/next", startPosition = 30.0)
+        var landedInside = false
+        val mpvThread = thread(start = false) { renderer.event(event) }
+        val begin = thread(start = false) { generations.begin() }
+        synchronized(renderer.startFallback) {
+            mpvThread.start()
+            awaitBlockedOrDone(mpvThread)
+            begin.start()
+            awaitBlockedOrDone(begin)
+            landedInside = begin.state == Thread.State.TERMINATED
+            if (landedInside) renderer.load(next)
+        }
+        mpvThread.join()
+        begin.join()
+        if (!landedInside) renderer.load(next)
+    }
+
+    private fun awaitBlockedOrDone(thread: Thread) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (thread.state != Thread.State.BLOCKED && thread.state != Thread.State.TERMINATED) {
+            check(System.nanoTime() < deadline) { "${thread.name} is ${thread.state}" }
+            Thread.sleep(1)
+        }
+    }
+
+    @Test
+    fun aLoadDuringTheReplacedFilmsImageKeepsItsFallback() {
+        swapDuring(MPVLib.MPV_EVENT_PLAYBACK_RESTART)
+
+        assertTrue(renderer.startFallback.isArmed)
+    }
+
+    // Counted from the old film's seek, the delay ran out while the new file was still opening.
+    @Test
+    fun aLoadDuringTheReplacedFilmsSeekDoesNotStartTheDelay() {
+        swapDuring(MPVLib.MPV_EVENT_SEEK)
+        shadowOf(Looper.getMainLooper())
+            .idleFor(PlayerConstants.EXACT_START_FALLBACK_MS, TimeUnit.MILLISECONDS)
 
         assertTrue(renderer.startFallback.isArmed)
     }
