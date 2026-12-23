@@ -20,8 +20,9 @@ export const OverviewText: React.FC<Props> = ({
 }) => {
   if (!text) return null;
 
-  if (TVOverviewText)
-    return <TVOverviewText key={text} text={text} {...props} />;
+  // Not keyed by text: a refreshed overview would replace the button that waits
+  // for the focus while the dialog is open.
+  if (TVOverviewText) return <TVOverviewText text={text} {...props} />;
 
   return (
     <MobileOverviewText
