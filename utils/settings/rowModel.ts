@@ -6,6 +6,7 @@
  * Pure, and free of React Native like the registry: `hooks/useSettingRow.ts`
  * plugs it into the settings, and the screens are two skins over it.
  */
+import { AUTO_BITRATE_KEY } from "@/constants/Bitrate";
 import type { PluginLockableSettings, Settings } from "@/utils/atoms/settings";
 import {
   hasMeaningfulSettingValue,
@@ -230,6 +231,15 @@ const referenceFor = <K extends SettingKey>(
   return hasMeaningfulSettingValue(value) ? (value as Settings[K]) : appDefault;
 };
 
+/** Auto picked for Chromecast is what it plays at with nothing stored. */
+const withoutAutoCast = (key: SettingKey, value: unknown): unknown => {
+  if (key !== "remotePlaybackQuality") return value;
+  const quality = value as RemotePlaybackQuality | undefined;
+  return quality?.byKind.cast === AUTO_BITRATE_KEY
+    ? { ...quality, byKind: { ...quality.byKind, cast: undefined } }
+    : value;
+};
+
 export const resolveRow = <K extends SettingKey>(
   key: K,
   context: RowContext,
@@ -263,7 +273,9 @@ export const resolveRow = <K extends SettingKey>(
   const applied = APPLIED[key];
   // A secret the server offers shows with nothing stored: only a stored one,
   // the same key included, is the user's to reset.
-  const resettable = entry.secret ? context.stored?.[key] : value;
+  const resettable = entry.secret
+    ? context.stored?.[key]
+    : withoutAutoCast(key, value);
 
   return {
     key,
