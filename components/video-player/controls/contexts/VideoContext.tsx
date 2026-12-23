@@ -291,6 +291,7 @@ export const VideoProvider: React.FC<{
               jellyfinSubtitleIndex: row.index,
               getExpectedExternalUrl: (s) =>
                 getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+              isTranscoding,
             });
           },
         }));
@@ -353,6 +354,7 @@ export const VideoProvider: React.FC<{
             // external-filename lines up.
             getExpectedExternalUrl: (s) =>
               getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+            isTranscoding,
           }).then((result) => {
             // Safety net: a menu-listed sub the player can't select (server-
             // burned Encode, sidecar never sub-added) only shows up after the
