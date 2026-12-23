@@ -77,8 +77,11 @@ const pendingWritesOf = (token: string, userId: string | undefined) => {
 
 export interface MediaPreferences {
   settings: Settings | null;
-  /** Writes locally *and* mirrors the change to the Jellyfin user profile. */
-  /** Resolves false when it was refused, here or by the server: the profile's values come back. */
+  /**
+   * Writes locally *and* mirrors the change to the Jellyfin user profile.
+   * Resolves false when it was refused, here or by the server: the profile's
+   * values come back.
+   */
   updateMediaSettings: (update: Partial<Settings>) => Promise<boolean>;
   user: UserDto | undefined;
   cultures: CultureDto[];
