@@ -28,7 +28,8 @@ extension EnvironmentValues {
 
 private let remoteButton = CGFloat(PlayerConstants.remoteButtonSmall)
 
-/// Header: the chevron that closes the screen without stopping the TV, and the "more" menu.
+/// Header: the chevron that closes the screen without stopping the TV, the iPad panel's full screen button, and the
+/// "more" menu.
 struct RemoteHeader: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var screen: RemoteScreenState
@@ -38,6 +39,8 @@ struct RemoteHeader: View {
 		HStack(spacing: 0) {
 			RemoteChevron(viewModel: viewModel)
 			Spacer(minLength: 0)
+			// The panel is always upright: the top bar of the other layouts has no need of it.
+			if screen.place == .panel { RemoteFullScreenButton(viewModel: viewModel, action: screen.askFullScreen) }
 			if model.showsMoreMenu { RemoteMoreButton(viewModel: viewModel, screen: screen) }
 		}
 	}
@@ -540,6 +543,23 @@ private struct RemoteChevron: View {
 				.contentShape(Rectangle())
 		}
 		.accessibilityLabel(viewModel.str("close", "Close"))
+	}
+}
+
+/// Two arrows apart: the panel's screen, full screen.
+private struct RemoteFullScreenButton: View {
+	let viewModel: PlayerViewModel
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			Image(systemName: "arrow.up.left.and.arrow.down.right")
+				.font(.system(size: 20, weight: .semibold))
+				.foregroundStyle(.white)
+				.frame(width: remoteButton, height: remoteButton)
+				.contentShape(Rectangle())
+		}
+		.accessibilityLabel(viewModel.str("fullScreen", "Full screen"))
 	}
 }
 

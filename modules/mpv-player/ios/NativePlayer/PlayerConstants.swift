@@ -178,6 +178,13 @@ enum PlayerConstants {
 	static let audioChapterGap: Double = 12
 	static let audioChapterTouchOutset: Double = 15
 
+	/// The player's panel on a couched iPad: its size, what it keeps from the window's edges, its corners, and how long
+	/// it slides. The same as constants/PlayerPanel.ts; Android has no panel.
+	static let panelWidth: Double = 400
+	static let panelMargin: Double = 10
+	static let panelRadius: Double = 16
+	static let panelSlideMs: Double = 300
+
 	/// The list panel: how close to an edge of the rows it was sent the ones past it are asked for (JS sends
 	/// AUDIO_PLAYER_LIST_WINDOW at once), and how long a dragged order stays on screen when nobody answers.
 	/// Android: LIST_EDGE_THRESHOLD, LIST_MOVE_RESET_MS.

@@ -101,7 +101,7 @@ public class NativePlayerModule: Module {
 			"onSubtitleSearchRequested", "onSubtitleDownloadRequested",
 			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
 			"onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed",
-			"onAudioPlayerAction"
+			"onAudioPlayerAction", "onPlaceRequested"
 		)
 
 		// MARK: - Lifecycle
@@ -189,6 +189,13 @@ public class NativePlayerModule: Module {
 			return (self.presented as? RemotePlayerSession)?.update(config: config) ?? false
 			#else
 			return false
+			#endif
+		}.runOnQueue(.main)
+
+		// The remote screen from the iPad's panel to full screen and back: nothing else of it changes.
+		AsyncFunction("updateRemotePlayerPlace") { (place: String, closesToPanel: Bool) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.updatePlace(place, closesToPanel: closesToPanel)
 			#endif
 		}.runOnQueue(.main)
 

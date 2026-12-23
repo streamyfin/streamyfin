@@ -17,6 +17,7 @@ final class AudioPlayerSession: PresentedPlayer {
 	/// Held here: the view model holds its engine weakly.
 	private let engine: RelayEngine
 	private var viewController: RemotePlayerViewController?
+	private let stand = PlayerScreenStand()
 	private var closed = false
 	private var openedSheet = false
 	/// What the view model and the colors were last given: a config goes out each second while the timer runs, and only
@@ -44,7 +45,17 @@ final class AudioPlayerSession: PresentedPlayer {
 
 		viewModel.emit = { name, body in emit(name, markAudio(body)) }
 		viewModel.onDismissRequested = { [weak self] reason in
-			self?.dismiss(reason: reason)
+			guard let self else { return }
+			if let place = PlayerPanelFrame.closeAsks(reason: reason.rawValue, closesToPanel: self.screen.closesToPanel) {
+				emit("onPlaceRequested", markAudio(["place": place.rawValue]))
+			} else {
+				self.dismiss(reason: reason)
+			}
+		}
+		screen.askFullScreen = { [weak self, weak viewModel] in
+			guard let self, !self.closed else { return }
+			viewModel?.haptic()
+			emit("onPlaceRequested", markAudio(["place": PlayerScreenPlace.fullScreen.rawValue]))
 		}
 		screen.sendAudio = { [weak self, weak viewModel] body in
 			guard let self, let viewModel, !self.closed else { return }
@@ -61,9 +72,6 @@ final class AudioPlayerSession: PresentedPlayer {
 		// Opened from the app's output sheet: the sheet goes first, as for the other players.
 		OutputPickerPresenter.shared.dismissForPlayer()
 		#endif
-		guard let presenter = resolvePlayerPresenter(from: presenterProvider()) else {
-			throw NoPresenterException()
-		}
 		viewModel.engine = engine
 		// Before the first publish, which says the state it starts from.
 		engine.delegate = viewModel
@@ -82,16 +90,28 @@ final class AudioPlayerSession: PresentedPlayer {
 		apply(config)
 
 		let vc = RemotePlayerViewController(viewModel: viewModel, screen: screen)
-		vc.modalPresentationStyle = .fullScreen
 		viewController = vc
-		presenter.present(vc, animated: true, completion: onPresented)
+		let place = PlayerScreenPlace(rawValue: config.place) ?? .fullScreen
+		screen.place = place
+		screen.closesToPanel = config.closesToPanel
+		try stand.present(vc, place: place, from: presenterProvider(), onPresented: onPresented)
 	}
 
 	/// What the session became, in place; false when no screen is open.
 	func update(config: AudioPlayerConfigRecord) -> Bool {
 		guard viewController != nil, !closed else { return false }
 		apply(config)
+		updatePlace(config.place, closesToPanel: config.closesToPanel)
 		return true
+	}
+
+	/// The screen goes where the config wants it, still open.
+	private func updatePlace(_ place: String, closesToPanel: Bool) {
+		guard let viewController, !closed else { return }
+		let place = PlayerScreenPlace(rawValue: place) ?? .fullScreen
+		screen.closesToPanel = closesToPanel
+		if screen.place != place { screen.place = place }
+		stand.move(viewController, to: place)
 	}
 
 	func updatePosition(positionSec: Double, durationSec: Double) {
@@ -153,13 +173,8 @@ final class AudioPlayerSession: PresentedPlayer {
 			"durationSec": viewModel.duration,
 			"reason": reason.rawValue,
 		]))
-		if let vc = viewController, let presenter = vc.presentingViewController {
-			presenter.dismiss(animated: true) { [weak self] in
-				self?.detach()
-				completion?()
-			}
-		} else {
-			detach()
+		stand.remove(viewController) { [weak self] in
+			self?.detach()
 			completion?()
 		}
 	}
@@ -168,7 +183,7 @@ final class AudioPlayerSession: PresentedPlayer {
 		guard !closed else { return }
 		closed = true
 		viewModel.willTeardown()
-		viewController?.presentingViewController?.dismiss(animated: false)
+		stand.removeImmediately(viewController)
 		detach()
 	}
 
@@ -179,7 +194,11 @@ final class AudioPlayerSession: PresentedPlayer {
 		viewController = nil
 		#if !targetEnvironment(macCatalyst)
 		// A sheet the output button opened goes down with the screen, which UIKit does not report.
-		if openedSheet { OutputPickerPresenter.shared.releaseRemoteScreenSheet() }
+		// From the panel it stands over the page, and stays up without this.
+		if openedSheet {
+			let sheet = OutputPickerPresenter.shared
+			stand.place == .panel ? sheet.dismissForPlayer() : sheet.releaseRemoteScreenSheet()
+		}
 		#endif
 		onTornDown()
 	}

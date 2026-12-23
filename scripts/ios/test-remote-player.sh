@@ -118,3 +118,10 @@ swiftc -module-cache-path "$test_dir/modules" \
   tests/native/RemoteNavigationTests.swift \
   -o "$test_dir/remote-navigation"
 "$test_dir/remote-navigation"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/PlayerPanelFrame.swift \
+  tests/native/PlayerPanelFrameTests.swift \
+  -o "$test_dir/player-panel-frame"
+"$test_dir/player-panel-frame"

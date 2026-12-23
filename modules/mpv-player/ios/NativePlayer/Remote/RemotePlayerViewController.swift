@@ -1,8 +1,9 @@
 #if os(iOS)
+import Combine
 import SwiftUI
 import UIKit
 
-/// Hosts the remote player's screen full screen, and nothing that drives the phone: the status bar stays as
+/// Hosts the remote player's screen, full screen or as the iPad's panel (PlayerScreenStand), and nothing that drives the phone: the status bar stays as
 /// the app has it, the phone turns as the app allows and sleeps on its own delay (the idle timer is left
 /// alone), no MPVolumeView (the volume keys keep the system's HUD and the phone's volume) and no pinch.
 final class RemotePlayerViewController: UIViewController {
@@ -11,6 +12,7 @@ final class RemotePlayerViewController: UIViewController {
 	/// Set as a drag begins: it started on a scrolled column, or it scrubs the bar. Either keeps the screen open.
 	private var dragStartedScrolled = false
 	private var dragScrubbed = false
+	private var unfollowPlace: AnyCancellable?
 
 	init(viewModel: PlayerViewModel, screen: RemoteScreenState) {
 		self.viewModel = viewModel
@@ -44,6 +46,10 @@ final class RemotePlayerViewController: UIViewController {
 			hosting.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 		])
 		hosting.didMove(toParent: self)
+		// The keyboard is the page's while the screen stands beside it: the panel keeps its height.
+		unfollowPlace = screen.$place.removeDuplicates().sink { [weak hosting] place in
+			hosting?.safeAreaRegions = place == .panel ? .container : .all
+		}
 
 		// Watches every drag alongside the screen's own gestures (the bar's scrub, the column's scroll, the buttons)
 		// and takes none of them; RemoteGestures decides on release whether it closes like the chevron.
@@ -51,6 +57,13 @@ final class RemotePlayerViewController: UIViewController {
 		dragDown.cancelsTouchesInView = false
 		dragDown.delegate = self
 		view.addGestureRecognizer(dragDown)
+	}
+
+	/// VoiceOver's escape gesture puts the panel away, as its chevron does.
+	override func accessibilityPerformEscape() -> Bool {
+		guard screen.place == .panel else { return super.accessibilityPerformEscape() }
+		viewModel.close()
+		return true
 	}
 
 	@objc private func dragged(_ pan: UIPanGestureRecognizer) {
