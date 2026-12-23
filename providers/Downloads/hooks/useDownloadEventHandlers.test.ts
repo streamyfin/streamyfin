@@ -566,6 +566,37 @@ describe("a download that fails", () => {
     expect(mockSendDownloadNotification).not.toHaveBeenCalled();
   });
 
+  // A completion can arrive before reconciliation has put the card back.
+  it("leaves the card of a new start alone when the failed one had none", async () => {
+    savePendingDownload(record);
+    const removeProcess = jest.fn();
+    const { rerender } = await renderHook(
+      ({ processes }: { processes: JobStatus[] }) =>
+        useDownloadEventHandlers({
+          processes,
+          updateProcess: jest.fn(),
+          removeProcess,
+        }),
+      { initialProps: { processes: [] as JobStatus[] } },
+    );
+
+    await mockListeners.error?.(failed("HTTP error: 404"));
+    await rerender({
+      processes: [
+        {
+          ...record,
+          id: record.itemId,
+          progress: 0,
+          status: "downloading",
+          timestamp: new Date(),
+        },
+      ],
+    });
+    jest.advanceTimersByTime(FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+
+    expect(removeProcess).not.toHaveBeenCalled();
+  });
+
   it("tells the user the server could not convert it", async () => {
     savePendingDownload({
       ...record,

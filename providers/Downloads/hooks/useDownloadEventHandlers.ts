@@ -105,7 +105,7 @@ export function useDownloadEventHandlers({
       setTimeout(() => {
         // The item can have been started again since: that card is another download's.
         const card = findCard();
-        if (failedCard && card && card.timestamp !== failedCard.timestamp) {
+        if (card && card.timestamp !== failedCard?.timestamp) {
           return;
         }
         removeProcess(itemId);
