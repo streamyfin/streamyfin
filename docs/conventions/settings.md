@@ -61,11 +61,15 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 5. **The manifest.** Run `bun run settings:manifest` and commit the JSON with the change.
 6. **The plugin.** See the order below.
 
-A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is every page but Notifications, which keeps the plugin's own screen. On the TV,
-`TVSettingsPage` does the same for Audio and subtitles alone. Until every screen is drawn
-that way, a setting on another page also needs its row by hand on the settings screens of
-the platforms it shows on: on the TV, `app/(auth)/(tabs)/(more)/settings.tv.tsx`.
+A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so far
+that is every page but Notifications, which keeps the plugin's own screen. On the TV,
+`TVSettingsPage` does the same for Audio and subtitles alone, with two limits: a row with
+a `custom` control has no drawing there yet and stops the page, so its `platforms` give a
+reason for `tvos` and `androidtv`, and a choice that names a new `source` needs that
+source from the page, in `components/tv/settings/TVVideoAudioPages.tsx`. Until every
+screen is drawn that way, a setting on another page also needs its row by hand on the
+settings screens of the platforms it shows on: on the TV,
+`app/(auth)/(tabs)/(more)/settings.tv.tsx`.
 
 ## What fails when a step is missing
 
