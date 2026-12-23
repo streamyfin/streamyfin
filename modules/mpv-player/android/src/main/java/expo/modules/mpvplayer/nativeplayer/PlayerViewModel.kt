@@ -1426,7 +1426,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         ))
     }
 
-    /** JS refuses the next episode until the engine has started: one asked for before that can be asked for again. */
+    /** JS refuses the next episode until the first stream loads: one asked for before that can be asked for again. */
     fun rearmNextEpisode() {
         countdownFired = false
         countdownCanceled = false

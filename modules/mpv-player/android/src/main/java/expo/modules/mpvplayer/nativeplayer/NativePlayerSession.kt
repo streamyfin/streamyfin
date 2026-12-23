@@ -101,6 +101,9 @@ class NativePlayerSession(
     private val isDismissing: Boolean get() = presentationCancellation.get() != null
     private var pendingConfig: PlayerPresentConfigRecord? = null
 
+    /** Set once a stream of this session reached the engine: JS takes no next episode before that. */
+    private var firstStreamLoaded = false
+
     /// Set once playback has begun (isPlaying has been true at least once), so
     /// syncKeepScreenOn only clears FLAG_KEEP_SCREEN_ON on a genuine pause —
     /// not during the initial load before the first frame, where the flag must
@@ -287,7 +290,6 @@ class NativePlayerSession(
                     // A load that came meanwhile has applied its config already: only its stream waited.
                     val configToLoad = pendingConfig ?: config
                     pendingConfig = null
-                    viewModel.rearmNextEpisode()
                     startStream(configToLoad)
                 }
 
@@ -852,6 +854,12 @@ class NativePlayerSession(
         config.subtitleStyle?.let { applySubtitleStyle(it) }
         viewModel.applyZoomState()
         mediaSessionController?.updateMetadata()
+
+        // The first stream only: the same item loaded again keeps the countdown the user cancelled.
+        if (!firstStreamLoaded) {
+            firstStreamLoaded = true
+            viewModel.rearmNextEpisode()
+        }
 
         // The engine has taken the stream — JS clears session.awaitingLoad on
         // this, and every awaitingLoad-gated listener (progress reporting,
