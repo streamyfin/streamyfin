@@ -201,6 +201,7 @@ export function useDownloadReconciliation({
             });
             removePendingDownload(record.itemId);
             deletePendingDownloadFiles(record);
+            BackgroundDownloader.rejectLiveActivity(record.itemId);
             // Nothing else tells the user: the record is gone, and so is its card.
             await notifyDownloadFailure(
               record.itemId,

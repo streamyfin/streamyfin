@@ -7,11 +7,14 @@ import { transcodedMp4 } from "@/test-utils/mp4";
 const mockGetActiveDownloads = jest.fn();
 const mockEnqueueDownload = jest.fn();
 const mockCancelQueuedDownload = jest.fn();
+// Not a jest.fn: the run is in beforeAll, and clearMocks would forget its calls.
+const mockRejectedActivities: string[] = [];
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     getActiveDownloads: () => mockGetActiveDownloads(),
     enqueueDownload: (...args: unknown[]) => mockEnqueueDownload(...args),
     cancelQueuedDownload: (url: string) => mockCancelQueuedDownload(url),
+    rejectLiveActivity: (itemId: string) => mockRejectedActivities.push(itemId),
   },
 }));
 const mockHeaders = { "X-Proxy-Auth": "token" };
@@ -294,6 +297,8 @@ describe("the downloads a relaunch finds", () => {
         description: expect.any(String),
         duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
       });
+      // Native may still show it as downloaded.
+      expect(mockRejectedActivities).toContain(itemId);
     },
   );
 
@@ -312,6 +317,7 @@ describe("the downloads a relaunch finds", () => {
       documents(`${itemId}.source-1.mp4`),
     );
     expect(failureToasts.has(getDownloadToastId(itemId))).toBe(false);
+    expect(mockRejectedActivities).not.toContain(itemId);
   });
 
   it("keeps the finished version of an item when the other one is cut short", () => {

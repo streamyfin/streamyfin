@@ -9,6 +9,7 @@ import {
   box,
   concatBytes,
   ftyp,
+  fullBox,
   mdat,
   mfra,
   moof,
@@ -127,6 +128,65 @@ describe("a transcode that was cut is rejected", () => {
     ["it is empty", new Uint8Array(0), undefined],
   ])("%s", (_, bytes, runtime) => {
     expect(transcodeIncomplete(bytes, runtime)).toBe(true);
+  });
+});
+
+// Layouts the builders do not write. A field read at the wrong place misjudges the end of the
+// file, and the answer deletes it, so every field skipped over is a zero.
+describe("a fragment with optional fields is read at the right places", () => {
+  // Base data offset, sample description index, then the default duration.
+  const fullTfhd = (duration: number) =>
+    fullBox(
+      "tfhd",
+      0,
+      0x1 | 0x2 | 0x8,
+      uint32Bytes(1),
+      uint64Bytes(0),
+      uint32Bytes(0),
+      uint32Bytes(duration),
+    );
+  // Data offset and first sample flags, then duration, size, flags and offset per sample.
+  const fullTrun = (...durations: number[]) =>
+    fullBox(
+      "trun",
+      0,
+      0x1 | 0x4 | 0x100 | 0x200 | 0x400 | 0x800,
+      uint32Bytes(durations.length),
+      uint32Bytes(0),
+      uint32Bytes(0),
+      ...durations.flatMap((duration) => [
+        uint32Bytes(duration),
+        uint32Bytes(0),
+        uint32Bytes(0),
+        uint32Bytes(0),
+      ]),
+    );
+  const file = (header: Uint8Array, ...run: Uint8Array[]) =>
+    concatBytes(ftyp(), moov(header, mvex()), moof(traf(...run)), mdat());
+
+  it.each<[string, Uint8Array, boolean]>([
+    [
+      "every per-sample field, the last sample reaching the runtime",
+      file(trak(1, 1000), tfhd(1), tfdt(0), fullTrun(1000, 59_000)),
+      false,
+    ],
+    [
+      "every per-sample field, the samples stopping early",
+      file(trak(1, 1000), tfhd(1), tfdt(0), fullTrun(1000, 10_000)),
+      true,
+    ],
+    [
+      "a default duration after the other track fields",
+      file(trak(1, 1000), fullTfhd(60_000), tfdt(0), trunWithoutDurations()),
+      false,
+    ],
+    [
+      "64-bit dates in the track headers",
+      file(trak(1, 1000, 0, 1), tfhd(1), tfdt(0), trun([10_000])),
+      true,
+    ],
+  ])("%s", (_, bytes, cut) => {
+    expect(transcodeIncomplete(bytes, 60)).toBe(cut);
   });
 });
 

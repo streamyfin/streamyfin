@@ -199,9 +199,7 @@ export const mfra = (...tracks: Uint8Array[]) => {
 /**
  * A fragmented MP4 whose media timeline ends at `mediaSeconds`: a 2 s fragment
  * at a time, each with one sample of that length, the way a progressive
- * transcode writes them. `runtimeSeconds` is not stored in the file (an empty
- * fragmented moov carries no duration) - it is only what the spec passes to
- * the probe alongside. `indexed` ends it with the index of its fragments.
+ * transcode writes them. `indexed` ends it with the index of its fragments.
  */
 export function transcodedMp4({
   mediaSeconds,

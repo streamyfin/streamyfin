@@ -291,6 +291,7 @@ export function useDownloadEventHandlers({
             writeToLog("WARN", "Downloaded file is cut short", {
               bytes: videoFileSize,
             });
+            BackgroundDownloader.rejectLiveActivity(itemId);
             await failDownload(
               record,
               cutShortReason(!!record.mediaSource.TranscodingUrl),

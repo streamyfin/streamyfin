@@ -20,8 +20,10 @@ const mockListeners: {
   error?: (event: DownloadErrorEvent) => Promise<void>;
 } = {};
 const mockCancelDownload = jest.fn();
+const mockRejectLiveActivity = jest.fn();
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
+    rejectLiveActivity: (itemId: string) => mockRejectLiveActivity(itemId),
     cancelDownload: (taskId: number) => mockCancelDownload(taskId),
     addStartedListener: (listener: typeof mockListeners.started) => {
       mockListeners.started = listener;
@@ -674,6 +676,8 @@ describe("a completed download that is not all there", () => {
       expect(getDownloadedItemById("item-1")).toBeUndefined();
       expect(getPendingDownload("item-1")).toBeUndefined();
       expect(fakeFiles.remaining()).toEqual([]);
+      // Native had already announced it as downloaded.
+      expect(mockRejectLiveActivity).toHaveBeenCalledWith("item-1");
       // The started toast is replaced by the failure the notification carries.
       expect(mockToastDismiss).toHaveBeenCalledWith(
         getDownloadToastId("item-1"),
@@ -759,6 +763,7 @@ describe("a completed download that is not all there", () => {
       expect.any(Function),
       { kind: "conversion" },
     );
+    expect(mockRejectLiveActivity).toHaveBeenCalledWith("item-1");
   });
 
   // A CRF encode of simple content lands far below its cap - here a fraction
@@ -778,6 +783,7 @@ describe("a completed download that is not all there", () => {
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).toEqual([VIDEO]);
     expect(mockToastError).not.toHaveBeenCalled();
+    expect(mockRejectLiveActivity).not.toHaveBeenCalled();
   });
 
   // The second event has to find the record gone, not report the download again.
