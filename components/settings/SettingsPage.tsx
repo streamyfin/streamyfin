@@ -1,4 +1,11 @@
-import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
+import {
+  type ComponentType,
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, View } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
@@ -16,6 +23,7 @@ import {
 } from "@/utils/settings/layout";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import { platformFamilyOf, resolveRow } from "@/utils/settings/rowModel";
+import type { SearchEntry } from "@/utils/settings/search";
 import type {
   CustomControl,
   PageId,
@@ -23,8 +31,14 @@ import type {
   SettingKey,
 } from "@/utils/settings/types";
 import type { OptionSources } from "./rows/options";
+import { ResultLink, ResultRow } from "./rows/SearchResult";
 import { SettingRowView } from "./rows/SettingRowView";
-import { GroupFooter, GroupHeader, SettingsGroup } from "./rows/SettingsGroup";
+import {
+  GroupFooter,
+  GroupHeader,
+  RowSeparator,
+  SettingsGroup,
+} from "./rows/SettingsGroup";
 import type { TextRowProps } from "./rows/TextRow";
 import { cultureChoices } from "./sources";
 
@@ -79,6 +93,20 @@ const pieceNameOf = (row: string): CustomControl | KeylessRowId =>
   customOf(row) ?? (row as KeylessRowId);
 
 const drawsOwnGroup = (row: string): boolean => OWN_GROUP.has(pieceNameOf(row));
+
+/**
+ * What the search found on a page. A page drawn under it gives those rows
+ * alone, in that order and without its groups: the same rows, with what the
+ * page hands them, so a result sets a setting the way its page does. A piece
+ * drawn by hand gives a link to the page instead.
+ */
+export const FoundRowsContext = createContext<readonly SearchEntry[] | null>(
+  null,
+);
+
+/** False while the page only gives its rows to the search, on the settings home. */
+export const useIsOwnScreen = (): boolean =>
+  useContext(FoundRowsContext) === null;
 
 type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 
@@ -204,6 +232,7 @@ const PageBody = ({
     [given, profile.sources],
   );
   const context = useRowContext(env);
+  const found = useContext(FoundRowsContext);
 
   const shown = new Set(rowsOf(page, platform));
   const groups = pageOf(page)
@@ -226,6 +255,47 @@ const PageBody = ({
     }
     return piece;
   };
+
+  const settingRow = (key: SettingKey) => (
+    <SettingRowView
+      key={key}
+      settingKey={key}
+      env={env}
+      sources={sources}
+      textField={textFields?.[key]}
+    />
+  );
+
+  if (found) {
+    const drawnWhole = new Set(
+      groups.flatMap(({ group, rows }) =>
+        groupPieces?.[group.id] === undefined ? [] : rows,
+      ),
+    );
+    const here = new Set(groups.flatMap(({ rows }) => rows));
+    return found
+      .filter((entry) => here.has(entry.row))
+      .map((entry, index) => {
+        const key = settingRowKey(entry.row);
+        const byHand =
+          key === null ||
+          customOf(entry.row) !== null ||
+          drawnWhole.has(entry.row);
+        return (
+          <Fragment key={entry.row}>
+            {index > 0 ? <RowSeparator /> : null}
+            {byHand ? (
+              <ResultLink
+                entry={entry}
+                state={key === null ? undefined : resolveRow(key, context)}
+              />
+            ) : (
+              <ResultRow entry={entry}>{settingRow(key)}</ResultRow>
+            )}
+          </Fragment>
+        );
+      });
+  }
 
   return (
     <ScrollView
@@ -273,15 +343,7 @@ const PageBody = ({
                   <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
                 );
               }
-              return (
-                <SettingRowView
-                  key={row}
-                  settingKey={key}
-                  env={env}
-                  sources={sources}
-                  textField={textFields?.[key]}
-                />
-              );
+              return settingRow(key);
             })}
           </SettingsGroup>
         );

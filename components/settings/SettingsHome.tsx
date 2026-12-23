@@ -1,17 +1,24 @@
 import type { Ionicons } from "@expo/vector-icons";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
-import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
+import {
+  SETTINGS_GROUP_GAP,
+  SETTINGS_SEARCH_DEBOUNCE_MS,
+} from "@/constants/Settings";
+import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
+import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { pagesFor, SETTINGS_LAYOUT } from "@/utils/settings/layout";
 import { settingsPageRoute } from "@/utils/settings/routes";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
+import { isSearchable } from "@/utils/settings/search";
 import type { PageId } from "@/utils/settings/types";
 import { LinkRow } from "./rows/LinkRow";
 import { SettingsGroup } from "./rows/SettingsGroup";
 import { SettingsHero } from "./SettingsHero";
+import { SettingsSearchField, SettingsSearchResults } from "./SettingsSearch";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -36,34 +43,59 @@ const PAGE_ICONS: Readonly<Record<Exclude<PageId, "account">, IconName>> = {
   about: "information-circle-outline",
 };
 
+const NONE: ReadonlySet<PageId> = new Set();
+const NO_NOTIFICATIONS: ReadonlySet<PageId> = new Set(["notifications"]);
+
 /**
  * The settings home of the phone (maquette D1 A): the profile, which opens
- * the account, then the pages of the layout in their four sections. A page
- * with nothing to show on this platform is left out.
+ * the account, the search, then the pages of the layout in their four
+ * sections. A page with nothing to show on this platform is left out. While
+ * the search has something to look for, its results take the place of the rest.
  */
 export const SettingsHome = () => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { supported, mine } = useMyNotifications();
-  const shown = new Set(
-    pagesFor(platformFamilyOf(Platform)).map((page) => page.id),
-  );
   // Only once the server's plugin answered: an older one has no such screen.
-  if (!supported || mine === undefined) shown.delete("notifications");
+  const hidden = supported && mine !== undefined ? NONE : NO_NOTIFICATIONS;
+  const shown = new Set(
+    pagesFor(platformFamilyOf(Platform))
+      .map((page) => page.id)
+      .filter((page) => !hidden.has(page)),
+  );
+
+  useDismissKeyboardOnLeave();
+  const keyboardHeight = useAndroidKeyboardHeight();
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const rest = setTimeout(() => setQuery(text), SETTINGS_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(rest);
+  }, [text]);
+  // The field as it is now counts too: cleared, the pages are back at once.
+  const searching = isSearchable(text) && isSearchable(query);
 
   return (
     <ScrollView
       contentInsetAdjustmentBehavior='automatic'
+      // A result is set with the keyboard up, and the last one scrolls above it.
+      keyboardShouldPersistTaps='handled'
+      keyboardDismissMode='on-drag'
+      automaticallyAdjustKeyboardInsets
       contentContainerStyle={{
         paddingLeft: insets.left + 16,
         paddingRight: insets.right + 16,
-        paddingBottom: insets.bottom + 16,
+        paddingBottom: Math.max(insets.bottom, keyboardHeight) + 16,
         paddingTop: Platform.OS === "android" ? 10 : 0,
         gap: SETTINGS_GROUP_GAP,
       }}
     >
-      <SettingsHero />
-      {SETTINGS_LAYOUT.sections.map((section) => {
+      {searching ? null : <SettingsHero />}
+      <SettingsSearchField value={text} onChange={setText} />
+      {searching ? (
+        <SettingsSearchResults query={query} hiddenPages={hidden} />
+      ) : null}
+      {(searching ? [] : SETTINGS_LAYOUT.sections).map((section) => {
         const pages = section.pages.filter((page) => shown.has(page.id));
         if (pages.length === 0) return null;
         return (

@@ -188,6 +188,8 @@ export interface DisplayedEntry<K extends SettingKey> extends EntryBase<K> {
   readonly control: SettingControl<NonNullable<SettingValue<K>>>;
   readonly titleKey: string;
   readonly descriptionKey?: string;
+  /** Words people look for it by that its texts do not have, comma separated. */
+  readonly searchKey?: string;
   readonly platforms: ShownOn;
   /** The same key, presented another way on some platforms. */
   readonly variants?: Partial<Record<PlatformFamily, PlatformVariant<K>>>;

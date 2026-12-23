@@ -700,6 +700,28 @@
         },
         "account_footer": "These choices follow your account on every device."
       },
+      "search": {
+        "clear": "Clear search",
+        "open_page": "Open {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} results",
+        "results_one": "{{count}} result",
+        "results_other": "{{count}} results",
+        "words": {
+          "auto_play": "autoplay, binge",
+          "orientation": "rotate, rotation, landscape, portrait",
+          "hold_to_speed": "long press, fast forward",
+          "haptics": "vibration, vibrate",
+          "safe_area": "notch, cutout",
+          "bitrate": "bitrate, bandwidth, resolution",
+          "remote_quality": "Chromecast, cast",
+          "language": "translation, locale",
+          "seerr": "Jellyseerr, Overseerr, requests",
+          "crash_reports": "telemetry, privacy, analytics",
+          "log_out": "sign out, disconnect",
+          "pair_tv": "television, sign in, connect"
+        }
+      },
       "sections": {
         "video_audio": "Video and audio",
         "personalization": "Personalization",

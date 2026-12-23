@@ -25,7 +25,7 @@ import { InfoRow } from "./rows/InfoRow";
 import { RowSeparator } from "./rows/SettingsGroup";
 import { TextRow, type TextRowProps } from "./rows/TextRow";
 import { SeerrSettings } from "./Seerr";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage, useIsOwnScreen } from "./SettingsPage";
 
 /** The address the server was added with, and the one the app reaches it at now. */
 const CurrentServer = () => {
@@ -283,7 +283,7 @@ export const IntegrationsSettingsPage = ({
   readonly firstGroup?: string;
 }) => {
   // Addresses, a key and a password are typed here.
-  useDismissKeyboardOnLeave();
+  useDismissKeyboardOnLeave(useIsOwnScreen());
   const { t } = useTranslation();
   const { settings } = useSettings();
   useAskAgainWhenChanged("search", [

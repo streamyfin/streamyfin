@@ -18,3 +18,12 @@ export const SETTINGS_LOCK_MAX_FONT_SCALE = 1.75;
 
 /** The space between two groups of a settings page, the same for every group (#1691). */
 export const SETTINGS_GROUP_GAP = 24;
+
+/**
+ * The search of the settings starts at this many letters: one alone is in
+ * nearly every title.
+ */
+export const SETTINGS_SEARCH_MIN_LENGTH = 2;
+
+/** How long the typing rests before the settings are searched: a result mounts its real row. */
+export const SETTINGS_SEARCH_DEBOUNCE_MS = 200;

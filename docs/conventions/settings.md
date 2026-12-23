@@ -20,6 +20,8 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
 | `components/settings/PersonalizationPages.tsx`, `ConnectionPages.tsx`, `AdvancedPages.tsx` | The other pages, by section: the choices and the pieces each hands its page |
 | `components/settings/SettingsHome.tsx`, `SettingsHero.tsx` | The phone's settings home: the profile, then the pages of the layout by section |
+| `utils/settings/search.ts` | The search: every row a platform shows, by its texts in the app's language, never by a value |
+| `components/settings/SettingsSearch.tsx`, `rows/SearchResult.tsx` | The search field of the home and its results: each page draws its own rows found, a row drawn by hand opens its page |
 | `components/settings/AccountPage.tsx` | The account behind the profile; the token is copied, never drawn or logged |
 | `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id |
 
@@ -37,7 +39,8 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    does not say it: an enum, a list or an object. Choices go through `selectOf` and
    `multiselectOf`, which make the compiler ask for every member of the type. A choice of
    a select that needs another setting carries an `enabledWhen` of its own: the menu
-   greys it until then.
+   greys it until then. `searchKey` names words people look for it by that its title and
+   description do not have.
    A setting with declared choices whose row is drawn by hand names its piece in
    `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
