@@ -1,8 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { measureFunction } from "reassure";
 
-// The database reads Paths.document for the path rebasing.
+// The database reads Paths.document for the path rebasing, and the carry-over looks up each file.
 jest.mock("expo-file-system", () => ({
+  File: class {
+    exists = true;
+    size = 1;
+  },
   Paths: {
     document: {
       uri: "file:///var/mobile/Containers/Data/Application/9F8E7D6C-0000-4000-8000-000000000002/Documents/",
@@ -148,6 +152,15 @@ const afterTheUpdate = (): Stored => {
 
 const STORED = MOVIES + SERIES * SEASONS * EPISODES;
 
+/** A lookup that throws is logged and counts as found: it would be measured without a word. */
+const expectNoErrorLogged = () => {
+  const { readFromLog } = require("@/utils/log");
+  const errors = readFromLog().filter(
+    ({ level }: { level: string }) => level === "ERROR",
+  );
+  expect(errors).toEqual([]);
+};
+
 test("cold-loading the downloads database", async () => {
   const stored = afterTheUpdate();
   let database: Database;
@@ -181,7 +194,10 @@ test("carrying the downloads over on the first launch after the update", async (
       beforeEach: () => {
         database = launch(stored);
       },
-      afterEach: () => expect(loaded).toHaveLength(STORED),
+      afterEach: () => {
+        expect(loaded).toHaveLength(STORED);
+        expectNoErrorLogged();
+      },
     },
   );
 });

@@ -354,6 +354,27 @@ describe("a carry-over the storage refuses", () => {
     );
   });
 
+  // A library scan can give an episode a new id: the old one would be listed next to it.
+  it.each([
+    ["already carried over", "clip-source"],
+    ["only in the previous database", "episode-source"],
+  ])("does not bring back a replaced episode that is %s", (_, refused) => {
+    const write = storage.set;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.includes(refused)) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    addDownloadedItem(
+      download(episodeItem("rescanned", 1, 2), "series_s01e02.mp4"),
+    );
+    const expected = ["clip", "movie", "rescanned", "special"];
+    expect(listedIds().sort()).toEqual(expected);
+    set.mockRestore();
+
+    expect(idsIn(restart()).sort()).toEqual(expected);
+    expect(storage.contains(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+  });
+
   it("shows nothing once all are deleted", () => {
     const set = refuseWrites();
     expect(listedIds()).toHaveLength(4);
@@ -388,6 +409,40 @@ describe("a carry-over the storage refuses", () => {
     relaunch();
     expect(getDownloadedItemById("clip")).toEqual(watched(other));
     expect(listedIds()).toHaveLength(4);
+  });
+
+  // The list gives such a subtitle as embedded, without its file: the record has to name it.
+  it("keeps the subtitle file of a title it has not reached", () => {
+    const text = download({ Id: "text", Type: "Movie" }, "text_2000.mp4", {
+      mediaSource: {
+        Id: "text-source",
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 2,
+            IsExternal: false,
+            DeliveryMethod: "External",
+            DeliveryUrl: `${DOCUMENTS}/text_2000_subtitle_2.subrip`,
+          },
+        ],
+      },
+    });
+    seed({ text });
+    const write = storage.set;
+    const set = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.includes("movie-source")) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    const listedText = getDownloadedItemById("text") as DownloadedItem;
+    updateDownloadedItem("text", watched(listedText));
+    set.mockRestore();
+
+    expect(getDownloadedItemById("text")).toEqual(watched(listedText));
+    expect(
+      listRecords()
+        .find(({ itemId }) => itemId === "text")
+        ?.files.map(({ relativePath }) => relativePath),
+    ).toEqual(["text_2000.mp4", "text_2000_subtitle_2.subrip"]);
   });
 });
 

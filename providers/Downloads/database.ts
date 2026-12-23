@@ -88,20 +88,27 @@ function ensureCarriedOver(): boolean {
   }
 }
 
-/** The titles the carry-over has not reached, as the store will give them once it has. */
-function readNotCarriedOver(carried: DownloadedItem[]): DownloadedItem[] {
-  const ids = new Set(carried.map(({ item }) => item.Id));
+/** What the carry-over makes of the previous database, but for the titles settled since. */
+function convertLegacyDownloads(): ReturnType<typeof toRecord>[] {
   const settledIds = settledBeforeCarryOver();
   return readLegacyDownloads().flatMap((download) => {
     const { Id } = download.item;
-    if (!Id || ids.has(Id) || settledIds.has(Id)) return [];
+    if (!Id || settledIds.has(Id)) return [];
     try {
-      return toDownloadedItem(toRecord(download, Id, 0).record) ?? [];
+      return toRecord(download, Id, Date.now());
     } catch {
       // Too damaged to be carried over either, which says so in the log.
       return [];
     }
   });
+}
+
+/** The titles the carry-over has not reached, as the store will give them once it has. */
+function readNotCarriedOver(carried: DownloadedItem[]): DownloadedItem[] {
+  const ids = new Set(carried.map(({ item }) => item.Id));
+  return convertLegacyDownloads().flatMap(({ record }) =>
+    ids.has(record.itemId) ? [] : (toDownloadedItem(record) ?? []),
+  );
 }
 
 /**
@@ -205,7 +212,14 @@ export function addDownloadedItem(download: DownloadedItem): void {
   const replaced = listRecords().filter((old) => isReplacedBy(old, record));
   putRequest(request);
   putRecord(record);
-  if (!isComplete) settleBeforeCarryOver(itemId);
+  if (!isComplete) {
+    // The previous database can still hold the episode this one replaces, carried over or not.
+    const legacy = convertLegacyDownloads()
+      .map((converted) => converted.record)
+      .filter((old) => isReplacedBy(old, record));
+    const outdated = [...replaced, ...legacy].map((old) => old.itemId);
+    settleBeforeCarryOver(itemId, ...outdated);
+  }
   // Last, so that an app killed on the way has a title twice rather than not at all. The download
   // is stored by now, so a refusal here must not make it look failed.
   try {
@@ -251,12 +265,18 @@ export function updateDownloadedItem(
   download: DownloadedItem,
 ): void {
   const isComplete = ensureCarriedOver();
-  const record = getRecord(recordIdOf(download, id));
-  if (!record) {
-    // One the carry-over could not reach yet plays all the same: it goes in with the change.
-    if (!isComplete && getDownloadedItemById(id)) addDownloadedItem(download);
-    return;
+  const recordId = recordIdOf(download, id);
+  let record = getRecord(recordId);
+  if (!record && !isComplete) {
+    // One the carry-over could not reach yet plays all the same: it goes in with the change. Made
+    // from the previous database, as the list no longer says which subtitles have a file.
+    const legacy = convertLegacyDownloads().find(
+      (converted) => converted.record.id === recordId,
+    );
+    if (legacy) putRequest(legacy.request);
+    record = legacy?.record;
   }
+  if (!record) return;
   putRecord({
     ...record,
     ...placeOf(download),
