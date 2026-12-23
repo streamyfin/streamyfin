@@ -22,6 +22,7 @@ import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
+import { GridRetry } from "@/components/library/GridRetry";
 import {
   type GridRequest,
   useItemsPages,
@@ -229,8 +230,14 @@ const page: React.FC = () => {
   ];
   const pagination = useItemsPages({ queryKey: itemsQueryKey, request });
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
-    pagination;
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isLoading,
+  } = pagination;
 
   const flatData = useMemo(() => {
     return (
@@ -397,19 +404,25 @@ const page: React.FC = () => {
   }
 
   // Without its own filters the query has not started, which is not an empty
-  // collection.
-  if (isLoading || isCollectionLoading || !ownFilters)
-    return <CollectionLoader />;
+  // collection. The filters stay up while a new list loads: with "match all"
+  // that can take seconds, and the picks are what to change.
+  if (isCollectionLoading || !ownFilters) return <CollectionLoader />;
   if (!collection) return null;
 
   return (
     <>
       <FlashList
+        // Another list starts at its top.
+        key={JSON.stringify(itemsQueryKey)}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
-            <Text className='font-bold text-xl text-neutral-500'>
-              {t("search.no_results")}
-            </Text>
+            {isLoading ? (
+              <Loader />
+            ) : (
+              <Text className='font-bold text-xl text-neutral-500'>
+                {t("search.no_results")}
+              </Text>
+            )}
           </View>
         }
         extraData={[
@@ -431,6 +444,11 @@ const page: React.FC = () => {
           }
         }}
         onEndReachedThreshold={0.5}
+        ListFooterComponent={
+          isFetchNextPageError ? (
+            <GridRetry onRetry={() => void fetchNextPage()} />
+          ) : undefined
+        }
         ListHeaderComponent={ListHeaderComponent}
         contentContainerStyle={{ paddingBottom: 24 }}
         ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}

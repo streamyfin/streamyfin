@@ -508,6 +508,21 @@ test("asks once for a phone list's picks and how they combine", async () => {
   });
 });
 
+// Looking for the first match can take seconds, and changing the picks is the
+// way out.
+test("keeps the phone filters while a list is on its way", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const { api, store } = await renderLibrary(LIBRARY_ID, genreShows());
+  api.mock.onGet(/\/Items\?/).reply(() => new Promise(() => {}));
+  await act(async () => {
+    store.set(genreFilterAtom, ["Drama", "Comedy"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+
+  expect(screen.getByText("library.filters.genres")).toBeTruthy();
+  expect(screen.queryByText("library.no_results")).toBeNull();
+});
+
 test("matches all the genres of a TV library from the card after all", async () => {
   stubReactNative({ OS: "ios", isTV: true });
   createStore().set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Comedy"] });

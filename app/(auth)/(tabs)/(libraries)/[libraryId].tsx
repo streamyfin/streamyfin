@@ -34,6 +34,7 @@ import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRating
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
+import { GridRetry } from "@/components/library/GridRetry";
 import { LibraryPlayButtons } from "@/components/library/LibraryPlayButtons";
 import { LibraryTabs } from "@/components/library/LibraryTabs";
 import {
@@ -659,8 +660,14 @@ const LibraryPage = () => {
     // page, and on TV take the focus off the letter that was just pressed.
     placeholderData: jumpLetter ? keepPreviousData : undefined,
   });
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
-    pagination;
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isLoading,
+  } = pagination;
 
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
@@ -1007,9 +1014,10 @@ const LibraryPage = () => {
     );
   }
 
-  // Keep tabs mounted while their new list loads. Without its own filters
-  // the query has not started, which is not an empty library.
-  if (isLibraryLoading || !ownFilters || (isLoading && !hasTabs))
+  // Keep tabs and filters mounted while their new list loads: with "match all"
+  // that can take seconds, and the picks are what to change. Without its own
+  // filters the query has not started, which is not an empty library.
+  if (isLibraryLoading || !ownFilters)
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -1045,6 +1053,11 @@ const LibraryPage = () => {
           }
         }}
         onEndReachedThreshold={1}
+        ListFooterComponent={
+          isFetchNextPageError ? (
+            <GridRetry onRetry={() => void fetchNextPage()} />
+          ) : undefined
+        }
         ListHeaderComponent={
           <View
             onLayout={(event) =>

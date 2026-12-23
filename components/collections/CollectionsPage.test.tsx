@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import type { ReactElement } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
@@ -369,6 +370,65 @@ test("matches all the tags of a phone list that says so", async () => {
     ).toEqual(["item-0", "item-6"]),
   );
   expect(server.counts()).toHaveLength(2);
+});
+
+// Looking for the first match can take seconds, and changing the picks is the
+// way out.
+test("keeps the filters of a phone collection while it looks for a match", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  const server = makeItemsServer(
+    movies(4, (index) => ({ Genres: index ? ["Drama"] : ["Drama", "Crime"] })),
+  );
+  const store = await renderPage(server.api);
+  await screen.findByText("Movie 0");
+  const release = server.hold();
+  await act(async () => {
+    store.set(genreFilterAtom, ["Drama", "Crime"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+
+  expect(screen.queryByText("Movie 0")).toBeNull();
+  expect(screen.getByText("library.filters.genres")).toBeTruthy();
+
+  await act(async () => release());
+  expect(await screen.findByText("Movie 0")).toBeTruthy();
+});
+
+// One match does not fill the screen, so no scroll can ask again.
+test("offers a phone grid's next page again when it failed", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  const library = movies(19, () => ({}));
+  const api = makeApi();
+  let isDown = true;
+  api.mock.onGet(/\/Items\?/).reply(({ url }) => {
+    const start = Number(new URL(url!).searchParams.get("startIndex"));
+    return start > 0 && isDown
+      ? [502]
+      : [
+          200,
+          {
+            Items: library.slice(start, start + 18),
+            TotalRecordCount: library.length,
+          },
+        ];
+  });
+  await renderPage(api);
+  await screen.findByText("Movie 0");
+  const list = () => jest.mocked(FlashList<CardData>).mock.lastCall?.[0];
+  expect(list()?.ListFooterComponent).toBeUndefined();
+
+  await act(async () => list()?.onEndReached?.());
+  await waitFor(() => expect(list()?.ListFooterComponent).toBeTruthy());
+
+  isDown = false;
+  const footer = list()?.ListFooterComponent as ReactElement<{
+    onRetry: () => void;
+  }>;
+  await act(async () => footer.props.onRetry());
+  await waitFor(() => expect(list()?.data?.at(-1)?.id).toBe("item-18"));
+  expect(list()?.ListFooterComponent).toBeUndefined();
 });
 
 test("offers to match all in the TV genres and tags", async () => {
