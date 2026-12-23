@@ -697,6 +697,8 @@ const NativePlayerProviderInner: React.FC<{
   // round trip, so overlapping play requests (double-fired next-episode, WS
   // Play mid-swap, fast taps) can interleave — only the newest may commit.
   const playRequestTokenRef = useRef(0);
+  // Streamed plays asked for and not up yet: a SyncPlay group waits for them.
+  const pendingPlaysRef = useRef(0);
   const [activeSession, setActiveSession] = useState<Pick<
     NativeSession,
     "item" | "offline"
@@ -1930,14 +1932,19 @@ const NativePlayerProviderInner: React.FC<{
         clearSubtitlePrefetchCache();
         warmedSubtitleItemIdsRef.current.clear();
       }
-      return beginSession(req, {
-        item: options?.item,
-        replace: sessionRef.current !== null,
-        remotePlay: options?.remotePlay,
-        isCurrent: options?.isCurrent,
-        audioOverride: req.audioIndex !== undefined,
-        opensPlayer: !options?.staysInWindow,
-      });
+      if (!req.offline) ++pendingPlaysRef.current;
+      try {
+        return await beginSession(req, {
+          item: options?.item,
+          replace: sessionRef.current !== null,
+          remotePlay: options?.remotePlay,
+          isCurrent: options?.isCurrent,
+          audioOverride: req.audioIndex !== undefined,
+          opensPlayer: !options?.staysInWindow,
+        });
+      } finally {
+        if (!req.offline) --pendingPlaysRef.current;
+      }
     },
     [beginSession],
   );
@@ -1967,11 +1974,16 @@ const NativePlayerProviderInner: React.FC<{
         if (nativePipRef.current) return false;
         // A play still on its way would open over the page.
         ++playRequestTokenRef.current;
+        // A group waits for a film on its way as for one on screen. With
+        // neither, it goes on: its next film still opens here.
+        if (
+          syncRef.current.enabled &&
+          (sessionRef.current || pendingPlaysRef.current)
+        )
+          void syncRef.current.stopWatching().catch(() => {});
         // The native dismiss closes the Cast remote too, which is not a film
         // playing here.
         if (!sessionRef.current) return false;
-        if (syncRef.current.enabled)
-          void syncRef.current.stopWatching().catch(() => {});
         void dismissNativePlayer();
         return false;
       }),

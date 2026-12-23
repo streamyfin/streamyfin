@@ -5026,6 +5026,66 @@ describe("a page opened by a link or a notification", () => {
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
+  // The group waits for this device to be ready, which it no longer will be.
+  test("tells the SyncPlay group whose film was still on its way", async () => {
+    await mount();
+    mockSyncPlay.enabled = true;
+    holdNegotiations();
+    const pending = await start(() => play("item-1"));
+    await openPage();
+
+    expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
+
+    await releaseNegotiations();
+    await act(async () => {
+      await pending.done;
+    });
+    expect(mockNative.presented).toEqual([]);
+  });
+
+  test("says nothing to the group for a downloaded film on its way", async () => {
+    await mount();
+    mockSyncPlay.enabled = true;
+    holdNegotiations();
+    const pending = await start(() =>
+      player.presentFromRequest({ itemId: "item-1", offline: true }),
+    );
+    await openPage();
+    await releaseNegotiations();
+    await act(async () => {
+      await pending.done;
+    });
+
+    expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
+  });
+
+  // Told it stopped watching, this device would not open the group's next film.
+  test.each([
+    { after: "a film that opened", requests: ["item-1"] },
+    { after: "a film that failed", requests: ["item-1"], fails: true },
+    { after: "a film another replaced", requests: ["item-1", "item-2"] },
+  ])(
+    "stays with a SyncPlay group after $after",
+    async ({ requests, fails }) => {
+      if (fails) mockNegotiation.failing.add("item-1");
+      await mount();
+      holdNegotiations();
+      const pending: Awaited<ReturnType<typeof start>>[] = [];
+      for (const id of requests) pending.push(await start(() => play(id)));
+      await releaseNegotiations();
+      await act(async () => {
+        await Promise.all(pending.map(({ done }) => done));
+      });
+      await openPage();
+      expect(mockNative.session).toBeNull();
+
+      // Nothing plays or loads here by now.
+      mockSyncPlay.enabled = true;
+      await openPage();
+      expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
+    },
+  );
+
   // The native module closes whatever player is up, the Cast remote included.
   test("leaves the Cast remote alone when no film plays here", async () => {
     await mount();

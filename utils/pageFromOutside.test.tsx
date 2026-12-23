@@ -138,23 +138,28 @@ const openLink = async (url: string) => {
   await act(async () => {});
 };
 
-const tapNotification = async (
-  id: string,
+/** Several ids: all tapped before the router has moved. */
+const tapNotifications = async (
+  ids: string[],
   actionIdentifier: string = Notifications.DEFAULT_ACTION_IDENTIFIER,
 ) => {
   const onResponse = jest
     .mocked(Notifications.addNotificationResponseReceivedListener)
     .mock.calls.at(-1)?.[0];
   await act(async () => {
-    onResponse?.({
-      actionIdentifier,
-      notification: {
-        request: { content: { title: "New", data: { type: "movie", id } } },
-      },
-    } as never);
+    for (const id of ids) {
+      onResponse?.({
+        actionIdentifier,
+        notification: {
+          request: { content: { title: "New", data: { type: "movie", id } } },
+        },
+      } as never);
+    }
   });
   await act(async () => {});
 };
+const tapNotification = (id: string, actionIdentifier?: string) =>
+  tapNotifications([id], actionIdentifier);
 
 /** The film of item A, playing over its page. */
 const playOverItemA = async (query = "") => {
@@ -236,6 +241,17 @@ describe("a notification tapped over the Classic player", () => {
 
     expect(film).toEqual(["opened", "stopped", "gone"]);
     expect(front()).toEqual(item("c"));
+  });
+
+  test("opens the last page tapped while the player was leaving", async () => {
+    await playOverItemA();
+    await tapNotifications(["b", "c"]);
+
+    expect(film.filter((step) => step === "gone")).toHaveLength(1);
+    expect(front()).toEqual(item("c"));
+
+    await act(async () => goBack());
+    expect(front()).toEqual(item("a"));
   });
 
   // The page must open whatever happens to the player: a tap that does nothing

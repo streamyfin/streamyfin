@@ -124,6 +124,7 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
         },
       );
 
+    let latestTap = 0;
     const response: EventSubscription =
       notifications.addNotificationResponseReceivedListener(
         (response: NotificationResponse) => {
@@ -139,7 +140,11 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
 
           writeInfoLog(`Notification attempting to redirect to ${url}`);
           if (!url) return;
-          const open = () => latestRouter.current.push(url as never);
+          const tap = ++latestTap;
+          const open = () => {
+            // Only the last page tapped while the player was leaving.
+            if (tap === latestTap) latestRouter.current.push(url as never);
+          };
           const playerGone = announcePageFromOutside();
           if (!playerGone) return open();
           // The player holds its removal until it has stopped: a page pushed
