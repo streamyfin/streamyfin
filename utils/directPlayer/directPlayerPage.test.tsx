@@ -1294,6 +1294,36 @@ describe("direct player stop report", () => {
     }
   });
 
+  // The player stops at the end of the film, so a skip has to start there.
+  test.each([
+    { runtime: 1800, to: 1785 },
+    { runtime: null, to: 1980 },
+  ])(
+    "a remote Rewind after a Seek past the end starts from the end when it is known (runtime: $runtime)",
+    async ({ runtime, to }) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "Movie",
+        RunTimeTicks: runtime && runtime * 10_000_000,
+        UserData: {},
+      });
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockPlayer.seekTo.mockClear();
+      try {
+        await openPlayer();
+        await tick(1200);
+        await act(async () =>
+          mockSocketCommands.seekPlayback?.(19_950_000_000),
+        );
+        await act(async () => mockSocketCommands.rewindPlayback?.());
+        expect(mockPlayer.seekTo.mock.calls.flat()).toEqual([1995, to]);
+      } finally {
+        for (const key of ["forwardSkipTime", "rewindSkipTime"])
+          delete (mockSettings as Record<string, unknown>)[key];
+      }
+    },
+  );
+
   test.each(["inactive", "background"] as const)(
     "a Stop while %s retires the socket hold without updating the route",
     async (appState) => {

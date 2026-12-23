@@ -3525,12 +3525,18 @@ const NativePlayerProviderInner: React.FC<{
 
       // From here on a Seek: a group moves together, a channel stays put.
       if (command === "Rewind" || command === "FastForward") {
+        const durationMs = ticksToMs(
+          getPlayingRunTimeTicks(session.item, session.stream.mediaSource),
+        );
         const target = remoteSkipTargetMs(
           command,
-          remoteSkipOriginMs(askedSeekRef.current, session, session.positionMs),
-          ticksToMs(
-            getPlayingRunTimeTicks(session.item, session.stream.mediaSource),
+          remoteSkipOriginMs(
+            askedSeekRef.current,
+            session,
+            session.positionMs,
+            durationMs,
           ),
+          durationMs,
           settingsRef.current,
         );
         handle("Seek", { SeekPositionTicks: msToTicks(target) });

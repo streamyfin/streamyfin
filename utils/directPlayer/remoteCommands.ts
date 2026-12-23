@@ -58,18 +58,25 @@ export const askSeek = (playback: object, positionMs: number): AskedSeek => ({
 /**
  * Where a remote skip starts from: the place the last seek asked for while the
  * player is still on its way there. From the reported position, presses in a
- * row would all ask for the same place.
+ * row would all ask for the same place. A seek past the end stops at the end,
+ * when the duration is known.
  */
 export const remoteSkipOriginMs = (
   asked: AskedSeek | null,
   playback: object | null | undefined,
   positionMs: number,
-) =>
-  asked &&
-  asked.playback === playback &&
-  Date.now() - asked.at < REMOTE_SEEK_SETTLE_MS
-    ? asked.positionMs
-    : positionMs;
+  durationMs: number,
+) => {
+  if (
+    !asked ||
+    asked.playback !== playback ||
+    Date.now() - asked.at >= REMOTE_SEEK_SETTLE_MS
+  )
+    return positionMs;
+  return durationMs > 0
+    ? Math.min(asked.positionMs, durationMs)
+    : asked.positionMs;
+};
 
 /**
  * Where a remote Rewind or FastForward lands, in milliseconds: what the

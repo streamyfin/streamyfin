@@ -4327,6 +4327,12 @@ describe("remote control in the background", () => {
       expect(seeks()).toEqual([600, 620]);
     });
 
+    test("start from the end after a Seek past it", async () => {
+      await send("Seek", 19_950_000_000);
+      await send("Rewind");
+      expect(seeks()).toEqual([1995, 1785]);
+    });
+
     test("start from the player's own position once it had time to move", async () => {
       await send("FastForward");
       const later = Date.now() + REMOTE_SEEK_SETTLE_MS;

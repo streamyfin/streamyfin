@@ -1592,6 +1592,9 @@ export default function DirectPlayerPage() {
 
   const skipRemotely = (command: "Rewind" | "FastForward") => {
     if (isLiveTvItem(item)) return;
+    const durationMs = ticksToMs(
+      getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource),
+    );
     seek(
       remoteSkipTargetMs(
         command,
@@ -1599,8 +1602,9 @@ export default function DirectPlayerPage() {
           askedSeekRef.current,
           stream,
           ticksToMs(getSessionPositionTicks()),
+          durationMs,
         ),
-        ticksToMs(getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource)),
+        durationMs,
         settings,
       ),
     );
