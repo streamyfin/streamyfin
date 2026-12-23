@@ -62,11 +62,10 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 5. **The manifest.** Run `bun run settings:manifest` and commit the JSON with the change.
 6. **The plugin.** See the order below.
 
-A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is every page but Notifications, which keeps the plugin's own screen. On the TV,
-`TVSettingsPage` does the same for Audio and subtitles alone. Until every screen is drawn
-that way, a setting on another page also needs its row by hand on the settings screens of
-the platforms it shows on: on the TV, `app/(auth)/(tabs)/(more)/settings.tv.tsx`.
+A page drawn by `SettingsPage` on the phone, or by `TVSettingsPage` on the TV, shows the
+row as soon as the layout places it. That is every page but the phone's Notifications,
+which keeps the plugin's own screen. A row without a setting is drawn by a component its
+page hands over in `pieces`; a TV page that misses one throws.
 
 ## What fails when a step is missing
 
@@ -138,9 +137,8 @@ and the plugin PR first.
 Until the plugin's generator reads this manifest, it still reads the app's TypeScript:
 `type Settings`, `defaultValues`, `normalizePluginValue` and `isFiniteNumber` in
 `utils/atoms/settings.ts`, `LEGACY_SEERR_SETTINGS` and `readIntegrationBlocks` in
-`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the two screens that
-offer it (`components/settings/AppLanguageSelector.tsx`,
-`app/(auth)/(tabs)/(more)/settings.tv.tsx`), the label keys of
+`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the screen that
+offers it (`components/settings/AppLanguageSelector.tsx`), the label keys of
 `components/home/HomeHeroCarousel.tsx` and of
 `components/settings/CastReceiverSettings.tsx`, and
 `packages/expo-screen-orientation.ts` with its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of

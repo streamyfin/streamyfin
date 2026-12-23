@@ -421,9 +421,7 @@
         }
       },
       "other": {
-        "other_title": "Other",
         "video_orientation": "Video orientation",
-        "orientation": "Orientation",
         "orientations": {
           "DEFAULT": "Follow device orientation",
           "ALL": "All",
@@ -456,8 +454,6 @@
           "long": "Long",
           "veryLong": "Very long"
         },
-        "segment_skip_settings": "Segment skip settings",
-        "segment_skip_settings_description": "Configure skip behavior for intros, outros, and other segments",
         "skip_intro": "Skip intro",
         "skip_intro_description": "Action when intro segment is detected",
         "skip_outro": "Skip outro",

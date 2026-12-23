@@ -405,14 +405,14 @@ TV, back returns to the cards before closing the route. On tvOS the Menu press n
 reaches JavaScript inside a modal route and pops it natively in one press; see
 `.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
 
-While the picker is open, `settings.tv.tsx` blocks background focus with
+While the picker is open, `TVAccountPage` blocks background focus with
 `TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
 installs a native guide that can survive dismissal when the layout stays the same.
 Without `autoFocus`, restoring `focusable` leaves that guide nonselectable and blocks
-Select and directional navigation throughout Settings.
+Select and directional navigation throughout the page.
 
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
-it instead. Settings waits for both a cleared atom and navigation focus before
+it instead. The page waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row.
 
 ---

@@ -10,7 +10,6 @@ export const settingsPageRoute = (page: PageId) =>
 /** Where a page opens on the TV: in the stack of its Settings tab, over the tab's own page. */
 export const tvSettingsPageRoute = (page: PageId) =>
   `/(auth)/(tabs)/(tv-settings)/${page}` as const;
-export const TV_AUDIO_SUBTITLES_ROUTE = tvSettingsPageRoute("audio-subtitles");
 /** The choices of one setting, given in `tvSettingChoiceAtom`. */
 export const TV_SETTING_CHOICE_ROUTE =
   "/(auth)/(tabs)/(tv-settings)/setting-choice";
