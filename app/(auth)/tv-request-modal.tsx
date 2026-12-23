@@ -40,6 +40,16 @@ const FOLDER_CARD_WIDTH = 280;
 
 type Selector = "profile" | "folder" | "user";
 
+/**
+ * The picks that hold for a service: what was picked from another one means
+ * nothing to it, only the user the request is for stays.
+ */
+const picksFor = (
+  picks: Partial<MediaRequestBody>,
+  serverId: number | undefined,
+): Partial<MediaRequestBody> =>
+  picks.serverId === serverId ? picks : { userId: picks.userId, serverId };
+
 // Its lists are covered by hooks/useTVRequestModal.test.tsx.
 export default function TVRequestModalPage() {
   const typography = useScaledTVTypography();
@@ -53,9 +63,7 @@ export default function TVRequestModalPage() {
   // the modal was opened with. No user named until one is picked: Seerr
   // refuses a request naming one, even the caller's own, from anyone who may
   // not request for others.
-  const [requestOverrides, setRequestOverrides] = useState<
-    Partial<MediaRequestBody>
-  >({});
+  const [picks, setPicks] = useState<Partial<MediaRequestBody>>({});
   const forOthers = canRequestForOthers(seerrUser?.permissions ?? 0);
 
   const [activeSelector, setActiveSelector] = useState<Selector | null>(null);
@@ -117,6 +125,12 @@ export default function TVRequestModalPage() {
   );
 
   const serverId = defaultService?.id;
+  // Read on each render, never stored when the service changes: what is shown
+  // and what is sent always belong to the same service.
+  const requestOverrides = useMemo(
+    () => picksFor(picks, serverId),
+    [picks, serverId],
+  );
 
   const { data: defaultServiceDetails } = useQuery({
     queryKey: [
@@ -127,18 +141,11 @@ export default function TVRequestModalPage() {
       "details",
       defaultService?.id,
     ],
-    queryFn: async () => {
-      // What was picked from another service means nothing to this one.
-      setRequestOverrides((prev) =>
-        (prev.serverId ?? serverId) === serverId
-          ? { ...prev, serverId }
-          : { userId: prev.userId, serverId },
-      );
-      return seerrApi?.serviceDetails(
+    queryFn: async () =>
+      seerrApi?.serviceDetails(
         modalState?.mediaType === "movie" ? "radarr" : "sonarr",
         defaultService!.id,
-      );
-    },
+      ),
     enabled: !!seerrApi && !!seerrUser && !!defaultService && !!modalState,
   });
 
@@ -257,12 +264,10 @@ export default function TVRequestModalPage() {
 
   // Handlers
   // A list on its own route keeps the handler it opened with, and so the
-  // service its choices came from: once a refresh changed it, they are dropped.
+  // service its choices came from: they only count while it is the default.
   const pickFromService = useCallback(
     (pick: Partial<MediaRequestBody>) => {
-      setRequestOverrides((prev) =>
-        (prev.serverId ?? serverId) === serverId ? { ...prev, ...pick } : prev,
-      );
+      setPicks((prev) => ({ ...picksFor(prev, serverId), ...pick }));
       setActiveSelector(null);
     },
     [serverId],
@@ -279,24 +284,25 @@ export default function TVRequestModalPage() {
   );
 
   const handleUserChange = useCallback((userId: number) => {
-    setRequestOverrides((prev) => ({ ...prev, userId }));
+    setPicks((prev) => ({ ...prev, userId }));
     setActiveSelector(null);
   }, []);
 
   const handleTagToggle = useCallback(
     (tagId: number) => {
-      setRequestOverrides((prev) => {
-        const currentTags = requestTagIds(prev.tags, defaultTags);
+      setPicks((prev) => {
+        const current = picksFor(prev, serverId);
+        const currentTags = requestTagIds(current.tags, defaultTags);
         const hasTag = currentTags.includes(tagId);
         return {
-          ...prev,
+          ...current,
           tags: hasTag
             ? currentTags.filter((id) => id !== tagId)
             : [...currentTags, tagId],
         };
       });
     },
-    [defaultTags],
+    [defaultTags, serverId],
   );
 
   const openSelector = (selector: Selector) => {
