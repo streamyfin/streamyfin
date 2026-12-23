@@ -46,6 +46,7 @@ export const streamBitrateOf = (
 /** The stream a playback plays now, as Auto asked for it. */
 export type AdaptiveStream = {
   now: number;
+  playMethod: PlayMethod;
   /** The cap the stream was asked at; none sets no cap. */
   cap: number | undefined;
   /** What the stream carries, in bits/s: the transcode's bitrate, or the file's. */
@@ -98,6 +99,7 @@ export class AdaptiveAuto {
   private readonly ratio: number;
   private stream: AdaptiveStream = {
     now: 0,
+    playMethod: "DirectPlay",
     cap: undefined,
     streamBitrate: undefined,
     mediaBitrate: undefined,
@@ -270,7 +272,10 @@ export class AdaptiveAuto {
     // the cache by itself.
     if (this.busy || !this.playing || this.nearEnd) return null;
     if (!this.started) {
-      return this.startingSince !== undefined &&
+      // A transcode's first image waits on the server, not on the link: a
+      // lower one would only make it start over.
+      return this.stream.playMethod !== "Transcode" &&
+        this.startingSince !== undefined &&
         now >= this.graceUntil &&
         now - this.startingSince >= ADAPTIVE_START_BUDGET_MS
         ? this.stepDown(now)

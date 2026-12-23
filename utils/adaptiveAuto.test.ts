@@ -41,6 +41,7 @@ describe("what a stream carries", () => {
 /** A file streamed as is at 10 Mb/s, under the 48.5 Mb/s Auto started at. */
 const direct = (now: number): AdaptiveStream => ({
   now,
+  playMethod: "DirectPlay",
   cap: 48.5 * MB,
   streamBitrate: 10 * MB,
   mediaBitrate: 10 * MB,
@@ -123,6 +124,40 @@ describe("stepping down", () => {
     expect(auto.check(15_900)).toBeNull();
     expect(auto.check(16_000)).toEqual({ kind: "stepDown", cap: 4 * MB });
     expect(auto.check(17_000)).toBeNull();
+  });
+
+  /** The 4 Mb/s transcode a start without an image asked for. */
+  const transcoded = (now: number): AdaptiveStream => ({
+    ...direct(now),
+    playMethod: "Transcode",
+    cap: 4 * MB,
+    streamBitrate: 4 * MB,
+  });
+
+  // The server takes longer than the budget to send a resumed transcode's
+  // first image: asking again cut each one before it, down to the lowest cap.
+  test("step down once when the transcode it asked for is slow to start", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+
+    auto.startStream(transcoded(17_000));
+    auto.state(17_500, true, true);
+
+    expect(auto.check(33_000)).toBeNull();
+    expect(auto.check(77_000)).toBeNull();
+  });
+
+  test("step down when a transcode stalls after its first image", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(transcoded(0));
+    auto.state(500, true, true);
+    auto.state(26_000, true, false);
+    auto.state(32_000, true, true);
+
+    expect(auto.check(33_900)).toBeNull();
+    expect(auto.check(34_000)).toEqual({ kind: "stepDown", cap: 2 * MB });
   });
 
   test("not count a start the user paused", () => {
@@ -232,6 +267,7 @@ describe("stepping up", () => {
   /** The 3.5 Mb/s transcode a step down asked for. */
   const lowered = (now: number): AdaptiveStream => ({
     now,
+    playMethod: "Transcode",
     cap: 3.5 * MB,
     streamBitrate: 3.5 * MB,
     mediaBitrate: 10 * MB,

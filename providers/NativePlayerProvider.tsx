@@ -516,6 +516,7 @@ const adaptiveAutoFor = (
     });
   adaptive.startStream({
     now: Date.now(),
+    playMethod: seed.playMethod,
     cap: seed.maxStreamingBitrate,
     streamBitrate: streamBitrateOf(seed.playMethod, seed.stream.mediaSource),
     mediaBitrate: seed.stream.mediaSource.Bitrate ?? undefined,
