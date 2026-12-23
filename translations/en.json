@@ -155,6 +155,17 @@
         "hero_carousel_off": "Turn on Hero carousel to change this.",
         "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
       },
+      "tv": {
+        "all_languages": "All languages",
+        "hint_choose": "Press to choose.",
+        "hint_keyboard": "Press to open the keyboard.",
+        "hint_number": "Left and right change the value. Press for the list.",
+        "hint_turn_off": "Press to turn it off.",
+        "hint_turn_on": "Press to turn it on.",
+        "phone_keyboard_android": "The Google TV app on your phone can be the keyboard.",
+        "phone_keyboard_apple": "An iPhone near your Apple TV can be the keyboard.",
+        "waiting": "Waiting for your server's answer."
+      },
       "units": {
         "seconds": "{{value}} s",
         "minutes": "{{value}} min",
