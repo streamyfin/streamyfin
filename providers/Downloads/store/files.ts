@@ -1,7 +1,7 @@
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { Paths } from "expo-file-system";
 import { Platform } from "react-native";
-import { filePathToUri, rebaseOntoDocuments, safeNamePart } from "../utils";
+import { filePathToUri, rebaseOntoDocuments } from "../utils";
 import type { DownloadRecordFile } from "./types";
 
 type StoredPath = Pick<DownloadRecordFile, "location" | "relativePath">;
@@ -11,15 +11,6 @@ const CONVERTED_EXTENSION = "mp4";
 
 export function recordId(itemId: string, mediaSourceId: string): string {
   return `${itemId}.${mediaSourceId}`;
-}
-
-/** Name of a new download's file. Unique, unlike a name made from the title. */
-export function mediaFileName(
-  itemId: string,
-  mediaSourceId: string,
-  extension: string,
-): string {
-  return [itemId, mediaSourceId, extension].map(safeNamePart).join(".");
 }
 
 /** The extension of what the server sends: its own file's for an original. */

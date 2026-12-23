@@ -6,7 +6,6 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BlurView } from "expo-blur";
 import { useAtom } from "jotai";
 import React, {
   useCallback,
@@ -30,6 +29,7 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { GenreTags } from "@/components/GenreTags";
+import { OverviewText } from "@/components/OverviewText";
 import { TVEpisodeList } from "@/components/series/TVEpisodeList";
 import { TVSyncPlayButton } from "@/components/syncplay/TVSyncPlayButton";
 import { TVSimilarItems } from "@/components/TVSimilarItems";
@@ -54,12 +54,12 @@ import { LOGO_HEIGHT } from "@/constants/Images";
 import {
   TV_DETAIL_EPISODE_WIDTH_RATIO,
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
-  TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
@@ -77,6 +77,8 @@ import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { bitrateLabel, toBitrateRequest } from "@/utils/bitrate";
+import { choosePlay, currentPlayChoice } from "@/utils/cast/playTarget";
+import { episodeCode } from "@/utils/episodeLabel";
 import {
   getItemImageUrl,
   getRelatedPosterUrl,
@@ -84,6 +86,7 @@ import {
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { scaleSize } from "@/utils/scaleSize";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { savedSubtitleFiles } from "@/utils/subtitles/savedSubtitles";
@@ -236,46 +239,99 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     ]);
 
     const playMedia = usePlayMedia();
+    // Play hands the player the page's complete item, waiting for it when it has not arrived.
+    const { handoffItem, loadCompleteItem } = useCompleteItemHandoff(
+      item,
+      itemWithSources,
+      versionItem,
+      isOffline,
+    );
+    // True while a Play waits for that item. A press meanwhile is dropped, not the button disabled, which would
+    // hand its focus to a neighbour; the page shows nothing different on TV.
+    const playWaiting = useRef(false);
+    // True while the page is mounted: a Play that waited for the item drops once the user has left.
+    const pageOpen = useRef(true);
+    useEffect(() => {
+      pageOpen.current = true;
+      return () => {
+        pageOpen.current = false;
+      };
+    }, []);
 
     const navigateToPlayer = useCallback(
-      (playbackPosition: string) => {
-        if (!item || !selectedOptions) return;
+      async (playbackPosition: string) => {
+        if (!item || !selectedOptions || playWaiting.current) return;
 
         // The chooser clears the shuffle queue, resets the auto-play chain
         // and routes to the native player (default on tvOS 26+) or the JS
         // route.
         const positionTicks = Number(playbackPosition);
-        void playMedia(
-          {
-            itemId: item.Id!,
-            audioIndex: selectedOptions.audioIndex,
-            subtitleIndex: selectedOptions.subtitleIndex,
-            subtitlePath: selectedOptions.subtitlePath,
-            mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
-            bitrateValue: toBitrateRequest(selectedOptions.bitrate),
-            offline: isOffline,
-            playbackPositionTicks: Number.isFinite(positionTicks)
-              ? positionTicks
-              : 0,
-          },
-          { item },
-        );
+        choosePlay();
+        const choice = currentPlayChoice();
+        playWaiting.current = true;
+        // Once per press: from the end of the wait, the flag belongs to the next one.
+        let waiting = true;
+        const endWait = () => {
+          if (waiting) playWaiting.current = false;
+          waiting = false;
+        };
+        try {
+          await playWithCompleteItem(
+            (request, options) => {
+              // The wait is over: the player lets the newest press win from here.
+              endWait();
+              return playMedia(request, options);
+            },
+            {
+              itemId: item.Id!,
+              audioIndex: selectedOptions.audioIndex,
+              subtitleIndex: selectedOptions.subtitleIndex,
+              subtitlePath: selectedOptions.subtitlePath,
+              mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
+              bitrateValue: toBitrateRequest(selectedOptions.bitrate),
+              offline: isOffline,
+              playbackPositionTicks: Number.isFinite(positionTicks)
+                ? positionTicks
+                : 0,
+            },
+            {
+              item: handoffItem ?? item,
+              itemIsComplete: !!itemWithSources,
+              loadCompleteItem,
+            },
+            choice,
+            () => pageOpen.current,
+          );
+        } finally {
+          endWait();
+        }
       },
-      [item, selectedOptions, isOffline, playMedia],
+      [
+        item,
+        selectedOptions,
+        isOffline,
+        playMedia,
+        handoffItem,
+        itemWithSources,
+        loadCompleteItem,
+      ],
     );
 
     const handlePlay = () => {
       // While the selected version's own resume point is on its way, the one
       // in hand is the primary version's. The press is dropped rather than
       // the button disabled, which would hand its focus to a neighbour.
-      if (!item || !selectedOptions || isVersionPending) return;
+      if (!item || !selectedOptions || isVersionPending || playWaiting.current)
+        return;
 
       const hasPlaybackProgress = (userData?.PlaybackPositionTicks ?? 0) > 0;
 
       // With the resume dialog turned off in settings, an in-progress item
       // resumes right away instead of asking resume-or-restart.
       if (hasPlaybackProgress && !settings.showResumeDialog) {
-        navigateToPlayer(userData?.PlaybackPositionTicks?.toString() ?? "0");
+        void navigateToPlayer(
+          userData?.PlaybackPositionTicks?.toString() ?? "0",
+        );
         return;
       }
 
@@ -290,14 +346,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             },
             {
               text: t("item_card.play_from_start"),
-              onPress: () => navigateToPlayer("0"),
+              onPress: () => void navigateToPlayer("0"),
             },
             {
               text: t("item_card.continue_from", {
                 time: formatDuration(userData?.PlaybackPositionTicks),
               }),
               onPress: () =>
-                navigateToPlayer(
+                void navigateToPlayer(
                   userData?.PlaybackPositionTicks?.toString() ?? "0",
                 ),
               isPreferred: true,
@@ -305,7 +361,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           ],
         );
       } else {
-        navigateToPlayer("0");
+        void navigateToPlayer("0");
       }
     };
 
@@ -771,7 +827,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                       marginTop: scaleSize(6),
                     }}
                   >
-                    S{item.ParentIndexNumber} E{item.IndexNumber} · {item.Name}
+                    {[episodeCode(item, " "), item.Name]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
                 </View>
               )}
@@ -792,37 +850,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 </View>
               )}
 
-              {/* Overview */}
-              {item.Overview && (
-                <BlurView
-                  intensity={10}
-                  tint='light'
-                  style={{
-                    borderRadius: scaleSize(8),
-                    overflow: "hidden",
-                    maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
-                    marginBottom: scaleSize(24),
-                  }}
-                >
-                  <View
-                    style={{
-                      padding: scaleSize(16),
-                      backgroundColor: "rgba(0,0,0,0.3)",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: typography.body,
-                        color: "#E5E7EB",
-                        lineHeight: scaleSize(32),
-                      }}
-                      numberOfLines={4}
-                    >
-                      {item.Overview}
-                    </Text>
-                  </View>
-                </BlurView>
-              )}
+              <OverviewText
+                text={item.Overview}
+                style={{ marginBottom: scaleSize(24) }}
+              />
 
               {/* A Season, a Book or a folder can land on this page but has
                   no stream: say so rather than offer a Play button and

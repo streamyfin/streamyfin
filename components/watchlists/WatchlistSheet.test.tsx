@@ -21,6 +21,7 @@ jest.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: object) =>
       values ? `${key} ${JSON.stringify(values)}` : key,
+    i18n: { language: "en-US" },
   }),
 }));
 
