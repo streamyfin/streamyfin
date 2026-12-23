@@ -7,3 +7,5 @@ export const PLAYER_PANEL_MARGIN = 10;
 export const PLAYER_PANEL_RESERVE = PLAYER_PANEL_WIDTH + PLAYER_PANEL_MARGIN;
 /** The narrowest page left beside the panel: an iPad mini couched, 1133 wide, leaves 723. */
 export const PLAYER_PANEL_MIN_PAGE_WIDTH = 700;
+/** Where the phone keeps whether the user left the panel open. */
+export const PLAYER_PANEL_PINNED_KEY = "playerPanelPinned";

@@ -19,11 +19,16 @@ import {
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
 import {
   createNativePlayerDoubleState,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+} from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { settingsAtom } from "@/utils/atoms/settings";
 import { castToJellyfinReceiver } from "@/utils/cast/jellyfinReceiver";
@@ -118,6 +123,7 @@ const fresh = () => false;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 beforeEach(() => {
+  clearMmkv();
   mockCast = createCastDoubleState();
   setCastSession(mockCast, "session-1");
   mockPlayer = createNativePlayerDoubleState();
@@ -1015,4 +1021,61 @@ test("the segments follow the user's skip modes", async () => {
   expect((mockPlayer.remoteUpdates.at(-1) as Shown).segments).toEqual([
     { type: "Outro", startSec: 5000, endSec: 5200, skipMode: "ask" },
   ]);
+});
+
+describe("a send where the panel fits", () => {
+  const closedPanel = () => {
+    store.set(playerPanelFitsAtom, true);
+    store.set(playerPanelPinnedAtom, false);
+  };
+
+  test("the panel kept open: the remote opens", async () => {
+    store.set(playerPanelFitsAtom, true);
+
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+    expect(store.get(remotePlayAtom)?.noScreen).toBeUndefined();
+  });
+
+  test("the panel closed: the TV plays, and no screen opens", async () => {
+    closedPanel();
+
+    await expect(
+      playOnRemote(deps(), play, livingRoom, fresh),
+    ).resolves.toEqual({ status: "loaded" });
+
+    expect(mockPlayer.remotePresented).toHaveLength(0);
+    expect(store.get(remotePlayAtom)).toMatchObject({
+      loaded: true,
+      noScreen: true,
+    });
+  });
+
+  test("the panel closed, a remote up all the same: it takes the play", async () => {
+    closedPanel();
+    mockPlayer.remoteUpdateAnswer = true;
+
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(store.get(remotePlayAtom)?.noScreen).toBeUndefined();
+  });
+
+  // No screen to say it on: the caller does, as for a screen that did not open.
+  test("the panel closed, a load the TV does not start is the caller's to say", async () => {
+    closedPanel();
+    jest
+      .mocked(CastNative!.loadOnReceiver)
+      .mockResolvedValueOnce({ outcome: "timedOut" } as RemoteLoadResult);
+
+    await expect(
+      playOnRemote(deps(), play, livingRoom, fresh),
+    ).resolves.toEqual({
+      status: "failed",
+      message: "player.chromecast_did_not_start",
+    });
+
+    expect(mockPlayer.remoteFailures).toHaveLength(0);
+    expect(store.get(remotePlayAtom)).toBeNull();
+  });
 });

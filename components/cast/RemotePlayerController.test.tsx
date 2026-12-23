@@ -397,6 +397,19 @@ describe("the TV failing once the remote player closed", () => {
     return view;
   };
 
+  // The panel closed on a couched iPad, a send opens no screen.
+  test("a send the TV took without a screen counts as one closed", async () => {
+    store.set(remotePlayAtom, { play, loaded: false });
+    await render(<RemotePlayerController />);
+    await act(async () =>
+      store.set(remotePlayAtom, { play, loaded: true, noScreen: true }),
+    );
+    expect(store.get(remotePlayAtom)).toBeNull();
+
+    await tvFails();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
   const originalState = Object.getOwnPropertyDescriptor(
     AppState,
     "currentState",

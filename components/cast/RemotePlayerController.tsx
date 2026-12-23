@@ -484,6 +484,23 @@ export function RemotePlayerController() {
       t: () => latest.current.t,
       target: () => latest.current.castTarget,
     });
+    // No screen holds the play any more: the TV failing on it later is said in an alert.
+    const letGo = () => {
+      const held = store.get(remotePlayAtom);
+      closed = held
+        ? {
+            held,
+            choice: currentPlayChoice(),
+            userId: store.get(userAtom)?.Id,
+            receiverName: latest.current.castTarget?.name ?? "",
+          }
+        : null;
+      store.set(remotePlayAtom, null);
+      store.set(remoteForeignAtom, null);
+    };
+    const stopWatchingSends = store.sub(remotePlayAtom, () => {
+      if (store.get(remotePlayAtom)?.noScreen) letGo();
+    });
     const subscriptions = [
       addRemotePlayerListener("onSubtitleSearchRequested", ({ language }) => {
         subtitleSearch.search(language).catch((error) => {
@@ -571,17 +588,7 @@ export function RemotePlayerController() {
       addRemotePlayerListener("onDismiss", () => {
         technicalInfo.close();
         subtitleSearch.close();
-        const held = store.get(remotePlayAtom);
-        closed = held
-          ? {
-              held,
-              choice: currentPlayChoice(),
-              userId: store.get(userAtom)?.Id,
-              receiverName: latest.current.castTarget?.name ?? "",
-            }
-          : null;
-        store.set(remotePlayAtom, null);
-        store.set(remoteForeignAtom, null);
+        letGo();
       }),
       // The TV on another item, on another sender's media, or the session gone: the closed play is over.
       onRemotePlaybackChanged((state) => {
@@ -632,6 +639,7 @@ export function RemotePlayerController() {
       technicalInfo.close();
       subtitleSearch.close();
       stopWaiting();
+      stopWatchingSends();
       for (const subscription of subscriptions) subscription?.remove();
     };
   }, [store]);

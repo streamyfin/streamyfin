@@ -33,6 +33,7 @@ import type {
   RemotePlayerTint,
 } from "@/modules/mpv-player/src/RemotePlayerPresentation.types";
 import { userAtom } from "@/utils/atoms/api";
+import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, type Settings } from "@/utils/atoms/settings";
 import { type BitrateRequest, liveTvBitrateRequest } from "@/utils/bitrate";
@@ -308,6 +309,7 @@ export const castSessionFor = async (
  * when it is up), then the Cast session's engine loads on the receiver under the account's envelope, at the remote
  * quality's cap. The receiver reports the playback to the server itself: nothing is reported from here. A load the TV
  * does not start is said on the screen, with Play here; only a screen that could not open is the caller's to say.
+ * With the iPad's panel closed by hand no screen opens, and what would be said on it is the caller's too.
  */
 export const playOnRemote = async (
   // A SyncPlay member's phone plays what the group plays: its failures offer no Play here.
@@ -338,12 +340,17 @@ export const playOnRemote = async (
     bitrateRequestFor(receiver, settings?.remotePlaybackQuality),
   );
   let config: RemotePlayerPresentConfig;
+  let screenUp: boolean;
   deps.store.set(remotePlayAtom, { play, loaded: false });
   deps.store.set(remoteForeignAtom, null);
   try {
     // An episode's list and what comes after it follow once the series is read.
     config = configFor(deps, play, receiver, [], null);
-    if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
+    screenUp = await updateRemotePlayer(config);
+    if (!screenUp && deps.store.get(playerOpensByItselfAtom)) {
+      await presentRemotePlayer(config);
+      screenUp = true;
+    }
   } catch (error) {
     // Refused natively (no remote engine for the session, a player already up), or no config to show: nothing
     // opened, the caller says it.
@@ -383,6 +390,10 @@ export const playOnRemote = async (
   const listing = episodeListing(deps, play, settings);
 
   const failed = async (message: string): Promise<SendResult> => {
+    if (!screenUp) {
+      if (send === sends) deps.store.set(remotePlayAtom, null);
+      return { status: "failed", message };
+    }
     if (send === sends) {
       failureShown = true;
       await showRemotePlayerFailure({ message, canPlayHere: !deps.inGroup() });
@@ -471,6 +482,7 @@ export const playOnRemote = async (
       deps.store.set(remotePlayAtom, {
         play,
         loaded: true,
+        ...(screenUp ? {} : { noScreen: true }),
         list: {
           itemIds: items.map(({ id }) => id),
           nextUpId: listed?.queue.nextUpId ?? null,

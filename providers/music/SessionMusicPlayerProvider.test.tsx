@@ -19,6 +19,10 @@ import {
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+} from "@/utils/atoms/playerPanel";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { storage } from "@/utils/mmkv";
@@ -256,6 +260,24 @@ describe("SessionMusicPlayerProvider", () => {
 
     await act(async () => sheetClosed());
     expect(store.get(audioPlayerOpenAtom)).toBe(true);
+  });
+
+  it.each([
+    ["the panel closed on a couched iPad", true, false, false],
+    ["the panel kept open there", true, true, true],
+    ["a window without room for one", false, false, true],
+  ])("music the TV took, %s", async (_label, fits, pinned, opens) => {
+    store.set(audioPlayerOpenAtom, false);
+    store.set(playerPanelFitsAtom, fits);
+    store.set(playerPanelPinnedAtom, pinned);
+    await render();
+    await act(async () => {
+      for (const listener of mockRevealed) listener();
+    });
+    await flush();
+
+    expect(store.get(audioPlayerOpenAtom)).toBe(opens);
+    store.set(playerPanelFitsAtom, false);
   });
 
   // D-M5: the button showed play while the next track loaded.

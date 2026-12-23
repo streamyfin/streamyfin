@@ -29,6 +29,26 @@ export const usePlayerPanelFits = (): boolean => {
   });
 };
 
+/** Where a player's screen stands. */
+export type PlayerScreenPlace = "panel" | "fullScreen";
+
+export const playerScreenPlace = ({
+  fits,
+  expanded,
+}: {
+  fits: boolean;
+  expanded: boolean;
+}): PlayerScreenPlace => (fits && !expanded ? "panel" : "fullScreen");
+
+/** Whether a screen may open without a press: always off a window that fits a panel, there only while pinned. */
+export const opensByItself = ({
+  fits,
+  pinned,
+}: {
+  fits: boolean;
+  pinned: boolean;
+}): boolean => !fits || pinned;
+
 /** iPadOS 26 and later: the tabs are a capsule, with room beside it. */
 export const tabsAreCapsule: boolean =
   TabBarPlacement !== null &&

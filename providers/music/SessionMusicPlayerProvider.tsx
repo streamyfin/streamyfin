@@ -1,6 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useSleepCountdown } from "@/hooks/useSleepCountdown";
@@ -23,6 +23,7 @@ import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
 import { logAndCaptureError } from "@/utils/log";
 
 /**
@@ -96,7 +97,7 @@ export const SessionMusicPlayerProvider: React.FC<{
 
   useEffect(() => watchAudioOutput(audioSession), []);
 
-  const setAudioPlayerOpen = useSetAtom(audioPlayerOpenAtom);
+  const store = useStore();
   // The SDK's controls are gone (#2531): the queue a press sent to the TV shows on the audio screen. A queue
   // moved from the output sheet: the sheet goes first, or the screen opens under it.
   useEffect(
@@ -104,9 +105,12 @@ export const SessionMusicPlayerProvider: React.FC<{
       onCastRevealed(() => {
         dismissOutputPicker()
           .catch(() => {})
-          .then(() => setAudioPlayerOpen(true));
+          .then(() => {
+            if (store.get(playerOpensByItselfAtom))
+              store.set(audioPlayerOpenAtom, true);
+          });
       }),
-    [setAudioPlayerOpen],
+    [store],
   );
 
   useEffect(() => {

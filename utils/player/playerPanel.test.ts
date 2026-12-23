@@ -1,5 +1,9 @@
 import { requireOnPlatform } from "@/test-utils/reactNative";
-import { playerPanelFits } from "./playerPanel";
+import {
+  opensByItself,
+  playerPanelFits,
+  playerScreenPlace,
+} from "./playerPanel";
 
 let mockPlacement: string | null = null;
 jest.mock("@/modules/system-volume/TabBarPlacement", () => ({
@@ -19,6 +23,30 @@ test.each([
 ])("the panel in %s", (_label, isPad, width, height, fits) => {
   expect(playerPanelFits({ isPad, width, height })).toBe(fits);
 });
+
+test.each([
+  [true, false, "panel"],
+  [true, true, "fullScreen"],
+  [false, false, "fullScreen"],
+  [false, true, "fullScreen"],
+])(
+  "a screen where the panel fits: %s, asked full screen: %s, stands as %s",
+  (fits, expanded, place) => {
+    expect(playerScreenPlace({ fits, expanded })).toBe(place);
+  },
+);
+
+test.each([
+  [false, false, true],
+  [false, true, true],
+  [true, true, true],
+  [true, false, false],
+])(
+  "where the panel fits: %s, kept open: %s, a screen opens without a press: %s",
+  (fits, pinned, opens) => {
+    expect(opensByItself({ fits, pinned })).toBe(opens);
+  },
+);
 
 describe("the tabs are a capsule", () => {
   const capsuleOn = (version: string) =>
