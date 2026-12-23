@@ -10,7 +10,7 @@ import {
   getUserApi,
 } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { SERVER_INFO_STALE_TIME_MS } from "@/constants/Jellyfin";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
@@ -54,8 +54,12 @@ const EMPTY_CULTURES: CultureDto[] = [];
 const PROFILE_KEY = ["authUser"];
 
 /**
- * The writes the server has not answered yet, oldest first, by user. Each one
- * also holds the changes of those before it, as what it sends does.
+ * The writes the server has not answered yet, oldest first, by session and
+ * user. Each one also holds the changes of those before it, as what it sends
+ * does.
+ *
+ * By access token rather than by server: a restored server has the ids of its
+ * original, and one server can be reached at two addresses.
  *
  * Kept outside the hook because they outlive the screen that made them, and
  * outside the cached profile because that one is what the server confirmed: a
@@ -63,10 +67,11 @@ const PROFILE_KEY = ["authUser"];
  */
 const pendingWrites = new Map<string, Partial<UserConfiguration>[]>();
 
-const pendingWritesOf = (userId: string | undefined) => {
+const pendingWritesOf = (token: string, userId: string | undefined) => {
   if (!userId) return [];
-  const writes = pendingWrites.get(userId) ?? [];
-  pendingWrites.set(userId, writes);
+  const key = `${token}:${userId}`;
+  const writes = pendingWrites.get(key) ?? [];
+  pendingWrites.set(key, writes);
   return writes;
 };
 
@@ -95,6 +100,7 @@ export interface MediaPreferences {
 export function useMediaPreferences(): MediaPreferences {
   const { settings, updateSettings, pluginSettings } = useSettings();
   const api = useAtomValue(apiAtom);
+  const store = useStore();
   const queryClient = useNetworkAwareQueryClient();
 
   const readProfile = useCallback(async () => {
@@ -163,7 +169,7 @@ export function useMediaPreferences(): MediaPreferences {
         .ensureQueryData({ queryKey: PROFILE_KEY, queryFn: readProfile })
         .catch(() => undefined);
       if (!profile) return false;
-      const writes = pendingWritesOf(profile.Id);
+      const writes = pendingWritesOf(api.accessToken, profile.Id);
       const write = { ...writes.at(-1), ...configuration };
       writes.push(write);
       const merged = {
@@ -182,16 +188,26 @@ export function useMediaPreferences(): MediaPreferences {
       }
 
       // Gone already when a later write, which carried this one, was answered
-      // first. The cache may also hold another account by now.
+      // first. The cache may also hold another account by now, and this screen
+      // be closed: the session is read from the store.
       const answered = writes.splice(0, writes.indexOf(write) + 1);
       const cached = queryClient.getQueryData<UserDto>(PROFILE_KEY);
-      if (answered.length > 0 && cached && cached.Id === profile.Id) {
+      if (
+        answered.length > 0 &&
+        cached &&
+        cached.Id === profile.Id &&
+        store.get(apiAtom)?.accessToken === api.accessToken
+      ) {
         // A read under way may bring the profile from before this write.
         void queryClient.cancelQueries({ queryKey: PROFILE_KEY });
         // Set here, as nothing reads the profile again with no screen open.
         queryClient.setQueryData<UserDto>(PROFILE_KEY, {
           ...cached,
-          Configuration: merged,
+          // Only what was sent as a change: the rest may have been read since.
+          Configuration: {
+            ...cached.Configuration,
+            ...write,
+          } as UserConfiguration,
         });
       }
       queryClient.invalidateQueries({ queryKey: PROFILE_KEY });
@@ -202,7 +218,7 @@ export function useMediaPreferences(): MediaPreferences {
       }
       return true;
     },
-    [api, queryClient, readProfile],
+    [api, queryClient, readProfile, store],
   );
 
   const updateMediaSettings = useCallback(
@@ -290,11 +306,11 @@ export function useMediaPreferences(): MediaPreferences {
   const seededForUserId = useRef<string | null>(null);
   const correctedForUserId = useRef<string | null>(null);
   useEffect(() => {
-    if (!isReady || !user?.Id) return;
+    if (!api || !isReady || !user?.Id) return;
 
     const config: Partial<UserConfiguration> = {
       ...user.Configuration,
-      ...pendingWritesOf(user.Id).at(-1),
+      ...pendingWritesOf(api.accessToken, user.Id).at(-1),
     };
     const userAudioPreference = config.AudioLanguagePreference;
     const findCulture = (code: string | null | undefined) =>
@@ -377,6 +393,7 @@ export function useMediaPreferences(): MediaPreferences {
     // updateSettings is intentionally omitted: it is recreated on every settings
     // write, and depending on it would re-run this effect on our own writes.
   }, [
+    api,
     user,
     isReady,
     cultures,
