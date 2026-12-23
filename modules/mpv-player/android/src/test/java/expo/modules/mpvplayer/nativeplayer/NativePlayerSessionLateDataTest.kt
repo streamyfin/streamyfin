@@ -22,6 +22,7 @@ class NativePlayerSessionLateDataTest {
     /** Holds the renderer, as a player still closing does: the engine under test waits for it. */
     private val previousPlayer = Any()
     private var answered = 0
+    private val emitted = mutableListOf<String>()
     private val promise = object : Promise {
         override fun resolve(value: Any?) { answered++ }
         override fun reject(code: String?, message: String?, cause: Throwable?) {
@@ -29,7 +30,7 @@ class NativePlayerSessionLateDataTest {
         }
     }
     private val session = NativePlayerSession(
-        emit = { _, _ -> },
+        emit = { event, _ -> emitted += event },
         onTornDown = {},
         presenterProvider = { Robolectric.buildActivity(ComponentActivity::class.java).setup().get() },
     )
@@ -117,5 +118,25 @@ class NativePlayerSessionLateDataTest {
         Thread { session.load(config("second")) { itemAtAnswer = viewModel.metadata?.itemId } }.apply { start(); join() }
         PlayerTestLooper.run()
         assertEquals("second", itemAtAnswer)
+    }
+
+    // JS refuses the next episode until the stream loads. Left marked as asked for, it could not be asked for again:
+    // the button was dead, and the end of the file closed the player.
+    @Test
+    fun aNextEpisodeTappedBeforeTheEngineStartsCanBeTappedAgain() {
+        viewModel.updateNextEpisode(NextEpisodeRecord().apply { itemId = "second" })
+        viewModel.playNextEpisodeNow()
+        startTheEngine()
+        viewModel.playNextEpisodeNow()
+        assertEquals(2, emitted.count { it == "onNextEpisodeRequested" })
+    }
+
+    // No engine will load what comes next: the error stays, rather than a spinner nothing ends.
+    @Test
+    fun aLoadKeepsTheErrorOfAnEngineThatNeverStarted() {
+        viewModel.onError("Failed to start renderer")
+        session.load(config("second"))
+        PlayerTestLooper.run()
+        assertEquals("Failed to start renderer", viewModel.errorMessage)
     }
 }
