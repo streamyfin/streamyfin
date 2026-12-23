@@ -1,6 +1,7 @@
 // Spec for the TV request sheet and its lists, app/(auth)/tv-request-modal and
 // tv-option-modal, on real routes. It lives here rather than next to them
 // because Expo Router turns every file under app/ into a route.
+import { onlineManager } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import {
   act,
@@ -263,6 +264,28 @@ describe("the request sheet on Apple TV", () => {
     await act(async () => answer());
     expect(openRoutes(app)).toEqual(["index"]);
   });
+
+  // Seerr's default service can change under the sheet, on a refresh: a profile
+  // of the first one means nothing to the second.
+  test.each(["before", "after"])(
+    "a profile picked %s a refresh changed the service is not sent to the new one",
+    async (when) => {
+      await openRequestOn("ios");
+      await press(PROFILE, "UHD");
+      if (when === "before") await press("UHD");
+
+      jest
+        .spyOn(mockSeerr.seerrApi, "service")
+        .mockResolvedValue([{ id: 5, name: "Radarr 2", isDefault: true }]);
+      const details = jest.spyOn(mockSeerr.seerrApi, "serviceDetails");
+      await act(async () => onlineManager.setOnline(false));
+      await act(async () => onlineManager.setOnline(true));
+      await waitFor(() => expect(details).toHaveBeenCalledWith("radarr", 5));
+
+      if (when === "after") await press("UHD");
+      expect(await send()).toMatchObject({ serverId: 5, profileId: 2 });
+    },
+  );
 
   // The redirect replaces the top route only: the request stayed in the stack
   // under the sign-in page.
