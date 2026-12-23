@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
@@ -11,6 +11,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { booksByAuthor } from "@/utils/audiobooks/listing";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
@@ -47,7 +48,7 @@ export default function AudiobookAuthorScreen() {
   const { t } = useTranslation();
   const bottomInset = useAdjustedListBottomInset();
   const navigation = useNavigation();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const library = useAudiobookLibrary(libraryId);
   const { books } = library;
   const isLoading = library.isLoading || (!libraryId && fromBook.isLoading);

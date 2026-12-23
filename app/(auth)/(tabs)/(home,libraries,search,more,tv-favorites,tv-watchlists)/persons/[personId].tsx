@@ -5,7 +5,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { Platform, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList";
 import { Loader } from "@/components/Loader";
@@ -16,6 +16,7 @@ import {
   ParallaxScrollView,
 } from "@/components/ParallaxPage";
 import { TVActorPage } from "@/components/persons/TVActorPage";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
@@ -39,7 +40,7 @@ const MobileActorPage: React.FC<{ personId: string }> = ({ personId }) => {
 
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
 
   const { data: item, isLoading: l1 } = useQuery({
     queryKey: ["item", personId],

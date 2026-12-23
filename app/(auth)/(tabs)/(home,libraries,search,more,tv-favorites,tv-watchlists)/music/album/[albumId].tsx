@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Platform,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { OutputButton } from "@/components/cast/OutputButton";
@@ -23,6 +22,7 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   downloadTrack,
@@ -44,7 +44,7 @@ export default function AlbumDetailScreen() {
   const navigation = useNavigation();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
-  const windowSize = useWindowDimensions();
+  const windowSize = usePageDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
   const artworkSize = squareArtworkSide(windowSize, { ratio: 0.5 });
 
