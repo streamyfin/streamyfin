@@ -18,3 +18,7 @@ An alert that answers an event rather than a tap (a receiver's status, a socket 
 
 Seen on 2026-11-10: the receiver failed 2 s after its load answer, with the expanded controls up, and the alert asked
 for then never appeared; the same failure with the app already back showed it.
+
+Waiting for `"active"` leaves a gap: the activity can pause between that check and the UI thread showing the alert.
+Neither `onPress` nor `onDismiss` is called for a lost alert, so a flag that waits for one of them stays set for good.
+`components/ServerMessageNotice.tsx` asks again on every return to the foreground instead.
