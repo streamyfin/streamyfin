@@ -96,6 +96,7 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
         const data = await getStreamUrl({
           api,
           deviceProfile: native,
+          player: getActivePlayerType(settings),
           item: newSettings?.item,
           mediaSourceId: newSettings?.mediaSource?.Id,
           startTimeTicks: 0,

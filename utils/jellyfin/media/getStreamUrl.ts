@@ -4,14 +4,14 @@ import type {
   DeviceProfile,
   MediaSourceInfo,
   PlaybackInfoDto,
+  SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
 import { redactCredentials } from "@/utils/redactCredentials";
-import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
-import type { AudioTranscodeModeType } from "../../profiles/native";
+import type { AudioTranscodeModeType, PlayerType } from "../../profiles/native";
 import { isPlayableItem } from "./isPlayableItem";
 
 interface StreamResult {
@@ -113,6 +113,43 @@ const getPlaybackUrl = (
   return directPlayUrl;
 };
 
+/**
+ * The source as its original file holds it, for the answers that play that file under labels that
+ * do not fit it. When the server planned a transcode it cannot offer (an account that may not
+ * transcode), the answer has neither direct play nor a TranscodingUrl: the app plays or downloads
+ * the original file, yet every subtitle is labelled for that planned transcode, files to fetch or
+ * burned in. A forced original has no transcode to come either, and even a file the server would
+ * direct play has a format the profile does not name (DVB) labelled to be burned in. mpv reads
+ * every subtitle format from the container, so it gets every subtitle inside the file as Embed,
+ * and the files kept next to the source keep their labels. ExoPlayer keeps the server's labels:
+ * which formats it reads from the container is its own profile's to say. Any other answer is
+ * returned as the server gave it.
+ */
+const asOriginalFile = (
+  mediaSource: MediaSourceInfo,
+  player: PlayerType,
+  forceOriginal = false,
+): MediaSourceInfo => {
+  const needsTheFileLabels =
+    !mediaSource.TranscodingUrl &&
+    (forceOriginal || mediaSource.SupportsDirectPlay === false);
+  if (!needsTheFileLabels || player !== "mpv") {
+    return mediaSource;
+  }
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+      stream.Type === "Subtitle" && !stream.IsExternal
+        ? {
+            ...stream,
+            DeliveryMethod: "Embed" as SubtitleDeliveryMethod,
+            DeliveryUrl: undefined,
+          }
+        : stream,
+    ),
+  };
+};
+
 const getDownloadUrl = (
   api: Api,
   mediaSource: MediaSourceInfo,
@@ -122,7 +159,9 @@ const getDownloadUrl = (
     return {
       url: getLibraryApi(api).getDownloadUrl({ itemId: mediaSource.Id! }),
       sessionId: sessionId || null,
-      mediaSource,
+      // Downloads play in mpv: their profile is mpv's, and TVs, where
+      // ExoPlayer runs, have no downloads.
+      mediaSource: asOriginalFile(mediaSource, "mpv"),
     };
   }
 
@@ -135,14 +174,15 @@ const getDownloadUrl = (
 };
 
 /**
- * A forced original is asked for with no transcode to come and no subtitle to draw into it, so
- * one the server still labels to be burned in would never show: it is left out of the source.
+ * A forced original is asked for with no transcode to come, so a subtitle the server still
+ * labels to be burned in (a picture subtitle) would never be drawn: it is left out of the
+ * source. With a TranscodingUrl all the same (a server policy), the transcode burns it in.
  */
 const withoutUndrawableSubtitles = (
   mediaSource: MediaSourceInfo,
   forceOriginal: boolean,
 ): MediaSourceInfo => {
-  if (!forceOriginal) return mediaSource;
+  if (!forceOriginal || mediaSource.TranscodingUrl) return mediaSource;
   return {
     ...mediaSource,
     MediaStreams: mediaSource.MediaStreams?.filter(
@@ -159,6 +199,7 @@ export const getStreamUrl = async ({
   maxStreamingBitrate,
   playSessionId,
   deviceProfile,
+  player,
   audioStreamIndex = 0,
   subtitleStreamIndex = undefined,
   mediaSourceId,
@@ -173,6 +214,8 @@ export const getStreamUrl = async ({
   maxStreamingBitrate?: number;
   playSessionId?: string | null;
   deviceProfile: DeviceProfile;
+  /** The engine the profile was made for, as `getActivePlayerType` gives it. */
+  player: PlayerType;
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
   height?: number;
@@ -251,6 +294,7 @@ export const getStreamUrl = async ({
         ),
       );
     }
+    mediaSource = asOriginalFile(mediaSource, player, forceOriginal);
     const url = getPlaybackUrl(api, item.ChannelId!, mediaSource, {
       subtitleStreamIndex,
       audioStreamIndex,
@@ -275,10 +319,7 @@ export const getStreamUrl = async ({
   const playbackInfoDto: PlaybackInfoRequest = {
     UserId: userId,
     DeviceProfile: profile,
-    // Asked for a subtitle it can only burn in, the server gives up on direct
-    // play and labels every picture subtitle of the file to be burned in too:
-    // the original file is asked for with none, and the player picks its own.
-    SubtitleStreamIndex: forceOriginal ? SUBTITLES_OFF : subtitleStreamIndex,
+    SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: startTimeTicks,
     isPlayback: true,
     AutoOpenLiveStream: autoOpenLiveStream,
@@ -317,6 +358,7 @@ export const getStreamUrl = async ({
       ),
     );
   }
+  mediaSource = asOriginalFile(mediaSource, player, forceOriginal);
 
   const url = getPlaybackUrl(api, item.Id!, mediaSource, {
     subtitleStreamIndex,

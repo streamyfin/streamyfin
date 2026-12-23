@@ -7,6 +7,11 @@ import { localSubtitleIndex, SUBTITLES_OFF } from "./subtitleIndex";
 import { buildAudioMenu, buildSubtitleMenu } from "./trackMenu";
 
 const Encode = "Encode" as SubtitleDeliveryMethod;
+const Embed = "Embed" as SubtitleDeliveryMethod;
+const External = "External" as SubtitleDeliveryMethod;
+/** Row indexes in ascending order: the menu sorts tracks its own way. */
+const indexes = (rows: { index: number }[]) =>
+  rows.map((r) => r.index).sort((a, b) => a - b);
 
 const sub = (
   index: number | undefined,
@@ -186,6 +191,91 @@ describe("buildSubtitleMenu", () => {
         { ...base, offlineTranscoded: {} },
       );
       expect(rows.map((r) => r.index)).toEqual([SUBTITLES_OFF, 2]);
+    });
+  });
+
+  describe("offline downloads", () => {
+    test("lists only the subtitles the download holds", () => {
+      // A server file the download did not take (Encode) and a sidecar whose
+      // fetch failed (its server URL kept) are not on the device: picking one
+      // reopened the same file and showed nothing.
+      const rows = buildSubtitleMenu(
+        [
+          sub(1, { DeliveryMethod: Embed }),
+          sub(2, {
+            DeliveryMethod: External,
+            DeliveryUrl: "file:///downloads/item.eng.srt",
+          }),
+          sub(3, { IsExternal: true, DeliveryMethod: Encode }),
+          sub(4, {
+            DeliveryMethod: External,
+            DeliveryUrl: "/Videos/item/source/Subtitles/4/0/Stream.srt",
+          }),
+          sub(5),
+        ],
+        { ...base, offline: true },
+      );
+      expect(indexes(rows)).toEqual([SUBTITLES_OFF, 1, 2, 5]);
+    });
+
+    test("says no subtitle shows when the one picked never reached the device", () => {
+      const rows = buildSubtitleMenu(
+        [
+          sub(1, { DeliveryMethod: Embed }),
+          sub(4, {
+            DeliveryMethod: External,
+            DeliveryUrl: "/Videos/item/source/Subtitles/4/0/Stream.srt",
+          }),
+        ],
+        { ...base, offline: true, selectedIndex: 4 },
+      );
+      expect(rows.filter((r) => r.selected).map((r) => r.index)).toEqual([
+        SUBTITLES_OFF,
+      ]);
+    });
+
+    test("leaves Off unchecked while a client-side sidecar shows", () => {
+      const rows = buildSubtitleMenu([sub(1, { DeliveryMethod: Embed })], {
+        ...base,
+        offline: true,
+        selectedIndex: localSubtitleIndex(0),
+        localSubs: [{ name: "Found online", filePath: "/tmp/a.srt" }],
+      });
+      expect(rows.filter((r) => r.selected).map((r) => r.index)).toEqual([
+        localSubtitleIndex(0),
+      ]);
+    });
+
+    test("shows a text subtitle the server burned in as the only row", () => {
+      // Jellyfin 12 burns an embedded text subtitle too when the server may
+      // not extract subtitles: it has no file to hand over.
+      const rows = buildSubtitleMenu(
+        [
+          sub(2, { IsTextSubtitleStream: true, DeliveryMethod: Encode }),
+          sub(3, { IsTextSubtitleStream: true, DeliveryMethod: Encode }),
+        ],
+        {
+          ...base,
+          offline: true,
+          selectedIndex: 2,
+          offlineTranscoded: { burnedInIndex: 2 },
+        },
+      );
+      expect(rows.map((r) => [r.index, r.kind])).toEqual([[2, "burnedIn"]]);
+    });
+
+    test("keeps every server row when online", () => {
+      const rows = buildSubtitleMenu(
+        [
+          sub(3, { IsExternal: true, DeliveryMethod: Encode }),
+          sub(4, {
+            DeliveryMethod: External,
+            DeliveryUrl: "/Videos/item/source/Subtitles/4/0/Stream.srt",
+          }),
+        ],
+        base,
+      );
+      expect(indexes(rows)).toEqual([SUBTITLES_OFF, 3, 4]);
     });
   });
 });
