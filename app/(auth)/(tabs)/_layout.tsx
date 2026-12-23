@@ -1,7 +1,6 @@
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useAtomValue } from "jotai";
 import { Fragment, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
@@ -11,8 +10,8 @@ import { TabsIndexGate } from "@/components/TabsIndexGate";
 import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
-import { PLAYER_PANEL_RESERVE } from "@/constants/PlayerPanel";
 import useRouter from "@/hooks/useAppRouter";
+import { usePanelReserve } from "@/hooks/usePanelReserve";
 import {
   NativeTabContentContext,
   useSafeAreaInsets,
@@ -25,7 +24,6 @@ import {
   useTVHomeBackHandler,
   useTVTabRootBackHandler,
 } from "@/hooks/useTVBackHandler";
-import { playerPanelShownAtom } from "@/utils/atoms/playerPanel";
 import { useSettings } from "@/utils/atoms/settings";
 import { eventBus } from "@/utils/eventBus";
 import {
@@ -135,7 +133,7 @@ function NativeTabsLayout() {
   const { t } = useTranslation();
   const { bottom: windowBottomInset } = useSafeAreaInsets();
   const { settings } = useSettings();
-  const panelShown = useAtomValue(playerPanelShownAtom);
+  const panelReserve = usePanelReserve();
   const watchlists = showsWatchlists(settings);
   // The search tab is a round button of its own, beside the capsule.
   const home = t("tabs.home");
@@ -147,10 +145,7 @@ function NativeTabsLayout() {
     padLabel(label) === label ? undefined : label;
 
   return (
-    <View
-      testID='tabs-page'
-      style={{ flex: 1, marginEnd: panelShown ? PLAYER_PANEL_RESERVE : 0 }}
-    >
+    <View testID='tabs-page' style={{ flex: 1, marginEnd: panelReserve }}>
       <SystemBars hidden={false} style='light' />
       <WindowBottomInsetContext.Provider value={windowBottomInset}>
         <PageSheets>
