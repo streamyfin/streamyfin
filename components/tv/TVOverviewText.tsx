@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
 import { useNavigation } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Pressable,
@@ -32,6 +32,13 @@ export function TVOverviewText({
   const typography = useScaledTVTypography();
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
+  const clipped = useRef(false);
+  // The open dialog hands the focus back to the preview: one that got short
+  // meanwhile stays focusable until the focus leaves it.
+  const applyMeasurement = () => {
+    if (clipped.current || store.get(tvOverviewModalAtom) === null)
+      setTruncated(clipped.current);
+  };
   const { resetInactivityTimer } = useInactivity();
   const { openerRef, armFocusRestore, hasTVPreferredFocus } =
     useTVModalFocusRestore();
@@ -74,6 +81,7 @@ export function TVOverviewText({
           accessibilityRole={truncated ? "button" : undefined}
           focusable={truncated}
           onFocus={resetInactivityTimer}
+          onBlur={applyMeasurement}
           onPress={truncated ? open : undefined}
           style={({ focused }) => ({
             padding: scaleSize(16),
@@ -97,12 +105,9 @@ export function TVOverviewText({
               <Text
                 style={textStyle}
                 onTextLayout={({ nativeEvent }) => {
-                  const clipped =
+                  clipped.current =
                     nativeEvent.lines.length > OVERVIEW_PREVIEW_LINES;
-                  // The open dialog hands the focus back here: stay focusable
-                  // even if a refresh made the overview short.
-                  if (clipped || store.get(tvOverviewModalAtom) === null)
-                    setTruncated(clipped);
+                  applyMeasurement();
                 }}
               >
                 {text}

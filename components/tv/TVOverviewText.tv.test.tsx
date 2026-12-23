@@ -100,6 +100,11 @@ test("Show more stays for the focus when the overview got short behind the dialo
   expect(showMore()).toBe(opener);
   expect(opener.props.focusable).toBe(true);
   expect(opener.props.hasTVPreferredFocus).toBe(true);
+
+  // Once the focus moves on, it is an ordinary short preview again.
+  await fireEvent(opener, "blur");
+  expect(showMore()).toBeNull();
+  expect(opener.props.focusable).toBe(false);
 });
 
 test("a new overview is measured again", async () => {
