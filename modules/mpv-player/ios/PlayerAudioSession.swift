@@ -26,7 +26,7 @@ final class PlayerAudioSession {
 	// never delays the changes playback waits for.
 	private let reads = DispatchQueue(label: "streamyfin.player.audio-session.reads", qos: .userInitiated)
 
-	/// What plays, which sets the session's mode: moviePlayback, default, spokenAudio.
+	/// What plays, which sets the session's mode (`mode(for:)`).
 	enum Purpose { case video, music, spokenAudio }
 
 	private init() {}
@@ -55,7 +55,15 @@ final class PlayerAudioSession {
 	#if !os(macOS)
 	private static func mode(for purpose: Purpose) -> AVAudioSession.Mode {
 		switch purpose {
-		case .video: return .moviePlayback
+		case .video:
+			// The movie mode turns on signal processing that all but cancels the
+			// volume on wired headphones: the system volume moves and the sound
+			// hardly does (EarPods, iOS 27.2.1). tvOS was not tested and keeps it.
+			#if os(tvOS)
+			return .moviePlayback
+			#else
+			return .default
+			#endif
 		case .music: return .default
 		case .spokenAudio: return .spokenAudio
 		}

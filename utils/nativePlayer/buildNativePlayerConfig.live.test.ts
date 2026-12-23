@@ -92,6 +92,7 @@ const build = async (
     getDownloadedItemById: () => undefined,
     strings,
     originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
     trackTags: { forced: "Forced", default: "Default", external: "External" },
   });

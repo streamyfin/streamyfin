@@ -7,10 +7,13 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  SortOrderOption,
   sortByAtom,
+  sortOrderAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -24,11 +27,14 @@ const libraryStore = () => {
 };
 
 const renderReset = async (store: ReturnType<typeof createStore>) => {
-  const { result } = await renderHook(() => useFilterReset("movies"), {
-    wrapper: ({ children }: { children: React.ReactNode }) => (
-      <JotaiProvider store={store}>{children}</JotaiProvider>
-    ),
-  });
+  const { result } = await renderHook(
+    () => useFilterReset("movies", sortOptionsFor("movies")),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      ),
+    },
+  );
   return result;
 };
 
@@ -83,4 +89,17 @@ test("a reset clears the official ratings and forgets only this library's memory
   expect(store.get(officialRatingFilterAtom)).toEqual([]);
   expect(store.get(officialRatingPreferenceAtom)).toEqual({ shows: ["TV-MA"] });
   expect(result.current.hasActiveFilters).toBe(false);
+});
+
+test.each([
+  // The list falls back to Name, A to Z: there is nothing on screen to reset.
+  [SortByOption.Studio, false],
+  [SortByOption.PremiereDate, true],
+])("a descending %s sort shows the reset: %s", async (sortBy, shown) => {
+  const store = libraryStore();
+  store.set(sortByAtom, [sortBy]);
+  store.set(sortOrderAtom, [SortOrderOption.Descending]);
+  const result = await renderReset(store);
+
+  expect(result.current.hasActiveFilters).toBe(shown);
 });

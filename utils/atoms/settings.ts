@@ -11,6 +11,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { isAxiosError } from "axios";
 import { atom, useAtom, useAtomValue, useStore } from "jotai";
+import isEqual from "lodash/isEqual";
 import { useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import {
@@ -448,6 +449,8 @@ export type Settings = {
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
   defaultBitrate?: Bitrate;
+  /** Max asks for the original file, never a transcode; not for live TV, casts or downloads. */
+  neverTranscodeAtMax: boolean;
   /** The quality a receiver plays at; the item page's and the default one stay this device's. */
   remotePlaybackQuality: RemotePlaybackQuality;
   /** The Cast receiver the app launches; null is no choice, and the build's default applies. */
@@ -674,6 +677,7 @@ export const defaultValues: Settings = {
   streamyStatsPromotedWatchlists: false,
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
+  neverTranscodeAtMax: false,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
   // No choice: the build decides, and a build that moves its default carries the user along.
   castReceiverChannel: null,
@@ -1231,7 +1235,12 @@ export const useSettings = () => {
       if (!stillCurrent()) {
         return undefined;
       }
-      setPluginSettings(newPluginSettings);
+      // This runs at launch and on every return to the foreground: an answer
+      // equal to what is applied would render every useSettings() consumer
+      // again for nothing.
+      if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
+        setPluginSettings(newPluginSettings);
+      }
 
       // Write against the atom's value at apply time, not the hook's render
       // snapshot: this runs while the user can be changing settings (the intro
