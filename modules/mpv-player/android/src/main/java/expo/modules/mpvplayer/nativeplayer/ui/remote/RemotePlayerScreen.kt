@@ -72,6 +72,7 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot
 import expo.modules.mpvplayer.nativeplayer.remote.TargetLabel
 import expo.modules.mpvplayer.nativeplayer.remote.TechnicalInfoPlace
 import expo.modules.mpvplayer.nativeplayer.ui.DoubleTapSeekPill
+import expo.modules.mpvplayer.nativeplayer.ui.SegmentSkippedNotice
 import expo.modules.mpvplayer.nativeplayer.ui.EpisodeListSheet
 import expo.modules.mpvplayer.nativeplayer.ui.LocalPlayerActiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
@@ -232,6 +233,11 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
 
             // The audio screen's list, up as long as JS publishes one.
             if (screen.audioList.isShown) PlayerListPanel(viewModel, screen)
+
+            // What JS says of an add once its panel is closed: a toast would show under this screen.
+            if (screen.audio != null) viewModel.skippedSegmentNotice?.let { notice ->
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) { SegmentSkippedNotice(notice) }
+            }
         }
     }
 }

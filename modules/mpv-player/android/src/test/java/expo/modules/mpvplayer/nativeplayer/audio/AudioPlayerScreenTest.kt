@@ -181,6 +181,17 @@ class AudioPlayerScreenTest {
         assertTrue(SemanticsActions.OnClick in line.config)
     }
 
+    @Test
+    fun aNoticeShowsOnTheScreenThenGoes() {
+        session.viewModel.showNotice("Added to Calm")
+        PlayerTestLooper.run()
+        root().measureAndLayoutForTest()
+        assertTrue(textNode("Added to Calm").size.height > 0)
+
+        pass(3_100)
+        assertTrue(nodes().none { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "Added to Calm" } })
+    }
+
     /** Lets [ms] pass, drawing the frames of it. */
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 

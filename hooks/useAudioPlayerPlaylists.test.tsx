@@ -2,9 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import type { PropsWithChildren } from "react";
+import { Platform } from "react-native";
 import { toast } from "sonner-native";
+import { nativePlayerShowNotice } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import {
   type AudioPlayerScreenState,
   LIST_CLOSED,
@@ -14,17 +17,24 @@ import { useAudioPlayerPlaylists } from "./useAudioPlayerPlaylists";
 
 // The mutations are the real ones: what they say of an answer is what this spec is about.
 jest.mock("@/hooks/useMusicPlaylists", () => ({
-  useMusicPlaylists: () => ({ data: [{ Id: "p1", Name: "Calm" }] }),
+  useMusicPlaylists: () => ({
+    data: [{ Id: "p1", Name: "Calm" }],
+    status: "success",
+  }),
+}));
+jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
+  nativePlayerShowNotice: jest.fn(async () => {}),
 }));
 
 const ADD = /\/Playlists\/p1\/Items/;
 const CREATE = /\/Playlists$/;
 
-const setup = async () => {
+const setup = async ({ screenOpen = false } = {}) => {
   const api = makeApi();
   const store = createStore();
   store.set(apiAtom, api);
   store.set(userAtom, { Id: "user-1" });
+  store.set(audioPlayerOpenAtom, screenOpen);
   const client = new QueryClient({
     defaultOptions: {
       queries: { gcTime: Number.POSITIVE_INFINITY },
@@ -148,3 +158,29 @@ test.each<[string, number, string]>([
     expect(toasts()).toEqual([said]);
   },
 );
+
+// Android draws the audio screen over the app's window, its toasts included.
+describe("once the panel alone is closed, the screen still up", () => {
+  const platform = Platform.OS;
+  afterEach(() => {
+    Platform.OS = platform;
+  });
+
+  test.each<[typeof Platform.OS, string[], string[]]>([
+    ["android", ["music.playlists.added_to"], []],
+    ["ios", [], ["music.playlists.added_to"]],
+  ])("%s says it where it is seen", async (os, onScreen, inToasts) => {
+    Platform.OS = os;
+    const { api, screen, pick } = await setup({ screenOpen: true });
+    api.mock.onPost(ADD).reply(() => {
+      screen.change(LIST_CLOSED);
+      return [204];
+    });
+    await pick("p1");
+
+    expect(
+      jest.mocked(nativePlayerShowNotice).mock.calls.map(([text]) => text),
+    ).toEqual(onScreen);
+    expect(toasts()).toEqual(inToasts);
+  });
+});

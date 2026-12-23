@@ -1,5 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { useStore } from "jotai";
 import { useTranslation } from "react-i18next";
+import { Platform } from "react-native";
 import { toast } from "sonner-native";
 import { AUDIO_PLAYER_PLAYLIST_ADDED_SHOWN_MS } from "@/constants/AudioPlayer";
 import { useMusicPlaylists } from "@/hooks/useMusicPlaylists";
@@ -8,6 +10,8 @@ import {
   useAddToPlaylist,
   useCreatePlaylist,
 } from "@/hooks/usePlaylistMutations";
+import { nativePlayerShowNotice } from "@/modules/mpv-player/src/NativePlayerPresentation";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import {
   PLAYLIST_NEW_ID,
   PLAYLISTS_LIST_ID,
@@ -30,17 +34,25 @@ export interface AudioPlayerScreenStore {
  * Add to playlist on the audio screen: the playlists it lists, and what a pick
  * or a name typed there does. The panel alone says the outcome. An answer that
  * comes once it has moved on changes nothing there, what it was asked for being
- * no longer in the state: a toast says it instead.
+ * no longer in the state: a toast says it instead, or the screen's own notice
+ * on Android, where the screen is drawn over the toasts.
  */
 export const useAudioPlayerPlaylists = (
   { get, change }: AudioPlayerScreenStore,
   open: boolean,
 ) => {
   const { t } = useTranslation();
+  const store = useStore();
   const { data: playlists = NO_PLAYLISTS, status: playlistsStatus } =
     useMusicPlaylists(open);
   const addToPlaylist = useAddToPlaylist({ toasts: false });
   const createPlaylist = useCreatePlaylist({ toasts: false });
+
+  const sayElsewhere = (kind: "success" | "error", text: string) => {
+    if (Platform.OS === "android" && store.get(audioPlayerOpenAtom))
+      void nativePlayerShowNotice(text);
+    else toast[kind](text);
+  };
 
   const pick = async (id: string) => {
     const { playlistTrack: track, playlistAdd, playlistName } = get();
@@ -68,11 +80,11 @@ export const useAudioPlayerPlaylists = (
       const failure = t("music.playlists.failed_to_add");
       if (get().playlistAdd === sending)
         change({ playlistAdd: null, playlistError: failure });
-      else toast.error(failure);
+      else sayElsewhere("error", failure);
       return;
     }
     if (get().playlistAdd !== sending) {
-      toast.success(addedToPlaylistText(t, name));
+      sayElsewhere("success", addedToPlaylistText(t, name));
       return;
     }
     const added = { id, state: "added" } as const;
@@ -96,11 +108,11 @@ export const useAudioPlayerPlaylists = (
       const failure = t("music.playlists.failed_to_create");
       if (get().playlistName === creating)
         change({ playlistName: { error: failure, busy: false } });
-      else toast.error(failure);
+      else sayElsewhere("error", failure);
       return;
     }
     if (get().playlistName === creating) change(LIST_CLOSED);
-    else toast.success(t("music.playlists.created"));
+    else sayElsewhere("success", t("music.playlists.created"));
   };
 
   return {
