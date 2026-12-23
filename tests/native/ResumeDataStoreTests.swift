@@ -109,6 +109,12 @@ enum ResumeDataStoreTests {
         store().deleteAll()
         precondition(stored().isEmpty)
         store().sweep(now: Date())
+        // Also for an app that was never launched again since, so never swept.
+        precondition(store().save(secret, for: "old"))
+        try files.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-8 * day)], ofItemAtPath: stored()[0].path)
+        precondition(store().take(for: "old") == nil, "older than seven days, still used")
+        precondition(stored().isEmpty)
 
         // What the system writes: the bytes it kept, and the headers of the request in clear.
         precondition(ResumeDataStore.keptBytes(in: Data("nothing".utf8)) == 0)

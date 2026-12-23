@@ -78,9 +78,10 @@ export interface BackgroundDownloader {
    */
   takeFailedDownloads(): Promise<FailedDownload[]>;
   /**
-   * iOS only; no-op elsewhere. Deletes what {@link pauseDownload} kept, for a paused download the
-   * user gives up: it is in no native queue, so the cancel calls do not find it. On Android those
-   * bytes are a partial file the app can delete. Does nothing for a download still in the queue.
+   * iOS only; no-op elsewhere. Deletes the bytes kept for a download the user gives up while it is
+   * paused, or after it failed for good with `keptBytes` above 0: it is in no native queue, so the
+   * cancel calls do not find it. On Android those bytes are a partial file the app can delete. Does
+   * nothing for a download still in the queue.
    */
   forgetPausedDownload(destinationPath: string): void;
   cancelDownload(taskId: number): void;

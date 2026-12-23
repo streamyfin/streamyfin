@@ -4,8 +4,8 @@ import Foundation
 /// What iOS needs to resume a transfer at the byte it stopped at, one encrypted file per title.
 ///
 /// The system writes the whole request in there, the user's proxy credentials in clear, and gives
-/// no way to take them out. Hence a key that never leaves the device, no backup, seven days at
-/// most, and nothing left once the title is there or given up. Whatever cannot be read back is a
+/// no way to take them out. Hence a key that never leaves the device, no backup, no use after seven
+/// days, and nothing left once the title is there or given up. Whatever cannot be read back is a
 /// title that starts over, never an error.
 struct ResumeDataStore {
   private static let maxAge: TimeInterval = 7 * 24 * 60 * 60
@@ -47,6 +47,7 @@ struct ResumeDataStore {
   /// Deletes the file as it reads it: used twice, the same data can give a damaged file that
   /// reports itself as complete.
   func take(for title: String) -> Data? {
+    sweep(now: Date())
     let file = self.file(for: title)
     defer { try? FileManager.default.removeItem(at: file) }
     guard let sealed = try? Data(contentsOf: file), let key = key(),

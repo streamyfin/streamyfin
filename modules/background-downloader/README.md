@@ -207,8 +207,9 @@ interface ActiveDownload {
   reach, a full disk, or a force-quit, which makes iOS cancel its transfers. Without options, the
   first failure is final and a force-quit forgets the download
 - An original resumes from the byte it stopped at when iOS gives the data for it. That data holds
-  the whole request, so it is kept encrypted (`ResumeDataStore.swift`), for seven days at most. It is
-  only used for the same address, headers and networks; a paused download that is given up needs
+  the whole request, so it is kept encrypted (`ResumeDataStore.swift`), and never used after seven
+  days. It is only used for the same address, headers and networks; giving up a download that is
+  paused, or that failed for good with `keptBytes` above 0, needs
   `forgetPausedDownload(destinationPath)`, since no queue holds it any more
 - Custom proxy headers are never written with the queue: after a relaunch such a title waits, as
   `queued`, for the app to enqueue it again with them. `Authorization` is made again from the address

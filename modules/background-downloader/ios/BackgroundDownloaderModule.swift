@@ -191,6 +191,8 @@ public class BackgroundDownloaderModule: Module {
 
     OnAppEntersForeground {
       self.stateQueue.async {
+        // The app can stay suspended for days without a new launch.
+        self.resumeData.sweep(now: Date())
         if self.isQueueRead {
           self.advanceLocked()
         } else {
