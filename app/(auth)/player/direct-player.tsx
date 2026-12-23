@@ -2191,6 +2191,7 @@ export default function DirectPlayerPage() {
       >
         <VideoProvider
           getSubtitleDelay={getSubtitleDelay}
+          getSessionPositionTicks={getSessionPositionTicks}
           onTvSubtitleSelect={
             Platform.isTV ? handleTvSubtitleSelection : undefined
           }
