@@ -31,8 +31,12 @@ interface PicksToCheck {
 
 /** A page of the server requested before anything needs it. */
 interface PageAhead {
-  /** Undefined when it failed: whoever needs the page asks for it again. */
-  page: Promise<BaseItemDto[] | undefined>;
+  /**
+   * The page, once. Undefined after that, or when it failed: whoever needs it
+   * asks for it again. It is let go of here since most of its items get
+   * dropped, while React Query keeps every cursor as long as the list.
+   */
+  take: () => Promise<BaseItemDto[] | undefined>;
   cancel: () => void;
 }
 
@@ -74,7 +78,9 @@ const cleanName = (name: string): string =>
   deburr(name.normalize("NFD"))
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
+    .trim() ||
+  // Nothing but symbols, an emoji tag say: those are told apart as they are.
+  name;
 
 const hasEveryPick = (item: BaseItemDto, toCheck: PicksToCheck[]): boolean =>
   toCheck.every(({ field, names }) => {
@@ -130,7 +136,9 @@ export const pickCountQuery = (
       });
       return response.data.TotalRecordCount ?? 0;
     },
-    staleTime: PICK_COUNT_STALE_TIME,
+    // A count that is off only picks a slower set to read, but a zero ends the
+    // list unasked, and an item marked as a favourite meanwhile can match.
+    staleTime: ({ state }) => (state.data === 0 ? 0 : PICK_COUNT_STALE_TIME),
     // The list that waits for it is what gets tried again.
     retry: false,
   });
@@ -242,11 +250,20 @@ export const fetchItemsPage = async ({
   };
   const readAhead = (from: number): PageAhead => {
     const controller = new AbortController();
-    const cancel = () => controller.abort();
-    if (signal?.aborted) cancel();
+    let page: ReturnType<PageAhead["take"]> | undefined;
+    const cancel = () => {
+      controller.abort();
+      page = undefined;
+    };
+    if (signal?.aborted) controller.abort();
     signal?.addEventListener("abort", cancel);
+    page = read(from, controller.signal).catch(() => undefined);
     return {
-      page: read(from, controller.signal).catch(() => undefined),
+      take: async () => {
+        const taken = page;
+        page = undefined;
+        return taken;
+      },
       cancel,
     };
   };
@@ -256,7 +273,7 @@ export const fetchItemsPage = async ({
   const readsAll = toCheck.length > 0 && isRandom(source.request);
   const items: BaseItemDto[] = [];
   while (startIndex < total && (items.length === 0 || readsAll)) {
-    const page = (await ahead?.page) ?? (await read(startIndex, signal));
+    const page = (await ahead?.take()) ?? (await read(startIndex, signal));
     // By what was asked for when less came back: the server drops items it
     // cannot read after it cut the page. More than that was not dropped.
     startIndex += Math.max(request.limit, page.length);

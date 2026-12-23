@@ -338,6 +338,27 @@ describe("a list whose picks must all match", () => {
     expect(ids(...pages)).toEqual(["movie-0"]);
   });
 
+  test("tells names made of symbols apart", async () => {
+    const server = makeItemsServer(
+      movies(2, (index) => ({ Tags: ["Family", index === 0 ? "⭐" : "🎄"] })),
+    );
+    client.setQueryData(
+      pickCountQuery(
+        { api: server.api, request: gridRequest(filter()) },
+        "tags",
+        "⭐",
+      ).queryKey,
+      9,
+    );
+
+    const page = await readPage(
+      server,
+      gridRequest(matchingAll({ tags: ["Family", "⭐"] })),
+    );
+
+    expect(ids(page)).toEqual(["movie-0"]);
+  });
+
   test("shows nothing at once when a pick has no items", async () => {
     const server = makeItemsServer(
       movies(500, () => ({ Genres: ["Drama", "Crime"] })),
@@ -350,6 +371,18 @@ describe("a list whose picks must all match", () => {
 
     expect(page).toEqual({ Items: [] });
     expect(server.lists()).toHaveLength(0);
+  });
+
+  // The counts carry filters like Favorites, which change behind their back.
+  test("asks again for a count that was zero", async () => {
+    const library = movies(3, () => ({ Genres: ["Drama"] }));
+    const server = makeItemsServer(library);
+    const request = gridRequest(matchingAll({ genres: ["Drama", "Crime"] }));
+    expect(ids(await readPage(server, request))).toEqual([]);
+
+    library[1].Genres = ["Drama", "Crime"];
+
+    expect(ids(await readPage(server, request))).toEqual(["movie-1"]);
   });
 
   test("reads on past pages with no match, and shows the first one it finds", async () => {
@@ -405,15 +438,47 @@ describe("a list whose picks must all match", () => {
     expect(new Set(ids(first, second)).size).toBe(400);
   });
 
+  // React Query keeps every page's cursor for as long as it keeps the list.
+  test("keeps no items it dropped once a page was used or given up", async () => {
+    const server = makeItemsServer(
+      movies(1000, (index) => ({
+        Genres: index % 100 === 0 ? ["Drama", "Crime"] : ["Crime"],
+      })),
+    );
+    const request = gridRequest(matchingAll({ genres: ["Drama", "Crime"] }));
+    client.setQueryData(
+      pickCountQuery({ api: server.api, request }, "genres", "Drama").queryKey,
+      9999,
+    );
+
+    const first = await readPage(server, request);
+    const second = await readPage(server, request, first);
+    second.next?.ahead?.cancel();
+
+    expect(await first.next?.ahead?.take()).toBeUndefined();
+    expect(await second.next?.ahead?.take()).toBeUndefined();
+    // A page nobody holds any more is asked for again.
+    expect(ids(await readPage(server, request, second))).toEqual([
+      "movie-400",
+      "movie-500",
+    ]);
+  });
+
   test("asks again for the page ahead when it failed", async () => {
     const library = movies(300, () => ({ Genres: ["Drama", "Crime"] }));
     const server = makeItemsServer(library);
     const request = gridRequest(matchingAll({ genres: ["Drama", "Crime"] }));
-    server.api.mock.onGet(/startIndex=200/).replyOnce(503);
+    const isSecondPage = (params: URLSearchParams) =>
+      params.get("startIndex") === "200";
+    server.failOnce(isSecondPage);
 
     const pages = await readList(server, request);
 
     expect(ids(...pages)).toEqual(idsOf(library, () => true));
+    // The one that failed, and the one asked for in its place.
+    expect(
+      server.lists().filter(({ params }) => isSecondPage(params)),
+    ).toHaveLength(2);
   });
 
   test("lists every match once when a page comes back short", async () => {

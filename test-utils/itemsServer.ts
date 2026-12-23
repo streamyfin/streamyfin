@@ -45,6 +45,7 @@ export const makeItemsServer = (
   const seen: SeenItemsRequest[] = [];
   let gate: Promise<void> | undefined;
   let isHeld = (_params: URLSearchParams) => true;
+  let fails: ((params: URLSearchParams) => boolean) | undefined;
 
   const answer = (params: URLSearchParams) => {
     const ids = params.get("ids") ? params.getAll("ids") : [];
@@ -101,6 +102,10 @@ export const makeItemsServer = (
       );
       await Promise.race([gate, cancelled]);
     }
+    if (fails?.(request.params)) {
+      fails = undefined;
+      return [503];
+    }
     return [200, answer(request.params)];
   });
 
@@ -111,6 +116,10 @@ export const makeItemsServer = (
     lists: () => seen.filter(({ params }) => params.get("limit") !== "0"),
     /** The requests that only ask how many items there are. */
     counts: () => seen.filter(({ params }) => params.get("limit") === "0"),
+    /** Answers the next request like this one with an error, once. */
+    failOnce: (matching: (params: URLSearchParams) => boolean) => {
+      fails = matching;
+    },
     hold: (matching = (_params: URLSearchParams) => true) => {
       isHeld = matching;
       let release = () => {};
