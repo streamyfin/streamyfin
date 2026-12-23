@@ -607,6 +607,29 @@ test("opens the phone list at the place a letter has in it", async () => {
   await waitFor(() => expect(list().data?.[25]).toMatchObject({ Name: "M2" }));
 });
 
+// Name, A to Z stands in for a sort the library does not offer. The letters go
+// by what is on the screen, not by the order the other sort was saved with.
+test("counts to a letter in the order shown in place of the saved one", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "10.11.3";
+  storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: "Studio" }));
+  storage.set(
+    "sortOrderPreference",
+    JSON.stringify({ [LIBRARY_ID]: "Descending" }),
+  );
+  await renderLibrary(LIBRARY_ID, lettered());
+  const list = () => jest.mocked(FlashList<unknown>).mock.lastCall![0];
+  await waitFor(() => expect(list().data).toHaveLength(52));
+
+  await fireEvent.press(screen.getByText("N"));
+
+  await waitFor(() =>
+    expect(mockScrollToIndex).toHaveBeenCalledWith(
+      expect.objectContaining({ index: 26 }),
+    ),
+  );
+});
+
 // A list that moved any sooner would do so on the titles it is leaving.
 test("opens the phone list at the letter after a jump back", async () => {
   stubReactNative({ OS: "ios", isTV: false });
