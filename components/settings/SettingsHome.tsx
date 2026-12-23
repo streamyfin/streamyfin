@@ -83,6 +83,9 @@ export const SettingsHome = () => {
       keyboardShouldPersistTaps='handled'
       keyboardDismissMode='on-drag'
       automaticallyAdjustKeyboardInsets
+      // With it, iOS puts the page back within bounds that leave the header out
+      // when the keyboard goes: the field would end under the header.
+      scrollToOverflowEnabled
       contentContainerStyle={{
         paddingLeft: insets.left + 16,
         paddingRight: insets.right + 16,

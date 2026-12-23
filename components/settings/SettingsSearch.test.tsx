@@ -181,6 +181,17 @@ describe("the search field of the settings home", () => {
     },
   );
 
+  // React Native puts the page back within its own bounds when the keyboard
+  // goes, and those leave out the see-through header: the field ended under it.
+  it("lets the page keep its place under the header when the keyboard goes", async () => {
+    await search("haptic");
+    let page = screen.getByTestId("settings-search").parent;
+    while (page && !page.props.automaticallyAdjustKeyboardInsets) {
+      page = page.parent;
+    }
+    expect(page?.props.scrollToOverflowEnabled).toBe(true);
+  });
+
   it("says when nothing matches", async () => {
     await search("zzzz");
 
