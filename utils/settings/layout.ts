@@ -100,6 +100,8 @@ const tvOnly = (why: string): ShownOn => ({
   androidtv: true,
 });
 
+const NO_TV_INTRO = "A TV has no intro";
+
 export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "last-measure": {
     titleKey: "home.settings.quality.last_measure",
@@ -220,12 +222,12 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   intro: {
     titleKey: "home.settings.intro.show_intro",
     kind: "action",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(NO_TV_INTRO),
   },
   "reset-intro": {
     titleKey: "home.settings.intro.reset_intro",
     kind: "action",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(NO_TV_INTRO),
   },
   "user-info": {
     titleKey: "home.settings.user_info.user_info_title",

@@ -34,6 +34,8 @@ export interface TVRowProps
   /** On what takes the focus. */
   readonly testID: string;
   readonly title: string;
+  /** How many lines its title takes at most; all of them without it. */
+  readonly titleLines?: number;
   /** What the left of the screen says while it has the focus. */
   readonly panel: TVPanelContent;
   readonly accessibilityHint?: string;
@@ -68,6 +70,7 @@ export const TVRow = ({
   rowTestID,
   testID,
   title,
+  titleLines,
   panel,
   locked = false,
   dimmed = false,
@@ -145,6 +148,7 @@ export const TVRow = ({
           ]}
         >
           <Text
+            numberOfLines={titleLines}
             style={[
               styles.title,
               {

@@ -10,14 +10,18 @@ import {
 import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import { initReactI18next } from "react-i18next";
+import { Alert } from "react-native";
+import "@/augmentations/number";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import { storeLogEntry } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
 import type { LayoutRow } from "@/utils/settings/layout";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
+import { getVersionInfo } from "@/utils/version";
 
 /**
  * The pages of the TV's settings, each through its route: Expo Router would
@@ -47,7 +51,10 @@ jest.mock("@/utils/atoms/api", () => ({
   userAtom: jest.requireActual("jotai").atom({ Id: "user-1", Name: "Alex" }),
 }));
 // The real one loads the native download module.
-jest.mock("@/providers/JellyfinProvider", () => require("@/utils/atoms/api"));
+jest.mock("@/providers/JellyfinProvider", () => ({
+  ...require("@/utils/atoms/api"),
+  cacheVersionAtom: jest.requireActual("jotai").atom(0),
+}));
 let mockSyncPlay = false;
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: mockSyncPlay }),
@@ -61,6 +68,14 @@ const mockUserViews = jest.fn();
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   ...jest.requireActual("@jellyfin/sdk/lib/utils/api"),
   getUserViewApi: () => ({ getUserViews: mockUserViews }),
+}));
+jest.mock("expo-file-system", () => ({
+  ...jest.requireActual("expo-file-system"),
+  Paths: { totalDiskSpace: 64e9, availableDiskSpace: 40e9 },
+}));
+const mockClearAll = jest.fn();
+jest.mock("@/utils/clearAllCache", () => ({
+  clearAllCache: () => mockClearAll(),
 }));
 // What Auto last measured from the server, and a measure that stays under way.
 const mockDetection = { current: {} as { bitrate?: number; failure?: string } };
@@ -135,18 +150,10 @@ describe("a page with rows that have no setting", () => {
 
   it("draws the piece it is handed, with the focus when it comes first", async () => {
     await render(
-      <TVSettingsPage
-        page='about'
-        pieces={{
-          "app-version": Version,
-          intro: Nothing,
-          "reset-intro": Nothing,
-        }}
-      />,
+      <TVSettingsPage page='about' pieces={{ "app-version": Version }} />,
     );
     expect(rows()).toEqual(["app-version"]);
     expect(preferred()).toEqual(["setting-app-version"]);
-    expect(screen.getByText(en.home.settings.intro.title)).toBeOnTheScreen();
   });
 
   it("refuses to lose a row it was not given", async () => {
@@ -378,5 +385,122 @@ describe("video player", () => {
     expect(
       panel().getByText(en.home.settings.video_player.mpv_note),
     ).toBeOnTheScreen();
+  });
+});
+
+describe("logs and diagnostics", () => {
+  const openPage = () => {
+    const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/logs").default;
+    return render(<Screen />);
+  };
+  const openViewer = () => {
+    const Screen =
+      require("@/app/(auth)/(tabs)/(tv-settings)/logs-viewer").default;
+    return render(<Screen />);
+  };
+
+  it("turns crash reports off, and opens the logs", async () => {
+    await openPage();
+    expect(rows()).toEqual(["sentryEnabled", "logs"]);
+    await press("sentryEnabled");
+    expect(stored().sentryEnabled).toBe(false);
+    await press("logs");
+    expect(appRouter.push).toHaveBeenCalledWith(
+      "/(auth)/(tabs)/(tv-settings)/logs-viewer",
+    );
+  });
+
+  it("lists the logs from the last one, and says all of one on the left", async () => {
+    storeLogEntry("INFO", "Signed in");
+    storeLogEntry("INFO", "Playback failed", { code: "E_DECODER" });
+    await openViewer();
+
+    const entries = screen.getAllByTestId(/^log-/);
+    expect(within(entries[0]).getByText("Playback failed")).toBeOnTheScreen();
+    expect(within(entries[1]).getByText("Signed in")).toBeOnTheScreen();
+    expect(preferred()).toEqual([entries[0].props.testID]);
+    expect(screen.queryByText(/E_DECODER/)).toBeNull();
+
+    await fireEvent(entries[0], "focus");
+    expect(panel().getByText(/E_DECODER/)).toBeOnTheScreen();
+  });
+
+  it("cuts what a log holds to what the panel can show", async () => {
+    storeLogEntry("INFO", "Long one", { text: "x".repeat(5000) });
+    await openViewer();
+    await fireEvent(screen.getAllByTestId(/^log-/)[0], "focus");
+    const shown = panel().getByText(/xxx/).props.children as string;
+    expect(shown.length).toBeLessThan(1000);
+    expect(shown.endsWith("…")).toBe(true);
+  });
+
+  it("says when there is none", async () => {
+    await openViewer();
+    expect(
+      screen.getByText(en.home.settings.logs.no_logs_available),
+    ).toBeOnTheScreen();
+    expect(preferred()).toEqual(["setting-no-logs"]);
+  });
+});
+
+describe("about", () => {
+  it("gives the version alone: a TV has no intro", async () => {
+    const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/about").default;
+    await render(<Screen />);
+    expect(rows()).toEqual(["app-version"]);
+    expect(
+      row("app-version").getByText(getVersionInfo().display),
+    ).toBeOnTheScreen();
+  });
+});
+
+describe("storage and cache", () => {
+  const { cacheVersionAtom } =
+    require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
+  const open = () => {
+    const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/storage").default;
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Screen />
+      </QueryClientProvider>,
+    );
+  };
+  const alert = jest.spyOn(Alert, "alert");
+  beforeEach(() => {
+    alert.mockReset();
+    mockClearAll.mockReset();
+    store.set(cacheVersionAtom, 0);
+  });
+  const confirm = () =>
+    act(async () => alert.mock.calls[0][2]?.at(-1)?.onPress?.());
+
+  it("says what the TV's storage has left", async () => {
+    await open();
+    expect(rows()).toEqual(["storage-usage", "clear-cache"]);
+    expect(
+      row("storage-usage").getByText("24 GB of 64 GB used"),
+    ).toBeOnTheScreen();
+  });
+
+  it("clears the cache once the user confirmed", async () => {
+    await open();
+    await press("clear-cache");
+    expect(mockClearAll).not.toHaveBeenCalled();
+    await confirm();
+    expect(mockClearAll).toHaveBeenCalledTimes(1);
+    expect(store.get(cacheVersionAtom)).toBe(1);
+  });
+
+  it("says so when the cache could not be cleared", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockClearAll.mockRejectedValue(new Error("disk"));
+    await open();
+    await press("clear-cache");
+    await confirm();
+    expect(alert).toHaveBeenLastCalledWith(
+      en.home.settings.toasts.error_deleting_files,
+      en.home.settings.storage.clear_all_cache_error_desc,
+    );
+    expect(store.get(cacheVersionAtom)).toBe(0);
   });
 });

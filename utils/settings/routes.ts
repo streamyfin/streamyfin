@@ -14,3 +14,5 @@ export const TV_AUDIO_SUBTITLES_ROUTE = tvSettingsPageRoute("audio-subtitles");
 /** The choices of one setting, given in `tvSettingChoiceAtom`. */
 export const TV_SETTING_CHOICE_ROUTE =
   "/(auth)/(tabs)/(tv-settings)/setting-choice";
+/** What the app logged, over the logs page. */
+export const TV_LOGS_ROUTE = "/(auth)/(tabs)/(tv-settings)/logs-viewer";

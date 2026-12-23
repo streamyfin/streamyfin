@@ -1,6 +1,4 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Directory, Paths } from "expo-file-system";
-import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef } from "react";
@@ -29,11 +27,6 @@ import {
   TVSettingsToggle,
   useTVBelowTabBarContentTop,
 } from "@/components/tv";
-import { PERMISSION_ASKED_KEY } from "@/constants/Notifications";
-import {
-  SAVED_SUBTITLES_CACHE_DIR,
-  SUBTITLE_PREFETCH_CACHE_DIR,
-} from "@/constants/Playback";
 import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
@@ -44,7 +37,6 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
 import { APP_LANGUAGES } from "@/i18n";
-import { clearCache as clearAudioCache } from "@/providers/AudioStorage";
 import {
   apiAtom,
   cacheVersionAtom,
@@ -66,8 +58,8 @@ import {
 } from "@/utils/atoms/settings";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { bitrateLabel } from "@/utils/bitrate";
+import { clearAllCache } from "@/utils/clearAllCache";
 import { textCollator } from "@/utils/collation";
-import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -77,7 +69,6 @@ import {
 } from "@/utils/secureCredentials";
 import { TV_AUDIO_SUBTITLES_ROUTE } from "@/utils/settings/routes";
 import { coerceStillWatchingPreset } from "@/utils/stillWatching";
-import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { shouldShowMpvVoDriverSetting } from "@/utils/tv/settingsVisibility";
 import { armPressedOpener } from "@/utils/tvModalOpener";
 
@@ -200,61 +191,8 @@ export default function SettingsTV() {
           text: t("common.ok"),
           onPress: async () => {
             try {
-              // 1. Clear React Query Cache (memory & MMKV)
-              storage.remove("REACT_QUERY_OFFLINE_CACHE");
-              await queryClient.resetQueries();
-
-              // 2. Clear expo-image cache (memory & disk)
-              await Image.clearDiskCache();
-              Image.clearMemoryCache();
-
-              // 3. Clear AudioStorage (music) cache
-              await clearAudioCache();
-
-              // 4. Clear TopShelf cache
-              clearTopShelfCacheSafely();
-
-              // 5. Clear Subtitle Cache
-              storage.remove("downloadedSubtitles.json");
-              // The downloaded remote subtitles, and the sidecars the player
-              // prefetches before an ExoPlayer session.
-              for (const name of [
-                SAVED_SUBTITLES_CACHE_DIR,
-                SUBTITLE_PREFETCH_CACHE_DIR,
-              ]) {
-                const subtitlesDir = new Directory(Paths.cache, name);
-                if (subtitlesDir.exists) {
-                  await subtitlesDir.delete();
-                }
-              }
-
-              // 6. Clear MMKV caches like extracted image colors and other non-essential storage keys
-              const keysToKeep = [
-                "settings",
-                "serverUrl",
-                "token",
-                "user",
-                "deviceId",
-                "previousServers",
-                PERMISSION_ASKED_KEY,
-                "hasShownIntro",
-                "multiAccountMigrated",
-                "selectedTVServer",
-                "downloads.v2.json",
-              ];
-              const allKeys = storage.getAllKeys();
-              for (const key of allKeys) {
-                // The per-integration header configs are settings, not cache —
-                // clearing them would silently drop the user's proxy auth.
-                if (
-                  !keysToKeep.includes(key) &&
-                  !key.startsWith(INTEGRATION_CONFIG_KEY_PREFIX)
-                ) {
-                  storage.remove(key);
-                }
-              }
-
-              // 7. Increment cache version to force remount of components
+              await clearAllCache(queryClient);
+              // Increment cache version to force remount of components
               setCacheVersion((v) => v + 1);
             } catch (error) {
               console.error("Failed to clear cache:", error);

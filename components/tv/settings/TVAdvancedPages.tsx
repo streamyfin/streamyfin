@@ -1,0 +1,139 @@
+/** The TV's pages of the "Advanced" section that hand their page something. */
+import { useQueryClient } from "@tanstack/react-query";
+import { Paths } from "expo-file-system";
+import { useSetAtom } from "jotai";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Alert } from "react-native";
+import useRouter from "@/hooks/useAppRouter";
+import { cacheVersionAtom } from "@/providers/JellyfinProvider";
+import { clearAllCache } from "@/utils/clearAllCache";
+import { TV_LOGS_ROUTE } from "@/utils/settings/routes";
+import { armPressedOpener } from "@/utils/tvModalOpener";
+import { getVersionInfo } from "@/utils/version";
+import type { TVRowPlacement } from "./rows/settingRowProps";
+import { TVActionRow } from "./rows/TVActionRow";
+import { TVInfoRow } from "./rows/TVInfoRow";
+import { TVLinkRow } from "./rows/TVLinkRow";
+import { TVSettingsPage } from "./TVSettingsPage";
+
+/** Null where the system does not say. */
+const readDiskSpace = () => {
+  try {
+    const total = Paths.totalDiskSpace;
+    return { total, used: total - Paths.availableDiskSpace };
+  } catch {
+    return null;
+  }
+};
+
+const StorageUsage = (placement: TVRowPlacement) => {
+  const { t } = useTranslation();
+  const [space] = useState(readDiskSpace);
+  return (
+    <TVInfoRow
+      {...placement}
+      id='storage-usage'
+      title={t("home.settings.storage.storage_title")}
+      value={
+        space
+          ? t("home.settings.storage.size_used", {
+              used: space.used.bytesToReadable(),
+              total: space.total.bytesToReadable(),
+            })
+          : ""
+      }
+    />
+  );
+};
+
+const ClearCache = ({ about, preferred }: TVRowPlacement) => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const setCacheVersion = useSetAtom(cacheVersionAtom);
+  const title = t("home.settings.storage.clear_all_cache");
+
+  const clear = async () => {
+    try {
+      await clearAllCache(queryClient);
+      // Mounts the screens again, which still draw what was cleared.
+      setCacheVersion((version) => version + 1);
+    } catch (error) {
+      console.error("Failed to clear cache:", error);
+      Alert.alert(
+        t("home.settings.toasts.error_deleting_files"),
+        t("home.settings.storage.clear_all_cache_error_desc"),
+      );
+    }
+  };
+
+  return (
+    <TVActionRow
+      id='clear-cache'
+      title={title}
+      panel={{ title, about }}
+      preferred={preferred}
+      onPress={() =>
+        Alert.alert(
+          t("home.settings.storage.clear_all_cache_confirm"),
+          t("home.settings.storage.clear_all_cache_confirm_desc"),
+          [
+            { text: t("common.cancel"), style: "cancel" },
+            { text: t("common.ok"), onPress: clear },
+          ],
+        )
+      }
+    />
+  );
+};
+
+const STORAGE_PIECES = {
+  "storage-usage": StorageUsage,
+  "clear-cache": ClearCache,
+};
+
+export const StorageTVPage = () => (
+  <TVSettingsPage page='storage' pieces={STORAGE_PIECES} />
+);
+
+const LogsLink = ({ about, preferred }: TVRowPlacement) => {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const title = t("home.settings.logs.logs_title");
+  return (
+    <TVLinkRow
+      id='logs'
+      title={title}
+      panel={{ title, about }}
+      preferred={preferred}
+      onPress={() => {
+        armPressedOpener();
+        router.push(TV_LOGS_ROUTE);
+      }}
+    />
+  );
+};
+
+const LOGS_PIECES = { logs: LogsLink };
+
+export const LogsTVPage = () => (
+  <TVSettingsPage page='logs' pieces={LOGS_PIECES} />
+);
+
+const AppVersion = (placement: TVRowPlacement) => {
+  const { t } = useTranslation();
+  return (
+    <TVInfoRow
+      {...placement}
+      id='app-version'
+      title={t("home.settings.user_info.app_version")}
+      value={getVersionInfo().display}
+    />
+  );
+};
+
+const ABOUT_PIECES = { "app-version": AppVersion };
+
+export const AboutTVPage = () => (
+  <TVSettingsPage page='about' pieces={ABOUT_PIECES} />
+);
