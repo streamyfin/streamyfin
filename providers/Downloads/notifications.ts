@@ -1,14 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import type * as NotificationsType from "expo-notifications";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
 import { DOWNLOAD_NOTIFICATION_CHANNEL } from "@/constants/Notifications";
+import { Notifications } from "@/utils/notifications";
 import type { DownloadFailureReason } from "./downloadErrors";
-
-// Conditionally import expo-notifications only on non-TV platforms
-const Notifications = Platform.isTV
-  ? null
-  : (require("expo-notifications") as typeof NotificationsType);
 
 /**
  * Generate notification content based on item type. A failed download's body says why it failed,
