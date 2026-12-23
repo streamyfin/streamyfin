@@ -32,6 +32,10 @@ enum RemoteColumnStackTests {
 		let bar: CGFloat
 		let bottomRow: CGFloat
 		let size: TextSize
+		/// The artwork's width over its height: a cover's square, unless said.
+		var aspectRatio = 1.0
+		/// The heart, or the bookmark, beside the titles, which a film does not have.
+		var trailing = PlayerConstants.remoteButtonSmall + PlayerConstants.audioTrailingGap
 	}
 
 	final class Probe {
@@ -57,8 +61,7 @@ enum RemoteColumnStackTests {
 				Text(playing.title).font(.system(size: playing.size.title, weight: .bold)).lineLimit(lines)
 				Text(playing.subtitle).font(.system(size: playing.size.subtitle)).lineLimit(lines)
 			}
-			// The heart, or the bookmark, beside them.
-			.padding(.trailing, PlayerConstants.remoteButtonSmall + PlayerConstants.audioTrailingGap)
+			.padding(.trailing, playing.trailing)
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
@@ -77,7 +80,7 @@ enum RemoteColumnStackTests {
 				let arrangement = RemoteArrangement.of(.portrait)
 				let box = RemoteMetrics.artworkBox(
 					layout: .portrait, width: Double(proxy.size.width), height: height, fontScale: playing.size.scale,
-					aspectRatio: 1, titlesExtra: titlesExtra
+					aspectRatio: playing.aspectRatio, titlesExtra: titlesExtra
 				)
 				ScrollView {
 					RemoteColumnStack(
@@ -154,6 +157,12 @@ enum RemoteColumnStackTests {
 	@MainActor
 	static func main() {
 		_ = NSApplication.shared
+		for (size, bar, bottomRow) in [(TextSize.ax4, 103.0, 44.0), (.ax5, 110, 48)] {
+			theColumnSettlesWithItsTitlesWhole(Playing(
+				name: "film", title: "Le Seigneur des anneaux : La Communauté de l'anneau", subtitle: "2001",
+				bar: bar, bottomRow: bottomRow, size: size, aspectRatio: 2.0 / 3, trailing: 0
+			))
+		}
 		for (size, bar) in [(TextSize.ax4, 103.0), (.ax5, 110)] {
 			theColumnSettlesWithItsTitlesWhole(Playing(
 				name: "music", title: "Lever du jour", subtitle: "Aurore", bar: bar, bottomRow: 44, size: size
