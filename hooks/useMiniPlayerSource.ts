@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAtomValue, useStore } from "jotai";
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,8 +17,12 @@ import {
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { useNativePlayer } from "@/providers/NativePlayerProvider";
-import { audioSession } from "@/services/audio/AudioSession";
+import {
+  type AudioSessionSnapshot,
+  audioSession,
+} from "@/services/audio/AudioSession";
 import { useSettings } from "@/utils/atoms/settings";
+import { previousIndex } from "@/utils/audio/queue";
 import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
@@ -29,10 +34,24 @@ import {
 } from "@/utils/miniPlayer/miniPlayerSource";
 import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 
-export interface MiniPlayerView extends MiniPlayerSource {
+export interface MiniPlayerTitle {
   title: string;
   /** The artist, the chapter or the author. */
   line: string | null;
+}
+
+export interface MiniPlayerTracks {
+  /** Null on the last track of a queue that does not repeat. */
+  nextTitle: MiniPlayerTitle | null;
+  /** Null on the first track of a queue that does not repeat. */
+  previousTitle: MiniPlayerTitle | null;
+  next: () => void;
+  previous: () => void;
+}
+
+export interface MiniPlayerView extends MiniPlayerSource, MiniPlayerTitle {
+  /** What a swipe on the title goes to, null when it goes nowhere. */
+  tracks: MiniPlayerTracks | null;
   tvName: string | null;
   imageUrl: string | null;
   /** What the server's access gateway asks for, for a request made outside `ServerImage`. */
@@ -53,6 +72,28 @@ const subscribeSession = (listener: () => void) =>
   audioSession.subscribe(listener);
 const getSession = () => audioSession.getSnapshot();
 
+const trackTitle = (
+  track: BaseItemDto | null | undefined,
+): MiniPlayerTitle => ({
+  title: track?.Name ?? "",
+  line: track?.Artists?.join(", ") || track?.AlbumArtist || null,
+});
+
+/** The titles on each side of the one playing, as the session would go to them. */
+const titlesAround = (
+  queue: Pick<AudioSessionSnapshot, "entries" | "index" | "repeat">,
+): Pick<MiniPlayerTracks, "nextTitle" | "previousTitle"> => {
+  const { entries, index, repeat } = queue;
+  // A track alone does not go to itself, even when it repeats.
+  const wraps = repeat === "all" && entries.length > 1;
+  const next = entries[index + 1] ?? (wraps ? entries[0] : undefined);
+  const before = previousIndex(queue);
+  return {
+    nextTitle: next ? trackTitle(next.item) : null,
+    previousTitle: before === null ? null : trackTitle(entries[before].item),
+  };
+};
+
 /**
  * What the mini player shows and does, null when nothing is loaded. Each tab
  * mounts a bar of its own, so what they share lives here, not in one of them.
@@ -65,7 +106,10 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
   const music = useMusicPlayer();
   const audiobook = useAudiobookPlayer();
   const { chapterIndex } = useAudiobookProgress();
-  const { output, live } = useSyncExternalStore(subscribeSession, getSession);
+  const { output, live, entries, index, repeat } = useSyncExternalStore(
+    subscribeSession,
+    getSession,
+  );
   const target = useRemoteTarget().target;
   const tvName = target?.name ?? null;
   const remote = useRemotePlayback();
@@ -126,6 +170,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
         ...source,
         title: remote.title ?? "",
         line: null,
+        tracks: null,
         tvName,
         imageUrl: remote.imageUrl,
         imageHeaders: getJellyfinHeadersForUrl(remote.imageUrl, api?.basePath),
@@ -173,6 +218,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
                 t("chapters.chapter_number", { number }),
               )
             : authorLine(book)) || null,
+        tracks: null,
         togglePlayPause: () =>
           void controls.current.audiobook.togglePlayPause(),
         pressSecond: () => void controls.current.audiobook.skipBackward(),
@@ -182,8 +228,12 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     }
     return {
       ...shared,
-      title: track?.Name ?? "",
-      line: track?.Artists?.join(", ") || track?.AlbumArtist || null,
+      ...trackTitle(track),
+      tracks: {
+        ...titlesAround({ entries, index, repeat }),
+        next: () => controls.current.music.next(),
+        previous: () => controls.current.music.previous(),
+      },
       togglePlayPause: () => controls.current.music.togglePlayPause(),
       pressSecond: () => controls.current.music.next(),
       stop: () => controls.current.music.stop(),
@@ -197,6 +247,9 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     track,
     output,
     live,
+    entries,
+    index,
+    repeat,
     target,
     tvName,
     remote.connected,

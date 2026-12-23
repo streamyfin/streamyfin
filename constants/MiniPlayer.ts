@@ -61,6 +61,16 @@ export const MINI_PLAYER_SWIPE_DISTANCE = 80;
 export const MINI_PLAYER_SWIPE_VELOCITY = 1000;
 
 /**
+ * How far a swipe on the title goes to change track: less than half of the
+ * narrowest title, 132 on a 360 wide phone with the cross.
+ */
+export const MINI_PLAYER_TRACK_SWIPE_DISTANCE = 60;
+/** How long the title takes to leave, or to come back, once the finger lifts. */
+export const MINI_PLAYER_TRACK_SWIPE_SETTLE_MS = 180;
+/** With no next track, the title goes this many times less far than the finger. */
+export const MINI_PLAYER_TRACK_SWIPE_RESIST = 3;
+
+/**
  * How often the progress line asks where a film on the TV is: no event comes
  * while its position alone moves.
  */
