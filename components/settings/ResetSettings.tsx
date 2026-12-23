@@ -1,0 +1,121 @@
+import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Pressable, StyleSheet } from "react-native";
+import { toast } from "sonner-native";
+import { useConfirmDelete } from "@/hooks/useConfirmDelete";
+import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import {
+  type ResetWriters,
+  useResetSettings,
+  useSeerrReset,
+} from "@/hooks/useResetSettings";
+import { useSyncPlay } from "@/providers/SyncPlayProvider";
+import type { PageId } from "@/utils/settings/types";
+import { ActionRow } from "./rows/ActionRow";
+import { RowText } from "./rows/RowFrame";
+
+/** The link at the bottom of a page, greyed while nothing on it was changed. */
+export const ResetPageLink = ({
+  page,
+  changed,
+  writers,
+}: {
+  readonly page: PageId;
+  readonly changed: boolean;
+  readonly writers: ResetWriters;
+}) => {
+  const { t } = useTranslation();
+  const reset = useResetSettings();
+  return (
+    <Pressable
+      testID='settings-reset-page'
+      onPress={() => {
+        if (reset(page, writers)) {
+          toast.error(t("home.settings.reset.profile_left"));
+        }
+      }}
+      disabled={!changed}
+      accessibilityRole='button'
+      accessibilityState={{ disabled: !changed }}
+      style={({ pressed }) => [
+        styles.link,
+        (pressed || !changed) && styles.faded,
+      ]}
+    >
+      <RowText style={styles.linkText}>{t("home.settings.reset.page")}</RowText>
+    </Pressable>
+  );
+};
+
+/**
+ * The writers of the settings home, which has none of its own: the Jellyfin
+ * profile's asks the server, so it is mounted with the question and has its
+ * answer by the time the user gives theirs.
+ */
+const AllWriters = ({ ref }: { readonly ref: Ref<ResetWriters> }) => {
+  const { updateMediaSettings, serverVersion, isReady } = useMediaPreferences();
+  const { available: syncPlay } = useSyncPlay();
+  const resetSeerr = useSeerrReset();
+  useImperativeHandle(ref, () => ({
+    syncPlay,
+    serverVersion,
+    updateMediaSettings,
+    profileReady: isReady,
+    resetSeerr,
+  }));
+  return null;
+};
+
+/** "Reset all settings", under the Advanced section, behind a question. */
+export const ResetAllRow = () => {
+  const { t } = useTranslation();
+  const confirm = useConfirmDelete();
+  const reset = useResetSettings();
+  const [asked, setAsked] = useState(false);
+  const writers = useRef<ResetWriters>(null);
+
+  const ask = () => {
+    setAsked(true);
+    confirm({
+      title: t("home.settings.reset.all_confirm_title"),
+      message: [
+        t("home.settings.reset.all_confirm_changes"),
+        t("home.settings.reset.all_confirm_integrations"),
+        t("home.settings.reset.all_confirm_kept"),
+      ].join("\n\n"),
+      confirmLabel: t("library.filters.reset"),
+      onConfirm: () => {
+        if (!writers.current) return;
+        if (reset("all", writers.current)) {
+          toast.error(t("home.settings.reset.profile_left"));
+        } else {
+          toast.success(t("home.settings.reset.all_done"));
+        }
+      },
+    });
+  };
+
+  return (
+    <>
+      <ActionRow
+        id='reset-all'
+        title={t("home.settings.reset.all")}
+        description={t("home.settings.reset.all_description")}
+        destructive
+        onPress={ask}
+      />
+      {asked ? <AllWriters ref={writers} /> : null}
+    </>
+  );
+};
+
+const styles = StyleSheet.create({
+  link: {
+    alignSelf: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  linkText: { fontSize: 15, color: "#C9A3FF", textAlign: "center" },
+  faded: { opacity: 0.5 },
+});

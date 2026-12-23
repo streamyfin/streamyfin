@@ -11,6 +11,7 @@ import {
   hasMeaningfulSettingValue,
   type NormalizePluginValue,
 } from "@/utils/atoms/settingsOverrides";
+import type { RemotePlaybackQuality } from "@/utils/cast/remoteQuality";
 import { supportsOriginalAudioLanguage } from "@/utils/jellyfin/serverVersion";
 import { defaultFor, isInternal, SETTINGS_REGISTRY } from "./registry";
 import type {
@@ -68,7 +69,7 @@ export interface RowState<K extends SettingKey> {
   readonly closedChoices: readonly unknown[];
   /** What a reset brings the row back to. */
   readonly referenceValue: Settings[K];
-  /** The user has a value of their own, not the reference; never on a locked row, which a reset leaves alone. */
+  /** The user has a value of their own, not the reference; never on a row a reset leaves alone, locked or kept. */
   readonly changed: boolean;
   /** The audio language picker offers the original language (Jellyfin 12 and later). */
   readonly offersOriginalLanguage: boolean;
@@ -197,6 +198,11 @@ const referenceFor = <K extends SettingKey>(
 ): Settings[K] => {
   if (entry.secret) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
+  // The receivers this device met are no choice: a reset keeps them, without their qualities.
+  if (key === "remotePlaybackQuality") {
+    const known = context.settings.remotePlaybackQuality?.known ?? [];
+    return { ...(appDefault as RemotePlaybackQuality), known } as Settings[K];
+  }
   // A reset to the server's free default would seed it by another road.
   if (entry.plugin?.notDeclared || entry.plugin?.onlyLocked) return appDefault;
   const served = context.plugin?.[key];
@@ -254,7 +260,10 @@ export const resolveRow = <K extends SettingKey>(
     canOpen: visible && !locked && !waiting,
     closedChoices: closedChoicesOf(control as SettingControl<unknown>, context),
     referenceValue,
-    changed: !locked && !sameValue(resettable, referenceValue),
+    changed:
+      !locked &&
+      entry.keptOnReset === undefined &&
+      !sameValue(resettable, referenceValue),
     offersOriginalLanguage:
       key === "defaultAudioLanguage" &&
       supportsOriginalAudioLanguage(context.serverVersion),

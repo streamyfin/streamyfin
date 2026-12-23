@@ -244,7 +244,8 @@ export function useMediaPreferences(): MediaPreferences {
           // good. Switching straight to a real language keeps the flag off, since
           // turning it back on would send the server back to the default-flagged
           // stream and ignore the language that was just picked.
-          nextUpdate = { ...update, playDefaultAudioTrack: true };
+          // A reset says itself what the flag goes back to.
+          nextUpdate = { playDefaultAudioTrack: true, ...update };
         }
       }
 

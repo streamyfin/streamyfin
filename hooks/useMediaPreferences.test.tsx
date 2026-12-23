@@ -132,6 +132,28 @@ describe("a setting of the Jellyfin profile", () => {
     await second.unmount();
   });
 
+  // Clearing it turns the default track on, unless the same write says otherwise:
+  // a reset to a server's default that keeps it off.
+  it.each([
+    [{ defaultAudioLanguage: null }, true],
+    [{ defaultAudioLanguage: null, playDefaultAudioTrack: false }, false],
+  ])("clears the original language with %j", async (update, playsDefault) => {
+    profile = {
+      AudioLanguagePreference: "OriginalLanguage",
+      PlayDefaultAudioTrack: false,
+    };
+    mock.onGet(/\/System\/Info\/Public$/).reply(200, { Version: "12.4.0" });
+    const page = await open();
+    await act(async () => page.result.current.updateMediaSettings(update));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toEqual({
+      AudioLanguagePreference: "",
+      PlayDefaultAudioTrack: playsDefault,
+    });
+    await page.unmount();
+  });
+
   // Jellyfin 12 with both the original language and the default track: the
   // app turns the second off there by itself, and tries it once per answer.
   it("does not send its own correction over and over to a server that refuses it", async () => {

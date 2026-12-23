@@ -10,6 +10,7 @@ import { ServerUrlStatusText } from "@/components/common/ServerUrlStatusText";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useIntegrationHeaders } from "@/hooks/useIntegrationHeaders";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
+import { useSeerrReset } from "@/hooks/useResetSettings";
 import { useServerUrlResolver } from "@/hooks/useServerUrlResolver";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
@@ -282,6 +283,9 @@ export const IntegrationsSettingsPage = ({
 }: {
   readonly firstGroup?: string;
 }) => {
+  const resetSeerr = useSeerrReset();
+  // The form keeps the address typed in it: a reset draws it anew.
+  const [seerrResets, setSeerrResets] = useState(0);
   // Addresses, a key and a password are typed here.
   useDismissKeyboardOnLeave(useIsOwnScreen());
   const { t } = useTranslation();
@@ -315,7 +319,11 @@ export const IntegrationsSettingsPage = ({
     <SettingsPage
       page='integrations'
       firstGroup={firstGroup}
-      groupPieces={{ seerr: <SeerrSettings /> }}
+      groupPieces={{ seerr: <SeerrSettings key={seerrResets} /> }}
+      resetSeerr={(seerr) => {
+        resetSeerr(seerr);
+        setSeerrResets((count) => count + 1);
+      }}
       textFields={{
         streamyStatsServerUrl: StreamystatsUrlField,
         marlinServerUrl: MarlinUrlField,

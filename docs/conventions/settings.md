@@ -13,8 +13,10 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `utils/settings/settings-manifest.json` | The manifest, generated, never edited by hand |
 | `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
 | `utils/settings/rowModel.ts`, `hooks/useSettingRow.ts` | One row's state (value, lock, why it is greyed, whether it opens) and its write, for the phone and the TV |
+| `utils/settings/reset.ts`, `hooks/useResetSettings.ts` | What a reset of a page or of everything writes, by path (the app's, the Jellyfin profile's, Seerr's), and its writing |
 | `components/settings/rows/` | The phone's rows, one per kind of control, and a group's header and footer |
 | `components/settings/SettingsPage.tsx` | A phone page drawn from the layout, with the Jellyfin profile writer when one of its rows writes to the profile |
+| `components/settings/ResetSettings.tsx` | The link at the bottom of a page, and "Reset all settings" on the settings home |
 | `components/settings/sources.ts` | The choices a page builds at run time, for the selects that name a source |
 | `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
 | `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
@@ -41,6 +43,8 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    a select that needs another setting carries an `enabledWhen` of its own: the menu
    greys it until then. `searchKey` names words people look for it by that its title and
    description do not have.
+   A reset brings every displayed setting back to the server's free default, or to the
+   app's; one it must leave to the user (consent) says why in `keptOnReset`.
    A setting with declared choices whose row is drawn by hand names its piece in
    `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.

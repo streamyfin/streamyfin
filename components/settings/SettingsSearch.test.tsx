@@ -144,6 +144,7 @@ const lock = (settings: Record<string, unknown>) =>
       ]),
     ) as never,
   );
+const HIDDEN = { includeHiddenElements: true };
 const setting = (key: keyof Settings) => store.get(settingsAtom)?.[key];
 
 describe("the search field of the settings home", () => {
@@ -357,6 +358,16 @@ describe("what the search shows of a setting", () => {
   });
 
   // The row model hides it, on its page as here.
+  // The row is its page's, dot included; the page's reset is not a result.
+  it("marks a changed one, without the reset of its page", async () => {
+    store.set(settingsAtom, { ...defaultValues, disableHapticFeedback: true });
+    await search("haptic");
+
+    expect(screen.getAllByTestId("setting-changed", HIDDEN)).toHaveLength(1);
+    expect(screen.queryByTestId("settings-reset-page")).toBeNull();
+    expect(row("reset-all")).toBeNull();
+  });
+
   it("leaves out a row its page hides", async () => {
     store.set(settingsAtom, { ...defaultValues, videoPlayer: 2 } as never);
     await search("safe area");

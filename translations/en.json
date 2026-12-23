@@ -722,6 +722,18 @@
           "pair_tv": "television, sign in, connect"
         }
       },
+      "reset": {
+        "page": "Reset the settings on this page",
+        "all": "Reset all settings",
+        "all_description": "Settings managed by your administrator stay as they are.",
+        "all_confirm_title": "Reset all settings?",
+        "all_confirm_changes": "Every setting goes back to your server's default, or to the app's when the server gives none.",
+        "all_confirm_integrations": "The addresses and keys of Seerr, Streamystats, Marlin and OpenSubtitles are cleared when the server gives none, and you may have to sign in to Seerr again.",
+        "all_confirm_kept": "Settings managed by your administrator, crash reports, accounts, servers, custom headers, the local network and downloads stay as they are.",
+        "all_done": "Settings reset",
+        "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server has not answered. Try again later.",
+        "changed": "Changed from the default"
+      },
       "sections": {
         "video_audio": "Video and audio",
         "personalization": "Personalization",

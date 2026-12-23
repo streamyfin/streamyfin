@@ -1,0 +1,434 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
+import i18n from "i18next";
+import { getDefaultStore } from "jotai";
+import type { ReactElement } from "react";
+import { initReactI18next } from "react-i18next";
+import { toast } from "sonner-native";
+import "@/augmentations/number";
+import {
+  chooseAction,
+  showActionSheetWithOptions,
+} from "@/test-utils/actionSheet";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import en from "@/translations/en.json";
+import type { Settings } from "@/utils/atoms/settings";
+import { storage } from "@/utils/mmkv";
+import {
+  PLUGIN_APPLIED_DEFAULTS_KEY,
+  SETTINGS_KEY,
+} from "@/utils/storedSettings";
+
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
+jest.mock(
+  "@/utils/atoms/api",
+  () => jest.requireActual("@/test-utils/jellyfinProvider").apiAtomsModule,
+);
+jest.mock(
+  "@/providers/JellyfinProvider",
+  () =>
+    jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
+);
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
+jest.mock(
+  "expo-router",
+  () => jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+);
+jest.mock(
+  "expo-secure-store",
+  () => jest.requireActual("@/test-utils/secureStore").secureStoreModule,
+);
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({ showModal: () => undefined, isVisible: false }),
+}));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ available: true }),
+}));
+jest.mock("@/hooks/useMyNotifications", () => ({
+  useMyNotifications: () => ({ supported: false }),
+}));
+// The results of the search have a spec of their own (SettingsSearch.test.tsx).
+jest.mock("@/components/settings/SettingsSearch", () => ({
+  SettingsSearchField: () => null,
+}));
+jest.mock("@/components/settings/SubtitlePreview", () => ({
+  SubtitlePreview: () => null,
+}));
+jest.mock("@/components/settings/CastReceiverSettings", () => ({
+  CastReceiverSettings: () => null,
+}));
+jest.mock("@/utils/jellyfin/bitrateTest", () => ({
+  lastDetection: () => ({}),
+  ensureNetworkKnown: async () => undefined,
+  onDetectionChanged: () => () => undefined,
+}));
+
+stubReactNative({ OS: "ios", isTV: false });
+const { defaultValues, pluginSettingsAtom, settingsAtom } =
+  require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
+const { apiAtom } =
+  require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
+const { useSeerr } =
+  require("@/hooks/useSeerr") as typeof import("@/hooks/useSeerr");
+const { getSeerrPassword, saveSeerrPassword } =
+  require("@/utils/seerrPassword") as typeof import("@/utils/seerrPassword");
+const { SettingsHome } =
+  require("./SettingsHome") as typeof import("./SettingsHome");
+const { SettingsPage } =
+  require("./SettingsPage") as typeof import("./SettingsPage");
+const { IntegrationsSettingsPage } =
+  require("./ConnectionPages") as typeof import("./ConnectionPages");
+const { AudioSubtitlesSettingsPage, QualitySettingsPage } =
+  require("./VideoAudioPages") as typeof import("./VideoAudioPages");
+
+const store = getDefaultStore();
+const { mock } = store.get(apiAtom) as unknown as {
+  mock: import("axios-mock-adapter");
+};
+const TEXTS = en.home.settings.reset;
+const JELLYFIN = "https://jellyfin.example";
+const PROFILE = {
+  AudioLanguagePreference: "fre",
+  SubtitleLanguagePreference: "",
+  PlayDefaultAudioTrack: false,
+  RememberAudioSelections: true,
+  RememberSubtitleSelections: false,
+  SubtitleMode: "Always",
+  // The user's own, set in jellyfin-web: no setting here holds it.
+  HidePlayedInLatest: true,
+};
+
+const stored = (): Partial<Settings> & Record<string, unknown> =>
+  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const set = (values: Partial<Record<keyof Settings, unknown>>) =>
+  store.set(settingsAtom, { ...defaultValues, ...values } as Settings);
+const serve = (
+  values: Record<string, { locked: boolean; value: unknown }> | undefined,
+) => store.set(pluginSettingsAtom, values as never);
+// The Seerr session, as the rest of the app sees it.
+let seerr: ReturnType<typeof useSeerr>;
+const SeerrProbe = () => {
+  seerr = useSeerr();
+  return null;
+};
+const show = (page: ReactElement) =>
+  render(
+    <>
+      <SeerrProbe />
+      {page}
+    </>,
+    { wrapper: QueryWrapper },
+  );
+const link = () => screen.getByTestId("settings-reset-page");
+const dotted = () =>
+  screen
+    .queryAllByTestId(/^setting-row-/)
+    .filter((row) =>
+      within(row).queryByTestId("setting-changed", {
+        includeHiddenElements: true,
+      }),
+    )
+    .map((row) => row.props.testID.replace("setting-row-", ""));
+const profileWrites = () =>
+  mock.history.post
+    .filter(({ url }) => url?.includes("/Configuration"))
+    .map(({ data }) => JSON.parse(data));
+const signInToSeerr = async () => {
+  storage.set("serverUrl", JELLYFIN);
+  storage.setAny("SEERR_COOKIES", ["connect.sid=1"]);
+  await saveSeerrPassword(JELLYFIN, "user-1", "hunter2");
+  await act(async () => seerr.setSeerrUser({ id: 7 } as never));
+};
+
+beforeAll(() =>
+  i18n.use(initReactI18next).init({
+    lng: "en",
+    resources: { en: { translation: en } },
+    interpolation: { escapeValue: false },
+  }),
+);
+
+beforeEach(() => {
+  clearMmkv();
+  jest.clearAllMocks();
+  set({});
+  serve(undefined);
+  mock.reset();
+  mock
+    .onGet(/\/Users\/Me$/)
+    .reply(() => [200, { Id: "user-1", Configuration: PROFILE }]);
+  mock.onGet(/\/System\/Info\/Public/).reply(200, { Version: "10.11.5" });
+  mock
+    .onGet(/\/Localization\/Cultures/)
+    .reply(200, [{ ThreeLetterISOLanguageName: "fre", DisplayName: "French" }]);
+  mock.onPost(/\/Configuration/).reply(204);
+  mock.onAny().reply(404);
+});
+
+afterEach(async () => {
+  await act(async () => seerr.setSeerrUser(undefined));
+  store.set(settingsAtom, null);
+  store.set(pluginSettingsAtom, undefined);
+});
+
+describe("a page's reset", () => {
+  it("brings back what was changed, to the server's default or the app's, and stores it", async () => {
+    set({
+      skipIntro: "none",
+      skipOutro: "none",
+      skipRecap: "none",
+      forwardSkipTime: 60,
+    });
+    serve({
+      skipOutro: { locked: false, value: "auto" },
+      skipRecap: { locked: true, value: "auto" },
+    });
+    await show(<SettingsPage page='segment-skip' />);
+    expect(dotted()).toEqual(["skipIntro", "skipOutro"]);
+
+    await fireEvent.press(link());
+
+    expect(stored()).toMatchObject({
+      skipIntro: "ask",
+      skipOutro: "auto",
+      // The user's own under the lock, and another page's.
+      skipRecap: "none",
+      forwardSkipTime: 60,
+    });
+    expect(stored()).not.toHaveProperty("home");
+    expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({
+      skipOutro: "auto",
+    });
+    expect(dotted()).toEqual([]);
+    expect(link()).toBeDisabled();
+  });
+
+  it("has nothing to press while nothing was changed", async () => {
+    set({ forwardSkipTime: 60 });
+    await show(<SettingsPage page='segment-skip' />);
+
+    expect(link()).toBeDisabled();
+  });
+
+  it("is not on a page without a setting it can bring back", async () => {
+    set({ sentryEnabled: false });
+    await show(<SettingsPage page='logs' pieces={{ logs: null }} />);
+
+    expect(screen.queryByTestId("settings-reset-page")).toBeNull();
+    expect(
+      screen.queryByTestId("setting-changed", { includeHiddenElements: true }),
+    ).toBeNull();
+  });
+
+  it("says a changed setting to a screen reader", async () => {
+    set({ enablePinchToZoom: false });
+    await show(
+      <SettingsPage page='gestures' sources={{ playbackSpeeds: [] }} />,
+    );
+
+    const row = screen.getByTestId("setting-enablePinchToZoom");
+    expect(row.props.accessibilityHint).toContain(TEXTS.changed);
+    expect(
+      screen.getByTestId("setting-disableHapticFeedback").props
+        .accessibilityHint ?? "",
+    ).not.toContain(TEXTS.changed);
+  });
+
+  it("marks a piece drawn by hand, and keeps the receivers met", async () => {
+    const known = [{ id: "tv", name: "Living room", kind: "cast" as const }];
+    set({
+      remotePlaybackQuality: {
+        byKind: { cast: "4 Mb/s" },
+        byTarget: {},
+        known,
+      },
+    });
+    await show(<QualitySettingsPage />);
+    expect(screen.getByTestId("setting-changed")).toBeTruthy();
+
+    await fireEvent.press(link());
+
+    expect(stored().remotePlaybackQuality).toEqual({
+      byKind: {},
+      byTarget: {},
+      known,
+    });
+    expect(screen.queryByTestId("setting-changed")).toBeNull();
+    expect(screen.getByText("Living room")).toBeTruthy();
+  });
+
+  // One write, over the server's own copy: two would undo each other.
+  it("writes the Jellyfin profile's settings to the server, at once", async () => {
+    await show(<AudioSubtitlesSettingsPage />);
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+
+    await fireEvent.press(link());
+
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    expect(profileWrites()[0]).toEqual({
+      ...PROFILE,
+      AudioLanguagePreference: "",
+      PlayDefaultAudioTrack: true,
+      RememberSubtitleSelections: true,
+      SubtitleMode: "Default",
+    });
+    expect(stored()).toMatchObject({
+      defaultAudioLanguage: null,
+      playDefaultAudioTrack: true,
+      subtitleMode: "Default",
+    });
+  });
+});
+
+describe("Seerr, in the integrations' reset", () => {
+  const MINE = {
+    seerrServerUrl: "https://mine.example",
+    seerrApiKey: "my-key",
+  };
+
+  it("ends the session and forgets the password with the address and the key", async () => {
+    set(MINE);
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+
+    await fireEvent.press(link());
+
+    expect(seerr.seerrUser).toBeUndefined();
+    expect(storage.getString("SEERR_COOKIES")).toBeUndefined();
+    expect(stored().seerrServerUrl).toBeUndefined();
+    expect(stored().seerrApiKey).toBeUndefined();
+    await waitFor(async () =>
+      expect(await getSeerrPassword(JELLYFIN, "user-1")).toBeNull(),
+    );
+  });
+
+  it("forgets the password when the server's default turns the automatic sign-in off", async () => {
+    serve({ autoLoginSeerr: { locked: false, value: false } });
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+
+    await fireEvent.press(link());
+
+    expect(stored().autoLoginSeerr).toBe(false);
+    await waitFor(async () =>
+      expect(await getSeerrPassword(JELLYFIN, "user-1")).toBeNull(),
+    );
+    // The address did not change: the session on it stays.
+    expect(seerr.seerrUser).toEqual({ id: 7 });
+  });
+
+  it("stays signed in when only another integration was changed", async () => {
+    set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
+    serve({
+      seerrServerUrl: { locked: false, value: "https://seerr.example" },
+    });
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+
+    await fireEvent.press(link());
+
+    expect(stored()).toMatchObject({
+      marlinServerUrl: "",
+      searchEngine: "Jellyfin",
+    });
+    expect(seerr.seerrUser).toEqual({ id: 7 });
+    expect(await getSeerrPassword(JELLYFIN, "user-1")).toBe("hunter2");
+  });
+
+  it("leaves the settings the administrator locked, and the session on them", async () => {
+    set({ ...MINE, autoLoginSeerr: false, useKefinTweaks: true });
+    serve({
+      seerrServerUrl: { locked: true, value: "https://seerr.example" },
+      seerrApiKey: { locked: true, value: "admin-key" },
+      autoLoginSeerr: { locked: true, value: true },
+    });
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+
+    await fireEvent.press(link());
+
+    expect(stored()).toMatchObject({ ...MINE, autoLoginSeerr: false });
+    expect(seerr.seerrUser).toEqual({ id: 7 });
+    expect(await getSeerrPassword(JELLYFIN, "user-1")).toBe("hunter2");
+  });
+});
+
+describe("the reset of every setting", () => {
+  const ask = async () => {
+    await show(<SettingsHome />);
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+  };
+
+  it("says what it touches before it does", async () => {
+    set({ forwardSkipTime: 60 });
+    await ask();
+
+    const [sheet] = showActionSheetWithOptions.mock.calls[0];
+    expect(sheet.title).toBe(TEXTS.all_confirm_title);
+    for (const sentence of [
+      TEXTS.all_confirm_changes,
+      TEXTS.all_confirm_integrations,
+      TEXTS.all_confirm_kept,
+    ]) {
+      expect(sheet.message).toContain(sentence);
+    }
+    await act(async () => chooseAction(1));
+    expect(store.get(settingsAtom)?.forwardSkipTime).toBe(60);
+  });
+
+  it("resets the app's settings, the profile's and Seerr's together", async () => {
+    set({
+      forwardSkipTime: 60,
+      sentryEnabled: false,
+      seerrServerUrl: "https://mine.example",
+      openSubtitlesApiKey: "key",
+      playbackSpeedPerMedia: { film: 1.5 },
+    });
+    await ask();
+    await signInToSeerr();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+
+    await act(async () => chooseAction(0));
+
+    expect(stored()).toMatchObject({
+      forwardSkipTime: 30,
+      subtitleMode: "Default",
+      // Turned off by the user, and what no row shows.
+      sentryEnabled: false,
+      playbackSpeedPerMedia: { film: 1.5 },
+    });
+    expect(stored().openSubtitlesApiKey).toBeUndefined();
+    expect(seerr.seerrUser).toBeUndefined();
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done);
+  });
+
+  it("says when the profile's settings could not be reset", async () => {
+    set({ forwardSkipTime: 60, subtitleMode: "Always" as never });
+    mock.reset();
+    mock.onAny().networkError();
+    await ask();
+
+    await act(async () => chooseAction(0));
+
+    expect(stored()).toMatchObject({
+      forwardSkipTime: 30,
+      subtitleMode: "Always",
+    });
+    expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
