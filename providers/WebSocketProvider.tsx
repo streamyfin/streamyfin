@@ -13,9 +13,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AppState, type AppStateStatus, Platform } from "react-native";
+import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { currentPlayChoice } from "@/utils/cast/playTarget";
 import { getJellyfinHeaders, hasHeaders } from "@/utils/customHeaders";
 import { getOrSetDeviceId } from "@/utils/device";
 import { describeHttpResponse } from "@/utils/errors";
@@ -31,6 +33,7 @@ import {
 } from "@/utils/jellyfin/socketFailure";
 import { SocketLifecycle } from "@/utils/jellyfin/socketLifecycle";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 
 // Query keys that depend on the set of library items and should be refreshed
 // when the server reports that the library changed (items added/removed/updated).
@@ -77,25 +80,16 @@ interface WebSocketProviderProps {
 type WebSocketMessageHandler = (data: any, message: WebSocketMessage) => void;
 
 interface WebSocketContextType {
-  ws: WebSocket | null;
   isConnected: boolean;
   /**
-   * @deprecated Prefer `subscribe`. `lastMessage` only keeps the most recent
-   * message, so bursts arriving in the same tick are coalesced and lost. Kept
-   * for `useWebsockets` (GeneralCommand handling) until it is migrated.
-   */
-  lastMessage: WebSocketMessage | null;
-  /**
-   * Subscribe to a given message type. The handler is called synchronously for
-   * every matching message (no coalescing, unlike `lastMessage`). Returns an
-   * unsubscribe function to call on cleanup.
+   * Dispatch is live. Only a pending Stop survives for a later player.
+   * Frames can arrive between renders, so read refs or getters in handlers.
    */
   subscribe: (
     messageType: string,
     handler: WebSocketMessageHandler,
   ) => () => void;
-  sendMessage: (message: any) => void;
-  clearLastMessage: () => void;
+  consumePendingStop: () => WebSocketMessage | null;
   /** Native playback owns whether backgrounding leaves its SyncPlay group. */
   retainInBackground: () => () => void;
 }
@@ -123,7 +117,6 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   const serverConnectedRef = useRef(serverConnected);
   serverConnectedRef.current = serverConnected;
   const previousServerConnectedRef = useRef(serverConnected);
-  const [ws, setWs] = useState<WebSocket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [socketLifecycle] = useState(
     () =>
@@ -132,8 +125,6 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         () => setIsConnected(false),
       ),
   );
-  const [lastMessage, setLastMessage] =
-    useState<WebSocketContextType["lastMessage"]>(null);
   const queryClient = useNetworkAwareQueryClient();
   const deviceId = useMemo(() => {
     return getOrSetDeviceId();
@@ -151,6 +142,20 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   const listenersRef = useRef<Map<string, Set<WebSocketMessageHandler>>>(
     new Map(),
   );
+  const pendingLaunch = useRef<{
+    stop: WebSocketMessage;
+    choice: number;
+    expiresAt: number;
+  } | null>(null);
+
+  const consumePendingStop = useCallback(() => {
+    const launch = pendingLaunch.current;
+    pendingLaunch.current = null;
+    if (!launch || Date.now() >= launch.expiresAt) return null;
+    // A newer play since the Stop arrived starts a different launch: only the
+    // launch the Stop followed may still consume it.
+    return launch.choice === currentPlayChoice() ? launch.stop : null;
+  }, []);
 
   const subscribe = useCallback(
     (messageType: string, handler: WebSocketMessageHandler) => {
@@ -181,6 +186,22 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
 
   const dispatchMessage = useCallback((message: WebSocketMessage) => {
     const handlers = listenersRef.current.get(message.MessageType);
+    // Native and music listeners stay subscribed even while no video player
+    // can handle a Stop between the route push and the JS player's mount.
+    if (message.MessageType === "Play") {
+      pendingLaunch.current = null;
+    } else if (
+      (message.MessageType === "Playstate" ||
+        message.MessageType === "GeneralCommand") &&
+      (message.Data?.Command || message.Data?.Name) === "Stop" &&
+      !isVideoSessionOpen()
+    ) {
+      pendingLaunch.current = {
+        stop: message,
+        choice: currentPlayChoice(),
+        expiresAt: Date.now() + PENDING_STOP_TTL_MS,
+      };
+    }
     if (!handlers || handlers.size === 0) return;
     // Copy to tolerate handlers that unsubscribe during dispatch.
     for (const handler of [...handlers]) {
@@ -312,15 +333,13 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         // Native PiP/backgrounding can suspend JS interval timers. Respond
         // in the message handler rather than wait for the next heartbeat.
         socketLifecycle.respondToKeepAlive(newWebSocket, message.MessageType);
-        // The app may foreground before useWebsockets runs its effect.
-        setLastMessage(message);
-        // Pub/sub: deliver to every subscriber without coalescing.
+        // Pub/sub: deliver to every subscriber without coalescing and without
+        // touching state — a frame must not knock the context into a re-render.
         dispatchMessage(message);
       } catch (error) {
         logAndCaptureError("Error parsing WebSocket message", error);
       }
     };
-    setWs(newWebSocket);
 
     return () => {
       if (keepAliveInterval) {
@@ -525,30 +544,20 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       subscription.remove();
     };
   }, [socketLifecycle, connectWebSocket]);
-  const sendMessage = useCallback(
-    (message: any) => {
-      if (ws && isConnected) {
-        ws.send(JSON.stringify(message));
-      }
-      // Silently fail when not connected - expected when offline
-    },
-    [ws, isConnected],
+  // Memoized: only isConnected changes the value. Frames go through
+  // listenersRef and never pass through here — not even the 30s keep-alive
+  // re-renders consumers.
+  const value = useMemo<WebSocketContextType>(
+    () => ({
+      isConnected,
+      subscribe,
+      consumePendingStop,
+      retainInBackground,
+    }),
+    [isConnected, subscribe, consumePendingStop, retainInBackground],
   );
-  const clearLastMessage = useCallback(() => {
-    setLastMessage(null);
-  }, []);
   return (
-    <WebSocketContext.Provider
-      value={{
-        ws,
-        isConnected,
-        lastMessage,
-        subscribe,
-        sendMessage,
-        clearLastMessage,
-        retainInBackground,
-      }}
-    >
+    <WebSocketContext.Provider value={value}>
       {children}
     </WebSocketContext.Provider>
   );

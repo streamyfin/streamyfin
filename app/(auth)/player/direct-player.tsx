@@ -1596,7 +1596,7 @@ export default function DirectPlayerPage() {
   };
 
   useWebSocket({
-    isPlaying: isPlaying,
+    isPlaying: () => isPlayingRef.current,
     isPlaybackStopped,
     togglePlay: togglePlay,
     stopPlayback: stop,
@@ -1675,6 +1675,7 @@ export default function DirectPlayerPage() {
         jellyfinSubtitleIndex,
         getExpectedExternalUrl: (s) =>
           getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+        isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       });
     },
     [stream?.mediaSource, offline, api?.basePath],

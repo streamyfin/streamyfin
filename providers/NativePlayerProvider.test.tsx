@@ -507,13 +507,23 @@ const mockSocketHandlers = new Map<
   (data: unknown, message?: SocketReceipt) => void
 >();
 const mockSocket = {
-  lastMessage: null as ReturnType<typeof useWebSocketContext>["lastMessage"],
+  pendingStop: null as ReturnType<
+    ReturnType<typeof useWebSocketContext>["consumePendingStop"]
+  >,
   subscribe: (
     type: string,
     handler: (data: unknown, message: SocketReceipt) => void,
   ) => {
     const deliver = (data: unknown, message = socketReceipt()) => {
-      mockSocket.lastMessage = { MessageType: type, Data: data, ...message };
+      // As the socket does: a Stop waits for the next player only while no
+      // video session is open to take it.
+      const { Command, Name } = (data ?? {}) as Record<string, unknown>;
+      if ((Command ?? Name) === "Stop" && !isVideoSessionOpen())
+        mockSocket.pendingStop = {
+          MessageType: type,
+          Data: data,
+          ...message,
+        };
       handler(data, message);
     };
     mockSocketHandlers.set(type, deliver);
@@ -522,8 +532,10 @@ const mockSocket = {
         mockSocketHandlers.delete(type);
     };
   },
-  clearLastMessage: () => {
-    mockSocket.lastMessage = null;
+  consumePendingStop: () => {
+    const stop = mockSocket.pendingStop;
+    mockSocket.pendingStop = null;
+    return stop;
   },
   retainInBackground: () => mockNoop,
 };
@@ -839,7 +851,7 @@ beforeEach(() => {
   AppState.currentState = "active";
   mockNative.session = null;
   mockNative.listeners.clear();
-  mockSocket.lastMessage = null;
+  mockSocket.pendingStop = null;
   mockNative.presented = [];
   mockNative.loaded = [];
   mockNative.holdPresentation = false;
@@ -2596,7 +2608,7 @@ describe("a remote play the native player declines", () => {
       const page = await renderHook(() =>
         useWebSocket({
           offline: true,
-          isPlaying: true,
+          isPlaying: () => true,
           isPlaybackStopped: false,
           togglePlay: mockNoop,
           stopPlayback: mockNoop,
@@ -3759,7 +3771,7 @@ describe("remote control in the background", () => {
       await renderHook(() =>
         useWebSocket({
           offline: false,
-          isPlaying: true,
+          isPlaying: () => true,
           isPlaybackStopped: false,
           togglePlay: mockNoop,
           stopPlayback,
