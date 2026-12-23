@@ -33,12 +33,23 @@ enum TabBarPlacementRuleTests {
         expect(right == 410, "in Arabic it ends at the right, got \(right)")
     }
 
+    static func aLabelShortOfItsTextIsCut() {
+        expect(TabBarPlacementRule.isCut(fits: 199, has: 190), "9 points of the text are missing")
+    }
+
+    static func aLabelWithItsRoomIsNot() {
+        expect(!TabBarPlacementRule.isCut(fits: 199, has: 199.4), "the text has its room")
+        expect(!TabBarPlacementRule.isCut(fits: 199.3, has: 199), "a rounding is no cut")
+    }
+
     static func main() {
         theBarLeavesThePanelItsRoom()
         aNarrowedPageKeepsItsWholeBar()
         uprightTheBarIsWhole()
         aWindowNarrowerThanTheReserveHasNoBar()
         theFreeRoomIsAtTheEndOfTheLine()
+        aLabelShortOfItsTextIsCut()
+        aLabelWithItsRoomIsNot()
         print("TabBarPlacementRule tests passed")
     }
 }

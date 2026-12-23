@@ -5,6 +5,8 @@ import { Platform, type ViewProps } from "react-native";
 export type TabBarPlacementProps = ViewProps & {
   /** What the tab bar leaves free at its right, 0 for all of its width. */
   reserve: number;
+  /** Whether a label of the capsule lacks room, told when it changes. */
+  onLabelsFit?: (event: { nativeEvent: { cut: boolean } }) => void;
 };
 
 /**

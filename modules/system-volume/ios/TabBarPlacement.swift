@@ -18,15 +18,21 @@ final class TabBarPlacement {
     didSet { if reserve != oldValue { place() } }
   }
 
-  private let views = NSHashTable<UIView>.weakObjects()
+  private let views = NSHashTable<TabBarPlacementView>.weakObjects()
   private weak var tabs: UITabBarController?
   private var frameObservers: [NSKeyValueObservation] = []
   private weak var window: UIWindow?
   /// A `UITraitChangeRegistration`, which iOS 16 does not have.
   private var sizeClassObserver: NSObjectProtocol?
   private var placing = false
+  private var titleObservers: [NSKeyValueObservation] = []
+  private var labelsCheck: DispatchWorkItem?
+  private var labelsCut = false
+  /// Long enough for JavaScript to fit the labels to a window that just changed: the capsule stays short for good
+  /// once a label is cut, so only a cut that lasts counts.
+  private static let labelsSettleDelay = 0.5
 
-  func add(_ view: UIView, under found: UITabBarController) {
+  func add(_ view: TabBarPlacementView, under found: UITabBarController) {
     views.add(view)
     if found !== tabs {
       release()
@@ -38,7 +44,7 @@ final class TabBarPlacement {
     place()
   }
 
-  func remove(_ view: UIView) {
+  func remove(_ view: TabBarPlacementView) {
     views.remove(view)
     if views.allObjects.isEmpty { release() }
   }
@@ -67,7 +73,12 @@ final class TabBarPlacement {
         self?.holdAtBottom()
       }
     }
-    guard #available(iOS 26.0, *), frameObservers.isEmpty else { return }
+    guard #available(iOS 26.0, *) else { return }
+    // The labels change with the app's language and the window. At each view too: a tab can bring its own.
+    titleObservers = (tabs.tabBar.items ?? []).map { item in
+      item.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.checkLabels() } }
+    }
+    guard frameObservers.isEmpty else { return }
     // The system gives the bar all of the width again at each change of size.
     let layer = tabs.tabBar.layer
     frameObservers = [
@@ -78,6 +89,7 @@ final class TabBarPlacement {
 
   private func place() {
     guard #available(iOS 26.0, *), !placing, let tabs, let window = tabs.view.window else { return }
+    defer { checkLabels() }
     let bar = tabs.tabBar
     let view = tabs.view.bounds.width
     let width = TabBarPlacementRule.barWidth(view: view, window: window.bounds.width, reserve: reserve)
@@ -92,8 +104,45 @@ final class TabBarPlacement {
     placing = false
   }
 
+  /// The number of spaces around the labels is worked out from measures: should the system change its own, a word
+  /// would be cut, and JavaScript takes the spaces away.
+  private func checkLabels() {
+    labelsCheck?.cancel()
+    let check = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.readLabels() } }
+    labelsCheck = check
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.labelsSettleDelay, execute: check)
+  }
+
+  private func readLabels() {
+    // Without a reserve the labels have no spaces: what the system does with them is its own affair.
+    guard reserve > 0, let bar = tabs?.tabBar, bar.window != nil else {
+      labelsCut = false
+      return
+    }
+    bar.layoutIfNeeded()
+    let labels = Self.labels(in: bar)
+    // None: the system draws them another way now, and there is nothing to read.
+    guard !labels.isEmpty else { return }
+    let cut = labels.contains {
+      TabBarPlacementRule.isCut(fits: $0.sizeThatFits(.zero).width, has: $0.bounds.width)
+    }
+    guard cut != labelsCut else { return }
+    labelsCut = cut
+    for view in views.allObjects { view.onLabelsFit(["cut": cut]) }
+  }
+
+  private static func labels(in view: UIView) -> [UILabel] {
+    if let label = view as? UILabel {
+      return label.text?.isEmpty == false && label.bounds.width > 0 ? [label] : []
+    }
+    return view.subviews.flatMap(labels(in:))
+  }
+
   /// The tabs as the system has them.
   private func release() {
+    labelsCheck?.cancel()
+    labelsCut = false
+    titleObservers = []
     frameObservers = []
     stopObservingSizeClass()
     guard let tabs else { return }

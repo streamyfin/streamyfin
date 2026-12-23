@@ -12,4 +12,9 @@ enum TabBarPlacementRule {
   static func barX(view: Double, width: Double, rightToLeft: Bool) -> Double {
     rightToLeft ? view - width : 0
   }
+
+  /// Half a point is a rounding, not a cut.
+  static func isCut(fits: Double, has: Double) -> Bool {
+    fits > has + 0.5
+  }
 }

@@ -15,6 +15,7 @@ import {
   useSafeAreaInsets,
   WindowBottomInsetContext,
 } from "@/hooks/useSafeAreaInsets";
+import { useTabLabelPad } from "@/hooks/useTabLabelPad";
 import {
   isAtTabRoot,
   isTabRoute,
@@ -126,6 +127,14 @@ function NativeTabsLayout() {
   const { bottom: windowBottomInset } = useSafeAreaInsets();
   const { settings } = useSettings();
   const watchlists = showsWatchlists(settings);
+  // The search tab is a round button of its own, beside the capsule.
+  const home = t("tabs.home");
+  const library = t("tabs.library");
+  const more = t("tabs.more");
+  const padLabel = useTabLabelPad([home, library, more]);
+  /** The bare label for a screen reader, once spaces widen the one on screen. */
+  const spoken = (label: string) =>
+    padLabel(label) === label ? undefined : label;
 
   return (
     <View style={{ flex: 1 }}>
@@ -141,10 +150,11 @@ function NativeTabsLayout() {
         >
           <NativeTabs.Trigger
             name='(home)'
+            accessibilityLabel={spoken(home)}
             listeners={{ tabPress: () => eventBus.emit("scrollToTop") }}
           >
             <NativeTabs.Trigger.Label>
-              {t("tabs.home")}
+              {padLabel(home)}
             </NativeTabs.Trigger.Label>
             <NativeTabs.Trigger.Icon
               sf='house.fill'
@@ -200,10 +210,11 @@ function NativeTabsLayout() {
             See https://docs.expo.dev/router/advanced/native-tabs/#dismiss-behavior. */}
           <NativeTabs.Trigger
             name='(libraries)'
+            accessibilityLabel={spoken(library)}
             disablePopToTop={Platform.isTV}
           >
             <NativeTabs.Trigger.Label>
-              {t("tabs.library")}
+              {padLabel(library)}
             </NativeTabs.Trigger.Label>
             <NativeTabs.Trigger.Icon
               sf='rectangle.stack.fill'
@@ -214,11 +225,12 @@ function NativeTabsLayout() {
             settings: the phone bar keeps four tabs, the rest is in this menu. */}
           <NativeTabs.Trigger
             name='(more)'
+            accessibilityLabel={spoken(more)}
             hidden={Platform.isTV}
             testID='more-tab'
           >
             <NativeTabs.Trigger.Label>
-              {t("tabs.more")}
+              {padLabel(more)}
             </NativeTabs.Trigger.Label>
             <NativeTabs.Trigger.Icon
               sf='ellipsis'

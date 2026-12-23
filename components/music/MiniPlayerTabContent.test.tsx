@@ -9,6 +9,8 @@ import {
 } from "@/hooks/useSafeAreaInsets";
 import { loadTrack, resetPlayers } from "@/test-utils/miniPlayer";
 import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
+import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { writeErrorLog } from "@/utils/log";
 import { MiniPlayerTabContent } from "./MiniPlayerTabContent";
 
 // The insets are the subject here: the real package, not the zero insets.
@@ -391,6 +393,34 @@ describe("an iPad's tabs, held at the bottom", () => {
     loadTrack();
     await render(tab());
     expect(reserves()).toEqual([410]);
+  });
+
+  test("fall back to their short labels once one is cut, and say it once", async () => {
+    turnWindow(1210, 834);
+    const store = createStore();
+    await render(
+      <Provider store={store}>
+        {tab()}
+        {tab()}
+      </Provider>,
+    );
+    const report = (cut: boolean) =>
+      act(async () => {
+        for (const node of screen.getAllByTestId("tab-bar-placement")) {
+          node.props.onLabelsFit({ nativeEvent: { cut } });
+        }
+      });
+
+    await report(false);
+    expect(store.get(tabLabelsCutAtom)).toBe(false);
+    expect(writeErrorLog).not.toHaveBeenCalled();
+
+    await report(true);
+    expect(store.get(tabLabelsCutAtom)).toBe(true);
+    // The short labels fit: the spaces would come back, then the cut.
+    await report(false);
+    expect(store.get(tabLabelsCutAtom)).toBe(true);
+    expect(writeErrorLog).toHaveBeenCalledTimes(1);
   });
 
   test("are the system's own where there is no such view", async () => {

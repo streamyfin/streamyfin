@@ -15,6 +15,8 @@ public class TabBarPlacementModule: Module {
     }
 
     View(TabBarPlacementView.self) {
+      Events("onLabelsFit")
+
       Prop("reserve") { (view: TabBarPlacementView, reserve: Double) in
         view.reserve = reserve
       }
@@ -28,6 +30,8 @@ public class TabBarPlacementModule: Module {
  is never the development launcher's own tabs that are found.
  */
 public final class TabBarPlacementView: ExpoView {
+  let onLabelsFit = EventDispatcher()
+
   /// What the bar leaves free at the end of the line.
   var reserve: Double = 0 {
     didSet {

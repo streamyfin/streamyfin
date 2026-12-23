@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import {
   type ReactNode,
   type RefObject,
@@ -21,6 +21,8 @@ import {
 import { TabBarPlacement } from "@/modules/system-volume/TabBarPlacement";
 import { TabBottomInset } from "@/modules/system-volume/TabBottomInset";
 import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
+import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { writeErrorLog } from "@/utils/log";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
 import { usePlayerPanelFits } from "@/utils/player/playerPanel";
 
@@ -86,6 +88,18 @@ const useTabBottomInset = (added: RefObject<number>) => {
   return known[sizeKey(window)] ?? bottom;
 };
 
+/** Each tab is told: the first one to hear of a cut label speaks for all. */
+const useLabelsFit = () => {
+  const store = useStore();
+  return ({ nativeEvent: { cut } }: { nativeEvent: { cut: boolean } }) => {
+    if (!cut || store.get(tabLabelsCutAtom)) return;
+    store.set(tabLabelsCutAtom, true);
+    writeErrorLog(
+      "A label of the tab capsule was cut, the capsule stays short",
+    );
+  };
+};
+
 /**
  * A tab's pages with the mini player docked under them. It lives inside the
  * tab, not over the tab bar: iOS floats the tabs over a tab's content, which
@@ -100,6 +114,7 @@ export const MiniPlayerTabContent = phone
       const tabBottomInset = useTabBottomInset(added);
       const { width: windowWidth } = useWindowDimensions();
       const panelFits = usePlayerPanelFits();
+      const onLabelsFit = useLabelsFit();
       const placement = miniPlayerPlacement({
         isPad: Platform.OS === "ios" && Platform.isPad,
         width: windowWidth,
@@ -135,6 +150,7 @@ export const MiniPlayerTabContent = phone
             <TabBarPlacement
               testID='tab-bar-placement'
               reserve={panelFits ? PLAYER_PANEL_RESERVE : 0}
+              onLabelsFit={onLabelsFit}
               pointerEvents='none'
               style={StyleSheet.absoluteFill}
             />
