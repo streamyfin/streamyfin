@@ -731,7 +731,7 @@
         "all_confirm_integrations": "The addresses and keys of Seerr, Streamystats, Marlin and OpenSubtitles are cleared when the server gives none, and you may have to sign in to Seerr again.",
         "all_confirm_kept": "Settings managed by your administrator, crash reports, accounts, servers, custom headers, the local network and downloads stay as they are.",
         "all_done": "Settings reset",
-        "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server has not answered. Try again later.",
+        "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server did not answer or refused them. Try again later.",
         "changed": "Changed from the default"
       },
       "sections": {

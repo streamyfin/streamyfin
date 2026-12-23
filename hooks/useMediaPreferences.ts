@@ -54,7 +54,8 @@ const EMPTY_CULTURES: CultureDto[] = [];
 export interface MediaPreferences {
   settings: Settings | null;
   /** Writes locally *and* mirrors the change to the Jellyfin user profile. */
-  updateMediaSettings: (update: Partial<Settings>) => void;
+  /** Resolves false when it was refused, here or by the server: the profile's values come back. */
+  updateMediaSettings: (update: Partial<Settings>) => Promise<boolean>;
   user: UserDto | undefined;
   cultures: CultureDto[];
   /** The server is new enough to resolve the original-language audio track. */
@@ -205,7 +206,7 @@ export function useMediaPreferences(): MediaPreferences {
   );
 
   const updateMediaSettings = useCallback(
-    (update: Partial<Settings>) => {
+    async (update: Partial<Settings>): Promise<boolean> => {
       // Admin-locked audio keys must reach neither local storage nor the server.
       if (
         ("defaultAudioLanguage" in update &&
@@ -214,13 +215,13 @@ export function useMediaPreferences(): MediaPreferences {
         ("playDefaultAudioTrack" in update &&
           pluginSettings?.playDefaultAudioTrack?.locked)
       ) {
-        return;
+        return false;
       }
 
       // The audio-language write depends on the cultures list and on the server
       // version gate, so it waits for them. Every other setting, including the
       // client-only subtitle appearance ones, stays writable meanwhile.
-      if ("defaultAudioLanguage" in update && !isReady) return;
+      if ("defaultAudioLanguage" in update && !isReady) return false;
 
       let nextUpdate = update;
       if ("defaultAudioLanguage" in update) {
@@ -252,13 +253,13 @@ export function useMediaPreferences(): MediaPreferences {
       updateSettings(nextUpdate);
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
-      if (Object.keys(configuration).length === 0) return;
+      if (Object.keys(configuration).length === 0) return true;
       const takeBack = cacheConfiguration(configuration);
-      void updateUserConfiguration(configuration, {
+      const accepted = await updateUserConfiguration(configuration, {
         invalidateItems: true,
-      }).then((ok) => {
-        if (!ok) takeBack();
       });
+      if (!accepted) takeBack();
+      return accepted;
     },
     [
       cacheConfiguration,

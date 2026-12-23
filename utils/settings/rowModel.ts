@@ -12,7 +12,10 @@ import {
   type NormalizePluginValue,
 } from "@/utils/atoms/settingsOverrides";
 import type { RemotePlaybackQuality } from "@/utils/cast/remoteQuality";
-import { supportsOriginalAudioLanguage } from "@/utils/jellyfin/serverVersion";
+import {
+  ORIGINAL_LANGUAGE,
+  supportsOriginalAudioLanguage,
+} from "@/utils/jellyfin/serverVersion";
 import { defaultFor, isInternal, SETTINGS_REGISTRY } from "./registry";
 import type {
   DisplayedEntry,
@@ -164,7 +167,16 @@ const closedChoicesOf = (
         .map(({ value }) => value)
     : [];
 
-/** Structural, with every empty value (none, null, "") the same. */
+const languageOf = (value: object): unknown =>
+  "ThreeLetterISOLanguageName" in value
+    ? value.ThreeLetterISOLanguageName
+    : undefined;
+
+/**
+ * Structural, with every empty value (none, null, "") the same, a missing key
+ * included: the storage drops one without a value. A language is its code: the
+ * plugin may describe it with other fields than the server.
+ */
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (!hasMeaningfulSettingValue(a) || !hasMeaningfulSettingValue(b)) {
     return !hasMeaningfulSettingValue(a) && !hasMeaningfulSettingValue(b);
@@ -172,16 +184,12 @@ const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object") return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aKeys = Object.keys(a as object);
-  const bKeys = Object.keys(b as object);
-  return (
-    aKeys.length === bKeys.length &&
-    aKeys.every((key) =>
-      sameValue(
-        (a as Record<string, unknown>)[key],
-        (b as Record<string, unknown>)[key],
-      ),
-    )
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const language = languageOf(left);
+  if (language !== undefined) return language === languageOf(right);
+  return Object.keys({ ...left, ...right }).every((key) =>
+    sameValue(left[key], right[key]),
   );
 };
 
@@ -202,6 +210,17 @@ const referenceFor = <K extends SettingKey>(
   if (key === "remotePlaybackQuality") {
     const known = context.settings.remotePlaybackQuality?.known ?? [];
     return { ...(appDefault as RemotePlaybackQuality), known } as Settings[K];
+  }
+  // Off with the original language, as its writer sets it: Jellyfin plays the
+  // default track over it.
+  if (key === "playDefaultAudioTrack") {
+    const { defaultAudioLanguage } = SETTINGS_REGISTRY;
+    const language = isInternal(defaultAudioLanguage)
+      ? null
+      : referenceFor("defaultAudioLanguage", defaultAudioLanguage, context);
+    if (language?.ThreeLetterISOLanguageName === ORIGINAL_LANGUAGE) {
+      return false as Settings[K];
+    }
   }
   // A reset to the server's free default would seed it by another road.
   if (entry.plugin?.notDeclared || entry.plugin?.onlyLocked) return appDefault;

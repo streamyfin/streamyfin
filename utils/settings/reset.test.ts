@@ -209,6 +209,35 @@ describe("the receivers this device met", () => {
   });
 });
 
+describe("a setting at its reference in another shape", () => {
+  // JSON drops a key without a value, as the Auto quality has.
+  it("is not changed once read back from the storage", () => {
+    const context = contextOf(JSON.parse(JSON.stringify(defaultValues)));
+
+    expect(
+      KEYS.filter((key) => !INTERNAL.includes(key)).filter(
+        (key) => resolveRow(key, context).changed,
+      ),
+    ).toEqual([]);
+  });
+
+  it("is not changed when the server describes the language with other fields", () => {
+    const context = contextOf(
+      {
+        defaultSubtitleLanguage: {
+          ThreeLetterISOLanguageName: "fre",
+          DisplayName: "French",
+        },
+      },
+      {
+        defaultSubtitleLanguage: offered({ ThreeLetterISOLanguageName: "fre" }),
+      },
+    );
+
+    expect(resolveRow("defaultSubtitleLanguage", context).changed).toBe(false);
+  });
+});
+
 describe("the path of each write", () => {
   const PROFILE = {
     defaultAudioLanguage: { ThreeLetterISOLanguageName: "fre" },
@@ -256,6 +285,26 @@ describe("the path of each write", () => {
     });
   });
 
+  // Jellyfin plays the default track over the original language: its writer turns it off.
+  it("settles on the original language when the server gives it", () => {
+    const original = { ThreeLetterISOLanguageName: "OriginalLanguage" };
+    const plugin = { defaultAudioLanguage: offered(original) };
+    const plan = resetPlan(
+      "audio-subtitles",
+      contextOf(
+        { defaultAudioLanguage: { ThreeLetterISOLanguageName: "fre" } },
+        plugin,
+      ),
+    );
+    expect(plan.profile).toEqual({
+      defaultAudioLanguage: original,
+      playDefaultAudioTrack: false,
+    });
+
+    const after = contextOf(plan.profile, plugin);
+    expect(resetPlan("audio-subtitles", after).profile).toEqual({});
+  });
+
   it("leaves the audio language under a lock on the default track", () => {
     const plan = resetPlan(
       "audio-subtitles",
@@ -276,7 +325,9 @@ describe("the path of each write", () => {
     expect(plan.profileLeft).toBe(true);
     expect(plan.keys).not.toContain("subtitleMode");
     expect(plan.app).toEqual({ subtitleSize: 1 });
-    expect(resetPlan("all", contextOf({}), false).profileLeft).toBe(false);
+    // The copy on the device may not hold the profile yet: it proves nothing.
+    expect(resetPlan("all", contextOf({}), false).profileLeft).toBe(true);
+    expect(resetPlan("playback", contextOf({}), false).profileLeft).toBe(false);
   });
 
   it("keeps Seerr's three settings apart, for the way its form clears them", () => {

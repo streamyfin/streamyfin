@@ -1,5 +1,6 @@
 import { useStore } from "jotai";
 import { useCallback } from "react";
+import type { MediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSeerr } from "@/hooks/useSeerr";
 import { rowContextNow, type SettingRowEnv } from "@/hooks/useSettingRow";
 import { userAtom } from "@/providers/JellyfinProvider";
@@ -15,10 +16,8 @@ import { type ResetScope, resetPlan } from "@/utils/settings/reset";
 
 /** What writes the settings that do not go through updateSettings alone. */
 export interface ResetWriters
-  extends Pick<
-    SettingRowEnv,
-    "syncPlay" | "serverVersion" | "updateMediaSettings"
-  > {
+  extends Pick<SettingRowEnv, "syncPlay" | "serverVersion"> {
+  readonly updateMediaSettings: MediaPreferences["updateMediaSettings"];
   /** False until the Jellyfin profile has answered. */
   readonly profileReady: boolean;
   /** From useSeerrReset, where the scope holds Seerr. */
@@ -28,12 +27,12 @@ export interface ResetWriters
 /**
  * Resets a page, or every setting, against what holds at the press. Returns
  * whether settings of the Jellyfin profile were left, its server not having
- * answered.
+ * answered, or having refused them.
  */
 export const useResetSettings = () => {
   const store = useStore();
   const { updateSettings } = useSettings();
-  return (scope: ResetScope, writers: ResetWriters): boolean => {
+  return async (scope: ResetScope, writers: ResetWriters): Promise<boolean> => {
     const context = rowContextNow(store, writers);
     const plan = resetPlan(scope, context, writers.profileReady);
     if (Object.keys(plan.seerr).length > 0) {
@@ -43,11 +42,11 @@ export const useResetSettings = () => {
       writers.resetSeerr(plan.seerr);
     }
     updateSettings(plan.app);
-    if (Object.keys(plan.profile).length > 0) {
+    const profileWritten =
+      Object.keys(plan.profile).length === 0 ||
       writers.updateMediaSettings(plan.profile);
-    }
     recordDefaultsReset(plan.keys, context.plugin);
-    return plan.profileLeft;
+    return plan.profileLeft || !(await profileWritten);
   };
 };
 

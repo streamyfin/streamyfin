@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -413,7 +414,39 @@ describe("the reset of every setting", () => {
     expect(stored().openSubtitlesApiKey).toBeUndefined();
     expect(seerr.seerrUser).toBeUndefined();
     await waitFor(() => expect(profileWrites()).toHaveLength(1));
-    expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done);
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done),
+    );
+  });
+
+  // The search tab stays mounted, and its queries do not name their engine.
+  it("asks the searches again, away from the integrations' page", async () => {
+    set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
+    const invalidate = jest.spyOn(QueryClient.prototype, "invalidateQueries");
+    await ask();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+
+    await act(async () => chooseAction(0));
+
+    await waitFor(() =>
+      expect(invalidate.mock.calls.map(([filters]) => filters)).toContainEqual({
+        queryKey: ["search"],
+      }),
+    );
+    invalidate.mockRestore();
+  });
+
+  it("says when the server refused the profile's settings", async () => {
+    await ask();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    mock.onPost(/\/Configuration/).reply(500);
+
+    await act(async () => chooseAction(0));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("says when the profile's settings could not be reset", async () => {

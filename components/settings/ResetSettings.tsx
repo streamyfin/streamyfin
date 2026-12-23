@@ -4,6 +4,7 @@ import { Pressable, StyleSheet } from "react-native";
 import { toast } from "sonner-native";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import {
   type ResetWriters,
   useResetSettings,
@@ -29,8 +30,8 @@ export const ResetPageLink = ({
   return (
     <Pressable
       testID='settings-reset-page'
-      onPress={() => {
-        if (reset(page, writers)) {
+      onPress={async () => {
+        if (await reset(page, writers)) {
           toast.error(t("home.settings.reset.profile_left"));
         }
       }}
@@ -47,12 +48,17 @@ export const ResetPageLink = ({
   );
 };
 
+interface AllResetWriters extends ResetWriters {
+  readonly askAgain: () => void;
+}
+
 /**
  * The writers of the settings home, which has none of its own: the Jellyfin
  * profile's asks the server, so it is mounted with the question and has its
  * answer by the time the user gives theirs.
  */
-const AllWriters = ({ ref }: { readonly ref: Ref<ResetWriters> }) => {
+const AllWriters = ({ ref }: { readonly ref: Ref<AllResetWriters> }) => {
+  const queryClient = useNetworkAwareQueryClient();
   const { updateMediaSettings, serverVersion, isReady } = useMediaPreferences();
   const { available: syncPlay } = useSyncPlay();
   const resetSeerr = useSeerrReset();
@@ -62,6 +68,14 @@ const AllWriters = ({ ref }: { readonly ref: Ref<ResetWriters> }) => {
     updateMediaSettings,
     profileReady: isReady,
     resetSeerr,
+    // The integrations' page does it for its readers, and is not there. After
+    // the screens still mounted have rendered with the new settings.
+    askAgain: () =>
+      setTimeout(() => {
+        for (const family of ["search", "streamystats"]) {
+          queryClient.invalidateQueries({ queryKey: [family] });
+        }
+      }, 0),
   }));
   return null;
 };
@@ -72,7 +86,7 @@ export const ResetAllRow = () => {
   const confirm = useConfirmDelete();
   const reset = useResetSettings();
   const [asked, setAsked] = useState(false);
-  const writers = useRef<ResetWriters>(null);
+  const writers = useRef<AllResetWriters>(null);
 
   const ask = () => {
     setAsked(true);
@@ -84,9 +98,11 @@ export const ResetAllRow = () => {
         t("home.settings.reset.all_confirm_kept"),
       ].join("\n\n"),
       confirmLabel: t("library.filters.reset"),
-      onConfirm: () => {
+      onConfirm: async () => {
         if (!writers.current) return;
-        if (reset("all", writers.current)) {
+        const left = reset("all", writers.current);
+        writers.current.askAgain();
+        if (await left) {
           toast.error(t("home.settings.reset.profile_left"));
         } else {
           toast.success(t("home.settings.reset.all_done"));

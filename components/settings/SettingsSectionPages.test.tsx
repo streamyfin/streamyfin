@@ -881,6 +881,24 @@ describe("the integrations page", () => {
     ).toBeTruthy();
   });
 
+  it.each([undefined, "https://other.example.com"])(
+    "forgets that answer once a reset brings back %p",
+    async (served) => {
+      store.set(pluginSettingsAtom, {
+        streamyStatsServerUrl: { locked: false, value: served },
+      } as never);
+      await renderPage("integrations");
+      await typeInto("streamyStatsServerUrl", "stats.example.com");
+      const answer = i18n.t("server_url.resolved", { url: STATS });
+      await screen.findByText(answer);
+
+      await fireEvent.press(screen.getByTestId("settings-reset-page"));
+
+      expect(stored().streamyStatsServerUrl).toBe(served ?? "");
+      expect(screen.queryByText(answer)).toBeNull();
+    },
+  );
+
   describe("while an address is being resolved", () => {
     const KEY = "streamyStatsServerUrl";
     const OLD = "https://old.example.com";

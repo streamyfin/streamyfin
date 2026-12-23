@@ -122,6 +122,9 @@ const IntegrationUrlField = ({
     readonly over: string | undefined;
   } | null>(null);
   const overtaken = resolving !== null && resolving.over !== value;
+  // The address the last answer is about: a reset can bring another one.
+  const [answered, setAnswered] = useState<string>();
+  const answersForValue = resolving ? !overtaken : value === answered;
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
@@ -157,7 +160,9 @@ const IntegrationUrlField = ({
       resolver.reset();
       return;
     }
-    onChange(result.ok ? result.url : raw.replace(/\/$/, ""));
+    const address = result.ok ? result.url : raw.replace(/\/$/, "");
+    setAnswered(address);
+    onChange(address);
     // The page asks its readers again itself, while it is there.
     if (!left.current) return;
     // Once the screens still mounted have rendered with the address: a query
@@ -177,9 +182,9 @@ const IntegrationUrlField = ({
         keyboardType='url'
         onChange={write}
       />
-      {overtaken ? null : (
+      {answersForValue ? (
         <ServerUrlStatusText state={resolver} style={styles.status} />
-      )}
+      ) : null}
     </View>
   );
 };

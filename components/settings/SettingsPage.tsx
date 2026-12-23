@@ -77,7 +77,7 @@ const customOf = (row: string): CustomControl | null => {
     : (entry.drawnBy ?? null);
 };
 
-const NO_PROFILE_WRITER: SettingRowEnv["updateMediaSettings"] = () => {
+const NO_PROFILE_WRITER: ResetWriters["updateMediaSettings"] = () => {
   throw new Error("This settings page has no Jellyfin profile writer.");
 };
 
@@ -139,7 +139,7 @@ interface PageProps {
 
 /** What only the Jellyfin profile gives a page: its writer, the server, the languages. */
 interface Profile {
-  readonly updateMediaSettings: SettingRowEnv["updateMediaSettings"];
+  readonly updateMediaSettings: ResetWriters["updateMediaSettings"];
   readonly serverVersion: string | null;
   readonly loading?: SettingRowEnv["loading"];
   readonly sources?: OptionSources;

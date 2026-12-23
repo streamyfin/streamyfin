@@ -22,7 +22,7 @@ export interface ResetPlan {
   readonly profile: Partial<Settings>;
   /** Seerr's, cleared with its session and its password, as its form does. */
   readonly seerr: Partial<Settings>;
-  /** Changed settings of the profile stay as they are: the server has not answered. */
+  /** Settings of the profile stay as they are: the server has not answered. */
   readonly profileLeft: boolean;
 }
 
@@ -51,7 +51,8 @@ const inScope = (scope: ResetScope, context: RowContext): SettingKey[] =>
  * that hides it may go back with it, and show it again.
  *
  * `profileReady` is false until the server's profile has answered. What is
- * written before that comes back with it.
+ * written before that comes back with it, and the copy on the device cannot
+ * tell whether the profile holds a change.
  */
 export const resetPlan = (
   scope: ResetScope,
@@ -70,7 +71,7 @@ export const resetPlan = (
     const entry: SettingEntry<SettingKey> = SETTINGS_REGISTRY[key];
     const ofProfile = !isInternal(entry) && entry.write === "media";
     if (ofProfile && !profileReady) {
-      profileLeft ||= row.changed;
+      profileLeft = true;
       continue;
     }
     keys.push(key);
