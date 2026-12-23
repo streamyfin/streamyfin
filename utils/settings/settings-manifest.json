@@ -1410,8 +1410,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "switch"
@@ -3848,8 +3848,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "text",
@@ -3890,8 +3890,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "text",

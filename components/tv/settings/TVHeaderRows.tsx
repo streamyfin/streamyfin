@@ -1,4 +1,5 @@
 /** The custom headers a server or an integration is sent, in rows of the TV's pages. */
+import { useAtomValue } from "jotai";
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RowLook } from "@/components/settings/rows/look";
@@ -6,8 +7,16 @@ import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   type CustomHeader,
+  customHeadersVersionAtom,
+  getIntegrationHeaderConfig,
+  getJellyfinHeaders,
   HEADER_PRESETS,
+  type HeaderConfig,
+  type HeaderSource,
+  hasHeaders,
+  type IntegrationKey,
   presetRows,
+  updateIntegrationHeaderConfig,
 } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import {
@@ -16,6 +25,7 @@ import {
 } from "@/utils/secureCredentials";
 import type { TVRowPlacement } from "./rows/settingRowProps";
 import { TVActionRow } from "./rows/TVActionRow";
+import { TVChoiceRow } from "./rows/TVChoiceRow";
 import { TVGroupHeader } from "./rows/TVGroupHeader";
 import { TVInfoRow } from "./rows/TVInfoRow";
 import { TVSwitchRow } from "./rows/TVSwitchRow";
@@ -150,6 +160,85 @@ export const JellyfinHeaders = () => {
         onChange={setHeaders}
         onCommit={(next) => updateServerCustomHeaders(serverUrl, next)}
       />
+    </>
+  );
+};
+
+const SOURCES: readonly HeaderSource[] = ["none", "jellyfin", "custom"];
+
+/**
+ * What an integration is sent: nothing, the headers of Jellyfin when both sit
+ * behind one gateway, or its own, which stay kept while another source is in use.
+ */
+export const IntegrationHeaders = ({
+  integration,
+  preferred,
+}: Pick<TVRowPlacement, "preferred"> & {
+  readonly integration: IntegrationKey;
+}) => {
+  const { t } = useTranslation();
+  const { showOptions } = useTVOptionModal();
+  const [config, setConfig] = useState<HeaderConfig>(() =>
+    getIntegrationHeaderConfig(integration),
+  );
+  // The Jellyfin headers change on another page, with this one still mounted.
+  useAtomValue(customHeadersVersionAtom);
+
+  const save = (next: HeaderConfig) => {
+    setConfig(next);
+    updateIntegrationHeaderConfig(integration, next);
+  };
+  const title = t("custom_headers.title");
+  const about = t("custom_headers.integration_description");
+  const labels: Record<HeaderSource, string> = {
+    none: t("custom_headers.source_none"),
+    jellyfin: t("custom_headers.source_jellyfin"),
+    custom: t("custom_headers.source_custom"),
+  };
+  const says: Partial<Record<HeaderSource, string>> = {
+    none: t("custom_headers.integration_none"),
+    jellyfin: t("custom_headers.using_jellyfin_headers"),
+  };
+  const nothingToReuse =
+    config.source === "jellyfin" &&
+    !hasHeaders(getJellyfinHeaders(storage.getString("serverUrl")));
+
+  return (
+    <>
+      <TVChoiceRow
+        look={{
+          ...freeLook(`${integration}-headers`, title),
+          description: says[config.source],
+          notice: nothingToReuse
+            ? { text: t("custom_headers.no_jellyfin_headers"), locked: false }
+            : undefined,
+        }}
+        about={about}
+        preferred={preferred}
+        valueLabel={labels[config.source]}
+        onOpen={() =>
+          showOptions<HeaderSource>({
+            title,
+            options: SOURCES.map((source) => ({
+              label: labels[source],
+              value: source,
+              selected: source === config.source,
+            })),
+            onSelect: (source) => save({ ...config, source }),
+          })
+        }
+      />
+      {config.source === "custom" ? (
+        <HeaderRows
+          id={integration}
+          about={about}
+          headers={config.customHeaders}
+          onChange={(customHeaders) =>
+            setConfig((before) => ({ ...before, customHeaders }))
+          }
+          onCommit={(customHeaders) => save({ ...config, customHeaders })}
+        />
+      ) : null}
     </>
   );
 };

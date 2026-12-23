@@ -1,4 +1,5 @@
 import { useSetAtom } from "jotai";
+import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import {
   labelOf,
@@ -19,7 +20,7 @@ import type { TVRowPlacement } from "./settingRowProps";
 import { TVChoiceRow } from "./TVChoiceRow";
 import { TVNumberRow } from "./TVNumberRow";
 import { TVSwitchRow } from "./TVSwitchRow";
-import { TVTextRow } from "./TVTextRow";
+import { TVTextRow, type TVTextRowProps } from "./TVTextRow";
 
 /**
  * The TV's row of one setting, drawn for its control from the row model, as
@@ -30,6 +31,7 @@ export const TVSettingRowView = ({
   env,
   sources,
   place,
+  textRow: TextRow = TVTextRow,
   ...placement
 }: TVRowPlacement & {
   readonly settingKey: SettingKey;
@@ -37,6 +39,8 @@ export const TVSettingRowView = ({
   readonly sources?: OptionSources;
   /** Where its page is, for the page of its choices. */
   readonly place: string;
+  /** The row a text is typed in, when its page writes it its own way. */
+  readonly textRow?: ComponentType<TVTextRowProps>;
 }) => {
   const row = useSettingRow(settingKey, env);
   const { t, i18n } = useTranslation();
@@ -97,7 +101,7 @@ export const TVSettingRowView = ({
       );
     case "text":
       return (
-        <TVTextRow
+        <TextRow
           {...placement}
           look={look}
           value={typeof value === "string" ? value : undefined}

@@ -9,10 +9,11 @@ import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { type KeylessRowId, settingRowKey } from "@/utils/settings/layout";
 import { pageOf, shownGroups, writesToProfile } from "@/utils/settings/pages";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
-import type { PageId } from "@/utils/settings/types";
+import type { PageId, SettingKey } from "@/utils/settings/types";
 import type { TVRowPlacement } from "./rows/settingRowProps";
 import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
 import { TVSettingRowView } from "./rows/TVSettingRowView";
+import type { TVTextRowProps } from "./rows/TVTextRow";
 import { TVSettingsSplit } from "./TVSettingsPanel";
 import { useTVRowsList } from "./useTVRowsList";
 
@@ -28,6 +29,10 @@ interface PageProps {
    */
   readonly pieces?: Partial<
     Record<KeylessRowId, ComponentType<TVRowPlacement>>
+  >;
+  /** The rows of the texts the page writes its own way, declared as the pieces are. */
+  readonly textRows?: Partial<
+    Record<SettingKey, ComponentType<TVTextRowProps>>
   >;
 }
 
@@ -79,6 +84,7 @@ const PageBody = ({
   sources: given,
   loading,
   pieces,
+  textRows,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
@@ -138,6 +144,7 @@ const PageBody = ({
                     env={env}
                     sources={sources}
                     place={place}
+                    textRow={textRows?.[key]}
                     {...placement}
                   />
                 );

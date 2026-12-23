@@ -11,6 +11,7 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
+import { toast } from "sonner-native";
 import "@/augmentations/number";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -20,6 +21,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import {
   type CustomHeader,
+  getIntegrationHeaderConfig,
   HEADER_PRESETS,
   presetRows,
 } from "@/utils/customHeaders";
@@ -87,6 +89,12 @@ jest.mock("@/utils/secureCredentials", () => ({
   getServerCustomHeaders: () => mockServerHeaders,
   updateServerCustomHeaders: (url: string, headers: CustomHeader[]) =>
     mockSaveHeaders(url, headers),
+}));
+// The network an address is resolved over: only https answers.
+jest.mock("@/utils/serverUrl/probes/reachability", () => ({
+  reachabilityProbe: async (url: string) => ({
+    status: url.startsWith("https://") ? "ok" : "unreachable",
+  }),
 }));
 const mockClearAll = jest.fn();
 jest.mock("@/utils/clearAllCache", () => ({
@@ -183,6 +191,7 @@ describe("a page with rows that have no setting", () => {
       <TVSettingsPage
         page='integrations'
         pieces={{
+          "seerr-headers": Nothing,
           "streamystats-disable": Nothing,
           "streamystats-headers": Nothing,
           "marlin-headers": Nothing,
@@ -190,7 +199,7 @@ describe("a page with rows that have no setting", () => {
         }}
       />,
     );
-    for (const name of ["Streamystats", "KefinTweaks", "Wikidata"]) {
+    for (const name of ["Seerr", "Streamystats", "KefinTweaks", "Wikidata"]) {
       expect(screen.getByText(name)).toBeOnTheScreen();
     }
   });
@@ -608,4 +617,197 @@ describe("network", () => {
       presetRows(preset),
     );
   });
+});
+
+describe("integrations", () => {
+  const STATS = "https://stats.example.com";
+  const open = async () => {
+    const Screen =
+      require("@/app/(auth)/(tabs)/(tv-settings)/integrations").default;
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Screen />
+      </QueryClientProvider>,
+    );
+  };
+  const storeSettings = (update: Partial<Settings>) =>
+    store.set(settingsAtom, { ...defaultValues, ...update });
+  const lock = (values: Partial<Settings>) =>
+    store.set(
+      pluginSettingsAtom,
+      Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [
+          key,
+          { locked: true, value },
+        ]),
+      ) as never,
+    );
+  const inRow = (id: string) => within(screen.getByTestId(`setting-row-${id}`));
+
+  it("shows its rows, Seerr's sign-in left out for now", async () => {
+    await open();
+    expect(rows()).toEqual([
+      "seerr-headers",
+      "streamyStatsServerUrl",
+      "streamyStatsMovieRecommendations",
+      "streamyStatsSeriesRecommendations",
+      "streamyStatsPromotedWatchlists",
+      "streamystats-disable",
+      "streamystats-headers",
+      "marlinServerUrl",
+      "searchEngine",
+      "marlin-headers",
+      "useKefinTweaks",
+      "wikidataAwardsEnabled",
+      "refresh-plugin-settings",
+    ]);
+    expect(preferred()).toEqual(["setting-seerr-headers"]);
+  });
+
+  it.each<["streamyStatsServerUrl" | "marlinServerUrl", string, string]>([
+    ["streamyStatsServerUrl", "stats.example.com/", STATS],
+    ["marlinServerUrl", "marlin.example.com", "https://marlin.example.com"],
+    ["marlinServerUrl", "http://down.example.com/", "http://down.example.com"],
+  ])("writes %s typed as %s as %s", async (key, typed, written) => {
+    await open();
+    await type(key, typed);
+    await waitFor(() => expect(stored()[key]).toBe(written));
+  });
+
+  it("types an address on the keyboard made for it", async () => {
+    await open();
+    await press("marlinServerUrl");
+    expect(
+      screen.getByTestId("setting-marlinServerUrl-field").props.keyboardType,
+    ).toBe("url");
+  });
+
+  it("says on the left what the server answered", async () => {
+    await open();
+    await focus("streamyStatsServerUrl");
+    await type("streamyStatsServerUrl", "http://down.example.com");
+    expect(
+      await panel().findByText(en.server_url.unreachable),
+    ).toBeOnTheScreen();
+    await type("streamyStatsServerUrl", "stats.example.com");
+    expect(await panel().findByText(`→ ${STATS}`)).toBeOnTheScreen();
+  });
+
+  it("gives the searches back to Jellyfin with the address of the engine emptied", async () => {
+    storeSettings({ marlinServerUrl: STATS, searchEngine: "Marlin" });
+    await open();
+    await type("marlinServerUrl", "");
+    expect(stored()).toMatchObject({
+      marlinServerUrl: "",
+      searchEngine: "Jellyfin",
+    });
+  });
+
+  it("turns Streamystats off at once", async () => {
+    storeSettings({
+      streamyStatsServerUrl: STATS,
+      searchEngine: "Streamystats",
+      streamyStatsMovieRecommendations: true,
+      hideWatchlistsTab: true,
+    });
+    await open();
+    await press("streamystats-disable");
+    expect(stored()).toMatchObject({
+      streamyStatsServerUrl: "",
+      searchEngine: "Jellyfin",
+      streamyStatsMovieRecommendations: false,
+      hideWatchlistsTab: false,
+    });
+  });
+
+  it.each([
+    [
+      "without an address",
+      false,
+      en.home.settings.disabled_reasons.no_streamystats_url,
+    ],
+    [
+      "with the address an administrator set",
+      true,
+      en.home.settings.disabled_by_admin,
+    ],
+  ])(
+    "cannot turn Streamystats off %s, and says why",
+    async (_what, locked, reason) => {
+      if (locked) lock({ streamyStatsServerUrl: STATS });
+      await open();
+      await focus("streamystats-disable");
+      expect(panel().getByText(reason)).toBeOnTheScreen();
+      await press("streamystats-disable");
+      expect(stored().searchEngine).toBeUndefined();
+    },
+  );
+
+  it("opens no keyboard on an address an administrator set, and keeps it in sight", async () => {
+    lock({ marlinServerUrl: STATS });
+    await open();
+    await press("marlinServerUrl");
+    expect(screen.queryByTestId("setting-marlinServerUrl-field")).toBeNull();
+    expect(row("marlinServerUrl").getByText(STATS)).toBeOnTheScreen();
+  });
+
+  it("says whether the plugin's settings could be read again", async () => {
+    await open();
+    await press("refresh-plugin-settings");
+    await waitFor(() =>
+      expect(jest.mocked(toast.error)).toHaveBeenCalledWith(
+        en.home.settings.plugins.streamystats.toasts.refresh_failed,
+      ),
+    );
+  });
+
+  describe.each(["seerr", "streamystats", "marlin"] as const)(
+    "the headers of %s",
+    (integration) => {
+      const id = `${integration}-headers` as const;
+      const config = () => getIntegrationHeaderConfig(integration);
+
+      it("are none, the Jellyfin ones, or its own", async () => {
+        await open();
+        expect(inRow(id).getByText("None")).toBeOnTheScreen();
+        await focus(id);
+        expect(
+          panel().getByText(en.custom_headers.integration_none),
+        ).toBeOnTheScreen();
+
+        await press(id);
+        await pick("Jellyfin");
+        expect(config().source).toBe("jellyfin");
+        expect(
+          panel().getByText(en.custom_headers.using_jellyfin_headers),
+        ).toBeOnTheScreen();
+        expect(
+          screen.queryByTestId(`setting-${integration}-add-header`),
+        ).toBeNull();
+      });
+
+      it("are typed in rows once its own, and kept when the source changes", async () => {
+        await open();
+        await press(id);
+        await pick("Custom");
+        await fireEvent.press(
+          screen.getByTestId(`setting-${integration}-add-header`),
+        );
+        await type(`${integration}-header-0-name`, "X-Auth");
+        await type(`${integration}-header-0-value`, "s3cret");
+        const headers = [{ key: "X-Auth", value: "s3cret", enabled: true }];
+        expect(config()).toMatchObject({
+          source: "custom",
+          customHeaders: headers,
+        });
+
+        await press(id);
+        await pick("None");
+        expect(config()).toMatchObject({
+          source: "none",
+          customHeaders: headers,
+        });
+      });
+    },
+  );
 });
