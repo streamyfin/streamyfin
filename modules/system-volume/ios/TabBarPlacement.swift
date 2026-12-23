@@ -56,7 +56,8 @@ final class TabBarPlacement {
     }
     // The window's own, not always regular: a narrow window is a compact one for its pages too.
     let sizeClass = window.traitCollection.horizontalSizeClass
-    for page in tabs.viewControllers ?? []
+    // Its children: `viewControllers` is empty when the tabs were set as `UITab`s, as React Native Screens does.
+    for page in tabs.children
     where !page.traitOverrides.contains(UITraitHorizontalSizeClass.self)
       || page.traitOverrides.horizontalSizeClass != sizeClass {
       page.traitOverrides.horizontalSizeClass = sizeClass
@@ -148,7 +149,7 @@ final class TabBarPlacement {
     guard let tabs else { return }
     self.tabs = nil
     guard #available(iOS 18.0, *) else { return }
-    for controller in [tabs] + (tabs.viewControllers ?? [])
+    for controller in [tabs] + tabs.children
     where controller.traitOverrides.contains(UITraitHorizontalSizeClass.self) {
       controller.traitOverrides.remove(UITraitHorizontalSizeClass.self)
     }
