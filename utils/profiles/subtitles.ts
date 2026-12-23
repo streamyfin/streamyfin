@@ -5,7 +5,7 @@
  */
 import type { SubtitleProfile } from "@jellyfin/sdk/lib/generated-client/models";
 
-export type SubtitleProfileTarget = "mpv" | "exoplayer" | "download" | "music";
+export type SubtitleProfileTarget = "mpv" | "exoplayer" | "music";
 
 // Image-based formats - these need to be burned in by Jellyfin (Encode method)
 // because MPV cannot load them externally over HTTP
@@ -72,18 +72,6 @@ const EXOPLAYER_SUBTITLE_PROFILES: SubtitleProfile[] = [
   { Format: "pgssub", Method: "Encode" },
 ];
 
-// Downloads take text subtitles as sidecar files, which the offline player
-// sub-adds and can switch between; image formats have no external path and
-// still get burned in ("Encode") by the server.
-const DOWNLOAD_SUBTITLE_PROFILES: SubtitleProfile[] = [
-  ...TEXT_EXTERNAL_FORMATS.map(
-    (Format): SubtitleProfile => ({ Format, Method: "External" }),
-  ),
-  ...IMAGE_BASED_FORMATS.map(
-    (Format): SubtitleProfile => ({ Format, Method: "Encode" }),
-  ),
-];
-
 const buildMpvSubtitleProfiles = (): SubtitleProfile[] => {
   const profiles: SubtitleProfile[] = [];
   // Image-based formats: Embed or Encode (burn-in), NOT External
@@ -110,8 +98,6 @@ export const getSubtitleProfiles = (options?: {
   switch (target) {
     case "exoplayer":
       return [...EXOPLAYER_SUBTITLE_PROFILES];
-    case "download":
-      return [...DOWNLOAD_SUBTITLE_PROFILES];
     case "music":
       return [];
     default:
