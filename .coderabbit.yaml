@@ -1,9 +1,26 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 
-# Everything not set here keeps coming from the CodeRabbit UI settings.
-inheritance: true
+# This file is the whole configuration. It does not set `inheritance: true`, so
+# nothing comes from the CodeRabbit web settings, and a key left out has its
+# factory default. Only what differs from that default is written here.
+
+early_access: true
 
 reviews:
+  profile: assertive
+
+  # Approve once the latest commit is reviewed and every thread is resolved.
+  # Do not add request_changes_workflow: it is the old name of this setting, and
+  # two different values turn approvals off.
+  auto_approvals:
+    enabled: true
+
+  auto_review:
+    # Pull requests open as drafts here, so the findings come before they are ready.
+    drafts: true
+    # Keep reviewing however many pushes a pull request gets.
+    auto_pause_after_reviewed_commits: 0
+
   path_instructions:
     - path: "components/**/TV*.tsx"
       instructions: >-
@@ -31,11 +48,30 @@ reviews:
         Back stepping applies to Android TV only. Once a sign-in is
         submitted it intentionally completes even if the user backs out of
         the wait.
+
+  auto_title_instructions: Lowercase title that follows https://www.conventionalcommits.org/en/v1.0.0/
+
+  # Keep the comments to what helps a review.
+  review_details: true
+  collapse_walkthrough: false
+  review_status: false
+  sequence_diagrams: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  enable_prompt_for_ai_agents: false
+  finishing_touches:
+    unit_tests:
+      enabled: false
+  tools:
+    presidio:
+      enabled: false
+
   # CodeRabbit applies the labels it suggests. Without a list it picks from the
   # labels used on earlier PRs, and applying one that no longer exists creates it
   # again. That is how `🏗️ eas-build` came back after it was deleted, and the Expo
   # GitHub App starts a production EAS build pair, billed and failing, for every
   # PR event while a PR carries a label named like that. Never list one here.
+  auto_apply_labels: true
   labeling_instructions:
     - label: "🐛 bug"
       instructions: Fixes something that does not work as intended.
@@ -71,3 +107,12 @@ reviews:
       instructions: Adds or changes a feature behind an experimental setting.
     - label: "🚀 release"
       instructions: Prepares a release, such as a version bump or release notes.
+
+chat:
+  art: false
+
+issue_enrichment:
+  auto_enrich:
+    enabled: true
+  labeling:
+    auto_apply_labels: true
