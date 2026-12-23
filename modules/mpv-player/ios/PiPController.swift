@@ -261,6 +261,37 @@ final class PiPController: NSObject {
     }
 }
 
+/// The controller an engine closed to load again, until its window is gone. The layer keeps an unretained pointer into
+/// it: a controller made for that layer meanwhile crashes AVKit when it starts, so the next one waits. Main thread.
+final class ClosingPictureInPicture {
+    private weak var controller: PiPController?
+    /// A start the viewer asked for meanwhile: nothing else remembers it once the next controller may be made.
+    private(set) var isStartWaiting = false
+
+    /// `onFreed` hears whether a start waited, once.
+    func close(_ controller: PiPController, onFreed: @escaping (_ startWaited: Bool) -> Void) {
+        self.controller = controller
+        controller.onFreed = { [weak self] in
+            guard let self else { return }
+            let startWaited = isStartWaiting
+            forgetStart()
+            onFreed(startWaited)
+        }
+        controller.close()
+    }
+
+    func allowsNextController(manualStart: Bool) -> Bool {
+        if controller == nil { return true }
+        if manualStart { isStartWaiting = true }
+        return false
+    }
+
+    /// The start is made, or no longer wanted: a stop, a destroy, another film.
+    func forgetStart() {
+        isStartWaiting = false
+    }
+}
+
 // MARK: - AVPictureInPictureControllerDelegate
 
 extension PiPController: AVPictureInPictureControllerDelegate {

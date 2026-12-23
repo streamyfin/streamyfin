@@ -66,6 +66,41 @@ enum PiPControllerTests {
 			precondition(closing == nil && freed, "A controller must not outlive its closed window")
 		}
 
+		// The engine loads its next film while the window closes, and the viewer asks for a window meanwhile.
+		let requests: [(name: String, ask: (ClosingPictureInPicture) -> Void, starts: Bool)] = [
+			("asked by the viewer", { _ = $0.allowsNextController(manualStart: true) }, true),
+			("an automatic check after it", {
+				_ = $0.allowsNextController(manualStart: true)
+				_ = $0.allowsNextController(manualStart: false)
+			}, true),
+			("nobody asked", { _ = $0.allowsNextController(manualStart: false) }, false),
+			("stopped, destroyed or loaded again since", {
+				_ = $0.allowsNextController(manualStart: true)
+				$0.forgetStart()
+			}, false),
+		]
+		for request in requests {
+			let closingLayer = AVSampleBufferDisplayLayer()
+			let avKit = AVPictureInPictureController(playerLayer: AVPlayerLayer())!
+			let closing = ClosingPictureInPicture()
+			weak var controller: PiPController?
+			var starts: [Bool] = []
+			autoreleasepool {
+				let made = PiPController(sampleBufferDisplayLayer: closingLayer, delegate: host)
+				controller = made
+				made.pictureInPictureControllerWillStopPictureInPicture(avKit)
+				closing.close(made) { starts.append($0) }
+			}
+			precondition(!closing.allowsNextController(manualStart: false), "The next controller waits for the window")
+			request.ask(closing)
+			autoreleasepool { controller?.pictureInPictureControllerDidStopPictureInPicture(avKit) }
+			RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+			precondition(starts == [request.starts], "\(request.name): expected \(request.starts), got \(starts)")
+			precondition(!closing.isStartWaiting, "\(request.name): a start is made once")
+			precondition(closing.allowsNextController(manualStart: true), "\(request.name): the next controller can be made")
+			precondition(!closing.isStartWaiting, "\(request.name): nothing left to wait for")
+		}
+
 		// The JS player loads its next video on the same layer.
 		let next = PiPController(sampleBufferDisplayLayer: layer, delegate: host)
 		precondition(layer.controlTimebase != nil, "The next controller sets its own timebase")
