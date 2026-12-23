@@ -13,6 +13,7 @@ import { Pressable, Text } from "react-native";
 import TVOptionModal from "@/app/(auth)/tv-option-modal";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 
 /** What reached the router and the caller, in order. */
@@ -42,8 +43,16 @@ jest.mock("@/constants/TVTypography", () => ({
 let mockSelectFires = 1;
 // The real card pulls the TV focus animation and, through it, the whole
 // provider tree. The sheet only needs something to press.
-const MockOptionCard = (props: { label: string; onPress: () => void }) => (
+type MockCardProps = {
+  label: string;
+  onPress: () => void;
+  width?: number;
+  height?: number;
+};
+const MockOptionCard = (props: MockCardProps) => (
   <Pressable
+    testID={`card-${props.label}`}
+    style={{ width: props.width, height: props.height }}
     onPress={() => {
       for (let fire = 0; fire < mockSelectFires; fire++) props.onPress();
     }}
@@ -52,8 +61,7 @@ const MockOptionCard = (props: { label: string; onPress: () => void }) => (
   </Pressable>
 );
 jest.mock("@/components/tv", () => ({
-  TVOptionCard: (props: { label: string; onPress: () => void }) =>
-    MockOptionCard(props),
+  TVOptionCard: (props: MockCardProps) => MockOptionCard(props),
 }));
 
 const openSheet = async (
@@ -61,6 +69,7 @@ const openSheet = async (
   onSelect = (value: string) => {
     mockCalls.push(`select ${value}`);
   },
+  cardSize: { cardWidth?: number; cardHeight?: number } = {},
 ) => {
   const { result } = await renderHook(() => useTVOptionModal());
   await act(async () => {
@@ -72,6 +81,7 @@ const openSheet = async (
       ],
       onSelect,
       deferApplyUntilDismissed,
+      ...cardSize,
     });
   });
   // The app reads its atoms from this store, through the provider at its root.
@@ -168,5 +178,24 @@ describe("TV option sheet", () => {
       "choice failed",
     );
     expect(mockCalls).toEqual(["back"]);
+  });
+
+  // A quality's name can be a sentence, which the usual card cuts short.
+  test("gives its cards the size the caller asks for", async () => {
+    await openSheet(false, undefined, { cardWidth: 190, cardHeight: 100 });
+
+    expect(screen.getByTestId("card-French")).toHaveStyle({
+      width: scaleSize(190),
+      height: scaleSize(100),
+    });
+  });
+
+  test("keeps the usual card size when the caller names none", async () => {
+    await openSheet(false);
+
+    expect(screen.getByTestId("card-French")).toHaveStyle({
+      width: scaleSize(160),
+      height: scaleSize(75),
+    });
   });
 });
