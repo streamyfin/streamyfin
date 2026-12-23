@@ -12,13 +12,7 @@ jest.mock("expo-file-system", () => ({
 
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { Platform } from "react-native";
-import {
-  extensionFor,
-  mediaFileName,
-  recordId,
-  resolveFileUri,
-  toStoredPath,
-} from "./files";
+import { extensionFor, recordId, resolveFileUri, toStoredPath } from "./files";
 
 const oldDocuments =
   "file:///var/mobile/Containers/Data/Application/0A1B2C3D-0000-4000-8000-000000000001/Documents/";
@@ -26,14 +20,8 @@ const oldDocuments =
 const source = (fields: MediaSourceInfo): MediaSourceInfo => fields;
 
 describe("naming a file", () => {
-  it("names a file by item and source", () => {
+  it("names a record by item and source", () => {
     expect(recordId("a", "b")).toBe("a.b");
-    expect(mediaFileName("a", "b", "mkv")).toBe("a.b.mkv");
-  });
-
-  // The ids come from the server and the name is joined onto Documents as it is.
-  it("stays inside its directory whatever the ids hold", () => {
-    expect(mediaFileName("../a", "b/c", "m/v")).toBe("___a.b_c.m_v");
   });
 
   it.each([

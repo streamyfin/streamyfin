@@ -161,7 +161,15 @@ export function getDownloadsDatabase(): DownloadsDatabase {
  * PERFORMANCE: Updates cache and invalidates derived caches
  */
 export function saveDownloadsDatabase(db: DownloadsDatabase): void {
-  storage.set(DOWNLOADS_DATABASE_KEY, JSON.stringify(db));
+  try {
+    storage.set(DOWNLOADS_DATABASE_KEY, JSON.stringify(db));
+  } catch (error) {
+    // The writers changed the cached copy already: read it from storage again,
+    // or the next save would write what this one could not. The items array and
+    // the index still hold what is stored.
+    cachedDb = null;
+    throw error;
+  }
   // Update the cache with the new database
   cachedDb = db;
   // Invalidate derived caches (items array and index)
@@ -224,8 +232,12 @@ export function getDownloadedItemById(id: string): DownloadedItem | undefined {
 
 /**
  * Add a downloaded item to the database
+ * Returns the entry it took the place of, undefined when there was none
  */
-export function addDownloadedItem(item: DownloadedItem): void {
+export function addDownloadedItem(
+  item: DownloadedItem,
+): DownloadedItem | undefined {
+  let replaced: DownloadedItem | undefined;
   const db = getDownloadsDatabase();
   const baseItem = item.item;
   // A download that finishes after an update still carries the paths and the labels it was
@@ -234,6 +246,7 @@ export function addDownloadedItem(item: DownloadedItem): void {
   withSubtitlesOfTheOriginal(item);
 
   if (baseItem.Type === "Movie" && baseItem.Id) {
+    replaced = db.movies[baseItem.Id];
     db.movies[baseItem.Id] = item;
   } else if (
     baseItem.Type === "Episode" &&
@@ -265,15 +278,17 @@ export function addDownloadedItem(item: DownloadedItem): void {
     }
 
     // Add episode
-    const episodeNumber = baseItem.IndexNumber;
-    db.series[baseItem.SeriesId].seasons[seasonNumber].episodes[episodeNumber] =
-      item;
+    const { episodes } = db.series[baseItem.SeriesId].seasons[seasonNumber];
+    replaced = episodes[baseItem.IndexNumber];
+    episodes[baseItem.IndexNumber] = item;
   } else if (baseItem.Id) {
     if (!db.other) db.other = {};
+    replaced = db.other[baseItem.Id];
     db.other[baseItem.Id] = item;
   }
 
   saveDownloadsDatabase(db);
+  return replaced;
 }
 
 /**
