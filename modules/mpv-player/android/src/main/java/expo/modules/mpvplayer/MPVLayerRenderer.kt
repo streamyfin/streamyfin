@@ -1345,6 +1345,8 @@ class MPVLayerRenderer(
             "paused-for-cache" -> {
                 if (value != _isLoading) {
                     _isLoading = value
+                    // Playback goes on after a stall: its first time-pos skips the throttle.
+                    if (!value) lastProgressUpdateTime = 0L
                     mainHandler.post { delegate?.onLoadingChanged(value) }
                 }
             }
@@ -1478,6 +1480,8 @@ class MPVLayerRenderer(
                 val cache = cachedCacheSeconds
                 val wasLoading = _isLoading
                 _isSeeking = false
+                // The first time-pos after a start or a seek skips the throttle.
+                lastProgressUpdateTime = 0L
                 activeSeekReportRequestId = null
                 _isLoading = false
                 // Paused seeks may have no further time-pos notification.
