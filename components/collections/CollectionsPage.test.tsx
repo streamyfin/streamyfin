@@ -31,7 +31,6 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
-import { ALL_OPTION, MATCH_ALL_OPTION } from "@/utils/library/librarySheet";
 import { scaleSize } from "@/utils/scaleSize";
 
 // The app's language, which a spec can switch.
@@ -127,6 +126,15 @@ afterEach(() => {
   mockWindowWidth = 1552;
   mockLanguage = SPEC_LANGUAGE;
 });
+
+/** Presses a card of the TV sheet that was opened last, as the sheet does. */
+const pressCard = (label: string) => {
+  const { options, onSelect } = mockShowOptions.mock.lastCall![0];
+  const card = options.find(
+    (option: { label: string }) => option.label === label,
+  );
+  return act(async () => onSelect(card.value));
+};
 
 /** The page over a server that answers its lists of items already. */
 const renderPage = async (
@@ -380,9 +388,7 @@ test("offers to match all in the TV genres and tags", async () => {
     ["tags", ["genres", "tags"]],
   ] as const) {
     await fireEvent.press(screen.getByText(`library.filters.${filter}`));
-    await act(async () =>
-      mockShowOptions.mock.lastCall?.[0].onSelect(MATCH_ALL_OPTION),
-    );
+    await pressCard("library.filters.match_all");
     expect(store.get(matchAllAtom)).toEqual(expected);
   }
 });
@@ -433,19 +439,15 @@ test.each([
   ).toHaveLength(1);
 });
 
-test("opens each TV filter on its picks, after all", async () => {
+const renderTVContent = async (
+  genres: string[],
+  seedStore?: (store: PerfStore) => void,
+) => {
   stubReactNative({ OS: "ios", isTV: true });
-  const { Wrapper } = createPerfWrapper((store) => {
-    store.set(genreFilterAtom, ["Drama"]);
-    store.set(sortOrderAtom, [SortOrderOption.Descending]);
-  });
+  const { Wrapper, getStore } = createPerfWrapper(seedStore);
   await render(
     <TVCollectionContent
-      filterOptions={{
-        genres: ["Action", "Comedy", "Drama"],
-        years: ["2021"],
-        tags: [],
-      }}
+      filterOptions={{ genres, years: ["2021"], tags: [] }}
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
@@ -460,26 +462,56 @@ test("opens each TV filter on its picks, after all", async () => {
     />,
     { wrapper: Wrapper },
   );
+  return getStore();
+};
+
+test("opens each TV filter on its picks, after all", async () => {
+  await renderTVContent(["Action", "Comedy", "Drama"], (store) => {
+    store.set(genreFilterAtom, ["Drama"]);
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+  });
   const offered = async (filter: string) => {
     await fireEvent.press(screen.getByText(filter));
     return mockShowOptions.mock.lastCall?.[0].options.map(
-      (option: { value: string }) => option.value,
+      (option: { label: string }) => option.label,
     );
   };
 
   expect(await offered("library.filters.genres")).toEqual([
-    ALL_OPTION,
-    MATCH_ALL_OPTION,
+    "library.filters.all",
+    "library.filters.match_all",
     "Drama",
     "Action",
     "Comedy",
   ]);
-  expect(await offered("library.filters.years")).toEqual([ALL_OPTION, "2021"]);
+  expect(await offered("library.filters.years")).toEqual([
+    "library.filters.all",
+    "2021",
+  ]);
   expect(await offered("library.filters.sort_order")).toEqual([
-    SortOrderOption.Descending,
-    SortOrderOption.Ascending,
+    "Descending",
+    "Ascending",
   ]);
 });
+
+// The server can name a genre anything, the app's own names for the cards in
+// front of the genres included.
+test.each(["__all__", "__match_all__", "matchAll"])(
+  "picks a TV genre named %s like any other",
+  async (name) => {
+    const store = await renderTVContent(["Drama", name]);
+    await fireEvent.press(screen.getByText("library.filters.genres"));
+    await pressCard(name);
+
+    expect(store.get(genreFilterAtom)).toEqual([name]);
+    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(screen.getByText("1 selected")).toBeTruthy();
+
+    await fireEvent.press(screen.getByText("library.filters.genres"));
+    await pressCard("library.filters.all");
+    expect(store.get(genreFilterAtom)).toEqual([]);
+  },
+);
 
 test.each([
   ["genres", ["Drama", "Comedy"]],

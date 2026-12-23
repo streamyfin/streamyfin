@@ -27,18 +27,21 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
+  FilterByOption,
+  FilterByPreferenceAtom,
+  filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
   genrePreferenceAtom,
   matchAllAtom,
   matchAllPreferenceAtom,
+  officialRatingPreferenceAtom,
   tagPreferenceAtom,
   tagsFilterAtom,
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
-import { ALL_OPTION, MATCH_ALL_OPTION } from "@/utils/library/librarySheet";
 import { writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { scaleSize } from "@/utils/scaleSize";
@@ -488,6 +491,10 @@ test("asks once for a phone list's picks and how they combine", async () => {
   });
 });
 
+/** A group of the TV sheet that was opened last. */
+const sheetGroup = (key: string) =>
+  mockOpenSheet.mock.lastCall?.[0].groups.find((group) => group.key === key);
+
 test("matches all the genres of a TV library from the card after all", async () => {
   stubReactNative({ OS: "ios", isTV: true });
   createStore().set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Comedy"] });
@@ -495,14 +502,12 @@ test("matches all the genres of a TV library from the card after all", async () 
   await screen.findByText("Show 2");
 
   await fireEvent.press(screen.getByText("library.filters.title_count"));
-  const genres = mockOpenSheet.mock.lastCall?.[0].groups.find(
-    ({ key }) => key === "genres",
-  );
-  expect(genres?.options.slice(0, 2)).toEqual([
-    expect.objectContaining({ value: ALL_OPTION, selected: false }),
-    expect.objectContaining({ value: MATCH_ALL_OPTION, selected: false }),
+  const settings = sheetGroup("genres")?.settings;
+  expect(settings).toEqual([
+    expect.objectContaining({ key: "all", selected: false }),
+    expect.objectContaining({ key: "matchAll", selected: false }),
   ]);
-  await act(async () => genres?.onSelect(MATCH_ALL_OPTION));
+  await act(async () => settings?.[1].onSelect());
 
   await waitFor(() => expect(screen.queryByText("Show 2")).toBeNull());
   expect(await screen.findByText("Show 1")).toBeTruthy();
@@ -511,6 +516,62 @@ test("matches all the genres of a TV library from the card after all", async () 
   expect(store.get(matchAllPreferenceAtom)).toEqual({
     [LIBRARY_ID]: ["genres"],
   });
+});
+
+// The server can name a genre or a rating anything, the app's own names for the
+// cards in front of them included.
+const NAMES_OF_CARDS = ["__all__", "__match_all__", "matchAll"];
+
+test.each(NAMES_OF_CARDS)(
+  "picks a TV genre named %s like any other",
+  async (name) => {
+    stubReactNative({ OS: "android", isTV: true });
+    const { api, client, store } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText("Show 1");
+    api.mock
+      .onGet(/\/Items\/Filters2?\?/)
+      .reply(200, { Genres: ["Drama", name] });
+    await act(async () => client.invalidateQueries({ queryKey: ["filters"] }));
+
+    await fireEvent.press(screen.getByText("library.filters.title"));
+    await act(async () => sheetGroup("genres")?.onSelect(name));
+
+    expect(store.get(genreFilterAtom)).toEqual([name]);
+    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(
+      await screen.findByText(`library.filters.genres: ${name}`),
+    ).toBeTruthy();
+  },
+);
+
+test.each(NAMES_OF_CARDS)(
+  "shows a TV library's rating named %s in the toolbar",
+  async (name) => {
+    stubReactNative({ OS: "android", isTV: true });
+    createStore().set(officialRatingPreferenceAtom, { [LIBRARY_ID]: [name] });
+    await renderLibrary(LIBRARY_ID, shows(1));
+
+    expect(
+      await screen.findByText(`library.filters.official_ratings: ${name}`),
+    ).toBeTruthy();
+  },
+);
+
+// The page puts back what is saved each time it regains the focus.
+test("forgets what a TV library is filtered by with the card for all", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  createStore().set(FilterByPreferenceAtom, {
+    [LIBRARY_ID]: FilterByOption.IsUnplayed,
+  });
+  const { store } = await renderLibrary(LIBRARY_ID, shows(1));
+  await screen.findByText("Show 1");
+  expect(store.get(filterByAtom)).toEqual([FilterByOption.IsUnplayed]);
+
+  await fireEvent.press(screen.getByText("library.filters.title_count"));
+  await act(async () => sheetGroup("filterBy")?.settings?.[0].onSelect());
+
+  expect(store.get(filterByAtom)).toEqual([]);
+  expect(store.get(FilterByPreferenceAtom)[LIBRARY_ID]).toBeUndefined();
 });
 
 test("opens a library the way its picks were last combined", async () => {
