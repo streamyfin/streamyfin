@@ -318,15 +318,28 @@ describe("swipes", () => {
 });
 
 // iOS reads what starts higher first: a shorter cross came after the title.
-test("every button is as tall as the row, to be read from left to right", async () => {
-  loadTrack();
-  await bar();
+test.each([
+  ["docked", undefined, MINI_PLAYER_ROW_HEIGHT],
+  ["beside an iPad's tabs", 59, 59],
+])(
+  "every button is as tall as the row, to be read from left to right: %s",
+  async (_label, rowHeight, height) => {
+    loadTrack();
+    await render(<MiniPlayerBar rowHeight={rowHeight} />, {
+      wrapper: QueryWrapper,
+    });
 
-  for (const { props } of screen.getAllByRole("button")) {
-    const { height } = StyleSheet.flatten(props.style);
-    expect([MINI_PLAYER_ROW_HEIGHT, "100%"]).toContain(height);
-  }
-});
+    const row = screen.getByTestId("mini-player-row");
+    expect(StyleSheet.flatten(row.props.style).height).toBe(height);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.length).toBeGreaterThan(2);
+    for (const { props } of buttons) {
+      expect([height, "100%"]).toContain(
+        StyleSheet.flatten(props.style).height,
+      );
+    }
+  },
+);
 
 test("a second of playback draws the line again, not the row", async () => {
   loadTrack({ AlbumId: "a1", AlbumPrimaryImageTag: "tag" });

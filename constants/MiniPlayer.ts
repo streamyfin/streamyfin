@@ -10,9 +10,10 @@ export const MINI_PLAYER_HEIGHT =
   MINI_PLAYER_PROGRESS_HEIGHT + MINI_PLAYER_ROW_HEIGHT;
 
 /**
- * An iPad has its tabs at the top, so nothing holds the bar at the bottom: it
- * floats there, centered, no wider than a hand reaches across. A narrow window
- * has them at the bottom and the bar docks to them, as on a phone.
+ * With an iPad's tabs at the top nothing holds the bar at the bottom: it
+ * floats there, centered, no wider than a hand reaches across. The app keeps
+ * them at the bottom, where the bar docks to them as on a phone: this is for a
+ * build or a Mac where they stay at the top.
  */
 export const MINI_PLAYER_PAD_WIDTH = 560;
 export const MINI_PLAYER_PAD_BOTTOM = 28;
@@ -22,6 +23,8 @@ export const MINI_PLAYER_PAD_RADIUS = 16;
  * bottom, at least: they take 52 or more, a home indicator read late 20.
  */
 export const MINI_PLAYER_PAD_TABS_MIN_HEIGHT = 40;
+/** Beside a couched iPad's tabs from iPadOS 26: the height of their capsule. */
+export const MINI_PLAYER_BESIDE_HEIGHT = 62;
 /** What a window narrower than the bar keeps on each side of it. */
 export const MINI_PLAYER_PAD_SIDE_MARGIN = 16;
 
