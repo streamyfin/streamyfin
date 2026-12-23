@@ -497,6 +497,14 @@ describe("a download that was running when the app was killed", () => {
     expect(app.cards).toEqual([["movie", "queued"]]);
   });
 
+  // It says how a cut file is recognised, and the next response can be another kind.
+  it("forgets whether the dead transfer's response had a length", async () => {
+    const app = await relaunch([lost("movie", { hasContentLength: false })]);
+
+    expect(app.record("movie")?.taskId).toBe(9);
+    expect(app.record("movie")?.hasContentLength).toBeUndefined();
+  });
+
   it("goes back in the queue in the order the downloads were started", async () => {
     const app = await relaunch([
       lost("first"),

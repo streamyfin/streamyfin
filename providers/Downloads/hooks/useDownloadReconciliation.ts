@@ -130,10 +130,12 @@ async function reEnqueue(
   try {
     const destinationPath = uriToFilePath(pendingDownloadFileUri(record));
     // The task of the earlier transfer is gone. With its id left here, a cancel would aim at it
-    // and leave the download in the queue. Written first: native can start before it answers.
+    // and leave the download in the queue. What its response said of its length goes too: a cut
+    // file is judged by it. Written first: native can start before it answers.
     updatePendingDownload(record.itemId, {
       status: "queued",
       taskId: undefined,
+      hasContentLength: undefined,
     });
     const taskId = await BackgroundDownloader.enqueueDownload(
       record.inputUrl,
