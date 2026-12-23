@@ -11,6 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { AppState } from "react-native";
+import { ORIGINAL_BITRATE_VALUE } from "@/constants/Bitrate";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
@@ -683,13 +684,18 @@ const mount = async () => {
   return view;
 };
 
-const play = (itemId: string) =>
-  player.presentFromRequest({ itemId, offline: false });
+type PlayExtras = Pick<
+  Parameters<typeof player.presentFromRequest>[0],
+  "bitrateValue"
+>;
+
+const play = (itemId: string, extras?: PlayExtras) =>
+  player.presentFromRequest({ itemId, offline: false, ...extras });
 
 /** Opens the player on an item and lets its stream load. */
-const open = async (itemId: string) => {
+const open = async (itemId: string, extras?: PlayExtras) => {
   await act(async () => {
-    await play(itemId);
+    await play(itemId, extras);
   });
   await settle();
   await act(async () =>
@@ -1478,54 +1484,61 @@ describe("a picked subtitle the stream does not list", () => {
     ).not.toHaveBeenCalled();
   });
 
-  // Left out of the stream, 3 is no new subtitle: the one downloaded is 5.
-  test("is not taken for the subtitle just downloaded to the server", async () => {
-    const plain = { ...mockRemoteSubtitles };
-    mockRemoteSubtitles.searchAsync = async () => [
-      { id: "found", language: "fre" },
-    ];
-    mockRemoteSubtitles.downloadAsync = async () => ({ type: "server" });
-    api.mock.resetHandlers();
-    api.mock.onGet(/\/Items\/item-1/).reply(200, {
-      Id: "item-1",
-      MediaSources: [
-        {
-          Id: "source-item-1",
-          MediaStreams: [3, 4, 5].map((Index) => ({
-            Type: "Subtitle",
-            Index,
-            Language: "fre",
-          })),
-        },
-      ],
-    });
-    api.mock.onAny().reply(200, {});
-    try {
-      await mount();
-      await open("item-1");
-      await act(async () =>
-        mockNative.emit("onSubtitleSearchRequested", { language: "fre" }),
-      );
-      await settle();
-      jest.useFakeTimers();
-      await act(async () =>
-        mockNative.emit("onSubtitleDownloadRequested", {
-          resultId: "found",
-          positionSec: 60,
-        }),
-      );
-      await settle();
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(1_500);
+  // Only a forced original leaves 3 out while the file still has it. At any other
+  // quality it is gone, and the server gives its index to the file just downloaded.
+  test.each([
+    ["a forced original", ORIGINAL_BITRATE_VALUE, [3, 4, 5], 5],
+    ["another quality", 4_000_000, [3, 4], 3],
+  ] as const)(
+    "under %s, the subtitle downloaded to the server is picked",
+    async (_, bitrateValue, onServer, picked) => {
+      const plain = { ...mockRemoteSubtitles };
+      mockRemoteSubtitles.searchAsync = async () => [
+        { id: "found", language: "fre" },
+      ];
+      mockRemoteSubtitles.downloadAsync = async () => ({ type: "server" });
+      api.mock.resetHandlers();
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        MediaSources: [
+          {
+            Id: "source-item-1",
+            MediaStreams: onServer.map((Index) => ({
+              Type: "Subtitle",
+              Index,
+              Language: "fre",
+            })),
+          },
+        ],
       });
-      await settle();
+      api.mock.onAny().reply(200, {});
+      try {
+        await mount();
+        await open("item-1", { bitrateValue });
+        await act(async () =>
+          mockNative.emit("onSubtitleSearchRequested", { language: "fre" }),
+        );
+        await settle();
+        jest.useFakeTimers();
+        await act(async () =>
+          mockNative.emit("onSubtitleDownloadRequested", {
+            resultId: "found",
+            positionSec: 60,
+          }),
+        );
+        await settle();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1_500);
+        });
+        await settle();
 
-      expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(5);
-    } finally {
-      jest.useRealTimers();
-      Object.assign(mockRemoteSubtitles, plain);
-    }
-  });
+        expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(picked);
+      } finally {
+        jest.useRealTimers();
+        Object.assign(mockRemoteSubtitles, plain);
+      }
+    },
+  );
 
   test("counts as off for subtitles on mute", async () => {
     const sidecar = "file:///cache/subtitles/4.srt";

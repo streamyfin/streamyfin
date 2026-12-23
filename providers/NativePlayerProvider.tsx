@@ -2410,14 +2410,16 @@ const NativePlayerProviderInner: React.FC<{
       session: NativeSession,
       result: SubtitleSearchResult,
     ): Promise<number | undefined> => {
-      // A forced original leaves out the subtitles it cannot draw: the item's
-      // own version still lists them, and they are not new.
       const { mediaSource } = session.stream;
+      // A forced original leaves out the subtitles it cannot draw: the item's
+      // own version still lists them, and they are not new. At any other
+      // quality the stream lists them all, and the item can be out of date.
+      const itemSource =
+        session.bitrateValue === ORIGINAL_BITRATE_VALUE
+          ? session.item.MediaSources?.find((s) => s.Id === mediaSource.Id)
+          : undefined;
       const before = new Set(
-        [
-          mediaSource,
-          session.item.MediaSources?.find((s) => s.Id === mediaSource.Id),
-        ].flatMap(
+        [mediaSource, itemSource].flatMap(
           (source) =>
             source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(
               (s) => s.Index,
