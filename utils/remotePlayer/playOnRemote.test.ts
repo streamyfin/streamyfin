@@ -1098,6 +1098,37 @@ describe("a send where the panel fits", () => {
     },
   );
 
+  // The press finds a send on its way and leaves the screen to it.
+  test.each([
+    ["the remote opens once the TV took the film", false, 1],
+    ["not over a player opened meanwhile", true, 0],
+  ] as const)(
+    "the panel asked back by a press during the send: %s",
+    async (_label, playerUp, screens) => {
+      closedPanel();
+      const { resolveMaxStreamingBitrate } = jest.requireMock(
+        "@/utils/jellyfin/maxStreamingBitrate",
+      );
+      jest
+        .mocked(resolveMaxStreamingBitrate)
+        .mockImplementationOnce(async () => {
+          store.set(playerPanelPinnedAtom, true);
+          mockPlayer.presentedAnswer = playerUp;
+          return 30_000_000;
+        });
+
+      await expect(
+        playOnRemote(deps(), play, livingRoom, fresh),
+      ).resolves.toEqual({ status: "loaded" });
+
+      expect(mockPlayer.remotePresented).toHaveLength(screens);
+      expect(store.get(remotePlayAtom)).toMatchObject({ loaded: true });
+      expect(store.get(remotePlayAtom)?.noScreen).toBe(
+        playerUp ? true : undefined,
+      );
+    },
+  );
+
   // No screen to say it on: the caller does, as for a screen that did not open.
   test("the panel closed, a load the TV does not start is the caller's to say", async () => {
     closedPanel();

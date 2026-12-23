@@ -22,6 +22,7 @@ import type {
   RemoteLoadResult,
   RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import { isNativePlayerPresented } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import {
   showRemotePlayerFailure,
   updateRemotePlayerTint,
@@ -31,7 +32,10 @@ import type {
   RemotePlayerTint,
 } from "@/modules/mpv-player/src/RemotePlayerPresentation.types";
 import { userAtom } from "@/utils/atoms/api";
-import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
+import {
+  playerOpensByItselfAtom,
+  playerPanelPinnedAtom,
+} from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, type Settings } from "@/utils/atoms/settings";
 import { type BitrateRequest, liveTvBitrateRequest } from "@/utils/bitrate";
@@ -490,6 +494,24 @@ export const playOnRemote = async (
       return failed(message);
     }
     if (result.outcome !== "loaded") return givenUp();
+    // A press asked for the panel meanwhile, and left the screen to this send.
+    if (
+      !screenUp &&
+      send === sends &&
+      deps.store.get(playerPanelPinnedAtom) &&
+      !isNativePlayerPresented()
+    ) {
+      try {
+        await openRemoteScreen(deps.store, {
+          ...shown,
+          tint: shownTint?.send === send ? shownTint.tint : config.tint,
+        });
+        screenUp = true;
+      } catch (error) {
+        // The TV plays all the same: the mini player opens it.
+        logAndCaptureError("The remote player did not open", error);
+      }
+    }
     if (send === sends) {
       deps.store.set(remotePlayAtom, {
         play,
