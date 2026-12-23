@@ -219,8 +219,8 @@ class NativePlayerSession(
                 newEngine.delegate = viewModel
                 viewModel.engine = newEngine
                 viewModel.applyCapabilities(pictureInPictureSupported = isPiPSupported(), allowCast = config.ui.allowCast)
-                // The engine may wait for the previous renderer before it applies the config: the Cast sheet, open
-                // from now on, and the player's own texts take their strings from here.
+                // The Cast sheet, open from now on, and the player's own texts take their strings from here: the
+                // config is applied further down, once its listeners are set.
                 viewModel.uiOptions = config.ui
                 viewModel.strings = PlayerStrings(config.ui.strings)
                 followCastIfAllowed(activity)
@@ -270,6 +270,9 @@ class NativePlayerSession(
 
                 // Setup Overlay Views on MainActivity
                 setupOverlay(activity, config, isTv)
+                // Before the promise answers: JS then sends what it learns next (next episode, episode list,
+                // segments, SyncPlay group), and a config applied once the engine started erased it.
+                viewModel.apply(config)
                 // A replacement that disabled PiP must not take over a window it never asked for.
                 if (config.ui.allowPip) PendingPictureInPictureExit.cancel(activity)
 
@@ -281,10 +284,9 @@ class NativePlayerSession(
                         rendering?.attachSurfaceView(sv)
                         syncSurfaceSize()
                     }
+                    // A load that came meanwhile has applied its config already: only its stream waited.
                     val configToLoad = pendingConfig ?: config
                     pendingConfig = null
-                    viewModel.apply(configToLoad)
-                    followCastIfAllowed(activity)
                     startStream(configToLoad)
                 }
 
@@ -775,13 +777,12 @@ class NativePlayerSession(
     }
 
     // MARK: - In-Place Stream Swap (load)
+    /** [onApplied] runs on main once the config is applied: what JS sends for the new item must come after it. */
     fun load(config: PlayerPresentConfigRecord, onApplied: () -> Unit = {}) {
         // Setup and renderer startup use the same queue to assign the host and consume pendingConfig.
         runOnMain {
-            val activity = hostActivity
-            if (!rendererStarted) {
-                pendingConfig = config
-            } else {
+            // A closed player has nothing to apply it to, but JS still waits for its answer.
+            if (!isDismissing) {
                 // apply() fires onPlaybackStateSync; with playbackStarted still
                 // true from the previous stream and isPlaying false, that sync
                 // would clear FLAG_KEEP_SCREEN_ON while the replacement stream
@@ -793,11 +794,12 @@ class NativePlayerSession(
                 pipActionsPlaying = null
                 viewModel.prepareForReload()
                 viewModel.apply(config)
-                followCastIfAllowed(activity)
+                followCastIfAllowed(hostActivity)
+                // Keeps the config in pendingConfig until the renderer and its surface are there.
                 startStream(config)
             }
+            onApplied()
         }
-        onApplied()
     }
 
     private fun startStream(config: PlayerPresentConfigRecord) {
