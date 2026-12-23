@@ -24,8 +24,8 @@ export const stepFrom = (
 ): number | null => {
   const current = value ?? min;
   if (direction > 0 ? current >= max : current <= min) return null;
-  const next = Math.min(max, Math.max(min, current + direction * step));
-  return tidy(next, step);
+  const next = tidy(current + direction * step, step);
+  return Math.min(max, Math.max(min, next));
 };
 
 /**
@@ -43,8 +43,8 @@ export const stepValues = (
   );
   if (values[count] < max) values.push(max);
   if (current === undefined) return values;
-  const onStep = tidy(current, step);
-  return values.includes(onStep)
-    ? values.map((value) => (value === onStep ? current : value))
+  const isCurrent = (value: number) => Math.abs(value - current) < 1e-9;
+  return values.some(isCurrent)
+    ? values.map((value) => (isCurrent(value) ? current : value))
     : [...values, current].sort((a, b) => a - b);
 };
