@@ -70,6 +70,16 @@ class QueueRulesTest {
     }
   }
 
+  // The transfer reports a web page sent in place of the file with the status it came with.
+  @Test
+  fun `a page in place of the file is counted and keeps the bytes`() {
+    for (failure in listOf(http(200), http(206))) {
+      val waiting = failed(managed(), failure, keptBytes = 100)!!
+      assertEquals("$failure", listOf(1L, 100L), listOf(waiting.attempts.toLong(), waiting.keptBytes))
+      assertNull("$failure", failed(managed().copy(attempts = 5), failure))
+    }
+  }
+
   @Test
   fun `an original fails at the sixth break without progress`() {
     assertNotNull(failed(managed().copy(attempts = 4), INCOMPLETE))

@@ -4,6 +4,7 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -123,6 +124,13 @@ internal class FileTransfer(
       )
     }
     val body = response.body ?: throw BrokenConnection(IOException("No response body"))
+    // The sign-in of a proxy or of a public Wi-Fi: neither the file nor proof that it changed.
+    if (isWebPage(body.contentType())) {
+      return failed(
+        TransferFailure(TransferFailure.Kind.HTTP, response.code),
+        "The server sent a web page instead of the file"
+      )
+    }
     if (kept == null) {
       if (response.code == 206) {
         return failed(TransferFailure.OTHER, "Unexpected partial response")
@@ -142,6 +150,9 @@ internal class FileTransfer(
     }
     return write(input, partial.append(), kept.bytes, totalBytes)
   }
+
+  private fun isWebPage(type: MediaType?) =
+    type != null && "${type.type}/${type.subtype}" in WEB_PAGES
 
   private fun isResumable(response: Response, totalBytes: Long) =
     !request.transcoded && totalBytes > 0 && response.header("Accept-Ranges") == "bytes"
@@ -236,6 +247,7 @@ internal class FileTransfer(
   private companion object {
     const val BUFFER_BYTES = 8192
     const val PROGRESS_INTERVAL_NS = 500_000_000L
+    val WEB_PAGES = setOf("text/html", "application/xhtml+xml")
     val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
   }
 }

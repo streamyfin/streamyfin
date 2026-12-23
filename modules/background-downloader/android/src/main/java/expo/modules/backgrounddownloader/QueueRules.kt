@@ -28,7 +28,8 @@ internal object QueueRules {
       when {
         status == 416 -> Rule.RESTART
         status in WAIT_STATUSES -> Rule.WAIT
-        status >= 500 -> Rule.COUNT
+        // A success that failed: a web page came in place of the file.
+        status >= 500 || status in 200..299 -> Rule.COUNT
         else -> Rule.FAIL
       }
     }

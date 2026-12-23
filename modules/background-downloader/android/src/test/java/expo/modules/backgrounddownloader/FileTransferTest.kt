@@ -218,6 +218,42 @@ class FileTransferTest {
     assertFailed(TransferFailure(TransferFailure.Kind.HTTP, 503), 200_000, transfer().run())
   }
 
+  private fun page(type: String, status: Int = 200) = MockResponse().setResponseCode(status)
+    .setHeader("Content-Type", type).setHeader("Last-Modified", DATE).setBody("<html>Sign in</html>")
+
+  // The sign-in of a proxy or of a hotel's Wi-Fi, answered in place of the file.
+  @Test
+  fun aWebPageIsNeverTheFile() {
+    for (type in listOf("text/html", "Text/HTML; charset=utf-8", "application/xhtml+xml")) {
+      server.enqueue(page(type))
+      assertFailed(TransferFailure(TransferFailure.Kind.HTTP, 200), 0, transfer().run())
+      assertFalse(type, destination.exists())
+      assertFalse(type, part.exists())
+    }
+  }
+
+  @Test
+  fun aWebPageKeepsWhatAnEarlierTransferLeft() {
+    for (status in listOf(200, 206)) {
+      server.enqueue(page("text/html", status))
+      leftover(content.copyOf(200_000))
+      assertFailed(TransferFailure(TransferFailure.Kind.HTTP, status), 200_000, transfer().run())
+    }
+    serve()
+    assertEquals(TransferResult.Completed, transfer().run())
+    assertArrayEquals(content, destination.readBytes())
+  }
+
+  @Test
+  fun aTypeThatIsMissingOrNotAPageIsTheFile() {
+    for (type in listOf(null, "video/x-matroska", "application/octet-stream", "text/plain", "nonsense")) {
+      val response = MockResponse().setBody(Buffer().write(content))
+      server.enqueue(if (type == null) response else response.setHeader("Content-Type", type))
+      assertEquals("$type", TransferResult.Completed, transfer().run())
+      assertArrayEquals("$type", content, destination.readBytes())
+    }
+  }
+
   @Test
   fun aServerThatIsDownKeepsWhatAnEarlierTransferLeft() {
     val url = server.url("/Items/1/Download").toString()
