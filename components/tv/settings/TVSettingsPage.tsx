@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import { type ComponentType, Fragment, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
 import type { OptionSources } from "@/components/settings/rows/options";
@@ -6,10 +6,11 @@ import { cultureChoices } from "@/components/settings/sources";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { settingRowKey } from "@/utils/settings/layout";
+import { type KeylessRowId, settingRowKey } from "@/utils/settings/layout";
 import { pageOf, shownGroups, writesToProfile } from "@/utils/settings/pages";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
 import type { PageId } from "@/utils/settings/types";
+import type { TVRowPlacement } from "./rows/settingRowProps";
 import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
 import { TVSettingRowView } from "./rows/TVSettingRowView";
 import { TVSettingsSplit } from "./TVSettingsPanel";
@@ -19,6 +20,13 @@ interface PageProps {
   readonly page: PageId;
   /** The choices of the selects that name a source, but the languages of the profile. */
   readonly sources?: OptionSources;
+  /**
+   * What draws each row that has no setting. A component of its own, not one
+   * made in the page's render: that one would mount again, and lose the focus.
+   */
+  readonly pieces?: Partial<
+    Record<KeylessRowId, ComponentType<TVRowPlacement>>
+  >;
 }
 
 type Profile = Omit<SettingRowEnv, "syncPlay"> & {
@@ -67,6 +75,7 @@ export const TVSettingsPage = (props: PageProps) =>
 const PageBody = ({
   page,
   sources: given,
+  pieces,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
@@ -93,30 +102,42 @@ const PageBody = ({
     <TVSettingsSplit place={place}>
       <ScrollView {...rowsList}>
         <TVPageTitle text={title} />
-        {groups.map(({ group, rows }) => (
-          <Fragment key={group.id}>
-            {group.titleKey ? <TVGroupHeader text={t(group.titleKey)} /> : null}
-            {rows.map((row) => {
-              const key = settingRowKey(row);
-              if (key === null) {
-                throw new Error(`No TV page draws the "${row}" row yet.`);
-              }
-              return (
-                <TVSettingRowView
-                  key={key}
-                  settingKey={key}
-                  env={env}
-                  sources={sources}
-                  place={place}
-                  about={
-                    group.descriptionKey ? t(group.descriptionKey) : undefined
+        {groups.map(({ group, rows }) => {
+          const name = group.titleKey ? t(group.titleKey) : group.name;
+          return (
+            <Fragment key={group.id}>
+              {name ? <TVGroupHeader text={name} /> : null}
+              {rows.map((row) => {
+                const placement: TVRowPlacement = {
+                  about: group.descriptionKey
+                    ? t(group.descriptionKey)
+                    : undefined,
+                  preferred: row === first,
+                };
+                const key = settingRowKey(row);
+                if (key === null) {
+                  const Piece = pieces?.[row as KeylessRowId];
+                  if (!Piece) {
+                    throw new Error(
+                      `The ${page} page does not give its "${row}" row: pass it in its pieces.`,
+                    );
                   }
-                  preferred={row === first}
-                />
-              );
-            })}
-          </Fragment>
-        ))}
+                  return <Piece key={row} {...placement} />;
+                }
+                return (
+                  <TVSettingRowView
+                    key={key}
+                    settingKey={key}
+                    env={env}
+                    sources={sources}
+                    place={place}
+                    {...placement}
+                  />
+                );
+              })}
+            </Fragment>
+          );
+        })}
       </ScrollView>
     </TVSettingsSplit>
   );
