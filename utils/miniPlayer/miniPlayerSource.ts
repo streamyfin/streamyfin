@@ -19,6 +19,8 @@ export interface MiniPlayerSource {
   /** The cross that stops playback and puts the bar away. */
   showsClose: boolean;
   swipeDownStops: boolean;
+  /** A swipe on the title goes to another track. */
+  swipesTracks: boolean;
 }
 
 const TV_PLAYS: readonly RemotePlaybackState["phase"][] = [
@@ -48,6 +50,7 @@ export const miniPlayerSource = ({
       onTv: true,
       showsClose: false,
       swipeDownStops: false,
+      swipesTracks: false,
     };
   }
   if (!hasAudio) return null;
@@ -60,5 +63,6 @@ export const miniPlayerSource = ({
     // everyone in the room.
     showsClose: !onTv,
     swipeDownStops: !onTv,
+    swipesTracks: !hasBook,
   };
 };

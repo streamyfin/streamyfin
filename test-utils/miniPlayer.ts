@@ -1,8 +1,10 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   NO_REMOTE_PLAYBACK,
   NO_REMOTE_TARGET,
   type RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import type { RepeatMode } from "@/utils/audio/queue";
 import { type AudiobookChapter, bookFromParts } from "@/utils/audiobooks/books";
 import {
   castDoubleModule,
@@ -31,6 +33,9 @@ const nothingPlaying = () => ({
   live: true,
   position: 0,
   duration: 0,
+  entries: [] as { key: string; item: BaseItemDto }[],
+  index: 0,
+  repeat: "off" as RepeatMode,
 });
 
 export const players = nothingPlaying();
@@ -82,6 +87,7 @@ export const disconnectTv = () => {
 /** The calls the bar makes, by player. */
 export const musicControls = {
   next: jest.fn(),
+  previous: jest.fn(),
   stop: jest.fn(),
   togglePlayPause: jest.fn(),
 };
@@ -94,6 +100,23 @@ export const bookControls = {
 export const loadTrack = (track: object = {}) => {
   resetPlayers();
   players.track = { Id: "t1", Name: "Song", ...track };
+};
+
+/** A queue of three tracks, "One", "Two" and "Three", each by an artist of its own. */
+export const loadQueue = (index = 1, repeat: RepeatMode = "off") => {
+  resetPlayers();
+  players.entries = ["One", "Two", "Three"].map((name) => ({
+    key: name,
+    item: { Id: name, Name: name, Artists: [`Artist of ${name}`] },
+  }));
+  playQueueAt(index);
+  players.repeat = repeat;
+};
+
+/** The session goes to this place of the queue. */
+export const playQueueAt = (index: number) => {
+  players.index = index;
+  players.track = players.entries[index].item;
 };
 
 export const loadBook = (part: object = {}) => {
@@ -144,6 +167,9 @@ const readSnapshot = () => ({
   output: players.output,
   live: players.live,
   durationSeconds: players.duration,
+  entries: players.entries,
+  index: players.index,
+  repeat: players.repeat,
 });
 let snapshot = readSnapshot();
 const positionListeners = new Set<(seconds: number) => void>();

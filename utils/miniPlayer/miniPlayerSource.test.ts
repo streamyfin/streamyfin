@@ -30,10 +30,20 @@ const source = (overrides: Partial<MiniPlayerSource>): MiniPlayerSource => ({
   onTv: false,
   showsClose: true,
   swipeDownStops: true,
+  swipesTracks: true,
   ...overrides,
 });
-const book = { kind: "book", secondButton: "skipBack" } as const;
-const film = source({ kind: "remoteVideo", secondButton: "skipBack", ...onTv });
+const book = {
+  kind: "book",
+  secondButton: "skipBack",
+  swipesTracks: false,
+} as const;
+const film = source({
+  kind: "remoteVideo",
+  secondButton: "skipBack",
+  swipesTracks: false,
+  ...onTv,
+});
 
 test.each<[string, Partial<MiniPlayerSourceInput>, MiniPlayerSource | null]>([
   ["nothing loaded shows no bar", {}, null],

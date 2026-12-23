@@ -99,7 +99,9 @@ export const upcomingEntries = <T>(
   return upcoming;
 };
 
-export const previousIndex = <T>(queue: AudioQueue<T>): number | null => {
+export const previousIndex = <T>(
+  queue: Pick<AudioQueue<T>, "entries" | "index" | "repeat">,
+): number | null => {
   if (queue.entries.length === 0) return null;
   if (queue.index > 0) return queue.index - 1;
   return queue.repeat === "all" ? queue.entries.length - 1 : null;

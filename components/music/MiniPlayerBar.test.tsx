@@ -5,26 +5,29 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { I18nManager, StyleSheet } from "react-native";
 import {
   MINI_PLAYER_ROW_HEIGHT,
   MINI_PLAYER_SWIPE_DISTANCE,
   MINI_PLAYER_TINT_TONES,
+  MINI_PLAYER_TRACK_SWIPE_DISTANCE,
   SPOKEN_PAUSE_DELAY_MS,
 } from "@/constants/MiniPlayer";
-import { endPan } from "@/test-utils/gestureHandler";
+import { endPan, endSidePan, moveSidePan } from "@/test-utils/gestureHandler";
 import {
   bookControls,
   castNativeModule,
   disconnectTv,
   loadBook,
   loadFilm,
+  loadQueue,
   loadTrack,
   movePosition,
   moveTv,
   musicControls,
   players,
   playOnTv,
+  playQueueAt,
   resetPlayers,
 } from "@/test-utils/miniPlayer";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -37,6 +40,19 @@ jest.mock(
   "react-native-gesture-handler",
   () => jest.requireActual("@/test-utils/gestureHandler").gestureHandlerModule,
 );
+// The title's way out or back, which a spec ends with `endSettle()`.
+const mockSettles: (() => void)[] = [];
+jest.mock("react-native-reanimated", () => ({
+  ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+  withTiming: (
+    to: number,
+    _config: unknown,
+    done?: (finished: boolean) => void,
+  ) => {
+    if (done) mockSettles.push(() => done(true));
+    return to;
+  },
+}));
 jest.mock(
   "@/providers/JellyfinProvider",
   () => jest.requireActual("@/test-utils/miniPlayer").jellyfinModule,
@@ -82,8 +98,14 @@ const button = (name: string) => screen.getByRole("button", { name });
 const chapters = (...names: string[]) =>
   names.map((title, index) => ({ title, start: index * 60 }));
 
+const endSettle = () =>
+  act(async () => {
+    for (const settle of mockSettles.splice(0)) settle();
+  });
+
 beforeEach(() => {
   resetPlayers();
+  mockSettles.length = 0;
   mockArtworkDraws = 0;
 });
 
@@ -315,6 +337,226 @@ describe("swipes", () => {
       expect(bookControls.stop).toHaveBeenCalledTimes(stops);
     },
   );
+});
+
+// The finger's own way, not the queue's: to the right is the next track.
+describe("a swipe on the title", () => {
+  const far = MINI_PLAYER_TRACK_SWIPE_DISTANCE + 1;
+  const swipe = (distance: number, velocity = 0) =>
+    act(async () => endSidePan(distance, velocity));
+  const drag = (distance: number) =>
+    act(async () => {
+      moveSidePan(distance);
+    });
+
+  test.each([
+    ["far to the right", far, 0, 1, 0],
+    ["a flick to the right", 20, 1001, 1, 0],
+    ["far to the left", -far, 0, 0, 1],
+    ["a flick to the left", -20, -1001, 0, 1],
+    ["a flick to the right, over before it is measured", 0, 1001, 1, 0],
+    ["a flick to the left, over before it is measured", 0, -1001, 0, 1],
+    ["short, to the right", far - 2, 0, 0, 0],
+    ["short, to the left", 2 - far, 0, 0, 0],
+    ["a flick back from where it went", 20, -1001, 0, 0],
+  ])("%s", async (_label, distance, velocity, nexts, previouses) => {
+    loadQueue();
+    await bar();
+    await swipe(distance, velocity);
+
+    expect(musicControls.next).toHaveBeenCalledTimes(nexts);
+    expect(musicControls.previous).toHaveBeenCalledTimes(previouses);
+    expect(openPlayerScreen).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["off", 0],
+    ["all", 1],
+  ] as const)(
+    "from the last track, repeat %s, to the right",
+    async (repeat, nexts) => {
+      loadQueue(2, repeat);
+      await bar();
+      await swipe(far);
+
+      expect(musicControls.next).toHaveBeenCalledTimes(nexts);
+    },
+  );
+
+  // The session's rule for the button: with no track before, it starts again.
+  test("from the first track, to the left, it starts again", async () => {
+    loadQueue(0);
+    await bar();
+    await swipe(-far);
+
+    expect(musicControls.previous).toHaveBeenCalledTimes(1);
+  });
+
+  test("music on a TV changes track too", async () => {
+    loadQueue();
+    playOnTv();
+    await bar();
+    await swipe(far);
+
+    expect(musicControls.next).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["a book", loadBook],
+    ["a film on the TV", loadFilm],
+  ])("%s stays where it is", async (_label, load) => {
+    load();
+    await bar();
+    await swipe(far);
+    await swipe(-far);
+
+    for (const control of [
+      ...Object.values(musicControls),
+      ...Object.values(bookControls),
+      castNativeModule.CastNative.seek,
+      openPlayerScreen,
+    ]) {
+      expect(control).not.toHaveBeenCalled();
+    }
+  });
+
+  // Seen on Android: with no pan to take the finger, lifting it opened the player.
+  test.each([
+    ["a book", loadBook],
+    ["a film on the TV", loadFilm],
+  ])("a swipe on the title of %s is not a press", async (_label, load) => {
+    load();
+    await bar();
+    let taken = false;
+    await act(async () => {
+      taken = moveSidePan(far);
+    });
+
+    expect(taken).toBe(true);
+  });
+
+  test("the next track follows a finger to the right", async () => {
+    loadQueue();
+    await bar();
+    await drag(30);
+
+    expect(screen.getByText("Two")).toBeTruthy();
+    expect(screen.getByText("Three")).toBeTruthy();
+    expect(screen.getByText("Artist of Three")).toBeTruthy();
+    expect(screen.queryByText("One")).toBeNull();
+  });
+
+  test("no other track is there before the finger takes a side", async () => {
+    loadQueue();
+    await bar();
+    await drag(0);
+
+    expect(screen.getByText("Two")).toBeTruthy();
+    expect(screen.queryByText("Three")).toBeNull();
+    expect(screen.queryByText("One")).toBeNull();
+  });
+
+  // Past three seconds the track starts again: nothing else is on its way.
+  test.each([
+    [1, true],
+    [10, false],
+  ])(
+    "at %i s, the track before follows a finger to the left: %s",
+    async (seconds, follows) => {
+      loadQueue();
+      await bar();
+      await act(async () => movePosition(seconds));
+      await drag(-30);
+
+      expect(screen.getByText("Two")).toBeTruthy();
+      expect(screen.queryByText("One") !== null).toBe(follows);
+      expect(screen.queryByText("Three")).toBeNull();
+    },
+  );
+
+  // A finger at 150 on a title 100 wide; with no next track, a third of the way.
+  test.each([
+    ["Two", 1, 30, 30],
+    ["Two", 1, 150, 100],
+    ["Three", 2, 30, 10],
+  ])(
+    "%s, at %i in the queue, under a finger at %i goes to %i",
+    async (title, index, finger, to) => {
+      loadQueue(index);
+      await bar();
+      await fireEvent(screen.getByText(title), "layout", {
+        nativeEvent: { layout: { width: 100 } },
+      });
+      await drag(finger);
+
+      expect(
+        StyleSheet.flatten(screen.getByText(title).parent?.props.style),
+      ).toEqual({ transform: [{ translateX: to }] });
+    },
+  );
+
+  test("a track alone does not go to itself, even when it repeats", async () => {
+    loadQueue(0, "all");
+    players.entries = players.entries.slice(0, 1);
+    await bar();
+    await swipe(far);
+
+    expect(musicControls.next).not.toHaveBeenCalled();
+  });
+
+  test("the title leaves with its own words, then the session's are there", async () => {
+    loadQueue();
+    await bar();
+    musicControls.next.mockImplementationOnce(() => playQueueAt(2));
+    await swipe(far);
+    await screen.rerender(<MiniPlayerBar />);
+    expect(screen.getByText("Two")).toBeTruthy();
+    expect(screen.getByText("Three")).toBeTruthy();
+
+    await endSettle();
+    expect(screen.queryByText("Two")).toBeNull();
+    expect(screen.getByText("Three")).toBeTruthy();
+  });
+
+  test("a screen reader changes track from the title", async () => {
+    loadQueue();
+    await bar();
+    const row = button("Two, Artist of Two");
+    expect(row.props.accessibilityActions).toEqual([
+      { name: "next", label: "music.next_track" },
+      { name: "previous", label: "music.previous_track" },
+    ]);
+    const ask = (actionName: string) =>
+      fireEvent(row, "accessibilityAction", { nativeEvent: { actionName } });
+
+    await ask("next");
+    expect(musicControls.next).toHaveBeenCalledTimes(1);
+    expect(musicControls.previous).not.toHaveBeenCalled();
+    await ask("previous");
+    expect(musicControls.previous).toHaveBeenCalledTimes(1);
+  });
+
+  test("a screen reader has nothing more on a book", async () => {
+    loadBook({ Album: "Dune" });
+    await bar();
+
+    expect(button("Dune").props.accessibilityActions).toBeUndefined();
+  });
+
+  test("a language read from the right keeps the finger's way", async () => {
+    const { isRTL } = I18nManager;
+    I18nManager.isRTL = true;
+    try {
+      loadQueue();
+      await bar();
+      await swipe(far);
+
+      expect(musicControls.next).toHaveBeenCalledTimes(1);
+      expect(musicControls.previous).not.toHaveBeenCalled();
+    } finally {
+      I18nManager.isRTL = isRTL;
+    }
+  });
 });
 
 // iOS reads what starts higher first: a shorter cross came after the title.
