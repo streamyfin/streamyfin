@@ -9,15 +9,15 @@ import { ServerMessageNotice } from "./ServerMessageNotice";
 
 type Handler = (data: unknown) => void;
 let mockHandlers: Record<string, Handler[]> = {};
+// One function for every render, as the provider gives: a new one would restart the subscription on each account change.
+const mockSubscribe = (type: string, handler: Handler) => {
+  mockHandlers[type] = [...(mockHandlers[type] ?? []), handler];
+  return () => {
+    mockHandlers[type] = mockHandlers[type].filter((h) => h !== handler);
+  };
+};
 jest.mock("@/providers/WebSocketProvider", () => ({
-  useWebSocketContext: () => ({
-    subscribe: (type: string, handler: Handler) => {
-      mockHandlers[type] = [...(mockHandlers[type] ?? []), handler];
-      return () => {
-        mockHandlers[type] = mockHandlers[type].filter((h) => h !== handler);
-      };
-    },
-  }),
+  useWebSocketContext: () => ({ subscribe: mockSubscribe }),
 }));
 
 const serverSends = async (data: unknown) => {
