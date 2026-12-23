@@ -15,9 +15,14 @@ data class PlayerListRow(
     val number: String? = null,
     val icon: String? = null,
     val trailing: String? = null,
-    /** A check on its right; the sentence is what TalkBack says of it. */
+    /** Being worked on: a spinner on its right; the sentence is what TalkBack says of it. */
+    val busy: String? = null,
+    /** A check on its right, in the spinner's place; the sentence is what TalkBack says of it. */
     val check: String? = null,
-)
+) {
+    /** What the mark on its right says. */
+    val mark: String? get() = busy ?: check
+}
 
 /** A first row that acts, above the rows (JS: AudioPlayerListAction). */
 data class PlayerListActionRow(
@@ -113,8 +118,8 @@ data class PlayerListPanelModel(
     /** The name field to draw in the rows' place. */
     val prompt: PlayerListPrompt? get() = list?.prompt
 
-    /** What TalkBack is told when it changes: the failure, else the first check. */
-    val announcement: String? get() = list?.error ?: list?.rows?.firstNotNullOfOrNull { it.check }
+    /** What TalkBack is told when it changes: the failure, else the first row's mark. */
+    val announcement: String? get() = list?.error ?: list?.rows?.firstNotNullOfOrNull { it.mark }
 
     fun labelAbove(row: PlayerListRow): String? {
         val list = list ?: return null

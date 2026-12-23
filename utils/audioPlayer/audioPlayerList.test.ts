@@ -152,7 +152,7 @@ describe("playlistList", () => {
       playlists,
       status: "success",
       naming: null,
-      added: null,
+      add: null,
       error: null,
       imageUri: (item) => `https://server.example/${item.Id}`,
       t,
@@ -213,7 +213,9 @@ describe("playlistList", () => {
   });
 
   it("checks the playlist the track was just added to", () => {
-    expect(shown({ added: "p2" }).rows.map(({ check }) => check)).toEqual([
+    const add = { id: "p2", state: "added" } as const;
+
+    expect(shown({ add }).rows.map(({ check }) => check)).toEqual([
       undefined,
       'music.playlists.added_to {"name":"Road trip"}',
     ]);

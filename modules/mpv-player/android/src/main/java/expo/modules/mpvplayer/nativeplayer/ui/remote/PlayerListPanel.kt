@@ -542,7 +542,7 @@ private fun ListRow(
     val movable = panel.canMove(row)
     val progress = panel.showsProgress(row)
     val playing = viewModel.strings.get("listPlaying", "Now playing")
-    val hasTarget = (current && !progress) || row.check != null || removable || movable
+    val hasTarget = (current && !progress) || row.mark != null || removable || movable
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -573,7 +573,7 @@ private fun ListRow(
                 Text(it, color = Secondary, fontSize = TextSize, maxLines = 1, modifier = Modifier.padding(start = RowGap))
             }
             // In the row's own button: TalkBack says them after its texts.
-            row.check?.let { Glyph(Icons.Default.Check, it, accent()) }
+            if (row.busy != null) Spinner(row.busy) else row.check?.let { Glyph(Icons.Default.Check, it, accent()) }
             if (current && !progress) Glyph(Icons.Default.Equalizer, playing, accent())
         }
         if (removable) {
@@ -594,6 +594,16 @@ private fun Glyph(icon: ImageVector, description: String, tint: Color = Secondar
     Box(contentAlignment = Alignment.Center, modifier = modifier.size(Target)) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(GlyphSize))
     }
+
+/** In a glyph's place and of its size: what takes over from it moves nothing. */
+@Composable
+private fun Spinner(description: String) = Box(contentAlignment = Alignment.Center, modifier = Modifier.size(Target)) {
+    CircularProgressIndicator(
+        color = accent(), strokeWidth = 2.dp,
+        // Without the indicator's own "in progress", said over the sentence.
+        modifier = Modifier.size(GlyphSize).clearAndSetSemantics { contentDescription = description },
+    )
+}
 
 /** The handle: its row is held once a finger drags it. */
 private fun Modifier.holds(id: String, drag: RowDrag) = pointerInput(id, drag) {

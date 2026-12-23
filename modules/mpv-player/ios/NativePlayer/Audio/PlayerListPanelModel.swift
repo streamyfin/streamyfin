@@ -16,8 +16,13 @@ struct PlayerListRow: Equatable, Identifiable {
 	let number: String?
 	let icon: String?
 	let trailing: String?
-	/// A check on its right; the sentence is what VoiceOver says of it.
+	/// Being worked on: a spinner on its right; the sentence is what VoiceOver says of it.
+	let busy: String?
+	/// A check on its right, in the spinner's place; the sentence is what VoiceOver says of it.
 	let check: String?
+
+	/// What the mark on its right says.
+	var mark: String? { busy ?? check }
 }
 
 /// A first row that acts, above the rows (JS: AudioPlayerListAction).
@@ -111,8 +116,8 @@ struct PlayerListPanelModel: Equatable {
 	/// The name field to draw in the rows' place.
 	var prompt: PlayerListPrompt? { list?.prompt }
 
-	/// What VoiceOver is told when it changes: the failure, else the first check.
-	var announcement: String? { list?.error ?? list?.rows.lazy.compactMap(\.check).first }
+	/// What VoiceOver is told when it changes: the failure, else the first row's mark.
+	var announcement: String? { list?.error ?? list?.rows.lazy.compactMap(\.mark).first }
 
 	func label(above row: PlayerListRow) -> String? {
 		guard let list, let current = rows.firstIndex(where: { $0.id == list.currentId }) else { return nil }

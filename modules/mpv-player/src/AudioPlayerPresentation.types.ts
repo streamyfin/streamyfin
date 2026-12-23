@@ -108,7 +108,9 @@ export type AudioPlayerListRow = {
   icon?: "bookmark";
   /** On the row's right. */
   trailing?: string;
-  /** A check on the row's right; the sentence is what a screen reader says of it. */
+  /** Being worked on: a spinner on the row's right; the sentence is what a screen reader says of it. */
+  busy?: string;
+  /** A check on the row's right, in the spinner's place; the sentence is what a screen reader says of it. */
   check?: string;
 };
 

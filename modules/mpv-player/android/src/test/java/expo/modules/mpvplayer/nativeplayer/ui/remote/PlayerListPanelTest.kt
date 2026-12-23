@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -31,6 +32,7 @@ import java.time.Duration
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -419,6 +421,52 @@ class PlayerListPanelTest {
         keyboard(299)
 
         listOf("Playlist name", FAILED, "Create").forEach(::assertSeen)
+    }
+
+    /** What of [text] is drawn, on its own: a row's texts and glyphs are one node for TalkBack. */
+    private fun drawn(text: String): Rect? {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return walk(root().semanticsOwner.unmergedRootSemanticsNode).firstOrNull { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } ||
+                text in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        }?.boundsInRoot
+    }
+
+    // An add can take seconds: with nothing on the row, the press looked lost.
+    @Test
+    fun aBusyRowSpinsWhereItsCheckComes() {
+        fun said(row: String) = node(row).config.getOrNull(SemanticsProperties.ContentDescription)
+        open(playlists())
+        val titles = listOf("Calm", "Road trip").map(::drawn)
+        assertNull(said("Road trip"))
+
+        publish(playlists { it.busy = "Loading..." })
+        pass(500)
+        val spinner = drawn("Loading...")
+        assertEquals(listOf("Loading..."), said("Road trip"))
+        assertNull(said("Calm"))
+        assertEquals(titles, listOf("Calm", "Road trip").map(::drawn))
+
+        publish(playlists { it.check = "Added to Road trip" })
+        pass(500)
+        assertEquals(listOf("Added to Road trip"), said("Road trip"))
+        assertEquals(drawn("Added to Road trip"), spinner)
+        assertEquals(titles, listOf("Calm", "Road trip").map(::drawn))
+    }
+
+    /** Two playlists, the second one marked. */
+    private fun playlists(mark: (AudioPlayerListRowRecord) -> Unit = {}) = AudioPlayerListRecord().apply {
+        id = "playlists"
+        title = "Add to playlist"
+        rows = listOf("Calm", "Road trip").map { name ->
+            AudioPlayerListRowRecord().also {
+                it.id = name
+                it.title = name
+                it.subtitle = "12 tracks"
+            }
+        }
+        rows.last().let(mark)
+        total = rows.size
     }
 
     // TalkBack's voice pauses a book: the time beside "Add a bookmark", read again each second, kept it from moving on.

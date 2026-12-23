@@ -39,16 +39,17 @@ class PlayerListPanelModelTest {
     /** The middle of a long queue. */
     private val window = queue(offset = 2300, count = 400, total = 5000)
 
-    /** Three playlists; [check] is what the row r1 says. */
+    /** Three playlists; [busy] and [check] are what the row r1 says. */
     private fun playlists(
         action: PlayerListActionRow? = null,
         prompt: PlayerListPrompt? = null,
         error: String? = null,
+        busy: String? = null,
         check: String? = null,
     ) = PlayerList(
         id = "playlists", title = "Playlists", caption = null, note = null, emptyText = "No playlists found",
         editable = false, currentId = null, currentLabel = null, nextLabel = null, offset = 0, total = 3, first = 0,
-        rows = rows(0, 3).map { if (it.id == "r1") it.copy(check = check) else it }, action = action, prompt = prompt,
+        rows = rows(0, 3).map { if (it.id == "r1") it.copy(busy = busy, check = check) else it }, action = action, prompt = prompt,
         error = error,
     )
 
@@ -217,10 +218,12 @@ class PlayerListPanelModelTest {
     }
 
     @Test
-    fun theFailureOrTheCheckIsWhatIsTold() {
+    fun theFailureOrTheRowsMarkIsWhatIsTold() {
+        val adding = "Loading..."
         val added = "Added to r1"
         val failed = "Failed to add to playlist"
         assertNull(model(playlists()).announcement)
+        assertEquals(adding, model(playlists(busy = adding)).announcement)
         assertEquals(added, model(playlists(check = added)).announcement)
         assertEquals(failed, model(playlists(error = failed, check = added)).announcement)
         assertNull(model(null).announcement)

@@ -95,12 +95,24 @@ const NO_PLAYLISTS_TEXT = {
   success: "music.no_playlists",
 } as const satisfies Record<QueryStatus, string>;
 
+/** An add on its way, or just done. */
+export type PlaylistAdd = { id: string; state: "sending" | "added" };
+
+const addMark = (
+  { state }: PlaylistAdd,
+  { Name }: BaseItemDto,
+  t: TFunction,
+) =>
+  state === "sending"
+    ? { busy: t("common.loading") }
+    : { check: t("music.playlists.added_to", { name: Name }) };
+
 /** The playlists a track can be added to, or the field that names a new one. */
 export const playlistList = ({
   playlists,
   status,
   naming,
-  added,
+  add,
   error,
   imageUri,
   t,
@@ -109,8 +121,8 @@ export const playlistList = ({
   status: QueryStatus;
   /** The name field, null while the rows show. */
   naming: { value: string; error: string | null; busy: boolean } | null;
-  /** The playlist the track was just added to: its row has the check. */
-  added: string | null;
+  /** The add on its way or just made: its playlist's row alone has the spinner, then the check. */
+  add: PlaylistAdd | null;
   /** Why the last add failed. */
   error: string | null;
   imageUri: (item: BaseItemDto) => string | null;
@@ -145,9 +157,7 @@ export const playlistList = ({
     title: playlist.Name ?? "",
     subtitle: `${playlist.ChildCount ?? 0} ${t("music.tabs.tracks")}`,
     imageUri: imageUri(playlist),
-    ...(added !== null && playlist.Id === added
-      ? { check: t("music.playlists.added_to", { name: playlist.Name }) }
-      : {}),
+    ...(add && playlist.Id === add.id ? addMark(add, playlist, t) : {}),
   })),
 });
 

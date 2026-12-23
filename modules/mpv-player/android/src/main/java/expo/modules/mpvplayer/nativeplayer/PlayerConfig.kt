@@ -327,6 +327,7 @@ class AudioPlayerListRowRecord : Record {
     @Field var number: String? = null
     @Field var icon: String? = null
     @Field var trailing: String? = null
+    @Field var busy: String? = null
     @Field var check: String? = null
 }
 
@@ -374,7 +375,9 @@ class AudioPlayerListRecord : Record {
         emptyTitle = emptyTitle, emptyText = emptyText, editable = editable, reorder = reorder, showsProgress = showsProgress,
         currentId = currentId, currentLabel = currentLabel, nextLabel = nextLabel, offset = offset, total = total,
         first = first,
-        rows = rows.map { PlayerListRow(it.id, it.title, it.subtitle, it.imageUri, it.number, it.icon, it.trailing, it.check) },
+        rows = rows.map {
+            PlayerListRow(it.id, it.title, it.subtitle, it.imageUri, it.number, it.icon, it.trailing, it.busy, it.check)
+        },
         action = action?.let { PlayerListActionRow(it.id, it.title, it.showsPosition) },
         prompt = prompt?.let { PlayerListPrompt(it.title, it.value, it.placeholder, it.confirm, it.cancel, it.error, it.busy) },
         error = error,

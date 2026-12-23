@@ -365,6 +365,7 @@ struct AudioPlayerListRowRecord: Record {
 	@Field var number: String?
 	@Field var icon: String?
 	@Field var trailing: String?
+	@Field var busy: String?
 	@Field var check: String?
 }
 
@@ -415,7 +416,7 @@ struct AudioPlayerListRecord: Record {
 			rows: rows.map {
 				PlayerListRow(
 					id: $0.id, title: $0.title, subtitle: $0.subtitle, imageUrl: $0.imageUri, number: $0.number, icon: $0.icon,
-					trailing: $0.trailing, check: $0.check
+					trailing: $0.trailing, busy: $0.busy, check: $0.check
 				)
 			},
 			action: action.map { PlayerListActionRow(id: $0.id, title: $0.title, showsPosition: $0.showsPosition) },

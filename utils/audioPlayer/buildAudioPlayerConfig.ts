@@ -51,6 +51,7 @@ import {
   chapterList,
   chapterName,
   PLAYLISTS_LIST_ID,
+  type PlaylistAdd,
   playlistList,
   queueList,
   upNextList,
@@ -75,8 +76,7 @@ export interface AudioPlayerScreenState {
   playlistTrack: { id: string; title: string } | null;
   /** The field that names a new playlist, null while the playlists show. */
   playlistName: { error: string | null; busy: boolean } | null;
-  /** An add on its way, or just done. */
-  playlistAdd: { id: string; state: "sending" | "added" } | null;
+  playlistAdd: PlaylistAdd | null;
   /** Why the last add failed. */
   playlistError: string | null;
 }
@@ -237,8 +237,7 @@ const trackList = ({
           screen.playlistName && screen.playlistTrack
             ? { value: screen.playlistTrack.title, ...screen.playlistName }
             : null,
-        added:
-          screen.playlistAdd?.state === "added" ? screen.playlistAdd.id : null,
+        add: screen.playlistAdd,
         error: screen.playlistError,
         imageUri: imageUri("primary"),
         t,

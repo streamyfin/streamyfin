@@ -694,6 +694,8 @@ describe("adding the track to a playlist", () => {
     list()
       ?.rows.filter(({ check }) => check)
       .map(({ id }) => id);
+  const busy = () =>
+    list()?.rows.flatMap(({ id, busy }) => (busy ? [[id, busy]] : []));
   const wait = (ms: number) =>
     act(async () => {
       jest.advanceTimersByTime(ms);
@@ -750,6 +752,28 @@ describe("adding the track to a playlist", () => {
     await pick("p1");
     expect(mockAdd).toHaveBeenCalledTimes(1);
   });
+
+  test.each<[string, Error | null]>([
+    ["added", null],
+    ["refused", new Error("Network Error")],
+  ])(
+    "the row pressed alone is busy, from the press until it is %s",
+    async (_, failure) => {
+      const add = held();
+      mockAdd.mockReturnValueOnce(
+        add.promise.then(() => {
+          if (failure) throw failure;
+        }) as Promise<never>,
+      );
+      expect(busy()).toEqual([]);
+      await pick("p2");
+      expect(busy()).toEqual([["p2", "common.loading"]]);
+
+      await add.answer();
+      expect(busy()).toEqual([]);
+      expect(checked()).toEqual(failure ? [] : ["p2"]);
+    },
+  );
 
   test("closed by hand on the check, nothing is sent once the time is up", async () => {
     await pick("p2");

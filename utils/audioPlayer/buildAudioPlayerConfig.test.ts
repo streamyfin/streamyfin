@@ -317,10 +317,8 @@ describe("the playlists open", () => {
         },
       },
     ).list;
-  const checked = (screen: Partial<AudioPlayerScreenState>) =>
-    list(screen)
-      ?.rows.filter(({ check }) => check)
-      .map(({ id }) => id);
+  const marks = (screen: Partial<AudioPlayerScreenState>) =>
+    list(screen)?.rows.map(({ busy, check }) => ({ busy, check }));
 
   test("the rows", () => {
     expect(list({})).toMatchObject({ id: "playlists", total: 2, error: null });
@@ -335,10 +333,10 @@ describe("the playlists open", () => {
   });
 
   test.each([
-    ["sending", []],
-    ["added", ["p2"]],
-  ] as const)("an add %s", (state, ids) => {
-    expect(checked({ playlistAdd: { id: "p2", state } })).toEqual(ids);
+    ["sending", { busy: "common.loading" }],
+    ["added", { check: "music.playlists.added_to" }],
+  ] as const)("an add %s marks its row alone", (state, mark) => {
+    expect(marks({ playlistAdd: { id: "p2", state } })).toEqual([{}, mark]);
   });
 
   test("an add that failed", () => {

@@ -247,7 +247,7 @@ struct PlayerListPanel: View {
 	}
 
 	private func rowLine(_ row: PlayerListRow, current: Bool) -> some View {
-		let hasTarget = (current && !panel.showsProgress(on: row)) || row.check != nil || panel.canRemove(row) || panel.canMove(row)
+		let hasTarget = (current && !panel.showsProgress(on: row)) || row.mark != nil || panel.canRemove(row) || panel.canMove(row)
 		return HStack(spacing: 0) {
 			Button {
 				screen.askList { $0.list.map { .play(list: $0.id, id: row.id) } }
@@ -256,7 +256,7 @@ struct PlayerListPanel: View {
 			}
 			.buttonStyle(.plain)
 			.accessibilityValue(
-				[current ? viewModel.str("listPlaying", "Now playing") : nil, row.check].compactMap { $0 }.joined(separator: ", ")
+				[current ? viewModel.str("listPlaying", "Now playing") : nil, row.mark].compactMap { $0 }.joined(separator: ", ")
 			)
 			if panel.canRemove(row) {
 				Button {
@@ -306,7 +306,15 @@ struct PlayerListPanel: View {
 				}
 			}
 			// Said by the row's value.
-			if row.check != nil { target("checkmark", accent).accessibilityHidden(true) }
+			if row.busy != nil {
+				// In the check's place and room: what takes over from it moves nothing.
+				ProgressView()
+					.tint(accent)
+					.frame(width: PlayerConstants.remoteButtonSmall, height: PlayerConstants.remoteButtonSmall)
+					.accessibilityHidden(true)
+			} else if row.check != nil {
+				target("checkmark", accent).accessibilityHidden(true)
+			}
 			if current, !progress { target("chart.bar.fill", accent).accessibilityHidden(true) }
 		}
 		.contentShape(Rectangle())

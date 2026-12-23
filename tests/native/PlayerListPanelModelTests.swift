@@ -15,7 +15,8 @@ enum PlayerListPanelModelTests {
 	static func rows(_ offset: Int, _ count: Int) -> [PlayerListRow] {
 		(offset..<offset + count).map {
 			PlayerListRow(
-				id: "r\($0)", title: "Track \($0)", subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil, check: nil
+				id: "r\($0)", title: "Track \($0)", subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil, busy: nil,
+				check: nil
 			)
 		}
 	}
@@ -44,16 +45,17 @@ enum PlayerListPanelModelTests {
 			rows: (0..<12).map {
 				PlayerListRow(
 					id: "\(id)\($0)", title: "Row \($0)", subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil,
-					check: nil
+					busy: nil, check: nil
 				)
 			},
 			action: nil, prompt: nil, error: nil
 		)
 	}
 
-	/// Three playlists; `check` is what the row r1 says.
+	/// Three playlists; `busy` and `check` are what the row r1 says.
 	static func playlists(
-		action: PlayerListActionRow? = nil, prompt: PlayerListPrompt? = nil, error: String? = nil, check: String? = nil
+		action: PlayerListActionRow? = nil, prompt: PlayerListPrompt? = nil, error: String? = nil, busy: String? = nil,
+		check: String? = nil
 	) -> PlayerList {
 		PlayerList(
 			id: "playlists", title: "Playlists", tabs: [], caption: nil, note: nil, emptyTitle: nil,
@@ -62,7 +64,7 @@ enum PlayerListPanelModelTests {
 			rows: rows(0, 3).map {
 				PlayerListRow(
 					id: $0.id, title: $0.title, subtitle: nil, imageUrl: nil, number: nil, icon: nil, trailing: nil,
-					check: $0.id == "r1" ? check : nil
+					busy: $0.id == "r1" ? busy : nil, check: $0.id == "r1" ? check : nil
 				)
 			},
 			action: action, prompt: prompt, error: error
@@ -247,11 +249,13 @@ enum PlayerListPanelModelTests {
 		check(model(playlists()).leavePrompt(), nil, "leavingThePromptAsksForTheRows: no prompt")
 	}
 
-	static func theFailureOrTheCheckIsWhatIsTold() {
-		let name = "theFailureOrTheCheckIsWhatIsTold"
+	static func theFailureOrTheRowsMarkIsWhatIsTold() {
+		let name = "theFailureOrTheRowsMarkIsWhatIsTold"
+		let adding = "Loading..."
 		let added = "Added to r1"
 		let failed = "Failed to add to playlist"
 		check(model(playlists()).announcement, nil, "\(name): nothing")
+		check(model(playlists(busy: adding)).announcement, adding, "\(name): the wait")
 		check(model(playlists(check: added)).announcement, added, "\(name): the check")
 		check(model(playlists(error: failed, check: added)).announcement, failed, "\(name): the failure first")
 		check(model(nil).announcement, nil, "\(name): no list")
@@ -348,7 +352,7 @@ enum PlayerListPanelModelTests {
 		aNameIsSentTrimmed()
 		aBusyPromptSendsNothing()
 		leavingThePromptAsksForTheRows()
-		theFailureOrTheCheckIsWhatIsTold()
+		theFailureOrTheRowsMarkIsWhatIsTold()
 		aTabAsksForItsPane()
 		theTabShownAsksNothing()
 		aPaneClosedByHandStaysClosed()
