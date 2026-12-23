@@ -1,6 +1,7 @@
 import { stepFrom, stepValues } from "./steps";
 
 const SIZE = { kind: "stepper", min: 0.1, max: 3, step: 0.1 } as const;
+const FINE = { kind: "stepper", min: 0.24, max: 2.75, step: 0.5 } as const;
 const MARGIN = { kind: "stepper", min: -100, max: 100, step: 5 } as const;
 
 describe("stepFrom", () => {
@@ -17,6 +18,9 @@ describe("stepFrom", () => {
     // Stored outside today's bounds: the step toward them brings it back.
     [SIZE, 5, -1, 3],
     [SIZE, undefined, 1, 0.2],
+    // A bound finer than the step is reached as it is, not rounded past.
+    [FINE, 2.7, 1, 2.75],
+    [FINE, 0.3, -1, 0.24],
   ])("%j from %p by %p gives %p", (control, value, direction, next) => {
     expect(stepFrom(control, value, direction as 1 | -1)).toBe(next);
   });
@@ -48,6 +52,8 @@ describe("stepValues", () => {
   it("places a value off the steps, or outside the bounds, in order", () => {
     expect(stepValues(MARGIN, 23).slice(24, 27)).toEqual([20, 23, 25]);
     expect(stepValues(SIZE, 5).at(-1)).toBe(5);
+    // An administrator can send 124 %: 1.2 stays on offer beside it.
+    expect(stepValues(SIZE, 1.24).slice(10, 14)).toEqual([1.1, 1.2, 1.24, 1.3]);
   });
 
   it("keeps the stored value itself where it stands for a step", () => {
