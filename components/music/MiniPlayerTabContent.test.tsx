@@ -9,6 +9,7 @@ import {
 } from "@/hooks/useSafeAreaInsets";
 import { loadTrack, resetPlayers } from "@/test-utils/miniPlayer";
 import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
+import { audioPanelUpAtom } from "@/utils/atoms/playerPanel";
 import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
 import { writeErrorLog } from "@/utils/log";
 import { MiniPlayerTabContent } from "./MiniPlayerTabContent";
@@ -163,6 +164,20 @@ test("a track ends the pages at the top of the bar", async () => {
     bottom: 0,
     height: 150,
   });
+});
+
+// The panel shows what plays: the bar would show it twice, over the tabs.
+test("the player's panel takes the bar's place while it is up", async () => {
+  const store = createStore();
+  store.set(audioPanelUpAtom, true);
+  loadTrack();
+  await render(<Provider store={store}>{tab()}</Provider>);
+  expect(screen.queryByTestId("mini-player-box")).toBeNull();
+  expect(marginBottom()).toBe(0);
+
+  await act(async () => store.set(audioPanelUpAtom, false));
+  expect(box()).toBeTruthy();
+  expect(marginBottom()).toBe(150);
 });
 
 // The pages end above the tabs once the bar is there. The tab's own inset

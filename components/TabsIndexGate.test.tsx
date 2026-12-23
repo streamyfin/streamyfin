@@ -1,12 +1,14 @@
 import { act, render, screen } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { createContext, type ReactNode, useState } from "react";
-import { Dimensions, Platform, Text } from "react-native";
+import { Dimensions, Platform, StyleSheet, Text } from "react-native";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import {
   disableTVMenuKeyInterception,
   enableTVMenuKeyInterception,
 } from "@/hooks/useTVBackPress";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { audioPanelUpAtom } from "@/utils/atoms/playerPanel";
 import { TabsIndexGate } from "./TabsIndexGate";
 
 // A context stands in for the router's segment store so a test can navigate by
@@ -219,6 +221,20 @@ describe("TabLayout", () => {
       configurable: true,
     });
     Dimensions.set({ window, screen: window });
+  });
+
+  test("the page and its tabs leave the player's panel its room", async () => {
+    const store = getDefaultStore();
+    await renderLayout();
+    const margin = () =>
+      StyleSheet.flatten(screen.getByTestId("tabs-page").props.style).marginEnd;
+    expect(margin()).toBe(0);
+
+    await act(async () => store.set(audioPanelUpAtom, true));
+    expect(margin()).toBe(410);
+
+    await act(async () => store.set(audioPanelUpAtom, false));
+    expect(margin()).toBe(0);
   });
 
   test("on TV the Menu key is intercepted only off the home tab root", async () => {

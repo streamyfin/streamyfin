@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { useAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import {
   type ReactNode,
   type RefObject,
@@ -22,6 +22,7 @@ import {
 import { TabBarPlacement } from "@/modules/system-volume/TabBarPlacement";
 import { TabBottomInset } from "@/modules/system-volume/TabBottomInset";
 import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
+import { playerPanelShownAtom } from "@/utils/atoms/playerPanel";
 import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
 import { writeErrorLog } from "@/utils/log";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
@@ -109,7 +110,9 @@ const useLabelsFit = () => {
 export const MiniPlayerTabContent = phone
   ? ({ children }: Props) => {
       const { MiniPlayerBar, useMiniPlayerSource } = phone;
-      const shown = useMiniPlayerSource() !== null;
+      const panelShown = useAtomValue(playerPanelShownAtom);
+      // The panel shows what plays already.
+      const shown = useMiniPlayerSource() !== null && !panelShown;
       const windowBottomInset = useContext(WindowBottomInsetContext);
       const added = useRef(0);
       const tabBottomInset = useTabBottomInset(added);
