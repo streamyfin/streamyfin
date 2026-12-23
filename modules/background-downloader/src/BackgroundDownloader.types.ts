@@ -132,10 +132,8 @@ export interface BackgroundDownloaderModuleType {
     headers?: Record<string, string>,
     options?: ManagedDownloadOptions,
   ): Promise<number>;
-  /** Android only for now. */
-  pauseDownload?(taskId: number): Promise<number | null>;
-  /** Android only for now. */
-  takeFailedDownloads?(): Promise<FailedDownload[]>;
+  pauseDownload(taskId: number): Promise<number | null>;
+  takeFailedDownloads(): Promise<FailedDownload[]>;
   cancelDownload(taskId: number): void;
   cancelQueuedDownload(url: string): void;
   cancelAllDownloads(): void;

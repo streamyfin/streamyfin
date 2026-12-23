@@ -1,4 +1,3 @@
-import { Platform } from "react-native";
 import {
   DOWNLOAD_CONVERSION_RETRY_LIMIT,
   DOWNLOAD_NETWORK_LOSS_GRACE_MS,
@@ -6,7 +5,6 @@ import {
   DOWNLOAD_RETRY_DELAYS_MS,
   DOWNLOAD_RETRY_INTERVAL_MS,
 } from "@/constants/Downloads";
-import { stubReactNative } from "@/test-utils/reactNative";
 import BackgroundDownloader, { managedDownload } from ".";
 
 const mockEnqueue = jest.fn(async (..._args: unknown[]) => 7);
@@ -57,11 +55,8 @@ describe("enqueueDownload", () => {
     keptBytes: 0,
     allowMetered: false,
   });
-  const original = Platform.OS;
-  afterEach(() => stubReactNative({ OS: original }));
 
-  test("hands the options to Android", async () => {
-    stubReactNative({ OS: "android" });
+  test("hands the options to native", async () => {
     await BackgroundDownloader.enqueueDownload(
       URL,
       PATH,
@@ -78,16 +73,10 @@ describe("enqueueDownload", () => {
     );
   });
 
-  // Expo rejects a call that has more arguments than the native function declares.
-  test("sends iOS the four arguments it declares", async () => {
-    stubReactNative({ OS: "ios" });
-    await BackgroundDownloader.enqueueDownload(
-      URL,
-      PATH,
-      undefined,
-      undefined,
-      options,
-    );
+  // Expo counts a trailing `undefined`, and rejects a call that has more arguments than the native
+  // function declares.
+  test("sends no fifth argument without options", async () => {
+    await BackgroundDownloader.enqueueDownload(URL, PATH);
     expect(mockEnqueue.mock.calls[0]).toHaveLength(4);
   });
 });
