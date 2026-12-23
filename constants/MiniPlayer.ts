@@ -65,3 +65,10 @@ export const MINI_PLAYER_SWIPE_VELOCITY = 1000;
  * while its position alone moves.
  */
 export const MINI_PLAYER_REMOTE_POSITION_POLL_MS = 1000;
+
+/**
+ * How long a pause nobody asked for on the bar lasts before the play button is
+ * named after it: longer than a screen reader's voice naming the button, which
+ * pauses a book on Android. Twin: SPOKEN_PAUSE_DELAY_MS in PlayerConstants.kt.
+ */
+export const SPOKEN_PAUSE_DELAY_MS = 3000;

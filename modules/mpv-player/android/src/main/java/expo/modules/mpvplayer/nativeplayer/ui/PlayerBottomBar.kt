@@ -54,6 +54,8 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -117,6 +119,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
 
     val duration = viewModel.duration
     val position = if (viewModel.isScrubbing) viewModel.scrubPosition else viewModel.displayPosition
+    val spoken = viewModel.spokenPosition
     val progress = if (duration > 0) (position / duration).coerceIn(0.0, 1.0) else 0.0
     val cacheProgress = if (duration > 0) ((position + viewModel.cacheSeconds) / duration).coerceIn(0.0, 1.0) else 0.0
 
@@ -166,7 +169,8 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 text = formatTimeSec(position),
                 color = Color.White,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.spokenAs(formatTimeSec(spoken))
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -196,16 +200,22 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                     )
                 }
 
+                fun timeAt(sec: Double) =
+                    if (audioTimes != null) "-" + formatTimeSec(audioTimes.remaining(sec, duration, viewModel.speed)) else formatTimeSec(duration)
                 Text(
-                    text = if (audioTimes != null) "-" + formatTimeSec(audioTimes.remaining(position, duration, viewModel.speed)) else formatTimeSec(duration),
+                    text = timeAt(position),
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.spokenAs(timeAt(spoken))
                 )
             }
         }
     }
 }
+
+/** What TalkBack reads of a time that moves each second: it reads a text again when it changes under its cursor. */
+private fun Modifier.spokenAs(time: String) = clearAndSetSemantics { text = AnnotatedString(time) }
 
 @Composable
 private fun ScrubberBar(
@@ -238,7 +248,7 @@ private fun ScrubberBar(
             // One node for TalkBack: the bar's name, the elapsed time, and a skip step per adjustment.
             .clearAndSetSemantics {
                 contentDescription = viewModel.playbackPositionLabel
-                stateDescription = formatTimeSec(position)
+                stateDescription = formatTimeSec(viewModel.spokenPosition)
                 progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue, 0f..lengthSec)
                 if (enabled) setProgress { viewModel.adjustPosition(toward = it) } else disabled()
             },

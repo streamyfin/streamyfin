@@ -35,6 +35,7 @@ import {
 } from "@/hooks/useMiniPlayerSource";
 import { useMiniPlayerTint } from "@/hooks/useMiniPlayerTint";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSpokenPlaying } from "@/hooks/useSpokenPlaying";
 
 /** Ionicons draws its cross in half of its box: 13 points of ink. */
 const CLOSE_GLYPH_SIZE = 26;
@@ -187,6 +188,7 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
 function Buttons({ view }: { view: MiniPlayerView }) {
   const { t } = useTranslation();
   const { isPlaying, skipBackSeconds } = view;
+  const { spoken, pauseAsked } = useSpokenPlaying(isPlaying);
 
   if (view.isLoading) {
     return (
@@ -201,10 +203,13 @@ function Buttons({ view }: { view: MiniPlayerView }) {
       <BarButton
         label={
           view.kind === "book"
-            ? t(isPlaying ? "audiobooks.pause" : "audiobooks.play")
-            : t(isPlaying ? "music.pause" : "music.play")
+            ? t(spoken ? "audiobooks.pause" : "audiobooks.play")
+            : t(spoken ? "music.pause" : "music.play")
         }
-        onPress={view.togglePlayPause}
+        onPress={() => {
+          if (isPlaying) pauseAsked();
+          view.togglePlayPause();
+        }}
       >
         <Ionicons name={isPlaying ? "pause" : "play"} size={26} color='white' />
       </BarButton>

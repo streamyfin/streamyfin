@@ -14,6 +14,7 @@ import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.nativeplayer.AudioPlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerTestLooper
 import expo.modules.mpvplayer.nativeplayer.RemoteTechnicalLineRecord
 import java.time.Duration
@@ -101,6 +102,66 @@ class AudioPlayerScreenTest {
         session.update(config())
         PlayerTestLooper.run()
         assertEquals(null, moonSays())
+    }
+
+    private fun bar() = node(session.viewModel.playbackPositionLabel).config
+
+    /** What TalkBack holds of the bar and of the two times under it: any of it changing under its cursor is read out. */
+    private fun barSays() = listOf(
+        bar().getOrNull(SemanticsProperties.StateDescription),
+        bar().getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current,
+    ) + nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }.filter { Regex("-?[\\d:]+").matches(it) }
+
+    private fun at(positionSec: Double, playing: Boolean = true) {
+        session.update(config {
+            this.playing = playing
+            this.positionSec = positionSec
+        })
+        PlayerTestLooper.run()
+    }
+
+    // TalkBack's voice pauses a book: a time read again each second under its cursor kept the book from moving on.
+    @Test
+    fun theBarSaysNothingNewWhileItPlaysOn() {
+        at(10.0)
+        val first = barSays()
+        assertEquals(listOf<Any?>("0:10", 10f, "0:10", "-3:50"), first)
+        // The position steps back a little as the book resumes.
+        for (second in listOf(11.0, 12.0, 13.0, 12.4, 14.0, 16.0, 17.0, 18.0)) {
+            at(second)
+            assertEquals("at $second", first, barSays())
+        }
+    }
+
+    @Test
+    fun theBarSaysWhereASkipOrAPauseLeftIt() {
+        at(10.0)
+        at(40.0)
+        assertEquals("0:40", bar()[SemanticsProperties.StateDescription])
+        at(41.0)
+        at(42.0, playing = false)
+        assertEquals("0:40", bar()[SemanticsProperties.StateDescription])
+        pass(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
+        PlayerTestLooper.run()
+        assertEquals("0:42", bar()[SemanticsProperties.StateDescription])
+    }
+
+    private fun playButtonSays() = nodes().flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+        .filter { it == "Play" || it == "Pause" }
+
+    // TalkBack naming the button takes the sound from the book for that long: the name must not follow, it would be
+    // read again, and so on.
+    @Test
+    fun thePlayButtonKeepsItsNameWhileAVoiceSpeaks() {
+        at(10.0)
+        repeat(3) {
+            at(10.5, playing = false)
+            pass(1_400)
+            assertEquals(listOf("Pause"), playButtonSays())
+            at(10.5)
+            assertEquals(listOf("Pause"), playButtonSays())
+            pass(300)
+        }
     }
 
     /** Lets [ms] pass, drawing the frames of it. */

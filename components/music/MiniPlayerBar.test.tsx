@@ -10,6 +10,7 @@ import {
   MINI_PLAYER_ROW_HEIGHT,
   MINI_PLAYER_SWIPE_DISTANCE,
   MINI_PLAYER_TINT_TONES,
+  SPOKEN_PAUSE_DELAY_MS,
 } from "@/constants/MiniPlayer";
 import { endPan } from "@/test-utils/gestureHandler";
 import {
@@ -98,6 +99,44 @@ test.each<[string, () => void, string, string]>([
 
   expect(button(play)).toBeTruthy();
   expect(button(second)).toBeTruthy();
+});
+
+// TalkBack reads a name again when it changes under its cursor, and its voice
+// pauses a book: a name that followed that pause kept the book from moving on.
+test("the play button keeps its name while a voice pauses the book", async () => {
+  jest.useFakeTimers();
+  try {
+    loadBook();
+    players.isPlaying = true;
+    await bar();
+    const again = async (isPlaying: boolean) => {
+      players.isPlaying = isPlaying;
+      await screen.rerender(<MiniPlayerBar />);
+    };
+
+    await again(false);
+    await act(async () => jest.advanceTimersByTime(1_400));
+    expect(button("audiobooks.pause")).toBeTruthy();
+    await again(true);
+    expect(button("audiobooks.pause")).toBeTruthy();
+
+    // A pause that lasts is one.
+    await again(false);
+    await act(async () => jest.advanceTimersByTime(SPOKEN_PAUSE_DELAY_MS));
+    expect(button("audiobooks.play")).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("the play button names a pause asked for here at once", async () => {
+  loadBook();
+  players.isPlaying = true;
+  await bar();
+
+  await fireEvent.press(button("audiobooks.pause"));
+
+  expect(button("audiobooks.play")).toBeTruthy();
 });
 
 describe("what the bar says", () => {

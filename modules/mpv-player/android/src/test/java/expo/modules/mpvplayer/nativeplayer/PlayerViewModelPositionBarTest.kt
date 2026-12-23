@@ -50,4 +50,32 @@ class PlayerViewModelPositionBarTest {
             assertEquals("at $positionSec", emptyList<String>(), engine.seeks)
         }
     }
+
+    // While it plays the bar says where it was up to a minute ago: a step counts from what it said, not from there.
+    @Test
+    fun anAdjustmentCountsFromWhatTheBarSaid() {
+        val engine = RemoteOnlyEngine()
+        val viewModel = viewModelAt(100.0, engine)
+        viewModel.onPauseChanged(isPaused = false)
+        (101..115).forEach { viewModel.onPositionChanged(it.toDouble(), duration = 600.0, cacheSeconds = 0.0) }
+
+        assertEquals(100f, viewModel.positionBarValue)
+        assertTrue(viewModel.adjustPosition(toward = 110f))
+
+        assertEquals(listOf("seekTo ${115.0 + viewModel.uiOptions.seekForwardSec}"), engine.seeks)
+        assertEquals((115.0 + viewModel.uiOptions.seekForwardSec).toFloat(), viewModel.positionBarValue)
+    }
+
+    @Test
+    fun theBarSaysANewTimeOnceAMinute() {
+        val viewModel = viewModelAt(100.0, RemoteOnlyEngine())
+        viewModel.onPauseChanged(isPaused = false)
+
+        val said = (101..225).map {
+            viewModel.onPositionChanged(it.toDouble(), duration = 600.0, cacheSeconds = 0.0)
+            viewModel.positionBarValue
+        }
+
+        assertEquals(listOf(100f, 160f, 220f), said.distinct())
+    }
 }
