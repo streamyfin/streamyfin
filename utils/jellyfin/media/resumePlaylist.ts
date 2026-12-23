@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import { Directory, File, Paths } from "expo-file-system";
 import { TRANSCODE_SEGMENT_SECONDS } from "@/constants/Jellyfin";
 import {
+  MPV_USER_AGENT,
   RESUME_PLAYLIST_CACHE_DIR,
   RESUME_SEGMENT_TIMEOUT_MS,
 } from "@/constants/Playback";
@@ -80,7 +81,7 @@ export const localResumePlaylist = async (
     if (media.some((line) => line.startsWith("#EXT-X-MAP"))) {
       await api.axiosInstance
         .get(segment, {
-          headers: { Range: "bytes=0-0" },
+          headers: { Range: "bytes=0-0", "User-Agent": MPV_USER_AGENT },
           timeout: RESUME_SEGMENT_TIMEOUT_MS,
         })
         .catch(() => {});

@@ -93,6 +93,8 @@ describe("localResumePlaylist", () => {
     const last = api.mock.history.get.at(-1)!;
     expect(last.url).toBe(`${VIDEO}/hls1/main/2.ts?runtimeTicks=2`);
     expect(last.headers?.Range).toBe("bytes=0-0");
+    // Another User-Agent would get a conversion mpv cannot use.
+    expect(last.headers?.["User-Agent"]).toBe("libmpv");
     expect(opened).toBe(false);
 
     answer();
