@@ -50,6 +50,13 @@ jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
 jest.mock("@/modules/system-volume/TabBottomInset", () => ({
   TabBottomInset: "TabBottomInset",
 }));
+/** Null off an iPad, as TabBarPlacement.test.ts holds. */
+let mockPlacement: string | null = null;
+jest.mock("@/modules/system-volume/TabBarPlacement", () => ({
+  get TabBarPlacement() {
+    return mockPlacement;
+  },
+}));
 let mockBarLoads = 0;
 jest.mock("./MiniPlayerBar", () => {
   mockBarLoads += 1;
@@ -112,6 +119,7 @@ const box = () => screen.getByTestId("mini-player-box");
 beforeEach(() => {
   stubReactNative({ OS: "ios" });
   resetPlayers();
+  mockPlacement = null;
   pageMounts = 0;
   turnWindow(402, 874);
 });
@@ -345,6 +353,51 @@ describe("an iPad window", () => {
     await measure("tab", 834, 1210, 95);
     expect(shape()).toEqual(FLOATING);
     expect(raisedInsets()).toEqual([95]);
+  });
+});
+
+describe("an iPad's tabs, held at the bottom", () => {
+  const reserves = () =>
+    screen
+      .queryAllByTestId("tab-bar-placement")
+      .map((node) => node.props.reserve);
+
+  beforeEach(() => {
+    Object.defineProperty(Platform, "isPad", {
+      value: true,
+      configurable: true,
+    });
+    mockPlacement = "TabBarPlacement";
+  });
+  afterEach(() =>
+    Object.defineProperty(Platform, "isPad", {
+      value: false,
+      configurable: true,
+    }),
+  );
+
+  // Nothing plays in either: the tabs are at the bottom without music too.
+  test("leave the panel its room couched, and take it all upright", async () => {
+    turnWindow(1210, 834);
+    await render(tab());
+    expect(reserves()).toEqual([410]);
+
+    await act(async () => turnWindow(834, 1210));
+    expect(reserves()).toEqual([0]);
+  });
+
+  test("stay where they are while a track plays", async () => {
+    turnWindow(1210, 834);
+    loadTrack();
+    await render(tab());
+    expect(reserves()).toEqual([410]);
+  });
+
+  test("are the system's own where there is no such view", async () => {
+    mockPlacement = null;
+    turnWindow(1210, 834);
+    await render(tab());
+    expect(reserves()).toEqual([]);
   });
 });
 

@@ -13,13 +13,16 @@ import {
   SafeAreaProvider,
   useSafeAreaFrame,
 } from "react-native-safe-area-context";
+import { PLAYER_PANEL_RESERVE } from "@/constants/PlayerPanel";
 import {
   useSafeAreaInsets,
   WindowBottomInsetContext,
 } from "@/hooks/useSafeAreaInsets";
+import { TabBarPlacement } from "@/modules/system-volume/TabBarPlacement";
 import { TabBottomInset } from "@/modules/system-volume/TabBottomInset";
 import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
+import { usePlayerPanelFits } from "@/utils/player/playerPanel";
 
 interface Props {
   children: ReactNode;
@@ -96,6 +99,7 @@ export const MiniPlayerTabContent = phone
       const added = useRef(0);
       const tabBottomInset = useTabBottomInset(added);
       const { width: windowWidth } = useWindowDimensions();
+      const panelFits = usePlayerPanelFits();
       const placement = miniPlayerPlacement({
         isPad: Platform.OS === "ios" && Platform.isPad,
         width: windowWidth,
@@ -126,6 +130,15 @@ export const MiniPlayerTabContent = phone
           >
             {children}
           </Pages>
+          {/* Playing or not: an iPad has its tabs at the bottom either way. */}
+          {TabBarPlacement ? (
+            <TabBarPlacement
+              testID='tab-bar-placement'
+              reserve={panelFits ? PLAYER_PANEL_RESERVE : 0}
+              pointerEvents='none'
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
           {/* The pages go on under a floating bar: the end of their lists
               keeps what it covers clear. */}
           {raises && TabBottomInset ? (

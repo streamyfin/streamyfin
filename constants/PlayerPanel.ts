@@ -1,0 +1,9 @@
+/** The player beside the page on a couched iPad. Layout points. */
+
+export const PLAYER_PANEL_WIDTH = 400;
+/** What the panel, and the mini player beside the tabs, keep from the window's right edge. */
+export const PLAYER_PANEL_MARGIN = 10;
+/** What the page and the tab bar give up at their right. */
+export const PLAYER_PANEL_RESERVE = PLAYER_PANEL_WIDTH + PLAYER_PANEL_MARGIN;
+/** The narrowest page left beside the panel: an iPad mini couched, 1133 wide, leaves 723. */
+export const PLAYER_PANEL_MIN_PAGE_WIDTH = 700;
