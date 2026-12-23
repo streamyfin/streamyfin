@@ -1323,6 +1323,111 @@ describe("the end of chapter timer", () => {
 
     expect(context.session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
   });
+
+  // A, B and E in one file: A ends inside it, and B too.
+  const threeInPart = () => {
+    const book = bookWith();
+    book.parts[0] = part("p1", [
+      ["A", 0],
+      ["B", 600],
+      ["E", 800],
+    ]);
+    return book;
+  };
+  const timedAt = async (book: Audiobook, position: number) => {
+    const context = started(setup());
+    await context.content.resumeBook(book, { position });
+    await flush();
+    playing(context, "k0", position);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    await flush();
+    context.reset();
+    return context;
+  };
+  const report = async (
+    context: ReturnType<typeof setup>,
+    ...positions: number[]
+  ) => {
+    for (const position of positions) {
+      context.output.emit(progress("k0", position));
+      await flush();
+    }
+  };
+  const seekedOutside = async (
+    context: ReturnType<typeof setup>,
+    positionSeconds: number,
+  ) => {
+    context.output.emit({ type: "seeked", key: "k0", positionSeconds });
+    await flush();
+  };
+
+  // The next chapter shows a hair before it starts: one report a second lands
+  // there one time in four, and the stop just ahead has to stay.
+  describe.each([
+    ["the last of its file", bookWith],
+    ["one inside its file", threeInPart],
+  ])("before %s", (_label, book) => {
+    it.each([0, 0.1, 0.3, 0.5, 0.6, 0.7, 0.75, 0.8, 0.8666, 0.9, 0.9625])(
+      "stops once at the chapter's end, reports at +%s",
+      async (phase) => {
+        const context = await timedAt(book(), 590);
+
+        for (let second = 595; second + phase < 600; second++)
+          await report(context, second + phase);
+        expect(context.output.argsOf("setStopAt")).toEqual([]);
+        // The engine crosses its stop: its pause comes first, then the timer.
+        paused(context, "k0", 600.02);
+        await flush();
+        context.output.emit({
+          type: "sleepTimer",
+          reason: "stopAt",
+          positionSeconds: 600.02,
+        });
+        await flush();
+
+        expect(context.content.getState().sleepTimer).toEqual({ mode: "off" });
+        // Nothing is left to stop the chapter Play goes on with.
+        expect(context.session.getSnapshot().sleepTimer.mode).toBe("off");
+        expect(context.output.argsOf("setStopAt")).toEqual([]);
+      },
+    );
+  });
+
+  it.each([
+    ["further on", 599.9, 700],
+    ["just past the chapter's start", 300, 601],
+  ])("follows a remote seek %s", async (_label, from, to) => {
+    const context = await timedAt(threeInPart(), 590);
+    await report(context, from);
+
+    await seekedOutside(context, to);
+    await report(context, to + 1, to + 6);
+
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(800);
+  });
+
+  it("keeps the chapter's stop when a remote seek goes back from its last moment", async () => {
+    const context = await timedAt(threeInPart(), 590);
+    await report(context, 599.9);
+
+    await seekedOutside(context, 300);
+
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("stopAt");
+    expect(
+      context.output.argsOf("setStopAt").every((seconds) => seconds === 600),
+    ).toBe(true);
+  });
+
+  it("stays off when playback moves on to the next chapter", async () => {
+    const context = await timedAt(threeInPart(), 590);
+    await context.content.setBookSleepTimer({ mode: "off" });
+    context.reset();
+
+    await report(context, 599.9, 600.9, 610);
+
+    expect(context.output.argsOf("setStopAt")).toEqual([]);
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("off");
+  });
 });
 
 describe("a duration timer", () => {
