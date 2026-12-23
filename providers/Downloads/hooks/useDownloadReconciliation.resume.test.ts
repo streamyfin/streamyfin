@@ -1,13 +1,16 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook, waitFor } from "@testing-library/react-native";
 import type { ActiveDownload } from "@/modules";
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { getDownloadedItemById } from "../database";
 import {
   getPendingDownload,
   type PendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
+import type { JobStatus } from "../types";
 
 const mockCancelQueued = jest.fn();
 const mockEnqueue = jest.fn(async (..._args: unknown[]) => -1);
@@ -43,29 +46,42 @@ const record: PendingDownload = {
 } as PendingDownload;
 
 /**
- * A new launch of the app. The hook works once per JS runtime, so each launch loads it anew, with
- * the React and the records of this file.
+ * A new launch of the app. The hook knows the first screens of a JS runtime, so each launch loads
+ * it anew, with the React, the records and the disk of this file.
  */
-async function relaunch() {
-  const setProcesses = jest.fn();
+function launch() {
+  const fileSystem = jest.requireActual("expo-file-system");
+  // The double knows no sizes, and an empty file is not a finished download.
+  class FileWithSize extends fileSystem.File {
+    size = 1;
+  }
   const shared = {
     react: jest.requireActual("react"),
     reactNative: jest.requireActual("react-native"),
+    fileSystem: { ...fileSystem, File: FileWithSize },
     pendingDownloads: jest.requireActual("../pendingDownloads"),
   };
-  let useDownloadReconciliation: typeof import("./useDownloadReconciliation").useDownloadReconciliation;
+  let loaded!: typeof import("./useDownloadReconciliation");
   jest.isolateModules(() => {
     jest.doMock("react", () => shared.react);
     jest.doMock("react-native", () => shared.reactNative);
+    jest.doMock("expo-file-system", () => shared.fileSystem);
     jest.doMock("../pendingDownloads", () => shared.pendingDownloads);
-    ({ useDownloadReconciliation } = require("./useDownloadReconciliation"));
+    loaded = require("./useDownloadReconciliation");
   });
+  return loaded.useDownloadReconciliation;
+}
+
+async function relaunch() {
+  const setProcesses = jest.fn();
+  const useDownloadReconciliation = launch();
   await renderHook(() => useDownloadReconciliation({ setProcesses }));
   await waitFor(() => expect(setProcesses).toHaveBeenCalled());
 }
 
 beforeEach(() => {
   clearMmkv();
+  fakeFiles.clear();
   mockCancelQueued.mockClear();
   mockEnqueue.mockClear();
   mockHeaders = undefined;
@@ -111,6 +127,77 @@ describe("a download that native still has in its queue", () => {
     await relaunch();
 
     expect(mockEnqueue.mock.calls[0]?.[0]).toBe(URL);
+    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
+  });
+});
+
+// Swiped away while a download keeps the process alive, Android drops the screens and keeps the
+// JS. What ended in between told nobody, as the listeners are part of the screens.
+describe("the screens come back in the same JS", () => {
+  let processes: JobStatus[];
+  const setProcesses = (updater: (prev: JobStatus[]) => JobStatus[]) => {
+    processes = updater(processes);
+  };
+
+  async function openTwice(whileAway: () => void) {
+    const onDataChange = jest.fn();
+    const props = { setProcesses, onDataChange };
+    const useDownloadReconciliation = launch();
+    const first = await renderHook(() => useDownloadReconciliation(props));
+    await waitFor(() => expect(processes).toHaveLength(1));
+    await first.unmount();
+    whileAway();
+    mockEnqueue.mockClear();
+    await renderHook(() => useDownloadReconciliation(props));
+    return onDataChange;
+  }
+
+  beforeEach(() => {
+    stubReactNative({ OS: "android" });
+    processes = [];
+    mockActive = [{ taskId: 1, url: URL, itemId: "item-1", state: "running" }];
+  });
+
+  test("a download that ended meanwhile is in the library, no longer at its last percent", async () => {
+    const onDataChange = await openTwice(() => {
+      mockActive = [];
+      fakeFiles.add(`${DOCUMENTS}/film.mkv`);
+    });
+
+    await waitFor(() => expect(processes).toEqual([]));
+    expect(getDownloadedItemById("item-1")).toBeDefined();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(onDataChange).toHaveBeenCalled();
+  });
+
+  test("a download that failed meanwhile does not stay on screen", async () => {
+    await openTwice(() => {
+      mockActive = [];
+    });
+
+    await waitFor(() => expect(processes).toEqual([]));
+    expect(getPendingDownload("item-1")).toBeUndefined();
+  });
+
+  test("a download that still runs keeps its progress and is not asked for again", async () => {
+    await openTwice(() => {
+      processes = processes.map((process) => ({ ...process, progress: 42 }));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(processes).toMatchObject([{ id: "item-1", progress: 42 }]);
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  // The app saves a download before it hands it over: native may be about to know it.
+  test("a download that native does not know yet is left to the one who asked", async () => {
+    await openTwice(() => {
+      mockActive = [];
+      savePendingDownload({ ...record, status: "queued", taskId: undefined });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(mockEnqueue).not.toHaveBeenCalled();
     expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
   });
 });

@@ -23,8 +23,9 @@ interface UseDownloadReconciliationProps {
   onDataChange?: () => void;
 }
 
-// Once per JS runtime, not per provider mount — remounts must not re-enqueue anything.
-let hasReconciled = false;
+// Whether this JS runtime has settled what the last one left. A later mount is the screens coming
+// back: it catches up with native, and must not re-enqueue anything.
+let hasLaunched = false;
 
 function jobFromRecord(
   record: PendingDownload,
@@ -86,6 +87,86 @@ async function reEnqueue(
 }
 
 /**
+ * Catches up with what native did while no screen was there to listen. Swiped away during a
+ * download, Android drops the screens and keeps the JS, with the processes as they were.
+ */
+async function catchUp({
+  setProcesses,
+  onDataChange,
+}: UseDownloadReconciliationProps): Promise<void> {
+  if (getPendingDownloads().length === 0) return;
+
+  let active: ActiveDownload[];
+  try {
+    active = await BackgroundDownloader.getActiveDownloads();
+  } catch (error) {
+    // Without that list every running download would look lost.
+    logAndCaptureError("Querying native downloads failed", error);
+    return;
+  }
+  const nativeByItemId = new Map(
+    active.map((download) => [download.itemId, download]),
+  );
+
+  const ended = new Set<string>();
+  const running = new Map<string, JobStatus>();
+  // Read again: an event may have settled one during the query.
+  for (const record of getPendingDownloads()) {
+    const nativeTask = nativeByItemId.get(record.itemId);
+    if (nativeTask) {
+      const status = nativeTask.state === "queued" ? "queued" : "downloading";
+      if (status === "downloading") {
+        updatePendingDownload(record.itemId, {
+          status,
+          taskId: nativeTask.taskId,
+        });
+      }
+      running.set(record.itemId, jobFromRecord(record, status));
+      continue;
+    }
+
+    const fileSize = finishedFileSize(record);
+    if (fileSize > 0) {
+      console.log(
+        `[RECONCILE] Completed without a screen: ${record.item.Name}`,
+      );
+      finalizePendingDownload(record, fileSize);
+      onDataChange?.();
+    } else if (record.status === "queued") {
+      // Native may be about to get it: the app saves a download before it hands it over.
+      continue;
+    } else {
+      console.log(`[RECONCILE] Lost download dropped: ${record.item.Name}`);
+      removePendingDownload(record.itemId);
+      deletePendingDownloadFiles(record);
+    }
+    ended.add(record.itemId);
+  }
+
+  setProcesses((prev) => {
+    const known = new Set(prev.map((process) => process.id));
+    return [
+      ...prev
+        .filter((process) => !ended.has(process.id))
+        .map((process) => {
+          const status = running.get(process.id)?.status;
+          return status && status !== process.status
+            ? { ...process, status }
+            : process;
+        }),
+      ...[...running.values()].filter((process) => !known.has(process.id)),
+    ];
+  });
+}
+
+/** 0 when there is none. A stored name with a path in it is never looked up. */
+function finishedFileSize(record: PendingDownload): number {
+  if (!isPlainFileName(record.videoFileName)) return 0;
+  const file = new File(Paths.document, record.videoFileName);
+  return file.exists ? (file.size ?? 0) : 0;
+}
+
+/**
  * Settles pending download records left behind by a previous JS runtime.
  *
  * The native layer keeps transferring after the app dies and moves the finished file into place on
@@ -106,8 +187,12 @@ export function useDownloadReconciliation({
   onDataChange,
 }: UseDownloadReconciliationProps) {
   useEffect(() => {
-    if (Platform.isTV || hasReconciled) return;
-    hasReconciled = true;
+    if (Platform.isTV) return;
+    if (hasLaunched) {
+      void catchUp({ setProcesses, onDataChange });
+      return;
+    }
+    hasLaunched = true;
 
     (async () => {
       const pending = getPendingDownloads();
@@ -176,16 +261,12 @@ export function useDownloadReconciliation({
           continue;
         }
 
-        // A stored name with a path in it is never looked up: the record falls through and is
-        // dropped below.
-        const file = isPlainFileName(record.videoFileName)
-          ? new File(Paths.document, record.videoFileName)
-          : undefined;
-        if (file?.exists && (file.size ?? 0) > 0) {
+        const fileSize = finishedFileSize(record);
+        if (fileSize > 0) {
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
-          finalizePendingDownload(record, file.size ?? 0);
+          finalizePendingDownload(record, fileSize);
           onDataChange?.();
           continue;
         }
