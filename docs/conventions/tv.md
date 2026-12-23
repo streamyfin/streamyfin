@@ -216,6 +216,10 @@ press once, on its release (`eventKeyAction` 1), and a held key as `longLeft` or
 guide traps both directions, or Android TV's tab bar catches the press. Give a row one
 focus stop: a text field is mounted while it is typed in, and no longer.
 
+A list of rows takes its scroll props from `useTVRowsList`. Android TV scrolls a focused row
+just into view, flush with the bottom of the screen, whatever `paddingBottom` says: only the
+last row gets that room. `fadingEdgeLength` is the distance it keeps for every row.
+
 ## Focus guides for non adjacent sections
 
 When focus has to travel between sections that are not geometrically aligned (left

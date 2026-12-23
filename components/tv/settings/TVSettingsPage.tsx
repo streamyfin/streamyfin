@@ -13,7 +13,7 @@ import type { PageId } from "@/utils/settings/types";
 import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
 import { TVSettingRowView } from "./rows/TVSettingRowView";
 import { TVSettingsSplit } from "./TVSettingsPanel";
-import { useTVRowsStyle } from "./useTVRowsStyle";
+import { useTVRowsList } from "./useTVRowsList";
 
 interface PageProps {
   readonly page: PageId;
@@ -70,7 +70,7 @@ const PageBody = ({
   profile,
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
-  const rowsStyle = useTVRowsStyle();
+  const rowsList = useTVRowsList();
   const { available: syncPlay } = useSyncPlay();
   const env = useMemo<SettingRowEnv>(
     () => ({ ...profile, syncPlay }),
@@ -91,10 +91,7 @@ const PageBody = ({
 
   return (
     <TVSettingsSplit place={place}>
-      <ScrollView
-        contentContainerStyle={rowsStyle}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView {...rowsList}>
         <TVPageTitle text={title} />
         {groups.map(({ group, rows }) => (
           <Fragment key={group.id}>

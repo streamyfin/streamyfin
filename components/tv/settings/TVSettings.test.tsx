@@ -10,7 +10,7 @@ import i18n from "i18next";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { createContext } from "react";
 import { initReactI18next } from "react-i18next";
-import { Keyboard } from "react-native";
+import { Keyboard, StyleSheet } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -258,6 +258,29 @@ describe("the audio and subtitles page", () => {
   it("draws a page with no setting of the profile", async () => {
     await show(<TVSettingsPage page='segment-skip' />);
     expect(row("skipIntro").getByText("Ask to skip")).toBeOnTheScreen();
+  });
+});
+
+// Android scrolls a focused row just into view, flush with the bottom of the
+// screen, but for the length of the fade. Jest has no layout: where the row
+// stops is checked with a remote.
+describe("the room under the row in focus", () => {
+  const lists = () =>
+    screen.container.queryAll((node) => node.type === "RCTScrollView");
+
+  it("is the one the last row has, on the page and on its choices", async () => {
+    await show();
+    await press("subtitleMode");
+
+    const [page, choicesList] = lists();
+    expect(lists()).toHaveLength(2);
+    for (const list of [page, choicesList]) {
+      const { paddingBottom } = StyleSheet.flatten(
+        list.props.contentContainerStyle,
+      );
+      expect(paddingBottom).toBeGreaterThan(0);
+      expect(list.props.fadingEdgeLength).toBe(paddingBottom);
+    }
   });
 });
 

@@ -25,7 +25,7 @@ import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
 import { TVRow } from "./rows/TVRow";
 import { suggestedLanguages } from "./suggestedLanguages";
 import { type TVPanelContent, TVSettingsSplit } from "./TVSettingsPanel";
-import { useTVRowsStyle } from "./useTVRowsStyle";
+import { useTVRowsList } from "./useTVRowsList";
 
 /** Rows drawn below the one in use at first: about a screen of them. */
 const ROWS_PER_SCREEN = 15;
@@ -56,7 +56,7 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const row = useSettingRow(settingKey, env);
-  const rowsStyle = useTVRowsStyle();
+  const rowsList = useTVRowsList();
   // Android TV can deliver one press twice, and a second back would close the
   // page under this one (utils/submission.ts).
   const submission = useRef(createSubmission()).current;
@@ -153,13 +153,12 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
   return (
     <TVSettingsSplit place={place} initial={panel}>
       <FlatList
+        {...rowsList}
         data={lines}
         keyExtractor={(line) => line.id}
         extraData={value}
         removeClippedSubviews={false}
         initialNumToRender={opensOn + ROWS_PER_SCREEN}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={rowsStyle}
         ListHeaderComponent={<TVPageTitle text={look.title} />}
         renderItem={({ item, index }) => {
           if ("header" in item) return <TVGroupHeader text={item.header} />;
