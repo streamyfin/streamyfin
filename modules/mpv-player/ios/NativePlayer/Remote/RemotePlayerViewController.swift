@@ -12,6 +12,8 @@ final class RemotePlayerViewController: UIViewController {
 	/// Set as a drag begins: it started on a scrolled column, or it scrubs the bar. Either keeps the screen open.
 	private var dragStartedScrolled = false
 	private var dragScrubbed = false
+	/// The same, over the list drawn in the iPad's panel.
+	private var dragOverList = false
 	private var unfollowPlace: AnyCancellable?
 
 	init(viewModel: PlayerViewModel, screen: RemoteScreenState) {
@@ -47,9 +49,13 @@ final class RemotePlayerViewController: UIViewController {
 		])
 		hosting.didMove(toParent: self)
 		// The keyboard is the page's while the screen stands beside it: the panel keeps its height.
-		unfollowPlace = screen.$place.removeDuplicates().sink { [weak hosting] place in
-			hosting?.safeAreaRegions = place == .panel ? .container : .all
-		}
+		// Its own while its list asks for a name.
+		unfollowPlace = screen.$place.combineLatest(screen.$audioList)
+			.map { place, list in place == .fullScreen || list.prompt != nil }
+			.removeDuplicates()
+			.sink { [weak hosting] followsKeyboard in
+				hosting?.safeAreaRegions = followsKeyboard ? .all : .container
+			}
 
 		// Watches every drag alongside the screen's own gestures (the bar's scrub, the column's scroll, the buttons)
 		// and takes none of them; RemoteGestures decides on release whether it closes like the chevron.
@@ -59,10 +65,14 @@ final class RemotePlayerViewController: UIViewController {
 		view.addGestureRecognizer(dragDown)
 	}
 
-	/// VoiceOver's escape gesture puts the panel away, as its chevron does.
+	/// VoiceOver's escape gesture closes the panel's list, else puts the panel away, as its chevron does.
 	override func accessibilityPerformEscape() -> Bool {
 		guard screen.place == .panel else { return super.accessibilityPerformEscape() }
-		viewModel.close()
+		if screen.audioList.isShown {
+			screen.askList { $0.close() }
+		} else {
+			viewModel.close()
+		}
 		return true
 	}
 
@@ -71,7 +81,7 @@ final class RemotePlayerViewController: UIViewController {
 		case .began, .changed:
 			if viewModel.isScrubbing { dragScrubbed = true }
 		case .ended:
-			guard !dragScrubbed, !dragStartedScrolled else { return }
+			guard !dragScrubbed, !dragStartedScrolled, !dragOverList else { return }
 			let close = RemoteGestures.shouldDismissOnDrag(
 				distance: Double(pan.translation(in: view).y),
 				velocity: Double(pan.velocity(in: view).y),
@@ -88,6 +98,9 @@ extension RemotePlayerViewController: UIGestureRecognizerDelegate {
 	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
 		dragScrubbed = viewModel.isScrubbing
 		dragStartedScrolled = false
+		dragOverList = !RemoteGestures.screenDragCloses(
+			inPanel: screen.place == .panel, listShown: screen.audioList.isShown
+		)
 		// The column's scroll view, if the drag starts in it: scrolled down, the drag scrolls it back instead.
 		var hit = view.hitTest(gestureRecognizer.location(in: view), with: nil)
 		while let candidate = hit, candidate !== view {

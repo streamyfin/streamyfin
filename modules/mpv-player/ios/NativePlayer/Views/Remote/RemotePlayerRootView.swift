@@ -11,6 +11,8 @@ struct RemotePlayerRootView: View {
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
 	/// Measured: the image takes the height under it, and its TV button grows with the text size.
 	@State private var topBarHeight: Double?
+	/// Measured: the column's header, which the panel's list leaves in sight.
+	@State private var headerHeight: CGFloat = PlayerConstants.remoteButtonSmall
 	/// Measured: what the titles take past their first lines, which an upright poster gives up.
 	@State private var titlesExtra: Double = 0
 	/// Measured: the column's slots, which its gaps give way to (RemoteArrangement.fittingGaps).
@@ -123,6 +125,12 @@ struct RemotePlayerRootView: View {
 				}
 			}
 		}
+		// The panel's list covers it: nothing of it is read under one.
+		.accessibilityHidden(screen.place == .panel && screen.audioList.isShown)
+		.overlay {
+			if screen.place == .panel { RemotePanelList(viewModel: viewModel, screen: screen, top: headerHeight) }
+		}
+		.onPreferenceChange(RemoteHeaderHeightKey.self) { if $0 > 0 { headerHeight = $0 } }
 		.onPreferenceChange(RemoteTopBarHeightKey.self) { topBarHeight = $0 > 0 ? Double($0) : nil }
 		.onPreferenceChange(RemoteTitlesExtraKey.self) { titlesExtra = Double($0) }
 		.onPreferenceChange(RemoteColumnSlotsHeightKey.self) { columnSlotsHeight = Double($0) }
@@ -161,8 +169,9 @@ struct RemotePlayerRootView: View {
 			SubtitleSearchView(viewModel: viewModel)
 		}
 		// The audio screen's list, up as long as JS publishes one. Swiped away, it says so; taken away, it has nothing to.
+		// The panel draws it inside itself: a sheet stands in the middle of the window.
 		.sheet(isPresented: Binding(
-			get: { screen.audioList.isShown },
+			get: { screen.audioList.isShown && screen.place == .fullScreen },
 			set: { shown in if !shown { screen.askList { $0.close() } } }
 		)) {
 			PlayerListPanel(viewModel: viewModel, screen: screen)
@@ -191,6 +200,11 @@ struct RemotePlayerRootView: View {
 		switch slot {
 		case .header:
 			RemoteHeader(viewModel: viewModel, screen: screen, model: model)
+				.background {
+					GeometryReader { header in
+						Color.clear.preference(key: RemoteHeaderHeightKey.self, value: header.size.height)
+					}
+				}
 		case .artwork:
 			// A failure is said here, whatever the TV does, with Play here when it offers it.
 			let failure = model.failure
@@ -316,6 +330,40 @@ private struct RemoteTopBarHeightKey: PreferenceKey {
 
 	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
 		value = max(value, nextValue())
+	}
+}
+
+/// The column's header, as laid out; 0 when the top bar holds it.
+private struct RemoteHeaderHeightKey: PreferenceKey {
+	static let defaultValue: CGFloat = 0
+
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+		value = max(value, nextValue())
+	}
+}
+
+/// The audio screen's list in the iPad's panel, `top` below its edge: it slides over the screen, darkened behind it.
+private struct RemotePanelList: View {
+	@ObservedObject var viewModel: PlayerViewModel
+	@ObservedObject var screen: RemoteScreenState
+	let top: CGFloat
+
+	var body: some View {
+		let shown = screen.audioList.isShown
+		ZStack {
+			if shown {
+				Color.black.opacity(PlayerConstants.listScrimOpacity)
+					.ignoresSafeArea()
+					.contentShape(Rectangle())
+					.onTapGesture { screen.askList { $0.close() } }
+					.accessibilityHidden(true)
+					.transition(.opacity)
+				PlayerListPanel(viewModel: viewModel, screen: screen, inPanel: true)
+					.padding(.top, top)
+					.transition(.move(edge: .bottom))
+			}
+		}
+		.animation(.easeInOut(duration: PlayerConstants.listSlideMs / 1000), value: shown)
 	}
 }
 

@@ -3,11 +3,14 @@ import SwiftUI
 import UIKit
 
 /// The audio screen's list: the queue, a playlist to choose, a name to type in the rows' place, or a book's panes. A
-/// sheet of the system's own. It decides nothing: what it shows and what each gesture asks come from
+/// sheet of the system's own, or `inPanel`, drawn in the iPad's panel with its own handle. It decides nothing: what it shows and what each gesture asks come from
 /// PlayerListPanelModel. Twin: PlayerListPanel.kt.
 struct PlayerListPanel: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var screen: RemoteScreenState
+	private let inPanel: Bool
+	/// How far a drag from the header holds the panel's list down.
+	@State private var dragged: CGFloat = 0
 	/// What was last published: once JS takes the list away, the sheet slides down on it, not on nothing.
 	@State private var last: PlayerListPanelModel
 	@State private var onScreen = RowsOnScreen()
@@ -19,9 +22,10 @@ struct PlayerListPanel: View {
 	@ScaledMetric(relativeTo: .subheadline) private var numberWidth = CGFloat(PlayerConstants.listNumberWidth)
 	@ScaledMetric(relativeTo: .headline) private var emptyTitleSize = CGFloat(PlayerConstants.listEmptyTitleSize)
 
-	init(viewModel: PlayerViewModel, screen: RemoteScreenState) {
+	init(viewModel: PlayerViewModel, screen: RemoteScreenState, inPanel: Bool = false) {
 		self.viewModel = viewModel
 		self.screen = screen
+		self.inPanel = inPanel
 		_last = State(initialValue: screen.audioList)
 	}
 
@@ -32,6 +36,66 @@ struct PlayerListPanel: View {
 	private let fill = Color.white.opacity(PlayerConstants.listFillOpacity)
 
 	var body: some View {
+		Group {
+			if inPanel {
+				content
+					.background(
+						UnevenRoundedRectangle(
+							topLeadingRadius: PlayerConstants.panelRadius, topTrailingRadius: PlayerConstants.panelRadius
+						)
+						.fill(remoteColor(PlayerConstants.listSheetColor))
+						.ignoresSafeArea(edges: .bottom)
+					)
+					.overlay(alignment: .top) { handle }
+					.offset(y: dragged)
+					.environment(\.colorScheme, .dark)
+			} else {
+				content
+					.background(remoteColor(PlayerConstants.listSheetColor).ignoresSafeArea())
+					.presentationDetents([.large])
+					.presentationDragIndicator(.visible)
+					// On a phone on its side too: there the system makes it full screen, which no swipe closes.
+					.presentationCompactAdaptation(horizontal: .sheet, vertical: .sheet)
+					.preferredColorScheme(.dark)
+			}
+		}
+		.onChange(of: screen.audioList) { if $0.list != nil { last = $0 } }
+		.onChange(of: screen.audioList.announcement) { said in
+			if let said { UIAccessibility.post(notification: .announcement, argument: said) }
+		}
+	}
+
+	/// The system's grabber, which only a sheet has; a press closes too.
+	private var handle: some View {
+		Button {
+			screen.askList { $0.close() }
+		} label: {
+			Capsule()
+				.fill(.white.opacity(PlayerConstants.listHandleOpacity))
+				.frame(width: PlayerConstants.listHandleWidth, height: PlayerConstants.listHandleHeight)
+				.frame(width: PlayerConstants.listHandleTouchWidth, height: PlayerConstants.listHeaderTop)
+				.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.simultaneousGesture(closingDrag)
+		.accessibilityLabel(viewModel.str("close", "Close"))
+	}
+
+	/// Beside the tabs' own scroll and presses; the rows keep theirs. The sheet has the system's.
+	private var closingDrag: some Gesture {
+		DragGesture(coordinateSpace: .global)
+			.onChanged { dragged = max($0.translation.height, 0) }
+			.onEnded { drag in
+				if RemoteGestures.listShouldCloseOnDrag(
+					distance: Double(drag.translation.height), velocity: Double(drag.velocity.height)
+				) {
+					screen.askList { $0.close() }
+				}
+				withAnimation(.easeInOut(duration: PlayerConstants.listSlideMs / 1000)) { dragged = 0 }
+			}
+	}
+
+	private var content: some View {
 		VStack(alignment: .leading, spacing: 0) {
 			if let prompt = panel.prompt {
 				PlayerListPromptForm(
@@ -41,21 +105,14 @@ struct PlayerListPanel: View {
 				)
 			} else if let list = panel.list {
 				header(list)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.contentShape(Rectangle())
+					.simultaneousGesture(closingDrag, including: inPanel ? .all : .subviews)
 				// Each pane opens on its own row: the scroll is not carried from one to the other.
 				rows(list).id(list.id)
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-		.background(remoteColor(PlayerConstants.listSheetColor).ignoresSafeArea())
-		.presentationDetents([.large])
-		.presentationDragIndicator(.visible)
-		// On a phone on its side too: there the system makes it full screen, which no swipe closes.
-		.presentationCompactAdaptation(horizontal: .sheet, vertical: .sheet)
-		.preferredColorScheme(.dark)
-		.onChange(of: screen.audioList) { if $0.list != nil { last = $0 } }
-		.onChange(of: screen.audioList.announcement) { said in
-			if let said { UIAccessibility.post(notification: .announcement, argument: said) }
-		}
 	}
 
 	private func header(_ list: PlayerList) -> some View {
