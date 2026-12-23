@@ -43,7 +43,6 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
-import { TV_QUALITY_CARD_SIZE } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -938,7 +937,6 @@ export default function SettingsTV() {
             }
             onPress={() =>
               showOptions({
-                ...TV_QUALITY_CARD_SIZE,
                 title: t("home.settings.other.default_quality"),
                 options: bitrateOptions(t, settings.defaultBitrate),
                 onSelect: (value) => updateSettings({ defaultBitrate: value }),

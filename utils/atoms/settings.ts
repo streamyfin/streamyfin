@@ -448,6 +448,8 @@ export type Settings = {
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
   defaultBitrate?: Bitrate;
+  /** Max asks for the original file, never a transcode; not for live TV, casts or downloads. */
+  neverTranscodeAtMax: boolean;
   /** The quality a receiver plays at; the item page's and the default one stay this device's. */
   remotePlaybackQuality: RemotePlaybackQuality;
   /** The Cast receiver the app launches; null is no choice, and the build's default applies. */
@@ -674,6 +676,7 @@ export const defaultValues: Settings = {
   streamyStatsPromotedWatchlists: false,
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
+  neverTranscodeAtMax: false,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
   // No choice: the build decides, and a build that moves its default carries the user along.
   castReceiverChannel: null,

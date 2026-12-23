@@ -147,8 +147,7 @@ export type NativePlayerTrackMenus = {
   audio: NativePlayerTrackMenuItem[];
   /**
    * Max-bitrate options (online only; omit/empty offline). jellyfinIndex
-   * carries the bitrate in bps, -1 = "Max", -2 = "Auto", -3 = the original
-   * file. Selection always re-negotiates.
+   * carries the bitrate in bps, -1 = "Max". Selection always re-negotiates.
    */
   quality?: NativePlayerTrackMenuItem[];
 };
@@ -499,7 +498,7 @@ export type NativePlayerEvents = {
     payload: NativePlayerTrackSelectionRequest,
   ) => void;
   onSpeedChange: (payload: { speed: number }) => void;
-  /** Quality menu tap; bitrateValue is the picked entry's jellyfinIndex, see `quality`. */
+  /** Quality menu tap; bitrateValue in bps, -1 = "Max" (no limit), -2 = "Auto". */
   onQualitySelected: (payload: {
     bitrateValue: number;
     positionSec: number;

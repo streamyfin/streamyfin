@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv";
-import { TV_OPTION_CARD_SIZE, TVSheetTiming } from "@/constants/TVSheet";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
@@ -141,14 +141,9 @@ export default function TVOptionModal() {
     return null;
   }
 
-  const {
-    title,
-    options,
-    cardWidth = TV_OPTION_CARD_SIZE.cardWidth,
-    cardHeight = TV_OPTION_CARD_SIZE.cardHeight,
-  } = modalState;
-  const scaledCardWidth = scaleSize(cardWidth);
-  const scaledCardHeight = scaleSize(cardHeight);
+  const { title, options } = modalState;
+  const scaledCardWidth = scaleSize(160);
+  const scaledCardHeight = scaleSize(75);
   const cardGap = scaleSize(12);
   // Every sheet is the same card strip. Past a few dozen options the plain
   // ScrollView becomes the problem — it mounts a Pressable and a focus

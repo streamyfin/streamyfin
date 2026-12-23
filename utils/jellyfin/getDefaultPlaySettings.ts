@@ -16,8 +16,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { SubtitlePlaybackMode } from "@jellyfin/sdk/lib/generated-client";
 import type { Bitrate } from "@/components/BitrateSelector";
-import { AUTO_BITRATE, isOriginalBitrate, MAX_BITRATE } from "@/utils/bitrate";
-import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
+import { AUTO_BITRATE } from "@/utils/bitrate";
 import { closestLanguageMatches, langEq } from "@/utils/jellyfin/subtitleUtils";
 import { getSeriesTrackMemory } from "@/utils/seriesTrackMemory";
 import { type Settings } from "../atoms/settings";
@@ -240,13 +239,7 @@ export function getDefaultPlaySettings(
     pickedOn?: { audio?: MediaSourceInfo; subtitle?: MediaSourceInfo };
   },
 ): PlaySettings {
-  const defaultBitrate = settings?.defaultBitrate ?? AUTO_BITRATE;
-  // A channel may need a transcode, and a programme's page has no quality to
-  // pick: the original file is for live TV only when picked by hand.
-  const bitrate =
-    isLiveTvItem(item) && isOriginalBitrate(defaultBitrate)
-      ? MAX_BITRATE
-      : defaultBitrate;
+  const bitrate = settings?.defaultBitrate ?? AUTO_BITRATE;
 
   // Handle undefined/null item
   if (!item) {

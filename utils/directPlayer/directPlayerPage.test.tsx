@@ -159,8 +159,10 @@ const mockStreamHold: {
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
+const mockAskedOriginals: (boolean | undefined)[] = [];
 const mockSettings: {
   defaultBitrate?: { key: string; value?: number };
+  neverTranscodeAtMax?: boolean;
   rememberSubtitleSelections?: boolean;
   subtitlesOnMute?: boolean;
   videoPlayer?: VideoPlayer;
@@ -314,13 +316,16 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
     audioStreamIndex,
     maxStreamingBitrate,
     subtitleStreamIndex,
+    forceOriginal,
   }: {
     item: { Id: string };
     audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
+    forceOriginal?: boolean;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedOriginals.push(forceOriginal);
     mockAskedAudio.push(audioStreamIndex);
     mockAskedSubtitles.push(subtitleStreamIndex);
     if (mockStreamHold.held) {
@@ -2393,6 +2398,7 @@ describe("direct player quality", () => {
   beforeEach(() => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockAskedBitrates.length = 0;
+    mockAskedOriginals.length = 0;
     api.mock.reset();
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -2407,6 +2413,7 @@ describe("direct player quality", () => {
     await waitFor(() => expect(stopReports()).toHaveLength(1));
     mockParams.bitrateValue = "";
     delete mockSettings.defaultBitrate;
+    delete mockSettings.neverTranscodeAtMax;
     jest.restoreAllMocks();
   });
 
@@ -2452,6 +2459,61 @@ describe("direct player quality", () => {
     await openPlayer();
 
     expect(mockAskedBitrates).toEqual([8_000_000]);
+  });
+
+  // A route with no quality is a Play command from another client or a SyncPlay
+  // group; the next episode's carries the one playing.
+  test.each([
+    ["max", undefined, true],
+    ["", { key: "Max" }, true],
+    ["auto", undefined, false],
+    ["8000000", undefined, false],
+  ] as const)(
+    "never transcoding at Max, a route of '%s' forces the original file: %#",
+    async (route, defaultBitrate, forced) => {
+      mockSettings.neverTranscodeAtMax = true;
+      if (defaultBitrate) mockSettings.defaultBitrate = defaultBitrate;
+      mockParams.bitrateValue = route;
+
+      await openPlayer();
+
+      expect(mockAskedOriginals).toEqual([forced]);
+    },
+  );
+
+  test("asks for a transcode at Max while the setting is off", async () => {
+    mockParams.bitrateValue = "max";
+
+    await openPlayer();
+
+    expect(mockAskedOriginals).toEqual([false]);
+  });
+
+  test.each(["", "max"])(
+    "never transcoding at Max leaves live television alone, route '%s'",
+    async (route) => {
+      mockSettings.neverTranscodeAtMax = true;
+      mockParams.bitrateValue = route;
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "TvChannel",
+      });
+
+      await openPlayer();
+
+      expect(mockAskedOriginals).toEqual([false]);
+    },
+  );
+
+  // The settings can change under a playback: the admin's come from the server.
+  test("a setting turned on during playback leaves the stream alone", async () => {
+    mockParams.bitrateValue = "max";
+    await openPlayer();
+
+    mockSettings.neverTranscodeAtMax = true;
+    await screen.rerender(<DirectPlayerPage />);
+
+    expect(mockAskedOriginals).toEqual([false]);
   });
 
   // A Play command from another client opens a channel with no quality: it
@@ -2830,7 +2892,8 @@ describe("direct player, a pick the stream does not list", () => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockRouter.replace.mockClear();
     mockParams.subtitleIndex = "2";
-    mockParams.bitrateValue = "original";
+    mockParams.bitrateValue = "max";
+    mockSettings.neverTranscodeAtMax = true;
     mockMediaStreams = [subtitle(3, "eng")];
     api.mock.reset();
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
@@ -2857,6 +2920,7 @@ describe("direct player, a pick the stream does not list", () => {
     mockNextItem = null;
     mockRealAutoSubtitles = false;
     mockMuted = false;
+    delete mockSettings.neverTranscodeAtMax;
     delete mockSettings.rememberSubtitleSelections;
     delete mockSettings.subtitlesOnMute;
     jest.restoreAllMocks();

@@ -14,7 +14,6 @@ import {
 import { Platform } from "react-native";
 import type { Bitrate } from "@/components/BitrateSelector";
 import { getActivePlayerType, settingsAtom } from "@/utils/atoms/settings";
-import { isOriginalBitrate } from "@/utils/bitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError } from "@/utils/log";
 import { generateDeviceProfile } from "../utils/profiles/native";
@@ -101,7 +100,6 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
           mediaSourceId: newSettings?.mediaSource?.Id,
           startTimeTicks: 0,
           maxStreamingBitrate: newSettings?.bitrate?.value,
-          forceOriginal: isOriginalBitrate(newSettings?.bitrate),
           audioStreamIndex: newSettings?.audioIndex ?? 0,
           subtitleStreamIndex: newSettings?.subtitleIndex ?? -1,
           userId: user.Id,

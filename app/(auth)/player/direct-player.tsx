@@ -54,7 +54,6 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import { ORIGINAL_BITRATE_VALUE } from "@/constants/Bitrate";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -82,6 +81,7 @@ import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   parseBitrateParam,
   withDefaultBitrate,
@@ -818,7 +818,11 @@ export default function DirectPlayerPage() {
             // through: it can come from a stream that lists more than the item.
             audioStreamIndex: serverAudioIndex(audioIndex),
             maxStreamingBitrate,
-            forceOriginal: effectiveBitrateValue === ORIGINAL_BITRATE_VALUE,
+            forceOriginal: forcesOriginalFile(
+              effectiveBitrateValue,
+              settings,
+              item,
+            ),
             mediaSourceId: mediaSourceId,
             // A subtitle saved on the TV is no server stream: the stream
             // comes without one and the preload below plays the file.

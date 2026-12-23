@@ -57,7 +57,6 @@ import {
   TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
-import { TV_QUALITY_CARD_SIZE } from "@/constants/TVSheet";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -967,10 +966,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                   <TVOptionButton
                     label={t("item_card.quality")}
                     value={selectedQualityLabel}
-                    maxWidth={scaleSize(520)}
+                    maxWidth={scaleSize(200)}
                     onPress={() =>
                       showOptions({
-                        ...TV_QUALITY_CARD_SIZE,
                         title: t("item_card.quality"),
                         options: qualityOptions,
                         onSelect: handleQualityChange,

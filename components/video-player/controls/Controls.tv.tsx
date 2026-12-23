@@ -41,7 +41,6 @@ import {
   useProgressFillStyle,
 } from "@/components/tv/TVFocusableProgressBar";
 import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
-import { TV_QUALITY_CARD_SIZE } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useMediaSegments } from "@/hooks/useMediaSegments";
@@ -674,7 +673,6 @@ export const Controls: FC<Props> = ({
   const handleOpenQualitySheet = useCallback(() => {
     setLastOpenedModal("quality");
     showOptions({
-      ...TV_QUALITY_CARD_SIZE,
       title: t("item_card.quality"),
       options: bitrateOptions,
       onSelect: handleBitrateChange,

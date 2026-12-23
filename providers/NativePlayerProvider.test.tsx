@@ -11,7 +11,6 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { AppState } from "react-native";
-import { ORIGINAL_BITRATE_VALUE } from "@/constants/Bitrate";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
@@ -281,6 +280,8 @@ const mockSeed = {
    * `subtitleIndex`, into the video.
    */
   burnedInDownload: false,
+  /** The stream was asked for with no transcode to come. */
+  forceOriginal: false,
   /**
    * The stream leaves the picked subtitle out, as a forced original does with
    * one it cannot draw; the item's own source still lists it.
@@ -445,6 +446,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
         },
         mediaSourceId: req.mediaSourceId ?? `source-${req.itemId}`,
         bitrateValue: req.bitrateValue,
+        forceOriginal: mockSeed.forceOriginal,
         audioIndex: mockNegotiation.audioIndex,
         // The cap a swap asked for; otherwise a fixed quality caps the
         // stream at itself, and 12 Mb/s stands for what Auto, the default,
@@ -488,6 +490,7 @@ const mockSettings: {
   subtitlesOnMuteAllowRestart?: boolean;
   autoBitrateAdapt?: boolean;
   autoPlayNextEpisode?: boolean;
+  neverTranscodeAtMax?: boolean;
   defaultVideoOrientation?: number;
 } = {};
 let mockEngine: "mpv" | "exoplayer" = "mpv";
@@ -766,18 +769,13 @@ const mount = async () => {
   return view;
 };
 
-type PlayExtras = Pick<
-  Parameters<typeof player.presentFromRequest>[0],
-  "bitrateValue"
->;
-
-const play = (itemId: string, extras?: PlayExtras) =>
-  player.presentFromRequest({ itemId, offline: false, ...extras });
+const play = (itemId: string) =>
+  player.presentFromRequest({ itemId, offline: false });
 
 /** Opens the player on an item and lets its stream load. */
-const open = async (itemId: string, extras?: PlayExtras) => {
+const open = async (itemId: string) => {
   await act(async () => {
-    await play(itemId, extras);
+    await play(itemId);
   });
   await settle();
   await act(async () =>
@@ -897,6 +895,7 @@ beforeEach(() => {
   mockSeed.subtitleDeliveryUrls = {};
   mockSeed.burnedInDownload = false;
   mockSeed.unlisted = false;
+  mockSeed.forceOriginal = false;
   mockDeliveryPlan.remoteUrls = {};
   fakeFiles.clear();
   nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
@@ -2428,14 +2427,15 @@ describe("a picked subtitle the stream does not list", () => {
     ).not.toHaveBeenCalled();
   });
 
-  // Only a forced original leaves 3 out while the file still has it. At any other
-  // quality it is gone, and the server gives its index to the file just downloaded.
+  // Only a forced original leaves 3 out while the file still has it. In any other
+  // stream it is gone, and the server gives its index to the file just downloaded.
   test.each([
-    ["a forced original", ORIGINAL_BITRATE_VALUE, [3, 4, 5], 5],
-    ["another quality", 4_000_000, [3, 4], 3],
+    ["a forced original", true, [3, 4, 5], 5],
+    ["any other stream", false, [3, 4], 3],
   ] as const)(
     "under %s, the subtitle downloaded to the server is picked",
-    async (_, bitrateValue, onServer, picked) => {
+    async (_, forceOriginal, onServer, picked) => {
+      mockSeed.forceOriginal = forceOriginal;
       const plain = { ...mockRemoteSubtitles };
       mockRemoteSubtitles.searchAsync = async () => [
         { id: "found", language: "fre" },
@@ -2458,7 +2458,7 @@ describe("a picked subtitle the stream does not list", () => {
       api.mock.onAny().reply(200, {});
       try {
         await mount();
-        await open("item-1", { bitrateValue });
+        await open("item-1");
         await act(async () =>
           mockNative.emit("onSubtitleSearchRequested", { language: "fre" }),
         );
@@ -3402,6 +3402,37 @@ describe("the next episode's subtitle warm", () => {
       }),
     );
   });
+
+  // The swap reads the setting when it asks, so the warm does too: turned on
+  // since the episode started, it counts for the next one.
+  test.each([
+    ["max", true, true],
+    ["max", false, false],
+    ["auto", true, false],
+  ] as const)(
+    "at %s with never transcoding at Max %s, asks for the original file: %s",
+    async (bitrateValue, neverTranscodeAtMax, forceOriginal) => {
+      mockEngine = "exoplayer";
+      mockSettings.neverTranscodeAtMax = neverTranscodeAtMax;
+      try {
+        await mount();
+        await act(async () => {
+          await player.presentFromRequest({
+            itemId: "item-1",
+            offline: false,
+            bitrateValue,
+          });
+        });
+        await settle();
+
+        expect(warmUpcomingSubtitles.mock.calls[0]?.[0]).toMatchObject({
+          forceOriginal,
+        });
+      } finally {
+        delete mockSettings.neverTranscodeAtMax;
+      }
+    },
+  );
 
   // Under Auto the route names no number: the warm asks at the cap the
   // stream plays at, which the swap's own measure finds again.

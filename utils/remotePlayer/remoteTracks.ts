@@ -25,7 +25,7 @@ import {
   type BitrateRequest,
   fromNativeQualityIndex,
   liveTvBitrateRequest,
-  REMOTE_BITRATES,
+  PLAYBACK_BITRATES,
   toBitrateRequest,
 } from "@/utils/bitrate";
 import {
@@ -192,7 +192,7 @@ export const changeRemoteQuality = async (
 
   if (change < lastAppliedChange) return;
   lastAppliedChange = change;
-  const key = REMOTE_BITRATES.find(
+  const key = PLAYBACK_BITRATES.find(
     (bitrate) => toBitrateRequest(bitrate) === requested,
   )?.key;
   const remotePlaybackQuality = setTargetQuality(

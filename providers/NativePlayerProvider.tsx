@@ -33,7 +33,6 @@ import {
   ADAPTIVE_STALL_CHECK_MS,
   AUTO_BITRATE_VALUE,
   AUTO_STREAM_CACHED_TO_END_SLACK_SECONDS,
-  ORIGINAL_BITRATE_VALUE,
 } from "@/constants/Bitrate";
 import {
   JELLYFIN_TICKS_PER_MS,
@@ -120,6 +119,7 @@ import {
 import {
   type BitrateRequest,
   bitrateLabel,
+  forcesOriginalFile,
   fromNativeQualityIndex,
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
@@ -1131,7 +1131,11 @@ const NativePlayerProviderInner: React.FC<{
           audioStreamIndex: nextSettings.audioIndex,
           subtitleStreamIndex: nextSettings.subtitleIndex,
           maxStreamingBitrate: session.maxStreamingBitrate,
-          forceOriginal: session.bitrateValue === ORIGINAL_BITRATE_VALUE,
+          forceOriginal: forcesOriginalFile(
+            session.bitrateValue,
+            currentSettings,
+            next,
+          ),
           deviceProfile: generateDeviceProfile({
             player: getActivePlayerType(currentSettings),
             audioMode: currentSettings?.audioTranscodeMode,
@@ -2558,12 +2562,11 @@ const NativePlayerProviderInner: React.FC<{
     ): Promise<number | undefined> => {
       const { mediaSource } = session.stream;
       // A forced original leaves out the subtitles it cannot draw: the item's
-      // own version still lists them, and they are not new. At any other
-      // quality the stream lists them all, and the item can be out of date.
-      const itemSource =
-        session.bitrateValue === ORIGINAL_BITRATE_VALUE
-          ? session.item.MediaSources?.find((s) => s.Id === mediaSource.Id)
-          : undefined;
+      // own version still lists them, and they are not new. Any other stream
+      // lists them all, and the item can be out of date.
+      const itemSource = session.forceOriginal
+        ? session.item.MediaSources?.find((s) => s.Id === mediaSource.Id)
+        : undefined;
       const before = new Set(
         [mediaSource, itemSource].flatMap(
           (source) =>

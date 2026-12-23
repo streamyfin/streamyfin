@@ -8,7 +8,6 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
-import { ORIGINAL_BITRATE_VALUE } from "@/constants/Bitrate";
 import type { Bitrate } from "@/constants/Playback";
 import type {
   NativePlayerConfig,
@@ -30,6 +29,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   PLAYBACK_BITRATES,
   toBitrateRequest,
@@ -102,6 +102,8 @@ export interface NativePlayerSessionSeed {
    * old enough.
    */
   bitrateValue: BitrateRequest;
+  /** The stream was asked for as the original file, see `forcesOriginalFile`. */
+  forceOriginal: boolean;
   /**
    * The cap the stream was asked at, Auto's measure included; none for Max
    * or offline. A re-negotiation of the same item at the same quality reuses
@@ -360,8 +362,6 @@ export const buildTrackMenus = (options: {
   burnedInLabel: (subtitle: string) => string;
   /** The localized name of a quality (`bitrateLabel`). */
   qualityLabel: (bitrate: Bitrate) => string;
-  /** The qualities offered, this device's unless given. */
-  qualities?: Bitrate[];
   /** The quality the stream plays at, marked in the quality menu. */
   bitrateValue: BitrateRequest;
   /** Client-side downloaded sidecar subtitle, listed after the server tracks. */
@@ -435,7 +435,7 @@ export const buildTrackMenus = (options: {
   // always re-negotiates the stream, so every entry is requiresReload.
   const qualityItems: NativePlayerTrackMenuItem[] = options.offline
     ? []
-    : (options.qualities ?? PLAYBACK_BITRATES).map((bitrate) => {
+    : PLAYBACK_BITRATES.map((bitrate) => {
         const index = toNativeQualityIndex(toBitrateRequest(bitrate));
         return {
           label: options.qualityLabel(bitrate),
@@ -576,6 +576,8 @@ export async function buildNativePlayerConfig(params: {
     liveTvBitrateRequest(item, req.bitrateValue),
     settings.defaultBitrate,
   );
+  const forceOriginal =
+    !offline && forcesOriginalFile(bitrateValue, settings, item);
   // The decoding engine — device profile and config must agree on it (see
   // getActivePlayerType).
   const engine = getActivePlayerType(settings);
@@ -612,7 +614,7 @@ export async function buildNativePlayerConfig(params: {
       maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
-      forceOriginal: bitrateValue === ORIGINAL_BITRATE_VALUE,
+      forceOriginal,
       deviceProfile: generateDeviceProfile({
         player: engine,
         audioMode: settings.audioTranscodeMode,
@@ -853,6 +855,7 @@ export async function buildNativePlayerConfig(params: {
       stream,
       mediaSourceId: req.mediaSourceId ?? mediaSource.Id ?? undefined,
       bitrateValue,
+      forceOriginal,
       maxStreamingBitrate,
       audioIndex,
       subtitleIndex,

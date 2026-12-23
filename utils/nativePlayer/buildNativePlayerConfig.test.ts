@@ -9,7 +9,6 @@ import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
-import type { BitrateRequest } from "@/utils/bitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
   buildNativePlayerConfig,
@@ -263,11 +262,12 @@ describe("the native player's quality", () => {
   };
 
   const build = async (
-    bitrateValue?: BitrateRequest,
+    bitrateValue?: number | "auto" | "max",
     defaultBitrate: Settings["defaultBitrate"] = AUTO,
     played: BaseItemDto = item,
     maxStreamingBitrate?: { value: number | undefined },
     linkInUse?: boolean,
+    neverTranscodeAtMax = false,
   ) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/1/stream.mkv`,
@@ -282,6 +282,7 @@ describe("the native player's quality", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
         defaultBitrate,
+        neverTranscodeAtMax,
       } as Settings,
       req: { itemId: "item-1", offline: false, bitrateValue },
       getDownloadedItemById: () => undefined,
@@ -384,11 +385,6 @@ describe("the native player's quality", () => {
         selected: true,
       }),
       expect.objectContaining({
-        label: "Original",
-        jellyfinIndex: -3,
-        selected: false,
-      }),
-      expect.objectContaining({
         label: "Max",
         jellyfinIndex: -1,
         selected: false,
@@ -411,21 +407,42 @@ describe("the native player's quality", () => {
 
     expect(mockDetectBitrate).not.toHaveBeenCalled();
     expect(askedBitrate()).toBeUndefined();
-    expect(built?.config.tracks?.quality?.[2]).toEqual(
+    expect(built?.config.tracks?.quality?.[1]).toEqual(
       expect.objectContaining({ label: "Max", selected: true }),
     );
   });
 
-  test("forces the original file, without measuring or a cap", async () => {
-    const built = await build("original");
+  // The default quality stands in for a request that names none: a SyncPlay
+  // group, a Play command from another client.
+  test.each([
+    ["Max", "max", AUTO, item, true],
+    ["a default of Max", undefined, { key: "Max" }, item, true],
+    ["Auto", "auto", AUTO, item, false],
+    ["a fixed quality", 8_000_000, AUTO, item, false],
+    ["a channel", undefined, AUTO, CHANNEL, false],
+    ["a channel at Max by hand", "max", AUTO, CHANNEL, false],
+  ] as const)(
+    "never transcoding at Max, %s",
+    async (_, request, defaultBitrate, played, forced) => {
+      const seed = async (neverTranscodeAtMax: boolean) => {
+        const built = await build(
+          request,
+          defaultBitrate as Settings["defaultBitrate"],
+          played,
+          undefined,
+          undefined,
+          neverTranscodeAtMax,
+        );
+        const asked = jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0];
+        // What the session keeps is what the stream was asked for.
+        expect(built?.seed.forceOriginal).toBe(asked?.forceOriginal);
+        return built?.seed.forceOriginal;
+      };
 
-    expect(mockDetectBitrate).not.toHaveBeenCalled();
-    expect(askedBitrate()).toBeUndefined();
-    expect(jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0].forceOriginal).toBe(
-      true,
-    );
-    expect(built?.seed.bitrateValue).toBe("original");
-  });
+      expect(await seed(true)).toBe(forced);
+      expect(await seed(false)).toBe(false);
+    },
+  );
 
   test("asks for a fixed quality as it is", async () => {
     await build(8_000_000);
@@ -500,7 +517,7 @@ describe("the native player's quality, when the request names none", () => {
 
     expect(mockDetectBitrate).not.toHaveBeenCalled();
     expect(askedBitrate()).toBe(8_000_000);
-    expect(built?.config.tracks?.quality?.[3]).toEqual(
+    expect(built?.config.tracks?.quality?.[2]).toEqual(
       expect.objectContaining({ label: "8 Mb/s", selected: true }),
     );
   });

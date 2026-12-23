@@ -3,14 +3,13 @@ import { BITRATES } from "@/constants/Playback";
 import {
   AUTO_BITRATE,
   bitrateLabel,
+  forcesOriginalFile,
   fromNativeQualityIndex,
   liveTvBitrateRequest,
   MAX_BITRATE,
-  ORIGINAL_BITRATE,
   PLAYBACK_BITRATES,
   parseBitrateParam,
   playerQualityOptions,
-  REMOTE_BITRATES,
   routeBitrateParam,
   toBitrateParam,
   toBitrateRequest,
@@ -38,17 +37,8 @@ describe("the qualities", () => {
     expect(BITRATES.map((bitrate) => bitrate.key)).toEqual(CAPS);
   });
 
-  test("offer Auto, the original file, then every cap on this device", () => {
+  test("offer Auto first on this device's pickers, then every cap", () => {
     expect(PLAYBACK_BITRATES.map((bitrate) => bitrate.key)).toEqual([
-      "Auto",
-      "Original",
-      ...CAPS,
-    ]);
-  });
-
-  // A receiver negotiates with a profile of its own.
-  test("do not offer the original file for another player", () => {
-    expect(REMOTE_BITRATES.map((bitrate) => bitrate.key)).toEqual([
       "Auto",
       ...CAPS,
     ]);
@@ -67,15 +57,6 @@ describe("a quality on its way to the player", () => {
     expect(toBitrateRequest(MAX_BITRATE)).toBe("max");
     expect(toBitrateParam(MAX_BITRATE)).toBe("max");
     expect(parseBitrateParam("max")).toBe("max");
-  });
-
-  test("keeps the original file apart from Max, in the route and the native menu", () => {
-    expect(toBitrateRequest(ORIGINAL_BITRATE)).toBe("original");
-    expect(parseBitrateParam(toBitrateParam(ORIGINAL_BITRATE))).toBe(
-      "original",
-    );
-    expect(toNativeQualityIndex("original")).toBe(-3);
-    expect(fromNativeQualityIndex(-3)).toBe("original");
   });
 
   test("carries a fixed quality in bit/s", () => {
@@ -108,7 +89,6 @@ describe("a playback that names no quality", () => {
     expect(withDefaultBitrate(undefined, AUTO_BITRATE)).toBe("auto");
     expect(withDefaultBitrate(undefined, MAX_BITRATE)).toBe("max");
     expect(withDefaultBitrate(undefined, EIGHT_MBPS)).toBe(8_000_000);
-    expect(withDefaultBitrate(undefined, ORIGINAL_BITRATE)).toBe("original");
   });
 
   test("plays at Auto, the app's default, before the settings are read", () => {
@@ -150,14 +130,35 @@ describe("a download", () => {
     });
   });
 
-  // Only playback forces the original file.
-  test("is made at Max when the quality is the original file", () => {
-    expect(toDownloadBitrate(ORIGINAL_BITRATE)).toBe(MAX_BITRATE);
-  });
-
   test("keeps any other quality", () => {
     expect(toDownloadBitrate(EIGHT_MBPS)).toBe(EIGHT_MBPS);
     expect(toDownloadBitrate(MAX_BITRATE)).toBe(MAX_BITRATE);
+  });
+});
+
+describe("never transcoding at Max", () => {
+  const ON = { neverTranscodeAtMax: true };
+  const film = { Type: "Movie" };
+
+  test("forces the original file at Max once the setting is on", () => {
+    expect(forcesOriginalFile("max", ON, film)).toBe(true);
+    expect(forcesOriginalFile("max", ON, null)).toBe(true);
+  });
+
+  test("changes nothing while the setting is off, or not read yet", () => {
+    expect(
+      forcesOriginalFile("max", { neverTranscodeAtMax: false }, film),
+    ).toBe(false);
+    expect(forcesOriginalFile("max", undefined, film)).toBe(false);
+  });
+
+  test.each(["auto", 8_000_000] as const)("leaves %s alone", (request) => {
+    expect(forcesOriginalFile(request, ON, film)).toBe(false);
+  });
+
+  // Live TV goes to Max by itself, and a channel may need a transcode.
+  test.each(["TvChannel", "Program"])("leaves a %s alone", (Type) => {
+    expect(forcesOriginalFile("max", ON, { Type })).toBe(false);
   });
 });
 
@@ -167,12 +168,6 @@ describe("bitrateLabel", () => {
   test("names Auto in the app language", () => {
     expect(bitrateLabel(t, AUTO_BITRATE)).toBe(
       "translated:item_card.quality_auto",
-    );
-  });
-
-  test("names the original file in the app language", () => {
-    expect(bitrateLabel(t, ORIGINAL_BITRATE)).toBe(
-      "translated:item_card.quality_original",
     );
   });
 

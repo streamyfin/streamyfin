@@ -912,14 +912,6 @@ describe("the default quality", () => {
     expect(effectiveQuality()).toEqual({ key: "Auto", value: undefined });
   });
 
-  test("is the original file when the plugin sends Original as its key", () => {
-    store.set(pluginSettingsAtom, {
-      defaultBitrate: { locked: true, value: "Original" },
-    } as unknown as PluginLockableSettings);
-
-    expect(effectiveQuality()).toEqual({ key: "Original", value: undefined });
-  });
-
   // Jellyfin leaves a null out of the plugin's JSON, so a default without a
   // value is the one the plugin ships: the app's own, Auto. Read as Max, it
   // kept Auto from ever being the default on a server with the plugin.
@@ -953,6 +945,27 @@ describe("the default quality", () => {
     } as unknown as PluginLockableSettings);
 
     expect(effectiveQuality()).toEqual({ key: "Max", value: undefined });
+  });
+});
+
+describe("never transcoding at Max", () => {
+  const store = getDefaultStore();
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+
+  test("is off until it is turned on", () => {
+    expect(defaultValues.neverTranscodeAtMax).toBe(false);
+  });
+
+  test.each([true, false])("is %s when the admin locks it so", (value) => {
+    store.set(settingsAtom, { neverTranscodeAtMax: !value });
+    store.set(pluginSettingsAtom, {
+      neverTranscodeAtMax: { locked: true, value },
+    } as unknown as PluginLockableSettings);
+
+    expect(store.get(effectiveSettingsAtom).neverTranscodeAtMax).toBe(value);
   });
 });
 
