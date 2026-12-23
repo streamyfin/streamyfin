@@ -26,6 +26,7 @@ import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
@@ -173,6 +174,10 @@ jest.mock("@/modules/mpv-player", () => {
 jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
   ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
   isNativePlayerPresented: () => mockNative.session !== null,
+  // The remote's panel, which holds the same one place.
+  dismissNativePlayer: jest.fn(async () => {
+    mockNative.session = null;
+  }),
 }));
 
 // The audio screen holds the same one place: its dismissal frees it.
@@ -1494,6 +1499,44 @@ describe("a play from elsewhere over the audio screen", () => {
       expect.stringContaining("direct-player?"),
     );
     expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+});
+
+describe("a play from elsewhere beside the remote's panel", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const store = getDefaultStore();
+  const fromElsewhere = async () => {
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    );
+    await waitForClosedPlayer();
+    await settle();
+  };
+
+  beforeEach(() => {
+    (router.push as jest.Mock).mockClear();
+    mockNative.session = { closing: false };
+    store.set(remotePanelUpAtom, true);
+  });
+  afterEach(() => store.set(remotePanelUpAtom, false));
+
+  test("the panel makes way for the film", async () => {
+    await mount();
+    await fromElsewhere();
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(log.logAndCaptureError).not.toHaveBeenCalled();
+  });
+
+  test("and for the JS player", async () => {
+    await mount();
+    mockNegotiation.failing.add("item-2");
+    await fromElsewhere();
+
+    expect(router.push).toHaveBeenCalledWith(
+      expect.stringContaining("direct-player?"),
+    );
   });
 });
 

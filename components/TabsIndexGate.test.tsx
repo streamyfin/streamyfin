@@ -1,12 +1,14 @@
 import { act, render, screen } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { createContext, type ReactNode, useState } from "react";
-import { Text } from "react-native";
+import { Dimensions, Platform, StyleSheet, Text } from "react-native";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import {
   disableTVMenuKeyInterception,
   enableTVMenuKeyInterception,
 } from "@/hooks/useTVBackPress";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { audioPanelUpAtom } from "@/utils/atoms/playerPanel";
 import { TabsIndexGate } from "./TabsIndexGate";
 
 // A context stands in for the router's segment store so a test can navigate by
@@ -51,6 +53,16 @@ const navigate = async (segments: string[]) => {
   });
 };
 
+let mockCapsule = false;
+jest.mock("@/utils/player/playerPanel", () =>
+  // Not a getter beside a spread: Babel would read it once, on load.
+  Object.defineProperty(
+    { ...jest.requireActual("@/utils/player/playerPanel") },
+    "tabsAreCapsule",
+    { get: () => mockCapsule },
+  ),
+);
+
 jest.mock("@/components/tv/TVNavBar", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
@@ -64,16 +76,20 @@ jest.mock("@/utils/atoms/settings", () =>
 // trigger rendered, since recreating the triggers on every navigation is the
 // regression this guards.
 const mockTriggerRenders: Record<string, number> = {};
+const mockSpokenLabels: Record<string, string | undefined> = {};
 jest.mock("expo-router/native-tabs", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
   const Trigger = ({
     children,
     name,
+    accessibilityLabel,
   }: {
     name: string;
+    accessibilityLabel?: string;
     children?: ReactNode;
   }) => {
+    mockSpokenLabels[name] = accessibilityLabel;
     mockTriggerRenders[name] = (mockTriggerRenders[name] ?? 0) + 1;
     return children;
   };
@@ -175,6 +191,50 @@ describe("TabLayout", () => {
 
     expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  test("a couched iPad widens the capsule's three labels, not what is read aloud", async () => {
+    const window = Dimensions.get("window");
+    Object.defineProperty(Platform, "isPad", {
+      value: true,
+      configurable: true,
+    });
+    mockCapsule = true;
+    const size = { width: 1210, height: 834, scale: 2, fontScale: 1 };
+    Dimensions.set({ window: size, screen: size });
+    await renderLayout();
+
+    const labels = screen
+      .getAllByText(/^\u00a0+\S+\u00a0+$/, { normalizer: (text) => text })
+      .map((node) => String(node.props.children).trim());
+    expect(labels).toEqual(["tabs.home", "tabs.library", "tabs.more"]);
+    expect(screen.getByText("tabs.search")).toBeTruthy();
+    expect(mockSpokenLabels).toMatchObject({
+      "(home)": "tabs.home",
+      "(libraries)": "tabs.library",
+      "(more)": "tabs.more",
+    });
+
+    mockCapsule = false;
+    Object.defineProperty(Platform, "isPad", {
+      value: false,
+      configurable: true,
+    });
+    Dimensions.set({ window, screen: window });
+  });
+
+  test("the page and its tabs leave the player's panel its room", async () => {
+    const store = getDefaultStore();
+    await renderLayout();
+    const margin = () =>
+      StyleSheet.flatten(screen.getByTestId("tabs-page").props.style).marginEnd;
+    expect(margin()).toBe(0);
+
+    await act(async () => store.set(audioPanelUpAtom, true));
+    expect(margin()).toBe(410);
+
+    await act(async () => store.set(audioPanelUpAtom, false));
+    expect(margin()).toBe(0);
   });
 
   test("on TV the Menu key is intercepted only off the home tab root", async () => {

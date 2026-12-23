@@ -3,7 +3,7 @@ import { useAtom } from "jotai";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { Platform, View } from "react-native";
 import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
 import {
@@ -30,6 +30,7 @@ import { useSeriesQueries } from "@/components/series/useSeriesQueries";
 import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
@@ -43,7 +44,7 @@ const HEADER_HEIGHT = 400;
 const page: React.FC = () => {
   const navigation = useNavigation();
   const { t } = useTranslation();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const params = useLocalSearchParams();
   const {
     id: seriesId,

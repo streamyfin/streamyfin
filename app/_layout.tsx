@@ -75,6 +75,9 @@ const RemotePlayerController = Platform.isTV
 const AudioPlayerController = Platform.isTV
   ? null
   : require("@/components/audio/AudioPlayerController").AudioPlayerController;
+const PlayerPanelController = Platform.isTV
+  ? null
+  : require("@/components/player/PlayerPanelController").PlayerPanelController;
 const OutputPickerActions = Platform.isTV
   ? null
   : require("@/components/cast/OutputPickerActions").OutputPickerActions;
@@ -396,6 +399,9 @@ function Layout() {
                                         )}
                                         {AudioPlayerController && (
                                           <AudioPlayerController />
+                                        )}
+                                        {PlayerPanelController && (
+                                          <PlayerPanelController />
                                         )}
                                         {OutputPickerActions && (
                                           <OutputPickerActions />

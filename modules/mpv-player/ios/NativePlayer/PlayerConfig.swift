@@ -289,6 +289,10 @@ struct RemotePlayerConfigRecord: Record {
 	@Field var imageHeaders: [String: String]?
 	/// The TV plays media our server does not know: the reduced player (RemoteScreenModel).
 	@Field var reduced: Bool = false
+	/// "panel" | "fullScreen": where the screen stands.
+	@Field var place: String = "fullScreen"
+	/// Full screen opened from the panel: its chevron and its drag ask for the panel back.
+	@Field var closesToPanel: Bool = false
 
 	/// The config the chrome's view model takes, with an empty stream it never loads.
 	func toPresentConfig() -> PlayerPresentConfigRecord {
@@ -484,6 +488,10 @@ struct AudioPlayerConfigRecord: Record {
 	@Field var ui: UIOptionsRecord = UIOptionsRecord()
 	/// Custom proxy auth headers for the server's images.
 	@Field var imageHeaders: [String: String]?
+	/// "panel" | "fullScreen": where the screen stands.
+	@Field var place: String = "fullScreen"
+	/// Full screen opened from the panel: its chevron and its drag ask for the panel back.
+	@Field var closesToPanel: Bool = false
 
 	/// The config the chrome's view model takes, with an empty stream it never loads.
 	func toPresentConfig() -> PlayerPresentConfigRecord {

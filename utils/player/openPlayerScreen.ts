@@ -1,6 +1,10 @@
 import { type RemoteTarget, remoteTarget } from "@/modules/mpv-player/src/cast";
 import { audioSession } from "@/services/audio/AudioSession";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+} from "@/utils/atoms/playerPanel";
 import type { MiniPlayerKind } from "@/utils/miniPlayer/miniPlayerSource";
 import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
 import {
@@ -39,12 +43,15 @@ const openWhatTheTvPlays = async (
 
 /**
  * Opens a player's screen, the only place that does: the audio screen, or the
- * remote of what the TV plays. A refusal of the remote is the caller's.
+ * remote of what the TV plays. A refusal of the remote is the caller's. Asked
+ * by a press, it brings back a panel closed by hand.
  */
 export const openPlayerScreen = async (
   deps: RemotePlayDeps,
   request: PlayerScreenRequest,
 ): Promise<OpenedPlayerScreen> => {
+  if (deps.store.get(playerPanelFitsAtom))
+    deps.store.set(playerPanelPinnedAtom, true);
   if ("tv" in request) return openWhatTheTvPlays(deps, request.tv);
   if (request.shown !== "remoteVideo") return openAudio(deps);
   const { target } = remoteTarget();

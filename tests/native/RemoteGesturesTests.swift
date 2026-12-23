@@ -43,7 +43,43 @@ enum RemoteGesturesTests {
 		check(sides == [-1, -1, 1, 1], "theHalvesDoNotMirrorInRightToLeft")
 	}
 
+	static func aDragOnTheListHeaderClosesIt() {
+		check(RemoteGestures.listShouldCloseOnDrag(distance: 81, velocity: 0), "aDragOnTheListHeaderClosesIt")
+	}
+
+	static func aShortDragLeavesTheListOpen() {
+		check(!RemoteGestures.listShouldCloseOnDrag(distance: 79, velocity: 0), "aShortDragLeavesTheListOpen")
+	}
+
+	static func aFlickClosesIt() {
+		check(RemoteGestures.listShouldCloseOnDrag(distance: 20, velocity: 1200), "aFlickClosesIt")
+	}
+
+	static func aDragUpNeverClosesIt() {
+		check(!RemoteGestures.listShouldCloseOnDrag(distance: -200, velocity: -1200), "aDragUpNeverClosesIt: flicked up")
+		check(!RemoteGestures.listShouldCloseOnDrag(distance: -200, velocity: 1200), "aDragUpNeverClosesIt: flicked back down")
+	}
+
+	static func aPanelStaysUnderItsOpenList() {
+		check(!RemoteGestures.screenDragCloses(inPanel: true, listShown: true), "aPanelStaysUnderItsOpenList")
+	}
+
+	static func aPanelWithoutAListCloses() {
+		check(RemoteGestures.screenDragCloses(inPanel: true, listShown: false), "aPanelWithoutAListCloses")
+	}
+
+	static func aFullScreenIsNotConcerned() {
+		check(RemoteGestures.screenDragCloses(inPanel: false, listShown: true), "aFullScreenIsNotConcerned")
+	}
+
 	static func main() {
+		aDragOnTheListHeaderClosesIt()
+		aShortDragLeavesTheListOpen()
+		aFlickClosesIt()
+		aDragUpNeverClosesIt()
+		aPanelStaysUnderItsOpenList()
+		aPanelWithoutAListCloses()
+		aFullScreenIsNotConcerned()
 		aShortSlowDragStays()
 		aQuarterScreenDragCloses()
 		aFastFlickCloses()

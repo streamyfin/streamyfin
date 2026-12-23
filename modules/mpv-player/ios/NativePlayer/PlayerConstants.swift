@@ -178,11 +178,27 @@ enum PlayerConstants {
 	static let audioChapterGap: Double = 12
 	static let audioChapterTouchOutset: Double = 15
 
+	/// The player's panel on a couched iPad: its size, what it keeps from the window's edges, its corners, and how long
+	/// it slides. The same as constants/PlayerPanel.ts; Android has no panel.
+	static let panelWidth: Double = 400
+	static let panelMargin: Double = 10
+	static let panelRadius: Double = 16
+	static let panelSlideMs: Double = 300
+
 	/// The list panel: how close to an edge of the rows it was sent the ones past it are asked for (JS sends
 	/// AUDIO_PLAYER_LIST_WINDOW at once), and how long a dragged order stays on screen when nobody answers.
 	/// Android: LIST_EDGE_THRESHOLD, LIST_MOVE_RESET_MS.
 	static let listEdgeThreshold = 40
 	static let listMoveResetMs: Double = 2000
+	/// The list drawn in the iPad's panel: how long it slides, how much it darkens what it leaves in sight, how far a
+	/// drag down from its header closes it, and its handle, whose touch is as tall as the header's top margin.
+	static let listSlideMs: Double = 300
+	static let listScrimOpacity: Double = 0.4
+	static let listCloseDrag: Double = 80
+	static let listHandleWidth: Double = 36
+	static let listHandleHeight: Double = 5
+	static let listHandleTouchWidth: Double = 120
+	static let listHandleOpacity: Double = 0.3
 	/// The list panel's drawing, one family with the output sheet: the colors, 0xRRGGBB, then the texts, the rows and
 	/// the name field. Android: LIST_*, its touch targets at 48.
 	static let listSheetColor: UInt32 = 0x1C1C1E

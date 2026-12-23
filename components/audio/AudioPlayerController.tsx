@@ -35,6 +35,12 @@ import { bookContent } from "@/services/audio/bookContent";
 import { musicContent } from "@/services/audio/musicContent";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  audioPanelUpAtom,
+  playerPanelExpandedAtom,
+  playerPanelFitsAtom,
+  playerScreenClosedAtom,
+} from "@/utils/atoms/playerPanel";
 import { useSettings } from "@/utils/atoms/settings";
 import type { AudiobookBookmark } from "@/utils/audiobooks/storage";
 import { PLAYLISTS_LIST_ID } from "@/utils/audioPlayer/audioPlayerList";
@@ -62,6 +68,7 @@ import {
   trackArtistId,
   trackOptionState,
 } from "@/utils/music/trackDownloads";
+import { playerScreenPlace } from "@/utils/player/playerPanel";
 
 const subscribeSession = (listener: () => void) =>
   audioSession.subscribe(listener);
@@ -231,6 +238,17 @@ export function AudioPlayerController() {
     createAudioPlayerScreen(() => store.set(audioPlayerOpenAtom, false)),
   );
   const tvName = target?.name ?? null;
+  // Decided as it opens, and kept: a rotation moves nothing.
+  const openedIn = useMemo(
+    () =>
+      playerScreenPlace({
+        fits: open && store.get(playerPanelFitsAtom),
+        expanded: false,
+      }),
+    [open, store],
+  );
+  const expanded = useAtomValue(playerPanelExpandedAtom);
+  const screenPlace = expanded ? "fullScreen" : openedIn;
 
   // Counts what changed in the phone's storage of the track shown.
   const [storageVersion, setStorageVersion] = useState(0);
@@ -291,6 +309,8 @@ export function AudioPlayerController() {
             tint,
             tvName,
             reconnecting,
+            place: screenPlace,
+            closesToPanel: expanded,
             screen: screenState,
             trackOptions: trackOptions ?? NO_TRACK_OPTIONS,
             playlists,
@@ -319,6 +339,8 @@ export function AudioPlayerController() {
     tint,
     tvName,
     reconnecting,
+    screenPlace,
+    expanded,
     screenState,
     trackOptions,
     playlists,
@@ -337,8 +359,9 @@ export function AudioPlayerController() {
     if (open && !config && snapshot === audioSession.getSnapshot())
       store.set(audioPlayerOpenAtom, false);
     sentPlace.current = place;
+    store.set(audioPanelUpAtom, config !== null && screenPlace === "panel");
     screen.show(config);
-  }, [open, config, place, snapshot, screen, store]);
+  }, [open, config, place, screenPlace, snapshot, screen, store]);
 
   const router = useRouter();
   // Read at the press: set at the commit, so an event before the passive effects reads it.
@@ -378,11 +401,11 @@ export function AudioPlayerController() {
       const { entries, index, features } = audioSession.getSnapshot();
       const item = entries[index]?.item;
       if (!item?.Id) return;
-      // Out of the player: it closes, and the app goes there.
+      // Out of the player: it closes, unless the page stands beside it, and the app goes there.
       const leaveFor = (
         href: Parameters<typeof latest.current.router.push>[0],
       ) => {
-        store.set(audioPlayerOpenAtom, false);
+        if (!store.get(audioPanelUpAtom)) store.set(audioPlayerOpenAtom, false);
         latest.current.router.push(href);
       };
       switch (option) {
@@ -495,7 +518,14 @@ export function AudioPlayerController() {
       addAudioPlayerListener("onTechnicalInfoClosed", () =>
         state.change({ technicalOpen: false }),
       ),
-      addAudioPlayerListener("onDismiss", () => {
+      addAudioPlayerListener("onPlaceRequested", ({ place }) => {
+        // The window no longer fits the panel asked back: the screen closes.
+        if (place === "panel" && !store.get(playerPanelFitsAtom))
+          store.set(audioPlayerOpenAtom, false);
+        else store.set(playerPanelExpandedAtom, place === "fullScreen");
+      }),
+      addAudioPlayerListener("onDismiss", ({ reason }) => {
+        store.set(playerScreenClosedAtom, reason);
         state.change(NOTHING_OPEN);
         screen.dismissed();
       }),
@@ -505,6 +535,7 @@ export function AudioPlayerController() {
       // Android ends the app's screens with their activity while the audio plays on.
       screen.show(null);
       store.set(audioPlayerOpenAtom, false);
+      store.set(audioPanelUpAtom, false);
     };
   }, [screen, state, store]);
 

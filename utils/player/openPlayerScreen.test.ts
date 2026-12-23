@@ -12,7 +12,12 @@ import {
   createCastDoubleState,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+} from "@/utils/atoms/playerPanel";
 import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 import { openPlayerScreen, type PlayerScreenRequest } from "./openPlayerScreen";
 
@@ -53,6 +58,7 @@ const sessionHolds = (kind: "music" | "book", onTv = false) =>
   } as ReturnType<typeof audioSession.getSnapshot>);
 
 beforeEach(() => {
+  clearMmkv();
   mockCast = createCastDoubleState();
   mockCast.remoteTarget = castDoubleTarget("connected");
   store = createStore();
@@ -148,5 +154,29 @@ describe("Remote opens what the TV plays", () => {
 
     await expect(open({ tv })).rejects.toBe(refusal);
     expect(isAudioOpen()).toBe(false);
+  });
+});
+
+describe("a press brings a closed panel back", () => {
+  test.each([
+    ["the music of the bar", { shown: "music" }],
+    ["the film of the bar", { shown: "remoteVideo" }],
+    ["Remote", { tv }],
+  ] as const)("%s, where the panel fits", async (_label, request) => {
+    store.set(playerPanelFitsAtom, true);
+    store.set(playerPanelPinnedAtom, false);
+
+    await expect(open(request)).resolves.not.toBe("nothing");
+
+    expect(store.get(playerPanelPinnedAtom)).toBe(true);
+  });
+
+  test("elsewhere, the choice made on the panel is left alone", async () => {
+    store.set(playerPanelPinnedAtom, false);
+
+    await open({ shown: "music" });
+
+    expect(isAudioOpen()).toBe(true);
+    expect(store.get(playerPanelPinnedAtom)).toBe(false);
   });
 });

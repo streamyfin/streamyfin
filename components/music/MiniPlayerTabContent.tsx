@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import {
   type ReactNode,
   type RefObject,
@@ -13,13 +13,20 @@ import {
   SafeAreaProvider,
   useSafeAreaFrame,
 } from "react-native-safe-area-context";
+import { MINI_PLAYER_PROGRESS_HEIGHT } from "@/constants/MiniPlayer";
+import { PLAYER_PANEL_RESERVE } from "@/constants/PlayerPanel";
 import {
   useSafeAreaInsets,
   WindowBottomInsetContext,
 } from "@/hooks/useSafeAreaInsets";
+import { TabBarPlacement } from "@/modules/system-volume/TabBarPlacement";
 import { TabBottomInset } from "@/modules/system-volume/TabBottomInset";
 import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
+import { playerPanelShownAtom } from "@/utils/atoms/playerPanel";
+import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { writeErrorLog } from "@/utils/log";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
+import { tabsAreCapsule, usePlayerPanelFits } from "@/utils/player/playerPanel";
 
 interface Props {
   children: ReactNode;
@@ -83,6 +90,18 @@ const useTabBottomInset = (added: RefObject<number>) => {
   return known[sizeKey(window)] ?? bottom;
 };
 
+/** Each tab is told: the first one to hear of a cut label speaks for all. */
+const useLabelsFit = () => {
+  const store = useStore();
+  return ({ nativeEvent: { cut } }: { nativeEvent: { cut: boolean } }) => {
+    if (!cut || store.get(tabLabelsCutAtom)) return;
+    store.set(tabLabelsCutAtom, true);
+    writeErrorLog(
+      "A label of the tab capsule was cut, the capsule stays short",
+    );
+  };
+};
+
 /**
  * A tab's pages with the mini player docked under them. It lives inside the
  * tab, not over the tab bar: iOS floats the tabs over a tab's content, which
@@ -91,11 +110,15 @@ const useTabBottomInset = (added: RefObject<number>) => {
 export const MiniPlayerTabContent = phone
   ? ({ children }: Props) => {
       const { MiniPlayerBar, useMiniPlayerSource } = phone;
-      const shown = useMiniPlayerSource() !== null;
+      const panelShown = useAtomValue(playerPanelShownAtom);
+      // The panel shows what plays already.
+      const shown = useMiniPlayerSource() !== null && !panelShown;
       const windowBottomInset = useContext(WindowBottomInsetContext);
       const added = useRef(0);
       const tabBottomInset = useTabBottomInset(added);
       const { width: windowWidth } = useWindowDimensions();
+      const panelFits = usePlayerPanelFits();
+      const onLabelsFit = useLabelsFit();
       const placement = miniPlayerPlacement({
         isPad: Platform.OS === "ios" && Platform.isPad,
         width: windowWidth,
@@ -103,13 +126,15 @@ export const MiniPlayerTabContent = phone
         // inset read here is the window's and would count that bar again.
         bottomInset: Platform.OS === "android" ? 0 : tabBottomInset,
         windowBottomInset,
+        besideTabs: tabsAreCapsule && panelFits,
       });
       const raises = shown && placement.covered > 0 && TabBottomInset !== null;
       // As TabBottomInset counts it, which starts from the window's inset.
       added.current = raises
         ? Math.max(0, placement.covered - windowBottomInset)
         : 0;
-      const { width, height, bottom } = placement;
+      const { left, width, height, bottom } = placement;
+      const beside = placement.kind === "beside";
       // iOS pages end above the tabs once the bar is there, and the tab's
       // inset, which counts the tabs, would leave them that much empty at the
       // bottom: a provider of their own, always mounted, measures what is left
@@ -126,6 +151,16 @@ export const MiniPlayerTabContent = phone
           >
             {children}
           </Pages>
+          {/* Playing or not: an iPad has its tabs at the bottom either way. */}
+          {TabBarPlacement ? (
+            <TabBarPlacement
+              testID='tab-bar-placement'
+              reserve={panelFits ? PLAYER_PANEL_RESERVE : 0}
+              onLabelsFit={onLabelsFit}
+              pointerEvents='none'
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
           {/* The pages go on under a floating bar: the end of their lists
               keeps what it covers clear. */}
           {raises && TabBottomInset ? (
@@ -141,7 +176,7 @@ export const MiniPlayerTabContent = phone
               testID='mini-player-box'
               style={{
                 position: "absolute",
-                left: (windowWidth - width) / 2,
+                left,
                 width,
                 height,
                 bottom,
@@ -149,8 +184,12 @@ export const MiniPlayerTabContent = phone
                 overflow: "hidden",
               }}
             >
-              <MiniPlayerBar />
-              {placement.kind === "centered" ? (
+              <MiniPlayerBar
+                rowHeight={
+                  beside ? height - MINI_PLAYER_PROGRESS_HEIGHT : undefined
+                }
+              />
+              {beside || placement.kind === "centered" ? (
                 <View
                   pointerEvents='none'
                   style={[

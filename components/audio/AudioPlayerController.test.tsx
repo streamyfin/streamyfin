@@ -9,6 +9,7 @@ import type {
   AudioPlayerPresentConfig,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
 import { NativePlayerNativeModule } from "@/modules/mpv-player/src/NativePlayerModule";
+import type { NativePlayerDismissReason } from "@/modules/mpv-player/src/NativePlayerPresentation.types";
 import { deleteTrack, isPermanentlyDownloaded } from "@/providers/AudioStorage";
 import {
   AudiobookPlayerContext,
@@ -38,8 +39,15 @@ import {
 import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  audioPanelUpAtom,
+  playerPanelExpandedAtom,
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+} from "@/utils/atoms/playerPanel";
 import { sleepTimerForMinutes } from "@/utils/audiobooks/sleepTimer";
 import { downloadTrackPermanently } from "@/utils/music/trackDownloads";
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import { AudioPlayerController } from "./AudioPlayerController";
 
 let mockPlayer: NativePlayerDoubleState = createNativePlayerDoubleState();
@@ -257,13 +265,23 @@ const press = (action: AudioPlayerAction) =>
       audio: true,
     }),
   );
-const dismissed = (audio: boolean) =>
+const dismissed = (
+  audio: boolean,
+  reason: NativePlayerDismissReason = "closeButton",
+) =>
   act(async () =>
     emitNativePlayerEvent(mockPlayer, "onDismiss", {
       positionSec: 0,
       durationSec: 0,
-      reason: "closeButton",
+      reason,
       ...(audio ? { audio } : {}),
+    }),
+  );
+const askPlace = (place: PlayerScreenPlace) =>
+  act(async () =>
+    emitNativePlayerEvent(mockPlayer, "onPlaceRequested", {
+      place,
+      audio: true,
     }),
   );
 const presented = () => mockPlayer.audioPresented as AudioPlayerPresentConfig[];
@@ -426,6 +444,138 @@ describe("the screen goes up and down with its atom", () => {
 
     expect(mockPlayer.audioDismissals).toBe(1);
     expect(isOpen()).toBe(false);
+  });
+});
+
+describe("the panel of a couched iPad", () => {
+  const panelUp = () => store.get(audioPanelUpAtom);
+  const pinned = () => store.get(playerPanelPinnedAtom);
+  const setFits = (fits: boolean) =>
+    act(async () => store.set(playerPanelFitsAtom, fits));
+  const openPanel = async () => {
+    store.set(playerPanelFitsAtom, true);
+    return openOn();
+  };
+
+  beforeEach(() => store.set(playerPanelPinnedAtom, true));
+
+  test("where it fits, the screen opens in it", async () => {
+    await openPanel();
+
+    expect(presented()[0]).toMatchObject({
+      place: "panel",
+      closesToPanel: false,
+    });
+    expect(panelUp()).toBe(true);
+  });
+
+  test("elsewhere, it opens full screen", async () => {
+    await openOn();
+
+    expect(presented()[0]).toMatchObject({
+      place: "fullScreen",
+      closesToPanel: false,
+    });
+    expect(panelUp()).toBe(false);
+  });
+
+  test("it goes full screen, and its chevron brings the panel back", async () => {
+    await openPanel();
+    await askPlace("fullScreen");
+    expect(lastUpdate()).toMatchObject({
+      place: "fullScreen",
+      closesToPanel: true,
+    });
+    expect(panelUp()).toBe(false);
+
+    await askPlace("panel");
+    expect(lastUpdate()).toMatchObject({
+      place: "panel",
+      closesToPanel: false,
+    });
+    expect(panelUp()).toBe(true);
+    expect(presented()).toHaveLength(1);
+  });
+
+  test("the panel asked back where it no longer fits closes the screen", async () => {
+    await openPanel();
+    await askPlace("fullScreen");
+    await setFits(false);
+    await askPlace("panel");
+    await dismissed(true, "programmatic");
+
+    expect(mockPlayer.audioDismissals).toBe(1);
+    expect(isOpen()).toBe(false);
+    expect(store.get(playerPanelExpandedAtom)).toBe(false);
+    expect(pinned()).toBe(true);
+    expect(updates().filter(({ place }) => place === "panel")).toEqual([]);
+  });
+
+  test.each([
+    [true, "panel"],
+    [false, "fullScreen"],
+  ])(
+    "fitting %s as it opened, it keeps its place through a rotation",
+    async (fits, place) => {
+      store.set(playerPanelFitsAtom, fits);
+      await openOn();
+      await setFits(!fits);
+      await setSession({ ...playing, shuffled: true });
+
+      expect(lastUpdate()).toMatchObject({ place });
+    },
+  );
+
+  test("closed by hand, the panel stays closed", async () => {
+    await openPanel();
+    await dismissed(true);
+
+    expect(pinned()).toBe(false);
+    expect(panelUp()).toBe(false);
+  });
+
+  test.each(["programmatic", "playbackEnded", "remoteEnded"] as const)(
+    "closed on %s, it may open again by itself",
+    async (reason) => {
+      await openPanel();
+      await dismissed(true, reason);
+
+      expect(pinned()).toBe(true);
+      expect(panelUp()).toBe(false);
+    },
+  );
+
+  test("full screen closed by hand says nothing of the panel", async () => {
+    await openOn();
+    await dismissed(true);
+
+    expect(pinned()).toBe(true);
+  });
+
+  test("the session emptied closes the panel, and leaves it to open again", async () => {
+    await openPanel();
+    await setSession(empty);
+    await dismissed(true, "programmatic");
+
+    expect(mockPlayer.audioDismissals).toBe(1);
+    expect(panelUp()).toBe(false);
+    expect(pinned()).toBe(true);
+  });
+
+  test("the album opens beside the panel, which stays", async () => {
+    await openPanel();
+    await press({ type: "menu", id: "track.album" });
+
+    expect(appRouter.push).toHaveBeenCalledTimes(1);
+    expect(isOpen()).toBe(true);
+    expect(mockPlayer.audioDismissals).toBe(0);
+  });
+
+  test("unmounted, no panel is left", async () => {
+    const view = await openPanel();
+    await view.unmount();
+
+    expect(panelUp()).toBe(false);
   });
 });
 

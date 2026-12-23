@@ -18,7 +18,7 @@ import {
   type PlayRequest,
   toDirectPlayerQuery,
 } from "@/utils/nativePlayer/playRequest";
-import { closeAudioScreen } from "@/utils/player/closeAudioScreen";
+import { closePlayerScreens } from "@/utils/player/closeAudioScreen";
 import { resetStillWatchingSession } from "@/utils/stillWatching";
 
 interface PlayMediaOptions {
@@ -153,10 +153,11 @@ export const usePlayMedia = () => {
       if (isCurrent?.() === false) return false;
 
       // A native player left in its picture in picture window gives way, and so
-      // does the audio screen: its output sheet can start a film here.
+      // do the audio screen, whose output sheet can start a film here, and the
+      // remote's panel, beside which the page can.
       if (isNativePlayerPresented()) {
         await closePictureInPicture();
-        await closeAudioScreen(store);
+        await closePlayerScreens(store);
         if (request !== latestPlayRequest) return true;
         if (isCurrent?.() === false) return false;
       }
