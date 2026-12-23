@@ -1,13 +1,9 @@
-import {
-  type CultureDto,
-  SubtitlePlaybackMode,
-} from "@jellyfin/sdk/lib/generated-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Directory, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useAtom, useAtomValue } from "jotai";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -30,7 +26,6 @@ import {
   TVSettingsOptionButton,
   TVSettingsRow,
   TVSettingsStepper,
-  TVSettingsTextInput,
   TVSettingsToggle,
   useTVBelowTabBarContentTop,
 } from "@/components/tv";
@@ -44,7 +39,7 @@ import {
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
@@ -58,8 +53,6 @@ import {
 } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {
-  AudioTranscodeMode,
-  defaultValues,
   getActiveVideoPlayerEngine,
   InactivityTimeout,
   isNativeChromeActive,
@@ -75,7 +68,6 @@ import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { bitrateLabel } from "@/utils/bitrate";
 import { textCollator } from "@/utils/collation";
 import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders";
-import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { storage } from "@/utils/mmkv";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -83,9 +75,11 @@ import {
   getPreviousServers,
   type SavedServerAccount,
 } from "@/utils/secureCredentials";
+import { TV_AUDIO_SUBTITLES_ROUTE } from "@/utils/settings/routes";
 import { coerceStillWatchingPreset } from "@/utils/stillWatching";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { shouldShowMpvVoDriverSetting } from "@/utils/tv/settingsVisibility";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 const SEGMENT_SKIP_ROWS: {
   key:
@@ -117,21 +111,12 @@ export default function SettingsTV() {
   const [api] = useAtom(apiAtom);
   const [, setCacheVersion] = useAtom(cacheVersionAtom);
   const { showOptions } = useTVOptionModal();
-  const {
-    updateMediaSettings,
-    cultures,
-    supportsOriginalAudioLanguage,
-    isReady,
-  } = useMediaPreferences();
+  const router = useRouter();
   const { showUserSwitchModal } = useTVUserSwitchModal();
   const typography = useScaledTVTypography();
   const queryClient = useQueryClient();
 
   // Local state for OpenSubtitles API key (only commit on blur)
-  const [openSubtitlesApiKey, setOpenSubtitlesApiKey] = useState(
-    settings.openSubtitlesApiKey || "",
-  );
-
   const switchOpen = useAtomValue(tvUserSwitchModalAtom) !== null;
   const isFocused = useIsFocused();
   const switchUserRowRef = useRef<ViewInstance>(null);
@@ -284,12 +269,6 @@ export default function SettingsTV() {
     );
   };
 
-  const currentAudioTranscode =
-    settings.audioTranscodeMode || AudioTranscodeMode.Auto;
-  const currentSubtitleMode =
-    settings.subtitleMode || SubtitlePlaybackMode.Default;
-  const currentAlignX = settings.subtitleAlignX ?? "center";
-  const currentAlignY = settings.subtitleAlignY ?? "bottom";
   const currentTypographyScale =
     settings.tvTypographyScale || TVTypographyScale.Default;
   const currentCacheMode = settings.mpvCacheEnabled ?? "auto";
@@ -322,216 +301,6 @@ export default function SettingsTV() {
     marginRight: scaleSize(8),
   } as const;
 
-  // Audio transcoding options
-  const audioTranscodeModeOptions: TVOptionItem<AudioTranscodeMode>[] = useMemo(
-    () => [
-      {
-        label: t("home.settings.audio.transcode_mode.auto"),
-        value: AudioTranscodeMode.Auto,
-        selected: currentAudioTranscode === AudioTranscodeMode.Auto,
-      },
-      {
-        label: t("home.settings.audio.transcode_mode.stereo"),
-        value: AudioTranscodeMode.ForceStereo,
-        selected: currentAudioTranscode === AudioTranscodeMode.ForceStereo,
-      },
-      {
-        label: t("home.settings.audio.transcode_mode.5_1"),
-        value: AudioTranscodeMode.Allow51,
-        selected: currentAudioTranscode === AudioTranscodeMode.Allow51,
-      },
-      {
-        label: t("home.settings.audio.transcode_mode.passthrough"),
-        value: AudioTranscodeMode.AllowAll,
-        selected: currentAudioTranscode === AudioTranscodeMode.AllowAll,
-      },
-    ],
-    [t, currentAudioTranscode],
-  );
-
-  const languageName = (culture: CultureDto | null | undefined) =>
-    culture?.DisplayName ||
-    culture?.ThreeLetterISOLanguageName ||
-    t("home.settings.subtitles.unknown_language");
-
-  const audioLanguageOptions: TVOptionItem<CultureDto | null>[] =
-    useMemo(() => {
-      const selectedLanguage =
-        settings.defaultAudioLanguage?.ThreeLetterISOLanguageName;
-      return [
-        {
-          label: t("home.settings.audio.none"),
-          value: null,
-          selected: !settings.defaultAudioLanguage,
-        },
-        ...(supportsOriginalAudioLanguage
-          ? [
-              {
-                label: t("home.settings.audio.original_language"),
-                value: {
-                  ThreeLetterISOLanguageName: ORIGINAL_LANGUAGE,
-                } as CultureDto,
-                selected: selectedLanguage === ORIGINAL_LANGUAGE,
-              },
-            ]
-          : []),
-        ...cultures.map((culture) => ({
-          label: languageName(culture),
-          value: culture,
-          selected:
-            selectedLanguage !== undefined &&
-            culture.ThreeLetterISOLanguageName === selectedLanguage,
-        })),
-      ];
-    }, [
-      cultures,
-      settings.defaultAudioLanguage,
-      supportsOriginalAudioLanguage,
-      t,
-    ]);
-
-  const subtitleLanguageOptions: TVOptionItem<CultureDto | null>[] =
-    useMemo(() => {
-      const selectedLanguage =
-        settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName;
-      return [
-        {
-          label: t("home.settings.subtitles.none"),
-          value: null,
-          selected: !settings.defaultSubtitleLanguage,
-        },
-        ...cultures.map((culture) => ({
-          label: languageName(culture),
-          value: culture,
-          selected:
-            selectedLanguage !== undefined &&
-            culture.ThreeLetterISOLanguageName === selectedLanguage,
-        })),
-      ];
-    }, [cultures, settings.defaultSubtitleLanguage, t]);
-
-  // Subtitle mode options
-  const subtitleModeOptions: TVOptionItem<SubtitlePlaybackMode>[] = useMemo(
-    () => [
-      {
-        label: t("home.settings.subtitles.modes.Default"),
-        value: SubtitlePlaybackMode.Default,
-        selected: currentSubtitleMode === SubtitlePlaybackMode.Default,
-      },
-      {
-        label: t("home.settings.subtitles.modes.Smart"),
-        value: SubtitlePlaybackMode.Smart,
-        selected: currentSubtitleMode === SubtitlePlaybackMode.Smart,
-      },
-      {
-        label: t("home.settings.subtitles.modes.OnlyForced"),
-        value: SubtitlePlaybackMode.OnlyForced,
-        selected: currentSubtitleMode === SubtitlePlaybackMode.OnlyForced,
-      },
-      {
-        label: t("home.settings.subtitles.modes.Always"),
-        value: SubtitlePlaybackMode.Always,
-        selected: currentSubtitleMode === SubtitlePlaybackMode.Always,
-      },
-      {
-        label: t("home.settings.subtitles.modes.None"),
-        value: SubtitlePlaybackMode.None,
-        selected: currentSubtitleMode === SubtitlePlaybackMode.None,
-      },
-    ],
-    [t, currentSubtitleMode],
-  );
-
-  const fontOptions: TVOptionItem<string>[] = useMemo(
-    () =>
-      [
-        {
-          label: t("home.settings.subtitles.fonts.system"),
-          value: "System",
-        },
-        {
-          label: t("home.settings.subtitles.fonts.sans_serif"),
-          value: "sans-serif",
-        },
-        { label: t("home.settings.subtitles.fonts.serif"), value: "serif" },
-        {
-          label: t("home.settings.subtitles.fonts.monospace"),
-          value: "monospace",
-        },
-        {
-          label: t("home.settings.subtitles.fonts.dyslexic"),
-          value: "opendyslexic",
-        },
-      ].map((font) => ({
-        ...font,
-        selected: font.value === settings.subtitleFont,
-      })),
-    [settings.subtitleFont, t],
-  );
-
-  const subtitleColorOptions: TVOptionItem<string>[] = useMemo(
-    () =>
-      [
-        { label: t("home.settings.subtitles.colors.white"), value: "#FFFFFF" },
-        { label: t("home.settings.subtitles.colors.yellow"), value: "#FFFF00" },
-        { label: t("home.settings.subtitles.colors.cyan"), value: "#00FFFF" },
-        { label: t("home.settings.subtitles.colors.green"), value: "#00FF00" },
-        {
-          label: t("home.settings.subtitles.colors.magenta"),
-          value: "#FF00FF",
-        },
-        { label: t("home.settings.subtitles.colors.red"), value: "#FF0000" },
-      ].map((color) => ({
-        ...color,
-        selected: color.value === settings.subtitleColor,
-      })),
-    [settings.subtitleColor, t],
-  );
-
-  // MPV alignment options
-  const alignXOptions: TVOptionItem<string>[] = useMemo(
-    () => [
-      {
-        label: t("home.settings.subtitles.align.left"),
-        value: "left",
-        selected: currentAlignX === "left",
-      },
-      {
-        label: t("home.settings.subtitles.align.center"),
-        value: "center",
-        selected: currentAlignX === "center",
-      },
-      {
-        label: t("home.settings.subtitles.align.right"),
-        value: "right",
-        selected: currentAlignX === "right",
-      },
-    ],
-    [currentAlignX, t],
-  );
-
-  const alignYOptions: TVOptionItem<string>[] = useMemo(
-    () => [
-      {
-        label: t("home.settings.subtitles.align.top"),
-        value: "top",
-        selected: currentAlignY === "top",
-      },
-      {
-        label: t("home.settings.subtitles.align.center"),
-        value: "center",
-        selected: currentAlignY === "center",
-      },
-      {
-        label: t("home.settings.subtitles.align.bottom"),
-        value: "bottom",
-        selected: currentAlignY === "bottom",
-      },
-    ],
-    [currentAlignY, t],
-  );
-
-  // Cache mode options
   const cacheModeOptions: TVOptionItem<MpvCacheMode>[] = useMemo(
     () => [
       {
@@ -697,46 +466,6 @@ export default function SettingsTV() {
   );
 
   // Get display labels for option buttons
-  const audioTranscodeLabel = useMemo(() => {
-    const option = audioTranscodeModeOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.audio.transcode_mode.auto");
-  }, [audioTranscodeModeOptions, t]);
-
-  const audioLanguageLabel = useMemo(() => {
-    const option = audioLanguageOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.audio.none");
-  }, [audioLanguageOptions, t]);
-
-  const subtitleLanguageLabel = useMemo(() => {
-    const option = subtitleLanguageOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.subtitles.none");
-  }, [subtitleLanguageOptions, t]);
-
-  const subtitleModeLabel = useMemo(() => {
-    const option = subtitleModeOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.subtitles.modes.Default");
-  }, [subtitleModeOptions, t]);
-
-  const subtitleFontLabel = useMemo(() => {
-    const option = fontOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.subtitles.fonts.system");
-  }, [fontOptions, t]);
-
-  const subtitleColorLabel = useMemo(() => {
-    const option = subtitleColorOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.subtitles.colors.white");
-  }, [subtitleColorOptions, t]);
-
-  const alignXLabel = useMemo(() => {
-    const option = alignXOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.subtitles.align.center");
-  }, [alignXOptions, t]);
-
-  const alignYLabel = useMemo(() => {
-    const option = alignYOptions.find((o) => o.selected);
-    return option?.label || t("home.settings.subtitles.align.bottom");
-  }, [alignYOptions, t]);
-
   const typographyScaleLabel = useMemo(() => {
     const option = typographyScaleOptions.find((o) => o.selected);
     return option?.label || t("home.settings.appearance.display_size_default");
@@ -1015,309 +744,15 @@ export default function SettingsTV() {
             />
           )}
 
-          {/* Audio Section */}
-          <TVSectionHeader title={t("home.settings.audio.audio_title")} />
+          {/* Audio and subtitles, on a page of their own */}
           <TVSettingsOptionButton
-            label={t("home.settings.audio.audio_language")}
-            value={audioLanguageLabel}
-            disabledByAdmin={pluginSettings?.defaultAudioLanguage?.locked}
-            disabled={!isReady}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.audio.language"),
-                options: audioLanguageOptions,
-                onSelect: (value) =>
-                  updateMediaSettings({ defaultAudioLanguage: value }),
-              })
-            }
-          />
-          <TVSettingsToggle
-            label={t("home.settings.audio.play_default_audio_track")}
-            value={settings.playDefaultAudioTrack}
-            disabledByAdmin={pluginSettings?.playDefaultAudioTrack?.locked}
-            onToggle={(value) =>
-              updateMediaSettings({ playDefaultAudioTrack: value })
-            }
-          />
-          <TVSettingsToggle
-            label={t("home.settings.audio.set_audio_track")}
-            value={settings.rememberAudioSelections}
-            disabledByAdmin={pluginSettings?.rememberAudioSelections?.locked}
-            onToggle={(value) =>
-              updateMediaSettings({ rememberAudioSelections: value })
-            }
-          />
-          <TVSettingsOptionButton
-            label={t("home.settings.audio.transcode_mode.title")}
-            value={audioTranscodeLabel}
-            disabledByAdmin={pluginSettings?.audioTranscodeMode?.locked}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.audio.transcode_mode.title"),
-                options: audioTranscodeModeOptions,
-                onSelect: (value) =>
-                  updateSettings({ audioTranscodeMode: value }),
-              })
-            }
-          />
-
-          {/* Subtitles Section */}
-          <TVSectionHeader
-            title={t("home.settings.subtitles.subtitle_title")}
-          />
-          <TVSettingsOptionButton
-            label={t("home.settings.subtitles.subtitle_language")}
-            value={subtitleLanguageLabel}
-            disabledByAdmin={pluginSettings?.defaultSubtitleLanguage?.locked}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.subtitles.language"),
-                options: subtitleLanguageOptions,
-                onSelect: (value) =>
-                  updateMediaSettings({ defaultSubtitleLanguage: value }),
-              })
-            }
-          />
-          <TVSettingsOptionButton
-            label={t("home.settings.subtitles.subtitle_mode")}
-            value={subtitleModeLabel}
-            disabledByAdmin={pluginSettings?.subtitleMode?.locked}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.subtitles.subtitle_mode"),
-                options: subtitleModeOptions,
-                onSelect: (value) =>
-                  updateMediaSettings({ subtitleMode: value }),
-              })
-            }
-          />
-          <TVSettingsToggle
-            label={t("home.settings.subtitles.set_subtitle_track")}
-            value={settings.rememberSubtitleSelections}
-            disabledByAdmin={pluginSettings?.rememberSubtitleSelections?.locked}
-            onToggle={(value) =>
-              updateMediaSettings({ rememberSubtitleSelections: value })
-            }
-          />
-
-          {/* Subtitle Appearance Section */}
-          <TVSectionHeader
-            title={t("home.settings.subtitles.subtitle_appearance_title")}
-          />
-          <TVSettingsOptionButton
-            label={t("home.settings.subtitles.subtitle_font")}
-            value={subtitleFontLabel}
-            disabledByAdmin={pluginSettings?.subtitleFont?.locked}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.subtitles.subtitle_font"),
-                options: fontOptions,
-                onSelect: (value) => updateSettings({ subtitleFont: value }),
-              })
-            }
-          />
-          <TVSettingsOptionButton
-            label={t("home.settings.subtitles.subtitle_color")}
-            value={subtitleColorLabel}
-            disabledByAdmin={pluginSettings?.subtitleColor?.locked}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.subtitles.subtitle_color"),
-                options: subtitleColorOptions,
-                onSelect: (value) => updateSettings({ subtitleColor: value }),
-              })
-            }
-          />
-          <TVSettingsToggle
-            label={t("home.settings.subtitles.subtitles_on_mute")}
-            value={settings.subtitlesOnMute}
-            disabled={pluginSettings?.subtitlesOnMute?.locked}
-            onToggle={(value) => updateSettings({ subtitlesOnMute: value })}
-          />
-          {settings.subtitlesOnMute && (
-            <TVSettingsToggle
-              label={t(
-                "home.settings.subtitles.subtitles_on_mute_allow_restart",
-              )}
-              value={settings.subtitlesOnMuteAllowRestart}
-              disabled={pluginSettings?.subtitlesOnMuteAllowRestart?.locked}
-              onToggle={(value) =>
-                updateSettings({ subtitlesOnMuteAllowRestart: value })
-              }
-            />
-          )}
-          <TVSettingsStepper
-            label={t("home.settings.subtitles.subtitle_size")}
-            value={settings.subtitleSize}
-            disabledByAdmin={pluginSettings?.subtitleSize?.locked}
-            onDecrease={() => {
-              const newValue = Math.max(0.1, settings.subtitleSize - 0.1);
-              updateSettings({
-                subtitleSize: Math.round(newValue * 10) / 10,
-              });
-            }}
-            onIncrease={() => {
-              const newValue = Math.min(3.0, settings.subtitleSize + 0.1);
-              updateSettings({
-                subtitleSize: Math.round(newValue * 10) / 10,
-              });
-            }}
-            formatValue={(v) => `${v.toFixed(1)}x`}
-          />
-          <TVSettingsStepper
-            label={t("home.settings.subtitles.subtitle_margin_y")}
-            value={
-              settings.subtitleMarginY ?? defaultValues.subtitleMarginY ?? 0
-            }
-            disabledByAdmin={pluginSettings?.subtitleMarginY?.locked}
-            onDecrease={() => {
-              const newValue = Math.max(
-                -100,
-                (settings.subtitleMarginY ??
-                  defaultValues.subtitleMarginY ??
-                  0) - 5,
-              );
-              updateSettings({ subtitleMarginY: newValue });
-            }}
-            onIncrease={() => {
-              const newValue = Math.min(
-                100,
-                (settings.subtitleMarginY ??
-                  defaultValues.subtitleMarginY ??
-                  0) + 5,
-              );
-              updateSettings({ subtitleMarginY: newValue });
+            label={t("home.settings.audio_subtitles.title")}
+            value=''
+            onPress={() => {
+              armPressedOpener();
+              router.push(TV_AUDIO_SUBTITLES_ROUTE);
             }}
           />
-          {isMpv && (
-            <TVSettingsOptionButton
-              label={t("home.settings.subtitles.subtitle_align_x")}
-              value={alignXLabel}
-              disabledByAdmin={pluginSettings?.subtitleAlignX?.locked}
-              // ExoPlayer follows authored cue alignment; hide on ExoPlayer.
-              onPress={() =>
-                showOptions({
-                  title: t("home.settings.subtitles.subtitle_align_x"),
-                  options: alignXOptions,
-                  onSelect: (value) =>
-                    updateSettings({
-                      subtitleAlignX: value as "left" | "center" | "right",
-                    }),
-                })
-              }
-            />
-          )}
-          <TVSettingsOptionButton
-            label={t("home.settings.subtitles.subtitle_align_y")}
-            value={alignYLabel}
-            disabledByAdmin={pluginSettings?.subtitleAlignY?.locked}
-            onPress={() =>
-              showOptions({
-                title: t("home.settings.subtitles.subtitle_align_y"),
-                options: alignYOptions,
-                onSelect: (value) =>
-                  updateSettings({
-                    subtitleAlignY: value as "top" | "center" | "bottom",
-                  }),
-              })
-            }
-          />
-          <TVSettingsToggle
-            label={t("home.settings.subtitles.subtitle_background")}
-            value={settings.subtitleBackground}
-            disabledByAdmin={pluginSettings?.subtitleBackground?.locked}
-            onToggle={(value) => updateSettings({ subtitleBackground: value })}
-          />
-          {settings.subtitleBackground && (
-            <TVSettingsStepper
-              label={t("home.settings.subtitles.subtitle_background_opacity")}
-              value={settings.subtitleBackgroundOpacity ?? 60}
-              disabledByAdmin={
-                pluginSettings?.subtitleBackgroundOpacity?.locked
-              }
-              onDecrease={() => {
-                const newValue = Math.max(
-                  0,
-                  (settings.subtitleBackgroundOpacity ?? 60) - 5,
-                );
-                updateSettings({ subtitleBackgroundOpacity: newValue });
-              }}
-              onIncrease={() => {
-                const newValue = Math.min(
-                  100,
-                  (settings.subtitleBackgroundOpacity ?? 60) + 5,
-                );
-                updateSettings({ subtitleBackgroundOpacity: newValue });
-              }}
-              formatValue={(v) => `${v}%`}
-            />
-          )}
-          {settings.subtitleBackground && isMpv && (
-            <TVSettingsStepper
-              label={t("home.settings.subtitles.subtitle_background_padding")}
-              value={settings.subtitleBackgroundPadding ?? 8}
-              disabledByAdmin={
-                pluginSettings?.subtitleBackgroundPadding?.locked
-              }
-              onDecrease={() => {
-                const newValue = Math.max(
-                  0,
-                  (settings.subtitleBackgroundPadding ?? 8) - 1,
-                );
-                updateSettings({ subtitleBackgroundPadding: newValue });
-              }}
-              onIncrease={() => {
-                const newValue = Math.min(
-                  30,
-                  (settings.subtitleBackgroundPadding ?? 8) + 1,
-                );
-                updateSettings({ subtitleBackgroundPadding: newValue });
-              }}
-            />
-          )}
-
-          {/* OpenSubtitles Section */}
-          <TVSectionHeader
-            title={
-              t("home.settings.subtitles.opensubtitles_title") ||
-              "OpenSubtitles"
-            }
-          />
-          <Text
-            style={{
-              color: "#9CA3AF",
-              fontSize: typography.callout - 2,
-              marginBottom: 16,
-              marginLeft: 8,
-            }}
-          >
-            {t("home.settings.subtitles.opensubtitles_hint") ||
-              "Enter your OpenSubtitles API key to enable client-side subtitle search as a fallback when your Jellyfin server doesn't have a subtitle provider configured."}
-          </Text>
-          <TVSettingsTextInput
-            label={
-              t("home.settings.subtitles.opensubtitles_api_key") || "API Key"
-            }
-            value={openSubtitlesApiKey}
-            placeholder={
-              t("home.settings.subtitles.opensubtitles_api_key_placeholder") ||
-              "Enter API key..."
-            }
-            onChangeText={setOpenSubtitlesApiKey}
-            onBlur={() => updateSettings({ openSubtitlesApiKey })}
-            secureTextEntry
-          />
-          <Text
-            style={{
-              color: "#6B7280",
-              fontSize: typography.callout - 4,
-              marginTop: 8,
-              marginLeft: 8,
-            }}
-          >
-            {t("home.settings.subtitles.opensubtitles_get_key") ||
-              "Get your free API key at opensubtitles.com/en/consumers"}
-          </Text>
 
           {/* Buffer + video output sections — MPV only. The buffer knobs
               steer mpv's demuxer cache and vo gpu-next/gpu is a libmpv
@@ -1523,13 +958,6 @@ export default function SettingsTV() {
             value={settings.wikidataAwardsEnabled}
             onToggle={(value) =>
               updateSettings({ wikidataAwardsEnabled: value })
-            }
-          />
-          <TVSettingsToggle
-            label={t("home.settings.plugins.opensubtitles_enabled")}
-            value={settings.openSubtitlesEnabled}
-            onToggle={(value) =>
-              updateSettings({ openSubtitlesEnabled: value })
             }
           />
           <TVSettingsToggle

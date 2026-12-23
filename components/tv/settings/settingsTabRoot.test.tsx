@@ -89,9 +89,6 @@ jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: mockSyncPlayAvailable }),
 }));
 jest.mock("@/providers/AudioStorage", () => ({ clearCache: jest.fn() }));
-jest.mock("@/hooks/useMediaPreferences", () => ({
-  useMediaPreferences: () => ({ cultures: [] }),
-}));
 jest.mock("@/hooks/useTVOptionModal", () => ({
   useTVOptionModal: () => ({ showOptions: jest.fn() }),
 }));
@@ -186,6 +183,31 @@ describe("TV settings tab", () => {
     getByText("home.settings.security.inactivity_timeout.title");
 
     expect(preferredFocusNodes(container)).toHaveLength(0);
+  });
+
+  test("opens the audio and subtitles page, and takes the focus back from it", async () => {
+    const page = () => <SettingsTV />;
+    const { getByText, queryByText, rerender } = await render(page(), {
+      wrapper: QueryWrapper,
+    });
+    expect(queryByText("home.settings.subtitles.subtitle_size")).toBeNull();
+
+    await fireEvent.press(getByText("home.settings.audio_subtitles.title"));
+    expect(appRouter.push).toHaveBeenCalledWith(
+      "/(auth)/(tabs)/(tv-settings)/audio-subtitles",
+    );
+
+    mockFocused = false;
+    await rerender(page());
+    mockFocused = true;
+    await rerender(page());
+    await act(
+      () => new Promise<void>((done) => requestAnimationFrame(() => done())),
+    );
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+    expect(
+      textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
+    ).toContain("home.settings.audio_subtitles.title");
   });
 
   test("blocks Settings behind the picker and restores the Switch user row only after the pop", async () => {

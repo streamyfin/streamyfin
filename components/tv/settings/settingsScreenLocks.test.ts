@@ -23,14 +23,10 @@ const WITHOUT_LOCK = [
   "mpvDemuxerMaxBackBytes",
   "mpvDemuxerMaxBytes",
   "mpvVoDriver",
-  "openSubtitlesApiKey",
-  "openSubtitlesEnabled",
   "preferedLanguage",
   "showHomeBackdrop",
   "showSeriesPosterOnEpisode",
   "showUpcomingOnHome",
-  "subtitlesOnMute",
-  "subtitlesOnMuteAllowRestart",
   "syncPlayIgnoreWait",
   "tvThemeMusicEnabled",
   "tvTypographyScale",
@@ -59,12 +55,9 @@ const controls = (source: string): Control[] =>
     }
     const tag = source.slice(start, end);
     return {
-      // The audio and subtitle choices write through updateMediaSettings.
-      keys: [
-        ...tag.matchAll(
-          /\b(?:updateSettings|updateMediaSettings)\(\{\s*(\w+)/g,
-        ),
-      ].map((write) => write[1]),
+      keys: [...tag.matchAll(/\bupdateSettings\(\{\s*(\w+)/g)].map(
+        (write) => write[1],
+      ),
       lock: tag.match(/disabledByAdmin=\{([^}]*)\}/)?.[1],
     };
   });

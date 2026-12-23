@@ -10,13 +10,12 @@ import {
   type ViewProps,
 } from "react-native";
 import { Text } from "@/components/common/Text";
-import type { RowNotice } from "@/components/settings/rows/RowFrame";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { TV_SETTINGS_FOCUS_SCALE } from "@/constants/Settings";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { useTVModalFocusRestore } from "@/hooks/useTVModalFocusRestore";
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
-import { useTVPanel } from "../TVSettingsPanel";
+import { type TVPanelContent, useTVPanel } from "../TVSettingsPanel";
 
 /** What a row's right side is drawn with: dark on the white of the focus. */
 export interface TVRowInk {
@@ -35,10 +34,11 @@ export interface TVRowProps
   /** On what takes the focus. */
   readonly testID: string;
   readonly title: string;
-  readonly description?: string;
-  readonly notice?: RowNotice;
-  readonly about?: string;
-  readonly hint?: string;
+  /** What the left of the screen says while it has the focus. */
+  readonly panel: TVPanelContent;
+  readonly accessibilityHint?: string;
+  /** Set by an administrator: a lock after the value. */
+  readonly locked?: boolean;
   /** Greyed out, and still reachable: the panel says why (#1885). */
   readonly dimmed?: boolean;
   /** Its value in words, on the right. */
@@ -50,12 +50,12 @@ export interface TVRowProps
   /** Drawn as under the focus while its keyboard has it. */
   readonly active?: boolean;
   /**
-   * Given `armFocusRestore`, for a press that opens a page: closing that page
-   * brings the focus back here.
+   * A press that opens a page calls `armPressedOpener` right before the push:
+   * closing that page brings the focus back here.
    */
-  readonly onPress: (armFocusRestore: () => void) => void;
+  readonly onPress: () => void;
   readonly onFocusChange?: (focused: boolean) => void;
-  readonly focusRef?: Parameters<typeof useTVModalFocusRestore>[0];
+  readonly focusRef?: Parameters<typeof useTVModalOpener>[0]["ref"];
 }
 
 /**
@@ -68,10 +68,8 @@ export const TVRow = ({
   rowTestID,
   testID,
   title,
-  description,
-  notice,
-  about,
-  hint,
+  panel,
+  locked = false,
   dimmed = false,
   value,
   accessory,
@@ -96,8 +94,12 @@ export const TVRow = ({
   // Asked for once: a view that keeps the preferred focus can take it back at
   // a later layout (.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md).
   const [landed, setLanded] = useState(false);
-  const restore = useTVModalFocusRestore(focusRef, preferred && !landed);
-  useTVPanel(focused, { title, description, notice, about, hint });
+  const opener = useTVModalOpener({
+    onPress,
+    ref: focusRef,
+    hasTVPreferredFocus: preferred && !landed,
+  });
+  useTVPanel(focused, panel);
 
   const lit = focused || active;
   const ink: TVRowInk = {
@@ -108,14 +110,13 @@ export const TVRow = ({
     <View testID={rowTestID}>
       <Pressable
         testID={testID}
-        ref={restore.openerRef}
-        hasTVPreferredFocus={restore.hasTVPreferredFocus}
-        onPress={() => onPress(restore.armFocusRestore)}
+        ref={opener.ref}
+        hasTVPreferredFocus={opener.hasTVPreferredFocus}
+        onPress={opener.onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}
         accessibilityLabel={title}
         accessibilityValue={{ text: value ?? "" }}
-        accessibilityHint={notice?.text ?? description}
         // Android takes a view said disabled out of the focus order
         // (.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md).
         accessibilityState={
@@ -159,7 +160,7 @@ export const TVRow = ({
               (value === undefined ? null : (
                 <Text style={[styles.valueText, ink]}>{value}</Text>
               ))}
-            {notice?.locked ? (
+            {locked ? (
               <Ionicons
                 name='lock-closed'
                 size={typography.callout}

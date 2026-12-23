@@ -29,6 +29,8 @@ export interface TVPanelContent {
   readonly about?: string;
   /** What the remote does on it. */
   readonly hint?: string;
+  /** Another way to do it. */
+  readonly tip?: string;
 }
 
 const PanelContext = createContext<(content: TVPanelContent) => void>(() => {});
@@ -36,7 +38,7 @@ const PanelContext = createContext<(content: TVPanelContent) => void>(() => {});
 /** Shows a row in the panel while it has the focus. The last one stays until the next. */
 export const useTVPanel = (
   focused: boolean,
-  { title, description, notice, about, hint }: TVPanelContent,
+  { title, description, notice, about, hint, tip }: TVPanelContent,
 ) => {
   const show = useContext(PanelContext);
   const reason = notice?.text;
@@ -49,8 +51,9 @@ export const useTVPanel = (
       notice: reason === undefined ? undefined : { text: reason, locked },
       about,
       hint,
+      tip,
     });
-  }, [focused, show, title, description, reason, locked, about, hint]);
+  }, [focused, show, title, description, reason, locked, about, hint, tip]);
 };
 
 const GREY = "#B9B9C6";
@@ -109,6 +112,7 @@ const Panel = ({
           {content.hint ? (
             <Text style={[small, styles.white]}>{content.hint}</Text>
           ) : null}
+          {content.tip ? <Text style={small}>{content.tip}</Text> : null}
         </>
       ) : null}
       {place ? (
@@ -127,10 +131,13 @@ const Panel = ({
  */
 export const TVSettingsSplit = ({
   place,
+  initial = null,
   children,
 }: {
   /** Where the page is, under the panel. */
   readonly place?: string;
+  /** What the panel says before a row has the focus. */
+  readonly initial?: TVPanelContent | null;
   /** The rows. Built above, they do not render again as the panel changes. */
   readonly children: ReactNode;
 }) => {
@@ -139,7 +146,7 @@ export const TVSettingsSplit = ({
   return (
     <TVBelowTabBar>
       <View style={styles.split}>
-        <Panel content={content} place={place} top={top} />
+        <Panel content={content ?? initial} place={place} top={top} />
         <TVFocusGuideView trapFocusLeft trapFocusRight style={styles.rows}>
           <PanelContext.Provider value={setContent}>
             {children}

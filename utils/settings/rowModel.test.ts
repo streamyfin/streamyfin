@@ -373,6 +373,7 @@ describe("the player section", () => {
     "mpvVoDriver",
     // ExoPlayer follows the alignment the subtitle file sets.
     "subtitleAlignX",
+    "subtitleBackgroundPadding",
   ])("hides %s while ExoPlayer decodes", (key) => {
     expect(rowOf(key, { platform: "androidtv", engine: "mpv" }).visible).toBe(
       true,

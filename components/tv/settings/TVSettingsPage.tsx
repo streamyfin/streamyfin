@@ -1,0 +1,126 @@
+import { Fragment, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Platform, ScrollView } from "react-native";
+import type { OptionSources } from "@/components/settings/rows/options";
+import { cultureChoices } from "@/components/settings/sources";
+import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
+import { useSyncPlay } from "@/providers/SyncPlayProvider";
+import { settingRowKey } from "@/utils/settings/layout";
+import { pageOf, shownGroups, writesToProfile } from "@/utils/settings/pages";
+import { platformFamilyOf } from "@/utils/settings/rowModel";
+import type { PageId } from "@/utils/settings/types";
+import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
+import { TVSettingRowView } from "./rows/TVSettingRowView";
+import { TVSettingsSplit } from "./TVSettingsPanel";
+import { useTVRowsStyle } from "./useTVRowsStyle";
+
+interface PageProps {
+  readonly page: PageId;
+  /** The choices of the selects that name a source, but the languages of the profile. */
+  readonly sources?: OptionSources;
+}
+
+type Profile = Omit<SettingRowEnv, "syncPlay"> & {
+  readonly sources?: OptionSources;
+};
+
+const NO_PROFILE: Profile = {
+  serverVersion: null,
+  updateMediaSettings: () => {
+    throw new Error("This settings page has no Jellyfin profile writer.");
+  },
+};
+
+/** The page's one Jellyfin profile writer: it seeds the profile and runs its own queries. */
+const ProfilePage = (props: PageProps) => {
+  const { t } = useTranslation();
+  const { updateMediaSettings, serverVersion, cultures, isReady } =
+    useMediaPreferences();
+  const profile = useMemo<Profile>(
+    () => ({
+      updateMediaSettings,
+      serverVersion,
+      // Their page of choices would open with no language in it.
+      loading: isReady
+        ? undefined
+        : new Set(["defaultAudioLanguage", "defaultSubtitleLanguage"]),
+      sources: { cultures: cultureChoices(cultures, t) },
+    }),
+    [updateMediaSettings, serverVersion, cultures, isReady, t],
+  );
+  return <PageBody {...props} profile={profile} />;
+};
+
+/**
+ * A settings page of the TV, drawn from the same layout and row model as the
+ * phone's: the rows on the right, what the one under the focus is about on the
+ * left. Pushed over the tab, so its first row asks for the focus.
+ */
+export const TVSettingsPage = (props: PageProps) =>
+  writesToProfile(props.page, platformFamilyOf(Platform)) ? (
+    <ProfilePage {...props} />
+  ) : (
+    <PageBody {...props} profile={NO_PROFILE} />
+  );
+
+const PageBody = ({
+  page,
+  sources: given,
+  profile,
+}: PageProps & { readonly profile: Profile }) => {
+  const { t } = useTranslation();
+  const rowsStyle = useTVRowsStyle();
+  const { available: syncPlay } = useSyncPlay();
+  const env = useMemo<SettingRowEnv>(
+    () => ({ ...profile, syncPlay }),
+    [profile, syncPlay],
+  );
+  const sources = useMemo(
+    () => ({ ...given, ...profile.sources }),
+    [given, profile.sources],
+  );
+  const groups = shownGroups(page, useRowContext(env));
+  const first = groups[0]?.rows[0];
+  const { titleKey } = pageOf(page);
+  const title = t(titleKey);
+  const place = t("home.settings.search.place", {
+    page: t("home.settings.settings_title"),
+    group: title,
+  });
+
+  return (
+    <TVSettingsSplit place={place}>
+      <ScrollView
+        contentContainerStyle={rowsStyle}
+        showsVerticalScrollIndicator={false}
+      >
+        <TVPageTitle text={title} />
+        {groups.map(({ group, rows }) => (
+          <Fragment key={group.id}>
+            {group.titleKey ? <TVGroupHeader text={t(group.titleKey)} /> : null}
+            {rows.map((row) => {
+              const key = settingRowKey(row);
+              if (key === null) {
+                throw new Error(`No TV page draws the "${row}" row yet.`);
+              }
+              return (
+                <TVSettingRowView
+                  key={key}
+                  settingKey={key}
+                  env={env}
+                  sources={sources}
+                  place={place}
+                  about={
+                    group.descriptionKey ? t(group.descriptionKey) : undefined
+                  }
+                  preferred={row === first}
+                />
+              );
+            })}
+          </Fragment>
+        ))}
+      </ScrollView>
+    </TVSettingsSplit>
+  );
+};

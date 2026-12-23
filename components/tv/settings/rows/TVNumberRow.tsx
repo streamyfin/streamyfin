@@ -6,10 +6,8 @@ import { Text } from "@/components/common/Text";
 import type { RowLook } from "@/components/settings/rows/look";
 import { useTVStepKeys } from "@/components/tv/hooks/useTVStepKeys";
 import { type StepperControl, stepFrom } from "@/utils/settings/steps";
-import { TVRow, type TVRowProps } from "./TVRow";
-
-/** What every row of a setting takes from its page. */
-export type TVRowPlacement = Pick<TVRowProps, "about" | "preferred">;
+import { settingRowProps, type TVRowPlacement } from "./settingRowProps";
+import { TVRow } from "./TVRow";
 
 /**
  * A number, changed in place: left and right move it by its step while it has
@@ -30,8 +28,8 @@ export const TVNumberRow = ({
   readonly value: number | undefined;
   readonly valueLabel: string;
   readonly onChange: (next: number) => void;
-  /** Opens the list, given what brings the focus back from it. */
-  readonly onOpen: (armFocusRestore: () => void) => void;
+  /** Opens the list. */
+  readonly onOpen: () => void;
 }) => {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
@@ -54,14 +52,7 @@ export const TVNumberRow = ({
     stepFrom(control, value, direction) !== null;
   return (
     <TVRow
-      {...placement}
-      rowTestID={look.rowTestID}
-      testID={look.testID}
-      title={look.title}
-      description={look.description}
-      notice={look.notice}
-      hint={look.canOpen ? t("home.settings.tv.hint_number") : undefined}
-      dimmed={look.dimmed}
+      {...settingRowProps(look, placement, t("home.settings.tv.hint_number"))}
       value={valueLabel}
       accessibilityRole='adjustable'
       accessibilityActions={
@@ -90,8 +81,8 @@ export const TVNumberRow = ({
           </>
         );
       }}
-      onPress={(armFocusRestore) => {
-        if (look.canOpen) onOpen(armFocusRestore);
+      onPress={() => {
+        if (look.canOpen) onOpen();
       }}
       onFocusChange={setFocused}
     />
