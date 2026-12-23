@@ -118,7 +118,9 @@ const followTint = async (
   const { artworkUri, artworkHeaders } = config.metadata;
   if (!artworkUri) return;
   try {
-    const color = await extractImageColor(artworkUri, artworkHeaders);
+    const color = await extractImageColor(artworkUri, artworkHeaders, {
+      vivid: true,
+    });
     if (color === null || send !== sends) return;
     const tint = remoteTint(color);
     shownTint = { send, tint };

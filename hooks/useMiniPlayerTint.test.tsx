@@ -32,6 +32,9 @@ it.each([
   await waitFor(() =>
     expect(result.current).toEqual(remoteTint("#3366CC", expected)),
   );
+  expect(extractImageColor).toHaveBeenLastCalledWith(image, undefined, {
+    vivid: true,
+  });
 });
 
 // Its image is asked of the server, which a book on the phone plays without.

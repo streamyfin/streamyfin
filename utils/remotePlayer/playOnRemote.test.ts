@@ -508,6 +508,11 @@ test("the tint follows once the artwork's color is known", async () => {
   await flush();
 
   expect(mockPlayer.remoteTints).toEqual([remoteTint("#1F6F8B")]);
+  expect(extractImageColor).toHaveBeenLastCalledWith(
+    expect.stringContaining("primary-tag"),
+    undefined,
+    { vivid: true },
+  );
 });
 
 // The TV went on in its list: the screen keeps the tint it shows until the new episode's is read, rather than going
