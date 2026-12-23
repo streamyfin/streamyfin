@@ -1,6 +1,8 @@
 type StoredValue = boolean | number | string;
 
 const values = new Map<string, StoredValue>();
+/** Set while the disk is full: whether a key can still be written. */
+let canWrite: ((key: string) => boolean) | undefined;
 
 /**
  * A react-native-mmkv double for specs, which cannot load its native module.
@@ -18,7 +20,12 @@ const values = new Map<string, StoredValue>();
  */
 export const mmkvModule = {
   createMMKV: () => ({
-    set: (key: string, value: StoredValue) => void values.set(key, value),
+    set: (key: string, value: StoredValue) => {
+      if (canWrite && !canWrite(key)) {
+        throw new Error(`MMKV.set(...): Failed to set value for key "${key}"!`);
+      }
+      values.set(key, value);
+    },
     getString: (key: string) => values.get(key) as string | undefined,
     getNumber: (key: string) => values.get(key) as number | undefined,
     getBoolean: (key: string) => values.get(key) as boolean | undefined,
@@ -31,4 +38,21 @@ export const mmkvModule = {
 };
 
 /** Empties the store. Call it from `beforeEach` so tests stay isolated. */
-export const clearMmkv = () => values.clear();
+export const clearMmkv = () => {
+  values.clear();
+  canWrite = undefined;
+};
+
+/**
+ * Refuses every write but the one to `except`, by throwing, as MMKV does once
+ * its file has to grow and the disk has no room for it. `clearMmkv` frees the
+ * space too.
+ */
+export const fillDisk = ({ except }: { except?: string } = {}) => {
+  canWrite = (key) => key === except;
+  return {
+    freeSpace: () => {
+      canWrite = undefined;
+    },
+  };
+};

@@ -1,5 +1,7 @@
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
+import { useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
@@ -17,7 +19,7 @@ import {
   useTVHomeBackHandler,
   useTVTabRootBackHandler,
 } from "@/hooks/useTVBackHandler";
-import { useSettings } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { eventBus } from "@/utils/eventBus";
 import {
   isTVTabGone,
@@ -56,8 +58,7 @@ function TVTabLayout() {
 
   const currentTab = segments.find(isTabRoute);
   const atTabRoot = isAtTabRoot(segments);
-  const { settings } = useSettings();
-  const watchlists = showsWatchlists(settings);
+  const watchlists = useAtomValue(watchlistsShownAtom);
 
   const tabs: TVNavBarTab[] = useMemo(() => {
     const labels: Record<TVTabGroup, string> = {
@@ -127,8 +128,7 @@ function TVHomeBackHandler() {
 
 function NativeTabsLayout() {
   const { t } = useTranslation();
-  const { settings } = useSettings();
-  const watchlists = showsWatchlists(settings);
+  const watchlists = useAtomValue(watchlistsShownAtom);
 
   return (
     <View style={{ flex: 1 }}>
@@ -234,6 +234,10 @@ function NativeTabsLayout() {
     </View>
   );
 }
+
+// Only the two settings that build the tab set: a plugin refresh touching any
+// other setting must not knock the tab bar into a re-render.
+const watchlistsShownAtom = selectAtom(effectiveSettingsAtom, showsWatchlists);
 
 // Covered by components/TabsIndexGate.test.tsx and components/TabsIndexGate.perf-test.tsx.
 export default function TabLayout() {

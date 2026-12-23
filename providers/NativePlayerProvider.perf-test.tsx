@@ -63,6 +63,7 @@ jest.mock("@/modules/mpv-player", () => {
     cancelNativePlayerSyncPlayCommands: done,
     nativePlayerAddExternalSubtitle: done,
     nativePlayerDisableSubtitles: done,
+    nativePlayerGetAudioTracks: async () => [],
     nativePlayerGetSubtitleTracks: async () => [],
     nativePlayerPause: done,
     nativePlayerPlay: done,
@@ -163,7 +164,6 @@ jest.mock("@/providers/WebSocketProvider", () => {
   const retainInBackground = () => () => {};
   const socket = {
     subscribe,
-    clearLastMessage: () => {},
     retainInBackground,
   };
   return { useWebSocketContext: () => socket };
@@ -251,7 +251,7 @@ jest.mock("@/utils/segments", () => {
   };
 });
 jest.mock("@/utils/seriesTrackMemory", () => ({
-  rememberSeriesTrack: () => undefined,
+  rememberSeriesTrackFromRow: () => undefined,
 }));
 jest.mock("@/utils/stillWatching", () => ({
   decideStillWatchingOnce: () => false,
