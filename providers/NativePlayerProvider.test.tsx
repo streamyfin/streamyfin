@@ -5043,6 +5043,55 @@ describe("a page opened by a link or a notification", () => {
     expect(mockNative.presented).toEqual([]);
   });
 
+  test("still tells it after a second play was refused meanwhile", async () => {
+    await mount();
+    mockSyncPlay.enabled = true;
+    holdNegotiations();
+    const pending = await start(() => play("item-1"));
+    await act(async () => {
+      await player.presentFromRequest(
+        { itemId: "item-2", offline: false },
+        { isCurrent: () => false },
+      );
+    });
+    await openPage();
+
+    expect(mockSyncPlay.stopWatching).toHaveBeenCalledTimes(1);
+
+    await releaseNegotiations();
+    await act(async () => {
+      await pending.done;
+    });
+  });
+
+  // The Stop already gave that film up: told this device stopped watching, the
+  // group would not open its next film here.
+  test("stays with a SyncPlay group whose Stop gave up the film on its way", async () => {
+    jest
+      .spyOn(nativePlayerMock, "isNativePlayerSyncPlayAvailable")
+      .mockReturnValue(true);
+    const register = jest.spyOn(mockSyncPlay, "registerPlayer");
+    await mount();
+    const [[group]] = register.mock.calls;
+    mockSyncPlay.enabled = true;
+    holdNegotiations();
+    const pending = await start(() => play("item-1"));
+    await act(async () => {
+      await group.scheduleCommand?.(
+        { Command: "Stop", GroupId: "group", When: "", EmittedAt: "" },
+        0,
+      );
+    });
+    await openPage();
+    await releaseNegotiations();
+    await act(async () => {
+      await pending.done;
+    });
+
+    expect(mockSyncPlay.stopWatching).not.toHaveBeenCalled();
+    expect(mockNative.presented).toEqual([]);
+  });
+
   test("says nothing to the group for a downloaded film on its way", async () => {
     await mount();
     mockSyncPlay.enabled = true;
