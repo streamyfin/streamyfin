@@ -10,6 +10,7 @@ import {
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
+  type SortOption,
   SortOrderOption,
   sortByAtom,
   sortByPreferenceAtom,
@@ -22,6 +23,7 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
+import { resolveSort } from "@/utils/library/sortOption";
 
 /**
  * Single source of truth for the library filter bar's reset action and its
@@ -34,7 +36,10 @@ import {
  * otherwise the stored preference resurfaces when the screen's focus effect
  * re-applies it the next time the screen gains focus.
  */
-export const useFilterReset = (libraryId: string) => {
+export const useFilterReset = (
+  libraryId: string,
+  sortOptions: readonly SortOption[],
+) => {
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedOfficialRatings, setSelectedOfficialRatings] = useAtom(
     officialRatingFilterAtom,
@@ -63,7 +68,9 @@ export const useFilterReset = (libraryId: string) => {
   );
 
   // SortName / Ascending is the baseline a library opens with (the mount-effect
-  // fallback), so any other value counts as an active, resettable sort.
+  // fallback), so any other value counts as an active, resettable sort. One
+  // the screen does not offer is drawn as Name, so it does not count.
+  const shownSort = resolveSort({ sortBy, sortOrder }, sortOptions);
   const hasActiveFilters =
     selectedGenres.length > 0 ||
     selectedOfficialRatings.length > 0 ||
@@ -72,8 +79,8 @@ export const useFilterReset = (libraryId: string) => {
     selectedAudioLanguages.length > 0 ||
     selectedSubtitleLanguages.length > 0 ||
     filterBy.length > 0 ||
-    sortBy[0] !== SortByOption.SortName ||
-    sortOrder[0] !== SortOrderOption.Ascending;
+    shownSort.sortBy[0] !== SortByOption.SortName ||
+    shownSort.sortOrder[0] !== SortOrderOption.Ascending;
 
   const resetAllFilters = useCallback(() => {
     setSelectedGenres([]);
