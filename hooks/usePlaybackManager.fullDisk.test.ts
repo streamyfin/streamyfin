@@ -1,4 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import * as Sentry from "@sentry/react-native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { OFFLINE_PROGRESS_PENDING_KEY } from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
@@ -12,8 +14,10 @@ import type { DownloadedItem } from "@/providers/Downloads/types";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
-import { writeErrorLog } from "@/utils/log";
+import { isExpectedError } from "@/utils/errors";
+import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { getOfflineProgress } from "@/utils/offlineProgressQueue";
+import { useMarkAsPlayed } from "./useMarkAsPlayed";
 import { usePlaybackManager } from "./usePlaybackManager";
 
 const RUNTIME = 100 * JELLYFIN_TICKS_PER_SECOND;
@@ -231,8 +235,9 @@ describe("a download marked while the disk is full", () => {
     const playback = await manager();
     fillDisk({ except: OFFLINE_PROGRESS_PENDING_KEY });
 
-    await expect(playback[mark]("movie-1")).rejects.toThrow();
+    const refusal = await playback[mark]("movie-1").catch((error) => error);
 
+    expect(isExpectedError(refusal)).toBe(true);
     expect(sent()).toEqual([]);
     expect(getOfflineProgress("alice")).toEqual({});
   });
@@ -249,8 +254,9 @@ describe("a download marked while the disk is full", () => {
       const before = userData();
       fillDisk({ except: "downloads.v2.json" });
 
-      await expect(playback[mark]("movie-1")).rejects.toThrow();
+      const refusal = await playback[mark]("movie-1").catch((error) => error);
 
+      expect(isExpectedError(refusal)).toBe(true);
       expect(userData()).toEqual(before);
     },
   );
@@ -388,5 +394,61 @@ describe("a download marked while the disk is full", () => {
     await expect(markItemPlayed("movie-1")).rejects.toThrow("503");
 
     expect(getOfflineProgress("alice")).toEqual({});
+  });
+
+  describe("from the watched button", () => {
+    /** Presses it with the real log, and reads the screen before and after. */
+    const press = async (played: boolean) => {
+      jest
+        .mocked(logAndCaptureError)
+        .mockImplementationOnce(
+          jest.requireActual("@/utils/log").logAndCaptureError,
+        );
+      const { result } = await renderHook(
+        () => ({
+          toggle: useMarkAsPlayed([{ Id: "movie-1" }]),
+          queryClient: useQueryClient(),
+        }),
+        { wrapper: QueryWrapper },
+      );
+      const { queryClient, toggle } = result.current;
+      const queryKey = ["item", "movie-1"];
+      const shown = () =>
+        queryClient.getQueryData<BaseItemDto>(queryKey)?.UserData?.Played;
+      queryClient.setQueryData(queryKey, { UserData: { Played: !played } });
+
+      const marking = toggle(played);
+      const pressed = shown();
+      await marking;
+      return { pressed, settled: shown() };
+    };
+
+    it.each([
+      ["watched", true],
+      ["unwatched", false],
+    ])(
+      "undoes the %s mark kept nowhere without a Sentry event",
+      async (_, played) => {
+        goOffline();
+        fillDisk();
+
+        expect(await press(played)).toEqual({
+          pressed: played,
+          settled: !played,
+        });
+
+        expect(logAndCaptureError).toHaveBeenCalledTimes(1);
+        expect(Sentry.captureException).not.toHaveBeenCalled();
+      },
+    );
+
+    it("still sends Sentry a mark the server failed on", async () => {
+      api.mock.onPost().reply(500);
+      fillDisk();
+
+      expect(await press(true)).toEqual({ pressed: true, settled: false });
+
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    });
   });
 });

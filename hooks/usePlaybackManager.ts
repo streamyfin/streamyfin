@@ -14,6 +14,7 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { DownloadedItem } from "@/providers/Downloads/types";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
+import { markExpectedError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
 import {
   isQueuedSave,
@@ -428,7 +429,9 @@ export const usePlaybackManager = ({
       // Not on the device, or on it alone with no sync to ever send it: the
       // caller undoes the mark.
       if (isSaved) takeBackMark(itemId, localItem);
-      throw new Error("Could not save the mark on the download");
+      throw markExpectedError(
+        new Error("Could not save the mark on the download"),
+      );
     }
   };
 
@@ -500,7 +503,9 @@ export const usePlaybackManager = ({
       // Not on the device, or on it alone with no sync to ever send it: the
       // caller undoes the mark.
       if (isSaved) takeBackMark(itemId, localItem);
-      throw new Error("Could not save the mark on the download");
+      throw markExpectedError(
+        new Error("Could not save the mark on the download"),
+      );
     }
   };
 
