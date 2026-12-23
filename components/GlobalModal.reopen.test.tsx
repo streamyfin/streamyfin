@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import {
   forwardRef,
   type ReactNode,
@@ -17,8 +17,9 @@ import { GlobalModal } from "./GlobalModal";
 /**
  * The library's real modal and portal run here. Only the sheet they drive is a
  * double: it keeps the real one's rules (animates once when it mounts, ignores
- * a snap while it is forced closed) and its timing, where the UI thread ends an
- * animation on time even while JS is busy.
+ * a snap while it is forced closed, says nothing of an animation back to the
+ * index it never left) and its timing, where the UI thread ends an animation on
+ * time even while JS is busy.
  */
 const CLOSE_MS = 60;
 
@@ -33,10 +34,14 @@ interface Sheet {
   position: number;
   next?: number;
   forced?: boolean;
+  /** Lets go of it towards an index, as a finger does. */
+  release: (to: number) => void;
 }
 
 const mockSheets = new Set<Sheet>();
-let mockAnimations: { due: number; finish: () => void }[] = [];
+/** Runs between the two calls a sheet makes as it ends its close. */
+let onceClosed: (() => void) | undefined;
+let mockAnimations: { sheet: Sheet; due: number; finish: () => void }[] = [];
 
 /** Ends what the UI thread would have ended by now. */
 const catchUpUiThread = () => {
@@ -48,13 +53,23 @@ const catchUpUiThread = () => {
 const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
   const latest = useRef(props);
   latest.current = props;
-  const sheet = useRef<Sheet>({ index: -1, position: -1 }).current;
+  const sheet = useRef<Sheet>({
+    index: -1,
+    position: -1,
+    release: (to) => {
+      sheet.forced = undefined;
+      animate(to);
+    },
+  }).current;
 
   const animate = (to: number) => {
     if (sheet.position === to) return;
+    mockAnimations = mockAnimations.filter((a) => a.sheet !== sheet);
     sheet.next = to;
     sheet.position = Number.NaN;
-    setImmediate(() => latest.current.onAnimate(sheet.index, to, 0, 0));
+    if (to !== sheet.index) {
+      setImmediate(() => latest.current.onAnimate(sheet.index, to, 0, 0));
+    }
     const finish = () => {
       const changed = sheet.index !== to;
       Object.assign(sheet, {
@@ -63,10 +78,15 @@ const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
         next: undefined,
         forced: undefined,
       });
-      if (changed) setImmediate(() => latest.current.onChange(to, 0, 0));
+      if (changed) {
+        setImmediate(() => {
+          latest.current.onChange(to, 0, 0);
+          if (to === -1) onceClosed?.();
+        });
+      }
       if (to === -1) setImmediate(() => latest.current.onClose());
     };
-    mockAnimations.push({ due: Date.now() + CLOSE_MS, finish });
+    mockAnimations.push({ sheet, due: Date.now() + CLOSE_MS, finish });
     setTimeout(catchUpUiThread, CLOSE_MS + 1);
   };
 
@@ -141,9 +161,27 @@ const Screen = () => {
 };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const settle = () => wait(CLOSE_MS * 4);
+const nextTask = () => new Promise((resolve) => setImmediate(resolve));
+const nextFrame = () =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
+/** Until nothing has moved for a while: a tap takes some frames to reach the sheet. */
+const settle = async () => {
+  let still = Date.now();
+  let frames = 0;
+  while (frames < 8 || Date.now() - still < CLOSE_MS * 2) {
+    await nextFrame();
+    frames++;
+    if (mockAnimations.length) {
+      still = Date.now();
+      frames = 0;
+    }
+  }
+};
 const isUp = () => [...mockSheets].some((sheet) => sheet.position === 0);
-const tapChip = () => modal.showModal(<Text>filters</Text>);
+const tapChip = (label = "filters") => modal.showModal(<Text>{label}</Text>);
+const swipe = (to: number) => {
+  for (const sheet of mockSheets) sheet.release(to);
+};
 
 const actFlag = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
@@ -151,6 +189,7 @@ beforeEach(async () => {
   mockSheets.clear();
   mockAnimations = [];
   slowRenderMs = 0;
+  onceClosed = undefined;
   await render(
     <GlobalModalProvider>
       <BottomSheetModalProvider>
@@ -188,6 +227,8 @@ describe("GlobalModal, opened again", () => {
     await settle();
     await settle();
     slowRenderMs = 0;
+    // Left there, closed, it would keep its content alive under the app.
+    expect(screen.queryByText("filters")).toBeNull();
     tapChip();
     await settle();
     expect(isUp()).toBe(true);
@@ -196,6 +237,63 @@ describe("GlobalModal, opened again", () => {
   it("opens when tapped while it is still closing", async () => {
     modal.hideModal();
     await wait(CLOSE_MS / 2);
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  it("opens when tapped while it is being swiped away", async () => {
+    swipe(-1);
+    await wait(CLOSE_MS / 2);
+    tapChip("sort");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+    expect(modal.isVisible).toBe(true);
+  });
+
+  it("shows the last sheet asked for while it was closing", async () => {
+    modal.hideModal();
+    await wait(CLOSE_MS / 2);
+    tapChip("genres");
+    tapChip("years");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("years")).toBeTruthy();
+    expect(screen.queryByText("genres")).toBeNull();
+  });
+
+  it("stays closed when what was asked while closing is closed too", async () => {
+    modal.hideModal();
+    await wait(CLOSE_MS / 2);
+    tapChip();
+    modal.hideModal();
+    await settle();
+    expect(isUp()).toBe(false);
+    expect(modal.isVisible).toBe(false);
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  it("opens when tapped as the close ends", async () => {
+    modal.hideModal();
+    onceClosed = () => {
+      onceClosed = undefined;
+      tapChip("sort");
+    };
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+  });
+
+  it("opens after content replaced as it closed, with a slow render", async () => {
+    slowRenderMs = CLOSE_MS * 2;
+    tapChip("sort");
+    modal.hideModal();
+    await settle();
+    await settle();
+    slowRenderMs = 0;
     tapChip();
     await settle();
     expect(isUp()).toBe(true);
@@ -216,5 +314,71 @@ describe("GlobalModal, opened again", () => {
       await settle();
     }
     expect(isUp()).toBe(true);
+  });
+
+  // A SyncPlay request that answers late, or a filter's own delay before it
+  // closes: the sheet they close may have been swiped away since.
+  it("is not stuck by a close that comes once it is gone", async () => {
+    swipe(-1);
+    await settle();
+    modal.hideModal();
+    await settle();
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  // Asked for, drawn, presented, mounted: closing has to work at each step.
+  it.each([0, 1, 2, 3, 4, 5, 6, 8, 10, 12])(
+    "is not stuck by a close %i tasks after the tap",
+    async (tasks) => {
+      modal.hideModal();
+      await settle();
+      tapChip();
+      for (let i = 0; i < tasks; i++) await nextTask();
+      modal.hideModal();
+      await settle();
+      expect(isUp()).toBe(false);
+      tapChip();
+      await settle();
+      expect(isUp()).toBe(true);
+    },
+  );
+});
+
+describe("GlobalModal, closing", () => {
+  it("keeps its content until it is gone", async () => {
+    modal.hideModal();
+    await wait(CLOSE_MS / 2);
+    expect(screen.getByText("filters")).toBeTruthy();
+    expect(modal.isVisible).toBe(false);
+    await settle();
+    expect(screen.queryByText("filters")).toBeNull();
+  });
+
+  // The finger cancels the close and the library reports nothing: only asking
+  // again closes the sheet.
+  describe("caught by a finger and put back", () => {
+    beforeEach(async () => {
+      modal.hideModal();
+      await wait(CLOSE_MS / 2);
+      swipe(0);
+      await settle();
+      expect(isUp()).toBe(true);
+    });
+
+    it("closes when asked again", async () => {
+      modal.hideModal();
+      await settle();
+      expect(isUp()).toBe(false);
+    });
+
+    it("gives way to the next sheet", async () => {
+      tapChip("sort");
+      await settle();
+      await settle();
+      expect(isUp()).toBe(true);
+      expect(screen.getByText("sort")).toBeTruthy();
+    });
   });
 });
