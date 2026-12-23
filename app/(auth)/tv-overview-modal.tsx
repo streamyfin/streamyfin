@@ -24,6 +24,8 @@ import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { useTVEventHandler } from "@/hooks/useTVEventHandler";
+import { useInactivity } from "@/providers/InactivityProvider";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -43,6 +45,11 @@ export default function TVOverviewModal() {
   const typography = useScaledTVTypography();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const submission = useRef(createSubmission()).current;
+  const { resetInactivityTimer } = useInactivity();
+
+  // Reading moves no focus, so nothing else here tells the inactivity timer that
+  // the remote is in use. A swipe on tvOS sends no key: onScroll covers it.
+  useTVEventHandler(resetInactivityTimer);
 
   useEffect(() => {
     submission.show();
@@ -110,7 +117,11 @@ export default function TVOverviewModal() {
         <Text accessibilityRole='header' style={{ fontSize: typography.title }}>
           {t("item_card.overview")}
         </Text>
-        <TextScrollView style={{ flexGrow: 0, flexShrink: 1 }}>
+        <TextScrollView
+          onScroll={resetInactivityTimer}
+          scrollEventThrottle={1000}
+          style={{ flexGrow: 0, flexShrink: 1 }}
+        >
           <Text style={{ fontSize: typography.body }}>{text}</Text>
         </TextScrollView>
       </BlurView>

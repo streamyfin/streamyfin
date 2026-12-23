@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Provider } from "jotai";
+import { DeviceEventEmitter } from "react-native";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
 import { store } from "@/utils/store";
 
-// OverviewText picks its TV side as it loads.
+// OverviewText and the remote's key handler pick their TV side as they load.
 stubReactNative({ OS: "android", isTV: true });
 
 const mockFocusListeners = new Set<() => void>();
@@ -26,9 +28,23 @@ jest.mock(
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ title: 24, body: 18, callout: 16 }),
 }));
+const mockResetInactivityTimer = jest.fn();
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => ({ resetInactivityTimer: mockResetInactivityTimer }),
+}));
+
+// The renderer has no native View to receive the focus guide commands.
+const RN = jest.requireActual("react-native");
+Object.defineProperty(RN, "TVFocusGuideView", {
+  value: RN.View,
+  configurable: true,
+});
 
 const { OverviewText } =
   require("@/components/OverviewText") as typeof import("@/components/OverviewText");
+const TVOverviewModal = (
+  require("@/app/(auth)/tv-overview-modal") as typeof import("@/app/(auth)/tv-overview-modal")
+).default;
 
 const measure = async (text: string, lines: number) => {
   const measurement = screen
@@ -74,4 +90,52 @@ test("a new overview is measured again", async () => {
   await rerender(<OverviewText text='Short' />);
   await measure("Short", 1);
   expect(showMore()).toBeNull();
+});
+
+test("moving the focus to the preview counts as activity", async () => {
+  await render(<OverviewText text='A long overview' />);
+  await measure("A long overview", 5);
+
+  await fireEvent(showMore()!, "focus");
+
+  expect(mockResetInactivityTimer).toHaveBeenCalledTimes(1);
+});
+
+test("the remote's keys count as activity while the dialog is open", async () => {
+  store.set(tvOverviewModalAtom, "A long overview");
+  const dialog = await render(
+    <Provider store={store}>
+      <TVOverviewModal />
+    </Provider>,
+  );
+  const pressDown = () =>
+    act(async () => {
+      DeviceEventEmitter.emit("onHWKeyEvent", { eventType: "down" });
+    });
+
+  await pressDown();
+  expect(mockResetInactivityTimer).toHaveBeenCalledTimes(1);
+
+  await dialog.unmount();
+  await pressDown();
+  expect(mockResetInactivityTimer).toHaveBeenCalledTimes(1);
+});
+
+// On tvOS the native text view scrolls on a swipe and sends no key to JS.
+test("scrolling the overview counts as activity", async () => {
+  store.set(tvOverviewModalAtom, "A long overview");
+  await render(
+    <Provider store={store}>
+      <TVOverviewModal />
+    </Provider>,
+  );
+  const [scroller] = screen.root!.queryAll(
+    (node) => node.props.isTVSelectable === true,
+  );
+
+  await fireEvent.scroll(scroller, {
+    nativeEvent: { contentOffset: { y: 200 } },
+  });
+
+  expect(mockResetInactivityTimer).toHaveBeenCalledTimes(1);
 });

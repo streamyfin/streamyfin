@@ -14,6 +14,7 @@ import { TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO } from "@/constants/TVDetailLayout";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVModalFocusRestore } from "@/hooks/useTVModalFocusRestore";
+import { useInactivity } from "@/providers/InactivityProvider";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
 import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
@@ -31,6 +32,7 @@ export function TVOverviewText({
   const typography = useScaledTVTypography();
   const { width: windowWidth } = useWindowDimensions();
   const [truncated, setTruncated] = useState(false);
+  const { resetInactivityTimer } = useInactivity();
   const { openerRef, armFocusRestore, hasTVPreferredFocus } =
     useTVModalFocusRestore();
 
@@ -71,6 +73,7 @@ export function TVOverviewText({
           hasTVPreferredFocus={hasTVPreferredFocus}
           accessibilityRole={truncated ? "button" : undefined}
           focusable={truncated}
+          onFocus={resetInactivityTimer}
           onPress={truncated ? open : undefined}
           style={({ focused }) => ({
             padding: scaleSize(16),

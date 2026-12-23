@@ -13,6 +13,10 @@ jest.mock("expo-router", () => ({
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ title: 24, body: 18, callout: 16 }),
 }));
+jest.mock(
+  "@/providers/InactivityProvider",
+  () => jest.requireActual("@/test-utils/stubModules").inactivityModule,
+);
 jest.mock("@/utils/requestTVFocus", () => ({ requestTVFocus: jest.fn() }));
 
 const RN = jest.requireActual("react-native");

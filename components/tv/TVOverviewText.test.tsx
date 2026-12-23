@@ -37,9 +37,10 @@ jest.mock("expo-router/react-navigation", () => ({
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ title: 24, body: 18, callout: 16 }),
 }));
-jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({
-  useTVFocusAnimation: () => ({ focused: false }),
-}));
+jest.mock(
+  "@/providers/InactivityProvider",
+  () => jest.requireActual("@/test-utils/stubModules").inactivityModule,
+);
 
 // The renderer has no native View to receive the focus guide commands.
 const RN = jest.requireActual("react-native");
