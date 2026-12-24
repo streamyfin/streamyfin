@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { writeInfoLog } from "@/utils/log";
+import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import type { TrackMenuRow } from "@/utils/subtitles/trackMenu";
 
@@ -14,6 +14,9 @@ export interface SeriesTrackMemory {
   audioLang?: string;
   /** ISO 639-2 code of the last subtitle picked, or "off" for subtitles off. */
   subtitleLang?: string;
+  /** Whether that subtitle was a forced track: a forced and a full track often
+   * share a language. */
+  subtitleForced?: boolean;
   updatedAt: number;
 }
 
@@ -63,7 +66,7 @@ export interface RememberTrackSettings {
 export function rememberSeriesTrackFromRow(options: {
   item: BaseItemDto | null | undefined;
   kind: "audio" | "subtitle";
-  row: Pick<TrackMenuRow, "kind" | "language">;
+  row: Pick<TrackMenuRow, "kind" | "language" | "forced">;
   settings: RememberTrackSettings | null | undefined;
 }): void {
   const { item, kind, row, settings } = options;
@@ -100,13 +103,21 @@ export function rememberSeriesTrackFromRow(options: {
     item.SeriesId,
     kind === "audio"
       ? { audioLang: row.language }
-      : { subtitleLang: row.language },
+      : { subtitleLang: row.language, subtitleForced: row.forced === true },
   );
 }
 
+/** Whether a refused write is in the log already: one line per launch is enough. */
+let saveFailureLogged = false;
+
+/**
+ * Never throws: the players remember a pick before they change the track, so
+ * on a full disk an error here would keep the track from changing. Only the
+ * memory of the series is lost.
+ */
 export function rememberSeriesTrack(
   seriesId: string,
-  patch: { audioLang?: string; subtitleLang?: string },
+  patch: Partial<Omit<SeriesTrackMemory, "updatedAt">>,
 ): void {
   const all = readAll();
   all[seriesId] = { ...all[seriesId], ...patch, updatedAt: Date.now() };
@@ -119,5 +130,11 @@ export function rememberSeriesTrack(
       delete all[id];
     }
   }
-  storage.set(STORAGE_KEY, JSON.stringify(all));
+  try {
+    storage.set(STORAGE_KEY, JSON.stringify(all));
+  } catch (error) {
+    if (saveFailureLogged) return;
+    saveFailureLogged = true;
+    writeErrorLog("Could not remember the track picked for a series", error);
+  }
 }
