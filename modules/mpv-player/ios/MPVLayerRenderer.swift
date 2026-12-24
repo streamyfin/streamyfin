@@ -16,7 +16,8 @@ protocol MPVLayerRendererDelegate: AnyObject {
     func rendererPlaybackDidRestart(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
     /// Fired only for a genuine end-of-file (MPV_END_FILE_REASON_EOF) — never
     /// for stop/quit during teardown, which would emit spurious end events.
-    func rendererDidReachEnd(_ renderer: MPVLayerRenderer)
+    /// `loadGeneration` names the load whose file ended.
+    func rendererDidReachEnd(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
     /// mpv gave up on the file of the load `loadGeneration` names (see `MpvLoadFailure`).
     func renderer(_ renderer: MPVLayerRenderer, didFailToLoad message: String, loadGeneration: UInt)
 }
@@ -1368,9 +1369,10 @@ final class MPVLayerRenderer {
             // end event would incorrectly trigger the native player's
             // auto-advance/auto-close.
             if endFile.reason == MPV_END_FILE_REASON_EOF {
+                let generation = activeLoadGeneration
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    self.delegate?.rendererDidReachEnd(self)
+                    self.delegate?.rendererDidReachEnd(self, loadGeneration: generation)
                 }
             } else if MpvLoadFailure.isFailure(
                 endedWithError: endFile.reason == MPV_END_FILE_REASON_ERROR,
