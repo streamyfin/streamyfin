@@ -24,8 +24,10 @@ import {
   playerPanelExpandedAtom,
   playerPanelFitsAtom,
   playerPanelPinnedAtom,
+  playerScreenClosedAtom,
   remotePanelUpAtom,
 } from "@/utils/atoms/playerPanel";
+import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { PlayerPanelController } from "./PlayerPanelController";
 
@@ -284,6 +286,62 @@ describe("the iPad turned", () => {
       expect(opened()).toEqual([]);
     },
   );
+
+  // The TV played the episode out and starts nothing by itself: the card on the remote is the only way on.
+  describe("with the next episode offered", () => {
+    const offered = async () => {
+      loadFilm({ phase: "ended", itemId: "episode-1" });
+      await mount();
+      await act(async () => {
+        store.set(remotePanelUpAtom, true);
+        store.set(remotePlayAtom, {
+          play: { item: { Id: "episode-1" }, positionTicks: 0 },
+          loaded: true,
+          list: { itemIds: ["episode-1"], nextUpId: "episode-2" },
+        });
+      });
+    };
+    /** The screen went, as its controller then says. */
+    const remoteGone = () =>
+      act(async () => {
+        store.set(playerScreenClosedAtom, "programmatic");
+        store.set(remotePanelUpAtom, false);
+        store.set(remotePlayAtom, null);
+      });
+
+    test("upright keeps the offer, full screen, and couched again gives it the panel back", async () => {
+      await offered();
+
+      await turn(upright);
+      expect(mockPlayer.dismissals).toBe(0);
+      expect(mockPlayer.remotePlaces).toEqual([["fullScreen", true]]);
+
+      await turn(couched);
+      expect(mockPlayer.remotePlaces.slice(1)).toEqual([["panel", false]]);
+      expect(store.get(remotePanelUpAtom)).toBe(true);
+      expect(opened()).toEqual([]);
+    });
+
+    test("taken upright then closed, the episode comes back as a panel", async () => {
+      await offered();
+      await turn(upright);
+      await act(async () => moveTv({ phase: "playing", itemId: "episode-2" }));
+      await remoteGone();
+
+      await turn(couched);
+      expect(opened()).toEqual([{ shown: "remoteVideo" }]);
+    });
+
+    test("closed upright, the offer does not come back", async () => {
+      await offered();
+      await turn(upright);
+      await remoteGone();
+
+      await turn(couched);
+      expect(mockPlayer.remotePlaces).toEqual([["fullScreen", true]]);
+      expect(opened()).toEqual([]);
+    });
+  });
 
   // iOS turns the window both ways as the app leaves, for its pictures: the panel is still closing when it is couched again.
   test("turned back while the panel closes, it waits for it to be gone", async () => {
