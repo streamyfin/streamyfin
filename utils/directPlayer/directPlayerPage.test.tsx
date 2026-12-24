@@ -101,6 +101,7 @@ const mockPlayer = {
   seekTo: jest.fn(),
   play: jest.fn(),
   pause: jest.fn(async () => {}),
+  isPaused: jest.fn(async () => true),
   setSpeed: jest.fn(async () => {}),
   // The embedded subtitles of the file, as MPV lists them.
   getSubtitleTracks: jest.fn(
@@ -126,6 +127,7 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   progress: { get: () => number; set: (ms: number) => void };
+  isSeeking: { set: (seeking: boolean) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
   onAudioIndexChange?: (index: number) => void;
@@ -822,6 +824,18 @@ describe("direct player stop report", () => {
       expect(mockPlayerProps?.source?.autoplay).toBe(false);
     });
 
+    // Dragging the slider pauses the player, and the release that plays again
+    // never comes: the reload takes the controls away.
+    test("a film being scrubbed goes on playing", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await act(async () => mockControlsProps?.isSeeking.set(true));
+      await announcePaused();
+      await changeApi();
+
+      expect(mockPlayerProps?.source?.autoplay).toBe(true);
+    });
+
     // Its route still says paused: that was for its first stream.
     test("a film that opened paused and plays since goes on playing", async () => {
       mockParams.paused = "true";
@@ -833,6 +847,29 @@ describe("direct player stop report", () => {
 
       expect(mockPlayerProps?.source?.autoplay).toBe(true);
     });
+  });
+
+  test("plays the next item whose previous one says it paused on its way out", async () => {
+    await openPlayer();
+    await announcePlaying();
+    const outgoing = mockPlayerProps?.onPlaybackStateChange;
+    mockStreamHold.held = true;
+    mockParams.itemId = "item-2";
+    try {
+      await screen.rerender(<DirectPlayerPage />);
+      await act(async () => {
+        await outgoing?.({
+          nativeEvent: { isPaused: true, isPlaying: false },
+        } as Parameters<NonNullable<typeof outgoing>>[0]);
+      });
+      await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+      await act(async () => mockStreamHold.release?.());
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+
+      expect(mockPlayerProps?.source?.autoplay).toBe(true);
+    } finally {
+      mockParams.itemId = "item-1";
+    }
   });
 
   test("plays the next item after a paused one", async () => {
@@ -1993,16 +2030,28 @@ describe("direct player stop report", () => {
         expect(loaderShown()).toBe(false);
       });
 
-      // It goes to the player without the page: only the event tells.
-      test("hears a play from a headset while the file still opens", async () => {
-        await announcePlaying();
-        await announcePaused();
-        await announcePlaying();
-        await announceState({ isReadyToSeek: true });
-        await pickInMenu("quality", "8000000");
+      // It goes to the player without the page. mpv tells nothing of a play
+      // that caught up with the pause the stream opens with.
+      test.each([
+        ["told", [announcePlaying, announcePaused, announcePlaying]],
+        ["not told", [announcePlaying]],
+      ])(
+        "hears a play from a headset while the file still opens, %s by mpv",
+        async (_told, events) => {
+          for (const announce of events) await announce();
+          mockPlayer.isPaused.mockResolvedValueOnce(false);
+          await announceState({ isReadyToSeek: true });
+          await waitFor(() =>
+            expect(mockReportProgress).toHaveBeenLastCalledWith(
+              expect.objectContaining({ IsPaused: false }),
+              expect.anything(),
+            ),
+          );
+          await pickInMenu("quality", "8000000");
 
-        expect(restartParam("paused")).toBeNull();
-      });
+          expect(restartParam("paused")).toBeNull();
+        },
+      );
 
       test("keeps the pause through a second change", async () => {
         await openFile();
@@ -2023,6 +2072,7 @@ describe("direct player stop report", () => {
       ])("plays when asked to %s", async (_when, reachState) => {
         await reachState();
         await act(async () => mockSocketCommands.togglePlay?.());
+        mockPlayer.isPaused.mockResolvedValueOnce(false);
         await announcePlaying();
         await announceState({ isReadyToSeek: true });
 

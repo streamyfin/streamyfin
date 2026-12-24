@@ -129,6 +129,13 @@ class MPVLayerRenderer(
      */
     var onPreempted: (() -> Unit)? = null
 
+    /**
+     * mpv plays as soon as it starts: set before [start] for a file that opens
+     * paused, or a "playing" goes out before the pause, and the media session
+     * takes the audio focus from another app on it.
+     */
+    var startPaused: Boolean = false
+
     // This renderer's own mpv handle. Per-instance (not singleton) — each
     // player screen gets a fresh mpv handle, which stop() hands to the
     // teardown thread to stop and destroy (tearDownMpv). Only one player
@@ -314,6 +321,7 @@ class MPVLayerRenderer(
             applyMpvYtdlOption(mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
+            if (startPaused) mpv.setOptionString("pause", "yes")
             mpv?.setOptionString("vo", voDriver)
             mpv?.setOptionString("gpu-context", "android")
             mpv?.setOptionString("opengl-es", "yes")

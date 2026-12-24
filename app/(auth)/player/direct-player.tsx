@@ -209,7 +209,8 @@ export default function DirectPlayerPage() {
   const isPlayingRef = useRef(false);
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
-    pausedRef.current = !playing;
+    // A drag of the slider pauses the player too, and plays on by itself.
+    if (playing || !isSeeking.get()) pausedRef.current = !playing;
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
@@ -1516,20 +1517,6 @@ export default function DirectPlayerPage() {
   /** Playback state handler for MPV */
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
-      const { isReadyToSeek } = e.nativeEvent;
-      if (openingPausedRef.current) {
-        // mpv starts unpaused and says so before the pause this stream opens
-        // with reaches it: the server would be told that the film resumed.
-        if (e.nativeEvent.isPlaying) return;
-        // From here on, a "playing" is the viewer's.
-        if (e.nativeEvent.isPaused || isReadyToSeek) {
-          openingPausedRef.current = false;
-        }
-      }
-      // No "playing" lifts the loader of a stream that opens paused: its
-      // picture is there once the file is open.
-      if (isReadyToSeek && stream?.startPaused) setHasPlaybackStarted(true);
-
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
 
       if (playing) {
@@ -1554,7 +1541,37 @@ export default function DirectPlayerPage() {
         setIsBuffering(isLoading);
       }
     },
-    [stream, setPlaying, pauseInactivityTimer, resumeInactivityTimer],
+    [setPlaying, pauseInactivityTimer, resumeInactivityTimer],
+  );
+
+  const onPlayerState = useCallback(
+    async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
+      if (item?.Id !== currentItemIdRef.current) {
+        const handled = onPlaybackStateChanged(e);
+        // The outgoing item's player pauses on its way out: the next one plays.
+        pausedRef.current = false;
+        return handled;
+      }
+      const { isPaused, isPlaying: playing, isReadyToSeek } = e.nativeEvent;
+      if (!openingPausedRef.current) return onPlaybackStateChanged(e);
+
+      if (!isReadyToSeek) {
+        // mpv plays until the pause this stream opens with reaches it: the
+        // server would be told that the film resumed.
+        if (playing === undefined && isPaused === undefined)
+          await onPlaybackStateChanged(e);
+        return;
+      }
+      openingPausedRef.current = false;
+      // No "playing" lifts the loader here: the picture is there by now.
+      setHasPlaybackStarted(true);
+      await onPlaybackStateChanged(e);
+      // Paused, unless the viewer asked for a play while the file opened.
+      const stillPaused = await videoRef.current?.isPaused().catch(() => true);
+      if (stillPaused === false)
+        await onPlaybackStateChanged({ nativeEvent: { isPlaying: true } });
+    },
+    [item?.Id, onPlaybackStateChanged],
   );
 
   const _onPictureInPictureChange = useCallback(
@@ -2289,7 +2306,7 @@ export default function DirectPlayerPage() {
                   item?.Type === "Program" || item?.Type === "TvChannel"
                 }
                 onProgress={onProgress}
-                onPlaybackStateChange={onPlaybackStateChanged}
+                onPlaybackStateChange={onPlayerState}
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onLoad={() => setIsVideoLoaded(true)}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {

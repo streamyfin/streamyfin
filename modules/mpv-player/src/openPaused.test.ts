@@ -24,6 +24,28 @@ describe("a source with autoplay off", () => {
     );
   });
 
+  // The media session asks for the audio focus on every "playing": told to
+  // pause only once it plays, mpv would have stopped the music of another app.
+  test("never plays on its way to the pause on Android", () => {
+    const start = section(
+      read("android/src/main/java/expo/modules/mpvplayer/MpvPlayerView.kt"),
+      "private fun ensureRendererStarted(",
+      "\n    }\n",
+    );
+    const options = section(
+      read("android/src/main/java/expo/modules/mpvplayer/MPVLayerRenderer.kt"),
+      "private fun startOwned(",
+      "mpv.initialize()",
+    );
+
+    expect(start).toMatch(
+      /renderer\?\.startPaused = pendingConfig\?\.autoplay == false[\s\S]*renderer\?\.start\(/,
+    );
+    expect(options).toContain(
+      'if (startPaused) mpv.setOptionString("pause", "yes")',
+    );
+  });
+
   test("is paused by the engine on iOS and tvOS", () => {
     const load = section(
       read("ios/PlayerEngine.swift"),
