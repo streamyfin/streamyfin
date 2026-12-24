@@ -4,10 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
+import { apiAtom } from "@/utils/atoms/api";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { store } from "@/utils/store";
 import { cutShortReason } from "../downloadErrors";
+import { withDownloadAuthorization } from "../downloadHeaders";
 import { notifyDownloadFailure } from "../failureNotice";
 import { deletePendingDownloadFiles } from "../fileOperations";
 import { finishDownload } from "../finishDownload";
@@ -73,15 +76,24 @@ function isCurrent(record: PendingDownload): boolean {
  */
 async function reEnqueue(
   record: PendingDownload,
-  headers?: Record<string, string>,
+  proxyHeaders?: Record<string, string>,
 ): Promise<boolean> {
   try {
     const destinationPath = uriToFilePath(pendingDownloadFileUri(record));
+    // The account can have changed since the download was started. The header
+    // would win over the token in the link, so only its own session adds one.
+    const api = store.get(apiAtom);
+    const isOwnSession =
+      !!api?.accessToken && record.inputUrl.includes(api.accessToken);
     const taskId = await BackgroundDownloader.enqueueDownload(
       record.inputUrl,
       destinationPath,
       record.activityMetadata,
-      headers,
+      withDownloadAuthorization(
+        record.inputUrl,
+        isOwnSession ? api : null,
+        proxyHeaders,
+      ),
     );
     if (!isCurrent(record)) return false;
     if (taskId !== -1) {
@@ -159,7 +171,9 @@ export function useDownloadReconciliation({
           // A queued task hasn't sent its request yet, and the headers it was
           // enqueued with are gone (they must not be written to the App Group
           // container). Behind a gateway it would start and 403, so it is
-          // re-armed with them; without headers it can simply carry on.
+          // re-armed with them; without headers it can simply carry on. The
+          // Authorization that reEnqueue adds does not count: every session
+          // has one, so every queue would be rebuilt on each launch.
           const headers = getHeadersForUrl(record.inputUrl, {});
           if (!headers) {
             console.log(

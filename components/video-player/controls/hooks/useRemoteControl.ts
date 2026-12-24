@@ -9,7 +9,7 @@ import { useSettings } from "@/utils/atoms/settings";
 interface UseRemoteControlProps {
   showControls: boolean;
   toggleControls: () => void;
-  /** When true, disables handling D-pad events (e.g., when settings modal is open) */
+  /** When true, the D-pad leaves playback alone (a sheet is open over the player) */
   disableSeeking?: boolean;
   /** Callback for back/menu button press (tvOS: menu, Android TV: back) */
   onBack?: () => void;
@@ -65,6 +65,7 @@ interface UseRemoteControlProps {
 export function useRemoteControl({
   showControls,
   togglePlay,
+  disableSeeking = false,
   onBack,
   onHideControls,
   videoTitle,
@@ -100,6 +101,7 @@ export function useRemoteControl({
   const videoTitleRef = useRef(videoTitle);
   const onWillExitRef = useRef(onWillExit);
   const onCancelExitRef = useRef(onCancelExit);
+  const onLongSeekStopRef = useRef(onLongSeekStop);
 
   useEffect(() => {
     showControlsRef.current = showControls;
@@ -108,6 +110,7 @@ export function useRemoteControl({
     videoTitleRef.current = videoTitle;
     onWillExitRef.current = onWillExit;
     onCancelExitRef.current = onCancelExit;
+    onLongSeekStopRef.current = onLongSeekStop;
     confirmBeforeStoppingRef.current = settings.confirmBeforeStoppingPlayback;
   }, [
     showControls,
@@ -116,8 +119,14 @@ export function useRemoteControl({
     videoTitle,
     onWillExit,
     onCancelExit,
+    onLongSeekStop,
     settings.confirmBeforeStoppingPlayback,
   ]);
+
+  // A hold that began before the sheet opened would keep seeking under it.
+  useEffect(() => {
+    if (disableSeeking) onLongSeekStopRef.current?.();
+  }, [disableSeeking]);
 
   // BackHandler owns player exit: Android TV sends hardware back here, and
   // react-native-tvos maps the Apple TV menu button to the same API.
@@ -176,6 +185,14 @@ export function useRemoteControl({
     if (evt.eventType === "playPause") {
       togglePlay?.();
       onInteraction?.();
+      return;
+    }
+
+    // The remote's events reach the player under an open sheet too. There the
+    // D-pad belongs to the sheet, and only keeps visible controls from timing
+    // out while the viewer browses it.
+    if (disableSeeking) {
+      if (showControls) onInteraction?.();
       return;
     }
 
