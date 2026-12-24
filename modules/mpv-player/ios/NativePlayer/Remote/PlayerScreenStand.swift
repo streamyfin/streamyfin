@@ -106,7 +106,10 @@ final class PlayerScreenStand {
 
 	/// Apple's steps for a container view controller; false without a window to stand in.
 	private func attach(_ screen: UIViewController, completion: @escaping () -> Void) -> Bool {
-		guard let root = SceneGeometry.keyWindow()?.rootViewController, let page = root.view else { return false }
+		// The app's window, not the key one: an alert of React Native is a window of its own, key while it is up, and takes
+		// the panel with it as it goes.
+		let window = SceneGeometry.windowScene()?.windows.first { $0.windowLevel == .normal }
+		guard let root = window?.rootViewController, let page = root.view else { return false }
 		place = .panel
 		let view: UIView = screen.view
 		root.addChild(screen)
