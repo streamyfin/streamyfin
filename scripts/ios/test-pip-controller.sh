@@ -7,7 +7,8 @@ trap 'rm -rf "$test_dir"' EXIT
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 swiftc -module-cache-path "$test_dir/modules" -sdk "$sdk" -target "$(uname -m)-apple-ios17.0-macabi" \
   -Fsystem "$sdk/System/iOSSupport/System/Library/Frameworks" \
-  modules/mpv-player/ios/PictureInPictureAvailability.swift modules/mpv-player/ios/PiPController.swift \
+  modules/mpv-player/ios/PictureInPictureAvailability.swift modules/mpv-player/ios/PiPClock.swift \
+  modules/mpv-player/ios/PiPController.swift \
   tests/native/PiPControllerTests.swift \
   -o "$test_dir/test"
 "$test_dir/test"

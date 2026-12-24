@@ -26,6 +26,7 @@
     "got_it": "Got it",
     "connection_failed": "Connection failed",
     "could_not_connect_to_server": "Could not connect to the server. Please check the URL and your network connection.",
+    "https_answered_http_not_tried": "This address answered over https, but not as a Jellyfin server. Check the address and your custom headers. If your server only uses http, type http:// before the address: your custom headers will then be sent unencrypted.",
     "an_unexpected_error_occurred": "An unexpected error occurred",
     "change_server": "Change server",
     "server_changed": "Another server was picked before this sign-in finished. Sign in again.",
@@ -164,6 +165,15 @@
         "same_as_chromecast": "Same as Chromecast",
         "chromecast_stick_auto": "On a Chromecast stick, Auto goes no higher than {{bitrate}}: the stick freezes on the heavier streams the server would send it unconverted.",
         "forget": "Forget this device"
+      },
+      "cast_receiver": {
+        "title": "Cast receiver",
+        "version": "Version",
+        "stable": "Stable",
+        "beta": "Beta",
+        "beta_warning": "Beta gets every change first and can break.",
+        "applies_next_launch": "Applies the next time you open Streamyfin.",
+        "ends_cast_in_progress": "Changing it ends the cast in progress."
       },
       "audio_subtitles": {
         "title": "Audio & subtitles"
@@ -576,7 +586,9 @@
       },
       "quality": {
         "title": "Quality",
-        "description": "Auto measures the connection to the server before a stream and asks for one that fits in it. During playback it steps down when the stream stalls, and back up once the connection allows. The rows under the default quality set how it measures.",
+        "description": "Auto measures the connection to the server before a stream and asks for one that fits in it. During playback it steps down when the stream stalls, and back up once the connection allows. The rows below the first switch set how it measures.",
+        "never_transcode_at_max": "Never transcode at Max",
+        "never_transcode_at_max_hint": "Plays the original file. Some may not play.",
         "share": "Share of the measured speed",
         "remeasure_after": "Measure again after",
         "in_network_min": "Minimum in the server's network",
@@ -915,7 +927,8 @@
       "speed": "Speed",
       "playback_options": "Playback options",
       "show_technical_info": "Show technical info",
-      "hide_technical_info": "Hide technical info"
+      "hide_technical_info": "Hide technical info",
+      "subtitle_burned_in": "{{subtitle}} (burned in)"
     },
     "technical_info": {
       "video": "Video:",
@@ -955,10 +968,12 @@
     "chromecast_did_not_start": "The Chromecast did not start playing. Make sure it can reach your Jellyfin server.",
     "play_on": "Play on {{name}}",
     "connecting_to": "Connecting to {{name}}…",
-    "play_here": "Play here",
+    "play_here": "Play on this device",
     "download_plays_here": "Downloads play on this device",
     "message_from_server": "Message from server: {{message}}",
+    "untitled_message_from_server": "Message from server",
     "next_episode": "Next episode",
+    "previous_episode": "Previous episode",
     "up_next": "Up next",
     "continue_watching": "Continue watching",
     "go_back": "Go back",
@@ -1312,7 +1327,7 @@
       "remote": "Remote",
       "disconnect": "Disconnect",
       "device_gone": "This device is no longer on the network",
-      "receiver_unavailable": "The Jellyfin receiver could not start on this device",
+      "receiver_unavailable": "The Streamyfin receiver could not start on this device",
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…",

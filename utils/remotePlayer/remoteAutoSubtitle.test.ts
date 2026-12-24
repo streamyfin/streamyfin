@@ -1,6 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { Settings } from "@/utils/atoms/settings";
-import type { ReceiverPlay } from "@/utils/cast/sendToReceiver";
+import type { ReceiverPlay } from "@/utils/remotePlayer/playOnRemote";
 import {
   evaluateRemoteAutoSubtitle,
   INITIAL_REMOTE_AUTO_SUBTITLE,
@@ -74,7 +74,7 @@ describe("evaluateRemoteAutoSubtitle", () => {
         play: play("a", 3),
         settings,
       }).action,
-    ).toEqual({ kind: "revert" });
+    ).toEqual({ kind: "revert", index: -1 });
   });
 
   test("unmuting before the TV reports the applied track reverts it when it arrives", () => {
@@ -92,7 +92,7 @@ describe("evaluateRemoteAutoSubtitle", () => {
         play: play("a", 3),
         settings,
       }).action,
-    ).toEqual({ kind: "revert" });
+    ).toEqual({ kind: "revert", index: -1 });
   });
 
   test("an off report after confirmation ends ownership on unmute", () => {
@@ -146,6 +146,6 @@ describe("evaluateRemoteAutoSubtitle", () => {
       play: play("b", 3),
       settings,
     });
-    expect(action).toEqual({ kind: "revert" });
+    expect(action).toEqual({ kind: "revert", index: -1 });
   });
 });

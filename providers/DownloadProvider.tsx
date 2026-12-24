@@ -58,9 +58,10 @@ function useDownloadProvider() {
     return api?.accessToken;
   }, [api]);
 
-  const APP_CACHE_DOWNLOAD_DIRECTORY = new Directory(
-    Paths.cache,
-    `${Application.applicationId}/Downloads/`,
+  // Once per mount, not at every progress update.
+  const APP_CACHE_DOWNLOAD_DIRECTORY = useMemo(
+    () => new Directory(Paths.cache, `${Application.applicationId}/Downloads/`),
+    [],
   );
 
   const updateProcess = useCallback(
@@ -200,6 +201,14 @@ export function useDownload() {
 }
 
 export function DownloadProvider({ children }: { children: React.ReactNode }) {
+  // useDownload() returns the TV stub without reading the context: do not
+  // register the native BackgroundDownloader listeners or allocate directories
+  // on TV.
+  if (Platform.isTV) return <>{children}</>;
+  return <DownloadProviderInner>{children}</DownloadProviderInner>;
+}
+
+function DownloadProviderInner({ children }: { children: React.ReactNode }) {
   const downloadUtils = useDownloadProvider();
 
   return (
