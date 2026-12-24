@@ -1,6 +1,10 @@
 import {
+  convertedDownloadSize,
+  downloadSizeAt,
   estimateDownloadActivitySize,
   estimateTranscodeSize,
+  originalDownloadSize,
+  totalDownloadSize,
 } from "./downloadSize";
 
 // One hour, in ticks.
@@ -70,5 +74,83 @@ describe("download Live Activity totals", () => {
         HOUR,
       ),
     ).toBe(sizeAt(2_000_000));
+  });
+});
+
+describe("the size the download sheet announces", () => {
+  const level = { maxHeight: 720, bitrate: 4_000_000 };
+  // 4 Mb/s for an hour, without the margin the progress estimate adds.
+  const AT_LEVEL = 1_800_000_000;
+  const heavy = {
+    Size: 9_000_000_000,
+    Bitrate: 20_000_000,
+    RunTimeTicks: HOUR,
+  };
+  const light = { Size: 700_000_000, Bitrate: 1_555_555, RunTimeTicks: HOUR };
+
+  test("the original weighs exactly what the server says", () => {
+    expect(originalDownloadSize(heavy)).toBe(9_000_000_000);
+    expect(downloadSizeAt(heavy, undefined)).toBe(9_000_000_000);
+  });
+
+  test("an original without a size is not guessed from its bitrate", () => {
+    for (const Size of [undefined, null, 0]) {
+      expect(originalDownloadSize({ ...heavy, Size })).toBeUndefined();
+      expect(downloadSizeAt({ ...heavy, Size }, undefined)).toBeUndefined();
+    }
+  });
+
+  test("a conversion weighs its bitrate times the duration", () => {
+    expect(convertedDownloadSize(heavy, level)).toBe(AT_LEVEL);
+    expect(downloadSizeAt(heavy, level)).toBe(AT_LEVEL);
+  });
+
+  // A whole film converted by Jellyfin 13 and weighed on disk, 48 min at 8 Mb/s.
+  test("a conversion is announced within 5% of a file weighed on disk", () => {
+    const weighed = 2_834_506_287;
+    const announced = convertedDownloadSize(
+      { RunTimeTicks: 29_151_700_000 },
+      { maxHeight: 1080, bitrate: 8_000_000 },
+    );
+    expect(announced).toBe(2_915_170_000);
+    expect(Math.abs((announced ?? 0) / weighed - 1)).toBeLessThan(0.05);
+  });
+
+  test("a conversion without a duration has no size of its own", () => {
+    for (const RunTimeTicks of [undefined, null, 0]) {
+      expect(
+        convertedDownloadSize({ ...heavy, RunTimeTicks }, level),
+      ).toBeUndefined();
+    }
+  });
+
+  test("an original lighter than the level is what counts", () => {
+    expect(downloadSizeAt(light, level)).toBe(700_000_000);
+  });
+
+  test("at a level, the one size that is known stands", () => {
+    expect(downloadSizeAt({ ...heavy, Size: null }, level)).toBe(AT_LEVEL);
+    expect(downloadSizeAt({ ...heavy, RunTimeTicks: null }, level)).toBe(
+      9_000_000_000,
+    );
+    expect(downloadSizeAt({ Bitrate: 20_000_000 }, level)).toBeUndefined();
+  });
+
+  test("a season adds up the lighter of the two, episode by episode", () => {
+    expect(totalDownloadSize([heavy, light], level)).toBe(
+      AT_LEVEL + 700_000_000,
+    );
+    expect(totalDownloadSize([heavy, light], undefined)).toBe(9_700_000_000);
+  });
+
+  test("a season with an episode of unknown size has no total", () => {
+    expect(totalDownloadSize([heavy, {}], level)).toBeUndefined();
+    expect(
+      totalDownloadSize([heavy, { ...light, Size: null }], undefined),
+    ).toBeUndefined();
+  });
+
+  test("nothing to download weighs nothing", () => {
+    expect(totalDownloadSize([], level)).toBe(0);
   });
 });

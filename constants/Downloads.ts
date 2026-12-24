@@ -1,6 +1,20 @@
 export const DOWNLOAD_BITS_PER_BYTE = 8;
 // Leave 10% room for the container and metadata in transcoded estimates.
 export const DOWNLOAD_SIZE_OVERHEAD = 1.1;
+
+/** What a conversion is asked for: no picture taller than this, at most this many bits a second. */
+export type DownloadQualityLevel = { maxHeight: number; bitrate: number };
+// The conversions a download can ask for instead of the original, heaviest first. Both numbers go
+// to the server: a bitrate alone does not set the picture, 8 Mb/s of a 4K film came out in 3840x1632.
+export const DOWNLOAD_QUALITY_LEVELS: readonly DownloadQualityLevel[] = [
+  { maxHeight: 1080, bitrate: 8_000_000 },
+  { maxHeight: 720, bitrate: 4_000_000 },
+  { maxHeight: 480, bitrate: 2_000_000 },
+  { maxHeight: 360, bitrate: 1_000_000 },
+  { maxHeight: 240, bitrate: 500_000 },
+  { maxHeight: 144, bitrate: 250_000 },
+];
+
 // A direct download below this fraction of its source's Size was cut. Size is exact, but it is
 // what the last library scan saw: a source replaced by a smaller file since then is whole.
 export const DOWNLOAD_MIN_COMPLETION_FRACTION = 0.5;
