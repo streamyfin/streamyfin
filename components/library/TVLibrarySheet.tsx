@@ -29,6 +29,7 @@ const SLIDE_DISTANCE = 200;
 const PANEL_WIDTH = scaleSize(560);
 const EDGE_PADDING = scaleSize(48);
 const CARD_GAP = scaleSize(12);
+const LIST_PADDING = scaleSize(20);
 const OPTION_CARD = { width: scaleSize(160), height: scaleSize(75) };
 // A group's card carries its label and what it is set to.
 const GROUP_CARD = { width: scaleSize(260), height: scaleSize(96) };
@@ -57,6 +58,10 @@ interface Props {
   sheet: NonNullable<TVLibrarySheetState>;
   placement: TVLibrarySheetPlacement;
   onClose: () => void;
+  /** Draws this group's options alone, over the sheet that opened them. */
+  list?: string;
+  /** Opens a group's options over the sheet; without it they open inside. */
+  onOpenList?: (group: string) => void;
 }
 
 const openLevel = (group: TVLibrarySheetGroup): Level => {
@@ -76,18 +81,20 @@ const openLevel = (group: TVLibrarySheetGroup): Level => {
 
 /**
  * The options as they are now, in the order the group opened with. The page
- * updates them after each pick, and no card may move or go under the focus: one
- * that left the options stays, not selected, and a late one goes last.
+ * updates them after each pick, and no card may move or go under the focus: in
+ * a set being built one that left the options stays, not selected, and a late
+ * one goes last.
  */
 const inOpeningOrder = (
-  options: TVLibrarySheetOption[],
+  { options, multi }: TVLibrarySheetGroup,
   opened: TVLibrarySheetOption[] = [],
 ): TVLibrarySheetOption[] => {
   const late = new Map(options.map((option) => [option.value, option]));
-  const kept = opened.map((option) => {
-    const current = late.get(option.value) ?? { ...option, selected: false };
+  const kept = opened.flatMap((option) => {
+    const current = late.get(option.value);
     late.delete(option.value);
-    return current;
+    if (current) return [current];
+    return multi ? [{ ...option, selected: false }] : [];
   });
   return [...kept, ...late.values()];
 };
@@ -95,24 +102,33 @@ const inOpeningOrder = (
 /**
  * The library page's filters, sort and letter jump, off the page. A sheet
  * with several groups lists them with what each is set to, and a group opens
- * in place; a sheet with one group is that group's options straight away.
+ * in place, or in a route of its own on Apple TV (`onOpenList`, `list`); a
+ * sheet with one group is that group's options straight away.
  */
 export const TVLibrarySheet: React.FC<Props> = ({
   sheet,
   placement,
   onClose,
+  list,
+  onOpenList,
 }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
-  const isSingleGroup = sheet.groups.length === 1;
+  const onlyGroup =
+    sheet.groups.length === 1
+      ? sheet.groups[0]
+      : sheet.groups.find((group) => group.key === list);
+  const isSingleGroup = !!onlyGroup;
 
   const [level, setLevel] = useState<Level>(() =>
-    isSingleGroup ? openLevel(sheet.groups[0]) : { group: null, focusIndex: 0 },
+    onlyGroup ? openLevel(onlyGroup) : { group: null, focusIndex: 0 },
   );
   const openGroup = sheet.groups.find((group) => group.key === level.group);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
-  const slide = useRef(new Animated.Value(SLIDE_DISTANCE)).current;
+  // A list lies over the sheet that opened it: it only fades in with its
+  // route, in the same place and over the same backdrop.
+  const slide = useRef(new Animated.Value(list ? 0 : SLIDE_DISTANCE)).current;
   useEffect(() => {
     Animated.parallel([
       Animated.timing(overlayOpacity, {
@@ -137,6 +153,11 @@ export const TVLibrarySheet: React.FC<Props> = ({
     const timer = setTimeout(() => requestTVFocus(focusRef.current), 150);
     return () => clearTimeout(timer);
   }, [level.group]);
+
+  // Neither way of asking works in a modal route on tvOS, where the focus goes
+  // to the first card it can. In a list's own route only the current pick can
+  // take it, until it has.
+  const [isFocusHeld, setIsFocusHeld] = useState(!!list);
 
   const backToGroups = (from: string) =>
     setLevel({
@@ -171,7 +192,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
           selected: setting.selected,
           onPress: () => select(openGroup, setting.onSelect),
         })),
-        ...inOpeningOrder(openGroup.options, level.opened).map((option) => ({
+        ...inOpeningOrder(openGroup, level.opened).map((option) => ({
           key: `option:${option.value}`,
           label: option.label,
           selected: option.selected,
@@ -180,12 +201,20 @@ export const TVLibrarySheet: React.FC<Props> = ({
         })),
       ]
     : [
-        ...sheet.groups.map((group) => ({
+        ...sheet.groups.map((group, index) => ({
           key: group.key,
           label: group.label,
           sublabel: group.summary,
           selected: false,
-          onPress: () => setLevel(openLevel(group)),
+          onPress: () => {
+            if (!onOpenList) {
+              setLevel(openLevel(group));
+              return;
+            }
+            // The card the focus comes back to once the list is gone.
+            setLevel({ group: null, focusIndex: index });
+            onOpenList(group.key);
+          },
         })),
         ...(sheet.onReset
           ? [
@@ -199,6 +228,10 @@ export const TVLibrarySheet: React.FC<Props> = ({
           : []),
       ];
 
+  // The options can get shorter while the sheet is up: the index stays on a
+  // card, or a list waiting for its focus would have none that can take it.
+  const focusIndex = Math.max(0, Math.min(level.focusIndex, cards.length - 1));
+
   const isRight = placement === "right";
   const isCompact = !!openGroup?.compact;
   const size = isRight
@@ -210,18 +243,20 @@ export const TVLibrarySheet: React.FC<Props> = ({
       ? OPTION_CARD
       : GROUP_CARD;
   const title =
-    openGroup && !isSingleGroup
+    openGroup && (list || !isSingleGroup)
       ? `${sheet.title} · ${openGroup.label}`
       : sheet.title;
 
   const renderCard = (card: Card, index: number, cardSize = size) => (
     <TVOptionCard
       key={card.key}
-      ref={index === level.focusIndex ? focusRef : undefined}
+      ref={index === focusIndex ? focusRef : undefined}
       label={card.label}
       sublabel={card.sublabel}
       selected={card.selected}
-      hasTVPreferredFocus={index === level.focusIndex}
+      hasTVPreferredFocus={index === focusIndex}
+      focusable={!isFocusHeld || index === focusIndex}
+      onFocus={isFocusHeld ? () => setIsFocusHeld(false) : undefined}
       onPress={card.onPress}
       width={cardSize.width}
       height={cardSize.height}
@@ -234,6 +269,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
     <Animated.View
       style={[
         styles.overlay,
+        !list && styles.backdrop,
         isRight ? styles.overlayRight : styles.overlayBottom,
         { opacity: overlayOpacity },
       ]}
@@ -259,7 +295,10 @@ export const TVLibrarySheet: React.FC<Props> = ({
             trapFocusDown
             trapFocusLeft
             trapFocusRight
-            style={isRight ? styles.contentRight : styles.contentBottom}
+            style={[
+              isRight ? styles.contentRight : styles.contentBottom,
+              !!list && styles.contentOver,
+            ]}
           >
             <Text style={[styles.title, { fontSize: typography.callout }]}>
               {title}
@@ -274,7 +313,9 @@ export const TVLibrarySheet: React.FC<Props> = ({
               // On TV the list sits in a focus guide of its own that takes no
               // style and grows to its content, so a column had nothing to
               // scroll. Stretched across a row, it stops at the panel's height.
-              <View style={isRight ? styles.column : undefined}>
+              <View
+                style={isRight ? styles.column : list ? styles.rowOver : null}
+              >
                 {/* Keyed by level, so each one mounts on the card it opens on.
                     Windowed: a language filter carries the server's whole list. */}
                 <FlatList
@@ -290,7 +331,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
                   // cuts what it grows by. The fade keeps it a gap away.
                   fadingEdgeLength={CARD_GAP}
                   // An open group starts at its top, where its picks are.
-                  initialScrollIndex={openGroup ? 0 : level.focusIndex}
+                  initialScrollIndex={openGroup ? 0 : focusIndex}
                   getItemLayout={(_, index) => ({
                     length: step,
                     offset: step * index,
@@ -313,7 +354,8 @@ export const TVLibrarySheet: React.FC<Props> = ({
 };
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.5)" },
+  overlay: { flex: 1 },
+  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
   overlayBottom: { justifyContent: "flex-end" },
   overlayRight: { flexDirection: "row", justifyContent: "flex-end" },
   sheet: { width: "100%" },
@@ -343,6 +385,8 @@ const styles = StyleSheet.create({
     paddingBottom: scaleSize(40),
     overflow: "visible",
   },
+  // Hides the groups a list lies over.
+  contentOver: { backgroundColor: TV_PANEL_BACKING },
   title: {
     fontWeight: "500",
     color: "rgba(255,255,255,0.6)",
@@ -353,9 +397,11 @@ const styles = StyleSheet.create({
   },
   column: { flex: 1, flexDirection: "row" },
   row: { overflow: "visible" },
+  // As tall as the row of groups under it, which would show above it.
+  rowOver: { minHeight: GROUP_CARD.height + 2 * LIST_PADDING },
   listContent: {
     paddingHorizontal: EDGE_PADDING,
-    paddingVertical: scaleSize(20),
+    paddingVertical: LIST_PADDING,
     gap: CARD_GAP,
   },
   grid: {

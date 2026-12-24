@@ -22,7 +22,7 @@ final class PiPController: NSObject {
     private static weak var automaticStartOwner: PiPController?
 
     private var pipController: AVPictureInPictureController?
-    /// Kept for the controller's lifetime and only ever attached again, never
+    /// Kept until `close()` lets it go, and only ever attached again, never
     /// replaced: AVKit's association from the layer to its controller is cleared
     /// when any content source for that layer is deallocated.
     private var contentSource: AVPictureInPictureController.ContentSource?
@@ -38,7 +38,14 @@ final class PiPController: NSObject {
     /// The range start (timebase seconds) last handed to AVKit, which may ask from any thread.
     private let rangeLock = NSLock()
     private var rangeStart: Double?
-    
+
+    /// From AVKit's "will stop" to its "did stop".
+    private var isStopping = false
+    /// Set by `close()`: the engine lets go at once, and still has to hear that the window closed.
+    private var untilWindowCloses: PiPController?
+    /// On the main queue, once this controller and AVKit's are gone.
+    var onFreed: (() -> Void)?
+
     var isPictureInPictureActive: Bool {
         return pipController?.isPictureInPictureActive ?? false
     }
@@ -184,6 +191,31 @@ final class PiPController: NSObject {
     func stopPictureInPicture() {
         pipController?.stopPictureInPicture()
     }
+
+    /// The last call on this controller: closes the window, then lets go of AVKit's controller.
+    ///
+    /// AVKit ignores a stop it cannot animate, without a word: with the app in the background, a remote Stop left
+    /// the window up, black. Taking the content away closes it there too. It also breaks a cycle: AVKit holds this
+    /// object as the content's playback delegate, and never freed either of them.
+    func close() {
+        if isPictureInPictureActive, !isStopping { pipController?.stopPictureInPicture() }
+        // An accepted stop has announced itself by now, and its animation still needs the content.
+        if !isStopping { releaseContent() }
+        // So has a window closed by losing its content, even one still opening.
+        if isStopping { untilWindowCloses = self }
+    }
+
+    /// Both references go: the content retains this object, so either one left keeps the cycle.
+    private func releaseContent() {
+        pipController?.contentSource = nil
+        contentSource = nil
+    }
+
+    private func windowClosed() {
+        guard untilWindowCloses != nil else { return }
+        releaseContent()
+        untilWindowCloses = nil
+    }
     
     /// `force` also invalidates before PiP is active (will start).
     func updatePlaybackState(force: Bool = false) {
@@ -217,10 +249,45 @@ final class PiPController: NSObject {
     }
     
     deinit {
-        sampleBufferDisplayLayer?.controlTimebase = nil
+        // The next controller may have put its own on the same layer already.
+        if let layer = sampleBufferDisplayLayer, layer.controlTimebase === timebase {
+            layer.controlTimebase = nil
+        }
         timebase = nil
         pipController?.delegate = nil
         pipController = nil
+        if let onFreed { DispatchQueue.main.async(execute: onFreed) }
+    }
+}
+
+/// The controller an engine closed to load again, until its window is gone. The layer keeps an unretained pointer into
+/// it: a controller made for that layer meanwhile crashes AVKit when it starts, so the next one waits. Main thread.
+final class ClosingPictureInPicture {
+    private weak var controller: PiPController?
+    /// A start the viewer asked for meanwhile: nothing else remembers it once the next controller may be made.
+    private(set) var isStartWaiting = false
+
+    /// `onFreed` hears whether a start waited, once.
+    func close(_ controller: PiPController, onFreed: @escaping (_ startWaited: Bool) -> Void) {
+        self.controller = controller
+        controller.onFreed = { [weak self] in
+            guard let self else { return }
+            let startWaited = isStartWaiting
+            forgetStart()
+            onFreed(startWaited)
+        }
+        controller.close()
+    }
+
+    func allowsNextController(manualStart: Bool) -> Bool {
+        if controller == nil { return true }
+        if manualStart { isStartWaiting = true }
+        return false
+    }
+
+    /// The start is made, or no longer wanted: a stop, a destroy, another film.
+    func forgetStart() {
+        isStartWaiting = false
     }
 }
 
@@ -228,6 +295,7 @@ final class PiPController: NSObject {
 
 extension PiPController: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isStopping = false
         delegate?.pipController(self, willStartPictureInPicture: true)
     }
     
@@ -238,14 +306,20 @@ extension PiPController: AVPictureInPictureControllerDelegate {
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         Logger.shared.log("PiP: failed to start — \(error.localizedDescription)", type: "Error")
         delegate?.pipController(self, didStartPictureInPicture: false)
+        // A start that fails after its "will stop" may get no "did stop".
+        isStopping = false
+        windowClosed()
     }
     
     func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isStopping = true
         delegate?.pipController(self, willStopPictureInPicture: true)
     }
     
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isStopping = false
         delegate?.pipController(self, didStopPictureInPicture: true)
+        windowClosed()
     }
     
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
