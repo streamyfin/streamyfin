@@ -76,6 +76,8 @@ describe("a playlist's own order", () => {
     });
     expect(query.recursive).toBe(true);
     expect(query.sortBy).toEqual(["Default", "SortName", "ProductionYear"]);
+    // Grouping movies into collections stays the server's choice there.
+    expect(query.collapseBoxSetItems).toBeUndefined();
   });
 });
 

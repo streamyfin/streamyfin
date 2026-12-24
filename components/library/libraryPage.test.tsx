@@ -1,6 +1,7 @@
 // Spec for app/(auth)/(tabs)/(libraries)/[libraryId].tsx. It lives here rather
 // than next to the page because Expo Router turns every file under app/ into a
 // route. The TV list and toolbar render through the native component doubles.
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   QueryCache,
   QueryClient,
@@ -17,6 +18,7 @@ import {
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { FlatList } from "react-native";
+import { toast } from "sonner-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -140,14 +142,21 @@ jest.mock("@/hooks/useTVItemActionModal", () => ({
 jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: jest.fn(() => ({ openSheet: mockOpenSheet })),
 }));
+const mockGrid: { current: Record<string, unknown> } = { current: {} };
 jest.mock("@/components/cards/useCardGrid", () => ({
-  useCardGrid: () => ({
-    data: [],
-    renderItem: () => null,
-    keyExtractor: () => "",
-    rowGap: 0,
-    actionSheet: null,
-  }),
+  useCardGrid: (options: Record<string, unknown>) => {
+    mockGrid.current = options;
+    return {
+      data: [],
+      renderItem: () => null,
+      keyExtractor: () => "",
+      rowGap: 0,
+      actionSheet: null,
+    };
+  },
+}));
+jest.mock("sonner-native", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
 }));
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => ({}),
@@ -207,6 +216,10 @@ const MOVIES: LibraryKind = {
   CollectionType: "movies",
 };
 
+// What `/Playlists/{id}/Items` answers. Only that route names the entries:
+// `/Items` lists a video once, without its entry id, on every Jellyfin.
+let playlistEntries: { Id: string; PlaylistItemId: string }[] = [];
+
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
   pageSize = 36,
@@ -224,6 +237,10 @@ const libraryServer = (
     ...library,
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
+  api.mock
+    .onGet(/\/Playlists\/[^/]+\/Items/)
+    .reply(() => [200, { Items: playlistEntries }]);
+  api.mock.onDelete(/\/Playlists\/[^/]+\/Items/).reply(204);
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const start = Number(params.get("startIndex"));
@@ -253,6 +270,7 @@ const renderLibrary = async (
     queryCache: new QueryCache({ onError: (error) => errors.push(error) }),
     defaultOptions: {
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
     },
   });
   const store = createStore();
@@ -404,6 +422,99 @@ test("offers the sort order on an ordinary library", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   await renderLibrary(LIBRARY_ID);
   expect(await screen.findByText("library.filters.sort_order")).toBeTruthy();
+});
+
+describe("an opened playlist", () => {
+  const FILM = { Id: "film", Name: "Film" };
+  const OTHER = { Id: "other", Name: "Other" };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stubReactNative({ OS: "ios", isTV: false });
+  });
+
+  const openPlaylist = async (entries: typeof playlistEntries) => {
+    playlistEntries = entries;
+    const { api } = await renderLibrary(LIBRARY_ID, [FILM, OTHER], undefined, {
+      Type: "Playlist",
+    });
+    await waitFor(() => expect(mockGrid.current.items).toHaveLength(2));
+    const removeFilm = async () => {
+      const { items, onRemoveFromPlaylist } = mockGrid.current as {
+        items: BaseItemDto[];
+        onRemoveFromPlaylist: (item: BaseItemDto) => unknown;
+      };
+      await act(async () => onRemoveFromPlaylist(items[0]));
+    };
+    const removedIds = () =>
+      api.mock.history.delete.flatMap(({ url }) =>
+        new URL(url!).searchParams.getAll("entryIds"),
+      );
+    return { api, removeFilm, removedIds };
+  };
+
+  test("asks once for its videos, in its own order and not by collection", async () => {
+    const { api } = await openPlaylist([]);
+    const lists = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname !== `/Items/${LIBRARY_ID}`)
+      .filter(({ pathname }) => !pathname.startsWith("/Items/Filters"));
+
+    expect(lists.map(({ pathname }) => pathname)).toEqual(["/Items"]);
+    expect(lists[0].searchParams.has("sortBy")).toBe(false);
+    expect(lists[0].searchParams.get("recursive")).toBe("false");
+    expect(lists[0].searchParams.get("collapseBoxSetItems")).toBe("false");
+  });
+
+  test("removes a video and says so", async () => {
+    const { removeFilm, removedIds } = await openPlaylist([
+      { Id: "film", PlaylistItemId: "film" },
+      { Id: "other", PlaylistItemId: "other" },
+    ]);
+    await removeFilm();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(removedIds()).toEqual(["film"]);
+  });
+
+  // The entry ids of Jellyfin 10.10.0 and 10.10.1. Later versions use the media
+  // id, and take every copy of the video out at once.
+  test("removes each entry of a video by its own id", async () => {
+    const { removeFilm, removedIds } = await openPlaylist([
+      { Id: "film", PlaylistItemId: "E1" },
+      { Id: "other", PlaylistItemId: "E2" },
+      { Id: "film", PlaylistItemId: "E3" },
+    ]);
+    await removeFilm();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(removedIds()).toEqual(["E1", "E3"]);
+  });
+
+  test("says it failed when the playlist no longer holds the video", async () => {
+    const { api, removeFilm, removedIds } = await openPlaylist([
+      { Id: "film", PlaylistItemId: "film" },
+      { Id: "other", PlaylistItemId: "other" },
+    ]);
+    // Someone else takes it out while the page is open.
+    playlistEntries = [{ Id: "other", PlaylistItemId: "other" }];
+    const before = api.mock.history.get.length;
+    await removeFilm();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "music.playlists.failed_to_remove",
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(removedIds()).toEqual([]);
+    // And the grid is read again, to show the playlist as it is.
+    await waitFor(() =>
+      expect(
+        api.mock.history.get
+          .slice(before)
+          .some(({ url }) => new URL(url!).pathname === "/Items"),
+      ).toBe(true),
+    );
+  });
 });
 
 test("mounts no playlist options sheet on an ordinary library", async () => {

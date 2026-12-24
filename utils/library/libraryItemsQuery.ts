@@ -128,6 +128,9 @@ export const buildLibraryItemsQuery = ({
     filters: filterBy,
     // true is needed for merged versions
     recursive: !keepsOrder,
+    // A server that groups movies into collections would list the collection in
+    // place of the movies the user put in the playlist.
+    collapseBoxSetItems: isPlaylist ? false : undefined,
     genres,
     officialRatings,
     tags,

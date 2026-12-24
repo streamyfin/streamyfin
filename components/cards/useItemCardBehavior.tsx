@@ -9,12 +9,7 @@ import {
 } from "@/components/common/TouchableItemRouter";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import {
-  buildItemCards,
-  type CardData,
-  type CardKind,
-  findItemByCardId,
-} from "./CardData";
+import { buildItemCards, type CardData, type CardKind } from "./CardData";
 
 type Options = {
   /** Media items — cards are built here, and presses navigate. */
@@ -65,10 +60,9 @@ export function useItemCardBehavior({
   const api = useAtomValue(apiAtom);
   const router = useRouter();
   const segments = useSegments();
-  const [actionSheetEntry, setActionSheetEntry] = useState<{
-    item: BaseItemDto;
-    ordinal: number;
-  } | null>(null);
+  const [actionSheetItem, setActionSheetItem] = useState<BaseItemDto | null>(
+    null,
+  );
 
   const from = (segments as string[])[2] || "(home)";
 
@@ -109,7 +103,7 @@ export function useItemCardBehavior({
         return;
       }
 
-      const item = findItemByCardId(itemsRef.current, id)?.item;
+      const item = itemsRef.current?.find((i) => i.Id === id);
       if (!item) return;
 
       if (onPressItem) {
@@ -136,20 +130,20 @@ export function useItemCardBehavior({
         return;
       }
 
-      const entry = findItemByCardId(itemsRef.current, id);
-      if (!entry) return;
+      const item = itemsRef.current?.find((i) => i.Id === id);
+      if (!item) return;
 
       if (onLongPressItem) {
-        onLongPressItem(entry.item);
+        onLongPressItem(item);
         return;
       }
 
-      setActionSheetEntry(entry);
+      setActionSheetItem(item);
     },
     [onLongPressId, onLongPressItem],
   );
 
-  const closeActionSheet = useCallback(() => setActionSheetEntry(null), []);
+  const closeActionSheet = useCallback(() => setActionSheetItem(null), []);
 
   // Only media items have a played/favorite state to act on — but a screen
   // that handles the long press itself always gets it.
@@ -162,10 +156,10 @@ export function useItemCardBehavior({
     handlePress,
     handleLongPress: allowLongPress ? handleLongPress : undefined,
     /** Mount alongside the cards; renders nothing until a long press. */
-    actionSheet: actionSheetEntry ? (
+    actionSheet: actionSheetItem ? (
       <ItemActionSheetHost
-        key={`${actionSheetEntry.item.Id}#${actionSheetEntry.ordinal}`}
-        item={actionSheetEntry.item}
+        key={actionSheetItem.Id}
+        item={actionSheetItem}
         onClose={closeActionSheet}
         onRemoveFromPlaylist={onRemoveFromPlaylist}
       />

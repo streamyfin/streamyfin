@@ -27,7 +27,6 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, useWindowDimensions, View } from "react-native";
-import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -55,9 +54,9 @@ import { useLibraryFilters } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOrientation } from "@/hooks/useOrientation";
-import { useRemoveFromPlaylist } from "@/hooks/usePlaylistMutations";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
+import { useRemovePlaylistVideo } from "@/hooks/useRemovePlaylistVideo";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -113,10 +112,6 @@ import {
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
-import {
-  pageItemsWithEntryIds,
-  withPlaylistEntries,
-} from "@/utils/library/playlistEntries";
 import {
   defaultSortFor,
   resolveSort,
@@ -416,30 +411,18 @@ const LibraryPage = () => {
   const defaultSortBy = defaultSortFor(isPlaylistPage);
   // Default keeps the playlist's own order, which has no direction to pick.
   const playlistKeepsOrder = keepsPlaylistOrder(isPlaylistPage, sortBy[0]);
+  const selectsPlaylistDefault = shouldSelectPlaylistDefault({
+    isPlaylist: isPlaylistPage,
+    urlSortBy: searchParams.sortBy,
+    savedSort: getSortByPreference(libraryId, sortByPreference),
+    owner: filterOwner,
+    libraryId,
+    current: sortBy[0],
+  });
   useEffect(() => {
     defaultSortRef.current = defaultSortBy;
-    if (
-      !shouldSelectPlaylistDefault({
-        isPlaylist: isPlaylistPage,
-        urlSortBy: searchParams.sortBy,
-        savedSort: getSortByPreference(libraryId, sortByPreference),
-        owner: filterOwner,
-        libraryId,
-        current: sortBy[0],
-      })
-    )
-      return;
-    _setSortBy([SortByOption.Default]);
-  }, [
-    defaultSortBy,
-    isPlaylistPage,
-    libraryId,
-    sortByPreference,
-    searchParams.sortBy,
-    filterOwner,
-    sortBy,
-    _setSortBy,
-  ]);
+    if (selectsPlaylistDefault) _setSortBy([SortByOption.Default]);
+  }, [defaultSortBy, selectsPlaylistDefault, _setSortBy]);
 
   // Collections and playlists that hold items of this library (Jellyfin 12).
   // The policy is covered by utils/library/libraryTabs.test.ts, the counts by
@@ -475,9 +458,14 @@ const LibraryPage = () => {
     () => resolveSort({ sortBy, sortOrder }, sortOptions),
     [sortBy, sortOrder, sortOptions],
   );
+  // A playlist about to take its own order has no selection yet: read now, its
+  // list would be asked for by name first, then again.
   const ownFilters = useMemo(
-    () => heldFilters && resolveSort(heldFilters, sortOptions),
-    [heldFilters, sortOptions],
+    () =>
+      selectsPlaylistDefault
+        ? null
+        : heldFilters && resolveSort(heldFilters, sortOptions),
+    [selectsPlaylistDefault, heldFilters, sortOptions],
   );
 
   const saveSortOrder = useCallback(
@@ -636,6 +624,7 @@ const LibraryPage = () => {
           userId: itemsQuery.userId,
           parentId: itemsQuery.parentId,
           recursive: itemsQuery.recursive,
+          collapseBoxSetItems: itemsQuery.collapseBoxSetItems,
           ...getLibraryTabFilters(activeTab, itemsQuery),
           ...getLibraryTabQuery(activeTab, library, Platform.isTV),
           ...jumpParams,
@@ -650,21 +639,9 @@ const LibraryPage = () => {
         hasFilterBar ? libraryLanguageOptions(libraryFilter) : undefined,
       );
 
-      const page = response.data || null;
-      // TV offers no removal, so it has no use for the entry ids.
-      if (!page || library.Type !== "Playlist" || Platform.isTV) return page;
-      return withPlaylistEntries(api, user?.Id, libraryId, page);
+      return response.data || null;
     },
-    [
-      api,
-      user?.Id,
-      libraryId,
-      library,
-      libraryFilter,
-      activeTab,
-      hasFilterBar,
-      jumpParams,
-    ],
+    [api, library, libraryFilter, activeTab, hasFilterBar, jumpParams],
   );
 
   const itemsQueryKey = [
@@ -703,10 +680,12 @@ const LibraryPage = () => {
     }) > 0;
   const isJumpLanding = jumpLetter !== null && isFirstFetch;
 
-  const flatData = useMemo(
-    () => pageItemsWithEntryIds(data?.pages ?? []),
-    [data],
-  );
+  const flatData = useMemo(() => {
+    return (
+      (data?.pages.flatMap((p) => p?.Items).filter(Boolean) as BaseItemDto[]) ||
+      []
+    );
+  }, [data]);
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that
@@ -721,31 +700,15 @@ const LibraryPage = () => {
     [router],
   );
 
-  // A playlist page can edit its playlist, as the music screen does. The
-  // entry id is the row's own, which differs from the item id: the same video
-  // listed twice has two.
-  const removeFromPlaylist = useRemoveFromPlaylist();
-  const removePlaylistEntry = useCallback(
-    (item: BaseItemDto) => {
-      if (!libraryId) return;
-      if (!item.PlaylistItemId) {
-        toast.error(t("music.playlists.failed_to_remove"));
-        return;
-      }
-      removeFromPlaylist.mutate({
-        playlistId: libraryId,
-        entryIds: [item.PlaylistItemId],
-      });
-    },
-    [libraryId, removeFromPlaylist, t],
-  );
+  // A playlist page can edit its playlist, as the music screen does.
+  const removePlaylistVideo = useRemovePlaylistVideo(libraryId);
 
   const grid = useCardGrid({
     items: Platform.isTV ? [] : flatData,
     columns: nrOfCols,
     enableActionSheet: true,
     onRemoveFromPlaylist:
-      isPlaylistPage && !Platform.isTV ? removePlaylistEntry : undefined,
+      isPlaylistPage && !Platform.isTV ? removePlaylistVideo : undefined,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
 
