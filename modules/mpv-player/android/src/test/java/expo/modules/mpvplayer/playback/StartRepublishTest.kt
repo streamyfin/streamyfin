@@ -117,6 +117,24 @@ class StartRepublishTest {
         controller.release()
     }
 
+    // A rate that changed without a publish (joining a group ends a hold) is corrected by the
+    // drift republish once the clock has fallen 1.5 s behind the published rate.
+    @Test
+    fun aRateChangedWithoutAPublishIsRepublishedByTheDrift() {
+        target.speed = 2.0
+        resume()
+        tick(afterMs = 100, position = 10.0)
+        tick(afterMs = 300, position = 10.04)
+        target.speed = 1.0
+
+        tick(afterMs = 1000, position = 11.04)
+        assertEquals(10_040L, controller.publishedPositionMs)
+
+        tick(afterMs = 700, position = 11.74)
+        assertEquals(11_740L, controller.publishedPositionMs)
+        controller.release()
+    }
+
     @Test
     fun aPauseBeforeTheClockMovesCancelsIt() {
         resume()
