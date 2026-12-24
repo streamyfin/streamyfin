@@ -121,6 +121,18 @@ final class PlayerAudioSession {
 		}
 	}
 
+	/// For a player that leaves the session to mpv (no background playback):
+	/// mpv keeps its hands off a playback session in another mode, which it takes
+	/// for the host's, and would neither set moviePlayback nor deactivate it at
+	/// the end. The theme music leaves one like that (expo-audio sets no mode).
+	func leaveToMpv() {
+		queue.async {
+			let session = AVAudioSession.sharedInstance()
+			guard session.category == .playback else { return }
+			try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+		}
+	}
+
 	/// The name of the AirPlay output in the current route, nil without one:
 	/// `currentRoute` is a call to the audio server like the setters. `completion`
 	/// runs on the main thread.

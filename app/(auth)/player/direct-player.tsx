@@ -9,7 +9,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -87,6 +87,7 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
 import {
   type AskedSeek,
   askSeek,
@@ -211,6 +212,9 @@ export default function DirectPlayerPage() {
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
+  // What the player last said of its loading. A tick or a play event can come
+  // before the first image: neither ends the loader while this is true.
+  const nativeLoadingRef = useRef(false);
   const [isVideoLoaded, setIsVideoLoaded] = useState(false);
   const [tracksReady, setTracksReady] = useState(false);
   // A ready event names no stream, so one left over from the previous stream
@@ -312,20 +316,12 @@ export default function DirectPlayerPage() {
     liveTvBitrateRequest(item, parseBitrateParam(bitrateValueStr)),
     settings.defaultBitrate,
   );
-  const initialSeekDoneRef = useRef(false);
 
   const routeStartTicks = resolveStartTicks(
     playbackPositionFromUrl,
     item?.UserData?.PlaybackPositionTicks,
     item,
   );
-
-  // Pinned on mount: the initial seek must not follow the position the player
-  // writes back into the URL every 30s. Zero here is not a missed resume:
-  // PlayButton always passes playbackPosition, and when it is absent the
-  // resume still happens through the stream offset and MPV's startPosition,
-  // which use the resume position after the item has loaded.
-  const initialPlaybackTicksRef = useRef<number>(routeStartTicks);
 
   // A subtitle refresh reuses the fetch callback and remounts the player.
   // Snapshot the latest route position per stream so 30s route writebacks
@@ -477,28 +473,6 @@ export default function DirectPlayerPage() {
   useEffect(() => {
     speedBeforeHoldRef.current = null;
   }, [item?.Id]);
-
-  /** Gets the initial playback position from the URL. */
-  // const getInitialPlaybackTicks = useCallback((): number => {
-  //   if (playbackPositionFromUrl) {
-  //     return Number.parseInt(playbackPositionFromUrl, 10);
-  //   }
-  //   return item?.UserData?.PlaybackPositionTicks ?? 0;
-  // }, [playbackPositionFromUrl, item?.UserData?.PlaybackPositionTicks]);
-
-  useEffect(() => {
-    if (!tracksReady || !videoRef.current) return;
-    if (initialSeekDoneRef.current) return;
-
-    initialSeekDoneRef.current = true;
-
-    const ticks = initialPlaybackTicksRef.current;
-
-    // A channel opens at its live edge, whatever position its route carries.
-    if (ticks > 0 && !isLiveTvItem(item)) {
-      videoRef.current.seekTo(ticksToSeconds(ticks));
-    }
-  }, [tracksReady]);
 
   useEffect(() => {
     const fetchItemData = async () => {
@@ -1137,16 +1111,7 @@ export default function DirectPlayerPage() {
     };
   }, [itemId, item?.Id, stream?.sessionId, mediaSourceId]);
 
-  // Stop before the screen is removed, whichever way it is left: stop()
-  // destroys the decoder, which has to happen before the next screen mounts.
-  // Expo Router 58 removed `beforeRemove`, so the removal is held long enough
-  // to stop, then let through.
-  const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving, ({ repeat }) => {
-    stopRef.current();
-    setLeaving(true);
-    repeat();
-  });
+  const isUnderNextFilm = useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
@@ -1270,7 +1235,7 @@ export default function DirectPlayerPage() {
       // MPV reports position in seconds, convert to ms
       const currentTime = position * 1000;
 
-      if (isBuffering) {
+      if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
       }
 
@@ -1509,10 +1474,11 @@ export default function DirectPlayerPage() {
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
+      if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
 
       if (playing) {
         setPlaying(true);
-        setIsBuffering(false);
+        if (!nativeLoadingRef.current) setIsBuffering(false);
         setHasPlaybackStarted(true);
         // Pause inactivity timer during playback (TV only)
         pauseInactivityTimer();
@@ -1613,6 +1579,7 @@ export default function DirectPlayerPage() {
   useWebSocket({
     isPlaying: () => isPlayingRef.current,
     isPlaybackStopped,
+    hasStopped: () => isPlaybackStoppedRef.current,
     togglePlay: togglePlay,
     stopPlayback: stop,
     offline,
@@ -2252,6 +2219,7 @@ export default function DirectPlayerPage() {
       >
         <VideoProvider
           getSubtitleDelay={getSubtitleDelay}
+          getSessionPositionTicks={getSessionPositionTicks}
           onTvSubtitleSelect={
             Platform.isTV ? handleTvSubtitleSelection : undefined
           }
@@ -2376,6 +2344,7 @@ export default function DirectPlayerPage() {
             {isMounted === true &&
               item &&
               !isPipMode &&
+              !isUnderNextFilm &&
               (Platform.isTV ? (
                 <TVControls
                   mediaSource={trackMediaSource}

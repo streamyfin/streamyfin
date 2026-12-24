@@ -89,6 +89,8 @@ interface WebSocketContextType {
     messageType: string,
     handler: WebSocketMessageHandler,
   ) => () => void;
+  /** Keeps a Stop for the player that opens next. */
+  holdStop: (stop: WebSocketMessage) => void;
   consumePendingStop: () => WebSocketMessage | null;
   /** Native playback owns whether backgrounding leaves its SyncPlay group. */
   retainInBackground: () => () => void;
@@ -148,6 +150,14 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     expiresAt: number;
   } | null>(null);
 
+  const holdStop = useCallback((stop: WebSocketMessage) => {
+    pendingLaunch.current = {
+      stop,
+      choice: currentPlayChoice(),
+      expiresAt: Date.now() + PENDING_STOP_TTL_MS,
+    };
+  }, []);
+
   const consumePendingStop = useCallback(() => {
     const launch = pendingLaunch.current;
     pendingLaunch.current = null;
@@ -184,38 +194,37 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     [],
   );
 
-  const dispatchMessage = useCallback((message: WebSocketMessage) => {
-    const handlers = listenersRef.current.get(message.MessageType);
-    // Native and music listeners stay subscribed even while no video player
-    // can handle a Stop between the route push and the JS player's mount.
-    if (message.MessageType === "Play") {
-      pendingLaunch.current = null;
-    } else if (
-      (message.MessageType === "Playstate" ||
-        message.MessageType === "GeneralCommand") &&
-      (message.Data?.Command || message.Data?.Name) === "Stop" &&
-      !isVideoSessionOpen()
-    ) {
-      pendingLaunch.current = {
-        stop: message,
-        choice: currentPlayChoice(),
-        expiresAt: Date.now() + PENDING_STOP_TTL_MS,
-      };
-    }
-    if (!handlers || handlers.size === 0) return;
-    // Copy to tolerate handlers that unsubscribe during dispatch.
-    for (const handler of [...handlers]) {
-      // Isolate each handler so one throwing subscriber can't abort the rest
-      // (and isn't misreported as a parse failure by the outer onmessage catch).
-      try {
-        handler(message.Data, message);
-      } catch (error) {
-        logAndCaptureError("WebSocket message handler threw", error, {
-          messageType: message.MessageType,
-        });
+  const dispatchMessage = useCallback(
+    (message: WebSocketMessage) => {
+      const handlers = listenersRef.current.get(message.MessageType);
+      // Native and music listeners stay subscribed even while no video player
+      // can handle a Stop between the route push and the JS player's mount.
+      if (message.MessageType === "Play") {
+        pendingLaunch.current = null;
+      } else if (
+        (message.MessageType === "Playstate" ||
+          message.MessageType === "GeneralCommand") &&
+        (message.Data?.Command || message.Data?.Name) === "Stop" &&
+        !isVideoSessionOpen()
+      ) {
+        holdStop(message);
       }
-    }
-  }, []);
+      if (!handlers || handlers.size === 0) return;
+      // Copy to tolerate handlers that unsubscribe during dispatch.
+      for (const handler of [...handlers]) {
+        // Isolate each handler so one throwing subscriber can't abort the rest
+        // (and isn't misreported as a parse failure by the outer onmessage catch).
+        try {
+          handler(message.Data, message);
+        } catch (error) {
+          logAndCaptureError("WebSocket message handler threw", error, {
+            messageType: message.MessageType,
+          });
+        }
+      }
+    },
+    [holdStop],
+  );
 
   const connectWebSocket = useCallback(() => {
     // Cancel any reconnect queued by a previous onerror before opening a new
@@ -551,10 +560,11 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     () => ({
       isConnected,
       subscribe,
+      holdStop,
       consumePendingStop,
       retainInBackground,
     }),
-    [isConnected, subscribe, consumePendingStop, retainInBackground],
+    [isConnected, subscribe, holdStop, consumePendingStop, retainInBackground],
   );
   return (
     <WebSocketContext.Provider value={value}>

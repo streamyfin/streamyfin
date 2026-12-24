@@ -467,12 +467,12 @@ final class AudioEngine: AudioPlayerPort {
 			// The idle between a track and the one loaded after it is no end.
 			if !awaitingDeferred { core.onIdle() }
 		case MPV_EVENT_AUDIO_RECONFIG:
-			// Each time mpv opens its audio output, the 0.41.0-av5 build of MPVKit (app.json) sets the session up
-			// itself: playback with MixWithOthers, moviePlayback. Mixable, the app is not the Now Playing app: a
-			// headset press goes to the app that played before (#442), the lock screen drops a paused track. Ours
-			// goes back on while play is asked only, so a load that stays paused never stops other apps. Not waited
-			// on: the output is open, and this queue carries the lock screen's commands. The event also comes for
-			// other changes, and a build that leaves an app's session alone makes it a repeat: both cost nothing.
+			// MPVKit leaves the session alone when mpv opens its audio output, unless it does not find ours in place
+			// (a player closing just reset it): it then sets up its own, playback with MixWithOthers, moviePlayback.
+			// Mixable, the app is not the Now Playing app: a headset press goes to the app that played before (#442),
+			// the lock screen drops a paused track. Ours goes back on while play is asked only, so a load that stays
+			// paused never stops other apps. Not waited on: the output is open, and this queue carries the lock
+			// screen's commands. Most of the time this is a repeat, which costs nothing.
 			guard core.playWhenReady else { return }
 			PlayerAudioSession.shared.activate(for: sessionPurpose)
 		case MPV_EVENT_PROPERTY_CHANGE:
