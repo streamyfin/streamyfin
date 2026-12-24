@@ -269,6 +269,51 @@ describe("the audio and subtitles page", () => {
   });
 });
 
+describe("a setting the user changed", () => {
+  const CHANGED = en.home.settings.reset.changed;
+  const dotted = () =>
+    screen
+      .queryAllByTestId(/^setting-row-/)
+      .filter((node) =>
+        within(node).queryByTestId("setting-changed", {
+          includeHiddenElements: true,
+        }),
+      )
+      .map((node) => node.props.testID.replace("setting-row-", ""));
+
+  it("has a dot in the margin, and says so to a screen reader", async () => {
+    keep({ subtitleSize: 1.5 });
+    await show();
+
+    expect(dotted()).toEqual(["subtitleSize"]);
+    expect(control("subtitleSize").props.accessibilityHint).toContain(CHANGED);
+    expect(control("subtitleMode").props.accessibilityHint ?? "").not.toContain(
+      CHANGED,
+    );
+    const dot = row("subtitleSize").getByTestId("setting-changed", {
+      includeHiddenElements: true,
+    });
+    // Out of the row's flow: no text moves as it comes and goes.
+    expect(StyleSheet.flatten(dot.props.style).position).toBe("absolute");
+  });
+
+  it("gets it as it changes, and loses it back at the default", async () => {
+    await show();
+    await focus("subtitleSize");
+    await remote("right");
+    expect(dotted()).toEqual(["subtitleSize"]);
+    await remote("left");
+    expect(dotted()).toEqual([]);
+  });
+
+  it("has none once an administrator locks it", async () => {
+    keep({ subtitleSize: 1.5 });
+    lock("subtitleSize", 2);
+    await show();
+    expect(dotted()).toEqual([]);
+  });
+});
+
 // Android scrolls a focused row just into view, flush with the bottom of the
 // screen, but for the length of the fade. Jest has no layout: where the row
 // stops is checked with a remote.

@@ -23,6 +23,7 @@ export const lookOf = <K extends SettingKey>(
     : undefined,
   dimmed: row.disabled,
   canOpen: row.canOpen,
+  changed: row.changed,
 });
 
 /** A key or a password: masked, never read aloud. */

@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   type AccessibilityProps,
   Animated,
@@ -16,6 +17,8 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
 import { type TVPanelContent, useTVPanel } from "../TVSettingsPanel";
+
+const DOT_SIZE = 10;
 
 /** What a row's right side is drawn with: dark on the white of the focus. */
 export interface TVRowInk {
@@ -43,6 +46,8 @@ export interface TVRowProps
   readonly locked?: boolean;
   /** Greyed out, and still reachable: the panel says why (#1885). */
   readonly dimmed?: boolean;
+  /** Set by the user: a dot before its title. */
+  readonly changed?: boolean;
   /** Its value in words, on the right. */
   readonly value?: string;
   /** Around the value, or in its place. */
@@ -74,6 +79,7 @@ export const TVRow = ({
   panel,
   locked = false,
   dimmed = false,
+  changed = false,
   value,
   accessory,
   preferred = false,
@@ -82,8 +88,10 @@ export const TVRow = ({
   onFocusChange,
   focusRef,
   accessibilityState,
+  accessibilityHint,
   ...accessibility
 }: TVRowProps) => {
+  const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({
@@ -105,6 +113,8 @@ export const TVRow = ({
   useTVPanel(focused, panel);
 
   const lit = focused || active;
+  const paddingHorizontal = scaleSize(24);
+  const dotSize = scaleSize(DOT_SIZE);
   const ink: TVRowInk = {
     color: lit ? "#3B3B44" : "#A9A9B6",
     fontSize: typography.callout,
@@ -119,6 +129,12 @@ export const TVRow = ({
         onFocus={handleFocus}
         onBlur={handleBlur}
         accessibilityLabel={title}
+        // One element, which hides its dot.
+        accessibilityHint={
+          [accessibilityHint, changed && t("home.settings.reset.changed")]
+            .filter(Boolean)
+            .join(", ") || undefined
+        }
         accessibilityValue={value === undefined ? undefined : { text: value }}
         // Android takes a view said disabled out of the focus order
         // (.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md).
@@ -136,7 +152,7 @@ export const TVRow = ({
             {
               borderRadius: scaleSize(12),
               paddingVertical: scaleSize(16),
-              paddingHorizontal: scaleSize(24),
+              paddingHorizontal,
               gap: scaleSize(24),
               backgroundColor: lit
                 ? dimmed
@@ -147,6 +163,21 @@ export const TVRow = ({
             },
           ]}
         >
+          {changed ? (
+            <View
+              testID='setting-changed'
+              style={[
+                styles.dot,
+                {
+                  left: (paddingHorizontal - dotSize) / 2,
+                  width: dotSize,
+                  height: dotSize,
+                  borderRadius: dotSize / 2,
+                  backgroundColor: lit ? "#0B0B0D" : "#FFFFFF",
+                },
+              ]}
+            />
+          ) : null}
           <Text
             numberOfLines={titleLines}
             style={[
@@ -191,6 +222,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   title: { flexShrink: 1, fontWeight: "600" },
+  // In the row's own margin, so that no text moves; without a top, the row
+  // centers it.
+  dot: { position: "absolute" },
   value: {
     flexDirection: "row",
     alignItems: "center",
