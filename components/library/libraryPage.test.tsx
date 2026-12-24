@@ -65,6 +65,7 @@ afterEach(() => {
   mockTopInset = 0;
   mockFocused = true;
   mockVersion = undefined;
+  filterAnswer = ALL_FILTERS;
   storage.remove("sortByPreference");
   storage.remove("sortOrderPreference");
   jest.restoreAllMocks();
@@ -232,17 +233,19 @@ const MOVIES: LibraryKind = {
 // `/Items` lists a video once, without its entry id, on every Jellyfin.
 let playlistEntries: { Id: string; PlaylistItemId: string }[] = [];
 
+const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
+// What `/Items/Filters` answers; a promise that never settles is still loading.
+let filterAnswer: object | Promise<never> = ALL_FILTERS;
+
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
   pageSize = 36,
   library: LibraryKind = MOVIES,
 ) => {
   const api = makeApi();
-  api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, {
-    Genres: ["Drama"],
-    Years: [2021],
-    Tags: ["Family"],
-  });
+  api.mock
+    .onGet(/\/Items\/Filters2?\?/)
+    .reply(async () => [200, await filterAnswer]);
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
     Id: LIBRARY_ID,
     Name: "Films",
@@ -465,6 +468,52 @@ test.each([
     expect([...list.data].sort()).toEqual([...offered].sort());
   },
 );
+
+describe.each([
+  ["genres", "Genres", genrePreferenceAtom, "Western"],
+  ["years", "Years", yearPreferenceAtom, "1950"],
+  ["tags", "Tags", tagPreferenceAtom, "Gone"],
+] as const)("with no %s left on the server", (filter, field, atom, gone) => {
+  const openPhoneList = async () => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
+    mockShowModal.mockClear();
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+  };
+
+  test("still offers a saved pick on the phone", async () => {
+    filterAnswer = { ...ALL_FILTERS, [field]: [] };
+    await openPhoneList();
+
+    expect(mockShowModal.mock.lastCall?.[0].props.data).toEqual([gone]);
+  });
+
+  // A list opened now would never show what the server is about to name.
+  test("waits for the server before opening the phone list", async () => {
+    filterAnswer = new Promise(() => {});
+    await openPhoneList();
+
+    expect(mockShowModal).not.toHaveBeenCalled();
+  });
+
+  test("still offers a saved pick on TV", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    filterAnswer = { ...ALL_FILTERS, [field]: [] };
+    const { store } = await renderLibrary(LIBRARY_ID, shows(1));
+    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
+    await screen.findByText("Show 1");
+    await fireEvent.press(screen.getByText("library.filters.title_count"));
+
+    const group = mockOpenSheet.mock.lastCall?.[0].groups.find(
+      ({ key }) => key === filter,
+    );
+    expect(group?.summary).toBe(gone);
+    expect(group?.options).toContainEqual(
+      expect.objectContaining({ value: gone, selected: true }),
+    );
+  });
+});
 
 // The list is drawn over the app, so it is still open when a link or a
 // notification brings another library or a collection to the front.
