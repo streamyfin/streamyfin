@@ -16,6 +16,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
+	/// What destroy() closed: the next controller waits until its window is gone.
+	private let closingPictureInPicture = ClosingPictureInPicture()
 	private let nowPlayingManager = MPVNowPlayingManager.shared
 	private let audioSession = PlayerAudioSession.shared
 
@@ -321,6 +323,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 			nowPlayingManager.setLive(config.isLive)
 		}
 		pipController?.setLive(config.isLive)
+		closingPictureInPicture.forgetStart()
 		loadGeneration &+= 1
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
@@ -413,7 +416,20 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.stopPictureInPicture()
+		closingPictureInPicture.forgetStart()
+		#if os(iOS)
+		if let pipController {
+			closingPictureInPicture.close(pipController) { [weak self] startWaited in
+				if startWaited {
+					self?.startPictureInPicture()
+				} else {
+					self?.reconcilePictureInPictureState()
+				}
+			}
+		}
+		#else
+		pipController?.close()
+		#endif
 		pipController = nil
 		renderer?.stop()
 
@@ -459,7 +475,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		guard !isShutDown else { return }
 		isShutDown = true
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.stopPictureInPicture()
+		pipController?.close()
 		pipController = nil
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
@@ -590,7 +606,13 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				type: "Warn")
 			return
 		}
+		// This start replaces one still waiting, and waits in its turn if the window is still closing.
+		closingPictureInPicture.forgetStart()
 		reconcilePictureInPictureState(allowManualStart: true)
+		if closingPictureInPicture.isStartWaiting {
+			Logger.shared.log("PiP: start waits for the closing window", type: "Info")
+			return
+		}
 		#endif
 		Logger.shared.log(
 			"PiP: engine asked to start (duration=\(getDuration()) playing=\(!isPaused()))",
@@ -607,6 +629,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	}
 
 	func stopPictureInPicture() {
+		closingPictureInPicture.forgetStart()
 		pipController?.stopPictureInPicture()
 	}
 
@@ -645,6 +668,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		}
 
 		if pipController == nil {
+			guard closingPictureInPicture.allowsNextController(manualStart: allowManualStart) else { return }
 			let controller = PiPController(
 				sampleBufferDisplayLayer: displayLayer,
 				delegate: self
