@@ -158,6 +158,20 @@ test("names the row without subtitles in the user's language", () => {
   );
 });
 
+test("names an audio track the server left without a name in the user's language", async () => {
+  mockMediaSource.MediaStreams.push({ Type: "Audio", Index: 9, Codec: "aac" });
+  try {
+    await render(
+      <VideoProvider getSessionPositionTicks={() => 0}>
+        <Menu />
+      </VideoProvider>,
+    );
+    expect(audioTracks?.at(-1)?.name).toBe("common.unknown");
+  } finally {
+    mockMediaSource.MediaStreams.pop();
+  }
+});
+
 describe("a subtitle saved on the TV", () => {
   const MOVED = `${CACHE}/streamyfin-subtitles/item-1_fr.srt`;
   let subtitleTracks: Track[] | null = null;

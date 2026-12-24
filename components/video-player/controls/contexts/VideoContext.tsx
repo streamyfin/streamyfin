@@ -377,7 +377,7 @@ export const VideoProvider: React.FC<{
       const audio: Track[] = buildAudioMenu(allAudio, {
         selectedIndex: currentAudioIndex,
         isTranscoding,
-        formatLabel: (a) => a.DisplayTitle || "Unknown",
+        formatLabel: (a) => a.DisplayTitle || t("common.unknown"),
         originalLabel: originalAudioLabel,
       }).map((row) => {
         // mpv ids come from the player's own enumeration, so position against

@@ -993,7 +993,16 @@
       "codec_tag": "Codec tag: {{value}}",
       "decoder": "Decoder: {{value}}",
       "output_fps": "Output FPS: {{fps}}",
-      "output_fps_container": "Output FPS: {{fps}} (container {{containerFps}})"
+      "output_fps_container": "Output FPS: {{fps}} (container {{containerFps}})",
+      "render_fps": "Render FPS",
+      "video_bitrate": "Video bitrate",
+      "audio_bitrate": "Audio bitrate",
+      "decoder_label": "Decoder",
+      "decoder_type": "Decoding",
+      "buffer_label": "Buffer",
+      "dropped_frames_label": "Dropped frames",
+      "primaries": "Primaries",
+      "gamma": "Gamma"
     },
     "mpv_player_title": "MPV player",
     "aspect_ratio": "Aspect ratio",
@@ -1376,7 +1385,11 @@
     "cast_not_connected": "Not connected",
     "playback_position": "Playback position",
     "toggle_orientation": "Toggle screen orientation",
-    "toggle_orientation_hint": "Toggles the screen orientation between portrait and landscape"
+    "toggle_orientation_hint": "Toggles the screen orientation between portrait and landscape",
+    "brightness": "Brightness",
+    "scrub_preview": "Scrub preview",
+    "download_subtitle": "Download subtitle",
+    "hearing_impaired": "For the deaf and hard of hearing"
   },
   "cast": {
     "output": {

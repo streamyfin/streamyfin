@@ -9,6 +9,7 @@ import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { registerNotificationCategories } from "@/utils/notificationActions";
 import { createNotificationChannels } from "@/utils/notificationChannels";
+import { sendPlaybackLabels } from "@/utils/playbackLabels";
 import { invalidateQueriesWhenOnline } from "@/utils/query/networkAwareInvalidate";
 
 type Notifications = Parameters<typeof createNotificationChannels>[0] &
@@ -55,6 +56,7 @@ export const useAppLanguage = (
         // in the error state is dropped from the persisted cache offline mode
         // reads.
         if (changed) void invalidateQueriesWhenOnline(queryClient, {});
+        sendPlaybackLabels(i18n.t);
         // At the first hydrated run too, when the language is already the
         // stored one: the channels and buttons are named once in it.
         if (Platform.isTV || !notifications) return;

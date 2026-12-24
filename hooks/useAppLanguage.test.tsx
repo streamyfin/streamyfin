@@ -28,6 +28,10 @@ jest.mock("@/utils/notificationActions", () => ({
   registerNotificationCategories: (...args: unknown[]) =>
     mockCategories(...args),
 }));
+const mockLabels = jest.fn();
+jest.mock("@/utils/playbackLabels", () => ({
+  sendPlaybackLabels: (...args: unknown[]) => mockLabels(...args),
+}));
 const mockInvalidate = jest.fn();
 jest.mock("@/utils/query/networkAwareInvalidate", () => ({
   invalidateQueriesWhenOnline: (...args: unknown[]) => mockInvalidate(...args),
@@ -111,6 +115,7 @@ describe("the app's language", () => {
       notifications,
       expect.any(Function),
     );
+    expect(mockLabels).toHaveBeenCalledTimes(1);
   });
 
   test("on iOS names the buttons, which have no channel there", async () => {
@@ -129,6 +134,8 @@ describe("the app's language", () => {
     expect(mockInvalidate).toHaveBeenCalledTimes(1);
     expect(mockChannels).not.toHaveBeenCalled();
     expect(mockCategories).not.toHaveBeenCalled();
+    // The player of a TV has a media session too.
+    expect(mockLabels).toHaveBeenCalledTimes(1);
   });
 });
 

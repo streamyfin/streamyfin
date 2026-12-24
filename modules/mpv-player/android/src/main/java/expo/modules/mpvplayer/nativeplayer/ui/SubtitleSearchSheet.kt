@@ -184,6 +184,7 @@ fun SubtitleSearchSheet(
                             items(viewModel.subtitleSearchResults) { result ->
                                 SubtitleResultRow(
                                     result = result,
+                                    downloadLabel = viewModel.strings.get("downloadSubtitle", "Download Subtitle"),
                                     enabled = enabled,
                                     isDownloading = (viewModel.downloadingResultId == result.id),
                                     onDownload = { viewModel.downloadSubtitle(result.id) }
@@ -202,6 +203,7 @@ fun SubtitleSearchSheet(
 @Composable
 private fun SubtitleResultRow(
     result: SubtitleSearchResultRecord,
+    downloadLabel: String,
     enabled: Boolean,
     isDownloading: Boolean,
     onDownload: () -> Unit
@@ -280,7 +282,7 @@ private fun SubtitleResultRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.Download,
-                    contentDescription = "Download Subtitle"
+                    contentDescription = downloadLabel
                 )
             }
         }

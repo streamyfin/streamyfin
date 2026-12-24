@@ -49,7 +49,7 @@ export interface ActiveDownload {
  * down the JS runtime — so nothing here can be resolved lazily later. In particular `labels` carries
  * pre-translated strings, keeping i18n in `translations/*.json` instead of duplicating it in Swift.
  *
- * iOS only; ignored on Android.
+ * Android reads `itemId`, and the `downloading` and `queued` labels for its notification.
  */
 export interface DownloadActivityMetadata {
   itemId: string;

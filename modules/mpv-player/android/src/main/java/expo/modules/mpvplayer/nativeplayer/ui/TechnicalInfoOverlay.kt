@@ -133,29 +133,29 @@ fun TechnicalInfoOverlay(
                     viewModel.technicalLines.forEach { (label, value) -> TechInfoRow(label, value, compact) }
                 }
             } else {
-                TechInfoRow("Video Codec", techInfo["videoCodec"]?.toString() ?: "N/A")
+                TechInfoRow(viewModel.strings.get("techVideoCodec", "Video Codec"), techInfo["videoCodec"]?.toString() ?: "N/A")
                 val w = techInfo["videoWidth"]
                 val h = techInfo["videoHeight"]
                 if (w != null && h != null) {
-                    TechInfoRow("Resolution", "${w}x${h}")
+                    TechInfoRow(viewModel.strings.get("techResolution", "Resolution"), "${w}x${h}")
                 }
                 techInfo["fps"]?.let { TechInfoRow("FPS", String.format("%.2f", it)) }
-                techInfo["estimatedVfFps"]?.let { TechInfoRow("Render FPS", String.format("%.2f", it)) }
-                techInfo["videoBitrate"]?.let { TechInfoRow("Video Bitrate", "${(it as Number).toInt() / 1000} kbps") }
-                techInfo["audioCodec"]?.let { TechInfoRow("Audio Codec", it.toString()) }
-                techInfo["audioBitrate"]?.let { TechInfoRow("Audio Bitrate", "${(it as Number).toInt() / 1000} kbps") }
+                techInfo["estimatedVfFps"]?.let { TechInfoRow(viewModel.strings.get("techRenderFps", "Render FPS"), String.format("%.2f", it)) }
+                techInfo["videoBitrate"]?.let { TechInfoRow(viewModel.strings.get("techVideoBitrate", "Video Bitrate"), "${(it as Number).toInt() / 1000} kbps") }
+                techInfo["audioCodec"]?.let { TechInfoRow(viewModel.strings.get("techAudioCodec", "Audio Codec"), it.toString()) }
+                techInfo["audioBitrate"]?.let { TechInfoRow(viewModel.strings.get("techAudioBitrate", "Audio Bitrate"), "${(it as Number).toInt() / 1000} kbps") }
                 // Decoder rows are engine-dependent: mpv reports hwdec, the
                 // Media3 engine reports decoderName/decoderType. Each engine's
                 // page shows its own — the other's keys are simply absent.
-                techInfo["hwdec"]?.let { TechInfoRow("Decoder", it.toString()) }
-                techInfo["decoderName"]?.let { TechInfoRow("Decoder", it.toString()) }
-                techInfo["decoderType"]?.let { TechInfoRow("Decode", it.toString()) }
+                techInfo["hwdec"]?.let { TechInfoRow(viewModel.strings.get("techDecoder", "Decoder"), it.toString()) }
+                techInfo["decoderName"]?.let { TechInfoRow(viewModel.strings.get("techDecoder", "Decoder"), it.toString()) }
+                techInfo["decoderType"]?.let { TechInfoRow(viewModel.strings.get("techDecoderType", "Decode"), it.toString()) }
                 techInfo["hdrFormat"]?.let { TechInfoRow("HDR", it.toString()) }
                 techInfo["voDriver"]?.let { TechInfoRow("VO Driver", it.toString()) }
-                techInfo["cacheSeconds"]?.let { TechInfoRow("Buffer", String.format("%.1f s", it)) }
-                techInfo["droppedFrames"]?.let { TechInfoRow("Dropped Frames", it.toString()) }
-                techInfo["primaries"]?.let { TechInfoRow("Primaries", it.toString()) }
-                techInfo["gamma"]?.let { TechInfoRow("Gamma", it.toString()) }
+                techInfo["cacheSeconds"]?.let { TechInfoRow(viewModel.strings.get("techBuffer", "Buffer"), String.format("%.1f s", it)) }
+                techInfo["droppedFrames"]?.let { TechInfoRow(viewModel.strings.get("techDroppedFrames", "Dropped Frames"), it.toString()) }
+                techInfo["primaries"]?.let { TechInfoRow(viewModel.strings.get("techPrimaries", "Primaries"), it.toString()) }
+                techInfo["gamma"]?.let { TechInfoRow(viewModel.strings.get("techGamma", "Gamma"), it.toString()) }
             }
         }
     }

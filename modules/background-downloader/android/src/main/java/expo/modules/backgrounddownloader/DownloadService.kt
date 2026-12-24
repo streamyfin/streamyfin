@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import java.text.NumberFormat
 
 class DownloadService : Service() {
   private val TAG = "DownloadService"
@@ -23,7 +24,7 @@ class DownloadService : Service() {
 
   private val binder = DownloadServiceBinder()
   private var activeDownloadCount = 0
-  private var currentDownloadTitle = "Preparing download..."
+  private var currentDownloadTitle: String? = null
   private var currentProgress = 0
   private val foreground = ForegroundPromotion(
     promote = ::startForegroundSafely,
@@ -99,6 +100,10 @@ class DownloadService : Service() {
   
   private fun createNotificationChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val notificationManager = getSystemService(NotificationManager::class.java)
+      // JS names the channel in the app's language (utils/notificationChannels.ts): these texts
+      // would take its place.
+      if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) return
       val channel = NotificationChannel(
         CHANNEL_ID,
         "Downloads",
@@ -108,14 +113,17 @@ class DownloadService : Service() {
         setShowBadge(false)
       }
       
-      val notificationManager = getSystemService(NotificationManager::class.java)
       notificationManager.createNotificationChannel(channel)
     }
   }
   
   private fun createNotification(): Notification {
     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-      .setContentTitle(currentDownloadTitle)
+      .setContentTitle(
+        currentDownloadTitle
+          ?: DownloadLabels.of("queued")
+          ?: applicationInfo.loadLabel(packageManager)
+      )
       .setSmallIcon(android.R.drawable.stat_sys_download)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setOngoing(true)
@@ -123,10 +131,9 @@ class DownloadService : Service() {
     
     if (currentProgress > 0) {
       builder.setProgress(100, currentProgress, false)
-        .setContentText("$currentProgress% complete")
+        .setContentText(NumberFormat.getPercentInstance().format(currentProgress / 100.0))
     } else {
       builder.setProgress(100, 0, true)
-        .setContentText("Starting...")
     }
     
     return builder.build()
@@ -165,7 +172,7 @@ class DownloadService : Service() {
     }
   }
   
-  fun updateProgress(title: String, progress: Int) {
+  fun updateProgress(title: String?, progress: Int) {
     currentDownloadTitle = title
     currentProgress = progress
     

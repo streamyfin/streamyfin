@@ -18,8 +18,8 @@ import { liveActivityPosterFileName } from "./utils";
  * torn down the JS runtime. Nothing here can therefore be resolved later — every string and the
  * poster file must be in place before the download starts.
  *
- * iOS-only. Android already shows download progress through the foreground service in
- * `modules/background-downloader/android/.../DownloadService.kt`.
+ * The activity and its poster are iOS-only. Android shows the progress in the notification of
+ * `modules/background-downloader/android/.../DownloadService.kt`, which takes its labels from here.
  */
 
 const isSupported = Platform.OS === "ios" && !Platform.isTV;
@@ -125,7 +125,7 @@ export async function buildDownloadActivityMetadata({
   t: TFunction;
   estimatedTotalBytes?: number;
 }): Promise<DownloadActivityMetadata | undefined> {
-  if (!isSupported || !item.Id) return undefined;
+  if (Platform.isTV || !item.Id) return undefined;
 
   const { title, subtitle } = getActivityText(item);
   const posterFileName = await stagePoster(item, api);

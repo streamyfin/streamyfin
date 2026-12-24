@@ -1,0 +1,50 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { TFunction } from "i18next";
+import { englishText } from "@/test-utils/englishCatalogue";
+import { buildNativePlayerStrings } from "./buildNativePlayerConfig";
+
+const MODULE = join(__dirname, "../../modules/mpv-player");
+const KOTLIN = join(
+  MODULE,
+  "android/src/main/java/expo/modules/mpvplayer/nativeplayer",
+);
+const SWIFT = join(MODULE, "ios/NativePlayer");
+
+const sources = (directory: string, extension: string) =>
+  readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(extension))
+    .map((file) => readFileSync(join(directory, file), "utf8"))
+    .join("\n");
+
+/** The names the native player asks for, which it answers in English when JS did not send one. */
+const askedFor = (source: string, call: RegExp) => [
+  ...new Set([...source.matchAll(call)].map(([, name]) => name)),
+];
+
+const sent = buildNativePlayerStrings(((key: string) =>
+  englishText(key)) as unknown as TFunction);
+
+test.each([
+  ["Kotlin", KOTLIN, ".kt", /\b(?:strings\.get|[vV]iewModel\.str)\("(\w+)"/g],
+  ["Swift", SWIFT, ".swift", /\bstr\("(\w+)"/g],
+])(
+  "JS sends every text the %s player asks for",
+  (_name, directory, extension, call) => {
+    const names = askedFor(sources(directory, extension), call);
+
+    expect(names.length).toBeGreaterThan(30);
+    expect(
+      names.filter((name) => !(sent as Record<string, string>)[name]),
+    ).toEqual([]);
+  },
+);
+
+// A screen reader says it as it is written, so a literal is English in every language.
+test("no Kotlin player control is described by a text of its own", () => {
+  expect(
+    sources(KOTLIN, ".kt").match(
+      /contentDescription = (?:if \(.*\) )?"[A-Z]\w.*/g,
+    ) ?? [],
+  ).toEqual([]);
+});

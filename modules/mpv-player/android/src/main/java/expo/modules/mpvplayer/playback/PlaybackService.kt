@@ -107,6 +107,7 @@ class PlaybackService : Service() {
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Named there in the app's language, by JS (utils/notificationChannels.ts).
             if (nm.getNotificationChannel(CHANNEL_ID) != null) return
             val channel = NotificationChannel(CHANNEL_ID, "Video playback", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Controls for the video that is playing"

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import expo.modules.mpvplayer.MPVLayerRenderer
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
@@ -1689,7 +1690,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     override fun onError(message: String) {
         if (isTearingDown) return
-        errorMessage = message
+        // mpv's own errors are texts of the renderer, in English, for JS and the log. Media3's say
+        // more than a translation of ours would.
+        val isRendererText = message == MPVLayerRenderer.LOAD_FAILED_ERROR ||
+            message.startsWith(MPVLayerRenderer.START_FAILED_ERROR)
+        errorMessage = if (isRendererText) strings.get("playbackFailed", message) else message
         emit?.invoke("onError", mapOf("error" to message))
     }
 

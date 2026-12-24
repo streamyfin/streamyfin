@@ -202,6 +202,37 @@ export const buildNativePlayerStrings = (
   stopPlayback: t("player.stopPlayback"),
   stopPlayingTitle: t("player.stopPlayingTitle", { title: "%TITLE%" }),
   stopPlayingConfirm: t("player.stopPlayingConfirm"),
+  // What the error card says under its title, in place of mpv's own text.
+  playbackFailed: t("player.an_error_occurred_while_playing_the_video"),
+  more: t("tabs.more"),
+  skipBack: t("audiobooks.settings.skip_back"),
+  skipForward: t("audiobooks.settings.skip_forward"),
+  previousChapter: t("audiobooks.previous_chapter"),
+  nextChapter: t("audiobooks.next_chapter"),
+  mute: t("cast.output.mute"),
+  unmute: t("cast.output.unmute"),
+  volume: t("cast.output.volume"),
+  hashMatch: t("player.hash_match"),
+  // Read by a screen reader only.
+  brightness: t("accessibility.brightness"),
+  scrubPreview: t("accessibility.scrub_preview"),
+  downloadSubtitle: t("accessibility.download_subtitle"),
+  hearingImpaired: t("accessibility.hearing_impaired"),
+  // The lines of the technical info panel.
+  techPlayMethod: t("player.technical_info.play_method"),
+  techTranscodeReasons: t("player.technical_info.transcode_reasons"),
+  techVideoCodec: t("player.technical_info.video_codec"),
+  techAudioCodec: t("player.technical_info.audio_codec"),
+  techResolution: t("player.technical_info.resolution"),
+  techRenderFps: t("player.technical_info.render_fps"),
+  techVideoBitrate: t("player.technical_info.video_bitrate"),
+  techAudioBitrate: t("player.technical_info.audio_bitrate"),
+  techDecoder: t("player.technical_info.decoder_label"),
+  techDecoderType: t("player.technical_info.decoder_type"),
+  techBuffer: t("player.technical_info.buffer_label"),
+  techDroppedFrames: t("player.technical_info.dropped_frames_label"),
+  techPrimaries: t("player.technical_info.primaries"),
+  techGamma: t("player.technical_info.gamma"),
 });
 
 const mapOrientationLock = (

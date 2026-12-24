@@ -227,12 +227,12 @@ class MediaPlaybackController(
         if (target.jumpControls && target.canSeek) {
             builder.addCustomAction(
                 PlaybackState.CustomAction.Builder(
-                    CUSTOM_ACTION_JUMP_BACK, "Back ${target.seekBackSeconds.toInt()} s", android.R.drawable.ic_media_rew,
+                    CUSTOM_ACTION_JUMP_BACK, PlaybackLabels.skipBackBy(target.seekBackSeconds.toInt()), android.R.drawable.ic_media_rew,
                 ).build()
             )
             builder.addCustomAction(
                 PlaybackState.CustomAction.Builder(
-                    CUSTOM_ACTION_JUMP_FORWARD, "Forward ${target.seekForwardSeconds.toInt()} s", android.R.drawable.ic_media_ff,
+                    CUSTOM_ACTION_JUMP_FORWARD, PlaybackLabels.skipForwardBy(target.seekForwardSeconds.toInt()), android.R.drawable.ic_media_ff,
                 ).build()
             )
         }
@@ -439,15 +439,15 @@ class MediaPlaybackController(
         // what older versions show.
         val canSeek = target.canSeek
         if (canSeek) {
-            builder.addAction(action(service, android.R.drawable.ic_media_rew, "Rewind", PlaybackService.ACTION_REWIND))
+            builder.addAction(action(service, android.R.drawable.ic_media_rew, PlaybackLabels.skipBack, PlaybackService.ACTION_REWIND))
         }
         if (playing) {
-            builder.addAction(action(service, android.R.drawable.ic_media_pause, "Pause", PlaybackService.ACTION_PAUSE))
+            builder.addAction(action(service, android.R.drawable.ic_media_pause, PlaybackLabels.pause, PlaybackService.ACTION_PAUSE))
         } else {
-            builder.addAction(action(service, android.R.drawable.ic_media_play, "Play", PlaybackService.ACTION_PLAY))
+            builder.addAction(action(service, android.R.drawable.ic_media_play, PlaybackLabels.play, PlaybackService.ACTION_PLAY))
         }
         if (canSeek) {
-            builder.addAction(action(service, android.R.drawable.ic_media_ff, "Fast forward", PlaybackService.ACTION_FORWARD))
+            builder.addAction(action(service, android.R.drawable.ic_media_ff, PlaybackLabels.skipForward, PlaybackService.ACTION_FORWARD))
         }
 
         val style = if (canSeek) {

@@ -786,9 +786,8 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
      * for a sink that went away and for a decoder that was never there.
      */
     private fun describePlaybackError(error: PlaybackException): String {
-        val message = error.message ?: "Unknown playback error"
         val cause = error.cause?.javaClass?.simpleName
-        return listOfNotNull(message, error.errorCodeName, cause).joinToString(" | ")
+        return listOfNotNull(error.message, error.errorCodeName, cause).joinToString(" | ")
     }
 
     override fun reloadCurrentItem() = reloadCurrent(retry = false)

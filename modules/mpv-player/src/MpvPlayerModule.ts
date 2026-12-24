@@ -13,6 +13,8 @@ declare class MpvPlayerModule extends NativeModule<MpvPlayerModuleEvents> {
    * older-binary cases.
    */
   supportsAv1HardwareDecode(): boolean;
+  /** Android only, and missing from older binaries. See `utils/playbackLabels.ts`. */
+  setPlaybackLabels?(labels: Record<string, string>): void;
 }
 
 // This call loads the native module object from the JSI.
