@@ -144,7 +144,14 @@ beforeEach(() => {
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
 });
+let consoleError: jest.SpyInstance | undefined;
+/** For a test that expects an error to be logged. */
+const muteConsoleError = () => {
+  consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+};
 afterEach(() => {
+  consoleError?.mockRestore();
+  consoleError = undefined;
   store.set(settingsAtom, null);
   store.set(pluginSettingsAtom, undefined);
 });
@@ -191,7 +198,7 @@ describe("a page with rows that have no setting", () => {
   });
 
   it("refuses to lose a row it was not given", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    muteConsoleError();
     await expect(async () =>
       render(<TVSettingsPage page='about' pieces={{}} />),
     ).rejects.toThrow('"app-version"');
@@ -588,7 +595,7 @@ describe("storage and cache", () => {
   });
 
   it("says so when the cache could not be cleared", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    muteConsoleError();
     mockClearAll.mockRejectedValue(new Error("disk"));
     await open();
     await press("clear-cache");
