@@ -3,6 +3,7 @@ import { act, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
 import { measureRenders } from "reassure";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
@@ -62,6 +63,7 @@ jest.mock("@/modules/mpv-player", () => {
     cancelNativePlayerSyncPlayCommands: done,
     nativePlayerAddExternalSubtitle: done,
     nativePlayerDisableSubtitles: done,
+    nativePlayerGetAudioTracks: async () => [],
     nativePlayerGetSubtitleTracks: async () => [],
     nativePlayerPause: done,
     nativePlayerPlay: done,
@@ -120,6 +122,15 @@ jest.mock("@/utils/nativePlayer/externalSubtitles", () => ({
   clearSubtitlePrefetchCache: () => {},
 }));
 jest.mock("react-native-edge-to-edge", () => ({ SystemBars: () => null }));
+// The Cast hand-off imports the poster color extraction, which is native and
+// throws on load under Jest; a fixed palette answers instead.
+jest.mock("react-native-image-colors", () => ({
+  getColors: async () => ({
+    platform: "ios",
+    detail: "#765432",
+    primary: "#abcdef",
+  }),
+}));
 jest.mock("@/packages/expo-screen-orientation", () => ({
   OrientationLock: { PORTRAIT_UP: 1, LANDSCAPE: 5 },
 }));
@@ -153,7 +164,6 @@ jest.mock("@/providers/WebSocketProvider", () => {
   const retainInBackground = () => () => {};
   const socket = {
     subscribe,
-    clearLastMessage: () => {},
     retainInBackground,
   };
   return { useWebSocketContext: () => socket };
@@ -241,7 +251,7 @@ jest.mock("@/utils/segments", () => {
   };
 });
 jest.mock("@/utils/seriesTrackMemory", () => ({
-  rememberSeriesTrack: () => undefined,
+  rememberSeriesTrackFromRow: () => undefined,
 }));
 jest.mock("@/utils/stillWatching", () => ({
   decideStillWatchingOnce: () => false,
@@ -328,7 +338,7 @@ describe("NativePlayerProvider Performance", () => {
           expect(mockSaveLocalPlaybackProgress).toHaveBeenCalledWith(
             expect.objectContaining({
               ItemId: "item-1",
-              PositionTicks: 10_000_000,
+              PositionTicks: JELLYFIN_TICKS_PER_SECOND,
             }),
           );
           for (let i = 2; i <= PROGRESS_TICKS; i++) {

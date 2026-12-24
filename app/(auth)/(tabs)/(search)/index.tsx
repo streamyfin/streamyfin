@@ -101,7 +101,7 @@ export default function SearchPage() {
 
   const [user] = useAtom(userAtom);
 
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const { q } = params as { q: string };
 
@@ -135,7 +135,7 @@ export default function SearchPage() {
   const serverVersion = useServerVersion();
 
   const { settings } = useSettings();
-  const { seerrApi } = useSeerr();
+  const { seerrApi, seerrUser } = useSeerr();
   const [seerrOrderBy, setSeerrOrderBy] = useState<SeerrSearchSort>(
     SeerrSearchSort[SeerrSearchSort.DEFAULT] as unknown as SeerrSearchSort,
   );
@@ -512,7 +512,7 @@ export default function SearchPage() {
     playlists,
   } = useMemo(() => {
     const sorted = (items?: BaseItemDto[]) =>
-      sortLibraryResults(items, librarySort, librarySortOrder);
+      sortLibraryResults(items, librarySort, librarySortOrder, i18n.language);
     return {
       movies: sorted(moviesFound),
       series: sorted(seriesFound),
@@ -538,6 +538,7 @@ export default function SearchPage() {
     playlistsFound,
     librarySort,
     librarySortOrder,
+    i18n.language,
   ]);
 
   const noResults = useMemo(() => {
@@ -795,6 +796,8 @@ export default function SearchPage() {
         searchType={searchType}
         setSearchType={setSearchType}
         showDiscover={!!seerrApi}
+        seerrApi={seerrApi}
+        seerrPermissions={seerrUser?.permissions}
         sortButtons={tvSortButtons}
         seerrMovies={seerrMovieResults}
         seerrTv={seerrTvResults}

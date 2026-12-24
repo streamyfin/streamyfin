@@ -5,6 +5,7 @@ import {
   tvSeasonSelectModalAtom,
 } from "@/utils/atoms/tvSeasonSelectModal";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 type ShowSeasonSelectModalParams = NonNullable<TVSeasonSelectModalState>;
 
@@ -14,6 +15,7 @@ export const useTVSeasonSelectModal = () => {
   const showSeasonSelectModal = useCallback(
     (params: ShowSeasonSelectModalParams) => {
       store.set(tvSeasonSelectModalAtom, params);
+      armPressedOpener();
       router.push("/(auth)/tv-season-select-modal");
     },
     [router],

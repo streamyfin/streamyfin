@@ -7,6 +7,7 @@ import {
   MUSIC_CAST_START_FAILURE_WINDOW_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
 } from "@/constants/Cast";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   NO_REMOTE_TARGET,
   type RemoteTarget,
@@ -25,6 +26,7 @@ import {
 } from "@/test-utils/cast";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { appRouter } from "@/test-utils/stubModules";
 import { JELLYFIN_CAST_NAMESPACE } from "@/utils/cast/jellyfinReceiver";
 import { choosePlay, holdForTarget } from "@/utils/cast/playTarget";
 import { watchSwitchBack } from "@/utils/cast/switchBack";
@@ -104,6 +106,10 @@ const mockNative = {
   listeners: new Map<string, (event: unknown) => unknown>(),
 };
 
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => require("@/test-utils/stubModules").appRouterModule,
+);
 // The package is installed from git with `main` pointing at a build output it
 // does not ship, so only Metro (through the `react-native` field) resolves it.
 jest.mock(
@@ -684,7 +690,8 @@ const receiverIdle = async (
 
 /** Where a PlayNow starts its first track, in seconds. */
 const startSeconds = (index: number) =>
-  (playNows()[index].options.startPositionTicks ?? 0) / 10_000_000;
+  (playNows()[index].options.startPositionTicks ?? 0) /
+  JELLYFIN_TICKS_PER_SECOND;
 
 /** What was sent to the receiver besides PlayNow, parsed. */
 const receiverCommands = () =>
@@ -1595,9 +1602,11 @@ describe("MusicPlayerProvider and a Cast session", () => {
   });
 
   test("a track picked in the queue starts there on the receiver", async () => {
+    appRouter.push.mockClear();
     await castAlbum();
-    // The album's Play opens the receiver's controls.
-    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+    // The album's Play opens the app's music player on the receiver's queue.
+    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
+    expect(appRouter.push).toHaveBeenCalledTimes(1);
 
     await run((p) => p.jumpToIndex(3));
     await receiverStatus("t3", "buffering", 0, "ps-2");
@@ -1606,8 +1615,8 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(3);
     expect(player.currentTrack?.Id).toBe("t3");
     expect(nativeIds()).toEqual([]);
-    // Picked in Now Playing, the player that drives the receiver already.
-    expect(mockCast.dialogs).toEqual(["expandedControls"]);
+    // Picked in Now Playing, the player that drives the receiver already: it does not open again.
+    expect(appRouter.push).toHaveBeenCalledTimes(1);
   });
 
   // As on Spotify: the queue comes back to the phone, paused where the TV was.
@@ -2587,18 +2596,18 @@ describe("MusicPlayerProvider and a Cast session", () => {
   );
 
   // Play on the music player after the receiver stopped sends the queue again: the user drives the receiver from
-  // that player already, as for a pick in the queue, so its expanded controls stay closed.
-  test("play after the receiver stopped opens no expanded controls", async () => {
+  // that player already, as for a pick in the queue, so it does not open again.
+  test("play after the receiver stopped opens no music player", async () => {
     await castAlbum();
     await receiverStatus("t1", "playing", 40);
     await receiverIdle("t1", "cancelled");
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.togglePlayPause());
     await receiverStatus("t1", "buffering", 40, "ps-2");
 
     expect(playNows()).toHaveLength(2);
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
   });
 
   // The receiver sends a status again on a change of volume, say: the place
@@ -2633,7 +2642,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     async (_, itemId, index, position, reason) => {
       await castAlbum();
       await receiverStatus(itemId, "playing", position, "ps-1", {
-        runtimeTicks: 150 * 10_000_000,
+        runtimeTicks: 150 * JELLYFIN_TICKS_PER_SECOND,
       });
       await receiverIdle(itemId, reason);
       // The cast started at the top: nothing to send again on its own.
@@ -2669,7 +2678,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await receiverStatus("t1", "playing", 40);
     await receiverIdle("t1", "cancelled");
     castNative().seek.mockClear();
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.previous());
 
@@ -2677,7 +2686,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(1);
     expect(startSeconds(1)).toBe(0);
     expect(castNative().seek).not.toHaveBeenCalled();
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
     await receiverStatus("t1", "playing", 0, "ps-2");
   });
 
@@ -2688,7 +2697,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     await receiverStatus("t1", "playing", 2);
     await receiverIdle("t1", "cancelled");
     castNative().seek.mockClear();
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.previous());
 
@@ -2696,7 +2705,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     expect(playNows()[1].options.startIndex).toBe(0);
     expect(startSeconds(1)).toBe(0);
     expect(castNative().seek).not.toHaveBeenCalled();
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
     await receiverStatus("t0", "playing", 0, "ps-2");
   });
 
@@ -2728,14 +2737,14 @@ describe("MusicPlayerProvider and a Cast session", () => {
   test("previous on the stopped first track with repeat all wraps to the last track", async () => {
     storage.set("music_player_repeat_mode", "all");
     await stoppedOnFirstTrack();
-    const opened = mockCast.dialogs.length;
+    const opened = appRouter.push.mock.calls.length;
 
     await run((p) => p.previous());
 
     expect(playNows()).toHaveLength(2);
     expect(playNows()[1].options.startIndex).toBe(4);
     expect(startSeconds(1)).toBe(0);
-    expect(mockCast.dialogs).toHaveLength(opened);
+    expect(appRouter.push).toHaveBeenCalledTimes(opened);
     await receiverStatus("t4", "playing", 0, "ps-2");
   });
 
@@ -2761,7 +2770,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
     "a receiver that fails to start a track at a position gets it again from its top, once, the status %s",
     async (_, withMedia) => {
       await castFromPosition();
-      const dialogs = mockCast.dialogs.length;
+      const opened = appRouter.push.mock.calls.length;
 
       await receiverIdle("t2", "error", {
         playSessionId: "ps-cast",
@@ -2774,7 +2783,7 @@ describe("MusicPlayerProvider and a Cast session", () => {
       await receiverStatus("t2", "playing", 0, "ps-retry");
       expect(player.isPlaying).toBe(true);
       // Sent again with no press: nothing opens over what the user looks at.
-      expect(mockCast.dialogs).toHaveLength(dialogs);
+      expect(appRouter.push).toHaveBeenCalledTimes(opened);
 
       // The track fails from its top too: no more tries on its own.
       await receiverIdle("t2", "error", {
@@ -3252,7 +3261,10 @@ describe("MusicPlayerProvider and the native queue", () => {
   test("next walks a restored queue while nothing is loaded", async () => {
     storage.set("music_player_progress", "42");
     persistQueue(
-      ALBUM.map((t, i) => ({ ...t, RunTimeTicks: (i + 1) * 600_000_000 })),
+      ALBUM.map((t, i) => ({
+        ...t,
+        RunTimeTicks: (i + 1) * 60 * JELLYFIN_TICKS_PER_SECOND,
+      })),
       2,
     );
     await mount();
@@ -4040,7 +4052,7 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     await waitFor(() => expect(reports(START_URL)).toHaveLength(1));
     expect(reports(START_URL)[0]).toMatchObject({
       ItemId: "t1",
-      PositionTicks: 42 * 10_000_000,
+      PositionTicks: 42 * JELLYFIN_TICKS_PER_SECOND,
     });
   });
 
@@ -4058,7 +4070,7 @@ describe("MusicPlayerProvider and the server's reports of a play on the phone", 
     await waitFor(() => expect(reports(START_URL)).toHaveLength(1));
     expect(reports(START_URL)[0]).toMatchObject({
       ItemId: "t2",
-      PositionTicks: 61 * 10_000_000,
+      PositionTicks: 61 * JELLYFIN_TICKS_PER_SECOND,
     });
   });
 

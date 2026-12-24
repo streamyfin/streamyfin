@@ -1,10 +1,12 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import { LinearGradient } from "expo-linear-gradient";
 import { useAtom, useAtomValue, useStore } from "jotai";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, TouchableOpacity, View } from "react-native";
 import Animated, {
+  cancelAnimation,
   Easing,
   interpolate,
   interpolateColor,
@@ -12,23 +14,30 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
+  withRepeat,
   withTiming,
 } from "react-native-reanimated";
 import { SheetScrollView } from "@/components/common/SheetContent";
+import {
+  PLAY_STARTING_DELAY,
+  PLAY_STARTING_OPACITY,
+  PLAY_STARTING_SWEEP_DURATION,
+} from "@/constants/Playback";
 import { useActionSheet } from "@/hooks/useActionSheet";
+import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   CastMediaPlayerState,
   type RemoteTarget,
-  showExpandedControls,
   useCastMediaStatus,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { getDownloadedItemById } from "@/providers/Downloads/database";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
@@ -37,14 +46,16 @@ import { toBitrateRequest } from "@/utils/bitrate";
 import { parseReceiverCustomData } from "@/utils/cast/jellyfinReceiver";
 import {
   choosePlay,
+  currentPlayChoice,
   holdForTarget,
   isLatestPlayChoice,
   resolvePlay,
   waitForTarget,
 } from "@/utils/cast/playTarget";
-import { remotePlayerRouted } from "@/utils/cast/remotePlayerGate";
-import { sendToReceiver } from "@/utils/cast/sendToReceiver";
+import { logAndCaptureError } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
+import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -55,16 +66,70 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item: BaseItemDto;
   selectedOptions: SelectedOptions;
   colors?: ThemeColors;
+  /** The item holds everything the player reads, so it is handed over instead of fetched again. */
+  itemIsComplete?: boolean;
+  /** Waits for the complete item when it has not arrived yet; null or a failure leaves it to the player. */
+  loadCompleteItem?: () => Promise<BaseItemDto | null>;
 }
 
 const ANIMATION_DURATION = 500;
 const MIN_PLAYBACK_WIDTH = 15;
+/** The light band's width, in percent of the button. */
+const SWEEP_BAND_WIDTH = 40;
+
+/** One press that is starting playback, from its first work to the player on screen, or to the TV's answer. */
+interface StartingRun {
+  /** The play choice the press holds: a newer one takes over. */
+  choice: number;
+  /** The press sends to the Cast or remote target: a play here takes over from it. */
+  toTarget: boolean;
+}
+
+/** A soft light band that crosses the button and comes back for as long as it is mounted. */
+const StartingSweep: React.FC = () => {
+  const sweep = useSharedValue(0);
+  useEffect(() => {
+    sweep.value = withRepeat(
+      withTiming(1, { duration: PLAY_STARTING_SWEEP_DURATION }),
+      -1,
+      true,
+    );
+    return () => cancelAnimation(sweep);
+  }, [sweep]);
+  const bandStyle = useAnimatedStyle(() => ({
+    left: `${interpolate(sweep.value, [0, 1], [-SWEEP_BAND_WIDTH, 100])}%`,
+  }));
+  return (
+    <Animated.View
+      testID='play-button-starting-sweep'
+      pointerEvents='none'
+      style={[
+        bandStyle,
+        {
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          width: `${SWEEP_BAND_WIDTH}%`,
+        },
+      ]}
+    >
+      <LinearGradient
+        colors={["transparent", "rgba(255,255,255,0.35)", "transparent"]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={{ flex: 1 }}
+      />
+    </Animated.View>
+  );
+};
 
 export const PlayButton: React.FC<Props> = ({
   item,
   selectedOptions,
   colors,
   disabled,
+  itemIsComplete,
+  loadCompleteItem,
 }: Props) => {
   const isOffline = useOfflineMode();
   const { showActionSheetWithOptions } = useActionSheet();
@@ -89,8 +154,13 @@ export const PlayButton: React.FC<Props> = ({
   const { settings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
   const playMedia = usePlayMedia();
+  const { returnToPlayer, closePictureInPicture } = useNativePlayer();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
+  // Read when a failure comes back, which can be after a group was joined.
+  const inGroupRef = useRef(inSyncPlayGroup);
+  inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
+  const router = useRouter();
   // The press waiting for a connection: one at a time, dropped with the button.
   const pendingWait = useRef<AbortController | null>(null);
   useEffect(() => () => pendingWait.current?.abort(), []);
@@ -105,12 +175,65 @@ export const PlayButton: React.FC<Props> = ({
     choosePlay();
   }, []);
 
-  const playHere = useCallback(
-    (request: PlayRequest) => {
-      dropReceiverPress();
-      return playMedia(request, { item });
+  // The press that is starting playback: nothing else starts until it is over, and the button shows it once it
+  // takes longer than PLAY_STARTING_DELAY.
+  const [starting, setStarting] = useState<StartingRun | null>(null);
+  const startingRun = useRef<StartingRun | null>(null);
+  const startingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endStarting = useCallback((run: StartingRun) => {
+    if (startingRun.current !== run) return;
+    startingRun.current = null;
+    if (startingTimer.current) clearTimeout(startingTimer.current);
+    startingTimer.current = null;
+    setStarting(null);
+  }, []);
+  const beginStarting = useCallback(
+    (choice: number, toTarget: boolean): StartingRun => {
+      const run: StartingRun = { choice, toTarget };
+      startingRun.current = run;
+      if (startingTimer.current) clearTimeout(startingTimer.current);
+      startingTimer.current = setTimeout(() => {
+        if (startingRun.current === run) setStarting(run);
+      }, PLAY_STARTING_DELAY);
+      return run;
     },
-    [dropReceiverPress, playMedia, item],
+    [],
+  );
+  // Leaving the page ends the press's state, and so does another episode picked on it, which keeps this button.
+  useEffect(
+    () => () => {
+      if (startingRun.current) endStarting(startingRun.current);
+    },
+    [item?.Id, endStarting],
+  );
+
+  // Play pressed before the complete item arrived: the button waits for it, so the player does not fetch it again.
+  const playHere = useCallback(
+    async (request: PlayRequest) => {
+      if (startingRun.current && !startingRun.current.toTarget) return false;
+      dropReceiverPress();
+      const run = beginStarting(currentPlayChoice(), false);
+      try {
+        return await playWithCompleteItem(
+          playMedia,
+          request,
+          { item, itemIsComplete, loadCompleteItem },
+          run.choice,
+          () => startingRun.current === run,
+        );
+      } finally {
+        endStarting(run);
+      }
+    },
+    [
+      dropReceiverPress,
+      playMedia,
+      item,
+      itemIsComplete,
+      loadCompleteItem,
+      beginStarting,
+      endStarting,
+    ],
   );
 
   const playRequestFor = useCallback(
@@ -130,6 +253,7 @@ export const PlayButton: React.FC<Props> = ({
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
       if (sending.current) return;
       sending.current = true;
+      const run = beginStarting(choice, true);
       try {
         if (!api || !user?.Id || !item?.Id) {
           Alert.alert(t("player.client_error"), t("player.missing_parameters"));
@@ -145,7 +269,13 @@ export const PlayButton: React.FC<Props> = ({
             now?.ServerId !== user.ServerId
           );
         };
-        const deps = { api, userId: user.Id, store, t };
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          inGroup: () => inGroupRef.current,
+        };
         const play = {
           // The item page loads its item without media sources; the remote menus read the one chosen here.
           item:
@@ -157,27 +287,30 @@ export const PlayButton: React.FC<Props> = ({
           audioIndex: selectedOptions.audioIndex,
           subtitleIndex: selectedOptions.subtitleIndex,
         };
-        if (remotePlayerRouted()) {
-          // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
-          // screen that could not open is said here.
-          const result = await playOnRemote(deps, play, remote, isStale);
-          if (result.status === "failed") {
-            Alert.alert(t("player.client_error"), result.message);
-          }
-          return;
-        }
-        const result = await sendToReceiver(deps, play, remote, isStale);
-        if (isStale()) return;
-        if (result.status === "notStarted" || result.status === "failed") {
+        // A film left in its picture in picture window would play on beside the TV.
+        await closePictureInPicture();
+        // Our remote player opens at once and says a load the TV did not start itself, with Play here: only a
+        // screen that could not open is said here.
+        const result = await playOnRemote(deps, play, remote, isStale);
+        if (result.status === "failed") {
           Alert.alert(t("player.client_error"), result.message);
-        } else if (result.status === "loaded") {
-          showExpandedControls();
         }
       } finally {
         sending.current = false;
+        endStarting(run);
       }
     },
-    [api, user, store, item, selectedOptions, t],
+    [
+      api,
+      user,
+      store,
+      item,
+      selectedOptions,
+      closePictureInPicture,
+      t,
+      beginStarting,
+      endStarting,
+    ],
   );
 
   // One Play action: the target when one is connected, this device otherwise or
@@ -371,17 +504,45 @@ export const PlayButton: React.FC<Props> = ({
   const play = useCallback(
     (longPress: boolean) => {
       if (!item) return;
+      const { where } = resolvePlay({ target, offline: isOffline, longPress });
+      const running = startingRun.current;
+      if (running && !(running.toTarget && where === "here")) return;
 
       lightHapticFeedback();
 
       // Loading it again restarted it from the saved position, behind the TV, with no remote (iPhone simulator, 15/11).
       if (
         receiverPlaysItem &&
-        resolvePlay({ target, offline: isOffline, longPress }).where ===
-          "target" &&
+        where === "target" &&
         target.target?.kind === "cast"
       ) {
-        showExpandedControls();
+        if (!api || !user?.Id) return;
+        // One remote opening at a time: a second press while it opens would be refused natively and reported.
+        const run = beginStarting(currentPlayChoice(), false);
+        const deps = {
+          api,
+          userId: user.Id,
+          store,
+          t,
+          // The route the music mini player opens.
+          openMusicPlayer: () => router.push("/(auth)/now-playing"),
+        };
+        const remote = target.target;
+        // Another film in its picture in picture window is still the player native presents: the remote would be
+        // refused over it.
+        closePictureInPicture()
+          .then(() => openRemotePlayer(deps, remote))
+          .catch((error) => {
+            logAndCaptureError("The remote player failed to open", error);
+          })
+          .finally(() => endStarting(run));
+        return;
+      }
+
+      // The film of the picture in picture window is already playing: loaded again, it would start over from the
+      // position this page has.
+      if (where === "here" && returnToPlayer(item.Id)) {
+        dropReceiverPress();
         return;
       }
 
@@ -426,9 +587,18 @@ export const PlayButton: React.FC<Props> = ({
       receiverPlaysItem,
       target,
       isOffline,
+      returnToPlayer,
+      closePictureInPicture,
+      dropReceiverPress,
       startPlayback,
       t,
       settings.showResumeDialog,
+      api,
+      user,
+      store,
+      router,
+      beginStarting,
+      endStarting,
     ],
   );
 
@@ -488,7 +658,6 @@ export const PlayButton: React.FC<Props> = ({
         easing: Easing.bezier(0.7, 0, 0.3, 1.0),
       });
     },
-    [item],
   );
 
   useAnimatedReaction(
@@ -501,7 +670,6 @@ export const PlayButton: React.FC<Props> = ({
         easing: Easing.bezier(0.9, 0, 0.31, 0.99),
       });
     },
-    [effectiveColors],
   );
 
   useEffect(() => {
@@ -550,10 +718,15 @@ export const PlayButton: React.FC<Props> = ({
     ),
   }));
 
+  // A send to the target stays open to a long press: Play here is the way out of a stuck one.
+  const pressable = !!item && !disabled && (!starting || starting.toTarget);
+
   return (
     <View className='flex-1'>
       <TouchableOpacity
-        disabled={!item || !!disabled}
+        disabled={!pressable}
+        accessibilityState={{ disabled: !pressable, busy: !!starting }}
+        style={starting ? { opacity: PLAY_STARTING_OPACITY } : undefined}
         accessibilityLabel={t("accessibility.play_button")}
         accessibilityHint={t("accessibility.play_hint")}
         // Where a press plays, for screen readers. Always a value: React Native Android clears the whole
@@ -582,6 +755,7 @@ export const PlayButton: React.FC<Props> = ({
               },
             ]}
           />
+          {starting && <StartingSweep />}
         </View>
 
         <Animated.View

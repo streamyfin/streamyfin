@@ -5,20 +5,20 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Directory, Paths } from "expo-file-system";
 import { Image } from "expo-image";
-import { useAtom } from "jotai";
+import { useIsFocused } from "expo-router";
+import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
   Platform,
   ScrollView,
+  TVFocusGuideView,
   View,
   type ViewInstance,
 } from "react-native";
 import { bitrateOptions } from "@/components/BitrateSelector";
 import { Text } from "@/components/common/Text";
-import { TVPasswordEntryModal } from "@/components/login/TVPasswordEntryModal";
-import { TVPINEntryModal } from "@/components/login/TVPINEntryModal";
 import { stillWatchingPresetLabel } from "@/components/settings/stillWatchingPresetLabel";
 import { TVAutoQualitySettings } from "@/components/settings/TVAutoQualitySettings";
 import type { TVOptionItem } from "@/components/tv";
@@ -43,6 +43,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -71,7 +72,9 @@ import {
   useSettings,
   VideoPlayer,
 } from "@/utils/atoms/settings";
+import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { bitrateLabel } from "@/utils/bitrate";
+import { textCollator } from "@/utils/collation";
 import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders";
 import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { storage } from "@/utils/mmkv";
@@ -79,7 +82,6 @@ import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import {
   getPreviousServers,
-  type SavedServer,
   type SavedServerAccount,
 } from "@/utils/secureCredentials";
 import { coerceStillWatchingPreset } from "@/utils/stillWatching";
@@ -105,7 +107,7 @@ const SEGMENT_SKIP_ROWS: {
 // Covered by components/tv/settings/settingsTabRoot.test.tsx: a spec under app/
 // would become a route.
 export default function SettingsTV() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   // The title rests where it did, whether or not the area starts below a tab bar.
   const contentTop = useTVBelowTabBarContentTop(120);
@@ -131,29 +133,30 @@ export default function SettingsTV() {
     settings.openSubtitlesApiKey || "",
   );
 
-  // PIN/Password modal state for user switching
-  const [pinModalVisible, setPinModalVisible] = useState(false);
-  const [passwordModalVisible, setPasswordModalVisible] = useState(false);
-  const [selectedServer, setSelectedServer] = useState<SavedServer | null>(
-    null,
-  );
-  const [selectedAccount, setSelectedAccount] =
-    useState<SavedServerAccount | null>(null);
-
-  // Track if any modal is open to disable background focus
-  const isAnyModalOpen = pinModalVisible || passwordModalVisible;
-
-  // The PIN and password prompts are overlays in this page: closed, they
-  // leave the focus nowhere. Hand it back to the row that opened them. The
-  // row used hasTVPreferredFocus for this, which a tab root must not set.
+  const switchOpen = useAtomValue(tvUserSwitchModalAtom) !== null;
+  const isFocused = useIsFocused();
   const switchUserRowRef = useRef<ViewInstance>(null);
-  const promptWasOpen = useRef(false);
+  const switchWasOpen = useRef(false);
   useEffect(() => {
-    if (promptWasOpen.current && !isAnyModalOpen) {
-      requestTVFocus(switchUserRowRef.current);
+    if (switchOpen) {
+      switchWasOpen.current = true;
+      return;
     }
-    promptWasOpen.current = isAnyModalOpen;
-  }, [isAnyModalOpen]);
+    // The atom clears before the route pops. Wait for Settings and its
+    // re-enabled focus guide before handing focus back to the row.
+    if (!switchWasOpen.current || !isFocused) return;
+    const restore = () => {
+      switchWasOpen.current = false;
+      requestTVFocus(switchUserRowRef.current);
+    };
+    // Only Android TV drops a request made before the route has left.
+    if (Platform.OS === "android") {
+      const timer = setTimeout(restore, TVSheetTiming.focusReturnDelayMs);
+      return () => clearTimeout(timer);
+    }
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  }, [switchOpen, isFocused]);
 
   // Get current server and other accounts
   const currentServer = useMemo(() => {
@@ -175,75 +178,21 @@ export default function SettingsTV() {
   const handleAccountSelect = async (account: SavedServerAccount) => {
     if (!currentServer) return;
 
-    if (account.securityType === "none") {
-      // Direct login with saved credential
-      try {
-        await loginWithSavedCredential(currentServer.address, account.userId);
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : t("server.session_expired");
-        const isSessionExpired = errorMessage.includes(
-          t("server.session_expired"),
-        );
-        Alert.alert(
-          isSessionExpired
-            ? t("server.session_expired")
-            : t("login.connection_failed"),
-          isSessionExpired ? t("server.please_login_again") : errorMessage,
-        );
-      }
-    } else if (account.securityType === "pin") {
-      // Show PIN modal
-      setSelectedServer(currentServer);
-      setSelectedAccount(account);
-      setPinModalVisible(true);
-    } else if (account.securityType === "password") {
-      // Show password modal
-      setSelectedServer(currentServer);
-      setSelectedAccount(account);
-      setPasswordModalVisible(true);
-    }
-  };
-
-  // Handle successful PIN entry
-  const handlePinSuccess = async () => {
-    setPinModalVisible(false);
-    if (selectedServer && selectedAccount) {
-      try {
-        await loginWithSavedCredential(
-          selectedServer.address,
-          selectedAccount.userId,
-        );
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : t("server.session_expired");
-        const isSessionExpired = errorMessage.includes(
-          t("server.session_expired"),
-        );
-        Alert.alert(
-          isSessionExpired
-            ? t("server.session_expired")
-            : t("login.connection_failed"),
-          isSessionExpired ? t("server.please_login_again") : errorMessage,
-        );
-      }
-    }
-    setSelectedServer(null);
-    setSelectedAccount(null);
-  };
-
-  // Handle password submission
-  const handlePasswordSubmit = async (password: string) => {
-    if (selectedServer && selectedAccount) {
-      await loginWithPassword(
-        selectedServer.address,
-        selectedAccount.username,
-        password,
+    try {
+      await loginWithSavedCredential(currentServer.address, account.userId);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : t("server.session_expired");
+      const isSessionExpired = errorMessage.includes(
+        t("server.session_expired"),
+      );
+      Alert.alert(
+        isSessionExpired
+          ? t("server.session_expired")
+          : t("login.connection_failed"),
+        isSessionExpired ? t("server.please_login_again") : errorMessage,
       );
     }
-    setPasswordModalVisible(false);
-    setSelectedServer(null);
-    setSelectedAccount(null);
   };
 
   // Handle switch user button press
@@ -251,6 +200,11 @@ export default function SettingsTV() {
     if (!currentServer || !user?.Id) return;
     showUserSwitchModal(currentServer, user.Id, {
       onAccountSelect: handleAccountSelect,
+      // Once submitted, the sign-in must complete even when the user backs
+      // out of the wait: cancelling the prompt cancels the waiting, never
+      // the account switch they already confirmed.
+      onPasswordSubmit: (username, password) =>
+        loginWithPassword(currentServer.address, username, password),
     });
   };
 
@@ -668,21 +622,24 @@ export default function SettingsTV() {
   );
 
   // Language options
-  const languageOptions: TVOptionItem<string | undefined>[] = useMemo(
-    () => [
+  const languageOptions: TVOptionItem<string | undefined>[] = useMemo(() => {
+    // Each language by its own name, in the order of the app's language.
+    const collator = textCollator(i18n.language);
+    return [
       {
         label: t("home.settings.languages.system"),
         value: undefined,
         selected: !currentLanguage,
       },
-      ...APP_LANGUAGES.map((lang) => ({
-        label: lang.label,
-        value: lang.value,
-        selected: currentLanguage === lang.value,
-      })),
-    ],
-    [t, currentLanguage],
-  );
+      ...[...APP_LANGUAGES]
+        .sort((a, b) => collator.compare(a.label, b.label))
+        .map((lang) => ({
+          label: lang.label,
+          value: lang.value,
+          selected: currentLanguage === lang.value,
+        })),
+    ];
+  }, [t, i18n.language, currentLanguage]);
 
   // Inactivity timeout options (TV security feature)
   const currentInactivityTimeout =
@@ -845,7 +802,14 @@ export default function SettingsTV() {
   ];
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#000000" }}>
+    <TVFocusGuideView
+      // tvOS keeps the native guide after focusable flips back. Without
+      // autoFocus it stays nonselectable and blocks every Settings row.
+      autoFocus={Platform.OS === "ios"}
+      focusable={!switchOpen}
+      pointerEvents={switchOpen ? "none" : "auto"}
+      style={{ flex: 1, backgroundColor: "#000000" }}
+    >
       <TVBelowTabBar>
         <ScrollView
           style={{ flex: 1 }}
@@ -875,7 +839,7 @@ export default function SettingsTV() {
             label={t("home.settings.switch_user.switch_user")}
             value={user?.Name || "-"}
             onPress={handleSwitchUser}
-            disabled={!hasOtherAccounts || isAnyModalOpen}
+            disabled={!hasOtherAccounts || switchOpen}
           />
 
           {syncPlayAvailable && (
@@ -989,6 +953,16 @@ export default function SettingsTV() {
               })
             }
           />
+
+          <TVSettingsToggle
+            disabledByAdmin={pluginSettings?.neverTranscodeAtMax?.locked}
+            label={t("home.settings.quality.never_transcode_at_max")}
+            value={settings.neverTranscodeAtMax}
+            onToggle={(value) => updateSettings({ neverTranscodeAtMax: value })}
+          />
+          <Text style={playerNoteStyle}>
+            {t("home.settings.quality.never_transcode_at_max_hint")}
+          </Text>
 
           <TVAutoQualitySettings />
 
@@ -1604,37 +1578,6 @@ export default function SettingsTV() {
           </View>
         </ScrollView>
       </TVBelowTabBar>
-
-      {/* PIN Entry Modal */}
-      <TVPINEntryModal
-        visible={pinModalVisible}
-        onClose={() => {
-          setPinModalVisible(false);
-          setSelectedAccount(null);
-          setSelectedServer(null);
-        }}
-        onSuccess={handlePinSuccess}
-        onForgotPIN={() => {
-          setPinModalVisible(false);
-          setSelectedAccount(null);
-          setSelectedServer(null);
-        }}
-        serverUrl={selectedServer?.address || ""}
-        userId={selectedAccount?.userId || ""}
-        username={selectedAccount?.username || ""}
-      />
-
-      {/* Password Entry Modal */}
-      <TVPasswordEntryModal
-        visible={passwordModalVisible}
-        onClose={() => {
-          setPasswordModalVisible(false);
-          setSelectedAccount(null);
-          setSelectedServer(null);
-        }}
-        onSubmit={handlePasswordSubmit}
-        username={selectedAccount?.username || ""}
-      />
-    </View>
+    </TVFocusGuideView>
   );
 }
