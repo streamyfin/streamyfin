@@ -54,7 +54,7 @@ const TV_ITEM_GAP = 16;
 const RowSeparator = () => <View style={{ height: 10 }} />;
 
 type TVCollectionContentProps = {
-  filterOptions: ReturnType<typeof useQueryFilterOptions>;
+  filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   collection: BaseItemDto | null | undefined;
   flatData: BaseItemDto[];
   resultKey: string;
