@@ -123,6 +123,7 @@ let mockPlayerProps: MpvPlayerViewProps | null = null;
 let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
+  isBuffering: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
@@ -493,6 +494,17 @@ const announcePlaying = async () => {
   await act(async () => {
     await mockPlayerProps?.onPlaybackStateChange?.({
       nativeEvent: { isPaused: false, isPlaying: true },
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+
+/** What the native view sends when a load, a seek or a stall begins or ends. */
+const announceLoading = async (isLoading: boolean) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent: { isLoading },
     } as Parameters<
       NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
     >[0]);
@@ -1083,7 +1095,7 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.isLive).toBe(true);
   });
 
-  /** MPV announcing the file's tracks, which the first seek waits for. */
+  /** MPV announcing the file's tracks. */
   const announceTracks = () =>
     act(async () => {
       mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
@@ -1091,13 +1103,30 @@ describe("direct player stop report", () => {
       >[0]);
     });
 
-  test("takes an episode to the route's position once its tracks are in", async () => {
+  // The page also sought there once the tracks were in. On Android that seek
+  // goes to a keyframe, so it cut short the exact start and the episode
+  // resumed seconds, or minutes, early (#2457).
+  test("starts an episode at the route's position, with no second seek there", async () => {
     await openPlayer();
     await announceTracks();
 
-    expect(mockPlayer.seekTo).toHaveBeenCalledWith(
+    expect(mockPlayerProps?.source?.startPosition).toBe(
       RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
     );
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
+  // mpv ticks at the start position once it knows the duration, and says it
+  // plays, while it still decodes to that position: seconds of black screen.
+  test("keeps the loader until the player is done loading", async () => {
+    await openPlayer();
+    await announceLoading(true);
+    await announcePlaying();
+    await tick(RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND);
+    expect(mockControlsProps?.isBuffering).toBe(true);
+
+    await announceLoading(false);
+    expect(mockControlsProps?.isBuffering).toBe(false);
   });
 
   test.each(["TvChannel", "Program"])(
@@ -1529,7 +1558,6 @@ describe("direct player stop report", () => {
       await announceTracks();
       const source = mockPlayerProps?.source;
       expect(source?.startPosition).toBe(1158);
-      expect(mockPlayer.seekTo).toHaveBeenCalledWith(1158);
 
       await tick(1200);
       const written = mockRouter.setParams.mock.calls.at(-1)?.[0];
@@ -1556,7 +1584,7 @@ describe("direct player stop report", () => {
           12_000_000_000,
         );
         await announceTracks();
-        expect(mockPlayer.seekTo).toHaveBeenCalledTimes(1);
+        expect(mockPlayer.seekTo).not.toHaveBeenCalled();
         await waitFor(() => expect(startReports()).toHaveLength(2));
         expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
           12_000_000_000,

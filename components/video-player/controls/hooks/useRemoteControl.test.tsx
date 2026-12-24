@@ -85,38 +85,39 @@ describe("pressing back with the controls visible", () => {
   });
 });
 
+const renderRemote = async (initial: {
+  showControls: boolean;
+  disableSeeking: boolean;
+}) => {
+  const calls = {
+    togglePlay: jest.fn(),
+    onInteraction: jest.fn(),
+    onSeekLeft: jest.fn(),
+    onSeekRight: jest.fn(),
+    onMinimalSeekLeft: jest.fn(),
+    onMinimalSeekRight: jest.fn(),
+    onLongSeekLeftStart: jest.fn(),
+    onLongSeekRightStart: jest.fn(),
+    onLongSeekStop: jest.fn(),
+    onVerticalDpad: jest.fn(),
+  };
+  const { rerender } = await renderHook(
+    (props: typeof initial) =>
+      useRemoteControl({
+        ...props,
+        ...calls,
+        toggleControls: jest.fn(),
+        isProgressBarFocused: true,
+      }),
+    { initialProps: initial },
+  );
+  return { calls, rerender };
+};
+const press = (eventType: string, eventKeyAction = 1) =>
+  mockRemote({ eventType, eventKeyAction } as TVRemoteKeyEvent);
+
 // A sheet is a route above the player, and the remote's events reach both.
 describe("with a sheet open over the player", () => {
-  const renderRemote = async (initial: {
-    showControls: boolean;
-    disableSeeking: boolean;
-  }) => {
-    const calls = {
-      togglePlay: jest.fn(),
-      onInteraction: jest.fn(),
-      onSeekLeft: jest.fn(),
-      onSeekRight: jest.fn(),
-      onMinimalSeekLeft: jest.fn(),
-      onMinimalSeekRight: jest.fn(),
-      onLongSeekLeftStart: jest.fn(),
-      onLongSeekRightStart: jest.fn(),
-      onLongSeekStop: jest.fn(),
-      onVerticalDpad: jest.fn(),
-    };
-    const { rerender } = await renderHook(
-      (props: typeof initial) =>
-        useRemoteControl({
-          ...props,
-          ...calls,
-          toggleControls: jest.fn(),
-          isProgressBarFocused: true,
-        }),
-      { initialProps: initial },
-    );
-    return { calls, rerender };
-  };
-  const press = (eventType: string, eventKeyAction = 1) =>
-    mockRemote({ eventType, eventKeyAction } as TVRemoteKeyEvent);
   const pressEveryArrow = () => {
     for (const arrow of ["left", "right", "up", "down"]) press(arrow);
     press("longLeft", 0);
@@ -195,5 +196,68 @@ describe("with a sheet open over the player", () => {
     expect(calls.onMinimalSeekLeft).toHaveBeenCalledTimes(1);
     expect(calls.onLongSeekRightStart).toHaveBeenCalledTimes(1);
     expect(calls.onLongSeekStop).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Android keeps one long press state for every arrow. Releasing a second arrow
+// resets it, so the held one is then released as a short press.
+describe("tapping a second arrow while one is held", () => {
+  const holds = [
+    { held: "left", long: "longLeft", start: "onLongSeekLeftStart" },
+    { held: "right", long: "longRight", start: "onLongSeekRightStart" },
+  ] as const;
+  const cases = holds.flatMap((hold) =>
+    [true, false].map((showControls) => ({ ...hold, showControls })),
+  );
+
+  test.each(cases)(
+    "releasing $held stops the seek without another jump, controls shown: $showControls",
+    async ({ held, long, start, showControls }) => {
+      const { calls } = await renderRemote({
+        showControls,
+        disableSeeking: false,
+      });
+      calls.onLongSeekStop.mockClear();
+
+      press(long, 0);
+      press("longUp");
+      press(held);
+
+      expect(calls[start]).toHaveBeenCalledTimes(1);
+      expect(calls.onLongSeekStop).toHaveBeenCalledTimes(1);
+      expect(calls.onMinimalSeekLeft).not.toHaveBeenCalled();
+      expect(calls.onMinimalSeekRight).not.toHaveBeenCalled();
+      expect(calls.onSeekLeft).not.toHaveBeenCalled();
+      expect(calls.onSeekRight).not.toHaveBeenCalled();
+    },
+  );
+
+  test("the next short press seeks again", async () => {
+    const { calls } = await renderRemote({
+      showControls: false,
+      disableSeeking: false,
+    });
+    press("longLeft", 0);
+    press("longUp");
+    press("left");
+
+    press("left");
+
+    expect(calls.onMinimalSeekLeft).toHaveBeenCalledTimes(1);
+  });
+
+  test("a hold a sheet cut short does not swallow the first press after it", async () => {
+    const { calls, rerender } = await renderRemote({
+      showControls: false,
+      disableSeeking: false,
+    });
+    press("longLeft", 0);
+    await rerender({ showControls: false, disableSeeking: true });
+    press("longLeft", 1);
+    await rerender({ showControls: false, disableSeeking: false });
+
+    press("left");
+
+    expect(calls.onMinimalSeekLeft).toHaveBeenCalledTimes(1);
   });
 });
