@@ -8,10 +8,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
+import type { GridRetry } from "@/components/library/GridRetry";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -444,8 +445,10 @@ test("offers a phone grid's next page again when it failed", async () => {
   const library = movies(19, () => ({}));
   const api = makeApi();
   let isDown = true;
-  api.mock.onGet(/\/Items\?/).reply(({ url }) => {
+  const held: (() => void)[] = [];
+  api.mock.onGet(/\/Items\?/).reply(async ({ url }) => {
     const start = Number(new URL(url!).searchParams.get("startIndex"));
+    if (!isDown) await new Promise<void>((resolve) => held.push(resolve));
     return start > 0 && isDown
       ? [502]
       : [
@@ -465,10 +468,17 @@ test("offers a phone grid's next page again when it failed", async () => {
   await waitFor(() => expect(list()?.ListFooterComponent).toBeTruthy());
 
   isDown = false;
-  const footer = list()?.ListFooterComponent as ReactElement<{
-    onRetry: () => void;
-  }>;
-  await act(async () => footer.props.onRetry());
+  const footer = () =>
+    list()?.ListFooterComponent as ReactElement<
+      ComponentProps<typeof GridRetry>
+    >;
+  expect(footer().props.isRetrying).toBe(false);
+  await act(async () => footer().props.onRetry());
+  // Shown at work, and not started over by another tap.
+  expect(footer().props.isRetrying).toBe(true);
+  await act(async () => footer().props.onRetry());
+  expect(held).toHaveLength(1);
+  await act(async () => held[0]());
   await waitFor(() => expect(list()?.data?.at(-1)?.id).toBe("item-18"));
   expect(list()?.ListFooterComponent).toBeUndefined();
 });

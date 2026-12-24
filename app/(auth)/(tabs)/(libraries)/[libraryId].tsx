@@ -1055,7 +1055,10 @@ const LibraryPage = () => {
         onEndReachedThreshold={1}
         ListFooterComponent={
           isFetchNextPageError ? (
-            <GridRetry onRetry={() => void fetchNextPage()} />
+            <GridRetry
+              isRetrying={isFetchingNextPage}
+              onRetry={() => void fetchNextPage({ cancelRefetch: false })}
+            />
           ) : undefined
         }
         ListHeaderComponent={

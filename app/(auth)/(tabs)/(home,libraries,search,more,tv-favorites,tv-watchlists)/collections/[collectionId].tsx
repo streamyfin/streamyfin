@@ -446,7 +446,10 @@ const page: React.FC = () => {
         onEndReachedThreshold={0.5}
         ListFooterComponent={
           isFetchNextPageError ? (
-            <GridRetry onRetry={() => void fetchNextPage()} />
+            <GridRetry
+              isRetrying={isFetchingNextPage}
+              onRetry={() => void fetchNextPage({ cancelRefetch: false })}
+            />
           ) : undefined
         }
         ListHeaderComponent={ListHeaderComponent}
