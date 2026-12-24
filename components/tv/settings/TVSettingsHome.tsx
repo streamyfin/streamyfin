@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import type { TFunction } from "i18next";
 import { useAtomValue } from "jotai";
 import { Fragment } from "react";
@@ -51,6 +52,15 @@ const contentsOf = (
 };
 
 /**
+ * Applies the Jellyfin profile as it mounts: a language changed on the phone
+ * holds on the TV without opening the page of the languages.
+ */
+const ProfileReader = () => {
+  useMediaPreferences();
+  return null;
+};
+
+/**
  * The root of the TV's Settings tab: the account under the user's name, then
  * the pages of the layout by section. The panel lists what the page under the
  * focus holds. No row asks for the focus as it mounts: a tab root leaves it on
@@ -62,9 +72,9 @@ export const TVSettingsHome = () => {
   const user = useAtomValue(userAtom);
   const { available: syncPlay } = useSyncPlay();
   const rowsList = useTVRowsList();
-  // Only for what it does as it mounts: a language changed on the phone holds
-  // on the TV without opening the page of the languages.
-  useMediaPreferences();
+  // The native tabs mount this root at launch and keep it: only the focus says
+  // the tab was opened.
+  const isFocused = useIsFocused();
   // The server's version changes the choices of a row, never which rows show.
   const context = useRowContext({ syncPlay, serverVersion: null });
   const shown = new Set(
@@ -90,6 +100,7 @@ export const TVSettingsHome = () => {
 
   return (
     <TVSettingsSplit initial={{ title: t("home.settings.settings_title") }}>
+      {isFocused && <ProfileReader />}
       <ScrollView {...rowsList}>
         {link(SETTINGS_LAYOUT.account, user?.Name ?? undefined)}
         {SETTINGS_LAYOUT.sections.map((section) => {

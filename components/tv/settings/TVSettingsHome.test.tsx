@@ -40,7 +40,7 @@ jest.mock("@/utils/atoms/api", () => ({
 }));
 // The real one loads the native download module.
 jest.mock("@/providers/JellyfinProvider", () => require("@/utils/atoms/api"));
-const mockProfile = { Id: "user-1", Configuration: {} as UserConfiguration };
+let mockProfile = { Id: "user-1", Configuration: {} as UserConfiguration };
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   ...jest.requireActual("@jellyfin/sdk/lib/utils/api"),
   getUserApi: () => ({ getCurrentUser: async () => ({ data: mockProfile }) }),
@@ -62,6 +62,7 @@ jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual("react");
   return {
     ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+    useIsFocused: () => mockFocused,
     useFocusEffect: (effect: React.EffectCallback) => {
       const focused = mockFocused;
       useEffect(() => (focused ? effect() : undefined), [effect, focused]);
@@ -93,7 +94,7 @@ beforeEach(() => {
   clearMmkv();
   mockSyncPlay = false;
   mockFocused = true;
-  mockProfile.Configuration = {};
+  mockProfile = { Id: "user-1", Configuration: {} };
   mockRequestTVFocus.mockReset();
   store.set(settingsAtom, { ...defaultValues });
 });
@@ -187,6 +188,26 @@ describe("the root of the TV settings", () => {
   it("applies the languages of the Jellyfin profile as it opens", async () => {
     mockProfile.Configuration = { SubtitleLanguagePreference: "fra" };
     await show();
+    await waitFor(() =>
+      expect(
+        store.get(settingsAtom)?.defaultSubtitleLanguage
+          ?.ThreeLetterISOLanguageName,
+      ).toBe("fra"),
+    );
+  });
+
+  // The native tabs mount every root at launch, well before it is opened.
+  it("applies the ones changed since the app started, once it is opened", async () => {
+    mockFocused = false;
+    const { rerender } = await show();
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)));
+    mockProfile = {
+      Id: "user-1",
+      Configuration: { SubtitleLanguagePreference: "fra" },
+    };
+
+    mockFocused = true;
+    await rerender(<Root />);
     await waitFor(() =>
       expect(
         store.get(settingsAtom)?.defaultSubtitleLanguage
