@@ -1,3 +1,6 @@
+import { Platform } from "react-native";
+import { announcePageFromOutside } from "@/utils/pageFromOutside";
+
 /**
  * The link Android opens the app with when the music notification, or the
  * system media controls, are tapped: react-native-track-player gives it to its
@@ -5,6 +8,9 @@
  * its host as a one-word path, which the library route takes as a library id.
  */
 const MUSIC_PLAYER_LINK = /^trackplayer:/i;
+
+/** A link that names no page. */
+const BARE_LINK = /^[a-z][a-z\d+.-]*:\/*$/i;
 
 /**
  * What Expo Router does with a link the system opens the app with
@@ -14,6 +20,7 @@ const MUSIC_PLAYER_LINK = /^trackplayer:/i;
  */
 export const redirectSystemPath = ({
   path,
+  initial,
 }: {
   path: string;
   initial: boolean;
@@ -21,5 +28,10 @@ export const redirectSystemPath = ({
   // The notification only brings the app back: the player it stands for is
   // the mini player's to open.
   if (MUSIC_PLAYER_LINK.test(path)) return null;
+  // The router takes the Classic player's page out by itself for a link; the
+  // native player is over the app, where the router cannot reach it.
+  if (!initial && !Platform.isTV && !BARE_LINK.test(path)) {
+    void announcePageFromOutside();
+  }
   return path;
 };

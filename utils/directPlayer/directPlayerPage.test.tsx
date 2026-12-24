@@ -37,6 +37,7 @@ import {
 } from "@/test-utils/reanimated";
 import { VideoPlayer } from "@/utils/atoms/settings";
 import { markExpectedError } from "@/utils/errors";
+import { announcePageFromOutside } from "@/utils/pageFromOutside";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
 jest.mock(
@@ -86,6 +87,7 @@ const mockUpdateDownload = jest.fn();
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
   stopPictureInPicture: jest.fn(async () => {}),
+  isPictureInPictureActive: jest.fn(async () => false),
   // A new list on each call, as the native bridge hands one.
   getAudioTracks: jest.fn(async () => [...mockAudioTracks]),
   setAudioTrack: jest.fn(async () => {}),
@@ -1284,6 +1286,131 @@ describe("direct player stop report", () => {
         >[0]);
       });
     };
+
+    // The router takes the page out, and its removal is what stops the film:
+    // stopping here too would report it twice.
+    test("asks to leave before a page opened by a link or a notification", async () => {
+      await openPlayer();
+      const leaving = announcePageFromOutside();
+
+      expect(leaving).toBeInstanceOf(Promise);
+      expect(stopReports()).toHaveLength(0);
+
+      await leavePlayer();
+      await screen.unmount();
+      await expect(leaving).resolves.toBeUndefined();
+    });
+
+    describe("when a notification is tapped", () => {
+      let now = 0;
+      let clock: jest.SpyInstance;
+      /** Whether Android really shows the window. */
+      let windowOpen = false;
+      beforeEach(() => {
+        now = Date.now();
+        clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+        windowOpen = false;
+        mockPlayer.isPictureInPictureActive.mockImplementation(
+          async () => windowOpen,
+        );
+      });
+      afterEach(() => {
+        clock.mockRestore();
+        mockPlayer.isPictureInPictureActive.mockImplementation(
+          async () => false,
+        );
+      });
+
+      /** The film plays on for a while, telling its position. */
+      const playOn = async (ms: number) => {
+        now += ms;
+        await act(async () => {
+          await mockPlayerProps?.onProgress?.(progressEvent(30));
+        });
+      };
+
+      // The view tells a window on every pause of a playing film, before it
+      // knows, and takes it back later: at once when the tap brings the
+      // activity back, after 2.5 s when Home opened no window. The tap is
+      // heard before or after that second word.
+      test.each([270, 2_400])(
+        "leaves when the window told %i ms before never opened",
+        async (ms) => {
+          await openPlayer();
+          await enterPictureInPicture();
+          await playOn(ms);
+          expect(announcePageFromOutside()).not.toBeNull();
+          await enterPictureInPicture(false);
+          expect(announcePageFromOutside()).not.toBeNull();
+        },
+      );
+
+      // Android says the window is there a moment after the activity paused.
+      const openWindow = async () => {
+        await enterPictureInPicture();
+        windowOpen = true;
+        await playOn(1_000);
+      };
+
+      test("stays in a window that is open", async () => {
+        await openPlayer();
+        await openWindow();
+        expect(announcePageFromOutside()).toBeNull();
+      });
+
+      // A film that is loading, or paused from the window, tells no position.
+      test("stays in a window that opened while the film was still", async () => {
+        await openPlayer();
+        await enterPictureInPicture();
+        windowOpen = true;
+        await act(async () => {
+          fireEvent(screen.getByTestId("mpv-view"), "layout");
+        });
+        expect(announcePageFromOutside()).toBeNull();
+      });
+
+      // The same tap brings the app back to full screen.
+      test("stays when the tap closed the window before it was heard", async () => {
+        await openPlayer();
+        await openWindow();
+        windowOpen = false;
+        await enterPictureInPicture(false);
+        now += 300;
+        expect(announcePageFromOutside()).toBeNull();
+      });
+
+      test("leaves once the window has been closed for a while", async () => {
+        await openPlayer();
+        await openWindow();
+        windowOpen = false;
+        await enterPictureInPicture(false);
+        now += 5_000;
+        expect(announcePageFromOutside()).not.toBeNull();
+      });
+
+      // iOS tells a window only once it is there, and no tap closes it.
+      test("goes by what iOS says at once", async () => {
+        stubReactNative({ OS: "ios" });
+        await openPlayer();
+        await enterPictureInPicture();
+        expect(announcePageFromOutside()).toBeNull();
+        await enterPictureInPicture(false);
+        expect(announcePageFromOutside()).not.toBeNull();
+      });
+    });
+
+    test("stays for that page when another screen already covers it", async () => {
+      const navigation = jest
+        .requireMock("expo-router/react-navigation")
+        .useNavigation();
+      const isFocused = jest
+        .spyOn(navigation, "isFocused")
+        .mockReturnValue(false);
+      await openPlayer();
+
+      expect(announcePageFromOutside()).toBeNull();
+      isFocused.mockRestore();
+    });
 
     // Android suspends the report timeout while the activity is paused.
     test.each(["Start", "progress"])(

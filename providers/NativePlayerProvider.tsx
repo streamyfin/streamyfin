@@ -197,6 +197,7 @@ import {
 import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBuffering";
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { onPageFromOutside } from "@/utils/pageFromOutside";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import {
   fetchAndParseSegments,
@@ -697,6 +698,9 @@ const NativePlayerProviderInner: React.FC<{
   // round trip, so overlapping play requests (double-fired next-episode, WS
   // Play mid-swap, fast taps) can interleave — only the newest may commit.
   const playRequestTokenRef = useRef(0);
+  // The token of the streamed play asked for and not up yet: a SyncPlay group
+  // waits for it, until a Stop or another play takes the token.
+  const pendingPlayRef = useRef<number | null>(null);
   const [activeSession, setActiveSession] = useState<Pick<
     NativeSession,
     "item" | "offline"
@@ -1928,7 +1932,8 @@ const NativePlayerProviderInner: React.FC<{
         clearSubtitlePrefetchCache();
         warmedSubtitleItemIdsRef.current.clear();
       }
-      return beginSession(req, {
+      const lastToken = playRequestTokenRef.current;
+      const opening = beginSession(req, {
         item: options?.item,
         replace: sessionRef.current !== null,
         remotePlay: options?.remotePlay,
@@ -1936,6 +1941,16 @@ const NativePlayerProviderInner: React.FC<{
         audioOverride: req.audioIndex !== undefined,
         opensPlayer: !options?.staysInWindow,
       });
+      // Taken before beginSession first waits, unless it refused the play.
+      const token = playRequestTokenRef.current;
+      const pending = !req.offline && token !== lastToken;
+      if (pending) pendingPlayRef.current = token;
+      try {
+        return await opening;
+      } finally {
+        if (pending && pendingPlayRef.current === token)
+          pendingPlayRef.current = null;
+      }
     },
     [beginSession],
   );
@@ -1956,6 +1971,29 @@ const NativePlayerProviderInner: React.FC<{
       void syncRef.current.stopWatching().catch(() => {});
     await dismissNativePlayer();
   }, []);
+
+  // The player is over the app: a page opened by a link or a notification would
+  // be drawn under the film, which played on.
+  useEffect(
+    () =>
+      onPageFromOutside(() => {
+        if (nativePipRef.current) return false;
+        const playPending =
+          pendingPlayRef.current === playRequestTokenRef.current;
+        // A play still on its way would open over the page.
+        ++playRequestTokenRef.current;
+        // A group waits for a film on its way as for one on screen. With
+        // neither, it goes on: its next film still opens here.
+        if (syncRef.current.enabled && (sessionRef.current || playPending))
+          void syncRef.current.stopWatching().catch(() => {});
+        // The native dismiss closes the Cast remote too, which is not a film
+        // playing here.
+        if (!sessionRef.current) return false;
+        void dismissNativePlayer();
+        return false;
+      }),
+    [],
+  );
 
   /**
    * Same-item stream re-negotiation (tracks/bitrate), resuming in place.

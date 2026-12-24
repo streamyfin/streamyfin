@@ -113,6 +113,21 @@ export const NATIVE_PLAYER_CLOSE_WAIT_MS = 2_000;
 export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 
 /**
+ * How long, in ms, a page opened from a notification waits for the Classic
+ * player's page to be gone. Pushed before that, it is lost with the player,
+ * whose removal is held until it has stopped. Past this it opens anyway: a tap
+ * that does nothing is worse than a page over the film.
+ */
+export const PLAYER_PAGE_LEAVE_WAIT_MS = 2_000;
+
+/**
+ * How long, in ms, a picture in picture window that has closed still counts
+ * for a tapped notification. On Android the tap itself brings the app back to
+ * full screen, and is heard before or after the window is told closed.
+ */
+export const PICTURE_IN_PICTURE_TAP_GRACE_MS = 1_000;
+
+/**
  * Where the subtitle prefetch keeps its files under Paths.cache (emptied for
  * every new player), and how long after a cancelled transfer its staging file
  * is swept once more.
