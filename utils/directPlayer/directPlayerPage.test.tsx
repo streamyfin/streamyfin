@@ -16,7 +16,7 @@ import { Alert, AppState, StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
-import MockPhoneMenu from "@/components/video-player/controls/dropdown/DropdownView";
+import DropdownView from "@/components/video-player/controls/dropdown/DropdownView";
 import type { Track } from "@/components/video-player/controls/types";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
@@ -130,9 +130,7 @@ type ControlsProps = {
 };
 let mockControlsProps: ControlsProps | null = null;
 let mockSubtitleTracks: Track[] | null = null;
-/** Set to have the phone controls show their real playback menu. */
-let mockShowPhoneMenu = false;
-/** The sections of that menu, as last rendered. */
+/** The sections of the phone's playback menu, as last rendered. */
 let mockPhoneMenuGroups: OptionGroup[] = [];
 /** What the page does when the seeking flag changes, to run by hand: the
  * reaction itself lives on the UI thread, which a spec does not have. */
@@ -358,7 +356,7 @@ jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
 jest.mock("@/components/video-player/controls/Controls", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
-    return mockShowPhoneMenu ? <MockPhoneMenu /> : null;
+    return null;
   },
 }));
 jest.mock("@/components/PlatformDropdown", () => ({
@@ -1554,7 +1552,14 @@ describe("direct player stop report", () => {
   // the beginning asked the server for 0 again.
   describe("on a phone, where the menu re-negotiates the stream", () => {
     beforeEach(() => {
-      mockShowPhoneMenu = true;
+      // The phone controls show their real playback menu here.
+      const phoneControls = jest.requireMock<{
+        Controls: (props: ControlsProps) => React.ReactNode;
+      }>("@/components/video-player/controls/Controls");
+      jest.spyOn(phoneControls, "Controls").mockImplementation((props) => {
+        mockControlsProps = props;
+        return <DropdownView />;
+      });
       mockSettings.subtitleSize = 1;
       mockTranscodingUrl = "/videos/item-1/master.m3u8";
       mockMediaStreams = [
@@ -1572,7 +1577,6 @@ describe("direct player stop report", () => {
     });
 
     afterEach(() => {
-      mockShowPhoneMenu = false;
       mockPhoneMenuGroups = [];
       delete mockSettings.subtitleSize;
       mockParams.playbackPosition = String(RESUME_TICKS);
