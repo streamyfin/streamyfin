@@ -94,13 +94,17 @@ export const makeItemsServer = (
     };
     seen.push(request);
     if (gate && isHeld(request.params)) {
-      const cancelled = new Promise<never>((_, reject) =>
-        config.signal?.addEventListener?.("abort", () => {
+      let cancel = () => {};
+      const cancelled = new Promise<never>((_, reject) => {
+        cancel = () => {
           request.aborted = true;
           reject(new CanceledError());
-        }),
-      );
+        };
+      });
+      config.signal?.addEventListener?.("abort", cancel);
       await Promise.race([gate, cancelled]);
+      // Answered from here on: a later cancel is not this request's.
+      config.signal?.removeEventListener?.("abort", cancel);
     }
     if (fails?.(request.params)) {
       fails = undefined;
