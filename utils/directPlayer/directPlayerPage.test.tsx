@@ -25,6 +25,7 @@ import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import type {
   MpvAudioTrack,
+  MpvOnPlaybackStateChangePayload,
   MpvPlayerViewProps,
   MpvSubtitleTrack,
 } from "@/modules";
@@ -63,6 +64,7 @@ const mockParams = {
   playbackPosition: String(RESUME_TICKS),
   subtitleDelay: "",
   subtitlePath: "",
+  paused: "",
 };
 type MockRemoval = (options: {
   data: { action: { type: string } };
@@ -524,6 +526,19 @@ const tick = async (position: number) => {
   });
 };
 
+/** What the native view sends of its state. */
+const announceState = async (state: MpvOnPlaybackStateChangePayload) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent: state,
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+const announcePaused = () =>
+  announceState({ isPaused: true, isPlaying: false });
+
 /**
  * The ticks MPV sent while the JS thread was held up, handled back to back
  * once it is free: none of them sees what the one before wrote to a shared
@@ -782,6 +797,56 @@ describe("direct player stop report", () => {
       await screen.unmount();
       store.set(apiAtom, api);
       mockStreamHold.release?.();
+    }
+  });
+
+  describe("when a network change replaces the API", () => {
+    const changeApi = async () => {
+      const mounts = mockPlayerMounts;
+      await act(async () => getDefaultStore().set(apiAtom, new Proxy(api, {})));
+      await waitFor(() => expect(mockPlayerMounts).toBe(mounts + 1));
+    };
+
+    afterEach(async () => {
+      await screen.unmount();
+      getDefaultStore().set(apiAtom, api);
+      mockParams.paused = "";
+    });
+
+    test("a paused film stays paused", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await announcePaused();
+      await changeApi();
+
+      expect(mockPlayerProps?.source?.autoplay).toBe(false);
+    });
+
+    // Its route still says paused: that was for its first stream.
+    test("a film that opened paused and plays since goes on playing", async () => {
+      mockParams.paused = "true";
+      await openPlayer();
+      await announceState({ isReadyToSeek: true });
+      await act(async () => mockSocketCommands.togglePlay?.());
+      await announcePlaying();
+      await changeApi();
+
+      expect(mockPlayerProps?.source?.autoplay).toBe(true);
+    });
+  });
+
+  test("plays the next item after a paused one", async () => {
+    await openPlayer();
+    await announcePlaying();
+    await announcePaused();
+    mockParams.itemId = "item-2";
+    try {
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+
+      expect(mockPlayerProps?.source?.autoplay).toBe(true);
+    } finally {
+      mockParams.itemId = "item-1";
     }
   });
 
@@ -1628,6 +1693,71 @@ describe("direct player stop report", () => {
 
       expect(restartPosition()).toBe("12000000000");
     });
+
+    describe.each([
+      ["quality", () => mockControlsProps?.onBitrateChange?.(4_000_000)],
+      [
+        "transcoded audio track",
+        () => mockControlsProps?.onAudioIndexChange?.(2),
+      ],
+      [
+        "burned in subtitle",
+        () => mockControlsProps?.onSubtitleIndexChange?.(3),
+      ],
+    ])("a %s change", (_change, reload) => {
+      beforeEach(() => {
+        mockTranscodingUrl = "/videos/item-1/master.m3u8";
+        mockMediaStreams = [
+          {
+            Type: "Subtitle",
+            Index: 3,
+            Codec: "PGSSUB",
+            DeliveryMethod: "Encode",
+            IsTextSubtitleStream: false,
+          },
+        ];
+      });
+
+      test("asks for a paused film to stay paused", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await announcePaused();
+        await act(async () => reload());
+
+        expect(restartParam("paused")).toBe("true");
+      });
+
+      test("asks for nothing of the kind while the film plays or loads", async () => {
+        await openPlayer();
+        await act(async () => reload());
+        await announcePlaying();
+        await act(async () => reload());
+
+        expect(
+          mockRouter.replace.mock.calls.map(([href]) =>
+            String(href).includes("paused"),
+          ),
+        ).toEqual([false, false]);
+      });
+    });
+
+    test("a paused film stays paused through a subtitle refresh", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await announcePaused();
+      mockStreamHold.held = true;
+      let refreshing: Promise<unknown> | undefined;
+      await act(async () => {
+        refreshing = mockControlsProps?.onRefreshSubtitleTracks?.();
+      });
+      await act(async () => {
+        mockStreamHold.release?.();
+        await refreshing;
+      });
+
+      expect(mockPlayerMounts).toBe(2);
+      expect(mockPlayerProps?.source?.autoplay).toBe(false);
+    });
   });
 
   // The phone menu took the position from the route, which is where the video
@@ -1664,6 +1794,7 @@ describe("direct player stop report", () => {
       delete mockSettings.subtitleSize;
       mockParams.playbackPosition = String(RESUME_TICKS);
       mockParams.bitrateValue = "";
+      mockParams.paused = "";
     });
 
     /** Opens the player and has mpv list the tracks the menu offers. */
@@ -1748,6 +1879,7 @@ describe("direct player stop report", () => {
     const followRestart = async () => {
       mockParams.playbackPosition = restartPosition() ?? "";
       mockParams.bitrateValue = restartParam("bitrateValue") ?? "";
+      mockParams.paused = restartParam("paused") ?? "";
       mockRouter.replace.mockClear();
       await screen.unmount();
       await waitFor(() => expect(stopReports()).toHaveLength(1));
@@ -1765,6 +1897,144 @@ describe("direct player stop report", () => {
       await pickInMenu("quality", "8000000");
 
       expect(restartPosition()).toBe("110000000");
+    });
+
+    test.each([
+      ["quality", "quality", "4000000"],
+      ["transcoded audio track", "audio", "2"],
+      ["burned in subtitle", "subtitles", "3"],
+    ])(
+      "keeps a paused video paused through a %s change",
+      async (_change, section, value) => {
+        await openWithMenu();
+        await announcePlaying();
+        await tick(1200);
+        await announcePaused();
+        await pickInMenu(section, value);
+        await followRestart();
+
+        expect(mockPlayerProps?.source).toMatchObject({
+          autoplay: false,
+          startPosition: 1200,
+        });
+      },
+    );
+
+    test.each([
+      ["plays", announcePlaying],
+      ["is still loading", async () => {}],
+      [
+        "plays again after a pause",
+        async () => {
+          await announcePaused();
+          await announcePlaying();
+        },
+      ],
+    ])("goes on playing when the video %s", async (_state, reachState) => {
+      await openWithMenu();
+      await reachState();
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+
+      expect(mockPlayerProps?.source?.autoplay).toBe(true);
+      expect(JSON.parse(startReports()[1].data).IsPaused).toBe(false);
+    });
+
+    describe("once a paused video has its new quality", () => {
+      const loaderShown = () => screen.queryByTestId("loader") !== null;
+
+      beforeEach(async () => {
+        const loader = jest.requireMock<{ Loader: () => React.ReactNode }>(
+          "@/components/Loader",
+        );
+        jest
+          .spyOn(loader, "Loader")
+          .mockImplementation(() => <View testID='loader' />);
+        await openWithMenu();
+        await announcePlaying();
+        await tick(1200);
+        await announcePaused();
+        mockReportProgress.mockClear();
+        await pickInMenu("quality", "4000000");
+        await followRestart();
+      });
+
+      // mpv starts unpaused, and says so before the pause it opens with.
+      const openFile = async () => {
+        await announcePlaying();
+        await announcePaused();
+        await announceState({ isReadyToSeek: true });
+        await announceState({ isLoading: false });
+        await tick(1200);
+      };
+
+      test("never tells the server that it plays", async () => {
+        await openFile();
+
+        expect(JSON.parse(startReports()[1].data)).toMatchObject({
+          IsPaused: true,
+          PositionTicks: 12_000_000_000,
+        });
+        await waitFor(() => expect(mockReportProgress).toHaveBeenCalled());
+        expect(
+          mockReportProgress.mock.calls.filter(
+            ([info]) => (info as { IsPaused?: boolean }).IsPaused !== true,
+          ),
+        ).toEqual([]);
+      });
+
+      // Only a "playing" lifted the loader, and none comes here.
+      test("shows the picture once the file is open", async () => {
+        await announcePlaying();
+        await announcePaused();
+        expect(loaderShown()).toBe(true);
+        await announceState({ isReadyToSeek: true });
+
+        expect(loaderShown()).toBe(false);
+      });
+
+      // It goes to the player without the page: only the event tells.
+      test("hears a play from a headset while the file still opens", async () => {
+        await announcePlaying();
+        await announcePaused();
+        await announcePlaying();
+        await announceState({ isReadyToSeek: true });
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBeNull();
+      });
+
+      test("keeps the pause through a second change", async () => {
+        await openFile();
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBe("true");
+      });
+
+      test.each([
+        ["once the file is open", openFile],
+        [
+          "while the file still opens",
+          async () => {
+            await announcePlaying();
+            await announcePaused();
+          },
+        ],
+      ])("plays when asked to %s", async (_when, reachState) => {
+        await reachState();
+        await act(async () => mockSocketCommands.togglePlay?.());
+        await announcePlaying();
+        await announceState({ isReadyToSeek: true });
+
+        expect(mockPlayer.play).toHaveBeenCalled();
+        expect(loaderShown()).toBe(false);
+        await waitFor(() =>
+          expect(mockReportProgress).toHaveBeenLastCalledWith(
+            expect.objectContaining({ IsPaused: false }),
+            expect.anything(),
+          ),
+        );
+      });
     });
 
     // A channel has no position to come back to: it rejoins the live edge.

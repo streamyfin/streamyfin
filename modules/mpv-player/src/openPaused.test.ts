@@ -1,0 +1,38 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (path: string) =>
+  readFileSync(join(__dirname, "..", path), "utf8");
+const section = (source: string, start: string, end: string) =>
+  source.split(start, 2)[1]?.split(end, 1)[0] ?? "";
+
+/**
+ * A film paused when its quality changes comes back with autoplay off. mpv
+ * plays as soon as it starts, so not asking it to play leaves it playing: both
+ * loads have to ask for the pause.
+ */
+describe("a source with autoplay off", () => {
+  test("is paused by the embedded view on Android", () => {
+    const load = section(
+      read("android/src/main/java/expo/modules/mpvplayer/MpvPlayerView.kt"),
+      "private fun loadVideoInternal(",
+      "\n    }\n",
+    );
+
+    expect(load).toMatch(
+      /renderer\?\.load\(config\)[\s\S]*if \(config\.autoplay\) \{\s*play\(\)\s*\} else \{[^}]*renderer\?\.pause\(\)\s*\}/,
+    );
+  });
+
+  test("is paused by the engine on iOS and tvOS", () => {
+    const load = section(
+      read("ios/PlayerEngine.swift"),
+      "\tfunc loadVideo(",
+      "\n\t}\n",
+    );
+
+    expect(load).toMatch(
+      /renderer\?\.load\([\s\S]*if config\.autoplay \{\s*resumePlayback\(\)\s*\} else \{[^}]*pause\(\)\s*\}/,
+    );
+  });
+});

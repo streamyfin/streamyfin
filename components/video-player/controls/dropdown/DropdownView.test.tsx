@@ -43,6 +43,7 @@ jest.mock("../contexts/VideoContext", () => ({
     audioTracks: [{ name: "AAC", index: 1 }],
     getSubtitleDelay: () => mockSubtitleDelay,
     getSessionPositionTicks: () => 0,
+    getIsPaused: () => false,
   }),
 }));
 jest.mock("../contexts/PlayerContext", () => ({

@@ -87,6 +87,11 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import {
+  type PausedRouteParams,
+  pausedQuery,
+  readPaused,
+} from "@/utils/directPlayer/pausedParam";
 import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
@@ -204,6 +209,7 @@ export default function DirectPlayerPage() {
   const isPlayingRef = useRef(false);
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    pausedRef.current = !playing;
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
@@ -269,7 +275,8 @@ export default function DirectPlayerPage() {
       playbackPosition?: string;
       /** The path of the saved subtitle selected for playback. */
       subtitlePath?: string;
-    } & SubtitleDelayRouteParams
+    } & SubtitleDelayRouteParams &
+      PausedRouteParams
   >();
   const {
     itemId,
@@ -281,6 +288,13 @@ export default function DirectPlayerPage() {
     playbackPosition: playbackPositionFromUrl,
     subtitlePath,
   } = routeParams;
+  // Whether the viewer paused this item: a stream asked for again (another
+  // quality or track, a new server address) opens paused then. Not the
+  // opposite of isPlaying, which is false too while the first one loads.
+  const pausedRef = useRef(readPaused(routeParams));
+  const getIsPaused = useCallback(() => pausedRef.current, []);
+  // A stream that opens paused is on its way to mpv, which plays until told.
+  const openingPausedRef = useRef(false);
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
@@ -429,6 +443,8 @@ export default function DirectPlayerPage() {
     if (subtitleDelayRef.current.itemId === itemId) return;
     subtitleDelayRef.current = { itemId, seconds: 0 };
     setSubtitleDelay(0);
+    // Another item plays, whatever the last one was doing.
+    pausedRef.current = false;
   }, [itemId]);
   const getSubtitleDelay = useCallback(
     () =>
@@ -558,6 +574,7 @@ export default function DirectPlayerPage() {
 
   interface Stream {
     startTicks: number;
+    startPaused: boolean;
     mediaSource: MediaSourceInfo;
     sessionId: string;
     url: string;
@@ -786,6 +803,7 @@ export default function DirectPlayerPage() {
           if (item) {
             result = {
               startTicks,
+              startPaused: getIsPaused(),
               mediaSource: downloadedItem.mediaSource,
               sessionId: "",
               url: url,
@@ -875,6 +893,7 @@ export default function DirectPlayerPage() {
           }
           result = {
             startTicks,
+            startPaused: getIsPaused(),
             mediaSource,
             sessionId,
             url,
@@ -882,6 +901,7 @@ export default function DirectPlayerPage() {
           };
         }
         setTracksReady(false);
+        openingPausedRef.current = result?.startPaused ?? false;
         setStream(result);
         setStreamStatus({ isLoading: false, isError: false });
         return result;
@@ -941,11 +961,10 @@ export default function DirectPlayerPage() {
     const start = {
       ...progressInfo,
       // This runs once the stream resolves, before MPV has produced a
-      // frame: the live state still says paused at 0:00. The source is
-      // built with autoplay, so describe the session that is starting
-      // instead, or the dashboard shows "paused at 0:00" until the first
-      // progress tick.
-      IsPaused: false,
+      // frame: the live state still says paused at 0:00. Describe the
+      // session that is starting instead, or the dashboard shows "paused at
+      // 0:00" until the first progress tick.
+      IsPaused: stream.startPaused,
       PositionTicks: stream.startTicks,
     };
     reportQueue
@@ -1385,7 +1404,7 @@ export default function DirectPlayerPage() {
       url: stream.url,
       startPosition: startPos,
       isLive: isLiveTvItem(item),
-      autoplay: true,
+      autoplay: !stream.startPaused,
       initialAudioId,
       // Pass cache/buffer settings from user preferences
       cacheConfig: {
@@ -1449,6 +1468,7 @@ export default function DirectPlayerPage() {
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     stream?.startTicks,
+    stream?.startPaused,
     item?.Type,
     api?.basePath,
     api?.accessToken,
@@ -1496,6 +1516,20 @@ export default function DirectPlayerPage() {
   /** Playback state handler for MPV */
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
+      const { isReadyToSeek } = e.nativeEvent;
+      if (openingPausedRef.current) {
+        // mpv starts unpaused and says so before the pause this stream opens
+        // with reaches it: the server would be told that the film resumed.
+        if (e.nativeEvent.isPlaying) return;
+        // From here on, a "playing" is the viewer's.
+        if (e.nativeEvent.isPaused || isReadyToSeek) {
+          openingPausedRef.current = false;
+        }
+      }
+      // No "playing" lifts the loader of a stream that opens paused: its
+      // picture is there once the file is open.
+      if (isReadyToSeek && stream?.startPaused) setHasPlaybackStarted(true);
+
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
 
       if (playing) {
@@ -1520,7 +1554,7 @@ export default function DirectPlayerPage() {
         setIsBuffering(isLoading);
       }
     },
-    [setPlaying, pauseInactivityTimer, resumeInactivityTimer],
+    [stream, setPlaying, pauseInactivityTimer, resumeInactivityTimer],
   );
 
   const _onPictureInPictureChange = useCallback(
@@ -1612,6 +1646,7 @@ export default function DirectPlayerPage() {
           bitrateValue: effectiveBitrateValue.toString(),
           playbackPosition: getSessionPositionTicks().toString(),
           ...subtitleDelayQuery(getSubtitleDelay()),
+          ...pausedQuery(getIsPaused()),
         }).toString();
         // Destroy the current mpv instance BEFORE navigating, same rationale as
         // goToNextItem/goToPreviousItem: Expo Router briefly holds two players
@@ -1633,6 +1668,7 @@ export default function DirectPlayerPage() {
       router,
       getSessionPositionTicks,
       getSubtitleDelay,
+      getIsPaused,
     ],
   );
 
@@ -1732,6 +1768,7 @@ export default function DirectPlayerPage() {
         bitrateValue: params.bitrateValue ?? effectiveBitrateValue.toString(),
         playbackPosition: getSessionPositionTicks().toString(),
         ...subtitleDelayQuery(getSubtitleDelay()),
+        ...pausedQuery(getIsPaused()),
         ...(params.subtitlePath && { subtitlePath: params.subtitlePath }),
       }).toString();
       // Destroy the current mpv instance before re-navigating, same rationale as
@@ -1749,6 +1786,7 @@ export default function DirectPlayerPage() {
       router,
       getSessionPositionTicks,
       getSubtitleDelay,
+      getIsPaused,
     ],
   );
 
@@ -2215,6 +2253,7 @@ export default function DirectPlayerPage() {
         <VideoProvider
           getSubtitleDelay={getSubtitleDelay}
           getSessionPositionTicks={getSessionPositionTicks}
+          getIsPaused={getIsPaused}
           onTvSubtitleSelect={
             Platform.isTV ? handleTvSubtitleSelection : undefined
           }
