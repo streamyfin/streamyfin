@@ -65,3 +65,9 @@ export const DOWNLOAD_DECISION_CONCURRENCY = 3;
 // How long the download sheet reuses a direct-or-transcode answer: long enough to flip between
 // pickers without asking again, short enough to see a change on the server the next time it opens.
 export const DOWNLOAD_DECISION_STALE_MS = 5 * 60_000;
+
+// Height of the poster staged for the iOS download Live Activity, in points, so the pixels asked
+// for follow the screen. iOS draws a grey box in place of an image taller than 192 points, 384
+// pixels at 2x and 576 at 3x by its log, however small it is drawn. 150 stays under that once
+// rounded up to the next IMAGE_SIZE_STEP_PX, and is sharp at the 90 points it is drawn at.
+export const DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT = 150;
