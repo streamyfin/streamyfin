@@ -116,8 +116,10 @@ beforeEach(() => {
   mock.onPost(/\/Configuration/).reply(
     ({ data }) =>
       new Promise((resolve) => {
+        const writer = userId;
         answer.push((status) => {
-          if (status < 300) profile = JSON.parse(data);
+          // `profile` is the current user's: another one's write is not in it.
+          if (status < 300 && writer === userId) profile = JSON.parse(data);
           resolve([status]);
         });
       }),
@@ -563,7 +565,7 @@ describe("a setting of the Jellyfin profile", () => {
     await other.unmount();
 
     await act(async () => answer[0](204));
-    const again = await open();
+    const again = await reopen();
     expect(shown()).toEqual({
       RememberSubtitleSelections: true,
       RememberAudioSelections: false,
