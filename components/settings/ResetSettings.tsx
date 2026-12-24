@@ -42,8 +42,7 @@ export const ResetPageLink = ({
       toast.error(t("home.settings.reset.profile_left"));
     }
   };
-  const press = () => {
-    const erased = erasedBy(page, writers);
+  const ask = (erased: ReturnType<typeof erasedBy>) => {
     if (erased.length === 0) return resetPage();
     confirm({
       title: t("home.settings.reset.page_confirm_title"),
@@ -52,14 +51,18 @@ export const ResetPageLink = ({
         .join("\n\n"),
       confirmLabel: t("library.filters.reset"),
       longMessage: true,
-      onConfirm: resetPage,
+      onConfirm: () => {
+        // An address saved while the question was open is not in it.
+        const now = erasedBy(page, latest.current);
+        return now.join() === erased.join() ? resetPage() : ask(now);
+      },
     });
   };
 
   return (
     <Pressable
       testID='settings-reset-page'
-      onPress={press}
+      onPress={() => ask(erasedBy(page, writers))}
       disabled={!changed}
       accessibilityRole='button'
       accessibilityState={{ disabled: !changed }}
