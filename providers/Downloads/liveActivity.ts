@@ -3,6 +3,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Directory, File } from "expo-file-system";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
+import { DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT } from "@/constants/Downloads";
 import { BackgroundDownloader } from "@/modules";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
@@ -79,8 +80,8 @@ async function stagePoster(
       item,
       api,
       kind: "poster",
-      width: 300,
-      pixels: true,
+      // By height alone: a width would let a tall poster past what iOS accepts.
+      height: DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT,
     });
     if (!image?.uri) return undefined;
 
