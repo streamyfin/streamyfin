@@ -271,6 +271,8 @@ export const getStreamUrl = async ({
   signal?: AbortSignal;
 }): Promise<{
   url: string | null;
+  /** The server's address of a stream whose `url` is a local resume playlist. */
+  serverUrl?: string;
   sessionId: string | null;
   mediaSource: MediaSourceInfo | undefined;
   requiredHttpHeaders?: Record<string, string>;
@@ -438,6 +440,7 @@ export const getStreamUrl = async ({
 
   return {
     url: resumeUrl ?? url,
+    serverUrl: resumeUrl ? url : undefined,
     sessionId: sessionId || null,
     mediaSource: withoutUndrawableSubtitles(mediaSource, forceOriginal),
     requiredHttpHeaders: mediaSource?.RequiredHttpHeaders as

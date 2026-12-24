@@ -84,6 +84,7 @@ import { resolveTrackIndexes } from "./resolveTrackIndexes";
 
 export interface NativePlayerStreamSeed {
   url: string;
+  serverUrl?: string;
   sessionId: string;
   mediaSource: MediaSourceInfo;
   requiredHttpHeaders?: Record<string, string>;
@@ -625,6 +626,7 @@ export async function buildNativePlayerConfig(params: {
     if (!res?.url || !res.mediaSource || !res.sessionId) return null;
     stream = {
       url: res.url,
+      serverUrl: res.serverUrl,
       sessionId: res.sessionId,
       mediaSource: res.mediaSource,
       requiredHttpHeaders: res.requiredHttpHeaders,
@@ -720,6 +722,7 @@ export async function buildNativePlayerConfig(params: {
   const config: NativePlayerConfig = {
     stream: {
       url: stream.url,
+      serverUrl: stream.serverUrl,
       headers,
       externalSubtitles:
         externalSubs && externalSubs.length > 0 ? externalSubs : undefined,

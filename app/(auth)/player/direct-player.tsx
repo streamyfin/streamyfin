@@ -564,6 +564,7 @@ export default function DirectPlayerPage() {
     mediaSource: MediaSourceInfo;
     sessionId: string;
     url: string;
+    serverUrl?: string;
     requiredHttpHeaders?: Record<string, string>;
   }
 
@@ -861,7 +862,7 @@ export default function DirectPlayerPage() {
             setStreamStatus({ isLoading: false, isError: true });
             return null;
           }
-          const { mediaSource, sessionId, url, requiredHttpHeaders } = res;
+          const { mediaSource, sessionId, url, serverUrl } = res;
 
           if (!sessionId || !mediaSource || !url) {
             logAndCaptureError("Stream response incomplete", null, {
@@ -884,7 +885,8 @@ export default function DirectPlayerPage() {
             mediaSource,
             sessionId,
             url,
-            requiredHttpHeaders,
+            serverUrl,
+            requiredHttpHeaders: res.requiredHttpHeaders,
           };
         }
         setTracksReady(false);
@@ -1399,6 +1401,7 @@ export default function DirectPlayerPage() {
     // Build source config - headers only needed for online streaming
     const source: MpvVideoSource = {
       url: stream.url,
+      serverUrl: stream.serverUrl,
       startPosition: startPos,
       isLive: isLiveTvItem(item),
       autoplay: true,
@@ -1463,6 +1466,7 @@ export default function DirectPlayerPage() {
     return source;
   }, [
     stream?.url,
+    stream?.serverUrl,
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     stream?.startTicks,

@@ -230,6 +230,40 @@ describe("the native player's video output driver", () => {
   });
 });
 
+// Android may clear the local playlist from its cache while the film is paused.
+test("the server's address goes with a local resume playlist, and the play that may be left with the request", async () => {
+  const local = "file:///cache/resume-playlist/session-1/master.m3u8";
+  const serverUrl = `${SERVER}/videos/1/master.m3u8`;
+  jest.mocked(getStreamUrl).mockResolvedValue({
+    url: local,
+    serverUrl,
+    sessionId: "session-1",
+    mediaSource: { Id: "source-1", MediaStreams: [] },
+  } as Awaited<ReturnType<typeof getStreamUrl>>);
+  const { signal } = new AbortController();
+
+  const built = await buildNativePlayerConfig({
+    api,
+    userId: "user-1",
+    settings: {
+      playbackSpeedPerShow: {},
+      playbackSpeedPerMedia: {},
+    } as Settings,
+    req: { itemId: "item-1", offline: false },
+    getDownloadedItemById: () => undefined,
+    strings: {} as NativePlayerStrings,
+    originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
+    qualityLabel: (bitrate: { key: string }) => bitrate.key,
+    item,
+    signal,
+  });
+
+  expect(built?.config.stream).toMatchObject({ url: local, serverUrl });
+  expect(jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0].signal).toBe(signal);
+});
+
 describe("the native player's exit confirmation", () => {
   const confirmExit = async (confirmBeforeStoppingPlayback: boolean) => {
     jest.mocked(getStreamUrl).mockResolvedValue({

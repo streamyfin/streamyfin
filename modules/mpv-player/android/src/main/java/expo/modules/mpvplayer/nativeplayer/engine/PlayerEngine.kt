@@ -7,6 +7,8 @@ package expo.modules.mpvplayer.nativeplayer.engine
  */
 data class VideoLoadConfig(
     val url: String,
+    /** What to load once [url], a local resume playlist, is gone from the cache. Carries a token. */
+    val serverUrl: String? = null,
     val headers: Map<String, String>? = null,
     val externalSubtitles: List<String>? = null,
     val startPosition: Double? = null,

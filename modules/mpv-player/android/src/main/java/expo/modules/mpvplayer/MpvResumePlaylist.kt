@@ -16,6 +16,24 @@ internal fun mpvLoadCommand(url: String, cache: String?): Array<String> {
     return arrayOf("loadfile", url, "replace", "-1", if (cache == "no") start else "$start,cache=yes")
 }
 
+/** Android may have cleared the local playlist from the cache since it was written: the server's plays then. */
+internal fun playlistToLoad(url: String, serverUrl: String?): String {
+    if (serverUrl == null || !isResumePlaylist(url)) return url
+    val master = File(URI(url))
+    return if (master.exists() && master.resolveSibling("main.m3u8").exists()) url else serverUrl
+}
+
+/**
+ * Closes the playlist of the file that has just loaded. The latest load may be a newer one, whose
+ * playlist mpv has yet to open: closed by then, FFmpeg would start it at its first segment.
+ */
+internal fun closeLoadedPlaylist(loads: MpvLoadGenerations, latestUrl: () -> String?) {
+    var loaded: String? = null
+    // The address under the lock, the file outside it: load() waits on the main thread meanwhile.
+    loads.ifCurrent { loaded = latestUrl() }
+    closeResumePlaylist(loaded)
+}
+
 /**
  * Marks the loaded playlist complete: left open, FFmpeg waits for more segments at the end of
  * the film. The older ones go only now, since the film on screen until then could be loaded again.

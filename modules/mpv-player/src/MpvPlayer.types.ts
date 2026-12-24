@@ -56,6 +56,11 @@ export type NativeLogEventPayload = {
 
 export type VideoSource = {
   url: string;
+  /**
+   * Android, for a `url` that is a local resume playlist: what to load once the
+   * file is gone from the cache. Carries a token.
+   */
+  serverUrl?: string;
   headers?: Record<string, string>;
   externalSubtitles?: string[];
   startPosition?: number;

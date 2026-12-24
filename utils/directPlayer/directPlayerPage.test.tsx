@@ -157,6 +157,7 @@ const mockStreamHold: {
   liveStreamId?: string;
   requiredHttpHeaders?: Record<string, string>;
   url?: string;
+  serverUrl?: string;
   remote?: boolean;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
@@ -352,6 +353,7 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
       url:
         mockStreamHold.url ??
         `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      serverUrl: mockStreamHold.serverUrl,
       requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
@@ -571,6 +573,7 @@ describe("direct player stop report", () => {
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.url = undefined;
+    mockStreamHold.serverUrl = undefined;
     mockStreamHold.remote = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
@@ -2270,6 +2273,15 @@ describe("direct player stop report", () => {
       "Accept-Language": "sv",
       Authorization: 'MediaBrowser Token="SECRET_TOKEN"',
     });
+  });
+
+  // Android may clear the file from its cache while the film is paused.
+  test("gives the player the server's address beside a local resume playlist", async () => {
+    mockStreamHold.url = "file:///cache/resume-playlist/s1/master.m3u8";
+    mockStreamHold.serverUrl = "https://jellyfin.example.com/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.serverUrl).toBe(mockStreamHold.serverUrl);
   });
 
   // The file is local, its segments still come from the server.

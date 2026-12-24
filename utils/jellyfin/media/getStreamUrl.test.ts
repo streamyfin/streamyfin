@@ -892,13 +892,22 @@ describe("a converted film resumed partway", () => {
       deviceProfile: {},
       player,
     });
-    return { url: result!.url, asked: api.mock.history.get.length };
+    return {
+      url: result!.url,
+      serverUrl: result!.serverUrl,
+      asked: api.mock.history.get.length,
+    };
   };
 
   afterEach(() => stubReactNative());
 
-  test("opens on a local playlist that starts at the resume point", async () => {
-    expect((await urlFor()).url).toBe(LOCAL);
+  // Android may clear the local playlist from the cache: the player then goes
+  // back to the server's.
+  test("opens on a local playlist that starts at the resume point, the server's kept beside it", async () => {
+    expect(await urlFor()).toMatchObject({
+      url: LOCAL,
+      serverUrl: `${SERVER}${TRANSCODE}`,
+    });
   });
 
   // iOS and Apple TV ship an FFmpeg that seeks to the wrong place in such a

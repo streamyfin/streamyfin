@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer
 
+import expo.modules.mpvplayer.nativeplayer.StreamConfigRecord
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -88,6 +89,68 @@ class MpvResumePlaylistTest {
 
         assertTrue(other.exists())
         assertEquals("#EXTM3U", media.readText())
+    }
+
+    // The next film can be asked for just as this one finishes loading: closed
+    // before mpv opened it, its playlist would start the conversion at 0.
+    @Test
+    fun closesOnlyThePlaylistOfTheFileThatLoaded() {
+        val (first, next) = listOf("first", "next").map { name ->
+            folder.newFolder("resume-playlist", name).resolve("main.m3u8").apply { writeText("#EXTM3U") }
+        }
+        val loads = MpvLoadGenerations()
+        loads.queue(loads.begin(), entryId = 1)
+        loads.onStartFile(1)
+        val generation = loads.begin()
+        val latest = "file://${next.parent}/master.m3u8"
+
+        closeLoadedPlaylist(loads) { latest }
+
+        assertEquals("#EXTM3U", next.readText())
+        assertTrue(first.exists())
+
+        loads.queue(generation, entryId = 2)
+        loads.onStartFile(2)
+        closeLoadedPlaylist(loads) { latest }
+
+        assertEquals("#EXTM3U\n#EXT-X-ENDLIST\n", next.readText())
+    }
+
+    // Android may clear the app's cache while the film is paused, and the player loads it
+    // again after a sleep.
+    @Test
+    fun goesBackToTheServersPlaylistOnceTheLocalOneIsGone() {
+        val server = "https://jellyfin.example.com/videos/1/master.m3u8?ApiKey=a"
+        val film = folder.newFolder("resume-playlist", "s1")
+        val url = "file://${film.path}/master.m3u8"
+        val files = listOf("master.m3u8", "main.m3u8").map { film.resolve(it).apply { writeText("#EXTM3U") } }
+
+        assertEquals(url, playlistToLoad(url, server))
+        for (file in files) {
+            file.delete()
+            assertEquals(server, playlistToLoad(url, server))
+            file.writeText("#EXTM3U")
+        }
+        film.deleteRecursively()
+        assertEquals(server, playlistToLoad(url, server))
+        assertEquals(url, playlistToLoad(url, null))
+    }
+
+    @Test
+    fun loadsAMissingDownloadFromItsOwnAddress() {
+        val download = "file://${folder.root.path}/downloads/gone.mp4"
+
+        assertEquals(download, playlistToLoad(download, "https://jellyfin.example.com/videos/1/master.m3u8"))
+    }
+
+    @Test
+    fun givesThePlayerTheServersAddress() {
+        val stream = StreamConfigRecord().apply {
+            url = local
+            serverUrl = "https://jellyfin.example.com/videos/1/master.m3u8"
+        }
+
+        assertEquals(stream.serverUrl, stream.toVideoLoadConfig()!!.serverUrl)
     }
 
     // mpv's event thread calls this: an error thrown there would take the app down.
