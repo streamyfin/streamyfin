@@ -26,7 +26,7 @@ final class PlayerAudioSession {
 	// never delays the changes playback waits for.
 	private let reads = DispatchQueue(label: "streamyfin.player.audio-session.reads", qos: .userInitiated)
 
-	/// What plays, which sets the session's mode: moviePlayback, default, spokenAudio.
+	/// What plays, which sets the session's mode (`mode(for:)`).
 	enum Purpose { case video, music, spokenAudio }
 
 	private init() {}
@@ -55,9 +55,29 @@ final class PlayerAudioSession {
 	#if !os(macOS)
 	private static func mode(for purpose: Purpose) -> AVAudioSession.Mode {
 		switch purpose {
-		case .video: return .moviePlayback
+		case .video:
+			// The movie mode turns on signal processing that all but cancels the
+			// volume on wired headphones: the system volume moves and the sound
+			// hardly does (EarPods, iOS 27.2.1). tvOS was not tested and keeps it.
+			#if os(tvOS)
+			return .moviePlayback
+			#else
+			return .default
+			#endif
 		case .music: return .default
 		case .spokenAudio: return .spokenAudio
+		}
+	}
+
+	/// For a player that leaves the session to mpv (no background playback):
+	/// mpv keeps its hands off a playback session in another mode, which it takes
+	/// for the host's, and would neither set moviePlayback nor deactivate it at
+	/// the end. The theme music leaves one like that (expo-audio sets no mode).
+	func leaveToMpv() {
+		queue.async {
+			let session = AVAudioSession.sharedInstance()
+			guard session.category == .playback else { return }
+			try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
 		}
 	}
 

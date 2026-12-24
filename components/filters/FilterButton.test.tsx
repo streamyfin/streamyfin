@@ -23,16 +23,19 @@ const renderChip = async (chip: ReactElement) => {
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
     },
   });
-  await render(
-    <QueryClientProvider client={client}>{chip}</QueryClientProvider>,
+  const wrap = (element: ReactElement) => (
+    <QueryClientProvider client={client}>{element}</QueryClientProvider>
   );
+  const view = await render(wrap(chip));
+  return { rerender: (next: ReactElement) => view.rerender(wrap(next)) };
 };
 
 // What the sheet would list once the chip is pressed.
-const offeredOnPress = () => {
-  fireEvent.press(screen.getByText("Audio languages"));
-  // The latest call: a press that came before the options had loaded stays
-  // in the list with the data it had then.
+const offeredOnPress = (title = "Audio languages") => {
+  // Forget earlier presses: a press that opens nothing must read as nothing,
+  // not as the data an earlier press offered.
+  mockShowModal.mockClear();
+  fireEvent.press(screen.getByText(title));
   return mockShowModal.mock.lastCall?.[0].props.data;
 };
 
@@ -79,4 +82,30 @@ test("still loads its options when it is given a query", async () => {
   await waitFor(() => expect(offeredOnPress()).toEqual(["Drama"]));
 
   expect(queryFn).toHaveBeenCalledTimes(1);
+});
+
+test("keeps the options it loaded when its title changes language", async () => {
+  const queryFn = jest.fn().mockResolvedValue(["Drama"]);
+
+  const chip = await renderChip(
+    <FilterButton
+      {...chipProps}
+      queryKey='audioLanguageFilter'
+      queryFn={queryFn}
+    />,
+  );
+  await waitFor(() => expect(offeredOnPress()).toEqual(["Drama"]));
+  // The same chip in Swedish, with no server to ask (airplane mode).
+  const offline = jest.fn().mockRejectedValue(new Error("offline"));
+  await chip.rerender(
+    <FilterButton
+      {...chipProps}
+      title='Ljudspråk'
+      queryKey='audioLanguageFilter'
+      queryFn={offline}
+    />,
+  );
+
+  expect(offeredOnPress("Ljudspråk")).toEqual(["Drama"]);
+  expect(offline).not.toHaveBeenCalled();
 });

@@ -5,6 +5,7 @@ import {
   tvOptionModalAtom,
 } from "@/utils/atoms/tvOptionModal";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 interface ShowOptionsParams<T> {
   title: string;
@@ -29,6 +30,7 @@ export const useTVOptionModal = () => {
         cardHeight: params.cardHeight,
         deferApplyUntilDismissed: params.deferApplyUntilDismissed,
       });
+      armPressedOpener();
       router.push("/(auth)/tv-option-modal");
     },
     [router],
