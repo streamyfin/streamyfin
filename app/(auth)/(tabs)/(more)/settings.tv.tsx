@@ -43,7 +43,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
-import { ANDROID_FOCUS_RESTORE_DELAY_MS } from "@/constants/TVSheet";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -179,9 +179,9 @@ export default function SettingsTV() {
         (hasOtherAccounts ? switchUserRowRef : inactivityRowRef).current,
       );
     };
-    // Android TV refuses the focus while the picker fades out.
+    // Only Android TV drops a request made before the route has left.
     if (Platform.OS === "android") {
-      const timer = setTimeout(restore, ANDROID_FOCUS_RESTORE_DELAY_MS);
+      const timer = setTimeout(restore, TVSheetTiming.focusReturnDelayMs);
       return () => clearTimeout(timer);
     }
     const frame = requestAnimationFrame(restore);

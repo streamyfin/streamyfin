@@ -418,7 +418,30 @@ The JS close handler clears the atom before the pop. On tvOS Menu, unmount clear
 it instead. Settings waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row, or to the Inactivity timeout row once
 "Forgot PIN?" has left nobody to switch to: a disabled row drops the request. Android
-TV also waits for the route to fade out: a request sent earlier is refused.
+TV also waits `TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
+
+---
+
+## Focus Trapping
+
+For modals that should trap focus (prevent navigation outside the modal), use `TVFocusGuideView` with trap props:
+
+```typescript
+import { TVFocusGuideView } from "react-native";
+
+<TVFocusGuideView
+  trapFocusUp
+  trapFocusDown
+  trapFocusLeft
+  trapFocusRight
+>
+  {/* Modal content - focus cannot escape */}
+</TVFocusGuideView>
+```
+
+**Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
+This warning applies to wrappers containing bidirectional guides, while a guide that
+toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ---
 
@@ -453,29 +476,6 @@ to hold a modal route on tvOS: the screen goes away anyway. See
 ### Reference Implementation
 
 See `app/(auth)/tv-library-sheet-modal.tsx` and `app/(auth)/tv-library-list-modal.tsx`.
-
----
-
-## Focus Trapping
-
-For modals that should trap focus (prevent navigation outside the modal), use `TVFocusGuideView` with trap props:
-
-```typescript
-import { TVFocusGuideView } from "react-native";
-
-<TVFocusGuideView
-  trapFocusUp
-  trapFocusDown
-  trapFocusLeft
-  trapFocusRight
->
-  {/* Modal content - focus cannot escape */}
-</TVFocusGuideView>
-```
-
-**Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
-This warning applies to wrappers containing bidirectional guides, while a guide that
-toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ---
 

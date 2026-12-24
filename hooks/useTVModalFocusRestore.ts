@@ -1,7 +1,7 @@
 import { useFocusEffect } from "expo-router";
 import { type ForwardedRef, useCallback, useRef, useState } from "react";
 import { Platform, type ViewInstance } from "react-native";
-import { ANDROID_FOCUS_RESTORE_DELAY_MS } from "@/constants/TVSheet";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 
 /**
@@ -40,7 +40,7 @@ export function useTVModalFocusRestore(
         const timer = setTimeout(() => {
           armed.current = false;
           setRestoreFocus(true);
-        }, ANDROID_FOCUS_RESTORE_DELAY_MS);
+        }, TVSheetTiming.focusReturnDelayMs);
         return () => clearTimeout(timer);
       }
       const frame = requestAnimationFrame(() => {
