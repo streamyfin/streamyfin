@@ -206,6 +206,11 @@ A row of a settings page (`components/tv/settings/rows/TVRow.tsx`) never takes
 `disabled`. Locked or waiting on another setting, it stays reachable and dimmed, its press
 does nothing, and the panel on the left says why.
 
+A row that asks before it acts does so on a page of its own, never through `Alert.alert`:
+`useTVConfirm` opens it with the question, what the yes does and what it runs. "Cancel" has
+the focus, and closing the page gives it back to the row. `Alert.alert` stays for a
+failure, which asks nothing.
+
 A number changes in place with left and right, through `useTVStepKeys`. It listens to the
 `left` and `right` presses only: the Apple TV remote names a swipe `swipeLeft` and
 `swipeRight`, and a thumb moving down a list is never quite vertical. Both platforms send a
