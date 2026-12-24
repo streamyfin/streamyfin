@@ -113,13 +113,20 @@ export function useMediaPreferences(): MediaPreferences {
   const api = useAtomValue(apiAtom);
   const store = useStore();
   const queryClient = useNetworkAwareQueryClient();
+  // What the user changed since this mount: a read of the profile, which may
+  // have left before the change, never puts these back.
+  const changedHere = useRef(new Set<keyof Settings>());
 
   const readProfile = useCallback(async () => {
     if (!api) return;
     const res = await getUserApi(api).getCurrentUser();
     return res.data;
   }, [api]);
-  const { data: user } = useQuery({
+  const {
+    data: user,
+    isFetchedAfterMount,
+    isSuccess: isProfileRead,
+  } = useQuery({
     queryKey: PROFILE_KEY,
     queryFn: readProfile,
     enabled: !!api,
@@ -282,6 +289,9 @@ export function useMediaPreferences(): MediaPreferences {
         }
       }
 
+      for (const key of Object.keys(nextUpdate)) {
+        changedHere.current.add(key as keyof Settings);
+      }
       updateSettings(nextUpdate);
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
@@ -297,8 +307,9 @@ export function useMediaPreferences(): MediaPreferences {
     ],
   );
 
-  // Seed the local copy from the server profile — once per user, not once per
-  // refetch.
+  // Seed the local copy from the server profile — once per user from the cached
+  // profile, once more when the read this mount asked for lands, and not once
+  // per refetch. The cached one may predate a change made on another device.
   //
   // `updateMediaSettings` invalidates ["authUser"], so every edit produces a
   // fresh `user` object moments later. Seeding on that would write the server's
@@ -318,7 +329,8 @@ export function useMediaPreferences(): MediaPreferences {
   // hit the unchanged key, and return before the correction was even evaluated.
   const playDefaultAudioTrackLocked =
     pluginSettings?.playDefaultAudioTrack?.locked;
-  const seededForUserId = useRef<string | null>(null);
+  const isProfileFresh = isFetchedAfterMount && isProfileRead;
+  const seededFrom = useRef<{ userId: string; fresh: boolean } | null>(null);
   const correctedForUserId = useRef<string | null>(null);
   useEffect(() => {
     if (!api || !isReady || !user?.Id) return;
@@ -343,8 +355,10 @@ export function useMediaPreferences(): MediaPreferences {
       config.PlayDefaultAudioTrack === true &&
       !playDefaultAudioTrackLocked;
 
-    if (seededForUserId.current !== user.Id) {
-      seededForUserId.current = user.Id;
+    const seeded = seededFrom.current;
+    if (seeded?.userId !== user.Id || (isProfileFresh && !seeded.fresh)) {
+      if (seeded && seeded.userId !== user.Id) changedHere.current.clear();
+      seededFrom.current = { userId: user.Id, fresh: isProfileFresh };
 
       // Only keys the server actually sent. Spreading an absent field in as
       // `undefined` would blank a perfectly good local value — and a toggle
@@ -382,6 +396,8 @@ export function useMediaPreferences(): MediaPreferences {
         seed.rememberSubtitleSelections = config.RememberSubtitleSelections;
       }
 
+      for (const key of changedHere.current) delete seed[key];
+
       if (Object.keys(seed).length > 0) updateSettings(seed);
     }
 
@@ -410,6 +426,7 @@ export function useMediaPreferences(): MediaPreferences {
   }, [
     api,
     user,
+    isProfileFresh,
     isReady,
     cultures,
     supportsOriginalLanguage,
