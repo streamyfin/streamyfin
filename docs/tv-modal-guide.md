@@ -417,7 +417,8 @@ Select and directional navigation throughout Settings.
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
 it instead. Settings waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row, or to the row after it once "Forgot PIN?"
-has left nobody to switch to: a disabled row drops the request.
+has left nobody to switch to: a disabled row drops the request. Android TV also waits
+for the route to fade out: a request sent earlier is refused.
 
 ---
 

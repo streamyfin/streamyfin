@@ -15,3 +15,10 @@ export const TVSheetTiming = {
   /** Delay before a tab's content mounts, on opening and after a tab switch. */
   tabContentDelayMs: 50,
 } as const;
+
+/**
+ * How long Android TV waits, once JS navigation refocuses the screen below,
+ * before handing the focus back to the control that opened a modal route. It
+ * allows for the native stack's 150 ms fade, during which a request is refused.
+ */
+export const ANDROID_FOCUS_RESTORE_DELAY_MS = 300;

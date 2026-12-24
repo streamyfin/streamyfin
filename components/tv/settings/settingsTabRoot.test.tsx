@@ -1,6 +1,7 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Provider } from "jotai";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
+import { ANDROID_FOCUS_RESTORE_DELAY_MS } from "@/constants/TVSheet";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
@@ -235,6 +236,51 @@ describe("TV settings tab", () => {
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  // Android TV refuses the focus until the picker has faded out, and nothing
+  // asks a second time.
+  test("Android TV asks for the Switch user row once the picker has faded out", async () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, "OS", {
+      value: "android",
+      configurable: true,
+    });
+    try {
+      mockServers = [serverWithTwoAccounts()];
+      const page = () => (
+        <Provider store={store}>
+          <SettingsTV />
+        </Provider>
+      );
+      const { getByText, rerender } = await render(page(), {
+        wrapper: QueryWrapper,
+      });
+      await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+      mockFocused = false;
+      await act(async () => {
+        store.set(tvUserSwitchModalAtom, null);
+      });
+
+      jest.useFakeTimers();
+      mockFocused = true;
+      await rerender(page());
+      await act(async () =>
+        jest.advanceTimersByTime(ANDROID_FOCUS_RESTORE_DELAY_MS - 1),
+      );
+      expect(mockRequestTVFocus).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(1));
+      expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+      expect(
+        textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
+      ).toContain("home.settings.switch_user.switch_user");
+    } finally {
+      jest.useRealTimers();
+      Object.defineProperty(Platform, "OS", {
+        value: originalOS,
+        configurable: true,
+      });
+    }
   });
 
   test("tvOS accepts Select again after Menu dismisses the user picker", async () => {

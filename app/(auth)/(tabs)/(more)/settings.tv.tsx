@@ -43,6 +43,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
+import { ANDROID_FOCUS_RESTORE_DELAY_MS } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -170,14 +171,20 @@ export default function SettingsTV() {
     // The atom clears before the route pops. Wait for Settings and its
     // re-enabled focus guide before handing focus back to the row.
     if (!switchWasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       switchWasOpen.current = false;
       // Disabled once every other account was forgotten, the row would drop
       // the request.
       requestTVFocus(
         (hasOtherAccounts ? switchUserRowRef : inactivityRowRef).current,
       );
-    });
+    };
+    // Android TV refuses the focus while the picker fades out.
+    if (Platform.OS === "android") {
+      const timer = setTimeout(restore, ANDROID_FOCUS_RESTORE_DELAY_MS);
+      return () => clearTimeout(timer);
+    }
+    const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused, hasOtherAccounts]);
 
