@@ -244,6 +244,7 @@ export const getStreamUrl = async ({
   deviceId,
   autoOpenLiveStream = true,
   forceOriginal = false,
+  signal,
 }: {
   api: Api | null | undefined;
   item: BaseItemDto | null | undefined;
@@ -266,6 +267,8 @@ export const getStreamUrl = async ({
   autoOpenLiveStream?: boolean;
   /** Play the original file: the server is asked to plan no transcode. */
   forceOriginal?: boolean;
+  /** Aborted once nobody waits for the stream: a conversion started ahead of the player ends. */
+  signal?: AbortSignal;
 }): Promise<{
   url: string | null;
   sessionId: string | null;
@@ -429,6 +432,7 @@ export const getStreamUrl = async ({
           url,
           sessionId,
           startTimeTicks / JELLYFIN_TICKS_PER_SECOND,
+          signal,
         )
       : null;
 

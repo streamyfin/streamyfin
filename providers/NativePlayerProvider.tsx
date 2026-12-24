@@ -682,6 +682,7 @@ const NativePlayerProviderInner: React.FC<{
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      preparationRef.current?.abort();
       const session = sessionRef.current;
       if (session) {
         reportQueue.closeSession(session);
@@ -697,6 +698,13 @@ const NativePlayerProviderInner: React.FC<{
   // round trip, so overlapping play requests (double-fired next-episode, WS
   // Play mid-swap, fast taps) can interleave — only the newest may commit.
   const playRequestTokenRef = useRef(0);
+  const preparationRef = useRef<AbortController | null>(null);
+  /** The play still negotiating, if any, gives way: nobody waits for its stream. */
+  const supersedePlayRequest = useCallback(() => {
+    preparationRef.current?.abort();
+    preparationRef.current = new AbortController();
+    return ++playRequestTokenRef.current;
+  }, []);
   const [activeSession, setActiveSession] = useState<Pick<
     NativeSession,
     "item" | "offline"
@@ -781,7 +789,7 @@ const NativePlayerProviderInner: React.FC<{
       },
       stop: async () => {
         if (sessionRef.current?.offline) return;
-        ++playRequestTokenRef.current;
+        supersedePlayRequest();
         await dismissNativePlayer();
       },
       cancelScheduledCommands: () => {
@@ -789,7 +797,7 @@ const NativePlayerProviderInner: React.FC<{
       },
       scheduleCommand: async (command, executeAtMs) => {
         if (sessionRef.current?.offline) return;
-        if (command.Command === "Stop") ++playRequestTokenRef.current;
+        if (command.Command === "Stop") supersedePlayRequest();
         if (command.Command === "Stop" && !sessionRef.current) return;
         const applied = await applyNativePlayerSyncPlayCommand({
           commandId: String(++commandId),
@@ -1480,7 +1488,7 @@ const NativePlayerProviderInner: React.FC<{
         return true;
       }
       syncBufferingReporter.reset();
-      const token = ++playRequestTokenRef.current;
+      const token = supersedePlayRequest();
       // The session a swap is meant for: the caller's, or the one on screen
       // when it was asked for.
       const requestedOver = options.over ?? sessionRef.current;
@@ -1519,6 +1527,7 @@ const NativePlayerProviderInner: React.FC<{
           !!requestedOver &&
           !requestedOver.offline &&
           !requestedOver.cachedToEnd,
+        signal: preparationRef.current?.signal,
         outputPickerStrings: buildOutputPickerStrings(t),
       }).catch((error) => {
         logAndCaptureError("NativePlayer config build failed", error, {
@@ -3480,7 +3489,7 @@ const NativePlayerProviderInner: React.FC<{
       const session = sessionRef.current;
       // A play still on its way gives way to a Stop sent after it: one waiting for a closing player, and one still
       // negotiating while the Stop closes the player it found.
-      if (command === "Stop") ++playRequestTokenRef.current;
+      if (command === "Stop") supersedePlayRequest();
       if (!session) return;
 
       if (syncRef.current.enabled) {

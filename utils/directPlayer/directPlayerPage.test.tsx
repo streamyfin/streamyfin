@@ -148,6 +148,7 @@ let mockAutoSubtitle: {
 } | null = null;
 const mockAskedAudio: (number | undefined)[] = [];
 const mockAskedSubtitles: (number | undefined)[] = [];
+const mockAskedSignals: (AbortSignal | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
   failure?: "incomplete" | Error;
@@ -320,13 +321,16 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
     maxStreamingBitrate,
     subtitleStreamIndex,
     forceOriginal,
+    signal,
   }: {
     item: { Id: string };
     audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
     forceOriginal?: boolean;
+    signal?: AbortSignal;
   }) => {
+    mockAskedSignals.push(signal);
     mockAskedBitrates.push(maxStreamingBitrate);
     mockAskedOriginals.push(forceOriginal);
     mockAskedAudio.push(audioStreamIndex);
@@ -1552,6 +1556,21 @@ describe("direct player stop report", () => {
 
       expect(liveStreamReleases()).toEqual(["live-1", "live-1"]);
       expect(mockPlayerMounts).toBe(mounts);
+      expect(mockAskedSignals.at(-1)?.aborted).toBe(true);
+    });
+
+    // The server may be converting a film for it, which nobody will watch.
+    test("tells a stream still being prepared that the page was left", async () => {
+      mockStreamHold.held = true;
+      mockAskedSignals.length = 0;
+      await render(<DirectPlayerPage />);
+      await waitFor(() => expect(mockAskedSignals).toHaveLength(1));
+      const [signal] = mockAskedSignals;
+      expect(signal?.aborted).toBe(false);
+
+      await screen.unmount();
+
+      expect(signal?.aborted).toBe(true);
     });
 
     test("restarts from where playback is once MPV has reported a position", async () => {

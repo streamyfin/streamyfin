@@ -1,4 +1,5 @@
 import type { Api } from "@jellyfin/sdk";
+import { AUTHORIZATION_HEADER } from "@jellyfin/sdk/lib/constants";
 import { Directory, File, Paths } from "expo-file-system";
 import {
   COPIED_SEGMENT_SECONDS,
@@ -81,6 +82,21 @@ const convertedSegmentSeconds = (lengths: number[]): number | null => {
 };
 
 /**
+ * Ends the conversion of one playback, whatever else the device plays. Jellyfin
+ * 10.11 and 12 have this route, the SDK does not. Best effort: the server also
+ * ends by itself, after a while, a conversion nobody reads.
+ */
+const stopConversion = (api: Api, playSessionId: string) => {
+  api.axiosInstance
+    .delete(`${api.basePath}/Videos/ActiveEncodings`, {
+      ...ANY_STATUS,
+      params: { deviceId: api.deviceInfo.id, playSessionId },
+      headers: { [AUTHORIZATION_HEADER]: api.authorizationHeader },
+    })
+    .catch(() => {});
+};
+
+/**
  * A local copy of a transcode's playlist that mpv opens at the resume point, or
  * null to play the server's own.
  *
@@ -88,12 +104,15 @@ const convertedSegmentSeconds = (lengths: number[]): number | null => {
  * Jellyfin converted the film's beginning, then started again at the resume
  * point. It reads EXT-X-START only while a playlist can still grow: this copy is
  * left open, and the renderer closes it once the file is loaded.
+ *
+ * `signal` says that nobody waits for the film any more.
  */
 export const localResumePlaylist = async (
   api: Api,
   masterUrl: string,
   sessionId: string,
   startSeconds: number,
+  signal?: AbortSignal,
 ): Promise<string | null> => {
   try {
     const master = await readPlaylist(api, masterUrl);
@@ -135,6 +154,9 @@ export const localResumePlaylist = async (
     // unless one already wrote it. TS segments have none: asking for one ahead
     // of the player would only make the server start over.
     if (media.some((line) => line.startsWith("#EXT-X-MAP"))) {
+      if (signal?.aborted) return null;
+      const stop = () => stopConversion(api, sessionId);
+      signal?.addEventListener("abort", stop);
       await api.axiosInstance
         .get(segment, {
           ...ANY_STATUS,
@@ -142,6 +164,10 @@ export const localResumePlaylist = async (
           timeout: RESUME_SEGMENT_TIMEOUT_MS,
         })
         .catch(() => {});
+      signal?.removeEventListener("abort", stop);
+      // Not cancelled above: Jellyfin 10.11 and 12.4 convert all the same, and
+      // the conversion can start after the first stop. Its answer says it did.
+      if (signal?.aborted) stop();
     }
     return file.uri;
   } catch {

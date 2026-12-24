@@ -516,6 +516,8 @@ export async function buildNativePlayerConfig(params: {
    * keeps the measure before rather than measure what that stream leaves.
    */
   linkInUse?: boolean;
+  /** Aborted once nobody waits for this play. */
+  signal?: AbortSignal;
 }): Promise<{
   config: NativePlayerConfig;
   seed: NativePlayerSessionSeed;
@@ -618,6 +620,7 @@ export async function buildNativePlayerConfig(params: {
         audioMode: settings.audioTranscodeMode,
       }),
       player: engine,
+      signal: params.signal,
     });
     if (!res?.url || !res.mediaSource || !res.sessionId) return null;
     stream = {

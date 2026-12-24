@@ -184,8 +184,11 @@ export default function DirectPlayerPage() {
   // already in flight when the user leaves would still report progress after
   // the "stopped" report and bring the session back on the server.
   const isPlaybackStoppedRef = useRef(false);
+  // Aborted once nobody waits for the stream being prepared.
+  const preparationRef = useRef<AbortController | null>(null);
   const markPlaybackStopped = useCallback(() => {
     isPlaybackStoppedRef.current = true;
+    preparationRef.current?.abort();
     setIsPlaybackStopped(true);
   }, []);
   const [showControls, _setShowControls] = useState(true);
@@ -759,6 +762,8 @@ export default function DirectPlayerPage() {
     // Wi-Fi change, a new quality): this run's answer, which Auto's measure
     // can hold up for seconds, then neither plays nor fails anything.
     let current = true;
+    const preparation = new AbortController();
+    preparationRef.current = preparation;
     const fetchStreamData = async (): Promise<Stream | null> => {
       // A remote Stop can end playback with the page still up, when there is
       // no screen to go back to: a stopped page negotiates nothing more.
@@ -836,6 +841,7 @@ export default function DirectPlayerPage() {
               audioMode: settings.audioTranscodeMode,
             }),
             player: getActivePlayerType(settings),
+            signal: preparation.signal,
           });
           if (!current || isPlaybackStoppedRef.current) {
             // The server opened it for a page that is gone, or for playback a
@@ -914,6 +920,7 @@ export default function DirectPlayerPage() {
     fetchStreamData();
     return () => {
       current = false;
+      preparation.abort();
     };
   }, [
     itemId,

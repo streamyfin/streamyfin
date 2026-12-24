@@ -35,8 +35,11 @@ const serve = (mediaPlaylist: string, masterPlaylist = master()) => {
   return api;
 };
 
-const open = (api: ReturnType<typeof makeApi>, startSeconds = 7.5) =>
-  localResumePlaylist(api, MASTER, "session-1", startSeconds);
+const open = (
+  api: ReturnType<typeof makeApi>,
+  startSeconds = 7.5,
+  signal?: AbortSignal,
+) => localResumePlaylist(api, MASTER, "session-1", startSeconds, signal);
 
 beforeEach(() => fakeFiles.clear());
 
@@ -310,6 +313,81 @@ describe("localResumePlaylist", () => {
     api.mock.onGet(/hls1/).networkError();
 
     expect(await open(api)).toBe(`${LOCAL}/master.m3u8`);
+  });
+
+  // The server goes on converting a film nobody watches until it notices.
+  describe("left while it is prepared", () => {
+    const prepare = (head = MP4_HEADER) => {
+      const api = serve(media(3, head));
+      let answer = () => {};
+      api.mock.onGet(/hls1/).reply(
+        () =>
+          new Promise((resolve) => {
+            answer = () => resolve([206, "G"]);
+          }),
+      );
+      api.mock.onDelete().reply(204);
+      const leaving = new AbortController();
+      const opening = open(api, 7.5, leaving.signal);
+      return { api, leaving, opening, answer: () => answer() };
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    test("ends the conversion of this playback only", async () => {
+      const { api, leaving } = prepare();
+      await settle();
+      leaving.abort();
+      await settle();
+
+      const [stop, ...others] = api.mock.history.delete;
+      expect(others).toEqual([]);
+      expect(stop.url).toBe(
+        "https://jellyfin.example.com/Videos/ActiveEncodings",
+      );
+      expect(stop.params).toEqual({
+        deviceId: "device-1",
+        playSessionId: "session-1",
+      });
+      expect(stop.headers?.Authorization).toContain("SECRET_TOKEN");
+      // Refused, it must not end the session either.
+      expect(stop.validateStatus?.(401)).toBe(true);
+    });
+
+    // Jellyfin starts a conversion even for a request that was cancelled: one
+    // that started just after the first stop has to be ended too.
+    test("ends a conversion that started after it was left", async () => {
+      const { api, leaving, opening, answer } = prepare();
+      await settle();
+      leaving.abort();
+      answer();
+      await opening;
+      await settle();
+
+      expect(api.mock.history.delete).toHaveLength(2);
+    });
+
+    test("asks for no segment when it was left before", async () => {
+      const { api, leaving, opening } = prepare();
+      leaving.abort();
+
+      expect(await opening).toBeNull();
+      expect(api.mock.history.get.map(({ url }) => url)).toEqual([
+        MASTER,
+        MEDIA,
+      ]);
+      expect(api.mock.history.delete).toEqual([]);
+    });
+
+    test("leaves the conversion of a film that opened alone", async () => {
+      const { api, leaving, opening, answer } = prepare();
+      await settle();
+      answer();
+      await opening;
+      leaving.abort();
+      await settle();
+
+      expect(api.mock.history.delete).toEqual([]);
+    });
   });
 
   // The film on screen may be loaded again while the next one is prepared.

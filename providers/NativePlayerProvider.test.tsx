@@ -803,6 +803,12 @@ const holdNegotiations = () => {
   mockNegotiation.held = true;
 };
 
+/** Whether each stream negotiation so far was told nobody waits for it any more. */
+const abandonedNegotiations = () =>
+  mockNegotiation.params.map(
+    (params) => (params as { signal?: AbortSignal }).signal?.aborted,
+  );
+
 const releaseNegotiations = async () => {
   mockNegotiation.held = false;
   const waiting = mockNegotiation.waiting.splice(0);
@@ -2666,6 +2672,8 @@ describe("a play overtaken before it took the player", () => {
     holdNegotiations();
     const first = await start(() => play("item-1"));
     const second = await start(() => play("item-3"));
+    // The server may be converting a film for the first, which nobody watches.
+    expect(abandonedNegotiations()).toEqual([true, false]);
 
     await releaseNegotiations();
 
@@ -2957,6 +2965,7 @@ describe("a remote play the native player declines", () => {
     await act(async () =>
       mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
     );
+    expect(abandonedNegotiations().at(-1)).toBe(true);
     await releaseNegotiations();
     await act(async () => {
       for (const finish of mockNative.pendingDismisses.splice(0)) finish();
