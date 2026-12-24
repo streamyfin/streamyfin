@@ -322,3 +322,16 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
+
+### TV modal focus checklist
+
+Run these checks on tvOS and Android TV after changing a modal opener or a guide
+that blocks background focus. Unit tests cannot observe native focus, so a passing
+suite cannot replace the device check.
+
+- [ ] For Switch user, save two accounts on the same server. Use `syncplay-host`
+  and `syncplay-guest` from the [local E2E fixture](../../e2e/suites/syncplay/README.md).
+- [ ] Open the modal. Dismiss it with Menu on tvOS or Back on Android TV, then
+  press Select without moving focus. Reopen it at least three times per platform.
+- [ ] Dismiss with Menu or Back again, then press Down. Confirm focus leaves
+  the opener and reaches the next control.
