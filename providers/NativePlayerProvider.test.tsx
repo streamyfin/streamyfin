@@ -23,12 +23,14 @@ import {
   createCastDoubleState,
   nextCastDoubleState,
 } from "@/test-utils/cast";
+import { router } from "@/test-utils/expoRouter";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { choosePlay } from "@/utils/cast/playTarget";
+import * as playerPage from "@/utils/directPlayer/playerPage";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
   localSubtitleIndex,
@@ -547,6 +549,11 @@ const mockSocket = {
       if (handlers.size === 0) mockSocketHandlers.delete(type);
     };
   },
+  holdStop: (
+    stop: Parameters<ReturnType<typeof useWebSocketContext>["holdStop"]>[0],
+  ) => {
+    mockSocket.pendingStop = stop;
+  },
   consumePendingStop: () => {
     const stop = mockSocket.pendingStop;
     mockSocket.pendingStop = null;
@@ -567,6 +574,7 @@ const mockSyncPlay = {
   resolveVideos: async () => [],
   registerPlayer: (_player: SyncPlayPlayerAdapter) => mockNoop,
   notifyBuffering: mockNoop,
+  playItems: jest.fn(async (..._args: unknown[]) => undefined),
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
   suspendGroup: jest.fn(async () => undefined),
@@ -578,6 +586,8 @@ const mockDownloads = {
 // What useDownload returns: a new object re-runs the provider's listener
 // effect, as a download state change does.
 let mockDownloadUtils = mockDownloads;
+/** Off for the Classic player: every play goes to the JS player page. */
+let mockNativeChrome = true;
 const mockOrientation = {
   lockOrientation: mockNoop,
   unlockOrientation: mockNoop,
@@ -642,7 +652,7 @@ jest.mock("@/utils/atoms/settings", () => ({
   isNativePlayerSupported: true,
   isNativePlayerSupportedTV: false,
   isNativePlayerSupportedAndroidTV: false,
-  isNativeChromeActive: () => true,
+  isNativeChromeActive: () => mockNativeChrome,
   // The next-episode warm runs for ExoPlayer only and builds the device
   // profile from the engine.
   getActivePlayerType: () => mockEngine,
@@ -2829,9 +2839,6 @@ test("a play waits for a player that is still closing", async () => {
 // iOS keeps a closing player presented until its fade-out ends: a play from
 // another client that the player could not start was dropped in that time.
 test("a remote play the player cannot start goes to the JS player once the closing one is gone", async () => {
-  const { router } =
-    jest.requireActual<typeof import("expo-router")>("expo-router");
-  (router.push as jest.Mock).mockClear();
   await mount();
   await open("item-1");
   await startClosing();
@@ -2843,23 +2850,19 @@ test("a remote play the player cannot start goes to the JS player once the closi
   await waitForClosedPlayer();
   await settle();
 
-  expect(router.push).toHaveBeenCalledWith(
+  expect(router.navigate).toHaveBeenCalledWith(
     expect.stringContaining("direct-player?"),
   );
 });
 
 describe("a remote play the native player declines", () => {
-  const { router } =
-    jest.requireActual<typeof import("expo-router")>("expo-router");
   const remotePlay = (itemId: string) =>
     act(async () => socketMessage("Play", { ItemIds: [itemId] }));
   /** The items the JS player was opened on, in order. */
   const routedItems = () =>
-    (router.push as jest.Mock).mock.calls.map(([href]) =>
+    router.navigate.mock.calls.map(([href]) =>
       new URLSearchParams(String(href).split("?")[1]).get("itemId"),
     );
-
-  beforeEach(() => (router.push as jest.Mock).mockClear());
 
   test.each([false, true])(
     "a JS download rejects Play with native support %s",
@@ -2873,6 +2876,7 @@ describe("a remote play the native player declines", () => {
           offline: true,
           isPlaying: () => true,
           isPlaybackStopped: false,
+          hasStopped: () => false,
           togglePlay: mockNoop,
           stopPlayback: mockNoop,
         }),
@@ -3004,6 +3008,59 @@ describe("a remote play the native player declines", () => {
       expect(routedItems()).toEqual(routed);
     },
   );
+});
+
+// Pushed from here, the page left the film on screen playing under it. What
+// openPlayerPage does with that film is in playerPage.test.tsx.
+describe("a remote play on the Classic player", () => {
+  const playFilm = async () => {
+    await mount();
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({
+        ItemIds: ["item-2"],
+        StartPositionTicks: 900,
+      }),
+    );
+    await settle();
+  };
+  let openPlayerPage: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockNativeChrome = false;
+    openPlayerPage = jest.spyOn(playerPage, "openPlayerPage");
+  });
+  afterEach(() => {
+    openPlayerPage.mockRestore();
+    mockNativeChrome = true;
+    mockSyncPlay.enabled = false;
+  });
+
+  test.each([true, false])(
+    "takes the place of the film on screen, native module present: %s",
+    async (available) => {
+      jest
+        .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
+        .mockReturnValue(available);
+      await playFilm();
+
+      expect(openPlayerPage).toHaveBeenCalledTimes(1);
+      expect(openPlayerPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "item-2",
+          playbackPositionTicks: 900,
+        }),
+      );
+      expect(router.push).not.toHaveBeenCalled();
+    },
+  );
+
+  test("leaves the page to the group in SyncPlay", async () => {
+    mockSyncPlay.enabled = true;
+    await playFilm();
+
+    expect(mockSyncPlay.playItems).toHaveBeenCalledWith(["item-2"], 0, 900);
+    expect(openPlayerPage).not.toHaveBeenCalled();
+  });
 });
 
 describe("Auto during playback", () => {
@@ -4063,6 +4120,7 @@ describe("remote control in the background", () => {
           offline: false,
           isPlaying: () => true,
           isPlaybackStopped: false,
+          hasStopped: () => false,
           togglePlay: mockNoop,
           stopPlayback,
         }),

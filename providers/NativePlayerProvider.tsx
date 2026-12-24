@@ -9,7 +9,6 @@ import {
   getSessionApi,
   getShowApi,
 } from "@jellyfin/sdk/lib/utils/api";
-import { router } from "expo-router";
 import { useAtomValue, useStore } from "jotai";
 import type React from "react";
 import {
@@ -130,6 +129,7 @@ import {
   currentPlayChoice,
   isLatestPlayChoice,
 } from "@/utils/cast/playTarget";
+import { openPlayerPage } from "@/utils/directPlayer/playerPage";
 import {
   blockRemotePlayForDownload,
   canHandleRemoteCommand,
@@ -179,10 +179,7 @@ import {
   fetchExternalSubtitle,
 } from "@/utils/nativePlayer/externalSubtitles";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
-import {
-  type PlayRequest,
-  toDirectPlayerQuery,
-} from "@/utils/nativePlayer/playRequest";
+import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import {
   handOffToRemote,
   mayHandOff,
@@ -563,9 +560,7 @@ const PlayCommandRouteFallback: React.FC<{
         if (!req) return;
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
-        router.push(
-          `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
-        );
+        openPlayerPage(req);
       }),
     [subscribe],
   );
@@ -3471,9 +3466,7 @@ const NativePlayerProviderInner: React.FC<{
             // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             if (!canPlayRemotely()) return;
-            router.push(
-              `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
-            );
+            openPlayerPage(req);
           }
         })();
       }),
