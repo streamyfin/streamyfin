@@ -292,8 +292,7 @@ export function TVCollectionContent({
     setSelectedTags([]);
   }, [setSelectedGenres, setSelectedYears, setSelectedTags]);
 
-  if (isLoading) return loader;
-  if (!collection) return null;
+  if (!collection) return isLoading ? loader : null;
 
   const filters = (
     <View
@@ -379,14 +378,20 @@ export function TVCollectionContent({
         )}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={filters}
+        // The loader takes the grid's place only: the option sheet closes while
+        // a new filter loads, and the focus needs a filter button to land on.
         ListEmptyComponent={
           <View className='flex-1 items-center justify-center'>
-            <Text
-              className='font-bold text-neutral-500'
-              style={{ fontSize: typography.body }}
-            >
-              {t("search.no_results")}
-            </Text>
+            {isLoading ? (
+              loader
+            ) : (
+              <Text
+                className='font-bold text-neutral-500'
+                style={{ fontSize: typography.body }}
+              >
+                {t("search.no_results")}
+              </Text>
+            )}
           </View>
         }
         ListFooterComponent={

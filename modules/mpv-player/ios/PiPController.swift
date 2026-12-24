@@ -33,8 +33,11 @@ final class PiPController: NSObject {
     
     weak var delegate: PiPControllerDelegate?
     
-    // Timebase for PiP progress tracking
+    // The display layer's clock, see PiPClock
     private var timebase: CMTimebase?
+    /// The range start (timebase seconds) last handed to AVKit, which may ask from any thread.
+    private let rangeLock = NSLock()
+    private var rangeStart: Double?
     
     var isPictureInPictureActive: Bool {
         return pipController?.isPictureInPictureActive ?? false
@@ -52,7 +55,8 @@ final class PiPController: NSObject {
     }
     
     private func setupTimebase() {
-        // Create a timebase for tracking playback time
+        // Runs at rate 1 for its whole life and is never written: vo_avfoundation stamps
+        // frames against it, and the PiP time range maps mpv's position onto it.
         var newTimebase: CMTimebase?
         let status = CMTimebaseCreateWithSourceClock(
             allocator: kCFAllocatorDefault,
@@ -62,8 +66,8 @@ final class PiPController: NSObject {
         
         if status == noErr, let tb = newTimebase {
             timebase = tb
-            CMTimebaseSetTime(tb, time: .zero)
-            CMTimebaseSetRate(tb, rate: 0) // Start paused
+            CMTimebaseSetTime(tb, time: CMTime(seconds: PiPClock.initialTime, preferredTimescale: 1000))
+            CMTimebaseSetRate(tb, rate: 1)
             
             // Set the control timebase on the display layer
             sampleBufferDisplayLayer?.controlTimebase = tb
@@ -181,9 +185,10 @@ final class PiPController: NSObject {
         pipController?.stopPictureInPicture()
     }
     
-    func updatePlaybackState() {
+    /// `force` also invalidates before PiP is active (will start).
+    func updatePlaybackState(force: Bool = false) {
         // Only invalidate when PiP is active to avoid "no context menu visible" warnings
-        guard isPictureInPictureActive else { return }
+        guard force || isPictureInPictureActive else { return }
         
         if Thread.isMainThread {
             pipController?.invalidatePlaybackState()
@@ -194,30 +199,24 @@ final class PiPController: NSObject {
         }
     }
     
-    func setCurrentTimeFromSeconds(_ seconds: Double) {
-        guard seconds >= 0 else { return }
-        if let tb = timebase {
-            CMTimebaseSetTime(
-                tb,
-                time: CMTime(seconds: seconds, preferredTimescale: 1000)
-            )
-        }
-        if isPictureInPictureActive {
+    /// Main thread, on a progress tick: while PiP plays, the range is sent again once the
+    /// window's progress is more than `PiPClock.driftThreshold` from mpv's position. Ticks come
+    /// about once a second, so off speed 1 it may stray a further |speed - 1| s in between:
+    /// accepted, as sending more often would only move a thin progress bar. A paused window
+    /// holds the time it last computed, so nothing is sent then.
+    func checkRangeDrift(position: Double, playing: Bool) {
+        guard playing, isPictureInPictureActive, let tb = timebase else { return }
+        rangeLock.lock()
+        let start = rangeStart
+        rangeLock.unlock()
+        guard let start else { return }
+        let now = CMTimeGetSeconds(CMTimebaseGetTime(tb))
+        if PiPClock.needsNewRange(now: now, rangeStart: start, position: position) {
             updatePlaybackState()
         }
     }
     
-    /// Updates the playback rate on the timebase (1.0 = playing, 0.0 = paused)
-    func setPlaybackRate(_ rate: Float) {
-        if let tb = timebase {
-            CMTimebaseSetRate(tb, rate: Float64(rate))
-        }
-    }
-    
     deinit {
-        if let tb = timebase {
-            CMTimebaseSetRate(tb, rate: 0)
-        }
         sampleBufferDisplayLayer?.controlTimebase = nil
         timebase = nil
         pipController?.delegate = nil
@@ -278,13 +277,21 @@ extension PiPController: AVPictureInPictureSampleBufferPlaybackDelegate {
         return delegate?.pipControllerIsPlaying(self) ?? false
     }
     
+    /// The range starts where mpv's position 0 sits on the timebase, so the window's
+    /// progress (timebase now - start) is mpv's position. The system may ask from any thread.
     var timeRangeForPlayback: CMTimeRange {
         let duration = delegate?.pipControllerDuration(self) ?? 0
+        let position = delegate?.pipControllerCurrentPosition(self) ?? 0
+        let now = timebase.map { CMTimeGetSeconds(CMTimebaseGetTime($0)) } ?? PiPClock.initialTime
+        let start = PiPClock.rangeStart(now: now, position: position)
+        rangeLock.lock()
+        rangeStart = start
+        rangeLock.unlock()
+        let cmStart = CMTime(seconds: start, preferredTimescale: 1000)
         if duration > 0 {
-            let cmDuration = CMTime(seconds: duration, preferredTimescale: 1000)
-            return CMTimeRange(start: .zero, duration: cmDuration)
+            return CMTimeRange(start: cmStart, duration: CMTime(seconds: duration, preferredTimescale: 1000))
         }
-        return CMTimeRange(start: .zero, duration: .positiveInfinity)
+        return CMTimeRange(start: cmStart, duration: .positiveInfinity)
     }
     
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {

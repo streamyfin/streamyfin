@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import useRouter from "@/hooks/useAppRouter";
 import { tvSeriesSeasonModalAtom } from "@/utils/atoms/tvSeriesSeasonModal";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 interface ShowSeasonModalParams {
   seasons: Array<{
@@ -25,6 +26,7 @@ export const useTVSeriesSeasonModal = () => {
         itemId: params.itemId,
         onSeasonSelect: params.onSeasonSelect,
       });
+      armPressedOpener();
       router.push("/(auth)/tv-series-season-modal");
     },
     [router],

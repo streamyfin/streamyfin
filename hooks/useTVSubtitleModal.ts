@@ -4,6 +4,7 @@ import type { Track } from "@/components/video-player/controls/types";
 import useRouter from "@/hooks/useAppRouter";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 interface ShowSubtitleModalParams {
   item: BaseItemDto;
@@ -37,6 +38,7 @@ export const useTVSubtitleModal = () => {
         refreshSubtitleTracks: params.refreshSubtitleTracks,
         deferApplyUntilDismissed: params.deferApplyUntilDismissed,
       });
+      armPressedOpener();
       router.push("/(auth)/tv-subtitle-modal");
     },
     [router],
