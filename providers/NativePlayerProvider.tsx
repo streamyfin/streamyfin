@@ -1089,11 +1089,12 @@ const NativePlayerProviderInner: React.FC<{
     try {
       await updateNativePlayerXRay(null);
       const currentApi = apiRef.current;
-      if (session.offline || !currentApi || !session.mediaSourceId) return;
-      const timeline = await fetchXRayTimeline(
-        currentApi,
-        session.mediaSourceId,
-      );
+      // The source the stream plays, not the one the request named: the
+      // server may have negotiated another, and the timeline is per file.
+      const mediaSourceId =
+        session.stream.mediaSource.Id ?? session.mediaSourceId;
+      if (session.offline || !currentApi || !mediaSourceId) return;
+      const timeline = await fetchXRayTimeline(currentApi, mediaSourceId);
       if (!timeline || sessionRef.current !== session) return;
       await updateNativePlayerXRay(
         toInSceneTimeline(timeline, currentApi, session.item.People),
