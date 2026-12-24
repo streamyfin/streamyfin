@@ -1,10 +1,8 @@
 import { useFocusEffect } from "expo-router";
 import { type ForwardedRef, useCallback, useRef, useState } from "react";
 import { Platform, type ViewInstance } from "react-native";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { requestTVFocus } from "@/utils/requestTVFocus";
-
-// Allow for the native stack's 150 ms fade after JS navigation refocuses.
-const ANDROID_FOCUS_RESTORE_DELAY_MS = 300;
 
 /**
  * Hands the focus back to the control that opened a TV modal route.
@@ -42,7 +40,7 @@ export function useTVModalFocusRestore(
         const timer = setTimeout(() => {
           armed.current = false;
           setRestoreFocus(true);
-        }, ANDROID_FOCUS_RESTORE_DELAY_MS);
+        }, TVSheetTiming.focusReturnDelayMs);
         return () => clearTimeout(timer);
       }
       const frame = requestAnimationFrame(() => {
