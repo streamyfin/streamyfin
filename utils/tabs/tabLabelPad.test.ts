@@ -44,8 +44,15 @@ test("a wide sign of East Asia counts for two", () => {
 });
 
 test("the spaces go on both sides and never break", () => {
-  expect(padTabLabel("Home", 2)).toBe("\u00a0\u00a0Home\u00a0\u00a0");
+  expect(padTabLabel("Home", 2)).toBe("\u200e\u00a0\u00a0Home\u00a0\u00a0");
   expect(padTabLabel("Home", 0)).toBe("Home");
+});
+
+// In a line that runs right to left iOS leaves the spaces at its end out of the
+// label: the word sat 38 points beside its icon in Arabic.
+test("an Arabic or Hebrew label starts as a left to right line", () => {
+  expect(padTabLabel("الرئيسية", 1)).toBe("\u200e\u00a0الرئيسية\u00a0");
+  expect(padTabLabel("בית", 1)).toBe("\u200e\u00a0בית\u00a0");
 });
 
 // Past the limit the app shows the short capsule: nothing is cut, but that

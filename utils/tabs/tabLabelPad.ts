@@ -37,6 +37,9 @@ export const tabLabelPad = ({
 };
 
 export const padTabLabel = (label: string, pad: number): string => {
+  if (pad === 0) return label;
   const spaces = "\u00a0".repeat(pad);
-  return `${spaces}${label}${spaces}`;
+  // The mark has every label start left to right: iOS does not count the spaces
+  // at the end of an Arabic or Hebrew line, and the word would leave its icon.
+  return `\u200e${spaces}${label}${spaces}`;
 };
