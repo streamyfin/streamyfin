@@ -13,6 +13,16 @@ jest.mock("@/hooks/useSeerrSeriesRequest", () => ({
   useSeerrSeriesRequest: () => mockRequestMore,
 }));
 
+let mockIssueTarget: { title: string; mediaId: number } | undefined;
+jest.mock("@/hooks/useSeerrIssueTarget", () => ({
+  useSeerrIssueTarget: () => ({ target: mockIssueTarget, isFetching: false }),
+}));
+
+let mockShowIssueModal: jest.Mock;
+jest.mock("@/hooks/useTVIssueModal", () => ({
+  useTVIssueModal: () => ({ showIssueModal: mockShowIssueModal }),
+}));
+
 let mockScreenFocus: (() => void) | undefined;
 jest.mock("expo-router", () => ({
   useSegments: () => ["(auth)", "(tabs)", "(home)"],
@@ -114,17 +124,24 @@ const EPISODES = [1, 2].map((n) => ({
 const renderPage = async (
   store: ReturnType<typeof createStore>,
   allEpisodes: BaseItemDto[] = [],
+  initialSeasonIndex?: number,
 ) =>
   render(
     <QueryWrapper>
       <JotaiProvider store={store}>
-        <TVSeriesPage item={SERIES} allEpisodes={allEpisodes} />
+        <TVSeriesPage
+          item={SERIES}
+          allEpisodes={allEpisodes}
+          initialSeasonIndex={initialSeasonIndex}
+        />
       </JotaiProvider>
     </QueryWrapper>,
   );
 
 beforeEach(() => {
   mockRequestMore = undefined;
+  mockIssueTarget = undefined;
+  mockShowIssueModal = jest.fn();
 });
 
 describe("TVSeriesPage Request more", () => {
@@ -188,6 +205,75 @@ describe("TVSeriesPage Shuffle", () => {
     });
 
     expect(shuffleButton().props.hasTVPreferredFocus).toBe(true);
+  });
+});
+
+describe("TVSeriesPage report issue", () => {
+  const target = { title: "Show", mediaId: 42 };
+
+  const renderWithSeasons = async (
+    seasons: BaseItemDto[],
+    initialSeasonIndex?: number,
+  ) => {
+    mockIssueTarget = target;
+    const store = createStore();
+    store.set(apiAtom, makeApi({ Items: seasons }));
+    store.set(userAtom, { Id: "user-1" });
+    await renderPage(store, [], initialSeasonIndex);
+  };
+
+  const pressReport = async () => {
+    await fireEvent.press(await screen.findByText("seerr.report_issue_button"));
+  };
+
+  test("reports the numbered season from a deep link", async () => {
+    await renderWithSeasons(SEASONS, 2);
+    // Wait for the season list to resolve so the deep link is honoured.
+    await screen.findByRole("button", { name: "Season 2" });
+
+    await pressReport();
+
+    expect(mockShowIssueModal).toHaveBeenCalledWith({
+      title: "Show",
+      mediaId: 42,
+      seasonNumber: 2,
+    });
+  });
+
+  test("keeps specials as season 0", async () => {
+    const specials = [
+      { Id: "season-0", Name: "Specials", Type: "Season", IndexNumber: 0 },
+      ...SEASONS,
+    ] as BaseItemDto[];
+    await renderWithSeasons(specials, 0);
+    await screen.findByRole("button", { name: "Specials" });
+
+    await pressReport();
+
+    expect(mockShowIssueModal).toHaveBeenCalledWith({
+      title: "Show",
+      mediaId: 42,
+      seasonNumber: 0,
+    });
+  });
+
+  test("omits the season when the loaded seasons have no number", async () => {
+    const unnumbered = [
+      { Id: "season-a", Name: "Season Unknown A", Type: "Season" },
+      { Id: "season-b", Name: "Season Unknown B", Type: "Season" },
+    ] as BaseItemDto[];
+    await renderWithSeasons(unnumbered);
+    // The season button shows the numeric fallback label; waiting for it
+    // proves the list resolved before the report button is pressed.
+    await screen.findByRole("button", { name: "seerr.season_number" });
+
+    await pressReport();
+
+    expect(mockShowIssueModal).toHaveBeenCalledWith({
+      title: "Show",
+      mediaId: 42,
+      seasonNumber: undefined,
+    });
   });
 });
 

@@ -233,6 +233,20 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     return season?.IndexNumber ?? null;
   }, [isOffline, seasons, selectedSeasonIndex]);
 
+  // The season an issue report carries: only a numbered season that is in the
+  // loaded list. While the list is loading, after a failed/empty query, or for
+  // an unnumbered season (e.g. a remembered "Season Unknown"), the selection
+  // falls back to a default or a name and must not be sent as a season. Season
+  // 0 (specials) is valid and kept.
+  const reportSeasonNumber = useMemo(() => {
+    if (seasonsQuery.isLoading || typeof selectedSeasonIndex !== "number") {
+      return undefined;
+    }
+    return seasons.some((season) => season.IndexNumber === selectedSeasonIndex)
+      ? selectedSeasonIndex
+      : undefined;
+  }, [seasonsQuery.isLoading, seasons, selectedSeasonIndex]);
+
   // Fetch episodes for selected season
   const episodesQuery = useQuery({
     queryKey: [
@@ -607,19 +621,10 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     showIssueModal({
                       title: issueTarget.title,
                       mediaId: issueTarget.mediaId,
-                      // Only a numeric, resolved season belongs in the
-                      // report: while the season list is still loading,
-                      // selectedSeasonIndex falls back to the convention
-                      // default rather than the season the page targets,
-                      // and a season remembered by name (e.g. "Season
-                      // Unknown") has no number to report. Either case
-                      // would turn into NaN -> null if coerced with
-                      // Number(), silently dropping the season context.
-                      seasonNumber:
-                        !seasonsQuery.isLoading &&
-                        typeof selectedSeasonIndex === "number"
-                          ? selectedSeasonIndex
-                          : undefined,
+                      // Only a season resolved to a numbered entry in the
+                      // loaded list: never the unresolved default (loading or
+                      // failed query) or an unnumbered season's name.
+                      seasonNumber: reportSeasonNumber,
                     })
                   }
                 >
