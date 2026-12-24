@@ -177,8 +177,9 @@ const LibraryPage = () => {
   const filterOptions = useMemo(() => {
     // None while they load: a phone list keeps the entries it opened with.
     const offer = (options: string[], selected: string[]) =>
-      options.length > 0 ? withSelected(options, selected) : options;
+      serverOptions.isLoaded ? withSelected(options, selected) : options;
     return {
+      ...serverOptions,
       genres: offer(serverOptions.genres, selectedGenres),
       years: offer(serverOptions.years, selectedYears),
       tags: offer(serverOptions.tags, selectedTags),
