@@ -23,6 +23,8 @@ test("gives Android its texts, with the place of the seconds left open", () => {
   expect(MpvPlayerModule.setPlaybackLabels).toHaveBeenCalledWith(
     expect.objectContaining({
       pause: "syncplay.pause",
+      previousTrack: "music.previous_track",
+      nextTrack: "music.next_track",
       skipBackSeconds: "audiobooks.skip_back_seconds %SECONDS%",
     }),
   );

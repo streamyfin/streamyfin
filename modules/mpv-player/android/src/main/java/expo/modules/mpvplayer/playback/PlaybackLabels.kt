@@ -17,6 +17,8 @@ object PlaybackLabels {
     val pause get() = text("pause", "Pause")
     val skipBack get() = text("skipBack", "Skip back")
     val skipForward get() = text("skipForward", "Skip forward")
+    val previousTrack get() = text("previousTrack", "Previous track")
+    val nextTrack get() = text("nextTrack", "Next track")
 
     /** The title of a video that has none. */
     val video get() = text("video", "Video")

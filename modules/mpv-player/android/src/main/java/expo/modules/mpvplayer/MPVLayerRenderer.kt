@@ -1537,7 +1537,16 @@ class MPVLayerRenderer(
     private fun notifyPlaybackEnd() {
         if (didNotifyPlaybackEnd) return
         didNotifyPlaybackEnd = true
-        mainHandler.post { delegate?.onPlaybackEnded() }
+        // The next episode is asked for as this one ends, so its load() can land before this end
+        // reaches the main thread: counted for the next episode, it would skip it or close the player.
+        val generation = loadGenerations.current
+        mainHandler.post {
+            if (generation != null && loadGenerations.isLatest(generation)) {
+                delegate?.onPlaybackEnded()
+            } else {
+                Log.i(TAG, "Ignored the end of the file being replaced")
+            }
+        }
     }
 }
 

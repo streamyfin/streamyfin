@@ -10,6 +10,8 @@ export const buildPlaybackLabels = (t: TFunction): Record<string, string> => ({
   pause: t("syncplay.pause"),
   skipBack: t("audiobooks.settings.skip_back"),
   skipForward: t("audiobooks.settings.skip_forward"),
+  previousTrack: t("music.previous_track"),
+  nextTrack: t("music.next_track"),
   skipBackSeconds: t("audiobooks.skip_back_seconds", { seconds: SECONDS }),
   skipForwardSeconds: t("audiobooks.skip_forward_seconds", {
     seconds: SECONDS,

@@ -22,5 +22,7 @@ class PlaybackLabelsTest {
         PlaybackLabels.set(mapOf("play" to ""))
         assertEquals("Play", PlaybackLabels.play)
         assertEquals("Forward 30 seconds", PlaybackLabels.skipForwardBy(30))
+        assertEquals("Previous track", PlaybackLabels.previousTrack)
+        assertEquals("Next track", PlaybackLabels.nextTrack)
     }
 }

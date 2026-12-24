@@ -924,9 +924,11 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		}
 	}
 
-	func rendererDidReachEnd(_: MPVLayerRenderer) {
+	func rendererDidReachEnd(_: MPVLayerRenderer, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// The next episode is asked for as this one ends, so its loadVideo()
+			// can land first: the end would then count for the next episode.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engineDidReachEnd(self)
 		}
 	}
