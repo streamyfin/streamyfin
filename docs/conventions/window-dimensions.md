@@ -20,6 +20,27 @@ from them (`const columns = windowWidth < 600 ? 3 : 5`), and list them in `useMe
 `useEffect` deps like any other reactive value. A `useMemo` keyed on `windowWidth`
 is correct; caching the dimension itself, or a derivation whose deps omit it, is not.
 
+## A page is not always as wide as the window
+
+On an iPad held sideways the player can stand in a panel beside the page. A page, or a
+component drawn in one, reads `usePageDimensions` (`hooks/usePageDimensions.ts`) in place
+of `useWindowDimensions`: the width of its tab, and the window's height. Everywhere else
+it gives the window's own size.
+
+```typescript
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+
+const { width: windowWidth } = usePageDimensions();
+```
+
+The name stays `windowWidth`, so the rest of the page does not change.
+
+`useWindowDimensions` stays right for what covers the window: a sheet's height, the full
+screen player, a TV page. `hooks/usePageDimensions.test.tsx` lists the files of the tabs
+and of `components/` that read it, TV files aside, and fails on any other.
+
+## Artwork
+
 A square sized on the window, artwork for one, goes through `squareArtworkSide`
 (`utils/artworkSize.ts`). It takes the window's short side: sized on the width, a
 phone turned to landscape got a square far taller than the window. The square fits

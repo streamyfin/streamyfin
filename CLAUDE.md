@@ -56,6 +56,7 @@ Navigation:
 - `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
 - `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
 - `ios-hidden-tab-inset-misses-the-tabs` | iOS counts the tab bar in a tab's bottom inset only once that tab is on screen, and a rotation sends the hidden ones their new size with the old inset; take it from the tab on screen, by window size
+- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again
 
 UI and headers:
 - `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
@@ -122,6 +123,8 @@ Native iOS and Android:
 - `keychain-accessibility-set-at-creation` | before SDK 58 a SecureStore item kept the accessibility it was created with, `setItem` over it changed only the data; a default item throws on read when iOS launches the app on a locked phone
 - `drax-drop-needs-patch-in-release` | drax 1.1.0 on Gesture Handler 3 springs a dropped row back in release builds only; `patches/react-native-drax@1.1.0.patch` fixes it, keep it until a release passes its spec
 - `lazycolumn-follows-its-top-row-only-nearby` | Compose finds the top row again by its key only about a hundred rows around; a windowed list that shifts more must call requestScrollToItem, and ask for more from the rows on screen, not the composed ones
+- `child-screen-has-no-presenting-view-controller` | the iPad's player panel is a child of the window's root, so `presentingViewController` is nil and a dismiss through it does nothing, silently; screens go up and away through PlayerScreenStand
+- `dev-build-first-tab-controller-is-the-launchers` | a search for the first UITabBarController finds the Expo launcher's hidden one in a development build; go up from a view inside a tab, and reach its pages by `children`, not `viewControllers`
 
 TV platform:
 - `tv-modals-must-use-navigation-pattern` | Use atom+router.push(), never overlay/absolute modals
@@ -305,6 +308,17 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   sent to a TV shows the remote itself, from `utils/remotePlayer/playOnRemote.ts`.
 - The mini player is docked inside each tab by `components/music/MiniPlayerTabContent.tsx`,
   which each phone tab's layout wraps its Stack in.
+
+**iPad**
+- A page lays itself out on `usePageDimensions` (`hooks/usePageDimensions.ts`), not on the
+  window: beside the player's panel the page is narrower. `hooks/usePageDimensions.test.tsx`
+  lists the few files that read the window on purpose, and fails on any other.
+- Held sideways, an iPad wide enough shows the player in a panel beside the page.
+  `components/player/PlayerPanelController.tsx` opens it and puts it away when nobody presses
+  anything; a press still goes through `utils/player/openPlayerScreen.ts`. Android tablets
+  keep the full screen player.
+- `modules/system-volume` holds the tabs at the bottom, where iPadOS 18 and later would put
+  them at the top, and keeps the mini player's room beside them from iPadOS 26.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.
