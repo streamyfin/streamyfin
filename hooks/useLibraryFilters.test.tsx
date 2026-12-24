@@ -6,6 +6,7 @@ import {
   filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
+  matchAllAtom,
   officialRatingFilterAtom,
   SortByOption,
   SortOrderOption,
@@ -88,6 +89,7 @@ describe("the filters a library screen queries with", () => {
       officialRatings: [],
       years: [],
       tags: [],
+      matchAll: [],
       audioLanguages: [],
       subtitleLanguages: [],
       sortBy: [SortByOption.Random],
@@ -104,6 +106,25 @@ describe("the filters a library screen queries with", () => {
     await act(async () => store.set(yearFilterAtom, ["1999"]));
 
     expect(result.current?.years).toEqual(["1999"]);
+  });
+
+  // One pick asks the server the same either way: a mode that showed in the
+  // filters would name another list and fetch it again.
+  test.each([
+    [[], []],
+    [["Drama"], []],
+    [["Drama", "Crime"], ["genres"]],
+  ])("says that %j must all match as %j", async (genres, expected) => {
+    const store = createStore();
+    const { result } = await renderFilters(store, MOVIES);
+    await act(async () => claim(store, MOVIES));
+
+    await act(async () => {
+      store.set(genreFilterAtom, genres);
+      store.set(matchAllAtom, ["tags", "genres"]);
+    });
+
+    expect(result.current?.matchAll).toEqual(expected);
   });
 
   // The stack keeps a library mounted under the one opened on top of it, and

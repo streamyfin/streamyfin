@@ -7,6 +7,7 @@ import {
   getLibraryItemTypes,
   isQueueableLibrary,
   type LibraryItemsFilter,
+  matchAllLists,
   serverSortBy,
 } from "./libraryItemsQuery";
 
@@ -87,6 +88,37 @@ describe("library items query", () => {
     expect(url.searchParams.has("officialRatings")).toBe(false);
     expect(url.searchParams.getAll("genres")).toEqual(["Horror"]);
   });
+
+  test("Play All matches the picks the way the list on screen does", () => {
+    const heist: LibraryItemsFilter = {
+      ...horrorMovies,
+      genres: ["Horror", "Comedy"],
+      matchAll: ["genres"],
+    };
+
+    expect(buildLibraryItemsQuery(heist).matchAll).toEqual(["genres"]);
+    expect(buildLibraryQueueQuery(heist, { shuffle: false }).matchAll).toEqual([
+      "genres",
+    ]);
+  });
+
+  // The order a user set the two modes in must not name a second list.
+  test.each([
+    [["tags", "genres"], 2, 2, ["genres", "tags"]],
+    [["genres", "tags"], 2, 1, ["genres"]],
+    [["genres", "tags"], 0, 3, ["tags"]],
+    [["genres"], 1, 3, []],
+    [[], 3, 3, []],
+  ] as const)(
+    "%j with %i genres and %i tags must match all of %j",
+    (matchAll, genres, tags, expected) => {
+      const picks = (count: number) =>
+        Array.from({ length: count }, (_, index) => `pick ${index}`);
+      expect(
+        matchAllLists(matchAll, { genres: picks(genres), tags: picks(tags) }),
+      ).toEqual(expected);
+    },
+  );
 
   test("Shuffle asks the server for a random order of the same filtered list", () => {
     const queue = buildLibraryQueueQuery(horrorMovies, { shuffle: true });

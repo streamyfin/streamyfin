@@ -883,6 +883,8 @@
       "subtitle_languages": "Subtitle languages",
       "selected_count": "{{count}} selected",
       "all": "All",
+      "match_any": "Match any",
+      "match_all": "Match all",
       "title": "Filters",
       "title_count": "Filters · {{count}}",
       "reset": "Reset",

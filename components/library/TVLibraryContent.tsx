@@ -1,5 +1,4 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
@@ -18,6 +17,7 @@ import {
   TVFocusGuideView,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -29,23 +29,24 @@ import {
   type TVLibraryToolbarAction,
 } from "@/components/library/TVLibraryToolbar";
 import { TVFocusablePoster } from "@/components/tv";
-import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
-import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import {
+  TV_LINE_HEIGHT,
+  TVPosterCard,
+  tvPosterCardHeight,
+} from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useFilterReset } from "@/hooks/useFilterReset";
+import type { useItemsGrid } from "@/hooks/useItemsGrid";
 import type { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import type { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
 import type { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import {
-  type TVGridPagination,
-  useTVGridPaging,
-} from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -65,25 +66,22 @@ import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
-import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
+import type { MatchList } from "@/utils/library/libraryItemsQuery";
+import { filterSummary, toggled } from "@/utils/library/librarySheet";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
 import { withSelectedRatings } from "@/utils/library/officialRatings";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
 const TV_HORIZONTAL_PADDING = 60;
 const TV_PLAYLIST_SQUARE_SIZE = 180;
+const TV_PLAYLIST_TITLE_GAP = 12;
 const TV_BOTTOM_PADDING = 60;
+/** What an empty place shows: the card of an item nothing is known of yet. */
+const NO_ITEM: BaseItemDto = {};
 type TVSheetKind = "filters" | "sort" | "letters";
-
-/** A filter's picks after one more press: "all" clears, a pick toggles. */
-const toggled = (selected: string[], value: string): string[] =>
-  value === ALL_OPTION
-    ? []
-    : selected.includes(value)
-      ? selected.filter((picked) => picked !== value)
-      : [...selected, value];
 
 interface LanguageFilterEntry {
   key: string;
@@ -102,14 +100,13 @@ interface Props {
   fromSeeAll?: string;
   ready: boolean;
   tabState: ReturnType<typeof useLibraryTabs>;
-  flatData: BaseItemDto[];
-  pagination: TVGridPagination &
-    Pick<UseInfiniteQueryResult, "isLoading" | "isPlaceholderData">;
-  resultKey: string;
+  itemsGrid: ReturnType<typeof useItemsGrid>;
   filters: {
     genres: FilterControl;
     years: FilterControl;
     tags: FilterControl;
+    /** Which of genres and tags must all match, and how to set one of them. */
+    matchAll: [MatchList[], (list: MatchList, all: boolean) => void];
     officialRatings: FilterControl;
     languages: LanguageFilterEntry[];
     sortBy: FilterControl<SortByOption>;
@@ -131,9 +128,7 @@ export function TVLibraryContent({
   fromSeeAll,
   ready,
   tabState,
-  flatData,
-  pagination,
-  resultKey,
+  itemsGrid,
   filters,
   queue,
   openUpcoming,
@@ -144,17 +139,13 @@ export function TVLibraryContent({
   const { tabs, activeTab, setActiveTab } = tabState;
   const hasTabs = tabs.length > 1;
   const hasFilterBar = libraryTabUsesFilterBar(activeTab);
-  const {
-    isLoading,
-    isFetching,
-    hasNextPage,
-    isFetchNextPageError,
-    isPlaceholderData,
-  } = pagination;
+  const { shown, isLoading, failedAt, retry, onViewableItemsChanged } =
+    itemsGrid;
   const {
     genres: [selectedGenres, setGenres],
     years: [selectedYears, setYears],
     tags: [selectedTags, setTags],
+    matchAll: [matchAll, setMatchAll],
     officialRatings: [selectedOfficialRatings, setOfficialRatings],
     languages: languageFilterEntries,
     sortBy: [sortBy, setSortBy],
@@ -173,6 +164,15 @@ export function TVLibraryContent({
   const router = useRouter();
   const { openSheet } = useTVLibrarySheet();
 
+  const listRef = useRef<FlatList<number>>(null);
+  // The place of the card that has the focus, while one does.
+  const focusedPlace = useRef<number>(undefined);
+  // Since a letter was gone to, and until Back has led to the top again.
+  const isPastLetter = useRef(false);
+
+  // After a letter the toolbar can be hundreds of rows up. Back goes there
+  // first, to the button that opens the letters.
+  //
   // When this library detail was opened from the home "See All" button, its
   // libraries stack is just [detail], so the default TV Back would exit to home.
   // Intercept Back (scoped to while this screen is focused via useFocusEffect) and
@@ -180,8 +180,14 @@ export function TVLibraryContent({
   // entries from the list keep their native pop-to-list behavior.
   useFocusEffect(
     useCallback(() => {
-      if (fromSeeAll !== "true") return;
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (isPastLetter.current && focusedPlace.current !== undefined) {
+          isPastLetter.current = false;
+          listRef.current?.scrollToOffset({ offset: 0, animated: false });
+          setTVFocusRequest({ key: "letters" });
+          return true;
+        }
+        if (fromSeeAll !== "true") return false;
         router.replace("/(auth)/(tabs)/(libraries)");
         return true;
       });
@@ -226,9 +232,24 @@ export function TVLibraryContent({
     [officialRatingOptions, selectedOfficialRatings],
   );
 
+  // Playlists are listed by themselves, so all the cards of a list are of one
+  // width, and a place is always in the same column.
+  const listsPlaylists =
+    activeTab === "playlists" || library?.CollectionType === "playlists";
   const renderTVItem = useCallback(
-    (item: BaseItemDto) => {
+    (
+      item: BaseItemDto,
+      place: number,
+      column: number,
+      refSetter?: (ref: ViewInstance | null) => void,
+    ) => {
+      // An empty place takes the focus too, and keeps it as its item arrives:
+      // it is the same card, named by its column.
       const handlePress = () => {
+        if (!item.Id) {
+          retry();
+          return;
+        }
         if (item.Type === "Playlist") {
           router.push({
             pathname: "/(auth)/(tabs)/(libraries)/[libraryId]",
@@ -240,15 +261,24 @@ export function TVLibraryContent({
         router.push(navTarget as any);
       };
 
+      const handleLongPress = item.Id ? () => showItemActions(item) : undefined;
+      const handleFocus = () => {
+        focusedPlace.current = place;
+      };
+      // The next card can have the focus before this one tells that it lost it.
+      const handleBlur = () => {
+        if (focusedPlace.current === place) focusedPlace.current = undefined;
+      };
+
       // Special rendering for Playlist items (square thumbnails)
-      if (item.Type === "Playlist") {
+      if (listsPlaylists || item.Type === "Playlist") {
         const playlistImageUrl = getItemImageUrl(api, item, "primary", {
           width: TV_PLAYLIST_SQUARE_SIZE,
         });
 
         return (
           <View
-            key={item.Id}
+            key={column}
             style={{
               width: TV_PLAYLIST_SQUARE_SIZE,
               alignItems: "center",
@@ -256,7 +286,10 @@ export function TVLibraryContent({
           >
             <TVFocusablePoster
               onPress={handlePress}
-              onLongPress={() => showItemActions(item)}
+              onLongPress={handleLongPress}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+              refSetter={refSetter}
             >
               <View
                 style={{
@@ -275,7 +308,9 @@ export function TVLibraryContent({
                 />
               </View>
             </TVFocusablePoster>
-            <View style={{ marginTop: 12, alignItems: "center" }}>
+            <View
+              style={{ marginTop: TV_PLAYLIST_TITLE_GAP, alignItems: "center" }}
+            >
               <Text
                 numberOfLines={1}
                 style={{
@@ -293,16 +328,27 @@ export function TVLibraryContent({
 
       return (
         <TVPosterCard
-          key={item.Id}
+          key={column}
           item={item}
           orientation='vertical'
           onPress={handlePress}
-          onLongPress={() => showItemActions(item)}
+          onLongPress={handleLongPress}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          refSetter={refSetter}
           width={posterSizes.poster}
         />
       );
     },
-    [router, showItemActions, api, typography, posterSizes.poster],
+    [
+      router,
+      showItemActions,
+      api,
+      typography,
+      posterSizes.poster,
+      listsPlaylists,
+      retry,
+    ],
   );
 
   // Filter bar reset and its visibility, shared with the mobile
@@ -313,69 +359,45 @@ export function TVLibraryContent({
     sortOptions,
   );
 
-  // TV Filter options - with "All" option for clearable filters
+  // TV Filter options
   const tvGenreFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: selectedGenres.length === 0,
-      },
-      ...genres.map((genre) => ({
+    (): TVOptionItem<string>[] =>
+      genres.map((genre) => ({
         label: genre,
         value: genre,
         selected: selectedGenres.includes(genre),
       })),
-    ],
-    [genres, selectedGenres, t],
+    [genres, selectedGenres],
   );
 
   const tvYearFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: selectedYears.length === 0,
-      },
-      ...years.map((year) => ({
+    (): TVOptionItem<string>[] =>
+      years.map((year) => ({
         label: year,
         value: year,
         selected: selectedYears.includes(year),
       })),
-    ],
-    [years, selectedYears, t],
+    [years, selectedYears],
   );
 
   const tvTagFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: selectedTags.length === 0,
-      },
-      ...tags.map((tag) => ({
+    (): TVOptionItem<string>[] =>
+      tags.map((tag) => ({
         label: tag,
         value: tag,
         selected: selectedTags.includes(tag),
       })),
-    ],
-    [tags, selectedTags, t],
+    [tags, selectedTags],
   );
 
   const tvOfficialRatingFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: ALL_OPTION,
-        selected: selectedOfficialRatings.length === 0,
-      },
-      ...officialRatings.map((rating) => ({
+    (): TVOptionItem<string>[] =>
+      officialRatings.map((rating) => ({
         label: rating,
         value: rating,
         selected: selectedOfficialRatings.includes(rating),
       })),
-    ],
-    [officialRatings, selectedOfficialRatings, t],
+    [officialRatings, selectedOfficialRatings],
   );
 
   const tvSortByOptions = useMemo(
@@ -399,19 +421,13 @@ export function TVLibraryContent({
   );
 
   const tvFilterByOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: filterBy.length === 0,
-      },
-      ...generalFilters.map((option) => ({
+    (): TVOptionItem<string>[] =>
+      generalFilters.map((option) => ({
         label: option.value,
         value: option.key,
         selected: filterBy.includes(option.key),
       })),
-    ],
-    [filterBy, generalFilters, t],
+    [filterBy, generalFilters],
   );
 
   // TV: the filters, the sort and the letter jump each live in a sheet, so
@@ -422,6 +438,10 @@ export function TVLibraryContent({
   const [tvFocusRequest, setTVFocusRequest] = useState<{
     key: TVSheetKind;
   } | null>(null);
+  // The last letter with a card for the focus, and what it was as the sheet
+  // opened.
+  const landedLetter = useRef(0);
+  const letterAtOpening = useRef(0);
 
   const tvFilterGroups = useMemo((): TVLibrarySheetGroup[] => {
     const all = t("library.filters.all");
@@ -429,64 +449,88 @@ export function TVLibraryContent({
       all,
       count: (count: number) => t("library.filters.selected_count", { count }),
     };
-    const group = (
+    const group = <T extends string>(
       key: string,
       label: string,
       options: TVLibrarySheetGroup["options"],
-      onSelect: (value: string) => void,
-      multi = true,
+      [picks, setPicks]: FilterControl<T>,
+      /** Given where the viewer can set how the picks combine. */
+      list?: MatchList,
     ): TVLibrarySheetGroup => ({
       key,
       label,
+      settings: [
+        {
+          key: "all",
+          label: all,
+          selected: picks.length === 0,
+          onSelect: () => setPicks([]),
+        },
+        ...(list
+          ? [
+              {
+                key: "matchAll",
+                label: t("library.filters.match_all"),
+                selected: matchAll.includes(list),
+                onSelect: () => setMatchAll(list, !matchAll.includes(list)),
+              },
+            ]
+          : []),
+      ],
       options,
-      onSelect,
-      multi,
+      onSelect: (value) => setPicks(toggled(picks, value as T)),
+      multi: true,
       summary: filterSummary(options, labels),
     });
     return [
-      group("genres", t("library.filters.genres"), tvGenreFilterOptions, (v) =>
-        setGenres(toggled(selectedGenres, v)),
+      group(
+        "genres",
+        t("library.filters.genres"),
+        tvGenreFilterOptions,
+        [selectedGenres, setGenres],
+        "genres",
       ),
-      group("years", t("library.filters.years"), tvYearFilterOptions, (v) =>
-        setYears(toggled(selectedYears, v)),
-      ),
-      group("tags", t("library.filters.tags"), tvTagFilterOptions, (v) =>
-        setTags(toggled(selectedTags, v)),
+      group("years", t("library.filters.years"), tvYearFilterOptions, [
+        selectedYears,
+        setYears,
+      ]),
+      group(
+        "tags",
+        t("library.filters.tags"),
+        tvTagFilterOptions,
+        [selectedTags, setTags],
+        "tags",
       ),
       group(
         "officialRatings",
         t("library.filters.official_ratings"),
         tvOfficialRatingFilterOptions,
-        (v) => setOfficialRatings(toggled(selectedOfficialRatings, v)),
+        [selectedOfficialRatings, setOfficialRatings],
       ),
       ...languageFilterEntries.map((filter) =>
         group(
           filter.key,
           filter.title,
-          [
-            {
-              label: all,
-              value: ALL_OPTION,
-              selected: filter.selected.length === 0,
-            },
-            ...filter.options.map((option) => ({
-              ...option,
-              selected: filter.selected.includes(option.value),
-            })),
-          ],
-          (v) => filter.set(toggled(filter.selected, v)),
+          filter.options.map((option) => ({
+            ...option,
+            selected: filter.selected.includes(option.value),
+          })),
+          [filter.selected, filter.set],
         ),
       ),
-      group(
-        "filterBy",
-        t("library.filters.filter_by"),
-        tvFilterByOptions,
+      {
         // Through setFilter for "All" as well: it also clears what is saved
         // for this library, which the page puts back each time it regains
         // the focus, the moment this sheet closes included.
-        (v) => setFilter(v === ALL_OPTION ? [] : [v as FilterByOption]),
-        false,
-      ),
+        ...group(
+          "filterBy",
+          t("library.filters.filter_by"),
+          tvFilterByOptions,
+          [filterBy, setFilter],
+        ),
+        onSelect: (v) => setFilter([v as FilterByOption]),
+        multi: false,
+      },
     ];
   }, [
     t,
@@ -499,10 +543,13 @@ export function TVLibraryContent({
     selectedGenres,
     selectedYears,
     selectedTags,
+    matchAll,
     selectedOfficialRatings,
+    filterBy,
     setGenres,
     setYears,
     setTags,
+    setMatchAll,
     setOfficialRatings,
     setFilter,
   ]);
@@ -511,7 +558,10 @@ export function TVLibraryContent({
     (kind: TVSheetKind): NonNullable<TVLibrarySheetState> => {
       const onClose = () => {
         setOpenTVSheet(null);
-        setTVFocusRequest({ key: kind });
+        // The sheet's route can leave after the letter picked in it has led to
+        // its card, which has the focus then.
+        if (landedLetter.current === letterAtOpening.current)
+          setTVFocusRequest({ key: kind });
       };
       const picked = (options: TVLibrarySheetGroup["options"]) =>
         options.find((option) => option.selected)?.label ?? "";
@@ -585,17 +635,16 @@ export function TVLibraryContent({
 
   const showTVSheet = useCallback(
     (kind: TVSheetKind) => {
+      letterAtOpening.current = landedLetter.current;
       setOpenTVSheet(kind);
       openSheet(buildTVSheet(kind));
     },
     [openSheet, buildTVSheet],
   );
 
-  const isEmpty = flatData.length === 0;
+  const isEmpty = !shown?.length;
   const tvActiveFilters = tvFilterGroups.filter((group) =>
-    group.options.some(
-      (option) => option.selected && option.value !== ALL_OPTION,
-    ),
+    group.options.some(({ selected }) => selected),
   );
   // A show library gets Upcoming and is never queueable, so the row stays
   // five buttons wide at most.
@@ -656,40 +705,83 @@ export function TVLibraryContent({
   ];
 
   const tvHorizontalPadding = insets.left + TV_HORIZONTAL_PADDING;
+  const contentTop = getTVContentTop(insets.top);
+  const cardWidth = listsPlaylists
+    ? TV_PLAYLIST_SQUARE_SIZE
+    : posterSizes.poster;
+  const columns = Math.max(
+    1,
+    Math.floor(
+      (windowWidth - 2 * tvHorizontalPadding + TV_ITEM_GAP) /
+        (cardWidth + TV_ITEM_GAP),
+    ),
+  );
+  // Every row is as high as the highest can be, so that the place of a row far
+  // down is known before the rows above it are drawn.
+  const rowHeight = listsPlaylists
+    ? TV_PLAYLIST_SQUARE_SIZE +
+      TV_PLAYLIST_TITLE_GAP +
+      Math.ceil(typography.callout * TV_LINE_HEIGHT)
+    : tvPosterCardHeight(cardWidth, typography.callout);
+  const rowStep = rowHeight + TV_ITEM_GAP;
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const length = shown?.length ?? 0;
   const rows = useMemo(
-    () =>
-      packTVRows(
-        flatData,
-        windowWidth - 2 * tvHorizontalPadding,
-        (item) =>
-          item.Type === "Playlist"
-            ? TV_PLAYLIST_SQUARE_SIZE
-            : posterSizes.poster,
-        TV_ITEM_GAP,
-      ),
-    [flatData, windowWidth, tvHorizontalPadding, posterSizes.poster],
+    () => Array.from({ length: Math.ceil(length / columns) }, (_, row) => row),
+    [length, columns],
   );
 
-  const readyResults = ready && !isLoading && !isPlaceholderData;
-  const listRef = useRef<FlatList<(typeof rows)[number]>>(null);
-  const previousResultKey = useRef<string | undefined>(undefined);
+  // The list stays mounted, and its toolbar with it, so it is sent to where
+  // the next one opens: to the row of a letter, right below the tab bar, or to
+  // its top.
+  const [letter, setLetter] = useState({ serial: 0, place: -1 });
+  const opened = useRef<{ listKey: string; serial: number }>(undefined);
+  const visibleRows = useRef<{ from: number; to: number }>(undefined);
+  const showRows = ({ from, to }: { from: number; to: number }) =>
+    onViewableItemsChanged({
+      viewableItems: [
+        { index: from * columns },
+        { index: Math.min((to + 1) * columns, length) - 1 },
+      ],
+    });
   useLayoutEffect(() => {
-    if (!readyResults || !listRef.current) return;
-    if (
-      previousResultKey.current !== undefined &&
-      previousResultKey.current !== resultKey
-    ) {
-      listRef.current.scrollToOffset({ offset: 0, animated: false });
-    }
-    previousResultKey.current = resultKey;
-  }, [readyResults, resultKey]);
+    if (!shown) return;
+    const previous = opened.current;
+    opened.current = { listKey: shown.listKey, serial: shown.serial };
+    // The first grid is at its top already. A letter can be picked before it.
+    if (!previous && shown.serial === 0) return;
+    const row = Math.floor(shown.openAt / columns);
+    const isPastTop = shown.serial > 0 && row > 0;
+    isPastLetter.current = isPastTop;
+    listRef.current?.scrollToOffset({
+      offset: isPastTop ? toolbarHeight + row * rowStep : 0,
+      animated: false,
+    });
+    if (shown.length === 0) return;
+    // The list only reports rows it did not report before, by their numbers:
+    // where it stays in its place, nothing tells what the new grid shows.
+    const visible = visibleRows.current;
+    if (visible && visible.from <= row && row <= visible.to) showRows(visible);
+    if (shown.serial === 0) return;
+    // The focus goes to the letter's card now, not back to its button.
+    setTVFocusRequest(null);
+    landedLetter.current = shown.serial;
+    setLetter({ serial: shown.serial, place: shown.openAt });
+  }, [shown?.listKey, shown?.serial]);
 
-  const { retry, ...pagingEvents } = useTVGridPaging(
-    pagination,
-    resultKey,
-    flatData.length,
-    readyResults,
-  );
+  // Once for every letter gone to, when its first card is on the page and the
+  // sheet is gone.
+  const [letterCard, setLetterCard] = useState<ViewInstance | null>(null);
+  const focusedLetter = useRef(0);
+  useEffect(() => {
+    if (openTVSheet || !letterCard) return;
+    if (focusedLetter.current === letter.serial) return;
+    const timer = setTimeout(() => {
+      focusedLetter.current = letter.serial;
+      requestTVFocus(letterCard);
+    }, TVSheetTiming.focusReturnDelayMs);
+    return () => clearTimeout(timer);
+  }, [letterCard, letter, openTVSheet]);
 
   if (!ready)
     return (
@@ -698,6 +790,8 @@ export function TVLibraryContent({
       </View>
     );
 
+  // At the end of the list: elsewhere the empty places tell.
+  const isReading = isLoading || shown?.isWhole === false;
   const toolbar = (
     <TVLibraryToolbar
       title={library?.Name ?? ""}
@@ -713,6 +807,9 @@ export function TVLibraryContent({
       actions={tvActions}
       actionsHidden={!hasFilterBar}
       focusRequest={tvFocusRequest}
+      onLayout={({ nativeEvent }) =>
+        setToolbarHeight(nativeEvent.layout.height)
+      }
       summary={tvActiveFilters
         .map((group) => `${group.label}: ${group.summary}`)
         .join("  ·  ")}
@@ -728,26 +825,52 @@ export function TVLibraryContent({
       <FlatList
         ref={listRef}
         data={rows}
-        keyExtractor={(row) => row.items[0].Id!}
-        renderItem={({ item: row }) => (
-          <TVFocusGuideView
-            autoFocus={
-              Platform.OS === "ios" &&
-              !hasNextPage &&
-              (rows.length === 1 || row.isShortFinalRow)
-            }
-            style={{
-              width: "100%",
-              flexDirection: "row",
-              justifyContent: "center",
-              gap: TV_ITEM_GAP,
-              overflow: "visible",
-              opacity: posterOpacity,
-            }}
-          >
-            {row.items.map(renderTVItem)}
-          </TVFocusGuideView>
-        )}
+        keyExtractor={String}
+        getItemLayout={(_, index) => ({
+          index,
+          length: rowStep,
+          offset: contentTop + toolbarHeight + index * rowStep,
+        })}
+        renderItem={({ item: row }) => {
+          const first = row * columns;
+          const count = Math.min(columns, length - first);
+          return (
+            <TVFocusGuideView
+              autoFocus={
+                Platform.OS === "ios" &&
+                !!shown?.isWhole &&
+                row === rows.length - 1 &&
+                (row === 0 || count < columns)
+              }
+              style={{
+                width: "100%",
+                height: rowHeight,
+                flexDirection: "row",
+                justifyContent: "center",
+                gap: TV_ITEM_GAP,
+                overflow: "visible",
+                opacity: posterOpacity,
+              }}
+            >
+              {Array.from({ length: count }, (_, column) => {
+                const place = first + column;
+                return renderTVItem(
+                  shown?.items[place - shown.first] ?? NO_ITEM,
+                  place,
+                  column,
+                  place === letter.place ? setLetterCard : undefined,
+                );
+              })}
+            </TVFocusGuideView>
+          );
+        }}
+        onViewableItemsChanged={({ viewableItems }) => {
+          const from = viewableItems[0]?.index;
+          const to = viewableItems.at(-1)?.index;
+          if (from == null || to == null) return;
+          visibleRows.current = { from, to };
+          showRows({ from, to });
+        }}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={toolbar}
         ListEmptyComponent={
@@ -768,9 +891,9 @@ export function TVLibraryContent({
         }
         // The loading indicator uses the same space as the bottom padding.
         ListFooterComponent={
-          isFetchNextPageError ? (
+          failedAt > 0 ? (
             <TVGridRetry onRetry={retry} />
-          ) : isFetching ? (
+          ) : isReading ? (
             <Loader style={{ height: TV_BOTTOM_PADDING }} />
           ) : undefined
         }
@@ -778,15 +901,18 @@ export function TVLibraryContent({
         initialNumToRender={3}
         maxToRenderPerBatch={2}
         windowSize={5}
+        // Nothing is loaded at the end. React Native also goes by this to draw
+        // the next rows at once while the list is scrolled fast, and then looks
+        // a second time for more. With its default it does so twice as early.
+        onEndReachedThreshold={1}
         // The TV list's unstyled focus wrapper gives a flexed list zero height.
         style={{ height: windowHeight }}
         contentInsetAdjustmentBehavior='never'
         contentContainerStyle={{
-          paddingTop: getTVContentTop(insets.top),
-          paddingBottom: insets.bottom + (isFetching ? 0 : TV_BOTTOM_PADDING),
+          paddingTop: contentTop,
+          paddingBottom: insets.bottom + (isReading ? 0 : TV_BOTTOM_PADDING),
           paddingHorizontal: tvHorizontalPadding,
         }}
-        {...pagingEvents}
       />
     </TVFocusGuideView>
   );

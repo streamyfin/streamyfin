@@ -17,11 +17,13 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import type {
   TVLibrarySheetGroup,
+  TVLibrarySheetOption,
   TVLibrarySheetState,
 } from "@/utils/atoms/tvLibrarySheet";
 import type { TVLibrarySheetPlacement } from "@/utils/library/librarySheet";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
+import { selectedFirst } from "@/utils/selectedFirst";
 
 const SLIDE_DISTANCE = 200;
 const PANEL_WIDTH = scaleSize(560);
@@ -41,8 +43,15 @@ type Card = {
   onPress: () => void;
 };
 
-/** The sheet shows either its groups or the options of the one that is open. */
-type Level = { group: string | null; focusIndex: number };
+/**
+ * The sheet shows either its groups or the options of the one that is open,
+ * `opened` being those options in the order it opened with.
+ */
+type Level = {
+  group: string | null;
+  focusIndex: number;
+  opened?: TVLibrarySheetOption[];
+};
 
 interface Props {
   sheet: NonNullable<TVLibrarySheetState>;
@@ -50,11 +59,38 @@ interface Props {
   onClose: () => void;
 }
 
-const firstSelected = (group: TVLibrarySheetGroup) =>
-  Math.max(
-    0,
-    group.options.findIndex((option) => option.selected),
-  );
+const openLevel = (group: TVLibrarySheetGroup): Level => {
+  // The letters are an alphabet to jump in, not a list to pick from.
+  const opened = group.compact
+    ? group.options
+    : selectedFirst(group.options, ({ selected }) => selected);
+  return {
+    group: group.key,
+    opened,
+    focusIndex: Math.max(
+      0,
+      [...(group.settings ?? []), ...opened].findIndex((card) => card.selected),
+    ),
+  };
+};
+
+/**
+ * The options as they are now, in the order the group opened with. The page
+ * updates them after each pick, and no card may move or go under the focus: one
+ * that left the options stays, not selected, and a late one goes last.
+ */
+const inOpeningOrder = (
+  options: TVLibrarySheetOption[],
+  opened: TVLibrarySheetOption[] = [],
+): TVLibrarySheetOption[] => {
+  const late = new Map(options.map((option) => [option.value, option]));
+  const kept = opened.map((option) => {
+    const current = late.get(option.value) ?? { ...option, selected: false };
+    late.delete(option.value);
+    return current;
+  });
+  return [...kept, ...late.values()];
+};
 
 /**
  * The library page's filters, sort and letter jump, off the page. A sheet
@@ -71,12 +107,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
   const isSingleGroup = sheet.groups.length === 1;
 
   const [level, setLevel] = useState<Level>(() =>
-    isSingleGroup
-      ? {
-          group: sheet.groups[0].key,
-          focusIndex: firstSelected(sheet.groups[0]),
-        }
-      : { group: null, focusIndex: 0 },
+    isSingleGroup ? openLevel(sheet.groups[0]) : { group: null, focusIndex: 0 },
   );
   const openGroup = sheet.groups.find((group) => group.key === level.group);
 
@@ -123,30 +154,38 @@ export const TVLibrarySheet: React.FC<Props> = ({
     return true;
   }, [openGroup, isSingleGroup, onClose]);
 
-  const select = (group: TVLibrarySheetGroup, value: string) => {
+  const select = (group: TVLibrarySheetGroup, apply: () => void) => {
     // Applied while the sheet is up: a page that re-renders after the focus
     // has gone back to it takes the focus with it.
-    group.onSelect(value);
+    apply();
     if (group.multi) return;
     if (isSingleGroup) onClose();
     else backToGroups(group.key);
   };
 
   const cards: Card[] = openGroup
-    ? openGroup.options.map((option) => ({
-        key: option.value,
-        label: option.label,
-        selected: option.selected,
-        onPress: () => select(openGroup, option.value),
-      }))
+    ? [
+        ...(openGroup.settings ?? []).map((setting) => ({
+          key: `setting:${setting.key}`,
+          label: setting.label,
+          selected: setting.selected,
+          onPress: () => select(openGroup, setting.onSelect),
+        })),
+        ...inOpeningOrder(openGroup.options, level.opened).map((option) => ({
+          key: `option:${option.value}`,
+          label: option.label,
+          selected: option.selected,
+          onPress: () =>
+            select(openGroup, () => openGroup.onSelect(option.value)),
+        })),
+      ]
     : [
         ...sheet.groups.map((group) => ({
           key: group.key,
           label: group.label,
           sublabel: group.summary,
           selected: false,
-          onPress: () =>
-            setLevel({ group: group.key, focusIndex: firstSelected(group) }),
+          onPress: () => setLevel(openLevel(group)),
         })),
         ...(sheet.onReset
           ? [
@@ -250,7 +289,8 @@ export const TVLibrarySheet: React.FC<Props> = ({
                   // Android stops a focused card flush with the edge, which
                   // cuts what it grows by. The fade keeps it a gap away.
                   fadingEdgeLength={CARD_GAP}
-                  initialScrollIndex={level.focusIndex}
+                  // An open group starts at its top, where its picks are.
+                  initialScrollIndex={openGroup ? 0 : level.focusIndex}
                   getItemLayout={(_, index) => ({
                     length: step,
                     offset: step * index,

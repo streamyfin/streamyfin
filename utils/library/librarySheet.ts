@@ -10,8 +10,11 @@ export type TVLibrarySheetPlacement = "bottom" | "right";
 export const tvLibrarySheetPlacement = (os: string): TVLibrarySheetPlacement =>
   os === "android" ? "right" : "bottom";
 
-/** The option that stands for "nothing picked" in a filter's list. */
-export const ALL_OPTION = "__all__";
+/** A filter's picks after one more press on a value. */
+export const toggled = <T>(picks: T[], value: T): T[] =>
+  picks.includes(value)
+    ? picks.filter((picked) => picked !== value)
+    : [...picks, value];
 
 /**
  * What a filter is set to, in a few words: nothing, the one pick by name, or
@@ -21,9 +24,7 @@ export const filterSummary = (
   options: TVLibrarySheetOption[],
   labels: { all: string; count: (count: number) => string },
 ): string => {
-  const picked = options.filter(
-    (option) => option.selected && option.value !== ALL_OPTION,
-  );
+  const picked = options.filter(({ selected }) => selected);
   if (picked.length === 0) return labels.all;
   if (picked.length === 1) return picked[0].label;
   return labels.count(picked.length);

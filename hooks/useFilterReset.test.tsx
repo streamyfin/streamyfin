@@ -4,6 +4,9 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import {
   audioLanguageFilterAtom,
   audioLanguagePreferenceAtom,
+  genreFilterAtom,
+  matchAllAtom,
+  matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
@@ -14,6 +17,7 @@ import {
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
+import { storage } from "@/utils/mmkv";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -88,6 +92,46 @@ test("a reset clears the official ratings and forgets only this library's memory
 
   expect(store.get(officialRatingFilterAtom)).toEqual([]);
   expect(store.get(officialRatingPreferenceAtom)).toEqual({ shows: ["TV-MA"] });
+  expect(result.current.hasActiveFilters).toBe(false);
+});
+
+test("a reset goes back to matching any genre or tag, in this library only", async () => {
+  const store = libraryStore();
+  store.set(genreFilterAtom, ["Drama", "Crime"]);
+  store.set(matchAllAtom, ["genres", "tags"]);
+  store.set(matchAllPreferenceAtom, {
+    movies: ["genres", "tags"],
+    shows: ["tags"],
+  });
+  const result = await renderReset(store);
+
+  await act(async () => result.current.resetAllFilters());
+
+  expect(store.get(matchAllAtom)).toEqual([]);
+  expect(store.get(matchAllPreferenceAtom)).toEqual({ shows: ["tags"] });
+});
+
+// A collection can be reset before any library page has read what is stored.
+test("a reset keeps the match modes other libraries have stored", async () => {
+  createStore().set(matchAllPreferenceAtom, {
+    movies: ["genres"],
+    shows: ["tags"],
+  });
+  const result = await renderReset(libraryStore());
+
+  await act(async () => result.current.resetAllFilters());
+
+  expect(JSON.parse(storage.getString("matchAllPreference") ?? "")).toEqual({
+    shows: ["tags"],
+  });
+});
+
+// Without picks it changes nothing on screen, so there is nothing to undo.
+test("offers no reset for a match mode without picks", async () => {
+  const store = libraryStore();
+  store.set(matchAllAtom, ["genres"]);
+  const result = await renderReset(store);
+
   expect(result.current.hasActiveFilters).toBe(false);
 });
 

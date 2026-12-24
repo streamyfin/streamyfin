@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import {
+  type LayoutChangeEvent,
   Platform,
   TVFocusGuideView,
   View,
@@ -47,6 +48,7 @@ interface Props {
    * again.
    */
   focusRequest?: { key: string } | null;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
 /**
@@ -62,6 +64,7 @@ export const TVLibraryToolbar: React.FC<Props> = ({
   actionsHidden = false,
   summary,
   focusRequest,
+  onLayout,
 }) => {
   const typography = useScaledTVTypography();
   const buttons = useRef<Record<string, ViewInstance | null>>({});
@@ -86,7 +89,7 @@ export const TVLibraryToolbar: React.FC<Props> = ({
   }, [focusRequest]);
 
   return (
-    <View style={{ paddingBottom: scaleSize(24) }}>
+    <View style={{ paddingBottom: scaleSize(24) }} onLayout={onLayout}>
       <TVFocusGuideView
         autoFocus
         style={{

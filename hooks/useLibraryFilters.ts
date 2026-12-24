@@ -1,11 +1,18 @@
-import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useMemo, useState } from "react";
+import { type PrimitiveAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   audioLanguageFilterAtom,
   type FilterByOption,
   filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
+  matchAllAtom,
   officialRatingFilterAtom,
   type SortByOption,
   type SortOrderOption,
@@ -15,18 +22,45 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
+import {
+  type MatchList,
+  matchAllLists,
+} from "@/utils/library/libraryItemsQuery";
 
 export interface LibraryFilters {
   genres: string[];
   officialRatings: string[];
   years: string[];
   tags: string[];
+  /** Which of genres and tags must match with every pick. */
+  matchAll: MatchList[];
   audioLanguages: string[];
   subtitleLanguages: string[];
   sortBy: SortByOption[];
   sortOrder: SortOrderOption[];
   filterBy: FilterByOption[];
 }
+
+/**
+ * One of the shared filter atoms, as useAtom gives it to the screen `screenId`.
+ * The setter does nothing while another screen holds the atoms: the phone's
+ * filter lists are drawn over the whole app, so one can outlive its page and
+ * apply, as it closes, with another library or collection in front.
+ */
+export const useScreenFilter = <T>(
+  filterAtom: PrimitiveAtom<T>,
+  screenId: string,
+) => {
+  const store = useStore();
+  const value = useAtomValue(filterAtom);
+  const setValue = useCallback(
+    (next: SetStateAction<T>) => {
+      if (store.get(filterOwnerAtom) === screenId) store.set(filterAtom, next);
+    },
+    [store, filterAtom, screenId],
+  );
+  return [value, setValue] as const;
+};
 
 /**
  * The filters a library or collection screen queries with, or null while it
@@ -56,6 +90,7 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   const officialRatings = useAtomValue(officialRatingFilterAtom);
   const years = useAtomValue(yearFilterAtom);
   const tags = useAtomValue(tagsFilterAtom);
+  const matchAll = useAtomValue(matchAllAtom);
   const audioLanguages = useAtomValue(audioLanguageFilterAtom);
   const subtitleLanguages = useAtomValue(subtitleLanguageFilterAtom);
   const sortBy = useAtomValue(sortByAtom);
@@ -68,6 +103,7 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       officialRatings,
       years,
       tags,
+      matchAll: matchAllLists(matchAll, { genres, tags }),
       audioLanguages,
       subtitleLanguages,
       sortBy,
@@ -79,6 +115,7 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       officialRatings,
       years,
       tags,
+      matchAll,
       audioLanguages,
       subtitleLanguages,
       sortBy,

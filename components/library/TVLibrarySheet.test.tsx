@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { pressTVBack } from "@/test-utils/tvBackPress";
 import type {
@@ -119,7 +119,6 @@ describe.each(["bottom", "right"] as const)(
       );
       await fireEvent.press(screen.getByText("Genres"));
 
-      const { act } = require("@testing-library/react-native");
       await act(async () => {
         expect(pressTVBack()).toBe(true);
       });
@@ -130,6 +129,161 @@ describe.each(["bottom", "right"] as const)(
         pressTVBack();
       });
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    describe("the order of an open group", () => {
+      const genres = (selected: string[]) =>
+        group({
+          key: "Genres",
+          multi: true,
+          settings: [
+            {
+              key: "all",
+              label: "All",
+              selected: selected.length === 0,
+              onSelect: () => {},
+            },
+          ],
+          options: ["Action", "Comedy", "Drama"].map((label) => ({
+            label,
+            value: label,
+            selected: selected.includes(label),
+          })),
+        });
+      const sheetWith = (groups: TVLibrarySheetGroup[]) => (
+        <TVLibrarySheet
+          sheet={{ title: "Filters", groups }}
+          placement={placement}
+          onClose={() => {}}
+        />
+      );
+      const listed = (labels: string[]) =>
+        screen
+          .getAllByText(new RegExp(`^(${labels.join("|")})$`))
+          .map((label) => label.props.children);
+      const options = ["All", "Action", "Comedy", "Drama"];
+
+      test("starts with all, then the picks", async () => {
+        await render(sheetWith([genres(["Drama"]), group({ key: "Years" })]));
+
+        await fireEvent.press(screen.getByText("Genres"));
+
+        expect(listed(options)).toEqual(["All", "Drama", "Action", "Comedy"]);
+      });
+
+      // The page updates the sheet after each pick, while the group is open.
+      test("holds still while picks are made, until it is opened again", async () => {
+        const years = group({ key: "Years" });
+        const view = await render(sheetWith([genres(["Drama"]), years]));
+        await fireEvent.press(screen.getByText("Genres"));
+
+        await view.rerender(sheetWith([genres(["Comedy"]), years]));
+        expect(listed(options)).toEqual(["All", "Drama", "Action", "Comedy"]);
+
+        await act(async () => {
+          pressTVBack();
+        });
+        await fireEvent.press(screen.getByText("Genres"));
+        expect(listed(options)).toEqual(["All", "Comedy", "Action", "Drama"]);
+      });
+
+      // The page lists a saved pick the server no longer has only while it is
+      // picked. Taken out, its card would drop from under the focus.
+      test("keeps the card of a pick that leaves the options, and adds late ones last", async () => {
+        const ratings = (labels: string[], selected: string[]) =>
+          group({
+            key: "Ratings",
+            multi: true,
+            options: labels.map((label) => ({
+              label,
+              value: label,
+              selected: selected.includes(label),
+            })),
+          });
+        const years = group({ key: "Years" });
+        const view = await render(
+          sheetWith([ratings(["G", "PG", "OLD"], ["OLD"]), years]),
+        );
+        await fireEvent.press(screen.getByText("Ratings"));
+
+        const unpicked = ratings(["PG", "G", "R"], []);
+        await view.rerender(sheetWith([unpicked, years]));
+
+        expect(listed(["G", "PG", "R", "OLD"])).toEqual([
+          "OLD",
+          "G",
+          "PG",
+          "R",
+        ]);
+        await fireEvent.press(screen.getByText("OLD"));
+        expect(unpicked.onSelect).toHaveBeenCalledWith("OLD");
+      });
+
+      // The server names the values, and can use any text.
+      test("keeps a setting apart from the values that have its name", async () => {
+        const logged = jest.spyOn(console, "error").mockImplementation();
+        const onAll = jest.fn();
+        const values = ["all", "setting:all"];
+        const named = group({
+          key: "Genres",
+          multi: true,
+          settings: [
+            { key: "all", label: "All", selected: true, onSelect: onAll },
+          ],
+          options: values.map((value) => ({
+            label: value,
+            value,
+            selected: false,
+          })),
+        });
+        await render(sheetWith([named]));
+
+        for (const value of values)
+          await fireEvent.press(screen.getByText(value));
+        expect(named.onSelect).toHaveBeenCalledTimes(2);
+        expect(named.onSelect).toHaveBeenNthCalledWith(1, "all");
+        expect(named.onSelect).toHaveBeenNthCalledWith(2, "setting:all");
+        expect(onAll).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByText("All"));
+        expect(onAll).toHaveBeenCalledTimes(1);
+        expect(named.onSelect).toHaveBeenCalledTimes(2);
+        // React says so when two cards have one key.
+        expect(
+          logged.mock.calls.filter(([message]) =>
+            String(message).includes("same key"),
+          ),
+        ).toEqual([]);
+        logged.mockRestore();
+      });
+
+      test("a sheet with one group starts with its pick", async () => {
+        const order = group({
+          key: "Order",
+          options: [
+            { label: "One", value: "one", selected: false },
+            { label: "Two", value: "two", selected: true },
+          ],
+        });
+        await render(sheetWith([order]));
+
+        expect(listed(["One", "Two"])).toEqual(["Two", "One"]);
+      });
+
+      test("leaves the letters in the alphabet's order", async () => {
+        const letters = group({
+          key: "Letters",
+          compact: true,
+          options: ["A", "B", "C"].map((label) => ({
+            label,
+            value: label,
+            selected: label === "C",
+          })),
+        });
+        await render(sheetWith([letters]));
+
+        expect(listed(["A", "B", "C"])).toEqual(["A", "B", "C"]);
+      });
     });
 
     test("offers a reset only when there is something to reset", async () => {

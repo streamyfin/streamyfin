@@ -1,11 +1,13 @@
-import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/library-api";
 import type {
   BaseItemDto,
   BaseItemKind,
   MediaType,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { supportsLibraryCollectionsAndPlaylists } from "@/utils/jellyfin/serverVersion";
-import { ITEM_TYPE_BY_COLLECTION } from "@/utils/library/libraryItemsQuery";
+import {
+  ITEM_TYPE_BY_COLLECTION,
+  type ItemsRequest,
+} from "@/utils/library/libraryItemsQuery";
 
 export type LibraryTab = "items" | "collections" | "playlists";
 
@@ -18,15 +20,11 @@ export const LIBRARY_TAB_LABEL_KEYS: Record<LibraryTab, string> = {
 };
 
 /**
- * Marks a tab's count among a library's item queries. The counts sit under
+ * Marks a count among a library's item queries. The counts sit under
  * "library-items" on purpose, so a library change refreshes them with the
- * grid; whatever asks about the grid's own requests tells them apart by this.
+ * grid.
  */
 export const LIBRARY_TAB_COUNT_KEY = "tab-count";
-
-/** Whether a "library-items" query key is a tab's count and not a grid page. */
-export const isLibraryTabCountQueryKey = (queryKey: readonly unknown[]) =>
-  queryKey[2] === LIBRARY_TAB_COUNT_KEY;
 
 /**
  * The tabs a library can have next to its own items, before knowing whether
@@ -107,13 +105,11 @@ const FILTER_BAR_KEYS = [
   "genres",
   "officialRatings",
   "tags",
+  "matchAll",
   "years",
-] as const satisfies readonly (keyof LibraryApiGetItemsRequest)[];
+] as const satisfies readonly (keyof ItemsRequest)[];
 
-type FilterBarQuery = Pick<
-  LibraryApiGetItemsRequest,
-  (typeof FILTER_BAR_KEYS)[number]
->;
+type FilterBarQuery = Pick<ItemsRequest, (typeof FILTER_BAR_KEYS)[number]>;
 
 /** The filter bar belongs to the items tab, see `getLibraryTabFilters`. */
 export const libraryTabUsesFilterBar = (tab: LibraryTab) => tab === "items";

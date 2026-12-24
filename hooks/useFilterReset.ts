@@ -1,4 +1,4 @@
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { useCallback } from "react";
 import {
   audioLanguageFilterAtom,
@@ -7,6 +7,8 @@ import {
   filterByAtom,
   genreFilterAtom,
   genrePreferenceAtom,
+  matchAllAtom,
+  matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
@@ -32,7 +34,8 @@ import { resolveSort } from "@/utils/library/sortOption";
  * the reset (X) never reflected a changed sort.
  *
  * A reset clears the active filters AND the library's saved preferences (sort,
- * order, filterBy, genres, official ratings, years, tags, audio and subtitle languages);
+ * order, filterBy, genres, official ratings, years, tags, their "match all",
+ * audio and subtitle languages);
  * otherwise the stored preference resurfaces when the screen's focus effect
  * re-applies it the next time the screen gains focus.
  */
@@ -46,6 +49,7 @@ export const useFilterReset = (
   );
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
   const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
+  const setMatchAll = useSetAtom(matchAllAtom);
   const [selectedAudioLanguages, setSelectedAudioLanguages] = useAtom(
     audioLanguageFilterAtom,
   );
@@ -55,6 +59,9 @@ export const useFilterReset = (
   const [filterBy, setFilterBy] = useAtom(filterByAtom);
   const [sortBy, setSortBy] = useAtom(sortByAtom);
   const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
+  // useAtom for the stored ones, though only the setters are used: such an
+  // atom reads what is stored once it is mounted, and an updater on one that
+  // is not writes over what every other library saved.
   const [, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [, setSortOrderPreference] = useAtom(sortOrderPreferenceAtom);
   const [, setFilterByPreference] = useAtom(FilterByPreferenceAtom);
@@ -62,6 +69,7 @@ export const useFilterReset = (
   const [, setOfficialRatingPreference] = useAtom(officialRatingPreferenceAtom);
   const [, setYearPreference] = useAtom(yearPreferenceAtom);
   const [, setTagPreference] = useAtom(tagPreferenceAtom);
+  const [, setMatchAllPreference] = useAtom(matchAllPreferenceAtom);
   const [, setAudioLanguagePreference] = useAtom(audioLanguagePreferenceAtom);
   const [, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
@@ -69,7 +77,8 @@ export const useFilterReset = (
 
   // SortName / Ascending is the baseline a library opens with (the mount-effect
   // fallback), so any other value counts as an active, resettable sort. One
-  // the screen does not offer is drawn as Name, so it does not count.
+  // the screen does not offer is drawn as Name, so it does not count, nor does
+  // "match all" on its own, which changes nothing on screen.
   const shownSort = resolveSort({ sortBy, sortOrder }, sortOptions);
   const hasActiveFilters =
     selectedGenres.length > 0 ||
@@ -87,6 +96,7 @@ export const useFilterReset = (
     setSelectedOfficialRatings([]);
     setSelectedYears([]);
     setSelectedTags([]);
+    setMatchAll([]);
     setSelectedAudioLanguages([]);
     setSelectedSubtitleLanguages([]);
     setFilterBy([]);
@@ -106,6 +116,7 @@ export const useFilterReset = (
     setOfficialRatingPreference(forget);
     setYearPreference(forget);
     setTagPreference(forget);
+    setMatchAllPreference(forget);
     setAudioLanguagePreference(forget);
     setSubtitleLanguagePreference(forget);
   }, [
@@ -114,6 +125,7 @@ export const useFilterReset = (
     setSelectedOfficialRatings,
     setSelectedYears,
     setSelectedTags,
+    setMatchAll,
     setSelectedAudioLanguages,
     setSelectedSubtitleLanguages,
     setFilterBy,
@@ -126,6 +138,7 @@ export const useFilterReset = (
     setOfficialRatingPreference,
     setYearPreference,
     setTagPreference,
+    setMatchAllPreference,
     setAudioLanguagePreference,
     setSubtitleLanguagePreference,
   ]);

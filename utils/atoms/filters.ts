@@ -2,6 +2,7 @@ import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { useMemo } from "react";
+import type { MatchList } from "@/utils/library/libraryItemsQuery";
 import { storage } from "../mmkv";
 import { useSettings } from "./settings";
 
@@ -119,6 +120,8 @@ export const genreFilterAtom = atom<string[]>([]);
 export const officialRatingFilterAtom = atom<string[]>([]);
 export const tagsFilterAtom = atom<string[]>([]);
 export const yearFilterAtom = atom<string[]>([]);
+// Which of genres and tags an item must match with every pick, not just one.
+export const matchAllAtom = atom<MatchList[]>([]);
 // Language tags as Filters2 reports them, not display names (Jellyfin 12+).
 export const audioLanguageFilterAtom = atom<string[]>([]);
 export const subtitleLanguageFilterAtom = atom<string[]>([]);
@@ -130,9 +133,9 @@ export const filterByAtom = atom<FilterByOption[]>([]);
 
 // The filter atoms above are shared by every library and collection screen, and
 // the stack keeps several of those mounted at once. This names the screen
-// whose selection they hold right now: a screen writes its id here together
-// with its filters, and reads them back through useLibraryFilters, which hands
-// them out to that screen only.
+// whose selection they hold right now: a screen writes its id here, then its
+// filters through useScreenFilter, which takes them from that screen only, and
+// reads them back through useLibraryFilters, which hands them out to it only.
 export const filterOwnerAtom = atom<string | null>(null);
 
 export interface SortPreference {
@@ -153,10 +156,16 @@ export interface MultiFilterPreference {
   [libraryId: string]: string[];
 }
 
+// Kept while there is nothing to match, so the choice outlives the picks.
+export interface MatchAllPreference {
+  [libraryId: string]: MatchList[];
+}
+
 const defaultSortPreference: SortPreference = {};
 const defaultSortOrderPreference: SortOrderPreference = {};
 const defaultFilterPreference: FilterPreference = {};
 const defaultMultiFilterPreference: MultiFilterPreference = {};
+const defaultMatchAllPreference: MatchAllPreference = {};
 
 // Every preference map below persists the same way: one JSON blob per key.
 const mmkvStorage = <T>() => ({
@@ -241,6 +250,12 @@ export const tagPreferenceAtom = atomWithStorage<MultiFilterPreference>(
   mmkvStorage<MultiFilterPreference>(),
 );
 
+export const matchAllPreferenceAtom = atomWithStorage<MatchAllPreference>(
+  "matchAllPreference",
+  defaultMatchAllPreference,
+  mmkvStorage<MatchAllPreference>(),
+);
+
 export const audioLanguagePreferenceAtom =
   atomWithStorage<MultiFilterPreference>(
     "audioLanguagePreference",
@@ -276,7 +291,7 @@ export const getFilterByPreference = (
   return preferences?.[libraryId] || null;
 };
 
-export const getMultiFilterPreference = (
+export const getMultiFilterPreference = <T extends string>(
   libraryId: string,
-  preferences: MultiFilterPreference,
-) => preferences?.[libraryId] ?? [];
+  preferences: { [libraryId: string]: T[] },
+): T[] => preferences?.[libraryId] ?? [];

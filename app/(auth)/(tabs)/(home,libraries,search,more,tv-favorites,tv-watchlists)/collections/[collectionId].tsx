@@ -1,11 +1,10 @@
 import type {
   BaseItemDto,
-  BaseItemDtoQueryResult,
   ItemSortBy,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -23,6 +22,12 @@ import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
+import {
+  type GridRequest,
+  useItemsPages,
+  usePrefetchPickCounts,
+} from "@/hooks/useItemsPages";
+import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -30,6 +35,7 @@ import {
   audioLanguageFilterAtom,
   filterOwnerAtom,
   genreFilterAtom,
+  matchAllAtom,
   officialRatingFilterAtom,
   SortByOption,
   SortOrderOption,
@@ -40,8 +46,7 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
-import { nextStartIndex } from "@/utils/jellyfin/search";
-import { serverSortBy } from "@/utils/library/libraryItemsQuery";
+import { serverSortBy, withMatchAll } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
@@ -64,17 +69,31 @@ const page: React.FC = () => {
 
   const { t } = useTranslation();
 
-  const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
-  const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
-  const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
-  // Setter only: reading the atom would re-render this screen on every rating
-  // picked in a library.
+  const [selectedGenres, setSelectedGenres] = useScreenFilter(
+    genreFilterAtom,
+    collectionId,
+  );
+  const [selectedYears, setSelectedYears] = useScreenFilter(
+    yearFilterAtom,
+    collectionId,
+  );
+  const [selectedTags, setSelectedTags] = useScreenFilter(
+    tagsFilterAtom,
+    collectionId,
+  );
+  const [matchAll, setMatchAll] = useScreenFilter(matchAllAtom, collectionId);
   const setSelectedOfficialRatings = useSetAtom(officialRatingFilterAtom);
   const [, setSelectedAudioLanguages] = useAtom(audioLanguageFilterAtom);
   const [, setSelectedSubtitleLanguages] = useAtom(subtitleLanguageFilterAtom);
-  const [sortBy, setSortBy] = useAtom(sortByAtom);
-  const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
+  const [sortBy, setSortBy] = useScreenFilter(sortByAtom, collectionId);
+  const [sortOrder, setSortOrder] = useScreenFilter(
+    sortOrderAtom,
+    collectionId,
+  );
   const setFilterOwner = useSetAtom(filterOwnerAtom);
+  // What the item query runs on, as on the library page: the atoms above
+  // change under a collection that another screen covers.
+  const ownFilters = useLibraryFilters(collectionId);
 
   const { data: collection, isLoading: isCollectionLoading } = useQuery({
     queryKey: ["collection", collectionId],
@@ -99,25 +118,28 @@ const page: React.FC = () => {
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
+  const ownSortBy = resolveSortKey(ownFilters?.sortBy[0], sortOptions);
 
   // On focus rather than on mount: the filter atoms are global, so a library
   // opened on top of this screen overwrites them while it stays mounted.
   useFocusEffect(
     useCallback(() => {
       navigation.setOptions({ title: collection?.Name || "" });
+      // The atoms are this collection's now: a library mounted underneath
+      // keeps its own selection instead of following this one. First, since
+      // the setters below only write what is this collection's.
+      setFilterOwner(collectionId);
       setSortOrder([SortOrderOption.Ascending]);
       // A collection opens on a clean slate: without this the last library's
       // selection bleeds in (libraries keep their own per-library memory).
       setSelectedGenres([]);
       setSelectedYears([]);
       setSelectedTags([]);
+      setMatchAll([]);
       // Not offered here, but the shared reset button counts them as active.
       setSelectedOfficialRatings([]);
       setSelectedAudioLanguages([]);
       setSelectedSubtitleLanguages([]);
-      // The atoms are this collection's now: a library mounted underneath
-      // keeps its own selection instead of following this one.
-      setFilterOwner(collectionId);
 
       if (!collection) return;
 
@@ -137,6 +159,7 @@ const page: React.FC = () => {
       setSelectedGenres,
       setSelectedYears,
       setSelectedTags,
+      setMatchAll,
       setSelectedOfficialRatings,
       setSelectedAudioLanguages,
       setSelectedSubtitleLanguages,
@@ -145,74 +168,69 @@ const page: React.FC = () => {
     ]),
   );
 
-  const fetchItems = useCallback(
-    async ({
-      pageParam,
-    }: {
-      pageParam: number;
-    }): Promise<BaseItemDtoQueryResult | null> => {
-      if (!api || !collection) return null;
+  const request: GridRequest | null =
+    user?.Id && collection && ownFilters
+      ? {
+          userId: user.Id,
+          parentId: collectionId,
+          limit: Platform.isTV ? 36 : 18,
+          // Set one ordering at a time. As collections do not work with correctly with multiple.
+          sortBy: [
+            serverSortBy(ownSortBy, collection.CollectionType, serverVersion),
+          ],
+          sortOrder: [ownFilters.sortOrder[0]],
+          fields: [
+            "ItemCounts",
+            "PrimaryImageAspectRatio",
+            "CanDelete",
+            "MediaSourceCount",
+          ],
+          // true is needed for merged versions
+          recursive: collection.Type !== "BoxSet",
+          genres: ownFilters.genres,
+          tags: ownFilters.tags,
+          matchAll: ownFilters.matchAll,
+          years: ownFilters.years.map((year) => Number.parseInt(year, 10)),
+          includeItemTypes: ["Movie", "Series", "Season"],
+        }
+      : null;
+  const prefetchPickCounts = usePrefetchPickCounts({ request });
 
-      const response = await getLibraryApi(api).getItems({
-        userId: user?.Id,
-        parentId: collectionId,
-        limit: Platform.isTV ? 36 : 18,
-        startIndex: pageParam,
-        // Set one ordering at a time. As collections do not work with correctly with multiple.
-        sortBy: [
-          serverSortBy(activeSortBy, collection.CollectionType, serverVersion),
-        ],
-        sortOrder: [sortOrder[0]],
-        fields: [
-          "ItemCounts",
-          "PrimaryImageAspectRatio",
-          "CanDelete",
-          "MediaSourceCount",
-        ],
-        // true is needed for merged versions
-        recursive: collection.Type !== "BoxSet",
-        genres: selectedGenres,
-        tags: selectedTags,
-        years: selectedYears.map((year) => Number.parseInt(year, 10)),
-        includeItemTypes: ["Movie", "Series", "Season"],
-      });
-
-      return response.data || null;
+  // The phone's lists hand back how their picks combine together with them,
+  // so that closing one asks the server once.
+  const setGenres = useCallback(
+    (genres: string[], all?: boolean) => {
+      setSelectedGenres(genres);
+      if (all === undefined) return;
+      setMatchAll((current) => withMatchAll(current, "genres", all));
     },
-    [
-      api,
-      user?.Id,
-      collection,
-      collectionId,
-      selectedGenres,
-      selectedYears,
-      selectedTags,
-      activeSortBy,
-      sortOrder,
-      serverVersion,
-    ],
+    [setSelectedGenres, setMatchAll],
+  );
+  const setTags = useCallback(
+    (tags: string[], all?: boolean) => {
+      setSelectedTags(tags);
+      if (all === undefined) return;
+      setMatchAll((current) => withMatchAll(current, "tags", all));
+    },
+    [setSelectedTags, setMatchAll],
   );
 
   const itemsQueryKey = [
     "collection-items",
     collectionId,
-    selectedGenres,
-    selectedYears,
-    selectedTags,
-    activeSortBy,
-    sortOrder,
+    ownFilters?.genres,
+    ownFilters?.years,
+    ownFilters?.tags,
+    ownFilters?.matchAll,
+    ownSortBy,
+    ownFilters?.sortOrder,
     // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
-  const pagination = useInfiniteQuery({
-    queryKey: itemsQueryKey,
-    queryFn: fetchItems,
-    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
-    initialPageParam: 0,
-    enabled: !!api && !!user?.Id && !!collection,
-  });
+  const pagination = useItemsPages({ queryKey: itemsQueryKey, request });
 
-  const { data, fetchNextPage, hasNextPage, isLoading } = pagination;
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
+    pagination;
 
   const flatData = useMemo(() => {
     return (
@@ -263,10 +281,13 @@ const page: React.FC = () => {
                 className='mr-1'
                 id={collectionId}
                 options={filterOptions.genres}
-                set={setSelectedGenres}
+                set={setGenres}
                 values={selectedGenres}
                 title={t("library.filters.genres")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
+                matchAll={matchAll.includes("genres")}
+                onMatchAllDraft={(picks) => prefetchPickCounts("genres", picks)}
               />
             ),
           },
@@ -281,6 +302,7 @@ const page: React.FC = () => {
                 values={selectedYears}
                 title={t("library.filters.years")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -291,10 +313,13 @@ const page: React.FC = () => {
                 className='mr-1'
                 id={collectionId}
                 options={filterOptions.tags}
-                set={setSelectedTags}
+                set={setTags}
                 values={selectedTags}
                 title={t("library.filters.tags")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
+                matchAll={matchAll.includes("tags")}
+                onMatchAllDraft={(picks) => prefetchPickCounts("tags", picks)}
               />
             ),
           },
@@ -341,11 +366,13 @@ const page: React.FC = () => {
       collectionId,
       filterOptions,
       selectedGenres,
-      setSelectedGenres,
+      setGenres,
       selectedYears,
       setSelectedYears,
       selectedTags,
-      setSelectedTags,
+      setTags,
+      matchAll,
+      prefetchPickCounts,
       sortBy,
       setSortBy,
       sortOptions,
@@ -363,13 +390,16 @@ const page: React.FC = () => {
         flatData={flatData}
         pagination={pagination}
         resultKey={JSON.stringify(itemsQueryKey)}
-        isLoading={isLoading || isCollectionLoading}
+        isLoading={isLoading || isCollectionLoading || !ownFilters}
         loader={<CollectionLoader />}
       />
     );
   }
 
-  if (isLoading || isCollectionLoading) return <CollectionLoader />;
+  // Without its own filters the query has not started, which is not an empty
+  // collection.
+  if (isLoading || isCollectionLoading || !ownFilters)
+    return <CollectionLoader />;
   if (!collection) return null;
 
   return (
@@ -395,7 +425,8 @@ const page: React.FC = () => {
         keyExtractor={grid.keyExtractor}
         numColumns={nrOfCols}
         onEndReached={() => {
-          if (hasNextPage) {
+          // Asked twice, it would start over what it is still looking for.
+          if (hasNextPage && !isFetchingNextPage) {
             fetchNextPage();
           }
         }}

@@ -111,13 +111,39 @@ export function useCardGrid({
     [cardWidth, cellHeight, columnOffset, kind, handlePress, handleLongPress],
   );
 
+  const renderEmpty = useCallback(
+    (index: number) => (
+      <View
+        style={{
+          width: "100%",
+          height: cellHeight,
+          paddingLeft: columnOffset(index),
+        }}
+      >
+        <View
+          style={{
+            width: cardWidth,
+            height: cellHeight,
+            borderRadius: layout.cornerRadius,
+            backgroundColor: "#171717",
+          }}
+        />
+      </View>
+    ),
+    [cardWidth, cellHeight, columnOffset, layout],
+  );
+
   const keyExtractor = useCallback((card: CardData) => card.id, []);
 
   return {
     /** Feed the list these instead of the raw items. */
     data: cards,
     renderItem,
+    /** The place of a card that is not there yet, see `usePlacedCards`. */
+    renderEmpty,
     keyExtractor,
+    /** Changes with the window, its insets and the columns, and the rows with it. */
+    cardWidth,
     /** Vertical gap between rows. */
     rowGap: layout.spacing,
     /** Mount alongside the list; renders nothing until a long press. */
