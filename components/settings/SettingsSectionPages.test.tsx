@@ -819,7 +819,11 @@ describe("the integrations page", () => {
   });
 
   it("asks for no Seerr key an administrator set", async () => {
-    lock({ seerrApiKey: "admin-key" });
+    // Their key goes to their address and no other, so it stands in there only.
+    lock({
+      seerrServerUrl: "https://seerr.example.com",
+      seerrApiKey: "admin-key",
+    });
     await renderPage("integrations");
 
     expect(
