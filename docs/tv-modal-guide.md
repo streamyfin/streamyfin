@@ -402,8 +402,8 @@ useEffect(() => {
 
 `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
 TV, back returns to the cards before closing the route. On tvOS the Menu press never
-reaches JavaScript inside a modal route and pops it natively in one press; see
-`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+reaches JavaScript inside a modal route and pops it natively in one press, so stepping
+back there takes [one route per step](#stepping-back-on-apple-tv).
 
 While the picker is open, `settings.tv.tsx` blocks background focus with
 `TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
@@ -415,6 +415,32 @@ The JS close handler clears the atom before the pop. On tvOS Menu, unmount clear
 it instead. Settings waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row. Android TV also waits
 `TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
+
+---
+
+## Stepping Back on Apple TV
+
+Menu closes the top modal route on tvOS and never reaches JavaScript, so a modal that
+swaps its content in place (groups, then the options of one) closes whole. Give the
+second step a route of its own, pushed over the first with `router.push()`:
+
+- Menu closes the top route alone, and the focus returns to the card that opened it.
+- Keep that card as the lower route's preferred focus while the upper one is open.
+- To open the upper route on a card other than the first, make that card the only
+  `focusable` one until it has the focus. `hasTVPreferredFocus` and `requestTVFocus`
+  do nothing inside a modal route on tvOS.
+- Draw the dimmed backdrop in the lower route only.
+- When the session ends, the redirect replaces the top route only. The upper route pops
+  the lower one, as `tv-library-list-modal.tsx` does.
+
+On Android TV, Back does reach JavaScript, and a closed modal route leaves nothing
+focused: the library sheet keeps its lists in place there. Do not use `usePreventRemove`
+to hold a modal route on tvOS: the screen goes away anyway. See
+`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+
+### Reference Implementation
+
+See `app/(auth)/tv-library-sheet-modal.tsx` and `app/(auth)/tv-library-list-modal.tsx`.
 
 ---
 
