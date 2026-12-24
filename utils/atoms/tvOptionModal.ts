@@ -14,6 +14,13 @@ export type TVOptionModalState = {
   cardWidth?: number;
   cardHeight?: number;
   /**
+   * The sheet's route this list lies over, on Apple TV, where Menu closes the
+   * top route whole (docs/tv-modal-guide.md). The list then leaves the dimmed
+   * backdrop to the sheet, hides what it covers of it, and takes it away when
+   * the session ends.
+   */
+  over?: string;
+  /**
    * Run onSelect AFTER the modal route is dismissed. Needed only when onSelect
    * navigates (the in-player audio switch replacing the player while
    * transcoding), which the still-active modal route would otherwise swallow.
