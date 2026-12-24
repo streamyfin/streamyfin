@@ -30,6 +30,7 @@ import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   genreFilterAtom,
+  optionLabel,
   SortByOption,
   SortOrderOption,
   sortByAtom,
@@ -179,21 +180,21 @@ export function TVCollectionContent({
   const tvSortByOptions = useMemo(
     (): TVOptionItem<SortByOption>[] =>
       sortOptions.map((option) => ({
-        label: option.value,
+        label: t(option.labelKey),
         value: option.key,
         selected: activeSortBy === option.key,
       })),
-    [sortOptions, activeSortBy],
+    [sortOptions, activeSortBy, t],
   );
 
   const tvSortOrderOptions = useMemo(
     (): TVOptionItem<SortOrderOption>[] =>
       sortOrderOptions.map((option) => ({
-        label: option.value,
+        label: t(option.labelKey),
         value: option.key,
         selected: sortOrder[0] === option.key,
       })),
-    [sortOrder],
+    [sortOrder, t],
   );
 
   // TV Filter handlers using navigation-based modal
@@ -300,7 +301,9 @@ export function TVCollectionContent({
         label={t("library.filters.genres")}
         value={
           selectedGenres.length > 0
-            ? `${selectedGenres.length} selected`
+            ? t("library.filters.selected_count", {
+                count: selectedGenres.length,
+              })
             : t("library.filters.all")
         }
         onPress={handleShowGenreFilter}
@@ -311,7 +314,9 @@ export function TVCollectionContent({
         label={t("library.filters.years")}
         value={
           selectedYears.length > 0
-            ? `${selectedYears.length} selected`
+            ? t("library.filters.selected_count", {
+                count: selectedYears.length,
+              })
             : t("library.filters.all")
         }
         onPress={handleShowYearFilter}
@@ -321,7 +326,9 @@ export function TVCollectionContent({
         label={t("library.filters.tags")}
         value={
           selectedTags.length > 0
-            ? `${selectedTags.length} selected`
+            ? t("library.filters.selected_count", {
+                count: selectedTags.length,
+              })
             : t("library.filters.all")
         }
         onPress={handleShowTagFilter}
@@ -329,14 +336,12 @@ export function TVCollectionContent({
       />
       <TVFilterButton
         label={t("library.filters.sort_by")}
-        value={sortOptions.find((o) => o.key === activeSortBy)?.value || ""}
+        value={optionLabel(sortOptions, activeSortBy, t)}
         onPress={handleShowSortByFilter}
       />
       <TVFilterButton
         label={t("library.filters.sort_order")}
-        value={
-          sortOrderOptions.find((o) => o.key === sortOrder[0])?.value || ""
-        }
+        value={optionLabel(sortOrderOptions, sortOrder[0], t)}
         onPress={handleShowSortOrderFilter}
       />
     </View>

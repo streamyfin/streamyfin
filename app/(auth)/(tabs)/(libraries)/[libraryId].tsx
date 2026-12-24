@@ -75,6 +75,7 @@ import {
   getSortOrderPreference,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
+  optionLabel,
   SortByOption,
   SortOrderOption,
   sortByAtom,
@@ -859,9 +860,7 @@ const LibraryPage = () => {
                 set={setSortBy}
                 values={activeSort.sortBy}
                 title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
+                renderItemLabel={(item) => optionLabel(sortOptions, item, t)}
               />
             ),
           },
@@ -877,7 +876,7 @@ const LibraryPage = () => {
                 values={activeSort.sortOrder}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
+                  optionLabel(sortOrderOptions, item, t)
                 }
               />
             ),
@@ -893,9 +892,7 @@ const LibraryPage = () => {
                 set={setFilter}
                 values={filterBy}
                 title={t("library.filters.filter_by")}
-                renderItemLabel={(item) =>
-                  generalFilters.find((i) => i.key === item)?.value || ""
-                }
+                renderItemLabel={(item) => optionLabel(generalFilters, item, t)}
               />
             ),
           },
@@ -926,6 +923,7 @@ const LibraryPage = () => {
       sortOptions,
       library?.CollectionType,
       playlistKeepsOrder,
+      t,
     ],
   );
 

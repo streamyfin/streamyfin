@@ -1,4 +1,5 @@
 import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
+import type { TFunction } from "i18next";
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { useMemo } from "react";
@@ -46,30 +47,70 @@ export enum SortOrderOption {
   Descending = "Descending",
 }
 
-export type SortOption = {
-  key: SortByOption;
-  value: string;
+/**
+ * `labelKey` is a key of en.json. The lists below are built once, and the app can change language
+ * after that: a screen translates the key as it draws, with `optionLabel` or `t`.
+ */
+export type FilterOption<T extends string> = {
+  key: T;
+  labelKey: string;
+};
+
+export type SortOption = FilterOption<SortByOption>;
+
+/** What the option `key` is called on screen, or nothing when it is not offered. */
+export const optionLabel = <T extends string>(
+  options: readonly FilterOption<T>[],
+  key: T,
+  t: TFunction,
+): string => {
+  const option = options.find((candidate) => candidate.key === key);
+  return option ? t(option.labelKey) : "";
 };
 
 export const sortOptions: SortOption[] = [
-  { key: SortByOption.Default, value: "Default" },
-  { key: SortByOption.SortName, value: "Name" },
-  { key: SortByOption.CommunityRating, value: "Community Rating" },
-  { key: SortByOption.CriticRating, value: "Critics Rating" },
-  { key: SortByOption.DateCreated, value: "Date Added" },
-  { key: SortByOption.DatePlayed, value: "Date Played" },
-  { key: SortByOption.PlayCount, value: "Play Count" },
-  { key: SortByOption.ProductionYear, value: "Production Year" },
-  { key: SortByOption.Runtime, value: "Runtime" },
-  { key: SortByOption.OfficialRating, value: "Official Rating" },
-  { key: SortByOption.PremiereDate, value: "Premiere Date" },
-  { key: SortByOption.StartDate, value: "Start Date" },
+  { key: SortByOption.Default, labelKey: "library.sort_options.default" },
+  { key: SortByOption.SortName, labelKey: "search.library_sort.Name" },
+  {
+    key: SortByOption.CommunityRating,
+    labelKey: "library.sort_options.community_rating",
+  },
+  {
+    key: SortByOption.CriticRating,
+    labelKey: "library.sort_options.critics_rating",
+  },
+  {
+    key: SortByOption.DateCreated,
+    labelKey: "search.library_sort.DateCreated",
+  },
+  {
+    key: SortByOption.DatePlayed,
+    labelKey: "library.sort_options.date_played",
+  },
+  { key: SortByOption.PlayCount, labelKey: "library.sort_options.play_count" },
+  {
+    key: SortByOption.ProductionYear,
+    labelKey: "library.sort_options.production_year",
+  },
+  { key: SortByOption.Runtime, labelKey: "library.sort_options.runtime" },
+  {
+    key: SortByOption.OfficialRating,
+    labelKey: "library.sort_options.official_rating",
+  },
+  {
+    key: SortByOption.PremiereDate,
+    labelKey: "library.sort_options.premiere_date",
+  },
+  { key: SortByOption.StartDate, labelKey: "library.sort_options.start_date" },
 
-  { key: SortByOption.AirTime, value: "Air Time" },
-  { key: SortByOption.Studio, value: "Studio" },
-  { key: SortByOption.IndexNumber, value: "Index Number" },
+  { key: SortByOption.AirTime, labelKey: "library.sort_options.air_time" },
+  { key: SortByOption.Studio, labelKey: "library.sort_options.studio" },
+  {
+    key: SortByOption.IndexNumber,
+    labelKey: "library.sort_options.index_number",
+  },
 
-  { key: SortByOption.Random, value: "Random" },
+  { key: SortByOption.Random, labelKey: "library.sort_options.random" },
 ];
 
 export const useFilterOptions = () => {
@@ -79,39 +120,63 @@ export const useFilterOptions = () => {
   // which rebuilds the whole filter bar on any unrelated re-render.
   // We only show the watchlist option if someone has ticked that setting.
   return useMemo(
-    (): { key: FilterByOption; value: string }[] =>
+    (): FilterOption<FilterByOption>[] =>
       settings?.useKefinTweaks
         ? [
             {
               key: FilterByOption.IsFavoriteOrLikes,
-              value: "Is Favorite Or Liked",
+              labelKey: "library.filter_options.favorite_or_liked",
             },
-            { key: FilterByOption.IsUnplayed, value: "Is Unplayed" },
-            { key: FilterByOption.IsPlayed, value: "Is Played" },
-            { key: FilterByOption.IsFavorite, value: "Is Favorite" },
-            { key: FilterByOption.IsResumable, value: "Is Resumable" },
-            { key: FilterByOption.Likes, value: "Watchlist" },
+            {
+              key: FilterByOption.IsUnplayed,
+              labelKey: "library.filter_options.unplayed",
+            },
+            {
+              key: FilterByOption.IsPlayed,
+              labelKey: "library.filter_options.played",
+            },
+            {
+              key: FilterByOption.IsFavorite,
+              labelKey: "library.filter_options.favorite",
+            },
+            {
+              key: FilterByOption.IsResumable,
+              labelKey: "library.filter_options.resumable",
+            },
+            {
+              key: FilterByOption.Likes,
+              labelKey: "library.filter_options.watchlist",
+            },
           ]
         : [
             {
               key: FilterByOption.IsFavoriteOrLikes,
-              value: "Is Favorite Or Liked",
+              labelKey: "library.filter_options.favorite_or_liked",
             },
-            { key: FilterByOption.IsUnplayed, value: "Is Unplayed" },
-            { key: FilterByOption.IsPlayed, value: "Is Played" },
-            { key: FilterByOption.IsFavorite, value: "Is Favorite" },
-            { key: FilterByOption.IsResumable, value: "Is Resumable" },
+            {
+              key: FilterByOption.IsUnplayed,
+              labelKey: "library.filter_options.unplayed",
+            },
+            {
+              key: FilterByOption.IsPlayed,
+              labelKey: "library.filter_options.played",
+            },
+            {
+              key: FilterByOption.IsFavorite,
+              labelKey: "library.filter_options.favorite",
+            },
+            {
+              key: FilterByOption.IsResumable,
+              labelKey: "library.filter_options.resumable",
+            },
           ],
     [settings?.useKefinTweaks],
   );
 };
 
-export const sortOrderOptions: {
-  key: SortOrderOption;
-  value: string;
-}[] = [
-  { key: SortOrderOption.Ascending, value: "Ascending" },
-  { key: SortOrderOption.Descending, value: "Descending" },
+export const sortOrderOptions: FilterOption<SortOrderOption>[] = [
+  { key: SortOrderOption.Ascending, labelKey: "library.filters.asc" },
+  { key: SortOrderOption.Descending, labelKey: "library.filters.desc" },
 ];
 
 export const genreFilterAtom = atom<string[]>([]);
