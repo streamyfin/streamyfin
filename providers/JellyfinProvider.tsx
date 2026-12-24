@@ -127,7 +127,6 @@ interface LoginOptions {
 }
 
 interface JellyfinContextValue {
-  discoverServers: (url: string) => Promise<Server[]>;
   setServer: (server: Server) => Promise<void>;
   removeServer: () => void;
   login: (
@@ -416,12 +415,6 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     () => onAppForeground(refreshStreamyfinPluginSettings),
     [refreshStreamyfinPluginSettings],
   );
-
-  const discoverServers = async (url: string): Promise<Server[]> => {
-    const servers =
-      await jellyfin?.discovery.getRecommendedServerCandidates(url);
-    return servers?.map((server) => ({ address: server.address })) || [];
-  };
 
   const setServerMutation = useMutation({
     mutationFn: async (server: Server) => {
@@ -1276,43 +1269,74 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     initializeJellyfin();
   }, [jellyfin]);
 
-  const contextValue: JellyfinContextValue = {
-    discoverServers,
-    // A deep link hands the address over exactly as typed, trailing slash
-    // included, while the SDK strips one off `api.basePath`. Every later read
-    // keys on the spelling stored here, so store the canonical one.
-    setServer: (server) =>
-      setServerMutation.mutateAsync({
-        ...server,
-        address: normalizeHttpBaseUrl(server.address),
-      }),
-    removeServer: () => removeServerMutation.mutateAsync(),
-    login: (username, password, serverName, options) =>
-      loginMutation.mutateAsync({ username, password, serverName, options }),
-    saveCurrentAccount,
-    logout: () => logoutMutation.mutateAsync(),
-    initiateQuickConnect,
-    stopQuickConnectPolling,
-    isQuickConnectApproved,
-    quickConnectStatus,
-    loginWithSavedCredential: (serverUrl, userId) =>
-      loginWithSavedCredentialMutation.mutateAsync({ serverUrl, userId }),
-    loginWithPassword: (serverUrl, username, password) =>
-      loginWithPasswordMutation.mutateAsync({ serverUrl, username, password }),
-    removeSavedCredential: (serverUrl, userId) =>
-      removeSavedCredentialMutation.mutateAsync({ serverUrl, userId }),
-    removeSavedServer: (serverUrl) =>
-      removeSavedServerMutation.mutateAsync(serverUrl),
-    switchServerUrl,
-  };
-
-  useProtectedRoute(user, loaded);
+  const contextValue = useMemo<JellyfinContextValue>(
+    () => ({
+      // A deep link hands the address over exactly as typed, trailing slash
+      // included, while the SDK strips one off `api.basePath`. Every later read
+      // keys on the spelling stored here, so store the canonical one.
+      setServer: (server) =>
+        setServerMutation.mutateAsync({
+          ...server,
+          address: normalizeHttpBaseUrl(server.address),
+        }),
+      removeServer: () => removeServerMutation.mutateAsync(),
+      login: (username, password, serverName, options) =>
+        loginMutation.mutateAsync({ username, password, serverName, options }),
+      saveCurrentAccount,
+      logout: () => logoutMutation.mutateAsync(),
+      initiateQuickConnect,
+      stopQuickConnectPolling,
+      isQuickConnectApproved,
+      quickConnectStatus,
+      loginWithSavedCredential: (serverUrl, userId) =>
+        loginWithSavedCredentialMutation.mutateAsync({ serverUrl, userId }),
+      loginWithPassword: (serverUrl, username, password) =>
+        loginWithPasswordMutation.mutateAsync({
+          serverUrl,
+          username,
+          password,
+        }),
+      removeSavedCredential: (serverUrl, userId) =>
+        removeSavedCredentialMutation.mutateAsync({ serverUrl, userId }),
+      removeSavedServer: (serverUrl) =>
+        removeSavedServerMutation.mutateAsync(serverUrl),
+      switchServerUrl,
+    }),
+    [
+      setServerMutation.mutateAsync,
+      removeServerMutation.mutateAsync,
+      loginMutation.mutateAsync,
+      saveCurrentAccount,
+      logoutMutation.mutateAsync,
+      initiateQuickConnect,
+      stopQuickConnectPolling,
+      isQuickConnectApproved,
+      quickConnectStatus,
+      loginWithSavedCredentialMutation.mutateAsync,
+      loginWithPasswordMutation.mutateAsync,
+      removeSavedCredentialMutation.mutateAsync,
+      removeSavedServerMutation.mutateAsync,
+      switchServerUrl,
+    ],
+  );
 
   return (
     <JellyfinContext.Provider value={contextValue}>
+      {/* useSegments subscribes to the route. Inside this provider, every
+          navigation would re-render it and break the memoized contextValue
+          for every useJellyfin() consumer. */}
+      <ProtectedRoute user={user} loaded={loaded} />
       {children}
     </JellyfinContext.Provider>
   );
+};
+
+const ProtectedRoute: React.FC<{ user: UserDto | null; loaded: boolean }> = ({
+  user,
+  loaded,
+}) => {
+  useProtectedRoute(user, loaded);
+  return null;
 };
 
 export const useJellyfin = (): JellyfinContextValue => {

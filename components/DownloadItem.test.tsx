@@ -871,6 +871,30 @@ describe("the quality of a download", () => {
   });
 });
 
+// Only playback forces the original file: a download at Max is asked for as before.
+test("never transcoding at Max changes nothing to a download", async () => {
+  const asked = async (neverTranscodeAtMax: boolean) => {
+    jest.mocked(getDownloadStreamUrl).mockClear();
+    mockSettings = {
+      defaultBitrate: { key: "Max", value: undefined },
+      neverTranscodeAtMax,
+    };
+    await render(<DownloadSingleItem item={MOVIE} />);
+    await confirmDownload();
+    await screen.unmount();
+    return jest.mocked(getDownloadStreamUrl).mock.calls;
+  };
+  jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+    url: "http://server/download",
+    sessionId: null,
+    mediaSource: MEDIA_SOURCE,
+  });
+
+  const before = await asked(false);
+  expect(before).toHaveLength(1);
+  expect(await asked(true)).toEqual(before);
+});
+
 describe("DownloadItems, sending one episode of a season", () => {
   beforeEach(() => {
     jest.mocked(getDownloadStreamUrl).mockResolvedValue({
