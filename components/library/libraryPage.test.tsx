@@ -707,6 +707,32 @@ test("opens a library the way its picks were last combined", async () => {
   expect(screen.queryByText("Show 2")).toBeNull();
 });
 
+test.each([
+  ["10.11.11", false],
+  ["12.4.0", true],
+])(
+  "on Jellyfin %s, Sci-Fi finds what says Sci Fi: %s",
+  async (version, found) => {
+    stubReactNative({ OS: "ios", isTV: true });
+    mockVersion = version;
+    const saved = createStore();
+    saved.set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Sci-Fi"] });
+    saved.set(matchAllPreferenceAtom, { [LIBRARY_ID]: ["genres"] });
+    const spellings = ["Sci-Fi", "Sci Fi"];
+
+    await renderLibrary(
+      LIBRARY_ID,
+      shows(2).map((show, index) => ({
+        ...show,
+        Genres: ["Drama", spellings[index]],
+      })),
+    );
+
+    expect(await screen.findByText("Show 1")).toBeTruthy();
+    expect(!!screen.queryByText("Show 2")).toBe(found);
+  },
+);
+
 test("mounts the playlist options sheet behind a video playlist's More button", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   await renderLibrary(LIBRARY_ID, [], { Type: "Playlist" });

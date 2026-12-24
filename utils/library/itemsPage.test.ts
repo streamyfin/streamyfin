@@ -300,27 +300,55 @@ describe("a list whose picks must all match", () => {
     ["an accent in two characters", "Comédie", "Come\u0301die"],
     ["a letter with a stroke", "Smørrebrød", "Smorrebrod"],
     ["punctuation", "Sci-Fi", "Sci Fi"],
-  ])("compares names as the server does, ignoring %s", async (_, pick, own) => {
-    const server = makeItemsServer(
-      movies(3, () => ({ Genres: ["Drama", own] })),
-    );
-    // The pick is left to the app: the server is asked for the rarer one.
-    client.setQueryData(
-      pickCountQuery(
-        { api: server.api, request: gridRequest(filter()) },
-        "genres",
-        pick,
-      ).queryKey,
-      9,
-    );
+  ])(
+    "compares names as Jellyfin 12 does, ignoring %s",
+    async (_, pick, own) => {
+      const server = makeItemsServer(
+        movies(3, () => ({ Genres: ["Drama", own] })),
+      );
+      // The pick is left to the app: the server is asked for the rarer one.
+      client.setQueryData(
+        pickCountQuery(
+          { api: server.api, request: gridRequest(filter()) },
+          "genres",
+          pick,
+        ).queryKey,
+        9,
+      );
+
+      const page = await readPage(
+        server,
+        gridRequest(
+          matchingAll({ genres: ["Drama", pick], serverVersion: "12.4.0" }),
+        ),
+      );
+
+      expect(server.lists()[0].params.getAll("genres")).toEqual(["Drama"]);
+      expect(ids(page)).toEqual(["movie-0", "movie-1", "movie-2"]);
+    },
+  );
+
+  // Read on 10.11.11: the genre "Science-Fiction" had 58 items, "Science
+  // Fiction" none, and an accent more or another case made no difference.
+  test.each([
+    ["10.11.11", ["movie-0", "movie-1"]],
+    ["12.4.0", ["movie-0", "movie-1", "movie-2"]],
+  ])("tells Sci-Fi from Sci Fi as Jellyfin %s does", async (version, found) => {
+    const spellings = ["Sci-Fi", "sci-fí", "Sci Fi"];
+    const server = makeItemsServer([
+      ...movies(3, (index) => ({ Genres: ["Drama", spellings[index]] })),
+      ...movies(9, (index) => ({ Id: `other-${index}`, Genres: ["Sci-Fi"] })),
+    ]);
 
     const page = await readPage(
       server,
-      gridRequest(matchingAll({ genres: ["Drama", pick] })),
+      gridRequest(
+        matchingAll({ genres: ["Drama", "Sci-Fi"], serverVersion: version }),
+      ),
     );
 
     expect(server.lists()[0].params.getAll("genres")).toEqual(["Drama"]);
-    expect(ids(page)).toEqual(["movie-0", "movie-1", "movie-2"]);
+    expect(ids(page)).toEqual(found);
   });
 
   test("tells names in another script apart", async () => {

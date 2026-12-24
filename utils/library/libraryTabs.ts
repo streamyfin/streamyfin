@@ -101,7 +101,8 @@ export const getLibraryTabQuery = (
   };
 };
 
-// The part of an items request the filter bar decides.
+// The part of an items request the filter bar decides, with the version that
+// says how the names of `matchAll` compare.
 const FILTER_BAR_KEYS = [
   "sortBy",
   "sortOrder",
@@ -110,6 +111,7 @@ const FILTER_BAR_KEYS = [
   "officialRatings",
   "tags",
   "matchAll",
+  "serverVersion",
   "years",
 ] as const satisfies readonly (keyof ItemsRequest)[];
 

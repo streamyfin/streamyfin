@@ -25,6 +25,8 @@ export type MatchList = (typeof MATCH_LISTS)[number];
  */
 export interface ItemsRequest extends LibraryApiGetItemsRequest {
   matchAll?: MatchList[];
+  /** Decides how the app compares names for `matchAll`. Not sent either. */
+  serverVersion?: string | null;
 }
 
 /**
@@ -175,6 +177,7 @@ export const buildLibraryItemsQuery = ({
     officialRatings,
     tags,
     matchAll,
+    serverVersion,
     years: years.map((year) => Number.parseInt(year, 10)),
     includeItemTypes: getLibraryItemTypes(collectionType),
   };

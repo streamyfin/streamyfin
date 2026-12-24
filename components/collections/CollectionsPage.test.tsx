@@ -77,6 +77,7 @@ jest.mock("@/components/common/ItemActionSheetHost", () => ({
   ItemActionSheetHost: () => null,
 }));
 let mockWindowWidth = 1552;
+let mockVersion: string | undefined;
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
   default: () => ({
@@ -118,7 +119,7 @@ jest.mock("@/hooks/useTVOptionModal", () => ({
   useTVOptionModal: jest.fn(() => ({ showOptions: mockShowOptions })),
 }));
 jest.mock("@/hooks/useServerVersion", () => ({
-  useServerVersion: () => undefined,
+  useServerVersion: () => mockVersion,
 }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 60, bottom: 60, left: 0, right: 0 }),
@@ -126,6 +127,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockWindowWidth = 1552;
+  mockVersion = undefined;
   mockLanguage = SPEC_LANGUAGE;
 });
 
@@ -383,6 +385,35 @@ test("keeps paging when three pages fit the same unscrollable row", async () => 
   expect(screen.getByText("Movie 10")).toBe(first);
   expect(last.parent?.parent).toBe(first.parent?.parent);
 });
+
+test.each([
+  ["10.11.11", false],
+  ["12.4.0", true],
+])(
+  "on Jellyfin %s, Sci-Fi finds what says Sci Fi: %s",
+  async (version, found) => {
+    stubReactNative({ OS: "ios", isTV: true });
+    mockVersion = version;
+    const spellings = ["Sci-Fi", "Sci Fi"];
+    const server = makeItemsServer(
+      movies(2, (index) => ({ Genres: ["Drama", spellings[index]] })),
+    );
+    const store = await renderPage(server.api);
+    await screen.findByText("Movie 1");
+    await act(async () => {
+      store.set(genreFilterAtom, ["Drama", "Sci-Fi"]);
+      store.set(matchAllAtom, ["genres"]);
+    });
+
+    await waitFor(() =>
+      expect(server.lists().at(-1)?.params.getAll("fields")).toContain(
+        "Genres",
+      ),
+    );
+    expect(await screen.findByText("Movie 0")).toBeTruthy();
+    expect(!!screen.queryByText("Movie 1")).toBe(found);
+  },
+);
 
 test("matches all the tags of a phone list that says so", async () => {
   mockWindowWidth = 430;

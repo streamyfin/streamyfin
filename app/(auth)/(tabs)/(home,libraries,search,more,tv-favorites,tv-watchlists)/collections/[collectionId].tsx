@@ -191,6 +191,7 @@ const page: React.FC = () => {
           genres: ownFilters.genres,
           tags: ownFilters.tags,
           matchAll: ownFilters.matchAll,
+          serverVersion,
           years: ownFilters.years.map((year) => Number.parseInt(year, 10)),
           includeItemTypes: ["Movie", "Series", "Season"],
         }
@@ -225,7 +226,7 @@ const page: React.FC = () => {
     ownFilters?.matchAll,
     ownSortBy,
     ownFilters?.sortOrder,
-    // Which sort key goes to the server can depend on its version.
+    // The sort key sent and how "match all" compares names depend on it.
     serverVersion,
   ];
   const pagination = useItemsPages({ queryKey: itemsQueryKey, request });

@@ -700,7 +700,7 @@ const LibraryPage = () => {
     activeTab,
     ...filterKey,
     jumpParams,
-    // Which sort key goes to the server can depend on its version.
+    // The sort key sent and how "match all" compares names depend on it.
     serverVersion,
   ];
   const pagination = useItemsPages({

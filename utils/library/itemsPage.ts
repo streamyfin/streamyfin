@@ -10,6 +10,7 @@ import {
   PICK_COUNT_STALE_TIME,
 } from "@/constants/Library";
 import { PLAY_QUEUE_MAX_ITEMS } from "@/constants/Playback";
+import { ignoresNamePunctuation } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryQueueQuery,
   type ItemsRequest,
@@ -49,6 +50,7 @@ export interface ItemsCursor {
   /** The request being paged. Kept, since an offset only means something in it. */
   request: LibraryApiGetItemsRequest & { limit: number };
   toCheck: PicksToCheck[];
+  serverVersion?: string | null;
   /** The server's own offset, which counts the items the app dropped too. */
   startIndex: number;
   total: number;
@@ -70,21 +72,25 @@ interface ListSource {
 }
 
 /**
- * How Jellyfin 12 compares genres and tags (`GetCleanValue`): without case,
- * diacritics or punctuation. The picker offers one spelling of such names, so
- * an item with another one still has to match.
+ * How the server compares genres and tags: without case or diacritics, and
+ * from Jellyfin 12 on without punctuation. The picker offers one spelling of
+ * such names, so an item with another one still has to match.
  */
-const cleanName = (name: string): string =>
-  deburr(name.normalize("NFD"))
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim() ||
+const cleanName = (name: string, serverVersion?: string | null): string => {
+  const folded = deburr(name.normalize("NFD")).toLowerCase().trim();
+  if (!ignoresNamePunctuation(serverVersion)) return folded;
   // Nothing but symbols, an emoji tag say: those are told apart as they are.
-  name;
+  return folded.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || name;
+};
 
-const hasEveryPick = (item: BaseItemDto, toCheck: PicksToCheck[]): boolean =>
+const hasEveryPick = (
+  item: BaseItemDto,
+  { toCheck, serverVersion }: ItemsCursor,
+): boolean =>
   toCheck.every(({ field, names }) => {
-    const own = new Set(item[field]?.map(cleanName));
+    const own = new Set(
+      item[field]?.map((name) => cleanName(name, serverVersion)),
+    );
     return names.every((name) => own.has(name));
   });
 
@@ -102,6 +108,7 @@ export const pickCountQuery = (
   // order and page size of the list.
   const {
     matchAll: _matchAll,
+    serverVersion: _serverVersion,
     sortBy: _sortBy,
     sortOrder: _sortOrder,
     fields: _fields,
@@ -153,8 +160,12 @@ const startList = async (
   client: QueryClient,
   signal?: AbortSignal,
 ): Promise<ItemsCursor | null> => {
-  const { matchAll = [], ...request } = source.request;
-  const start = { startIndex: 0, total: Number.POSITIVE_INFINITY };
+  const { matchAll = [], serverVersion, ...request } = source.request;
+  const start = {
+    serverVersion,
+    startIndex: 0,
+    total: Number.POSITIVE_INFINITY,
+  };
   if (matchAll.length === 0) {
     return {
       ...start,
@@ -200,7 +211,9 @@ const startList = async (
     },
     toCheck: lists.map(({ list, picks, sent }) => ({
       field: ITEM_FIELD[list],
-      names: picks.filter((_, index) => index !== sent).map(cleanName),
+      names: picks
+        .filter((_, index) => index !== sent)
+        .map((name) => cleanName(name, serverVersion)),
     })),
   };
 };
@@ -281,7 +294,7 @@ export const fetchItemsPage = async ({
       toCheck.length > 0 && startIndex < total
         ? readAhead(startIndex)
         : undefined;
-    items.push(...page.filter((item) => hasEveryPick(item, toCheck)));
+    items.push(...page.filter((item) => hasEveryPick(item, list)));
   }
 
   return {
