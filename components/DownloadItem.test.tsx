@@ -87,6 +87,12 @@ jest.mock("@gorhom/bottom-sheet", () => {
     ),
   };
 });
+// The episode list scrolls through gesture handler's ScrollView, which needs a
+// root view; a plain one stands in for it.
+jest.mock("react-native-gesture-handler", () => ({
+  ...jest.requireActual("@/test-utils/gestureHandler").gestureHandlerModule,
+  ScrollView: jest.requireActual("react-native").ScrollView,
+}));
 jest.mock("@/components/common/HeaderIcon", () => ({
   HeaderIcon: ({ name }: { name: string }) => {
     const { useEffect } = jest.requireActual("react");
@@ -1104,24 +1110,30 @@ describe("direct or transcode", () => {
   });
 
   test("checks only the unwatched episodes when the sheet is set to", async () => {
+    jest
+      .mocked(getDownloadDecision)
+      .mockResolvedValue({ kind: "transcode", reasons: [] });
     const watched = {
       ...episode(1),
       UserData: { Played: true },
     } as BaseItemDto;
     await renderSeasonDownload([watched, episode(2), episode(3)]);
     await openSheet();
-    await screen.findByText("item_card.download.decisions_summary");
-    expect(getDownloadDecision).toHaveBeenCalledTimes(3);
-    jest.mocked(getDownloadDecision).mockClear();
+    // The spec `t` drops the counts, so read the episodes the summary lists.
+    await fireEvent.press(
+      await screen.findByText("item_card.download.decisions_summary"),
+    );
+    const listed = () =>
+      screen
+        .getAllByText(/^Episode \d/)
+        .map((row) => String(row.props.children).split("  ")[0]);
+    expect(listed()).toEqual(["Episode 1", "Episode 2", "Episode 3"]);
 
     await fireEvent(screen.getByRole("switch"), "valueChange", true);
-    await screen.findByText("item_card.download.decisions_summary");
 
+    expect(listed()).toEqual(["Episode 2", "Episode 3"]);
     // Episodes 2 and 3 were answered already; the toggle only shrinks the set.
-    const asked = jest
-      .mocked(getDownloadDecision)
-      .mock.calls.map(([request]) => request.item?.Id);
-    expect(asked).not.toContain("episode-1");
+    expect(getDownloadDecision).toHaveBeenCalledTimes(3);
   });
 
   test("lets the user download while checks are still running", async () => {
@@ -1135,6 +1147,9 @@ describe("direct or transcode", () => {
     });
     await render(<DownloadSingleItem item={MOVIE} />);
     await openSheet();
+    expect(getDownloadDecision).toHaveBeenCalledTimes(1);
+    const [, signal] = jest.mocked(getDownloadDecision).mock.calls[0];
+    expect(signal?.aborted).toBe(false);
 
     await confirmDownload();
 
