@@ -1884,5 +1884,10 @@
     "slo": "Slovak",
     "slv": "Slovenian",
     "ukr": "Ukrainian"
+  },
+  "permissions": {
+    "camera": "Allow Streamyfin to access the camera to scan QR codes for TV login.",
+    "local_network": "The app needs access to your local network to connect to your Jellyfin server.",
+    "location": "Streamyfin uses your location to detect your home WiFi network for automatic local server switching."
   }
 }
