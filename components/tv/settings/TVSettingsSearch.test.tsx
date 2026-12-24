@@ -17,6 +17,7 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import { remote } from "@/test-utils/tvRemote";
 import en from "@/translations/en.json";
+import fr from "@/translations/fr-FR.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { tvSettingChoiceAtom } from "@/utils/atoms/tvSettingChoice";
 import {
@@ -282,6 +283,34 @@ describe("a result on a TV", () => {
     ).toBeTruthy();
     expect(row("reset-page")).toBeNull();
     expect(row("reset-all")).toBeNull();
+  });
+
+  // The row picked it, and the focus comes back to it.
+  it("stays once it changed the app's language, and reads in the new one", async () => {
+    i18n.addResourceBundle("fr", "translation", fr);
+    await search("app language");
+    const found = control("preferedLanguage");
+    try {
+      await act(async () => {
+        await i18n.changeLanguage("fr");
+      });
+      expect(control("preferedLanguage")).toBe(found);
+      expect(
+        within(row("preferedLanguage")!).getByText(
+          fr.home.settings.languages.app_language,
+        ),
+      ).toBeOnTheScreen();
+
+      // Typed from now on, it is looked for in the new language.
+      await type("app languag");
+      expect(row("preferedLanguage")).toBeNull();
+      await type(fr.home.settings.languages.app_language);
+      expect(row("preferedLanguage")).toBeOnTheScreen();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("en");
+      });
+    }
   });
 
   // Nothing is erased, nor signed out, from a list a letter changes.

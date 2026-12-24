@@ -45,20 +45,27 @@ export const useSettingsResults = (
   const platform = platformFamilyOf(Platform);
   // `t` changes with the language, and the index with it.
   const index = useMemo(() => buildSearchIndex(t, platform), [t, platform]);
-  const results = useMemo(
-    () =>
-      searchSettings(
-        index.filter(({ row, page }) => {
-          const key = settingRowKey(row);
-          return (
-            !hiddenPages?.has(page) &&
-            (key === null || resolveRow(key, context).visible)
-          );
-        }),
-        query,
-      ),
-    [index, context, hiddenPages, query],
-  );
+  // A TV looks for a query in the language it was typed in: picking another one
+  // from the results would take its row away, and the focus with it.
+  const [typed, setTyped] = useState({ query, index });
+  if (typed.query !== query) setTyped({ query, index });
+  const words = Platform.isTV ? typed.index : index;
+  const results = useMemo(() => {
+    const shown = words.filter(({ row, page }) => {
+      const key = settingRowKey(row);
+      return (
+        !hiddenPages?.has(page) &&
+        (key === null || resolveRow(key, context).visible)
+      );
+    });
+    const found = searchSettings(shown, query);
+    if (words === index) return found;
+    const now = new Map(index.map((entry) => [entry.row, entry]));
+    return found.map(({ page, entries }) => ({
+      page,
+      entries: entries.map((entry) => now.get(entry.row) ?? entry),
+    }));
+  }, [words, index, context, hiddenPages, query]);
   return {
     results,
     count: results.reduce((sum, { entries }) => sum + entries.length, 0),
