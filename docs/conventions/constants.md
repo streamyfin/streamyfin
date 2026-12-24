@@ -27,7 +27,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 
 | File | Holds |
 | --- | --- |
-| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height) |
+| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height, the image transitions) |
 | `constants/Keyboard.ts` | What the app passes to the keyboard: the start of the id that keeps the toolbar away from an iOS number pad |
 | `constants/Colors.ts` | Colour tokens |
 | `constants/MediaTypes.ts` | Media type unions |
@@ -35,7 +35,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/TVSizes.ts` | TV poster sizes, gaps, padding, animation timings, how close to the end a growing grid asks for more, where Android TV's top tab bar ends |
 | `constants/TVLaunch.ts` | Android TV launch background color, logo dp size and asset path shared by `plugins/withAndroidTVLaunchBackground.ts` and `components/tv/TVLaunchCover.tsx` |
 | `constants/TVTypography.ts` | TV type scale and the `useScaledTVTypography` hook |
-| `constants/TVSheet.ts` | How TV sheets come in: backdrop fade, slide, and the delays before their cards mount and take focus |
+| `constants/TVSheet.ts` | How TV sheets come in: backdrop fade, slide, the delays before their cards mount and take focus, and the delay before the page takes the focus back |
 | `constants/TVPosterSizes.ts` | TV poster size keys |
 | `constants/TVDetailLayout.ts` | A TV detail page's layout shares of the window: the poster beside the header, the overview's widest, the header's lowest, which the loading skeleton reads too |
 | `constants/LiveTVGuide.ts` | The phone's Live TV guide: an hour's width, the channel column, and how far before a program's end its pinned title stops |
