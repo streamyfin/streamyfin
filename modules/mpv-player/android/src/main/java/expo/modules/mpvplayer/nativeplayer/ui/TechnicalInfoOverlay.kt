@@ -133,6 +133,7 @@ fun TechnicalInfoOverlay(
                     viewModel.technicalLines.forEach { (label, value) -> TechInfoRow(label, value, compact) }
                 }
             } else {
+                viewModel.autoQuality?.let { TechInfoRow(viewModel.strings.get("quality", "Quality"), it) }
                 TechInfoRow("Video Codec", techInfo["videoCodec"]?.toString() ?: "N/A")
                 val w = techInfo["videoWidth"]
                 val h = techInfo["videoHeight"]
@@ -196,7 +197,8 @@ private fun TechInfoRow(label: String, value: String, compact: Boolean = false) 
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
             textAlign = if (weights != null) TextAlign.End else null,
-            modifier = weights?.let { Modifier.weight(it.second).padding(start = 8.dp) } ?: Modifier,
+            // The gap shows only on a value long enough to wrap: Auto's line, in some languages.
+            modifier = (weights?.let { Modifier.weight(it.second) } ?: Modifier).padding(start = 8.dp),
         )
     }
 }

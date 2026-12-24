@@ -1,4 +1,8 @@
+import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
+import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
+import type { BitrateRequest } from "@/utils/bitrate";
+import { parseTranscodeReasons } from "@/utils/jellyfin/playMethod";
 
 /** A share of the measured speed, as a percentage of the app's language. */
 export const autoBitrateRatioLabel = (ratio: number, language: string) =>
@@ -51,4 +55,37 @@ export const lastMeasureLabel = (
         });
   }
   return bitrate ?? t("home.settings.quality.last_measure_none");
+};
+
+/**
+ * What the technical info says of a stream asked for at Auto: the bitrate the
+ * server was asked to stay under, and that it transcodes for it. That only
+ * when the bitrate is its one reason and the file is over Auto's limit: the
+ * server gives the same reason for its own limit on remote clients. Nothing
+ * for a quality the user picked, nor for a download.
+ */
+export const autoQualityLabel = (
+  t: TFunction,
+  language: string,
+  stream: {
+    offline?: boolean;
+    bitrateValue?: BitrateRequest;
+    maxStreamingBitrate?: number;
+    mediaSource: Pick<MediaSourceInfo, "Bitrate" | "TranscodingUrl">;
+  },
+): string | undefined => {
+  if (stream.offline || stream.bitrateValue !== AUTO_BITRATE_VALUE) {
+    return undefined;
+  }
+  const limit = stream.maxStreamingBitrate;
+  if (!limit) return t("player.technical_info.auto_no_limit");
+  const reasons = parseTranscodeReasons(stream.mediaSource.TranscodingUrl);
+  const isCause =
+    reasons.length === 1 &&
+    reasons[0] === "ContainerBitrateExceedsLimit" &&
+    (stream.mediaSource.Bitrate ?? 0) > limit;
+  const bitrate = megabitsLabel(limit, language);
+  return isCause
+    ? t("player.technical_info.auto_transcoded", { bitrate })
+    : t("player.technical_info.auto_up_to", { bitrate });
 };

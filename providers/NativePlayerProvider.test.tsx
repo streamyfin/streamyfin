@@ -47,7 +47,9 @@ jest.mock(
 );
 
 type MockListener = (payload: unknown) => void;
-type MockConfig = { stream: { url: string; autoplay?: boolean } };
+type MockConfig = {
+  stream: { url: string; autoplay?: boolean; autoQuality?: string };
+};
 
 /**
  * The NativePlayer module, with the lifecycle of its iOS implementation
@@ -67,6 +69,8 @@ const mockNative = {
   loaded: [] as string[],
   /** Whether each load call asks the player to play. */
   loadedAutoplay: [] as Array<boolean | undefined>,
+  /** What the technical info says of Auto for the stream last handed over. */
+  autoQuality: undefined as string | undefined,
   /** Keeps presentPlayer pending, as the presentation animation does. */
   holdPresentation: false,
   pendingPresentations: [] as Array<() => void>,
@@ -133,6 +137,7 @@ jest.mock("@/modules/mpv-player", () => {
     },
     presentNativePlayer: async (config: MockConfig) => {
       mockNative.presented.push(config.stream.url);
+      mockNative.autoQuality = config.stream.autoQuality;
       if (mockNative.session) {
         throw new Error(
           "PlayerAlreadyPresentedException: A native player is already presented; call load() to swap the stream instead",
@@ -155,6 +160,7 @@ jest.mock("@/modules/mpv-player", () => {
     loadNativePlayerStream: async (config: MockConfig) => {
       mockNative.loaded.push(config.stream.url);
       mockNative.loadedAutoplay.push(config.stream.autoplay);
+      mockNative.autoQuality = config.stream.autoQuality;
       if (mockNative.refuseLoad) throw new Error("load failed");
       if (!mockNative.session) {
         throw new Error(
@@ -516,7 +522,8 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   keepPlaybackRate: (...args: unknown[]) => mockKeepPlaybackRate(...args),
 }));
 const mockUpdateSettings = () => undefined;
-const mockT = (key: string) => key;
+const mockT = (key: string, values?: { bitrate?: string }) =>
+  values?.bitrate ? `${key} ${values.bitrate}` : key;
 const mockNoop = () => undefined;
 const socketReceipt = () => ({
   receivedInBackground: AppState.currentState !== "active",
@@ -598,7 +605,7 @@ const mockOrientation = {
 };
 
 jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: mockT }),
+  useTranslation: () => ({ t: mockT, i18n: { language: "en" } }),
 }));
 jest.mock("react-native-edge-to-edge", () => ({ SystemBars: () => null }));
 jest.mock("@/packages/expo-screen-orientation", () => ({
@@ -3149,6 +3156,27 @@ describe("Auto during playback", () => {
       "Auto quality stepped down",
       expect.objectContaining({ from: 12_000_000, to: 8_000_000 }),
     );
+  });
+
+  test("has the technical info follow the limit of each stream it asks for", async () => {
+    await mount();
+    await playAt("auto");
+    expect(mockNative.autoQuality).toBe(
+      "player.technical_info.auto_up_to 12 Mb/s",
+    );
+
+    await stall();
+
+    expect(mockNative.autoQuality).toBe(
+      "player.technical_info.auto_up_to 8 Mb/s",
+    );
+  });
+
+  test("leaves the technical info of a picked quality without it", async () => {
+    await mount();
+    await playAt(8_000_000);
+
+    expect(mockNative.autoQuality).toBeUndefined();
   });
 
   // The link carried nothing: the cache emptied as fast as the file played.

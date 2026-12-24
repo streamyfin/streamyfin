@@ -297,6 +297,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	private(set) var playMethod: String?
 	private(set) var transcodeReasons: [String] = []
+	private(set) var autoQuality: String?
 	private(set) var seekForwardSec: Double = 10
 	private(set) var seekBackwardSec: Double = 10
 	private(set) var hapticsEnabled = true
@@ -640,6 +641,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		trickplay = config.trickplay.map { TrickplayProvider(config: $0) }
 		playMethod = config.stream.playMethod
 		transcodeReasons = config.stream.transcodeReasons
+		autoQuality = config.stream.autoQuality
 		videoWidth = config.stream.videoWidth
 		videoHeight = config.stream.videoHeight
 		// Skip times are persisted settings that arrive unvalidated; a

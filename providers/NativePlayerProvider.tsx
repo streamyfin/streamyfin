@@ -110,6 +110,7 @@ import {
   type Settings,
   useSettings,
 } from "@/utils/atoms/settings";
+import { autoQualityLabel } from "@/utils/autoBitrateLabels";
 import {
   type AutoSubtitleState,
   carryAutoSubtitleState,
@@ -574,7 +575,7 @@ const NativePlayerProviderInner: React.FC<{
 }> = ({ children }) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const { isConnected } = useNetworkStatus();
@@ -1548,6 +1549,11 @@ const NativePlayerProviderInner: React.FC<{
         options.adaptive?.swapFailed(Date.now());
         return true;
       }
+      // Written per stream: a swap Auto asks for brings its own limit.
+      built.config.stream.autoQuality = autoQualityLabel(t, i18n.language, {
+        ...built.seed,
+        mediaSource: built.seed.stream.mediaSource,
+      });
       if (syncRef.current.enabled && !req.offline) {
         built.config.syncPlay = nativeSyncStateRef.current || undefined;
         built.config.stream.autoplay = false;
@@ -1900,6 +1906,7 @@ const NativePlayerProviderInner: React.FC<{
     [
       downloadUtils,
       t,
+      i18n.language,
       lockOrientation,
       unlockOrientation,
       holdInactivity,

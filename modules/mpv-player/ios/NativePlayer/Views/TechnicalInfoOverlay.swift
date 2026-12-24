@@ -97,6 +97,7 @@ struct TechnicalInfoOverlay: View {
 		if !viewModel.transcodeReasons.isEmpty {
 			entries.append(("Transcode reasons", viewModel.transcodeReasons.joined(separator: ", ")))
 		}
+		if let autoQuality = viewModel.autoQuality { entries.append((viewModel.str("quality", "Quality"), autoQuality)) }
 		for key in info.keys.sorted() { entries.append((key, String(describing: info[key] ?? ""))) }
 		return entries
 	}

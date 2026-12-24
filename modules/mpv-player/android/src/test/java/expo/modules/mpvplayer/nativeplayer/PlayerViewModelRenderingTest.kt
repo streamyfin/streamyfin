@@ -35,6 +35,22 @@ class PlayerViewModelRenderingTest {
         assertEquals(emptyMap<String, Any>(), viewModel.technicalInfo())
     }
 
+    // Auto can ask for another stream during the playback: the panel says the limit of the one that plays.
+    @Test
+    fun theTechnicalInfoFollowsAutoFromStreamToStream() {
+        fun config(line: String?) = PlayerPresentConfigRecord().apply {
+            stream = StreamConfigRecord().apply { autoQuality = line }
+        }
+        val viewModel = PlayerViewModel().also { it.engine = RecordingLocalEngine() }
+        viewModel.apply(config("Auto, up to 12 Mb/s"))
+        assertEquals("Auto, up to 12 Mb/s", viewModel.autoQuality)
+        viewModel.apply(config("Auto, transcoded to fit 4 Mb/s"))
+        assertEquals("Auto, transcoded to fit 4 Mb/s", viewModel.autoQuality)
+        // A quality picked by hand.
+        viewModel.apply(config(null))
+        assertEquals(null, viewModel.autoQuality)
+    }
+
     // A remote panel's lines are JS's: it asks for them as it opens and says when it closes; a local one asks nothing.
     @Test
     fun aRemotePanelAsksJsForItsLinesWhileItIsOpen() {

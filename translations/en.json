@@ -949,6 +949,9 @@
       "stream_bitrate": "Bitrate",
       "resolution": "Resolution",
       "transcode_reasons": "Transcode reasons",
+      "auto_up_to": "Auto, up to {{bitrate}}",
+      "auto_transcoded": "Auto, transcoded to fit {{bitrate}}",
+      "auto_no_limit": "Auto, no limit",
       "loading": "Loading..."
     },
     "mpv_player_title": "MPV player",

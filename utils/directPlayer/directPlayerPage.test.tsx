@@ -137,6 +137,7 @@ type ControlsProps = {
   onSubtitleDelayChange?: (seconds: number) => void;
   subtitleIndex?: number;
   addSubtitleFile?: (path: string) => Promise<void>;
+  autoQuality?: string;
 };
 let mockControlsProps: ControlsProps | null = null;
 let mockSubtitleTracks: Track[] | null = null;
@@ -2725,6 +2726,21 @@ describe("direct player quality", () => {
 
     expect(mockAskedBitrates).toEqual([8_000_000]);
   });
+
+  // The technical info showed a transcode, never that Auto had asked for it.
+  test.each([
+    ["auto", "player.technical_info.auto_up_to"],
+    ["8000000", undefined],
+  ])(
+    "the technical info of a route at '%s' says of Auto: %s",
+    async (route, line) => {
+      mockParams.bitrateValue = route;
+
+      await openPlayer();
+
+      expect(mockControlsProps?.autoQuality).toBe(line);
+    },
+  );
 
   // A route with no quality is a Play command from another client or a SyncPlay
   // group; the next episode's carries the one playing.
