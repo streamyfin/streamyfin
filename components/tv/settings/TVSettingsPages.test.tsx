@@ -596,7 +596,11 @@ describe("storage and cache", () => {
 
   it("says so when the cache could not be cleared", async () => {
     muteConsoleError();
-    mockClearAll.mockRejectedValue(new Error("disk"));
+    // Some of it was cleared before the failure.
+    mockClearAll.mockImplementation(async () => {
+      disk.availableDiskSpace = 50e9;
+      throw new Error("disk");
+    });
     await open();
     await press("clear-cache");
     await confirm();
@@ -604,7 +608,10 @@ describe("storage and cache", () => {
       en.home.settings.toasts.error_deleting_files,
       en.home.settings.storage.clear_all_cache_error_desc,
     );
-    expect(store.get(cacheVersionAtom)).toBe(0);
+    expect(
+      row("storage-usage").getByText("14 GB of 64 GB used"),
+    ).toBeOnTheScreen();
+    expect(store.get(cacheVersionAtom)).toBe(1);
   });
 });
 

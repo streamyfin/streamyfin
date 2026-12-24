@@ -29,7 +29,7 @@ const readDiskSpace = () => {
 
 const StorageUsage = (placement: TVRowPlacement) => {
   const { t } = useTranslation();
-  // Read again once the cache is cleared: the page stays open under the question.
+  // Read again after each clear: the page stays open under the question.
   const cacheVersion = useAtomValue(cacheVersionAtom);
   const space = useMemo(readDiskSpace, [cacheVersion]);
   return (
@@ -58,15 +58,16 @@ const ClearCache = ({ about, preferred }: TVRowPlacement) => {
   const clear = async () => {
     try {
       await clearAllCache(queryClient);
-      // Mounts the home again, which still draws what was cleared, and has the
-      // storage row read the disk again.
-      setCacheVersion((version) => version + 1);
     } catch (error) {
       console.error("Failed to clear cache:", error);
       Alert.alert(
         t("home.settings.toasts.error_deleting_files"),
         t("home.settings.storage.clear_all_cache_error_desc"),
       );
+    } finally {
+      // Mounts the home again, which still draws what was cleared, and has the
+      // storage row read the disk again: a clear that failed may have freed some.
+      setCacheVersion((version) => version + 1);
     }
   };
 
