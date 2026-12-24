@@ -621,6 +621,10 @@ export class SeerrApi {
         message,
         ...(problemSeason !== undefined && { problemSeason }),
         ...(problemEpisode !== undefined && { problemEpisode }),
+        // API-key issues are filed as the key's owner; carry the linked user
+        // so the report is attributed to them, as request() does.
+        ...(this.apiKey &&
+          this.actAsUserId != null && { userId: this.actAsUserId }),
       })
       .then((response) => {
         const issue = response.data;

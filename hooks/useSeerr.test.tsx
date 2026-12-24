@@ -552,6 +552,57 @@ describe("SeerrApi.submitIssue", () => {
       message: "Wrong audio track",
     });
   });
+
+  test("attributes the issue to the linked user in API-key mode", async () => {
+    const api = new SeerrApi("https://seerr.example", undefined, "api-key");
+    api.actAsUserId = 7;
+    let requestBody: unknown;
+    api.axios.defaults.adapter = async (config) => {
+      requestBody = JSON.parse(config.data);
+      return {
+        data: { id: 1, status: 1 },
+        status: 201,
+        statusText: "Created",
+        headers: {},
+        config,
+      };
+    };
+
+    await api.submitIssue(44, IssueType.VIDEO, "Playback freezes", 0, 5);
+
+    expect(requestBody).toEqual({
+      mediaId: 44,
+      issueType: IssueType.VIDEO,
+      message: "Playback freezes",
+      problemSeason: 0,
+      problemEpisode: 5,
+      userId: 7,
+    });
+  });
+
+  test("leaves userId out when the session, not an API key, is signed in", async () => {
+    const api = new SeerrApi("https://seerr.example");
+    api.actAsUserId = 7;
+    let requestBody: unknown;
+    api.axios.defaults.adapter = async (config) => {
+      requestBody = JSON.parse(config.data);
+      return {
+        data: { id: 1, status: 1 },
+        status: 201,
+        statusText: "Created",
+        headers: {},
+        config,
+      };
+    };
+
+    await api.submitIssue(44, IssueType.VIDEO, "Playback freezes");
+
+    expect(requestBody).toEqual({
+      mediaId: 44,
+      issueType: IssueType.VIDEO,
+      message: "Playback freezes",
+    });
+  });
 });
 
 describe("useSeerrImageCache", () => {
