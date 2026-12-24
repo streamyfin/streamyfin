@@ -9,6 +9,8 @@ export type TVIssueModalState = {
   /** The affected series context, when the sheet opened from Jellyfin. */
   seasonNumber?: number;
   episodeNumber?: number;
+  /** The Seerr server the title was resolved on; the sheet refuses on another. */
+  seerrServerUrl?: string;
 } | null;
 
 export const tvIssueModalAtom = atom<TVIssueModalState>(null);

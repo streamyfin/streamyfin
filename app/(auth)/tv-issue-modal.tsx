@@ -90,6 +90,21 @@ export default function TVIssueModal() {
 
   const submit = useCallback(async () => {
     if (!modalState || issueType === undefined || !message.trim()) return;
+    const currentServerUrl = seerrApi?.axios?.defaults?.baseURL;
+    if (
+      !seerrApi ||
+      !currentServerUrl ||
+      modalState.seerrServerUrl !== currentServerUrl
+    ) {
+      // The title's media id only means something on the server that resolved
+      // it. Keep the draft open for review instead of filing it elsewhere.
+      writeErrorLog(
+        "Seerr server changed while the report draft was open",
+        `${modalState.seerrServerUrl} -> ${currentServerUrl}`,
+      );
+      setSubmitError(t("seerr.submit_error"));
+      return;
+    }
     // A second press in the same batch, before `sending` disables the
     // button, would file the issue twice.
     if (!submission.start()) return;
