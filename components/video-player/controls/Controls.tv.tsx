@@ -69,6 +69,10 @@ import {
 } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
+import {
+  listedSubtitleIndex,
+  sourceListingSubtitle,
+} from "@/utils/jellyfin/subtitleUtils";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { useSegments } from "@/utils/segments";
@@ -695,7 +699,10 @@ export const Controls: FC<Props> = ({
       item,
       mediaSourceId: mediaSource?.Id,
       subtitleTracks: tracks.filter((track) => track.index !== SUBTITLES_OFF),
-      currentSubtitleIndex: subtitleIndex ?? -1,
+      currentSubtitleIndex: listedSubtitleIndex(
+        mediaSource?.MediaStreams,
+        subtitleIndex ?? SUBTITLES_OFF,
+      ),
       subtitleDelay,
       onSubtitleDelayChange,
       // In-player selection can navigate (replacePlayer for burn-in switches);
@@ -714,6 +721,7 @@ export const Controls: FC<Props> = ({
     showSubtitleModal,
     item,
     mediaSource?.Id,
+    mediaSource?.MediaStreams,
     videoContextSubtitleTracks,
     subtitleIndex,
     subtitleDelay,
@@ -1225,7 +1233,7 @@ export const Controls: FC<Props> = ({
         subtitleIndex: defaultSubtitleIndex,
       } = getDefaultPlaySettings(nextItem, settings, {
         indexes: previousIndexes,
-        source: mediaSource ?? undefined,
+        source: sourceListingSubtitle(item, mediaSource, subtitleIndex),
         offline,
       });
 
@@ -1251,6 +1259,7 @@ export const Controls: FC<Props> = ({
       settings,
       subtitleIndex,
       audioIndex,
+      item,
       mediaSource,
       bitrateValue,
       router,
