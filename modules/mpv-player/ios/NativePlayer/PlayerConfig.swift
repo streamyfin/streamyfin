@@ -271,6 +271,8 @@ struct RemotePlayerFailureRecord: Record {
 	@Field var message: String = ""
 	/// Offers Play here, which plays on the phone from where the TV is.
 	@Field var canPlayHere: Bool = false
+	/// The `failureMark` of the onError this failure answers; nil for a send's own failure.
+	@Field var mark: Int? = nil
 }
 
 /// What JS sends to present the remote player: what the TV plays, described for the chrome. No stream

@@ -13,10 +13,17 @@
  */
 
 import type {
+  BaseItemDto,
   MediaSourceInfo,
   MediaStream,
   SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client";
+import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
+import {
+  fullAudioTitle,
+  UNSHOWN_LANGUAGE_CODES,
+} from "@/utils/jellyfin/trackLabel";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 
 // "External" is the value of SubtitleDeliveryMethod.External. Compared as a typed
 // literal so this util needs no *runtime* import of the SDK barrel — which pulls in
@@ -26,6 +33,42 @@ const ENCODE_DELIVERY = "Encode" as SubtitleDeliveryMethod;
 // "Hls" is the value of SubtitleDeliveryMethod.Hls: the caption is a rendition
 // inside the stream, not a file the player side-loads.
 const HLS_DELIVERY = "Hls" as SubtitleDeliveryMethod;
+
+/**
+ * The subtitle in effect for a pick: off when the source being played does not
+ * list the server stream picked, as a forced original leaves out what it cannot
+ * draw. It is what a menu marks and a report names. The pick itself stays the
+ * player's, for the same item at another quality and for the next one.
+ */
+export const listedSubtitleIndex = (
+  streams: MediaStream[] | null | undefined,
+  index: number,
+): number => {
+  // Off and a client-side sidecar have no server stream to look for.
+  if (index < 0 || !streams) return index;
+  return streams.some((s) => s.Type === "Subtitle" && s.Index === index)
+    ? index
+    : SUBTITLES_OFF;
+};
+
+/**
+ * The source to carry `item`'s pick from: the one played or, when that one does
+ * not list the pick, the item's own version of it, which does.
+ */
+export const sourceListingSubtitle = (
+  item: BaseItemDto | null | undefined,
+  played: MediaSourceInfo | null | undefined,
+  index: number | undefined,
+): MediaSourceInfo | undefined => {
+  if (!played) return undefined;
+  if (
+    index === undefined ||
+    listedSubtitleIndex(played.MediaStreams, index) === index
+  ) {
+    return played;
+  }
+  return item?.MediaSources?.find((s) => s.Id === played.Id) ?? played;
+};
 
 /** Check if subtitle is image-based (PGS, VOBSUB, etc.) */
 export const isImageBasedSubtitle = (sub: MediaStream): boolean =>
@@ -502,6 +545,21 @@ export const closestLanguageMatches = <T>(
   return closest;
 };
 
+/** A player's codec name for an image track: ffmpeg's in mpv, a MIME type in ExoPlayer. */
+const isImageTrackCodec = (codec: string): boolean =>
+  /pgs|vobsub|dvbsub|dvd_sub|dvb_sub|xsub/i.test(codec);
+
+/**
+ * A text track's format, by the server's codec name or either player's. A codec not named here
+ * stays itself, so that one the server does not know is not taken for closed captions.
+ */
+const textFormat = (codec: string | null | undefined): string => {
+  const name = codec?.toLowerCase() ?? "";
+  if (/subrip|^srt$/.test(name)) return "subrip";
+  if (/ssa|^ass$/.test(name)) return "ass";
+  return name.includes("vtt") ? "webvtt" : name;
+};
+
 /** Match an embedded player track to a Jellyfin stream by language/title (codec-agnostic). */
 const embeddedIdentityMatches = (
   track: PlayerSubtitleTrack,
@@ -564,9 +622,15 @@ export const resolveSubtitleTrack = (params: {
   playerTracks: PlayerSubtitleTrack[];
   /** Build the exact URL/path an external Jellyfin sub was loaded into the player with. */
   getExpectedExternalUrl?: (sub: MediaStream) => string | undefined;
+  /** The player gets an HLS transcode (`TranscodingUrl`), not the file itself. */
+  isTranscoding: boolean;
 }): SubtitleSelection => {
-  const { jellyfinSubtitleIndex, playerTracks, getExpectedExternalUrl } =
-    params;
+  const {
+    jellyfinSubtitleIndex,
+    playerTracks,
+    getExpectedExternalUrl,
+    isTranscoding,
+  } = params;
   const subtitleStreams = params.subtitleStreams ?? [];
 
   if (jellyfinSubtitleIndex === undefined || jellyfinSubtitleIndex === -1) {
@@ -627,13 +691,45 @@ export const resolveSubtitleTrack = (params: {
     return { kind: "notFound" };
   }
 
-  // Embedded / in-container subtitle. Burned-in (Encode) streams are excluded:
-  // they are baked into the video and never appear in the player's track list,
-  // so counting them would shift every ordinal below.
-  const embeddedStreams = subtitleStreams.filter(
-    (s) => !isExternalSubtitle(s) && !isBurnedInSubtitle(s),
+  // Embedded / in-container subtitle. While transcoding, burned-in (Encode)
+  // streams are excluded: they are baked into the video and never appear in the
+  // player's track list, so counting them would shift every ordinal below. In
+  // direct play the player demuxes the whole file, those streams included, but
+  // never a burned-in sidecar (.sup next to the video): it is not in the file.
+  let embeddedStreams = subtitleStreams.filter(
+    (s) =>
+      !isExternalSubtitle(s) &&
+      !(isBurnedInSubtitle(s) && (isTranscoding || s.IsExternal === true)),
   );
-  const playerEmbedded = playerTracks.filter((t) => t.external !== true);
+  let playerEmbedded = playerTracks.filter((t) => t.external !== true);
+
+  // Text and image tracks are counted apart: a library that hides embedded
+  // image subtitles drops them from MediaStreams, not from the file. Only when
+  // the player names every codec, or the two sides would not count the same.
+  if (playerEmbedded.every((t) => t.codec)) {
+    const image = isImageBasedSubtitle(target);
+    embeddedStreams = embeddedStreams.filter(
+      (s) => isImageBasedSubtitle(s) === image,
+    );
+    playerEmbedded = playerEmbedded.filter(
+      (t) => isImageTrackCodec(t.codec ?? "") === image,
+    );
+
+    // So is each text format of the file: MediaStreams can miss a track, or not
+    // know its codec (ffmpeg has none for S_TEXT/WEBVTT, which ExoPlayer reads).
+    // Not in a transcode, whose tracks have its format, nor for a format the
+    // player does not list.
+    const format = textFormat(target.Codec);
+    const sameFormat = playerEmbedded.filter(
+      (t) => textFormat(t.codec) === format,
+    );
+    if (!image && !isTranscoding && sameFormat.length > 0) {
+      playerEmbedded = sameFormat;
+      embeddedStreams = embeddedStreams.filter(
+        (s) => textFormat(s.Codec) === format,
+      );
+    }
+  }
 
   // 1) Identity by language/title (unique match wins).
   const identityMatches = embeddedIdentityTracks(playerEmbedded, target);
@@ -710,6 +806,8 @@ export const applyMpvSubtitleSelection = async (
     jellyfinSubtitleIndex: number;
     /** Build the exact URL/path an external sub was loaded into the player with. */
     getExpectedExternalUrl?: (sub: MediaStream) => string | undefined;
+    /** The player gets an HLS transcode (`TranscodingUrl`), not the file itself. */
+    isTranscoding: boolean;
   },
 ): Promise<SubtitleSelection> => {
   if (!player) return { kind: "notFound" };
@@ -744,6 +842,7 @@ export const applyMpvSubtitleSelection = async (
         codec: t.codec,
       })),
       getExpectedExternalUrl: params.getExpectedExternalUrl,
+      isTranscoding: params.isTranscoding,
     });
 
     if (selection.kind === "select") {
@@ -817,6 +916,238 @@ export const resolveAudioSwitch = (
   );
   return mpvId === undefined ? { reload: true } : { reload: false, mpvId };
 };
+
+/** The fields of a player audio track the menus can use. */
+export interface PlayerAudioTrack {
+  title?: string;
+  lang?: string;
+  codec?: string;
+  channels?: number;
+}
+
+interface StreamTrackPair {
+  /** Position of the stream among the listed ones. */
+  k: number;
+  /** Position of the track in the player's list. */
+  i: number;
+  affinity: number;
+}
+
+/**
+ * Closest tag first; a stream's own position breaks a tie. The sort is
+ * stable, so pairs still equal keep the stream-then-track order they were
+ * built in.
+ */
+const byClosestPair = (a: StreamTrackPair, b: StreamTrackPair) =>
+  b.affinity - a.affinity || Number(b.i === b.k) - Number(a.i === a.k);
+
+/** Player position -> the listed stream it carries. */
+const placeListedStreams = (
+  listed: MediaStream[],
+  playerTracks: PlayerAudioTrack[],
+): Map<number, MediaStream> => {
+  const streamAt = new Map<number, MediaStream>();
+  const placed = new Set<number>();
+  const claim = (k: number, position: number | undefined) => {
+    if (placed.has(k) || position === undefined) return;
+    if (listed[k].Index === undefined || streamAt.has(position)) return;
+    streamAt.set(position, listed[k]);
+    placed.add(k);
+  };
+  // Every stream/track pair that agrees on language, closest first, so an
+  // exact "pt-BR" wins its track over a bare "pt". A stream's own position
+  // breaks a tie, so two streams of one language keep their order over an
+  // untagged track.
+  const pairs = listed
+    .flatMap((stream, k) =>
+      playerTracks.map((track, i) => ({
+        k,
+        i,
+        affinity: langAffinity(track.lang, stream.Language),
+      })),
+    )
+    .filter((pair) => pair.affinity > 0)
+    .sort(byClosestPair);
+  for (const pair of pairs) claim(pair.k, pair.i);
+  listed.forEach((stream, k) => {
+    claim(k, fallbackPosition(stream, k, playerTracks, streamAt));
+  });
+  return streamAt;
+};
+
+/**
+ * Where a listed stream no tag matched goes: its own position, or the first
+ * free one when that is taken. A stream with a language goes to a free
+ * untagged track before one that names another language; "und" and the like
+ * name none.
+ */
+const fallbackPosition = (
+  stream: MediaStream,
+  k: number,
+  playerTracks: PlayerAudioTrack[],
+  streamAt: Map<number, MediaStream>,
+): number => {
+  const isFree = (i: number) => !streamAt.has(i);
+  const own = isFree(k) ? k : playerTracks.findIndex((_, i) => isFree(i));
+  const language = stream.Language?.toLowerCase();
+  if (!language || UNSHOWN_LANGUAGE_CODES.has(language)) return own;
+  if (!playerTracks[own].lang) return own;
+  const untagged = playerTracks.findIndex((t, i) => !t.lang && isFree(i));
+  return untagged === -1 ? own : untagged;
+};
+
+/** The labels of a merged row. What the track says of itself wins; the
+ * server's guess for the stream placed on it fills what the track leaves
+ * out, and is the whole description of an untagged track. The server's code
+ * for the same language stays: the next episode is matched by it, and mpv can
+ * read "fr" where the server says "fre". */
+const describeTrack = (
+  track: PlayerAudioTrack,
+  stream: MediaStream | undefined,
+): Pick<MediaStream, "Title" | "Language" | "DisplayTitle"> => {
+  const untagged = !track.lang && !track.title;
+  const sameLanguage = !track.lang || langEq(track.lang, stream?.Language);
+  return {
+    Title: untagged ? stream?.Title : track.title,
+    Language: sameLanguage ? stream?.Language : track.lang,
+    DisplayTitle: untagged ? stream?.DisplayTitle : track.title || track.lang,
+  };
+};
+
+/** One row of the merged list: the player's track, under the listed
+ * stream's index when one was placed on it. */
+const mergedAudioStream = (
+  track: PlayerAudioTrack,
+  position: number,
+  stream: MediaStream | undefined,
+  defaultIndex: number | null | undefined,
+): MediaStream => {
+  const index = stream?.Index ?? PLAYER_AUDIO_INDEX_BASE + position;
+  return {
+    Type: "Audio",
+    Index: index,
+    ...describeTrack(track, stream),
+    Codec: track.codec,
+    Channels: track.channels,
+    // The source keeps the server's default index: mark that row.
+    IsDefault: defaultIndex == null ? position === 0 : index === defaultIndex,
+  };
+};
+
+/** Rows with no label, or with one another row has too, get the full one. */
+const withDistinctLabels = (audio: MediaStream[]): MediaStream[] =>
+  audio.map((stream) => {
+    const label = stream.DisplayTitle;
+    const isClear =
+      label && audio.filter((s) => s.DisplayTitle === label).length === 1;
+    return isClear
+      ? stream
+      : { ...stream, DisplayTitle: fullAudioTitle(stream) };
+  });
+
+/**
+ * Lists the audio tracks the player found when the server listed fewer.
+ *
+ * A server that describes a remote file from its name instead of probing it
+ * (AIOStreams serving a debrid link) lists one audio stream for a release that
+ * carries several. The menus are built from `MediaStreams` and reach mpv by
+ * position (see {@link getMpvAudioId}), so every other track was unreachable.
+ * On a direct stream the player reads the file itself, so its list is the
+ * truth: the file's audio streams are rebuilt from it, in its order. Listed
+ * streams keep their index so the current selection still matches a row: on
+ * the player track of their language when the tags say which (such a server
+ * lists "French" for a file whose first track is English, and a preference
+ * that picked it should play French; "pt-BR" goes to a "pt-BR" track before a
+ * bare "pt" one), by position otherwise. The other tracks
+ * get an index from {@link PLAYER_AUDIO_INDEX_BASE} by position, the same
+ * whatever the server lists, so a selection survives a stream re-negotiated
+ * after the server gained a stream (a downloaded subtitle).
+ *
+ * Returns `mediaSource` itself when there is nothing to add, so callers can
+ * tell a no-op by identity.
+ */
+export const withPlayerAudioTracks = (
+  mediaSource: MediaSourceInfo,
+  found: PlayerAudioTrack[],
+): MediaSourceInfo => {
+  // A blank tag (ExoPlayer reports "" for an untagged track) is no tag.
+  const playerTracks = found.map((t) => ({
+    ...t,
+    lang: t.lang?.trim() || undefined,
+  }));
+  const streams = mediaSource.MediaStreams ?? [];
+  const isFileAudio = (s: MediaStream) => s.Type === "Audio" && !s.IsExternal;
+  const listed = streams.filter(isFileAudio);
+  // A transcode carries only the track the server encoded.
+  if (mediaSource.TranscodingUrl || playerTracks.length <= listed.length) {
+    return mediaSource;
+  }
+
+  const streamAt = placeListedStreams(listed, playerTracks);
+  // A default that names no merged row (an external stream) leaves the
+  // first track the default.
+  const placedDefault = [...streamAt.values()].some(
+    (s) => s.Index === mediaSource.DefaultAudioStreamIndex,
+  );
+  const audio = playerTracks.map((track, position) =>
+    mergedAudioStream(
+      track,
+      position,
+      streamAt.get(position),
+      placedDefault ? mediaSource.DefaultAudioStreamIndex : undefined,
+    ),
+  );
+
+  return {
+    ...mediaSource,
+    MediaStreams: [
+      ...streams.filter((s) => !isFileAudio(s)),
+      ...withDistinctLabels(audio),
+    ],
+  };
+};
+
+/**
+ * The row that holds the track `index` names. An index from
+ * {@link PLAYER_AUDIO_INDEX_BASE} up is the track's position in the file, so
+ * once the server lists that track as well, its row carries the server's
+ * index: a selection carried from an earlier list moves onto that row. Only a
+ * list with a row for each of the player's `trackCount` tracks holds them in
+ * the file's order (one {@link withPlayerAudioTracks} merged, or a server's
+ * that names them all); any other list leaves `index` as is, and so does a
+ * server's index, which falls before the first position.
+ */
+export const playerAudioRowIndex = (
+  mediaSource: MediaSourceInfo | null | undefined,
+  index: number,
+  trackCount: number,
+): number => {
+  const audio =
+    mediaSource?.MediaStreams?.filter(
+      (s) => s.Type === "Audio" && !s.IsExternal,
+    ) ?? [];
+  if (audio.length !== trackCount) return index;
+  return audio[index - PLAYER_AUDIO_INDEX_BASE]?.Index ?? index;
+};
+
+/**
+ * True for a track only the player found (see {@link withPlayerAudioTracks}):
+ * until the player lists the tracks of the stream, its language is unknown.
+ */
+export const isPlayerAudioIndex = (index: number | undefined): boolean =>
+  index !== undefined && index >= PLAYER_AUDIO_INDEX_BASE;
+
+/**
+ * The audio index the server is told about: undefined for a track only the
+ * player found (see {@link withPlayerAudioTracks}). The server resolves an
+ * index it does not know against its own streams and silently plays one of
+ * those instead, so it is asked for its default and the player puts mpv back
+ * on the track. Any other index is the server's and goes through, listed or
+ * not: a source's list can be shorter than the one the index came from.
+ */
+export const serverAudioIndex = (
+  index: number | undefined,
+): number | undefined => (isPlayerAudioIndex(index) ? undefined : index);
 
 /**
  * True when switching to this subtitle forces the server to re-process the

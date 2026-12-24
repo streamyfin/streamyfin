@@ -639,6 +639,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         episodeList = episodes
     }
 
+    // As on iOS: "applied" closes the sheet and resets it, so the next open searches fresh (the track list changed). The
+    // remote screen reloads nothing on the phone, and the reload was all that closed it here.
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
         if (state.status != "downloading") downloadingResultId = null
         if (state.status == "applied") {
@@ -672,7 +674,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
     }
 
+    // Only unlocking shows locked controls, not the next episode loading (iOS parity).
     fun showControls() {
+        if (controlsLocked) return
         controlsVisible = true
         scheduleAutoHide()
     }
