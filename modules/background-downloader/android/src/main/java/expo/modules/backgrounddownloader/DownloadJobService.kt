@@ -74,8 +74,8 @@ class DownloadJobService : JobService() {
     /**
      * Replaces the job that is there: the system then stops it and starts this one after it.
      *
-     * @return false when the system refused, as it does while the app is in the background. The
-     * job that was there is then left as it was.
+     * @return false when the system refused, as it may while the app is in the background. The job
+     * that was there is then left as it was.
      */
     fun schedule(context: Context, allowsMetered: Boolean): Boolean {
       val job = JobInfo.Builder(JOB_ID, ComponentName(context, DownloadJobService::class.java))
@@ -101,7 +101,7 @@ class DownloadJobService : JobService() {
     /** For a job that does not run yet. One that runs ends by itself, see [Run.stop]. */
     fun cancel(context: Context) = scheduler(context).cancel(JOB_ID)
 
-    /** The user can turn off long tasks in the background, for one app, in the system's settings. */
+    /** Whether the system takes no such job from the app at all, rather than not right now. */
     fun isBarred(context: Context): Boolean =
       !context.getSystemService(JobScheduler::class.java).canRunUserInitiatedJobs()
 

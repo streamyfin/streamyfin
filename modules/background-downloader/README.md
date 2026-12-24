@@ -209,8 +209,8 @@ interface ActiveDownload {
   (`ServiceKeeper.kt`):
   - Android 14 and later: `DownloadJobService.kt`, one user-initiated data transfer job for the whole
     queue. The system runs it only while there is a network, starts it again after it stopped it, and
-    keeps it over a reboot. It cannot be scheduled from the background: a title enqueued there waits
-    until the app is opened
+    keeps it over a reboot. Android may refuse to schedule it while the app is in the background:
+    the title then waits until the app is opened
   - before: `DownloadService.kt`, a `dataSync` foreground service. It is disabled from Android 14 on
     (`res/values-v34`), so there is no falling back to it
 - The queue (`DownloadQueue.kt`) runs one title at a time and is written to
@@ -231,8 +231,8 @@ interface ActiveDownload {
   then replaces that job, and the transfer goes on meanwhile
 - While a server is out of reach or the disk is full the job keeps running, and with it the wake lock
   that the system holds for it. The service lets the device sleep during such a wait
-- The user can turn off long tasks in the background for the app, and the system then refuses every
-  job. The queue runs without one while the app is in front, and stops when it is left
+- If the app may not run such jobs at all (`canRunUserInitiatedJobs()`), the queue runs without one
+  while the app is in front, and stops when it is left
 - The files without an Android import have JVM tests:
   `cd android && ./gradlew :background-downloader:testDebugUnitTest`
 
