@@ -121,7 +121,7 @@ class DownloadService : Service() {
     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
       .setContentTitle(
         currentDownloadTitle
-          ?: DownloadLabels.of("queued")
+          ?: DownloadLabels.of("downloading") // The service only starts with a download.
           ?: applicationInfo.loadLabel(packageManager)
       )
       .setSmallIcon(android.R.drawable.stat_sys_download)

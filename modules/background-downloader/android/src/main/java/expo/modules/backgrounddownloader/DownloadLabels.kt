@@ -17,6 +17,6 @@ internal object DownloadLabels {
     }.toMap()
   }
 
-  /** @param state "downloading" or "queued". */
+  /** @param state one of the states of `labels` in BackgroundDownloader.types.ts. */
   fun of(state: String): String? = labels[state]
 }
