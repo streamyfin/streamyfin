@@ -20,7 +20,21 @@ describe("a source with autoplay off", () => {
     );
 
     expect(load).toMatch(
-      /renderer\?\.load\(config\)[\s\S]*if \(config\.autoplay\) \{\s*play\(\)\s*\} else \{[^}]*renderer\?\.pause\(\)\s*\}/,
+      /renderer\?\.load\(config\)[\s\S]*if \(config\.autoplay[^{]*\{\s*play\(\)\s*\} else \{[^}]*renderer\?\.pause\(\)\s*\}/,
+    );
+  });
+
+  // The view has no renderer until its surface is there: a play asked for
+  // before that is only in intendedPlayState.
+  test("plays on Android when the viewer asked for it before mpv existed", () => {
+    const load = section(
+      read("android/src/main/java/expo/modules/mpvplayer/MpvPlayerView.kt"),
+      "private fun loadVideoInternal(",
+      "\n    }\n",
+    );
+
+    expect(load).toMatch(
+      /if \(config\.autoplay \|\| intendedPlayState\) \{\s*play\(\)/,
     );
   });
 

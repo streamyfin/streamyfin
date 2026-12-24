@@ -403,11 +403,11 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
         renderer?.load(config)
 
-        if (config.autoplay) {
+        // Or a play the viewer asked for before the surface was there.
+        if (config.autoplay || intendedPlayState) {
             play()
         } else {
-            // A running mpv keeps playing until told. Straight to the renderer: a
-            // play asked for while it started runs right after, and stays intended.
+            // A running mpv keeps playing until told.
             renderer?.pause()
         }
 

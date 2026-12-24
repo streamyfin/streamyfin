@@ -36,17 +36,6 @@ class MpvStartupPauseTest {
         assertEquals(listOf(false, false), mpv)
     }
 
-    // A film paused when its quality changed: its new stream loads with autoplay off.
-    @Test fun aPlayBeforeTheFirstLoadOutlastsALoadThatOpensPaused() {
-        startup.started()
-        call(paused = false)
-        startup.loaded({ mainLoop += it }) { mpv += it }
-        call(paused = true)
-        mainLoop.forEach(Runnable::run)
-        assertEquals(listOf(true, false), mpv)
-        assertEquals(false, startup.lastRequestPaused)
-    }
-
     @Test fun callsAfterTheFirstLoadGoStraightToMpv() {
         startup.started()
         loadWithAutoplay()
