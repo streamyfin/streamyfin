@@ -38,7 +38,8 @@ Design consequences:
 - A step back takes a route of its own, pushed over the first: Menu then
   closes the top one alone, and UIKit gives the focus back to the card that
   opened it. The library sheet does this for its lists
-  (`tv-library-list-modal`, 2026-12-23).
+  (`tv-library-list-modal`, 2026-12-23), the Seerr request sheet through the
+  shared option list (`tv-option-modal`, its `over` field).
 - `usePreventRemove` is not a way around it: tried on the same sheet, the
   native side took the sheet off the screen while JavaScript kept the route,
   and the page under it stopped answering.
@@ -50,12 +51,19 @@ tvOS: both look for the React root view above the card
 (`RCTViewComponentView.mm`, `containingRootView`), and UIKit presents the modal
 outside it. The focus goes to the first card that can take it, so a list opened
 on "Default" instead of the current sort. To choose the card, make it the only
-`focusable` one until it has the focus, as `TVLibrarySheet` does for a list.
+`focusable` one until it has the focus, as `TVLibrarySheet` and `tv-option-modal`
+do for a list.
+
+That card must also be inside the window when the list mounts. UIKit does not
+scroll to it, and with nothing else focusable the list has no focus and no press
+moves it (app language list on "Magyar", simulator, tvOS 27.3, 2026-12-23). Open
+the list scrolled on the card: `initialScrollIndex` on a `FlatList`,
+`contentOffset` on a `ScrollView`, kept within the ends of the content.
 
 A route over a route needs two more things. Only the lower one draws the dimmed
 backdrop, or the page darkens twice. And a redirect (`router.replace`) takes
 the top route only, so the upper route pops the lower one when the session
-ends.
+ends (`useTVSheetEndsWithSession`).
 
 Android TV is unaffected: hardware back reaches `BackHandler` there, so the
 stepping logic does run, and the platforms legitimately differ.
