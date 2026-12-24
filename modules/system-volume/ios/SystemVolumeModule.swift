@@ -10,10 +10,10 @@ import UIKit
  it and keep the system volume indicator away while the app shows its own.
 
  Deliberately never calls `setCategory` or `setActive`: the player owns the
- audio session (`.playback` / `.moviePlayback` / `.longFormAudio`, see
- `MpvPlayerView.configureAudioSession`). Both npm alternatives force `.ambient`
- when observation starts, which silently breaks background playback and makes
- the silent switch cut video audio. Nothing here touches the session.
+ audio session (`.playback` / `.longFormAudio`, see `PlayerAudioSession`).
+ Both npm alternatives force `.ambient` when observation starts, which
+ silently breaks background playback and makes the silent switch cut video
+ audio. Nothing here touches the session.
 
  Setting the volume is iOS only: `MPVolumeView` does not exist on tvOS, where
  the TV or the receiver owns the volume.

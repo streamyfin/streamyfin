@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Platform } from "react-native";
 import { useWifiSSID } from "@/hooks/useWifiSSID";
 import { apiAtom, useJellyfin } from "@/providers/JellyfinProvider";
 import { storage } from "@/utils/mmkv";
@@ -32,7 +33,28 @@ interface Props {
   children: ReactNode;
 }
 
+// The local/remote switch depends on the SSID, which does not exist on TV:
+// a pass-through with a fixed value and no network effects.
+const TV_VALUE: ServerUrlContextValue = {
+  effectiveServerUrl: null,
+  isUsingLocalUrl: false,
+  currentSSID: null,
+  connectedToWifi: false,
+  refreshUrlState: () => {},
+};
+
 export function ServerUrlProvider({ children }: Props): React.ReactElement {
+  if (Platform.isTV) {
+    return (
+      <ServerUrlContext.Provider value={TV_VALUE}>
+        {children}
+      </ServerUrlContext.Provider>
+    );
+  }
+  return <ServerUrlProviderMobile>{children}</ServerUrlProviderMobile>;
+}
+
+function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
   const api = useAtomValue(apiAtom);
   const { switchServerUrl } = useJellyfin();
   const { ssid, connectedToWifi, permissionStatus } = useWifiSSID();

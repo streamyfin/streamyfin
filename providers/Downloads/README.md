@@ -10,6 +10,7 @@ The downloads module is structured with a clean separation of concerns:
 
 - **`database.ts`** - Pure functions for MMKV database operations
 - **`fileOperations.ts`** - Pure functions for file system operations
+- **`finishDownload.ts`** - Records a finished download and removes the files of the one it replaces
 - **`utils.ts`** - Pure utility functions (filename generation, URI conversion)
 - **`additionalDownloads.ts`** - Pure functions for downloading additional assets
 - **`notifications.ts`** - Pure functions for notification handling

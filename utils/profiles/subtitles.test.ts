@@ -45,9 +45,21 @@ describe("getSubtitleProfiles", () => {
     });
   });
 
-  it("returns 4 entries for target exoplayer", () => {
+  // Media3 reads SubRip from the container itself: the server sends the file as
+  // is instead of reading all of it to extract the track as a sidecar first.
+  // ASS stays burned in: Media3 drops most of its styling and prints its vector
+  // drawings as text. WebVTT stays a sidecar: ffmpeg writes it to Matroska and
+  // WebM as D_WEBVTT, which Media3 skips.
+  it("plays only SubRip embedded for target exoplayer, in mkv", () => {
     const profiles = getSubtitleProfiles({ target: "exoplayer" });
-    expect(profiles).toEqual([
+    expect(profiles.filter((p) => p.Method === "Embed")).toEqual([
+      { Format: "subrip", Method: "Embed", Container: "mkv" },
+    ]);
+  });
+
+  it("keeps the sidecar and burn-in paths for target exoplayer", () => {
+    const profiles = getSubtitleProfiles({ target: "exoplayer" });
+    expect(profiles.filter((p) => p.Method !== "Embed")).toEqual([
       { Format: "srt", Method: "External" },
       { Format: "vtt", Method: "External" },
       { Format: "ttml", Method: "External" },
