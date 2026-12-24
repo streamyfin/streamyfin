@@ -450,6 +450,14 @@ function Layout() {
                                             }}
                                           />
                                           <Stack.Screen
+                                            name='(auth)/tv-library-list-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
                                             name='(auth)/tv-subtitle-modal'
                                             options={{
                                               headerShown: false,
@@ -459,6 +467,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-request-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-overview-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",
@@ -507,6 +523,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-user-switch-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-user-switch-entry-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",

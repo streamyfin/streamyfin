@@ -75,3 +75,10 @@ export const REMOTE_PORTRAIT_ARTWORK_MAX_SHARE = 0.9;
  * sender or the TV itself, would open the remote player over whatever screen is up.
  */
 export const REMOTE_PLAYER_REQUEST_HOLD_MS = 30_000;
+
+/**
+ * An item of the TV the account's server could not be asked about (a timeout, a 5xx, an expired token) shows on the
+ * reduced player, and is read again every REMOTE_ITEM_REREAD_MS while it shows, as on each report of the TV: the
+ * full player comes back once the server answers. Only a 400 or a 404 says the item is another server's.
+ */
+export const REMOTE_ITEM_REREAD_MS = 10_000;

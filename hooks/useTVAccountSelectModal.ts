@@ -6,6 +6,7 @@ import type {
   SavedServerAccount,
 } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 interface ShowAccountSelectModalParams {
   server: SavedServer;
@@ -25,6 +26,7 @@ export const useTVAccountSelectModal = () => {
         onAddAccount: params.onAddAccount,
         onDeleteServer: params.onDeleteServer,
       });
+      armPressedOpener();
       router.push("/tv-account-select-modal");
     },
     [router],

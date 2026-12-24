@@ -55,6 +55,12 @@ interface MediaPlaybackTarget {
      */
     val jumpControls: Boolean get() = false
 
+    /**
+     * Music: the notification shows previous and next where a video or a book has rewind and fast
+     * forward. Android 12 and older only, later versions draw the session's own actions.
+     */
+    val trackControls: Boolean get() = false
+
     /** What the audio focus request says is playing. */
     val focusContentType: Int get() = AudioAttributes.CONTENT_TYPE_MOVIE
 

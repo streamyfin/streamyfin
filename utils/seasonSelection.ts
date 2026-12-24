@@ -6,22 +6,30 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
  */
 export type RememberedSeason = number | string | null | undefined;
 
-const isRemembered = (season: BaseItemDto, remembered: RememberedSeason) =>
-  season.IndexNumber === remembered ||
-  season.Name === remembered ||
-  season.Name === String(remembered);
+/**
+ * An episode's season, as the pages remember it. Empty when the server gave
+ * the season neither a number nor a name, which is still a season to show.
+ */
+export const seasonOfEpisode = (episode: BaseItemDto): number | string =>
+  episode.ParentIndexNumber ?? episode.SeasonName ?? "";
 
 /**
  * The season among `seasons` that `remembered` names. Nothing remembered names
  * no season: a season without a name or a number would otherwise match it,
- * undefined being equal to undefined.
+ * undefined being equal to undefined. A number is never looked up as a name: a
+ * season can be named "1" and have no number.
  */
 export const findRememberedSeason = <S extends BaseItemDto>(
   seasons: S[] | undefined,
   remembered: RememberedSeason,
 ): S | undefined => {
   if (remembered === undefined || remembered === null) return undefined;
-  return seasons?.find((season) => isRemembered(season, remembered));
+  if (typeof remembered === "number") {
+    return seasons?.find((season) => season.IndexNumber === remembered);
+  }
+  // A numbered season can carry the name of one without a number.
+  const named = seasons?.filter((season) => season.Name === remembered);
+  return named?.find((season) => season.IndexNumber == null) ?? named?.[0];
 };
 
 /**
@@ -43,9 +51,13 @@ export const replacementSeason = (
 ): number | string | undefined => {
   if (remembered === undefined || remembered === null) return undefined;
   if (!seasons?.length) return undefined;
-  if (seasons.some((season) => isRemembered(season, remembered))) {
-    return undefined;
-  }
+  // Only a season without a number is remembered by its name: a numbered one
+  // of the same name is another season.
+  const kept =
+    typeof remembered === "number"
+      ? findRememberedSeason(seasons, remembered)
+      : seasons.find((s) => s.IndexNumber == null && s.Name === remembered);
+  if (kept) return undefined;
 
   let replacement: BaseItemDto | undefined;
   if (typeof remembered === "number") {

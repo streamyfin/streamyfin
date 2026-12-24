@@ -1,6 +1,9 @@
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
-import { RECEIVER_STATUS_TIMEOUT_MS } from "@/constants/Cast";
+import {
+  RECEIVER_CLOSED_STOP_GRACE_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
+} from "@/constants/Cast";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import {
   type CastMediaStatus,
@@ -8,7 +11,9 @@ import {
   currentCastSession,
   onCastMediaStatusChanged,
   onCastSessionEvent,
+  onReceiverStopping,
   remoteTarget,
+  reportReceiverStopped,
   useCastDevice,
   useCastMediaStatus,
 } from "@/modules/mpv-player/src/cast";
@@ -21,6 +26,7 @@ import {
 import {
   type ReceiverStopStep,
   reportOrphanedReceiverStop,
+  watchReceiverStop,
 } from "@/utils/cast/reportOrphanedReceiverStop";
 import { logAndCaptureError, writeErrorLog, writeInfoLog } from "@/utils/log";
 import { onAppForeground } from "@/utils/onAppForeground";
@@ -34,6 +40,9 @@ interface LastCast {
   lost?: boolean;
   // The receiver's last status heard, which a session back from its suspension weighs an empty answer against.
   heard?: CastMediaStatus;
+  // The output sheet's Stop stopped its media: when the receiver has had its time to report that stop. A TV picked
+  // meanwhile ends the session before then. On performance.now(), which a change of the phone's clock does not move.
+  stopWaitedAt?: number;
 }
 
 // The item a status names, from the customData the cast handed the receiver.
@@ -42,6 +51,13 @@ const noteItem = (last: LastCast, status: CastMediaStatus | null) => {
     | { itemId?: string; playSessionId?: string }
     | undefined;
   if (customData?.itemId) {
+    // A session can outlive the Stop (iOS refused its end): what plays next on it had no wait.
+    if (
+      customData.itemId !== last.itemId ||
+      customData.playSessionId !== last.playSessionId
+    ) {
+      last.stopWaitedAt = undefined;
+    }
     last.itemId = customData.itemId;
     last.playSessionId = customData.playSessionId;
   }
@@ -145,6 +161,9 @@ export function JellyfinCastStopReporter() {
         userId: user.Id,
         deviceName: last.deviceName,
         receiverClosed,
+        stopWaited:
+          last.stopWaitedAt !== undefined &&
+          performance.now() >= last.stopWaitedAt,
         itemId: last.itemId,
         playSessionId: last.playSessionId,
         signal: controller.signal,
@@ -272,6 +291,49 @@ export function JellyfinCastStopReporter() {
     };
     const stopForeground = onAppForeground(() => askStatusAgain("app"));
 
+    // The output sheet's Stop stopped the receiver's media and keeps its app open until the server has the receiver's
+    // own stop, which only JS can read: closing it first dropped that stop on the Google TV Streamer (bench, 15/12).
+    // The session's end stops the watch, and the native wait bounds it.
+    let stopWatch: AbortController | undefined;
+    const stopWatchSubscription = onReceiverStopping((deviceId) => {
+      const last = lastCast.current;
+      if (
+        deviceId !== last.deviceId ||
+        !api?.accessToken ||
+        !user?.Id ||
+        !last.deviceName ||
+        !last.itemId
+      ) {
+        return;
+      }
+      last.stopWaitedAt = performance.now() + RECEIVER_CLOSED_STOP_GRACE_MS;
+      stopWatch?.abort();
+      const watch = new AbortController();
+      stopWatch = watch;
+      void watchReceiverStop({
+        api,
+        userId: user.Id,
+        deviceName: last.deviceName,
+        itemId: last.itemId,
+        signal: watch.signal,
+      })
+        .then((stopped) => {
+          if (!stopped || watch.signal.aborted) return;
+          // Gone once another playback started meanwhile.
+          if (last.stopWaitedAt !== undefined) {
+            last.stopWaitedAt = performance.now();
+          }
+          writeInfoLog("Cast: the server has the receiver's stop, closing it");
+          return reportReceiverStopped(deviceId);
+        })
+        .catch((error) => {
+          writeErrorLog(
+            "Cast: watching the server for the receiver's stop",
+            error,
+          );
+        });
+    });
+
     const subscription = onCastSessionEvent(({ event, error, withoutStop }) => {
       if (
         event === "suspended" ||
@@ -297,6 +359,8 @@ export function JellyfinCastStopReporter() {
         return;
       }
       if (event !== "ended") return;
+      stopWatch?.abort();
+      stopWatch = undefined;
 
       const last = lastCast.current;
       lastCast.current = {};
@@ -330,6 +394,8 @@ export function JellyfinCastStopReporter() {
       mounted = false;
       subscription.remove();
       statusSubscription.remove();
+      stopWatchSubscription.remove();
+      stopWatch?.abort();
       stopForeground();
     };
   }, [api, user, cancelPendingReport]);

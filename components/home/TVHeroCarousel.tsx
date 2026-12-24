@@ -31,6 +31,7 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import {
   getItemImageUrl,
   resolveItemImageUrl,
@@ -447,7 +448,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   // Get subtitle for episodes
   const episodeSubtitle = useMemo(() => {
     if (activeItem?.Type !== "Episode") return null;
-    return `S${activeItem.ParentIndexNumber} E${activeItem.IndexNumber} · ${activeItem.Name}`;
+    return (
+      [episodeCode(activeItem, " "), activeItem.Name]
+        .filter(Boolean)
+        .join(" · ") || null
+    );
   }, [activeItem]);
 
   // Memoize renderItem for FlatList

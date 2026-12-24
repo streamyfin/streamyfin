@@ -120,6 +120,7 @@ export type HomeSection = {
   items?: HomeSectionItemResolver;
   nextUp?: HomeSectionNextUpResolver;
   latest?: HomeSectionLatestResolver;
+  upcoming?: HomeSectionUpcomingResolver;
   custom?: HomeSectionCustomEndpointResolver;
 };
 
@@ -139,6 +140,11 @@ export type HomeSectionCustomEndpointResolver = {
   endpoint: string;
   headers?: any;
   query?: any;
+};
+
+export type HomeSectionUpcomingResolver = {
+  parentId?: string;
+  limit?: number;
 };
 
 export type HomeSectionNextUpResolver = {

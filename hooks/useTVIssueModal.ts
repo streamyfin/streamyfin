@@ -5,6 +5,7 @@ import {
   tvIssueModalAtom,
 } from "@/utils/atoms/tvIssueModal";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 /** Opens the TV's report issue sheet for a title. */
 export const useTVIssueModal = () => {
@@ -13,6 +14,7 @@ export const useTVIssueModal = () => {
   const showIssueModal = useCallback(
     (params: NonNullable<TVIssueModalState>) => {
       store.set(tvIssueModalAtom, params);
+      armPressedOpener();
       router.push("/(auth)/tv-issue-modal");
     },
     [router],

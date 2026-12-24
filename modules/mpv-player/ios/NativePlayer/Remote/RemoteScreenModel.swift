@@ -130,3 +130,18 @@ struct RemoteScreenModel: Equatable {
 		)
 	}
 }
+
+/// Counts the failures the screen took away. An engine error goes to JS with the count of its moment, and JS's failure
+/// for it comes back with it: once the TV loaded or played again since, that failure is late and stays away. A failure
+/// with no mark is a send's own, always shown. Main thread only. Twin: RemoteFailureMarks in RemoteScreenModel.kt.
+struct RemoteFailureMarks {
+	private(set) var current = 0
+
+	mutating func cleared() {
+		current += 1
+	}
+
+	func accepts(_ mark: Int?) -> Bool {
+		mark == nil || mark == current
+	}
+}

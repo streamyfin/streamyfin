@@ -21,9 +21,11 @@ import { useInterval } from "@/hooks/useInterval";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { formatBitrate } from "@/utils/bitrate";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatTimeString } from "@/utils/time";
 
+// Covered by components/sessions/SessionsPage.test.tsx.
 export default function SessionsPage() {
   const { sessions, isLoading } = useSessions({} as useSessionsProps);
   const { t } = useTranslation();
@@ -193,9 +195,12 @@ const SessionCard = ({ session }: SessionCardProps) => {
                     {session.NowPlayingItem?.Name}
                   </Text>
                   <Text numberOfLines={1} className='text-xs opacity-50'>
-                    {`S${session.NowPlayingItem.ParentIndexNumber?.toString()}:E${session.NowPlayingItem.IndexNumber?.toString()}`}
-                    {" - "}
-                    {session.NowPlayingItem.SeriesName}
+                    {[
+                      episodeCode(session.NowPlayingItem, ":"),
+                      session.NowPlayingItem.SeriesName,
+                    ]
+                      .filter(Boolean)
+                      .join(" - ")}
                   </Text>
                 </>
               ) : (

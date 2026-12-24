@@ -26,9 +26,12 @@ const libraryStore = () => {
   return store;
 };
 
-const renderReset = async (store: ReturnType<typeof createStore>) => {
+const renderReset = async (
+  store: ReturnType<typeof createStore>,
+  defaultSortBy?: SortByOption,
+) => {
   const { result } = await renderHook(
-    () => useFilterReset("movies", sortOptionsFor("movies")),
+    () => useFilterReset("movies", sortOptionsFor("movies"), defaultSortBy),
     {
       wrapper: ({ children }: { children: React.ReactNode }) => (
         <JotaiProvider store={store}>{children}</JotaiProvider>
@@ -89,6 +92,63 @@ test("a reset clears the official ratings and forgets only this library's memory
   expect(store.get(officialRatingFilterAtom)).toEqual([]);
   expect(store.get(officialRatingPreferenceAtom)).toEqual({ shows: ["TV-MA"] });
   expect(result.current.hasActiveFilters).toBe(false);
+});
+
+// A playlist opens on its own order, so that is the baseline for it: Name
+// would show a reset with nothing selected, and a reset that lands on Default
+// again would never clear it.
+describe("a playlist's baseline sort", () => {
+  const playlistStore = () => {
+    const store = createStore();
+    store.set(sortByAtom, [SortByOption.Default]);
+    return store;
+  };
+
+  test("shows no reset while the playlist sits on Default", async () => {
+    const result = await renderReset(playlistStore(), SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
+
+  test("a library baseline still counts Default as a changed sort", async () => {
+    const result = await renderReset(playlistStore());
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
+
+  // Default sends no sort order, so a Descending saved earlier changes nothing
+  // there and must not light the reset up.
+  test("ignores a saved Descending while the playlist sits on Default", async () => {
+    const store = playlistStore();
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    const result = await renderReset(store, SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
+
+  test("counts Descending again once the playlist is sorted by name", async () => {
+    const store = playlistStore();
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    const result = await renderReset(store, SortByOption.Default);
+    await act(async () => store.set(sortByAtom, [SortByOption.SortName]));
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
+
+  test("shows the reset once the playlist is sorted by name", async () => {
+    const store = playlistStore();
+    const result = await renderReset(store, SortByOption.Default);
+    await act(async () => store.set(sortByAtom, [SortByOption.SortName]));
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
+
+  test("a reset returns the playlist to Default and clears the button", async () => {
+    const store = playlistStore();
+    store.set(sortByAtom, [SortByOption.Runtime]);
+    const result = await renderReset(store, SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(true);
+
+    await act(async () => result.current.resetAllFilters());
+
+    expect(store.get(sortByAtom)).toEqual([SortByOption.Default]);
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
 });
 
 test.each([

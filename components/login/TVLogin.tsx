@@ -131,6 +131,18 @@ export const TVLogin: React.FC = () => {
     pinCode?: string;
   } | null>(null);
 
+  // Leaves the Quick Connect start or code behind, so that the next press asks
+  // for a new one at once. The protection was chosen for that code, not for
+  // whatever sign-in comes next.
+  const abandonQuickConnect = () => {
+    startRef.current++;
+    startingRef.current = false;
+    stopQuickConnectPolling();
+    setQuickConnectCode(null);
+    setQuickConnectServerIdPending(false);
+    setQuickConnectSave(null);
+  };
+
   // Refresh servers list helper
   const refreshServers = () => {
     const servers = getPreviousServers();
@@ -283,6 +295,7 @@ export const TVLogin: React.FC = () => {
 
   // Handle changing server (back from user selection)
   const handleChangeServer = () => {
+    abandonQuickConnect();
     setSelectedTVServer(null);
     setCurrentServer(null);
     setServerName("");
@@ -469,10 +482,7 @@ export const TVLogin: React.FC = () => {
   // code meant for that one must not reach the link's.
   useLoginLink({
     connect: ({ server }) => {
-      startRef.current++;
-      setQuickConnectCode(null);
-      setQuickConnectServerIdPending(false);
-      setQuickConnectSave(null);
+      abandonQuickConnect();
       setQuickConnectSaveAsked(false);
       setShowSaveModal(false);
       setPendingLogin(null);
@@ -530,19 +540,16 @@ export const TVLogin: React.FC = () => {
   // the server's id, and the provider polls until a signed-in device approves
   // it.
   const startQuickConnect = async () => {
-    // One start at a time, and only the latest counts: going back or asking
-    // again leaves a start still on its way behind.
+    // One start at a time, and only the latest counts: going back leaves a
+    // start still on its way behind.
     if (startingRef.current) return;
     startingRef.current = true;
     const start = ++startRef.current;
     try {
       const code = await initiateQuickConnect();
-      // A start overtaken by going back: the provider started polling its
-      // code as it came in, and nobody sees that code.
-      if (start !== startRef.current) {
-        stopQuickConnectPolling();
-        return;
-      }
+      // Left behind, and cancelled then. Stopping here would stop the start
+      // that took its place.
+      if (start !== startRef.current) return;
       if (!code) {
         setQuickConnectSave(null);
         return;
@@ -579,7 +586,7 @@ export const TVLogin: React.FC = () => {
           : t("login.failed_to_initiate_quick_connect"),
       );
     } finally {
-      startingRef.current = false;
+      if (start === startRef.current) startingRef.current = false;
     }
   };
 
@@ -687,13 +694,7 @@ export const TVLogin: React.FC = () => {
               void startQuickConnect();
             }}
             onBack={() => {
-              startRef.current++;
-              stopQuickConnectPolling();
-              setQuickConnectCode(null);
-              setQuickConnectServerIdPending(false);
-              // The protection was chosen for this code, not for whatever
-              // sign-in comes next.
-              setQuickConnectSave(null);
+              abandonQuickConnect();
               setCurrentScreen("add-user");
             }}
           />
@@ -738,6 +739,7 @@ export const TVLogin: React.FC = () => {
             onLogin={handleLogin}
             onQuickConnect={handleQuickConnect}
             onBack={() => {
+              abandonQuickConnect();
               removeServer();
               setCurrentScreen("user-selection");
             }}

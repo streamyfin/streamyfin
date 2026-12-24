@@ -22,6 +22,7 @@ import Animated, {
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
@@ -191,8 +192,9 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
 
                   {isEpisode && (
                     <Text style={styles.episodeInfo} numberOfLines={1}>
-                      S{nextItem.ParentIndexNumber}E{nextItem.IndexNumber} -{" "}
-                      {nextItem.Name}
+                      {[episodeCode(nextItem), nextItem.Name]
+                        .filter(Boolean)
+                        .join(" - ")}
                     </Text>
                   )}
 

@@ -96,6 +96,34 @@ under the modal as well. Every handler that closes a modal, or starts an action 
 stays open, goes through `createSubmission` from `utils/submission.ts`: `dismiss()` lets
 the first close through, `start()` and `finish()` hold one action at a time.
 
+## Restoring the focus after a TV modal route
+
+A control that opens a TV modal route must give itself the focus back when the route
+closes. Pass the `ref`, `hasTVPreferredFocus` and `onPress` from `useTVModalOpener` to
+the same `Pressable` across dismissals. On Android TV a remounted opener can show
+focus yet ignore Select. Use `useTVModalFocusRestore` when the control pushes the
+route itself (`TVOverviewText`).
+
+A press arms its control only if, during that same synchronous call, it pushes a route
+through a modal hook that calls `armPressedOpener()`: `useTVOptionModal` and
+`useTVSubtitleModal` do. A press that pushes no modal must never arm, or the control
+grabs the focus the next time its screen refocuses. A new TV modal hook calls
+`armPressedOpener()` right before `router.push`. A push made after an `await` runs outside
+the press and calls `armFocusRestore` directly.
+
+- On Android TV the hook clears `hasTVPreferredFocus` on each push and sets it after
+  the screen refocuses and the modal has had time to fade. Only the change to true
+  requests focus. A restored opener counts as a second preferred element on its screen.
+  Keep `requestTVFocus` on tvOS, where the prop can ask again on every layout.
+- Don't make a `useTVModalOpener` control a focus guide destination.
+- The `ref` passed to `useTVModalOpener` must be stable, and the `useFocusEffect`
+  dependencies in the hook must stay empty.
+- The tab layout must never fall back to Home while a non-tab route is on top, see
+  `.claude/learned-facts/tv-nav-bar-falls-back-to-home-under-modal.md`.
+- These call sites keep their own variant, so don't add a second mechanism to them:
+  `TVSeriesPage` (all but Shuffle), `TVSeerrPage`, `TVLibraryToolbar`,
+  `Controls.tv.tsx` and the Switch user row in `settings.tv.tsx`.
+
 ## Lists and focus flicker between zones
 
 A page with several focusable zones (a filter bar above a grid, for instance) can make
@@ -141,10 +169,13 @@ the initial focus, at launch, before the user touches the bar. Later Homes, on A
 TV's presses or after a cache clear remounts it, ask for nothing. Content a page shows
 after the user acted inside it (Search's Discover cards), pushed screens and modals keep
 their preferred focus, because the user has already left the bar. When the user-switch
-route closes, `settings.tv.tsx` waits for navigation focus before calling
-`requestTVFocus` on the Switch user row. The learned fact
+route closes, `settings.tv.tsx` waits for navigation focus, and on Android TV for
+`TVSheetTiming.focusReturnDelayMs` more, before calling `requestTVFocus` on the Switch
+user row. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
-behaves this way.
+behaves this way. An opener restored after its own modal closes may take
+`hasTVPreferredFocus` in a tab root. It asks only on return from the modal, never on
+the tab's mount.
 
 ## Completion gated actions stay focusable
 
@@ -197,6 +228,10 @@ const MyCard = React.forwardRef<View, Props>((props, ref) => (
   <MyCard ref={index === 0 ? setFirstCardRef : undefined} />
 ))}
 ```
+
+When a `TVFocusGuideView` toggles `focusable` at runtime, keep
+[`autoFocus` on tvOS](../../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md)
+and [verify focus on both TV platforms](testing.md#tv-modal-focus-checklist).
 
 Bidirectional navigation and the rest of the API live in
 [tv-focus-guide.md](../tv-focus-guide.md). Reference implementation:

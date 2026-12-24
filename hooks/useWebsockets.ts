@@ -11,6 +11,8 @@ import { onAppForeground } from "@/utils/onAppForeground";
 interface UseWebSocketProps {
   isPlaying: () => boolean;
   isPlaybackStopped: boolean;
+  /** Read as a frame arrives: a page can stop, for another, before it renders. */
+  hasStopped: () => boolean;
   togglePlay: () => void;
   stopPlayback: () => void;
   offline: boolean;
@@ -51,7 +53,7 @@ interface UseWebSocketProps {
 export const useWebSocket = (props: UseWebSocketProps) => {
   const router = useRouter();
   const { offline, isPlaybackStopped } = props;
-  const { subscribe, consumePendingStop, retainInBackground } =
+  const { subscribe, holdStop, consumePendingStop, retainInBackground } =
     useWebSocketContext();
 
   // Callbacks arrive via props and change every render: read through a ref,
@@ -82,7 +84,7 @@ export const useWebSocket = (props: UseWebSocketProps) => {
     const handleMessage: Parameters<typeof subscribe>[1] = (data, message) => {
       const {
         offline,
-        isPlaybackStopped,
+        hasStopped,
         isPlaying,
         togglePlay,
         stopPlayback,
@@ -118,9 +120,14 @@ export const useWebSocket = (props: UseWebSocketProps) => {
         playMediaSource,
         playTrailers,
       } = latest.current;
-      if (offline || isPlaybackStopped) return;
-
       const command: string | undefined = data?.Command || data?.Name;
+      if (hasStopped()) {
+        // Another player may be on its way: the Stop is for that one.
+        if (command === "Stop") holdStop(message);
+        return;
+      }
+      if (offline) return;
+
       if (
         !command ||
         !canHandleRemoteCommand(command, message.receivedInBackground)
@@ -135,9 +142,8 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       } else if (command === "Stop") {
         console.log("Command ~ Stop");
         stopPlayback();
-        // Another frame can arrive before the stopped player renders: it must
-        // not act on it, nor pop a second page.
-        latest.current.isPlaybackStopped = true;
+        // A stopped page under this one kept it as well: it is played now.
+        consumePendingStop();
         if (AppState.currentState !== "active") dismissOnReturn.current = true;
         else if (router.canGoBack()) router.back();
       } else if (command === "Pause") {
@@ -324,5 +330,5 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       offGeneral();
       offPlaystate();
     };
-  }, [subscribe, consumePendingStop]);
+  }, [subscribe, holdStop, consumePendingStop]);
 };

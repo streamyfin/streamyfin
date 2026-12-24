@@ -211,8 +211,7 @@ class NativePlayerModule : Module() {
                 promise.reject(InvalidStreamUrlException())
                 return@AsyncFunction
             }
-            s.load(config)
-            promise.resolve(null)
+            s.load(config) { promise.resolve(null) }
         }
 
         AsyncFunction("dismiss") { promise: Promise ->

@@ -132,11 +132,11 @@ final class MpvTrustAnchors {
         }
     }
 
-    func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> String? {
+    func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> MpvTlsOptions.CaFileResolution? {
         invalidate(for: [url])
         let fresh = caFile(for: url)
-        guard let path = fresh.path, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
-        return path
+        guard fresh.path != nil, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
+        return fresh
     }
 
     /// The chain iOS built and trusted for `url`'s server, server certificate first,

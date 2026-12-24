@@ -28,7 +28,9 @@ reviews:
         route; the route pops natively in one press and that is intended
         platform behavior (see
         .claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md).
-        Back stepping applies to Android TV only. Once a sign-in is
+        Menu steps back there because the PIN and password step is a route of
+        its own over this one (tv-user-switch-entry-modal.tsx). Android TV
+        steps back in JavaScript, inside this route. Once a sign-in is
         submitted it intentionally completes even if the user backs out of
         the wait.
   # CodeRabbit applies the labels it suggests. Without a list it picks from the

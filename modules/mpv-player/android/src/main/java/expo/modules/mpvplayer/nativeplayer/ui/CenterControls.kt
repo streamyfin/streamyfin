@@ -51,6 +51,19 @@ data class TransportStyle(
 )
 
 /**
+ * An episode upright: five buttons between the two sliders. On a 360 dp screen they have 252 dp, 224 of them theirs,
+ * and the 7 dp left between two keep their 48 dp touch targets apart.
+ */
+internal val CompactEpisodeTransport = TransportStyle(side = 40.dp, seek = 44.dp, play = 56.dp, gap = 20.dp, fit = true)
+
+/**
+ * An episode, or anything with one before or after it. Told by the metadata first: its neighbours can come later, and
+ * the buttons would change size as they do.
+ */
+internal val PlayerViewModel.hasEpisodeTransport: Boolean
+    get() = metadata?.isEpisode == true || nextEpisode != null || episodeList.size > 1
+
+/**
  * Centers the buttons [gap] apart, or closer when the row is narrower than the buttons and their gaps
  * (RemoteTransport.fittingGap). Its spacing is 0 so that the Row measures every button at its size before the gaps
  * are known: a spacing reserved there is what squeezed the last button.

@@ -113,6 +113,24 @@ class OutputPickerPresenterTest {
         assertEquals(false, presentedAtThePlayHere)
     }
 
+    // The remote screen changes under its open sheet; with none open there is nothing to change, nor to keep.
+    @Test
+    fun aReplacedPlayHereIsTheOneTheOpenSheetCalls() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        val called = mutableListOf<String>()
+        OutputPickerPresenter.replacePlayHere { called += "none open" }
+        OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+        val offered = { OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere }
+        assertEquals(false, offered())
+
+        OutputPickerPresenter.replacePlayHere { called += "replaced" }
+        assertEquals(true, offered())
+        OutputPickerPresenter.presentedController?.onOutput?.invoke(OutputSheetOutput.PLAY_HERE)
+
+        assertEquals(listOf("replaced"), called)
+    }
+
     private fun connectFromThePlayerSheet(port: FakeTargetPort, handOffs: () -> Unit) {
         RemoteTargetHub.shared.install(port)
         OutputPickerPresenter.checkPlayServices = { ConnectionResult.SUCCESS }

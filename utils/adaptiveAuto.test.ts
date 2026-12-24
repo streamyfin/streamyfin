@@ -1,3 +1,4 @@
+import { ADAPTIVE_RETRY_AFTER_FAILURE_MS } from "@/constants/Bitrate";
 import {
   AdaptiveAuto,
   type AdaptiveStream,
@@ -41,6 +42,7 @@ describe("what a stream carries", () => {
 /** A file streamed as is at 10 Mb/s, under the 48.5 Mb/s Auto started at. */
 const direct = (now: number): AdaptiveStream => ({
   now,
+  playMethod: "DirectPlay",
   cap: 48.5 * MB,
   streamBitrate: 10 * MB,
   mediaBitrate: 10 * MB,
@@ -111,6 +113,105 @@ describe("stepping down", () => {
     auto.state(12_500, true, true);
 
     expect(auto.check(14_600)).toEqual({ kind: "stepDown", cap: 4 * MB });
+  });
+
+  // The player says it is loading until the first image, so a stream the link
+  // cannot carry never counts as started.
+  test("step down when a start shows no image for too long", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+
+    expect(auto.check(15_900)).toBeNull();
+    expect(auto.check(16_000)).toEqual({ kind: "stepDown", cap: 4 * MB });
+    expect(auto.check(17_000)).toBeNull();
+  });
+
+  /** The 4 Mb/s transcode a start without an image asked for. */
+  const transcoded = (now: number): AdaptiveStream => ({
+    ...direct(now),
+    playMethod: "Transcode",
+    cap: 4 * MB,
+    streamBitrate: 4 * MB,
+  });
+
+  // The server takes longer than the budget to send a resumed transcode's
+  // first image: asking again cut each one before it, down to the lowest cap.
+  test("step down once when the transcode it asked for is slow to start", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+
+    auto.startStream(transcoded(17_000));
+    auto.state(17_500, true, true);
+
+    expect(auto.check(33_000)).toBeNull();
+    expect(auto.check(77_000)).toBeNull();
+  });
+
+  // A server can send the file itself again, whatever cap it was asked for:
+  // each new request cut the same start before its image, every 15 seconds.
+  test("step down once when the server sends the same file back", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+
+    auto.startStream(direct(17_000));
+    auto.state(17_500, true, true);
+    expect(auto.check(33_000)).toBeNull();
+    expect(auto.check(77_000)).toBeNull();
+
+    // Its first image came: a stall counts again.
+    auto.state(80_000, true, false);
+    auto.state(86_000, true, true);
+    expect(auto.check(88_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("ask again for a start whose lower stream could not be had", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+    auto.swapFailed(17_000);
+
+    expect(auto.check(17_000 + ADAPTIVE_RETRY_AFTER_FAILURE_MS)).toMatchObject({
+      kind: "stepDown",
+    });
+  });
+
+  test("step down when a transcode stalls after its first image", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(transcoded(0));
+    auto.state(500, true, true);
+    auto.state(26_000, true, false);
+    auto.state(32_000, true, true);
+
+    expect(auto.check(33_900)).toBeNull();
+    expect(auto.check(34_000)).toEqual({ kind: "stepDown", cap: 2 * MB });
+  });
+
+  test("not count a start the user paused", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    auto.state(3_000, false, true);
+    expect(auto.check(20_000)).toBeNull();
+
+    auto.state(30_000, true, true);
+    expect(auto.check(40_000)).toBeNull();
+    expect(auto.check(45_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("count a start again from a seek", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    auto.seeked(14_000);
+
+    expect(auto.check(20_000)).toBeNull();
+    expect(auto.check(29_000)).toMatchObject({ kind: "stepDown" });
   });
 
   test("count nothing during the grace that follows a start", () => {
@@ -198,6 +299,7 @@ describe("stepping up", () => {
   /** The 3.5 Mb/s transcode a step down asked for. */
   const lowered = (now: number): AdaptiveStream => ({
     now,
+    playMethod: "Transcode",
     cap: 3.5 * MB,
     streamBitrate: 3.5 * MB,
     mediaBitrate: 10 * MB,

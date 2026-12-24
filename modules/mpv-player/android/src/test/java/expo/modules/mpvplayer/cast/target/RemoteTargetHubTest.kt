@@ -17,7 +17,12 @@ class RemoteTargetHubTest {
     private class Recording : RemoteTargetListener {
         val targets = mutableListOf<RemoteTargetSnapshot>()
         val deviceLists = mutableListOf<List<TargetDevice>>()
+        val stopping = mutableListOf<TargetDevice>()
         var onTarget: (RemoteTargetSnapshot) -> Unit = {}
+
+        override fun receiverStopping(device: TargetDevice) {
+            stopping += device
+        }
 
         override fun targetChanged(snapshot: RemoteTargetSnapshot) {
             targets += snapshot
@@ -415,6 +420,36 @@ class RemoteTargetHubTest {
         hub.install(FakeTargetPort(known = listOf(livingRoom)))
 
         assertTrue(hub.devices.isEmpty())
+    }
+
+    // A Stop's wait on the receiver: JS hears which receiver's stop to look for on the server, and tells it back.
+    @Test
+    fun aReceiverStopGoesBothWaysThroughTheHub() {
+        val port = FakeTargetPort()
+        val hub = connected(port)
+        val heard = Recording()
+        hub.addListener(heard)
+
+        port.events?.receiverStopping(livingRoom)
+        hub.receiverStopReported(livingRoom.id)
+
+        assertEquals(listOf(livingRoom), heard.stopping)
+        assertEquals(listOf(livingRoom.id), port.stopReports)
+    }
+
+    // A port the hub replaced has no wait the module could be told about.
+    @Test
+    fun aReplacedPortsReceiverStopIsNotHeard() {
+        val first = FakeTargetPort()
+        val hub = connected(first)
+        val heard = Recording()
+        hub.addListener(heard)
+        val stale = first.events
+
+        hub.install(FakeTargetPort())
+        stale?.receiverStopping(livingRoom)
+
+        assertTrue(heard.stopping.isEmpty())
     }
 
     @Test

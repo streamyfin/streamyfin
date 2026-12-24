@@ -20,7 +20,9 @@ const mockSyncPlayItems = jest.fn();
 const mockSyncPlaylistItem = jest.fn();
 let mockSyncPlaylist: { ItemId: string; PlaylistItemId: string }[] = [];
 let mockNativePlayerPresented = false;
-const mockReturnToPlayer = jest.fn(() => true);
+const mockReturnToPlayer = jest.fn(
+  (_itemId: string, _options?: { whenLoaded?: boolean }) => true,
+);
 const mockClosePictureInPicture = jest.fn(async () => {});
 
 jest.mock("@/providers/SyncPlayProvider", () => ({
@@ -173,7 +175,11 @@ describe("usePlayMedia", () => {
   test("brings the player back from its window for a play in a group", async () => {
     mockSyncPlayEnabled = true;
     await play({ Id: "movie-1", Type: "Movie" });
-    expect(mockReturnToPlayer.mock.calls).toEqual([[]]);
+    // Named: the group may not have started it yet, and the window still
+    // plays another one.
+    expect(mockReturnToPlayer.mock.calls).toEqual([
+      ["movie-1", { whenLoaded: true }],
+    ]);
 
     mockSyncPlayItems.mockRejectedValue(new Error("offline"));
     await play({ Id: "movie-1", Type: "Movie" });

@@ -36,6 +36,9 @@ export interface BackgroundDownloader {
   /** iOS only; no-op elsewhere. Ends any live activity when turned off. */
   setLiveActivityEnabled(enabled: boolean): void;
 
+  /** iOS only; no-op elsewhere. Takes back the "Downloaded" of a file JS rejected. */
+  rejectLiveActivity(itemId: string): void;
+
   /**
    * iOS only. Absolute path of the App Group directory the Live Activity extension can read, or
    * `null` when unavailable. Poster images must be staged here — the extension has no access to the
@@ -92,6 +95,11 @@ const BackgroundDownloader: BackgroundDownloader = {
   setLiveActivityEnabled(enabled: boolean): void {
     if (Platform.OS !== "ios") return;
     BackgroundDownloaderModule.setLiveActivityEnabled?.(enabled);
+  },
+
+  rejectLiveActivity(itemId: string): void {
+    if (Platform.OS !== "ios") return;
+    BackgroundDownloaderModule.rejectLiveActivity?.(itemId);
   },
 
   getLiveActivityDirectory(): string | null {

@@ -130,3 +130,19 @@ data class RemoteScreenModel(
         }
     }
 }
+
+/**
+ * Counts the failures the screen took away. An engine error goes to JS with the count of its moment, and JS's failure
+ * for it comes back with it: once the TV loaded or played again since, that failure is late and stays away. A failure
+ * with no mark is a send's own, always shown. Main thread only. Twin: RemoteFailureMarks in RemoteScreenModel.swift.
+ */
+class RemoteFailureMarks {
+    var current = 0
+        private set
+
+    fun cleared() {
+        current += 1
+    }
+
+    fun accepts(mark: Int?): Boolean = mark == null || mark == current
+}

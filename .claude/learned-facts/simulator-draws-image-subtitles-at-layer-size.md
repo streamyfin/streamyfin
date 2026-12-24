@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-13
 **Category**: native-modules
-**Key files**: `modules/mpv-player/ios/MPVLayerRenderer.swift` (`compositesSubtitles`), MPVKit's `patch/libmpv/0004-avfoundation-video-output.patch`
+**Key files**: `modules/mpv-player/ios/MPVLayerRenderer.swift` (`compositesSubtitles`), MPVKit's `patch/libmpv/0100-vo-avfoundation.patch`
 
 ## Detail
 

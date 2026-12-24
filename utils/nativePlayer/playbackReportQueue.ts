@@ -49,11 +49,17 @@ export class NativePlaybackReportQueue {
     this.closedSessions.add(session);
   }
 
+  /**
+   * `retry` is asked once the report failed. The second attempt keeps the
+   * report's place: sent again from outside, it would land after the next
+   * session's Start.
+   */
   enqueue<T extends object>(
     session: object,
     kind: ReportKind,
     snapshot: T,
     report: (snapshot: T, signal: AbortSignal) => Promise<unknown>,
+    retry: () => boolean = () => false,
   ): Promise<void> {
     // Native reporting DTOs contain scalar session fields. Copy before any
     // subsequent decoder tick, drift correction or ref replacement can run.
@@ -75,7 +81,11 @@ export class NativePlaybackReportQueue {
           )
             return;
         }
-        await this.bounded((signal) => report(payload, signal));
+        const send = () => this.bounded((signal) => report(payload, signal));
+        await send().catch((error) => {
+          if (!retry()) throw error;
+          return send();
+        });
       } finally {
         this.waiting--;
       }

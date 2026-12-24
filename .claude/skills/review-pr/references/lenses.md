@@ -47,7 +47,8 @@ Read: `docs/conventions/testing.md`, `docs/conventions/constants.md`
 
 Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
 `useSharedValue`, `runOnJS`, `scheduleOnRN`, `BottomSheetModal`, `PlatformDropdown`,
-`Host`.
+`Host`, `hooks/useTVModalOpener.ts`, `hooks/useTVModalFocusRestore.ts`,
+`utils/tvModalOpener.ts`.
 
 - Explicit `Platform.isTV` branching: never rely on the Metro `.tv.*` suffix alone;
   `TVFoo` and `Foo.tv` are both valid when required explicitly.
@@ -55,12 +56,15 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
   imported at top level in shared code: Metro `inlineRequires` leaves default and
   `import * as` imports eager.
 - On Apple TV and Android TV: D-pad entry, Back, focus restored after a modal
-  closes (`requestTVFocus`), TV modals are routes, modal close and action handlers
+  route closes (`useTVModalOpener`, or `armFocusRestore` for a push after an await;
+  `requestTVFocus` only for inline overlays and tvOS), TV modals are routes, modal close and action handlers
   use `createSubmission` (Android TV double-`onPress`), `FlatList` with
   `removeClippedSubviews={false}` (not `FlashList`), `TVFocusGuideView` hidden with
   `enabled={false}` and `useState` destination refs, no `hasTVPreferredFocus` on
   tab-root mount (Home once per session via `useHomeInitialFocus`), and
   `tv-no-hardcoded-font-size.grit` misses lowercase `app/**/tv-*-modal.tsx`.
+- A new TV modal opener uses `useTVModalOpener` or calls `armFocusRestore`, and a new
+  TV modal hook calls `armPressedOpener()` before `router.push`.
 - Mobile and shared UI: Android edge-to-edge
   and nav-bar sheets (`useActionSheet`, `SheetView`, `useSheetContentPadding`),
   `useSheetOpenState` for `BottomSheetModal`, `@expo/ui` `Host`
@@ -73,7 +77,8 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
 Read: `docs/conventions/tv.md`, `docs/conventions/images.md`,
 `docs/conventions/window-dimensions.md`, `docs/nested-modals.md`,
 `platform-specific-file-suffix-does-not-work`, `tv-preferred-focus-grabs-on-mount`,
-`android-tv-modal-close-loses-focus`, `tv-modals-must-use-navigation-pattern`,
+`android-tv-modal-close-loses-focus`, `tv-nav-bar-falls-back-to-home-under-modal`,
+`tv-modals-must-use-navigation-pattern`,
 `tv-nav-tab-catches-short-grid-edge-press`, `tvfocusguideview-ignores-display-style`,
 `accessibility-value-undefined-clears-label`,
 `sheets-draw-under-the-android-nav-bar`, `bottom-sheet-dismiss-before-present`,

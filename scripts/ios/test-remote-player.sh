@@ -25,6 +25,7 @@ swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
   modules/mpv-player/ios/Cast/RemoteTarget.swift \
   modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
   modules/mpv-player/ios/Cast/RemotePlayback.swift \
+  modules/mpv-player/ios/Cast/ReceiverChannelHub.swift \
   tests/native/RemotePlaybackTests.swift \
   -o "$test_dir/remote-playback"
 "$test_dir/remote-playback"
@@ -58,6 +59,14 @@ swiftc -module-cache-path "$test_dir/modules" \
   tests/native/RemoteArrangementTests.swift \
   -o "$test_dir/remote-arrangement"
 "$test_dir/remote-arrangement"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/RemoteLayout.swift \
+  modules/mpv-player/ios/NativePlayer/Views/Remote/RemoteColumnStack.swift \
+  tests/native/RemoteColumnStackTests.swift \
+  -o "$test_dir/remote-column-stack"
+"$test_dir/remote-column-stack"
 
 swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \

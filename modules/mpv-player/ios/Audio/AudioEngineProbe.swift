@@ -8,7 +8,7 @@ import Foundation
 
 /// The script: track 1 from 20 s before its end, track 2 armed as next; after the advance, pause at 5 s,
 /// play at 8 s, seek to 30 s at 12 s, seek to 5 s before the end at 16 s; after the end, play (from the
-/// start), then stop after `playSeconds`. The whole run plays at `rate`, set by the first load.
+/// start), then stop once it played `playSeconds`. The whole run plays at `rate`, set by the first load.
 final class AudioEngineProbe {
 	static let launchArgument = "AudioEngineProbe"
 	static let url1Argument = "AudioEngineProbeUrl1"
@@ -34,6 +34,7 @@ final class AudioEngineProbe {
 	private var duration2 = 0.0
 	private var started = false
 	private var restarted = false
+	private var awaitingReplay = false
 
 	// The gap: the last position of track 1 and when it came, then the first of track 2 after the advance.
 	private var lastPositionAt: TimeInterval = 0
@@ -123,6 +124,11 @@ final class AudioEngineProbe {
 				}
 			}
 			if trackId == track2.id, duration > 0 { duration2 = duration }
+			// From here, not from the ask: a reload slower than playSeconds would be stopped before a sound.
+			if awaitingReplay, state == .playing {
+				awaitingReplay = false
+				at(playSeconds) { self.stopAndFinish() }
+			}
 		case let .progress(_, position, _):
 			Self.log("state playing \(Self.format(position))")
 		case let .seeked(_, position, cause):
@@ -142,10 +148,9 @@ final class AudioEngineProbe {
 			Self.log("ended \(Self.format(position))")
 			guard !restarted else { return }
 			restarted = true
-			at(2) { self.step("play-after-end") { $0.play() } }
-			at(2 + playSeconds) {
-				self.step("stop") { $0.stop() }
-				self.at(1) { self.finish() }
+			at(2) {
+				self.awaitingReplay = true
+				self.step("play-after-end") { $0.play() }
 			}
 		case let .remoteRequest(request, _):
 			Self.log("remote \(request)")
@@ -153,6 +158,10 @@ final class AudioEngineProbe {
 			Self.log("sleepTimer \(reason)")
 		case let .error(_, message, _):
 			Self.log("error \(message)")
+			if awaitingReplay {
+				awaitingReplay = false
+				stopAndFinish()
+			}
 		}
 	}
 
@@ -188,6 +197,11 @@ final class AudioEngineProbe {
 
 	private func at(_ seconds: TimeInterval, _ work: @escaping () -> Void) {
 		DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+	}
+
+	private func stopAndFinish() {
+		step("stop") { $0.stop() }
+		at(1) { self.finish() }
 	}
 
 	private func finish() {

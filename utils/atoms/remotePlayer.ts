@@ -21,4 +21,6 @@ export const remoteForeignAtom = atom<{
   itemId: string | null;
   title: string | null;
   imageUrl: string | null;
+  /** The server could not be asked about the item: it is read again until it answers. */
+  unread?: boolean;
 } | null>(null);

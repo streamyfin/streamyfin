@@ -7,6 +7,7 @@ import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { tvSyncPlayModalAtom } from "@/utils/atoms/tvSyncPlayModal";
 import { store } from "@/utils/store";
 import type { SyncPlaySeed } from "@/utils/syncplay/types";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 /** The SyncPlay panel, scrollable inside the sheet. */
 function SyncPlaySheetContent({
@@ -46,6 +47,7 @@ export const useSyncPlaySheet = () => {
       if (Platform.isTV) {
         // Set before the push: the route reads it on its first render.
         store.set(tvSyncPlayModalAtom, seed ?? null);
+        armPressedOpener();
         router.push("/(auth)/tv-syncplay-modal");
         return;
       }

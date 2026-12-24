@@ -1,5 +1,7 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { TextInput } from "react-native";
 import type { TestInstance } from "test-renderer";
+import { stubReactNative } from "@/test-utils/reactNative";
 import { TVPasswordEntryModal } from "./TVPasswordEntryModal";
 
 jest.mock("@/constants/TVTypography", () => ({
@@ -70,4 +72,46 @@ test("renders the password input and submit button before the focus timer fires"
   expect(
     preferredFocusOf(screen.getByPlaceholderText("login.password_placeholder")),
   ).toBe(true);
+});
+
+// tvOS puts a full-screen keyboard over the sheet, and gives the focus back to
+// the field once Menu or Done closes it. Opening it again right there leaves no
+// way out: Menu closed one keyboard after another.
+describe("the keyboard", () => {
+  const focusInput = jest.spyOn(TextInput.prototype, "focus");
+
+  const openSheet = async (OS: "ios" | "android") => {
+    stubReactNative({ OS, isTV: true });
+    focusInput.mockClear();
+    await render(
+      <TVPasswordEntryModal
+        visible
+        onClose={() => {}}
+        onSubmit={async () => {}}
+        username='someone'
+      />,
+    );
+    return screen.getByPlaceholderText("login.password_placeholder");
+  };
+
+  test("opens by itself once on Apple TV, then on Select", async () => {
+    const field = await openSheet("ios");
+
+    await fireEvent(field, "focus");
+    expect(focusInput).toHaveBeenCalledTimes(1);
+
+    await fireEvent(field, "focus");
+    expect(focusInput).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(field);
+    expect(focusInput).toHaveBeenCalledTimes(2);
+  });
+
+  test("follows the focus on Android TV, where Back only hides it", async () => {
+    const field = await openSheet("android");
+
+    await fireEvent(field, "focus");
+    await fireEvent(field, "focus");
+    expect(focusInput).toHaveBeenCalledTimes(2);
+  });
 });

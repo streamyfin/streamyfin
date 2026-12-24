@@ -16,8 +16,10 @@ import {
   onOutputPickerAction,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
+import { isNativePlayerPresented } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
@@ -208,19 +210,38 @@ export function OutputPickerActions() {
         // Nothing to show without a Cast receiver or an account.
         if (target?.kind !== "cast" || !api || !userId || opening.current)
           return;
+        const { t } = latest.current;
+        // A player is up (the local one in picture in picture): native refuses the remote player over it. The
+        // remote one shows the TV already.
+        if (isNativePlayerPresented()) {
+          if (store.get(remotePlayAtom) || store.get(remoteForeignAtom)) return;
+          Alert.alert(
+            t("cast.output.remote"),
+            t("cast.output.remote_player_busy"),
+          );
+          return;
+        }
         opening.current = true;
         openRemotePlayer(
           {
             api,
             userId,
             store,
-            t: latest.current.t,
+            t,
             // The route the music mini player opens.
             openMusicPlayer: () =>
               latest.current.router.push("/(auth)/now-playing"),
           },
           target,
         )
+          .then((shown) => {
+            // A send of this phone (`sending`) shows on its own screen, already up.
+            if (shown !== "nothing") return;
+            Alert.alert(
+              t("cast.output.remote"),
+              t("cast.output.remote_nothing_playing", { name: target.name }),
+            );
+          })
           .catch((error) => {
             logAndCaptureError("The remote player failed to open", error);
           })

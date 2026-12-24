@@ -70,7 +70,7 @@ them.
 | Video playback | `MpvVideoSource.headers` in `direct-player` |
 | Auto quality speed tests | `detectBitrate` (`utils/jellyfin/bitrateTest.ts`), which times the body with `expo/fetch` |
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
-| Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)` |
+| Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
 | Music streams and artwork | `itemToTrack` (TrackPlayer) |
 | Seerr / Streamystats / Marlin | `getIntegrationHeaders(key)` |

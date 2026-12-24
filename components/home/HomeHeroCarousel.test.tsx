@@ -390,4 +390,39 @@ describe("HomeHeroCarousel", () => {
       });
     }
   });
+
+  // The number was left out for an episode of a "Season Unknown", which has no
+  // season number.
+  it.each([
+    ["both numbers", 1, 2, "S1E2 · The Episode"],
+    ["a special", 0, 2, "S0E2 · The Episode"],
+    ["no season", undefined, 1100, "E1100 · The Episode"],
+    ["a null season", null, 1100, "E1100 · The Episode"],
+    ["no episode", 1, undefined, "The Episode"],
+    ["neither", undefined, undefined, "The Episode"],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, subtitle) => {
+      stubServer({
+        nextUp: [
+          {
+            Id: "episode-1",
+            Type: "Episode",
+            Name: "The Episode",
+            SeriesName: "Example Show",
+            ParentIndexNumber,
+            IndexNumber,
+          },
+        ],
+      });
+
+      await render(<HomeHeroCarousel />, { wrapper: QueryWrapper });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("hero-carousel").props.items).toContainEqual(
+          expect.objectContaining({ id: "episode-1", subtitle }),
+        ),
+      );
+    },
+  );
 });

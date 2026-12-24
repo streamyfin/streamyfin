@@ -42,6 +42,7 @@ jest.mock("../contexts/VideoContext", () => ({
     ],
     audioTracks: [{ name: "AAC", index: 1 }],
     getSubtitleDelay: () => mockSubtitleDelay,
+    getSessionPositionTicks: () => 0,
   }),
 }));
 jest.mock("../contexts/PlayerContext", () => ({
@@ -88,6 +89,8 @@ test("checks the tracks a download was made with", async () => {
 
   expect(checked("player.menu.audio")).toEqual(["AAC"]);
   expect(checked("player.menu.subtitles")).toEqual(["English"]);
+  // A downloaded file has one quality: nothing to ask the server for.
+  expect(mockGroups.map((g) => g.title)).not.toContain("player.menu.quality");
 });
 
 test("checks the tracks the route asks for", async () => {

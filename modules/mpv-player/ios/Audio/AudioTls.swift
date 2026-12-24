@@ -58,6 +58,11 @@ struct AudioTls {
 		return server == caServer
 	}
 
+	/// The retry put fresh CAs in mpv: what a later failure compares with.
+	mutating func refreshed(anchors: [Data]) {
+		self.anchors = anchors
+	}
+
 	mutating func fileDidOpen() {
 		fileOpened = true
 	}

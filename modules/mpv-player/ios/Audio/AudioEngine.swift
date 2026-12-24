@@ -129,7 +129,7 @@ final class AudioEngine: AudioPlayerPort {
 			self.skipBackSeconds = skipBackSeconds
 			self.skipForwardSeconds = skipForwardSeconds
 			self.core.setAskPlayAfterPausedMs(askPlayAfterPausedMs.map(Int64.init))
-			if self.commandsReady { self.setUpRemoteCommands() }
+			if self.commandsReady { self.setUpRemoteCommands(takingOver: false) }
 		}
 	}
 
@@ -183,12 +183,16 @@ final class AudioEngine: AudioPlayerPort {
 		deferredNext = nil
 		awaitingDeferred = false
 		clearSeek()
-		activateSession()
-		open(handle, track, startSeconds: startSeconds, paused: paused)
+		// Active, it stops the other apps: a load that stays paused waits for the play, which asks for it (setPaused).
+		if !paused { activateSession() }
+		// Before open(), which can wait on a TLS handshake: taken after it, the lock screen would be a video's by then.
 		if !commandsReady { setUpRemoteCommands() }
+		open(handle, track, startSeconds: startSeconds, paused: paused)
 	}
 
 	func setNext(track: AudioTrack?) {
+		// The one playing and the one opening: a long queue would leave every track it armed here.
+		tracks = tracks.filter { $0.key == core.trackId || $0.key == core.advancingTrackId }
 		if let track { tracks[track.id] = track }
 		guard let handle = mpv else { return }
 		deferredNext = nil
@@ -223,7 +227,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let self, self.seekTarget != nil else { return }
 			Logger.shared.log("Audio: no restart near the seek target, taking the seek as done", type: "Info")
 			self.seekTarget = nil
-			self.core.onSeekDone()
+			self.core.onSeekDone(arrived: false)
 		}
 		seekTimeout = timeout
 		queue.asyncAfter(deadline: .now() + Self.seekDoneTimeout, execute: timeout)
@@ -251,12 +255,15 @@ final class AudioEngine: AudioPlayerPort {
 		clearSeek()
 		stopClock()
 		commandsReady = false
+		// This can run late, behind a TLS handshake of open(): a video started meanwhile keeps its lock screen and
+		// its sound.
+		let purpose = sessionPurpose
 		DispatchQueue.main.async {
-			MPVNowPlayingManager.shared.cleanupRemoteCommands()
-			MPVNowPlayingManager.shared.clear()
+			MPVNowPlayingManager.shared.cleanupRemoteCommands(for: purpose)
+			MPVNowPlayingManager.shared.clear(for: purpose)
 		}
 		// Others (a podcast app) may play again.
-		PlayerAudioSession.shared.tearDown()
+		PlayerAudioSession.shared.tearDown(for: purpose)
 	}
 
 	// MARK: - mpv
@@ -372,10 +379,11 @@ final class AudioEngine: AudioPlayerPort {
 		guard let handle = mpv, let opened = openedLoad, opened.entryId == entryId,
 		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url),
 		      let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors),
-		      mpv == handle,
-		      MpvTlsOptions.apply(caFile: refreshed, verify: true, { mpv_set_property_string(handle, $0, $1) },
+		      let caFile = refreshed.path, mpv == handle,
+		      MpvTlsOptions.apply(caFile: caFile, verify: true, { mpv_set_property_string(handle, $0, $1) },
 		                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
 		else { return false }
+		tls.refreshed(anchors: refreshed.anchors)
 		Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
 		issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
 		// The replacing load dropped the track queued behind it: queued again.
@@ -459,12 +467,12 @@ final class AudioEngine: AudioPlayerPort {
 			// The idle between a track and the one loaded after it is no end.
 			if !awaitingDeferred { core.onIdle() }
 		case MPV_EVENT_AUDIO_RECONFIG:
-			// Each time mpv opens its audio output, the 0.41.0-av5 build of MPVKit (app.json) sets the session up
-			// itself: playback with MixWithOthers, moviePlayback. Mixable, the app is not the Now Playing app: a
-			// headset press goes to the app that played before (#442), the lock screen drops a paused track. Ours
-			// goes back on while play is asked only, so a load that stays paused never stops other apps. Not waited
-			// on: the output is open, and this queue carries the lock screen's commands. The event also comes for
-			// other changes, and a build that leaves an app's session alone makes it a repeat: both cost nothing.
+			// MPVKit leaves the session alone when mpv opens its audio output, unless it does not find ours in place
+			// (a player closing just reset it): it then sets up its own, playback with MixWithOthers, moviePlayback.
+			// Mixable, the app is not the Now Playing app: a headset press goes to the app that played before (#442),
+			// the lock screen drops a paused track. Ours goes back on while play is asked only, so a load that stays
+			// paused never stops other apps. Not waited on: the output is open, and this queue carries the lock
+			// screen's commands. Most of the time this is a repeat, which costs nothing.
 			guard core.playWhenReady else { return }
 			PlayerAudioSession.shared.activate(for: sessionPurpose)
 		case MPV_EVENT_PROPERTY_CHANGE:
@@ -513,13 +521,13 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func onRestart() {
+		var landed: Double?
 		if let target = seekTarget {
-			if let handle = mpv, let position = double(handle, "time-pos"), abs(position - target) > Self.seekLandedToleranceSeconds {
-				return
-			}
+			landed = mpv.flatMap { double($0, "time-pos") }
+			if let landed, abs(landed - target) > Self.seekLandedToleranceSeconds { return }
 			clearSeek()
 		}
-		core.onSeekDone()
+		core.onSeekDone(at: landed)
 	}
 
 	// MARK: - Events, the clock and the lock screen
@@ -527,6 +535,11 @@ final class AudioEngine: AudioPlayerPort {
 	private func onCoreEvent(_ event: AudioEvent) {
 		// What the app set ends with its track: once another one plays, opening the first again shows its own title.
 		if case let .advanced(_, _, toTrackId) = event, nowPlayingOverride?.trackId != toTrackId { nowPlayingOverride = nil }
+		// Over without a stop: a video can take the lock screen from here, so the next load takes it back.
+		switch event {
+		case .ended, .error: commandsReady = false
+		default: break
+		}
 		emit(event)
 		scheduleSync()
 	}
@@ -612,17 +625,20 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	/// Lock screen and Control Center: play, pause, toggle and the bar always; music gets next and previous,
-	/// a book its two jumps, next and previous staying on for a headset.
-	private func setUpRemoteCommands() {
+	/// a book its two jumps, next and previous staying on for a headset. Only a load takes them from a video.
+	private func setUpRemoteCommands(takingOver: Bool = true) {
 		commandsReady = true
 		let book = kind == "book"
 		let back = skipBackSeconds
 		let forward = skipForwardSeconds
+		let purpose = sessionPurpose
 		DispatchQueue.main.async { [weak self] in
 			let manager = MPVNowPlayingManager.shared
-			manager.cleanupRemoteCommands()
+			guard takingOver || manager.belongs(to: purpose) else { return }
+			manager.cleanupRemoteCommands(for: purpose)
 			manager.setSkipIntervals(forward: forward, backward: back)
 			manager.setupRemoteCommands(
+				for: purpose,
 				playHandler: { self?.remote(.play) },
 				pauseHandler: { self?.remote(.pause) },
 				toggleHandler: { self?.remote(.toggle) },

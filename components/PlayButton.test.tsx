@@ -515,7 +515,7 @@ describe("Play button while its press is starting", () => {
     expect(isBusy()).toBe(true);
     await answer({ outcome: "timedOut" });
     expect(mockPlayer.remoteFailures).toEqual([
-      { message: "player.chromecast_did_not_start", canPlayHere: true },
+      { message: "player.remote_did_not_start", canPlayHere: true },
     ]);
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(isBusy()).toBe(false);

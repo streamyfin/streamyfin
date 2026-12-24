@@ -4,9 +4,11 @@ import Foundation
 /// once its video is configured, then every change, so a log about combing or
 /// stutter says if mpv's `deinterlace=auto` was acting on the video.
 /// VIDEO_RECONFIG gives the first state and the observed `deinterlace-active`
-/// property the switches after it: mpv 0.41 switches the filter per frame,
-/// and on software-decoded video a switch changes no video parameter, so no
-/// reconfiguration follows it.
+/// property the switches after it: on software-decoded video a switch changes
+/// no video parameter, so no reconfiguration follows it. The property is the
+/// flag of the current frame. Since mpv 0.42 the filter itself stays once a
+/// frame needed it, so "off" in a stream that alternates means a progressive
+/// frame, not that the filter is gone.
 struct DeinterlaceLog {
     private var lastLogged: Bool?
     private var videoConfigured = false

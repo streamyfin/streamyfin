@@ -1,5 +1,5 @@
 import { act, render, renderHook } from "@testing-library/react-native";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useRef } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
 import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
@@ -128,12 +128,17 @@ afterAll(() => {
 
 const stopPlayback = jest.fn();
 function Player() {
+  const stopped = useRef(false);
   useVideoSession();
   useWebSocket({
     isPlaying: () => true,
     isPlaybackStopped: false,
+    hasStopped: () => stopped.current,
     togglePlay: jest.fn(),
-    stopPlayback,
+    stopPlayback: () => {
+      stopped.current = true;
+      stopPlayback();
+    },
     offline: false,
   });
   return null;
@@ -415,6 +420,29 @@ test("a reachable server rejecting upgrades is reported once while slow retries 
   await advance(60000);
   expect(TestSocket.instances).toHaveLength(8);
   expect(mockRetryExhaustion).toHaveBeenCalledTimes(1);
+});
+
+// A download holds no lease, so the socket closes behind it. An online video
+// swapped in while the app was away then played on out of reach.
+test("a lease taken in the background reopens the socket closed on the way there", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  await act(async () => latestSocket().open());
+  await transition("background");
+  expect(view.result.current.isConnected).toBe(false);
+
+  let release!: () => void;
+  await act(async () => {
+    release = view.result.current.retainInBackground();
+  });
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => latestSocket().open());
+  expect(view.result.current.isConnected).toBe(true);
+
+  // A second lease shares the socket, and the last one out closes it.
+  await act(async () => view.result.current.retainInBackground()());
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
 });
 
 test("LibraryChanged invalidates shared filter queries alongside library items", async () => {

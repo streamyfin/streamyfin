@@ -1,11 +1,7 @@
 import { File } from "expo-file-system";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner-native";
-import {
-  DOWNLOAD_FAILURE_TOAST_DURATION_MS,
-  FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS,
-} from "@/constants/Downloads";
+import { FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS } from "@/constants/Downloads";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
@@ -13,27 +9,34 @@ import type {
   DownloadStartedEvent,
 } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
+import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
 import {
   classifyDownloadError,
+  cutShortReason,
+  type DownloadFailureReason,
   downloadFailureReason,
 } from "../downloadErrors";
+import { notifyDownloadFailure } from "../failureNotice";
 import {
   deletePendingDownloadFiles,
   deleteUnclaimedVideo,
 } from "../fileOperations";
+import { finishDownload } from "../finishDownload";
 import {
   getNotificationContent,
   sendDownloadNotification,
 } from "../notifications";
 import {
-  finalizePendingDownload,
   getPendingDownload,
+  isTransferOf,
+  type PendingDownload,
   removePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
-import { filePathToUri, getDownloadToastId } from "../utils";
+import { filePathToUri } from "../utils";
 import {
   addSpeedDataPoint,
   calculateSpeed,
@@ -49,6 +52,18 @@ interface UseDownloadEventHandlersProps {
   removeProcess: (id: string) => void;
   onSuccess?: () => void;
   onDataChange?: () => void;
+}
+
+/**
+ * Whether an event of `taskId` comes from another transfer than the one `record` waits for: the
+ * item was cancelled and started again before the first transfer reported back. A record still in
+ * the queue has no task id, only the cancel tells then.
+ */
+function isFromOtherTransfer(record: PendingDownload, taskId: number): boolean {
+  return (
+    isCancelledTransfer(taskId) ||
+    (record.taskId !== undefined && record.taskId !== taskId)
+  );
 }
 
 /**
@@ -69,6 +84,36 @@ export function useDownloadEventHandlers({
 }: UseDownloadEventHandlersProps) {
   const { t } = useTranslation();
 
+  // The cards as they are when a timer fires, not when it was set.
+  const cards = useRef(processes);
+  cards.current = processes;
+
+  // Drops a download that failed, whether native said so or its finished file did.
+  const failDownload = useCallback(
+    async (record: PendingDownload, reason: DownloadFailureReason) => {
+      const { itemId } = record;
+      const findCard = () => cards.current.find((card) => card.id === itemId);
+      const failedCard = findCard();
+      removePendingDownload(itemId);
+      deletePendingDownloadFiles(record);
+      updateProcess(itemId, { status: "error" });
+      clearSpeedData(itemId);
+
+      await notifyDownloadFailure(itemId, record.item, reason, t);
+
+      // Remove process after short delay
+      setTimeout(() => {
+        // The item can have been started again since: that card is another download's.
+        const card = findCard();
+        if (card && card.timestamp !== failedCard?.timestamp) {
+          return;
+        }
+        removeProcess(itemId);
+      }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+    },
+    [updateProcess, removeProcess, t],
+  );
+
   // Handle download started events
   useEffect(() => {
     const startedSub = BackgroundDownloader.addStartedListener(
@@ -80,7 +125,7 @@ export function useDownloadEventHandlers({
           // The record is saved before the download is handed to native, so a video download
           // that starts without one was cancelled while native was starting it. That cancel
           // only had the queue to try, and the download was no longer in it.
-          BackgroundDownloader.cancelDownload(event.taskId);
+          cancelTransfer(event.taskId);
           return;
         }
 
@@ -97,6 +142,9 @@ export function useDownloadEventHandlers({
 
   // Track last logged progress per process to avoid spam
   const lastLoggedProgress = useRef<Map<string, number>>(new Map());
+  // The transfers whose record already says whether their response had a length: it does not
+  // change, and writing the record on every event would rewrite the whole store.
+  const lengthRecorded = useRef<Set<number>>(new Set());
 
   // Handle download progress events
   useEffect(() => {
@@ -133,6 +181,16 @@ export function useDownloadEventHandlers({
         const isTranscoding = !(
           event.totalBytes > 0 && Number.isFinite(event.totalBytes)
         );
+
+        if (
+          !lengthRecorded.current.has(event.taskId) &&
+          getPendingDownload(processId)?.taskId === event.taskId
+        ) {
+          lengthRecorded.current.add(event.taskId);
+          updatePendingDownload(processId, {
+            hasContentLength: !isTranscoding,
+          });
+        }
 
         // Calculate total size - use actual from server or estimate from bitrate
         let estimatedTotalBytes: number | undefined;
@@ -208,10 +266,11 @@ export function useDownloadEventHandlers({
         if (!itemId) return;
 
         const record = getPendingDownload(itemId);
-        // The record belongs to another transfer when it is waiting on a different task: the
-        // item was cancelled and started again before the first transfer reported back.
+        // The file tells too: another version of the item has a file of its own.
         const isStale =
-          record?.taskId !== undefined && record.taskId !== event.taskId;
+          !!record &&
+          (isFromOtherTransfer(record, event.taskId) ||
+            !isTransferOf(record, event.filePath));
         if (!record || isStale) {
           // Either the download was finalized before this event arrived (reconciliation does
           // that), or it was cancelled while it finished and its video is now a leftover.
@@ -228,14 +287,22 @@ export function useDownloadEventHandlers({
             `[COMPLETE] Video download complete (${videoFileSize} bytes) for ${record.item.Name}`,
           );
 
+          if (isDownloadIncomplete(videoFile, record)) {
+            writeToLog("WARN", "Downloaded file is cut short", {
+              bytes: videoFileSize,
+            });
+            BackgroundDownloader.rejectLiveActivity(itemId);
+            await failDownload(
+              record,
+              cutShortReason(!!record.mediaSource.TranscodingUrl),
+            );
+            return;
+          }
+
           // In-memory process may carry a live isTranscoding signal derived from progress events;
-          // finalize falls back to the media source when it is gone (e.g. after a relaunch).
+          // finishDownload falls back to the media source when it is gone (e.g. after a relaunch).
           const process = processes.find((p) => p.id === itemId);
-          finalizePendingDownload(
-            record,
-            videoFileSize,
-            process?.isTranscoding,
-          );
+          finishDownload(record, videoFileSize, process?.isTranscoding);
 
           updateProcess(itemId, {
             status: "completed",
@@ -262,7 +329,7 @@ export function useDownloadEventHandlers({
           // A download that finished on disk gets discarded here — one of
           // the worst silent failures the app has, so always report it.
           // (`record` from the top of the handler — the pending store may
-          // already have been cleared by finalizePendingDownload.)
+          // already have been cleared by finishDownload.)
           logAndCaptureError("Handling download completion failed", error, {
             itemType: record.item?.Type,
           });
@@ -275,7 +342,15 @@ export function useDownloadEventHandlers({
     );
 
     return () => completeSub.remove();
-  }, [processes, updateProcess, removeProcess, onSuccess, onDataChange, t]);
+  }, [
+    processes,
+    updateProcess,
+    removeProcess,
+    failDownload,
+    onSuccess,
+    onDataChange,
+    t,
+  ]);
 
   // Handle download error events
   useEffect(() => {
@@ -285,7 +360,7 @@ export function useDownloadEventHandlers({
         if (!itemId) return;
 
         const record = getPendingDownload(itemId);
-        if (!record) return;
+        if (!record || isFromOtherTransfer(record, event.taskId)) return;
 
         // User-environment failures stay in the local log; the rest is
         // reported once per distinct error per session, however many queued
@@ -300,45 +375,16 @@ export function useDownloadEventHandlers({
           });
         }
 
-        removePendingDownload(itemId);
-        deletePendingDownloadFiles(record);
-        updateProcess(itemId, { status: "error" });
-
-        // Clean up speed data
-        clearSpeedData(itemId);
-
-        const notificationContent = getNotificationContent(
-          record.item,
-          t,
+        await failDownload(
+          record,
           downloadFailureReason(
             String(event.error),
             !!record.mediaSource.TranscodingUrl,
           ),
         );
-        const notified = await sendDownloadNotification(
-          notificationContent.title,
-          notificationContent.body,
-        );
-        // The toast that said the download started is no longer true: the notification takes
-        // over, or, without notification permission, the reason shows in its place.
-        const toastId = getDownloadToastId(itemId);
-        if (notified) {
-          toast.dismiss(toastId);
-        } else {
-          toast.error(notificationContent.title, {
-            id: toastId,
-            description: notificationContent.body,
-            duration: DOWNLOAD_FAILURE_TOAST_DURATION_MS,
-          });
-        }
-
-        // Remove process after short delay
-        setTimeout(() => {
-          removeProcess(itemId);
-        }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
       },
     );
 
     return () => errorSub.remove();
-  }, [updateProcess, removeProcess, t]);
+  }, [failDownload]);
 }

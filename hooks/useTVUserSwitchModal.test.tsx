@@ -1,6 +1,7 @@
 // Spec for app/(auth)/tv-user-switch-modal.tsx and the hook that opens it. It
 // lives here rather than next to the page because Expo Router turns every file
-// under app/ into a route.
+// under app/ into a route. The steps are Android TV's, drawn inside the sheet;
+// on Apple TV they have a route: hooks/useTVUserSwitchEntry.test.tsx.
 import {
   act,
   fireEvent,
@@ -147,6 +148,7 @@ const submitPassword = async (presses = 1) => {
 describe("TV user switch sheet", () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    jest.replaceProperty(Platform, "OS", "android");
     store.set(userAtom, { Id: "user-1", Name: "Ada" });
     mockCalls.length = 0;
     mockSelectFires = 1;
@@ -172,37 +174,31 @@ describe("TV user switch sheet", () => {
     },
   );
 
-  test.each(["ios", "android"] as const)(
-    "%s mounts digit 1 with preferred focus and keeps the pad focusable during verification",
-    async (os) => {
-      jest.replaceProperty(Platform, "OS", os);
-      const verification = Promise.withResolvers<boolean>();
-      jest.mocked(verifyAccountPIN).mockReturnValueOnce(verification.promise);
-      await openSheet("pin");
-      await fireEvent.press(screen.getByText("Bea"));
-      expect(
-        screen.getByRole("button", { name: "1" }).props.hasTVPreferredFocus,
-      ).toBe(true);
-      await enterPIN();
-      expect(verifyAccountPIN).toHaveBeenCalledWith(
-        "http://jellyfin.test",
-        "user-2",
-        "1234",
-      );
-      const buttons = screen.getAllByRole("button");
-      expect(buttons).toHaveLength(11);
-      for (const button of buttons) {
-        expect(button.props.focusable).toBe(true);
-        expect(button.props.disabled).not.toBe(true);
-        expect(button.props.accessibilityState?.disabled === true).toBe(
-          os === "ios",
-        );
-      }
-      expect(mockCalls).toEqual([]);
-      await act(async () => verification.resolve(true));
-      expect(mockCalls).toEqual(["select Bea", "back"]);
-    },
-  );
+  test("mounts digit 1 with preferred focus and keeps the pad focusable during verification", async () => {
+    const verification = Promise.withResolvers<boolean>();
+    jest.mocked(verifyAccountPIN).mockReturnValueOnce(verification.promise);
+    await openSheet("pin");
+    await fireEvent.press(screen.getByText("Bea"));
+    expect(
+      screen.getByRole("button", { name: "1" }).props.hasTVPreferredFocus,
+    ).toBe(true);
+    await enterPIN();
+    expect(verifyAccountPIN).toHaveBeenCalledWith(
+      "http://jellyfin.test",
+      "user-2",
+      "1234",
+    );
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(11);
+    for (const button of buttons) {
+      expect(button.props.focusable).toBe(true);
+      expect(button.props.disabled).not.toBe(true);
+      expect(button.props.accessibilityState?.disabled).not.toBe(true);
+    }
+    expect(mockCalls).toEqual([]);
+    await act(async () => verification.resolve(true));
+    expect(mockCalls).toEqual(["select Bea", "back"]);
+  });
 
   test("allows a fresh PIN after a wrong PIN resets", async () => {
     jest

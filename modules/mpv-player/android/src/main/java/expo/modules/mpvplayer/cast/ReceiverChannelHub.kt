@@ -140,5 +140,7 @@ class ReceiverChannelHub {
         val shared = ReceiverChannelHub()
         const val NO_SESSION_ERROR = "No Cast session to send on"
         const val OTHER_SESSION_ERROR = "The Cast session the send was meant for is no longer current"
+        /** How JS reads [OTHER_SESSION_ERROR] (CAST_OTHER_SESSION_ERROR_CODE in Cast.types.ts). */
+        const val OTHER_SESSION_CODE = "ERR_CAST_OTHER_SESSION"
     }
 }

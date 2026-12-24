@@ -385,4 +385,35 @@ describe("TVHeroCarousel", () => {
 
     expect(activeStop).toHaveBeenCalledTimes(1);
   });
+
+  // An episode of a "Season Unknown" read "Sundefined E1100 · The Episode".
+  it.each([
+    ["both numbers", 1, 2, "S1 E2 · The Episode"],
+    ["a special", 0, 2, "S0 E2 · The Episode"],
+    ["no season", undefined, 1100, "E1100 · The Episode"],
+    ["a null season", null, 1100, "E1100 · The Episode"],
+    ["no episode", 1, undefined, "The Episode"],
+    ["neither", undefined, undefined, "The Episode"],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, expected) => {
+      await render(
+        <TVHeroCarousel
+          items={[
+            {
+              ...WITH_BACKDROP,
+              Type: "Episode",
+              Name: "The Episode",
+              SeriesName: "Example Show",
+              ParentIndexNumber,
+              IndexNumber,
+            },
+          ]}
+        />,
+        { wrapper: Wrapper },
+      );
+
+      expect(screen.getByText(expected)).toBeOnTheScreen();
+    },
+  );
 });
