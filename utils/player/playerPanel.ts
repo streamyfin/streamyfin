@@ -19,11 +19,11 @@ export const playerPanelFits = ({
   width > height &&
   width - PLAYER_PANEL_RESERVE >= PLAYER_PANEL_MIN_PAGE_WIDTH;
 
-/** The same for the app's window. */
+/** The same for the app's window. Never on Catalyst: it says it is an iPad, and its native side refuses the panel's screens. */
 export const usePlayerPanelFits = (): boolean => {
   const { width, height } = useWindowDimensions();
   return playerPanelFits({
-    isPad: Platform.OS === "ios" && Platform.isPad,
+    isPad: Platform.OS === "ios" && Platform.isPad && !Platform.isMacCatalyst,
     width,
     height,
   });

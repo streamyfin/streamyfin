@@ -1,8 +1,11 @@
+import { renderHook } from "@testing-library/react-native";
+import { Dimensions, Platform } from "react-native";
 import { requireOnPlatform } from "@/test-utils/reactNative";
 import {
   opensByItself,
   playerPanelFits,
   playerScreenPlace,
+  usePlayerPanelFits,
 } from "./playerPanel";
 
 let mockPlacement: string | null = null;
@@ -22,6 +25,21 @@ test.each([
   ["a couched Android tablet", false, 1280, 800, false],
 ])("the panel in %s", (_label, isPad, width, height, fits) => {
   expect(playerPanelFits({ isPad, width, height })).toBe(fits);
+});
+
+// Catalyst says it is an iPad, and its native side refuses the screens the panel holds.
+test.each([
+  ["an iPad", false, true],
+  ["a Mac running Catalyst", true, false],
+])("a wide window of %s", async (_label, mac, fits) => {
+  const size = { width: 1210, height: 834, scale: 2, fontScale: 1 };
+  Dimensions.set({ window: size, screen: size });
+  const ios = Platform as { isPad: boolean; isMacCatalyst: boolean };
+  jest.spyOn(ios, "isPad", "get").mockReturnValue(true);
+  jest.spyOn(ios, "isMacCatalyst", "get").mockReturnValue(mac);
+
+  const { result } = await renderHook(() => usePlayerPanelFits());
+  expect(result.current).toBe(fits);
 });
 
 test.each([
