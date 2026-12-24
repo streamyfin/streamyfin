@@ -5,10 +5,8 @@ import { englishText } from "@/test-utils/englishCatalogue";
 import { buildNativePlayerStrings } from "./buildNativePlayerConfig";
 
 const MODULE = join(__dirname, "../../modules/mpv-player");
-const KOTLIN = join(
-  MODULE,
-  "android/src/main/java/expo/modules/mpvplayer/nativeplayer",
-);
+const ANDROID = join(MODULE, "android/src/main/java/expo/modules/mpvplayer");
+const KOTLIN = join(ANDROID, "nativeplayer");
 const SWIFT = join(MODULE, "ios/NativePlayer");
 
 const sources = (directory: string, extension: string) =>
@@ -46,5 +44,15 @@ test("no Kotlin player control is described by a text of its own", () => {
     sources(KOTLIN, ".kt").match(
       /contentDescription = (?:if \(.*\) )?"[A-Z]\w.*/g,
     ) ?? [],
+  ).toEqual([]);
+});
+
+// The notification and both picture in picture windows: the text follows the icon.
+test("no Android playback button is named by a text of its own", () => {
+  const kotlin = sources(ANDROID, ".kt");
+
+  expect(kotlin).toMatch(/ic_media_next, PlaybackLabels\./);
+  expect(
+    kotlin.match(/ic_media_\w+[\s)]*,\s*(?:if \(.*?\) )?"[A-Z].*/g) ?? [],
   ).toEqual([]);
 });
