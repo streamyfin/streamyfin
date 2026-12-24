@@ -50,19 +50,33 @@ const NO_PROFILE: Profile = {
 /** The page's one Jellyfin profile writer: it seeds the profile and runs its own queries. */
 const ProfilePage = (props: PageProps) => {
   const { t } = useTranslation();
-  const { updateMediaSettings, serverVersion, cultures, isReady } =
-    useMediaPreferences();
+  const {
+    updateMediaSettings,
+    serverVersion,
+    cultures,
+    areCulturesPending,
+    isReady,
+  } = useMediaPreferences();
   const profile = useMemo<Profile>(
     () => ({
       updateMediaSettings,
       serverVersion,
-      // Their page of choices would open with no language in it.
-      loading: isReady
-        ? undefined
-        : new Set(["defaultAudioLanguage", "defaultSubtitleLanguage"]),
+      // The page of choices would open with no language in it. The audio's
+      // write also needs the server's version, the subtitles' one does not.
+      loading: new Set<SettingKey>([
+        ...(isReady ? [] : (["defaultAudioLanguage"] as const)),
+        ...(areCulturesPending ? (["defaultSubtitleLanguage"] as const) : []),
+      ]),
       sources: { cultures: cultureChoices(cultures, t) },
     }),
-    [updateMediaSettings, serverVersion, cultures, isReady, t],
+    [
+      updateMediaSettings,
+      serverVersion,
+      cultures,
+      areCulturesPending,
+      isReady,
+      t,
+    ],
   );
   return <PageBody {...props} profile={profile} />;
 };

@@ -67,7 +67,12 @@ jest.mock("@/utils/requestTVFocus", () => ({
 // The Jellyfin profile: its languages, about as many as a server lists.
 const mockUpdateMedia = jest.fn();
 const mockProfile = {
-  current: { cultures: [] as CultureDto[], isReady: true, serverVersion: "" },
+  current: {
+    cultures: [] as CultureDto[],
+    areCulturesPending: false,
+    isReady: true,
+    serverVersion: "",
+  },
 };
 jest.mock("@/hooks/useMediaPreferences", () => ({
   useMediaPreferences: () => ({
@@ -125,6 +130,7 @@ beforeEach(() => {
   store.set(tvSettingChoiceAtom, null);
   mockProfile.current = {
     cultures: CULTURES,
+    areCulturesPending: false,
     isReady: true,
     serverVersion: "10.11.5",
   };
@@ -328,13 +334,36 @@ describe("a row that cannot change", () => {
   });
 
   it("waits for the server's languages, and says so", async () => {
-    mockProfile.current = { cultures: [], isReady: false, serverVersion: "" };
+    mockProfile.current = {
+      cultures: [],
+      areCulturesPending: true,
+      isReady: false,
+      serverVersion: "",
+    };
     await show();
     await focus("defaultSubtitleLanguage");
 
     expect(panel().getByText(TV.waiting)).toBeOnTheScreen();
     await press("defaultSubtitleLanguage");
     expect(appRouter.push).not.toHaveBeenCalled();
+  });
+
+  // "None" needs no language, and the write no server version.
+  it.each([
+    ["with the server's version still to come", CULTURES],
+    ["with the languages refused by the server", []],
+  ])("opens the subtitles' language %s", async (_, cultures) => {
+    mockProfile.current = {
+      cultures,
+      areCulturesPending: false,
+      isReady: false,
+      serverVersion: "",
+    };
+    await show();
+    await press("defaultAudioLanguage");
+    expect(appRouter.push).not.toHaveBeenCalled();
+    await press("defaultSubtitleLanguage");
+    expect(appRouter.push).toHaveBeenCalledTimes(1);
   });
 });
 

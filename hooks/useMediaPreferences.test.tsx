@@ -185,6 +185,16 @@ describe("a writer kept from an earlier render", () => {
   });
 });
 
+it("stops waiting for the languages once the server refused them", async () => {
+  mock.onGet(/\/Localization\/Cultures$/).reply(500);
+  const page = await renderHook(() => useMediaPreferences(), { wrapper });
+  await waitFor(() =>
+    expect(page.result.current.areCulturesPending).toBe(false),
+  );
+  expect(page.result.current.isReady).toBe(false);
+  await page.unmount();
+});
+
 describe("a setting of the Jellyfin profile", () => {
   it("takes what the profile became since it was last read", async () => {
     const first = await open();

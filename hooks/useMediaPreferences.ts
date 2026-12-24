@@ -90,6 +90,8 @@ export interface MediaPreferences {
   updateMediaSettings: (update: Partial<Settings>) => Promise<boolean>;
   user: UserDto | undefined;
   cultures: CultureDto[];
+  /** The languages are still to come: false once they came, or failed to. */
+  areCulturesPending: boolean;
   /** The server is new enough to resolve the original-language audio track. */
   supportsOriginalAudioLanguage: boolean;
   /** The Jellyfin server's version, null until it answered. */
@@ -147,17 +149,20 @@ export function useMediaPreferences(): MediaPreferences {
   const supportsOriginalLanguage =
     isServerInfoAvailable && supportsOriginalAudioLanguage(serverInfo?.Version);
 
-  const { data: cultures = EMPTY_CULTURES, isSuccess: areCulturesAvailable } =
-    useQuery({
-      queryKey: ["cultures"],
-      queryFn: async () => {
-        if (!api) return EMPTY_CULTURES;
-        const res = await getLocalizationApi(api).getCultures();
-        return res.data;
-      },
-      enabled: !!api,
-      staleTime: 43200000, // 12 hours
-    });
+  const {
+    data: cultures = EMPTY_CULTURES,
+    isSuccess: areCulturesAvailable,
+    isPending: areCulturesPending,
+  } = useQuery({
+    queryKey: ["cultures"],
+    queryFn: async () => {
+      if (!api) return EMPTY_CULTURES;
+      const res = await getLocalizationApi(api).getCultures();
+      return res.data;
+    },
+    enabled: !!api,
+    staleTime: 43200000, // 12 hours
+  });
 
   // Keyed on the queries having answered, not on the payload being non-empty:
   // a server legitimately returning no culture would otherwise pin the audio
@@ -439,6 +444,7 @@ export function useMediaPreferences(): MediaPreferences {
     updateMediaSettings,
     user,
     cultures,
+    areCulturesPending,
     supportsOriginalAudioLanguage: supportsOriginalLanguage,
     serverVersion: serverInfo?.Version ?? null,
     isReady,
