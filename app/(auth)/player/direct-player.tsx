@@ -81,6 +81,7 @@ import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   parseBitrateParam,
   withDefaultBitrate,
@@ -124,10 +125,12 @@ import {
   isBurnedInSubtitle,
   isImageBasedSubtitle,
   isPlayerAudioIndex,
+  listedSubtitleIndex,
   type PlayerAudioTrack,
   playerAudioRowIndex,
   resolveAudioSwitch,
   serverAudioIndex,
+  sourceListingSubtitle,
   withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
@@ -815,6 +818,11 @@ export default function DirectPlayerPage() {
             // through: it can come from a stream that lists more than the item.
             audioStreamIndex: serverAudioIndex(audioIndex),
             maxStreamingBitrate,
+            forceOriginal: forcesOriginalFile(
+              effectiveBitrateValue,
+              settings,
+              item,
+            ),
             mediaSourceId: mediaSourceId,
             // A subtitle saved on the TV is no server stream: the stream
             // comes without one and the preload below plays the file.
@@ -1147,7 +1155,10 @@ export default function DirectPlayerPage() {
       // mid-playback track changes. Note: index 0 is valid (don't treat as
       // falsy); -1 means "off" and is reported as-is.
       AudioStreamIndex: serverAudioIndex(currentAudioIndex),
-      SubtitleStreamIndex: currentSubtitleIndex,
+      SubtitleStreamIndex: listedSubtitleIndex(
+        stream.mediaSource?.MediaStreams,
+        currentSubtitleIndex,
+      ),
       MediaSourceId: mediaSourceId,
       PositionTicks: getSessionPositionTicks(),
       // Read through the ref, not the isPlaying state: this is called from
@@ -1573,7 +1584,7 @@ export default function DirectPlayerPage() {
   );
 
   useWebSocket({
-    isPlaying: isPlaying,
+    isPlaying: () => isPlayingRef.current,
     isPlaybackStopped,
     togglePlay: togglePlay,
     stopPlayback: stop,
@@ -1650,6 +1661,7 @@ export default function DirectPlayerPage() {
         jellyfinSubtitleIndex,
         getExpectedExternalUrl: (s) =>
           getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+        isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       });
     },
     [stream?.mediaSource, offline, api?.basePath],
@@ -1860,6 +1872,12 @@ export default function DirectPlayerPage() {
     );
   }, [trackMediaSource, currentAudioIndex]);
 
+  // The pick as in effect: what the player and the automation are told.
+  const listedSubtitle = listedSubtitleIndex(
+    stream?.mediaSource?.MediaStreams,
+    currentSubtitleIndex,
+  );
+
   const { notice: autoSubtitleNotice, clearNotice: clearAutoSubtitleNotice } =
     useAutoSubtitlesOnMute({
       enabled: settings.subtitlesOnMute,
@@ -1871,13 +1889,15 @@ export default function DirectPlayerPage() {
         !audioTracksSettled && isPlayerAudioIndex(currentAudioIndex),
       isPipMode,
       itemId: item?.Id ?? undefined,
-      currentSubtitleIndex,
+      currentSubtitleIndex: listedSubtitle,
+      pickedSubtitleIndex: currentSubtitleIndex,
       subtitleStreams,
       isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       preferredLanguage:
         settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName,
       audioLanguage: currentAudioLanguage,
       onSelect: handleSubtitleIndexChange,
+      onPickRestored: setCurrentSubtitleIndex,
     });
 
   // Technical info toggle handler
@@ -1922,7 +1942,11 @@ export default function DirectPlayerPage() {
         subtitleIndex: currentSubtitleIndex,
         audioIndex: currentAudioIndex,
       },
-      source: stream?.mediaSource ?? undefined,
+      source: sourceListingSubtitle(
+        item,
+        stream?.mediaSource,
+        currentSubtitleIndex,
+      ),
       offline,
     });
 
@@ -1952,6 +1976,7 @@ export default function DirectPlayerPage() {
     currentSubtitleIndex,
     currentAudioIndex,
     stream?.mediaSource,
+    item,
     bitrateValue,
     router,
     offline,
@@ -2016,7 +2041,11 @@ export default function DirectPlayerPage() {
         subtitleIndex: currentSubtitleIndex,
         audioIndex: currentAudioIndex,
       },
-      source: stream?.mediaSource ?? undefined,
+      source: sourceListingSubtitle(
+        item,
+        stream?.mediaSource,
+        currentSubtitleIndex,
+      ),
       offline,
     });
 
@@ -2051,6 +2080,7 @@ export default function DirectPlayerPage() {
     currentSubtitleIndex,
     currentAudioIndex,
     stream?.mediaSource,
+    item,
     bitrateValue,
     router,
     isPlaybackStopped,
@@ -2286,7 +2316,9 @@ export default function DirectPlayerPage() {
                   // list) selects the right track by identity.
                   if (isLocalSubtitleIndex(currentSubtitleIndex))
                     void reselectSavedSubtitle(currentSubtitleIndex);
-                  else void applySubtitleSelection(currentSubtitleIndex);
+                  // Off for a pick the source does not list, or ExoPlayer
+                  // shows a default text track of the file by itself.
+                  else void applySubtitleSelection(listedSubtitle);
                 }}
               />
               <AutoSubtitleNotice

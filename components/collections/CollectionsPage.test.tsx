@@ -1,5 +1,6 @@
 import { FlashList, type FlashListProps } from "@shopify/flash-list";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -255,6 +256,63 @@ test("keeps Android TV row navigation native and traps horizontal exits", async 
     trapFocusLeft: true,
     trapFocusRight: true,
   });
+});
+
+// The option sheet applies the pick while it closes: a filter bar replaced by
+// a loader at that moment left Android TV with no button to focus.
+test("keeps the TV filter bar mounted while a new filter loads", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  const showOptions = jest.fn();
+  jest.mocked(useTVOptionModal).mockReturnValue({ showOptions });
+  const api = await renderCollection(4);
+  await screen.findByText("Movie 1");
+  const genreFilter = screen.getByText("library.filters.genres");
+  let answer = () => {};
+  api.mock.onGet(/\/Items\?/).reply(
+    () =>
+      new Promise((resolve) => {
+        answer = () =>
+          resolve([
+            200,
+            {
+              Items: [{ Id: "drama-1", Name: "Drama 1", Type: "Movie" }],
+              TotalRecordCount: 1,
+            },
+          ]);
+      }),
+  );
+
+  await fireEvent.press(genreFilter);
+  await act(async () => showOptions.mock.lastCall?.[0].onSelect("Drama"));
+
+  expect(screen.queryByText("Movie 1")).toBeNull();
+  expect(screen.queryByText("library.filters.genres")).toBe(genreFilter);
+  expect(screen.queryByText("search.no_results")).toBeNull();
+
+  await act(async () => answer());
+  expect(await screen.findByText("Drama 1")).toBeTruthy();
+  expect(screen.getByText("library.filters.genres")).toBe(genreFilter);
+});
+
+// A box set lists the movies and shows in it, so it takes their sorts and not
+// those of a list of box sets.
+test("sorts an opened box set by what its movies have", async () => {
+  const showOptions = jest.fn();
+  jest.mocked(useTVOptionModal).mockReturnValue({ showOptions });
+  await renderTVCollection(1);
+  await fireEvent.press(screen.getByText("library.filters.sort_by"));
+
+  const labels = showOptions.mock.calls[0][0].options.map(
+    (option: { label: string }) => option.label,
+  );
+  expect(labels).toEqual(
+    expect.arrayContaining([
+      "Critics Rating",
+      "Date Played",
+      "Premiere Date",
+      "Runtime",
+    ]),
+  );
 });
 
 test("keeps paging when three pages fit the same unscrollable row", async () => {

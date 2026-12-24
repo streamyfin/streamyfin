@@ -33,7 +33,6 @@ const Location = Platform.isTV ? null : require("expo-location");
 const POLL_INTERVAL_MS = 10_000;
 
 function mapLocationStatus(status: number | undefined): PermissionStatus {
-  if (!Location) return "unavailable";
   switch (status) {
     case Location.PermissionStatus?.GRANTED:
       return "granted";
@@ -48,6 +47,17 @@ interface Props {
   children: ReactNode;
 }
 
+// TV has no Wi-Fi SSID (tvOS does not expose it; Android TV does not use
+// expo-location): a pass-through with a fixed value keeps useWifiSsid total
+// without a duplicated guard in every consumer.
+const TV_VALUE: UseWifiSSIDReturn = {
+  ssid: null,
+  connectedToWifi: false,
+  permissionStatus: "unavailable",
+  requestPermission: async () => false,
+  isLoading: false,
+};
+
 /**
  * Single source of truth for the current WiFi SSID and the location permission
  * that gates it. State is shared via context so that granting permission in one
@@ -60,26 +70,30 @@ interface Props {
  * in the session and reported "not connected to WiFi" forever.
  */
 export function WifiSsidProvider({ children }: Props): React.ReactElement {
+  if (Platform.isTV) {
+    return (
+      <WifiSsidContext.Provider value={TV_VALUE}>
+        {children}
+      </WifiSsidContext.Provider>
+    );
+  }
+  return <WifiSsidProviderMobile>{children}</WifiSsidProviderMobile>;
+}
+
+function WifiSsidProviderMobile({ children }: Props): React.ReactElement {
   const [ssid, setSSID] = useState<string | null>(null);
   const [connectedToWifi, setConnectedToWifi] = useState(false);
-  const [permissionStatus, setPermissionStatus] = useState<PermissionStatus>(
-    Platform.isTV ? "unavailable" : "undetermined",
-  );
-  const [isLoading, setIsLoading] = useState(!Platform.isTV);
+  const [permissionStatus, setPermissionStatus] =
+    useState<PermissionStatus>("undetermined");
+  const [isLoading, setIsLoading] = useState(true);
 
   const fetchSSID = useCallback(async () => {
-    if (Platform.isTV) return;
     const result = await getSSID();
     setSSID(result.ssid);
     setConnectedToWifi(result.connectedToWifi);
   }, []);
 
   const requestPermission = useCallback(async (): Promise<boolean> => {
-    if (Platform.isTV || !Location) {
-      setPermissionStatus("unavailable");
-      return false;
-    }
-
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       const newStatus = mapLocationStatus(status);
@@ -94,11 +108,6 @@ export function WifiSsidProvider({ children }: Props): React.ReactElement {
   // Check the location permission once on mount. The poll effect below takes
   // over fetching the SSID whenever permission becomes "granted".
   useEffect(() => {
-    if (Platform.isTV || !Location) {
-      setIsLoading(false);
-      return;
-    }
-
     let cancelled = false;
     async function initialize() {
       setIsLoading(true);
@@ -123,7 +132,7 @@ export function WifiSsidProvider({ children }: Props): React.ReactElement {
   // permission was granted later (from another consumer) than this provider's
   // mount time — the original root cause of the "not connected to WiFi" bug.
   useEffect(() => {
-    if (Platform.isTV || permissionStatus !== "granted") return;
+    if (permissionStatus !== "granted") return;
 
     fetchSSID();
     const interval = setInterval(fetchSSID, POLL_INTERVAL_MS);

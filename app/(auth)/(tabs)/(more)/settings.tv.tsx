@@ -796,6 +796,9 @@ export default function SettingsTV() {
 
   return (
     <TVFocusGuideView
+      // tvOS keeps the native guide after focusable flips back. Without
+      // autoFocus it stays nonselectable and blocks every Settings row.
+      autoFocus={Platform.OS === "ios"}
       focusable={!switchOpen}
       pointerEvents={switchOpen ? "none" : "auto"}
       style={{ flex: 1, backgroundColor: "#000000" }}
@@ -943,6 +946,16 @@ export default function SettingsTV() {
               })
             }
           />
+
+          <TVSettingsToggle
+            disabledByAdmin={pluginSettings?.neverTranscodeAtMax?.locked}
+            label={t("home.settings.quality.never_transcode_at_max")}
+            value={settings.neverTranscodeAtMax}
+            onToggle={(value) => updateSettings({ neverTranscodeAtMax: value })}
+          />
+          <Text style={playerNoteStyle}>
+            {t("home.settings.quality.never_transcode_at_max_hint")}
+          </Text>
 
           <TVAutoQualitySettings />
 

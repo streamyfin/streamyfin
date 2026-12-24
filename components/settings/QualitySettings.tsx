@@ -110,6 +110,19 @@ export const QualitySettings: React.FC = () => {
         />
       </ListItem>
       <ListItem
+        title={t("home.settings.quality.never_transcode_at_max")}
+        subtitle={t("home.settings.quality.never_transcode_at_max_hint")}
+        disabled={pluginSettings?.neverTranscodeAtMax?.locked}
+      >
+        <SettingSwitch
+          value={settings.neverTranscodeAtMax}
+          disabled={pluginSettings?.neverTranscodeAtMax?.locked}
+          onValueChange={(neverTranscodeAtMax) =>
+            updateSettings({ neverTranscodeAtMax })
+          }
+        />
+      </ListItem>
+      <ListItem
         title={share}
         disabled={pluginSettings?.autoBitrateRatio?.locked}
       >
