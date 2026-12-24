@@ -1,5 +1,6 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -57,6 +58,15 @@ export const FilterButton = <T,>({
   });
   const filters = options ?? data;
 
+  // Written by the list too, not only by a render: applying a choice makes the
+  // library page build its chips again, and this one then never renders.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const apply: typeof set = (...choice) => {
+    latestValues.current = choice[0];
+    set(...choice);
+  };
+
   const openSheet = () => {
     if (!filters?.length) return;
     showModal(
@@ -66,8 +76,8 @@ export const FilterButton = <T,>({
         key={title}
         title={title}
         data={filters}
-        initialValues={values}
-        set={set}
+        initialValues={() => latestValues.current}
+        set={apply}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
         matchAll={matchAll}

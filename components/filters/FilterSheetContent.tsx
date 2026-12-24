@@ -13,7 +13,11 @@ import { selectedFirst } from "@/utils/selectedFirst";
 interface Props<T> {
   title: string;
   data: T[];
-  initialValues: T[];
+  /**
+   * A function is read when the list opens rather than when it is asked for:
+   * the same list, still closing by then, applies its choice in between.
+   */
+  initialValues: T[] | (() => T[]);
   /** `matchAll` comes along where the list offers it. */
   set: (value: T[], matchAll?: boolean) => void;
   renderItemLabel: (item: T) => string;
@@ -245,6 +249,7 @@ export const FilterSheetContent = <T,>({
 
   const [values, setValues] = useState<T[]>(initialValues);
   const [matchAll, setMatchAll] = useState(initialMatchAll);
+  const [openedWith] = useState(values);
   const [search, setSearch] = useState("");
   const isSelected = useMemo(() => entryIn(values), [values]);
   // The first render's order and groups, kept while the list is open: what was
@@ -263,8 +268,8 @@ export const FilterSheetContent = <T,>({
       if (!next) return;
       const unchanged =
         next.matchAll === initialMatchAll &&
-        next.values.length === initialValues.length &&
-        next.values.every(entryIn(initialValues));
+        next.values.length === openedWith.length &&
+        next.values.every(entryIn(openedWith));
       if (unchanged) return;
       if (next.matchAll === undefined) set(next.values);
       else set(next.values, next.matchAll);

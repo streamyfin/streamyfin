@@ -209,6 +209,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private func activateAudioSession(completion: (() -> Void)? = nil) {
 		guard !isShutDown else { return }
 		guard backgroundPlayback else {
+			#if os(tvOS)
+			audioSession.leaveToMpv()
+			#endif
 			completion?()
 			return
 		}
@@ -866,10 +869,11 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 
 	func renderer(_: MPVLayerRenderer, didSelectAudioOutput audioOutput: String) {
 		print("[MPV] Audio output ready (\(audioOutput)), syncing Now Playing")
-		// mpv reconfigures the shared AVAudioSession when its audio unit spins up,
-		// overriding what play() set. Until ours is re-applied the system doesn't
-		// treat us as the Now Playing app and drops every info update, and mpv's
-		// movie mode takes the volume away on wired headphones.
+		// mpv leaves the session play() set alone, but sets up its own, mixable and
+		// in the movie mode, when its audio unit spins up and does not find it.
+		// Until ours is re-applied the system doesn't treat us as the Now Playing
+		// app and drops every info update, and on iOS the movie mode takes the
+		// volume away on wired headphones.
 		// Only while play is asked: the event also comes for a filter change, and a
 		// paused video must not stop another app. play() asks for it again.
 		guard intendedPlayState else { return }

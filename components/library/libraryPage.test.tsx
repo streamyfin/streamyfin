@@ -432,7 +432,7 @@ test.each([
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
 
     const list = mockShowModal.mock.lastCall?.[0].props;
-    expect(list.initialValues).toEqual([gone]);
+    expect(list.initialValues()).toEqual([gone]);
     expect([...list.data].sort()).toEqual([...offered].sort());
   },
 );
