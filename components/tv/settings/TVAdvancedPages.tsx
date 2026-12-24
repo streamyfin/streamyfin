@@ -16,6 +16,7 @@ import { TVActionRow } from "./rows/TVActionRow";
 import { TVInfoRow } from "./rows/TVInfoRow";
 import { TVLinkRow } from "./rows/TVLinkRow";
 import { TVSettingsPage } from "./TVSettingsPage";
+import { useTVConfirm } from "./useTVConfirm";
 
 /** Null where the system does not say. */
 const readDiskSpace = () => {
@@ -53,6 +54,7 @@ const ClearCache = ({ about, preferred }: TVRowPlacement) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const setCacheVersion = useSetAtom(cacheVersionAtom);
+  const confirm = useTVConfirm();
   const title = t("home.settings.storage.clear_all_cache");
 
   const clear = async () => {
@@ -77,14 +79,18 @@ const ClearCache = ({ about, preferred }: TVRowPlacement) => {
       panel={{ title, about }}
       preferred={preferred}
       onPress={() =>
-        Alert.alert(
-          t("home.settings.storage.clear_all_cache_confirm"),
-          t("home.settings.storage.clear_all_cache_confirm_desc"),
-          [
-            { text: t("common.cancel"), style: "cancel" },
-            { text: t("common.ok"), onPress: clear },
+        confirm({
+          title: t("home.settings.storage.clear_all_cache_confirm"),
+          sentences: () => [
+            t("home.settings.storage.clear_all_cache_confirm_desc"),
           ],
-        )
+          confirmLabel: t("common.ok"),
+          place: t("home.settings.search.place", {
+            page: t("home.settings.settings_title"),
+            group: t("home.settings.pages.storage"),
+          }),
+          onConfirm: clear,
+        })
       }
     />
   );

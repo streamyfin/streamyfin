@@ -27,8 +27,8 @@ import { storage } from "@/utils/mmkv";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 
 /**
- * The resets of the TV: of a page and of everything, and the question they ask
- * on a page of its own. What a reset writes is covered by
+ * The resets of the TV, of a page and of everything, and the question they and
+ * "Clear all cache" ask on a page of its own. What a reset writes is covered by
  * utils/settings/reset.test.ts, and how by the phone's ResetSettings.test.tsx.
  */
 
@@ -41,6 +41,7 @@ jest.mock(
 );
 jest.mock("@/providers/JellyfinProvider", () => ({
   ...jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
+  cacheVersionAtom: jest.requireActual("jotai").atom(0),
   useJellyfin: () => ({}),
 }));
 jest.mock(
@@ -63,7 +64,10 @@ jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: true }),
 }));
 // It loads the native download module.
-jest.mock("@/utils/clearAllCache", () => ({ clearAllCache: () => undefined }));
+const mockClearAll = jest.fn();
+jest.mock("@/utils/clearAllCache", () => ({
+  clearAllCache: () => mockClearAll(),
+}));
 jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   lastDetection: () => ({}),
   ensureNetworkKnown: async () => undefined,
@@ -104,6 +108,7 @@ const SCREENS = {
   integrations: require(`${TAB}/integrations`).default,
   account: require(`${TAB}/account`).default,
   network: require(`${TAB}/network`).default,
+  storage: require(`${TAB}/storage`).default,
   logs: require(`${TAB}/logs`).default,
   about: require(`${TAB}/about`).default,
 };
@@ -471,5 +476,42 @@ describe("the reset of every setting", () => {
     expect(stored().skipIntro).toBe(defaultValues.skipIntro);
     expect(before.customHeaders).toHaveLength(1);
     expect(getIntegrationHeaderConfig("marlin")).toEqual(before);
+  });
+});
+
+describe("the question before the cache is cleared", () => {
+  const STORAGE = en.home.settings.storage;
+
+  it("is a page, on Cancel, and changes nothing when cancelled", async () => {
+    await show("storage");
+    await press("clear-cache");
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(appRouter.push).toHaveBeenCalledWith(ROUTE);
+    expect(
+      question().getByText(STORAGE.clear_all_cache_confirm),
+    ).toBeOnTheScreen();
+    expect(
+      question().getByText(STORAGE.clear_all_cache_confirm_desc),
+    ).toBeOnTheScreen();
+    expect(
+      question().getByText("Settings › Storage and cache"),
+    ).toBeOnTheScreen();
+    expect(row("confirm-cancel")!.props.hasTVPreferredFocus).toBe(true);
+
+    await press("confirm-cancel");
+    await nextFrame();
+    expect(appRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockClearAll).not.toHaveBeenCalled();
+    expect(focusedLast()).toBe("setting-clear-cache");
+  });
+
+  it("clears it at the yes", async () => {
+    await show("storage");
+    await press("clear-cache");
+    expect(mockClearAll).not.toHaveBeenCalled();
+    await press("confirm-accept");
+    expect(mockClearAll).toHaveBeenCalledTimes(1);
+    expect(appRouter.back).toHaveBeenCalledTimes(1);
   });
 });

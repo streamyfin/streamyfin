@@ -1,34 +1,19 @@
 /** The TV's resets: of a page, on its last row, and of everything, on the root. */
-import { useSetAtom } from "jotai";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { toast } from "sonner-native";
 import { eraseSentences } from "@/components/settings/resetQuestion";
 import { useResetAll } from "@/components/settings/useResetAll";
-import useRouter from "@/hooks/useAppRouter";
 import {
   type ResetWriters,
   useErasedByReset,
   useResetSettings,
 } from "@/hooks/useResetSettings";
-import { type TVConfirm, tvConfirmAtom } from "@/utils/atoms/tvConfirm";
 import { scaleSize } from "@/utils/scaleSize";
-import { TV_CONFIRM_ROUTE } from "@/utils/settings/routes";
 import type { PageId } from "@/utils/settings/types";
-import { armPressedOpener } from "@/utils/tvModalOpener";
 import { TVActionRow } from "./rows/TVActionRow";
-
-/** Opens the question from a row's press, which takes the focus back after it. */
-const useTVConfirm = () => {
-  const router = useRouter();
-  const setConfirm = useSetAtom(tvConfirmAtom);
-  return (confirm: TVConfirm) => {
-    setConfirm(confirm);
-    armPressedOpener();
-    router.push(TV_CONFIRM_ROUTE);
-  };
-};
+import { useTVConfirm } from "./useTVConfirm";
 
 /**
  * The last row of a page, dimmed while nothing on it was changed. It asks first
