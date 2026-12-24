@@ -10,14 +10,20 @@ import { Provider } from "jotai";
 import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import AccountRoute from "@/app/(auth)/(tabs)/(tv-settings)/account";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
-import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
+import {
+  leaveTVUserSwitchEntry,
+  tvUserSwitchEntryAtom,
+  tvUserSwitchModalAtom,
+} from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
+import { createSubmission } from "@/utils/submission";
 
 /** The TV's account page, through its route: a spec under `app/` would become one. */
 
@@ -104,7 +110,11 @@ beforeEach(() => {
   store.set(settingsAtom, { ...defaultValues });
 });
 afterEach(async () => {
-  await act(async () => store.set(tvUserSwitchModalAtom, null));
+  jest.useRealTimers();
+  await act(async () => {
+    leaveTVUserSwitchEntry();
+    store.set(tvUserSwitchModalAtom, null);
+  });
   store.set(settingsAtom, null);
 });
 
@@ -186,6 +196,54 @@ describe("the account page of a TV", () => {
     expect(mockRequestTVFocus.mock.calls[0][0]?.props?.testID).toBe(
       "setting-switch-user",
     );
+  });
+
+  // The test above runs as Apple TV, which keeps the next frame. Android TV
+  // still blocks the page for a moment after the pop and drops a request made
+  // that early: nothing had the focus.
+  it("waits on Android TV for the picker's route to leave before giving the row the focus back", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    await render(page());
+    await press("switch-user");
+
+    jest.useFakeTimers();
+    await closePicker();
+    await act(async () =>
+      jest.advanceTimersByTime(TVSheetTiming.focusReturnDelayMs - 1),
+    );
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+    expect(mockRequestTVFocus.mock.calls[0][0]?.props?.testID).toBe(
+      "setting-switch-user",
+    );
+  });
+
+  // On Apple TV the PIN and the password have a route of their own, over the
+  // picker's: Menu closes that one alone, and the picker is still up.
+  it("stays blocked when the PIN's route closes over the picker", async () => {
+    await render(page());
+    await press("switch-user");
+    mockFocused = false;
+    await act(async () =>
+      store.set(tvUserSwitchEntryAtom, {
+        account: mockServers[0].accounts[1],
+        submission: createSubmission(),
+        onDone: () => {},
+      }),
+    );
+    await act(async () => leaveTVUserSwitchEntry());
+    await screen.rerender(page());
+    await nextFrame();
+    expect(guide().props.tvFocusable).toBe(false);
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
+
+    mockFocused = true;
+    await closePicker();
+    await screen.rerender(page());
+    await nextFrame();
+    expect(guide().props.tvFocusable).not.toBe(false);
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
   });
 
   // Menu pops natively: only the picker's unmount clears its atom, and tvOS

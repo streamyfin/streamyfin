@@ -10,6 +10,7 @@ import {
   TVFocusGuideView,
   type ViewInstance,
 } from "react-native";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
 import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
@@ -86,10 +87,16 @@ const SwitchUser = ({ about, preferred }: TVRowPlacement) => {
     }
     // A pick clears the atom before the route pops: wait for the page too.
     if (!wasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       wasOpen.current = false;
       requestTVFocus(rowRef.current);
-    });
+    };
+    // Only Android TV drops a request made before the route has left.
+    if (Platform.OS === "android") {
+      const timer = setTimeout(restore, TVSheetTiming.focusReturnDelayMs);
+      return () => clearTimeout(timer);
+    }
+    const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused]);
 
