@@ -139,6 +139,14 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
     finish(keepHandOff: false)
   }
 
+  /// The remote screen changed under the sheet it opened: "Continue here" calls `onPlayHere` from now on, and is not
+  /// offered without it.
+  func replacePlayHere(_ onPlayHere: (() -> Void)?) {
+    guard controller != nil else { return }
+    self.onPlayHere = onPlayHere
+    refresh()
+  }
+
   /// The receiver started or changed what it plays: the panel's remote row follows.
   func refresh() {
     controller?.environment.receiverTitle = receiverTitle()

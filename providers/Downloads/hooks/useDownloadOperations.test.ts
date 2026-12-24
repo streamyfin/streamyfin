@@ -4,6 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { DOWNLOAD_SPEED_MIN_ELAPSED_MS } from "@/constants/Downloads";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import {
   DISK_AVAILABLE,
   DISK_TOTAL,
@@ -115,7 +116,11 @@ const renderOperations = async (initial: JobStatus[] = []) => {
       processes: initial,
       setProcesses,
       removeProcess,
-      api: { basePath: "https://jellyfin.example" },
+      api: {
+        basePath: "https://jellyfin.example",
+        accessToken: "token",
+        deviceInfo: { id: "device-1" },
+      },
       authHeader: "token",
     }),
   );
@@ -151,6 +156,7 @@ beforeEach(() => {
   // The database caches what it parsed, so emptying the store alone would not reset it.
   clearAllDownloadedItems();
   fakeFiles.clear();
+  setJellyfinHeaders();
   resetAllSpeedData();
   jest.clearAllMocks();
   mockDownloader.enqueueDownload.mockResolvedValue(7);
@@ -563,6 +569,59 @@ describe("startBackgroundDownload", () => {
     expect(getPendingDownload("../escape")?.videoFileName).toBe(
       "___escape.source-1.mp4",
     );
+  });
+
+  // Cloudflare keeps an .mp4 in its cache by default, and cut a conversion of more than 512 MB on
+  // the way. It leaves alone a request that carries Authorization.
+  describe("sends native the headers of the video request", () => {
+    const converted = "/Videos/item-1/stream.mp4?VideoBitrate=8000000";
+    const authorization = {
+      Authorization: 'MediaBrowser DeviceId="device-1", Token="token"',
+    };
+    const headersSentFor = async (videoUrl: string) => {
+      const { operations } = await renderOperations();
+      await act(() =>
+        operations.startBackgroundDownload(
+          videoUrl,
+          item,
+          mediaSource,
+          maxBitrate,
+        ),
+      );
+      return mockDownloader.enqueueDownload.mock.calls[0][3];
+    };
+
+    it.each([converted, `https://jellyfin.example${converted}`])(
+      "with Authorization, for %s",
+      async (videoUrl) => {
+        expect(await headersSentFor(videoUrl)).toEqual(authorization);
+      },
+    );
+
+    it("with Authorization next to the user's proxy headers", async () => {
+      setJellyfinHeaders({ "X-Proxy-Auth": "proxy" });
+
+      expect(await headersSentFor(converted)).toEqual({
+        "X-Proxy-Auth": "proxy",
+        ...authorization,
+      });
+    });
+
+    it("without any for another host", async () => {
+      setJellyfinHeaders({ "X-Proxy-Auth": "proxy" });
+
+      expect(
+        await headersSentFor(`https://other.example${converted}`),
+      ).toBeUndefined();
+    });
+
+    it("without writing the header in the pending record", async () => {
+      await headersSentFor(converted);
+
+      expect(JSON.stringify(getPendingDownload("item-1"))).not.toContain(
+        "Authorization",
+      );
+    });
   });
 
   // A download that fails right away put its failure under the toast that said it started, and
