@@ -16,7 +16,9 @@ export const GridRetry = ({
 }) => {
   const { t } = useTranslation();
   return (
-    <View style={{ alignItems: "center", paddingVertical: 16 }}>
+    // Not centred: the button's label is laid out in a share of its width, which
+    // has to come from here. The sides keep it clear of the letter bar.
+    <View style={{ paddingHorizontal: 40, paddingVertical: 16 }}>
       <Button onPress={onRetry} loading={isRetrying}>
         {t("home.retry")}
       </Button>
