@@ -42,6 +42,7 @@ enum RemoteTargetTests {
   final class Recording: RemoteTargetListener {
     var targets: [RemoteTargetSnapshot] = []
     var deviceLists: [[TargetDevice]] = []
+    var stopping: [TargetDevice] = []
     var onTarget: (RemoteTargetSnapshot) -> Void = { _ in }
 
     func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
@@ -50,6 +51,8 @@ enum RemoteTargetTests {
     }
 
     func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) { deviceLists.append(devices) }
+
+    func receiverStopping(_ device: TargetDevice) { stopping.append(device) }
   }
 
   static func connectedHub(_ port: FakeTargetPort) -> RemoteTargetHub {
@@ -467,6 +470,31 @@ enum RemoteTargetTests {
       check("noDeviceIsListedBeforeDiscovery", hub.devices.isEmpty)
     }
 
+    // A Stop's wait on the receiver: JS hears which receiver's stop to look for on the server, and tells it back.
+    do {
+      let port = FakeTargetPort()
+      let hub = connectedHub(port)
+      let heard = Recording()
+      let remove = hub.addListener(heard)
+      port.events?.receiverStopping(livingRoom)
+      hub.receiverStopReported(deviceId: livingRoom.id)
+      check("aReceiverStopGoesBothWaysThroughTheHub", heard.stopping == [livingRoom] && port.stopReports == [livingRoom.id])
+      remove()
+    }
+
+    // A port the hub replaced has no wait the module could be told about.
+    do {
+      let first = FakeTargetPort()
+      let hub = connectedHub(first)
+      let heard = Recording()
+      let remove = hub.addListener(heard)
+      let stale = first.events
+      hub.install(FakeTargetPort())
+      stale?.receiverStopping(livingRoom)
+      check("aReplacedPortsReceiverStopIsNotHeard", heard.stopping.isEmpty)
+      remove()
+    }
+
     do {
       let port = FakeTargetPort(known: [livingRoom])
       let hub = connectedHub(port)
@@ -575,6 +603,9 @@ enum RemoteTargetTests {
     var deviceLists: [[TargetDevice]] = []
     var volumes: [String] = []
     var codes: [Int?] = []
+    var stopping: [TargetDevice] = []
+
+    func receiverStopping(_ device: TargetDevice) { stopping.append(device) }
 
     func sessionEvent(_ event: String, device: TargetDevice?, error: String?) {
       sessions.append(event + " " + (device?.id ?? "nil") + " " + (error ?? "nil"))
@@ -606,6 +637,9 @@ enum RemoteTargetTests {
     var mutesSet: [Bool] = []
     var volumeWatches: [((Double, Bool) -> Void)?] = []
     let clock = Clock()
+    // The receiver plays media a Stop has to stop first, and what the port asked of the SDK, in order.
+    var playing = false
+    var asked: [String] = []
 
     // The port holds the fake, not the other way round: a test may drop the fake and keep the port.
     func port() -> GoogleCastTargetPort {
@@ -622,7 +656,12 @@ enum RemoteTargetTests {
         runningSession: { sdk.running },
         endSession: {
           sdk.ended.append($0)
+          sdk.asked.append("end \($0)")
           return sdk.endAccepted
+        },
+        stopMedia: {
+          if sdk.playing { sdk.asked.append("stop media") }
+          return sdk.playing
         },
         watchSessions: { sdk.sessionWatches.append($0) },
         watchDevices: { sdk.deviceWatches.append($0) },
@@ -744,6 +783,321 @@ enum RemoteTargetTests {
       port.start(events: events)
       port.disconnect(stopPlayback: true)
       check("disconnectEndsTheRunningSession", sdk.ended == [true] && events.sessions == ["resumed device-a nil"])
+    }
+
+    // A session up whose receiver plays something.
+    func playing(_ sdk: Sdk, _ events: PortEventsRecording) -> GoogleCastTargetPort {
+      sdk.receivers = [chromecast, streamer]
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.playing = true
+      let port = sdk.port()
+      port.start(events: events)
+      return port
+    }
+    let stopWait = RemoteTargetConstants.receiverStopWaitMs
+
+    // On the Google TV Streamer the receiver's page goes 10 to 20 ms after its app is closed, before the stop it
+    // reports can leave (bench, 15/12): the Stop stops the media first, and closes the app once the server has the
+    // receiver's stop, which JS reads there.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      let beforeTheReport = sdk.asked
+      port.receiverStopReported(deviceId: chromecast.id)
+      check(
+        "aStopStopsTheMediaBeforeItClosesTheReceiverApp",
+        beforeTheReport == ["stop media"] && sdk.asked == ["stop media", "end true"]
+      )
+    }
+
+    // The receiver app closes from the Stop on: the hub reads the session as ending, not as one a play could go to,
+    // and hears which receiver's stop to look for.
+    do {
+      let events = PortEventsRecording()
+      let port = playing(Sdk(), events)
+      port.disconnect(stopPlayback: true)
+      check(
+        "aStopTellsTheHubTheSessionIsEnding",
+        events.sessions == ["resumed device-a nil", "ending device-a nil"] && events.stopping == [chromecast]
+      )
+    }
+
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      port.receiverStopReported(deviceId: streamer.id)
+      check("aStopReportedForAnotherReceiverLeavesTheWaitAlone", sdk.asked == ["stop media"])
+    }
+
+    // A stop reported with no Stop waiting (one the SDK ended at once, a late report) ends nothing.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.receiverStopReported(deviceId: chromecast.id)
+      check("aStopReportedWithoutAWaitEndsNothing", sdk.asked.isEmpty)
+    }
+
+    // A receiver that says nothing (another receiver app, a slow network) still has its app closed.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      sdk.clock.advance(stopWait - 1)
+      let beforeTheEnd = sdk.ended
+      sdk.clock.advance(1)
+      check(
+        "aStopClosesTheReceiverAppOnceItsWaitIsOver",
+        beforeTheEnd.isEmpty && sdk.ended == [true]
+      )
+    }
+
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      port.disconnect(stopPlayback: true)
+      port.receiverStopReported(deviceId: chromecast.id)
+      sdk.clock.advance(stopWait)
+      port.receiverStopReported(deviceId: chromecast.id)
+      check("aStopEndsTheSessionOnceWhateverComesLate", sdk.asked == ["stop media", "end true"])
+    }
+
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: false)
+      check("aDisconnectWithoutStopLeavesTheMediaPlaying", sdk.asked == ["end false"])
+    }
+
+    // The TV closed the app itself meanwhile (its own remote, another phone): there is nothing left to end.
+    do {
+      let sdk = Sdk()
+      let events = PortEventsRecording()
+      let port = playing(sdk, events)
+      port.disconnect(stopPlayback: true)
+      sdk.running = nil
+      sdk.sessionWatches.last??("ended", chromecast, nil, nil)
+      port.receiverStopReported(deviceId: chromecast.id)
+      sdk.clock.advance(stopWait)
+      check(
+        "aSessionThatEndsDuringTheWaitIsLeftAlone",
+        sdk.ended.isEmpty
+          && events.sessions == ["resumed device-a nil", "ending device-a nil", "ended device-a nil"]
+      )
+    }
+
+    // Lost during the wait, the session gets its stop once it is back, as a Stop asked while it is lost.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false, suspended: true)
+      sdk.sessionWatches.last??("suspended", chromecast, nil, nil)
+      sdk.clock.advance(stopWait)
+      let whileLost = sdk.ended
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.sessionWatches.last??("resumed", chromecast, nil, nil)
+      check("aSessionLostDuringTheWaitIsStoppedOnceItIsBack", whileLost.isEmpty && sdk.ended == [true])
+    }
+
+    // Lost and back within the wait, the session is still the one the Stop ends: told it was connected again, the hub
+    // took a play for a receiver about to close.
+    do {
+      let sdk = Sdk()
+      sdk.receivers = [chromecast]
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.playing = true
+      let hub = RemoteTargetHub()
+      hub.install(sdk.port())
+      hub.disconnect(stopPlayback: true)
+      var phases = [hub.snapshot.phase]
+      sdk.running = RunningTargetSession(device: chromecast, connected: false, suspended: true)
+      for event in ["suspended", "resuming"] {
+        sdk.sessionWatches.last??(event, chromecast, nil, nil)
+        phases.append(hub.snapshot.phase)
+      }
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.sessionWatches.last??("resumed", chromecast, nil, nil)
+      phases.append(hub.snapshot.phase)
+      hub.receiverStopReported(deviceId: chromecast.id)
+      sdk.running = nil
+      sdk.sessionWatches.last??("ended", chromecast, nil, nil)
+      check(
+        "aSessionLostAndBackDuringTheWaitStaysEnding",
+        phases == [.ending, .ending, .ending, .ending] && sdk.asked == ["stop media", "end true"]
+          && hub.snapshot.phase == .none
+      )
+    }
+
+    // Still lost at the end of the wait, it ends for the hub as a Stop asked while it is lost does.
+    do {
+      let sdk = Sdk()
+      let events = PortEventsRecording()
+      let port = playing(sdk, events)
+      port.disconnect(stopPlayback: true)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false, suspended: true)
+      sdk.sessionWatches.last??("suspended", chromecast, nil, nil)
+      sdk.clock.advance(stopWait)
+      check(
+        "aSessionStillLostAtTheEndOfTheWaitEndsForTheHub",
+        events.sessions == ["resumed device-a nil", "ending device-a nil", "ended device-a nil"]
+      )
+    }
+
+    // Asked again while it is lost, the wait is over: the hub hears the session is reconnecting, as it is.
+    do {
+      let sdk = Sdk()
+      sdk.receivers = [chromecast]
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.playing = true
+      let hub = RemoteTargetHub()
+      hub.install(sdk.port())
+      hub.disconnect(stopPlayback: true)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false, suspended: true)
+      sdk.sessionWatches.last??("suspended", chromecast, nil, nil)
+      _ = hub.connect(deviceId: chromecast.id)
+      let lost = hub.snapshot
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.sessionWatches.last??("resumed", chromecast, nil, nil)
+      check(
+        "aReceiverAskedAgainWhileItsSessionIsLostReadsReconnecting",
+        lost.phase == .connecting && lost.reconnecting && hub.snapshot.phase == .connected && sdk.asked == ["stop media"]
+      )
+    }
+
+    // The SDK already brings that session back when the receiver is asked again: it reads reconnecting all the same.
+    do {
+      let sdk = Sdk()
+      let hub = RemoteTargetHub()
+      hub.install(playing(sdk, PortEventsRecording()))
+      hub.disconnect(stopPlayback: true)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false, suspended: true)
+      sdk.sessionWatches.last??("suspended", chromecast, nil, nil)
+      sdk.running = RunningTargetSession(device: chromecast, connected: false)
+      sdk.sessionWatches.last??("resuming", chromecast, nil, nil)
+      _ = hub.connect(deviceId: chromecast.id)
+      let resuming = hub.snapshot
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.sessionWatches.last??("resumed", chromecast, nil, nil)
+      check(
+        "aReceiverAskedAgainWhileItsSessionComesBackReadsReconnecting",
+        resuming.phase == .connecting && resuming.reconnecting && hub.snapshot.phase == .connected
+          && sdk.asked == ["stop media"]
+      )
+    }
+
+    // Another receiver asked during the wait: the session ends now, with the stop, and that receiver starts once the
+    // end has come, as for any switch.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      port.connect(streamer)
+      let endedAtTheConnect = sdk.ended
+      sdk.running = nil
+      sdk.sessionWatches.last??("ended", chromecast, nil, nil)
+      sdk.clock.advance(stopWait)
+      check(
+        "anotherReceiverAskedDuringTheWaitStartsOnceTheSessionEnded",
+        endedAtTheConnect == [true] && sdk.ended == [true] && sdk.started == [streamer]
+      )
+    }
+
+    // The same receiver asked again during the wait: its session ends now, and it starts again once that end has
+    // come, as for a switch back.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      port.connect(chromecast)
+      let endedAtTheConnect = sdk.ended
+      let startedAtTheConnect = sdk.started
+      sdk.running = nil
+      sdk.sessionWatches.last??("ended", chromecast, nil, nil)
+      sdk.clock.advance(stopWait)
+      check(
+        "theSameReceiverAskedDuringTheWaitComesBackOnceItsSessionEnded",
+        endedAtTheConnect == [true] && startedAtTheConnect.isEmpty && sdk.ended == [true]
+          && sdk.started == [chromecast]
+      )
+    }
+
+    // The SDK can refuse the end the wait led to: the hub follows the session it kept, and a Stop can be asked again.
+    do {
+      let sdk = Sdk()
+      sdk.receivers = [chromecast]
+      sdk.running = RunningTargetSession(device: chromecast, connected: true)
+      sdk.playing = true
+      sdk.endAccepted = false
+      let hub = RemoteTargetHub()
+      hub.install(sdk.port())
+      hub.disconnect(stopPlayback: true)
+      let waiting = hub.snapshot.phase
+      sdk.clock.advance(stopWait)
+      let kept = hub.snapshot
+      sdk.endAccepted = true
+      hub.disconnect(stopPlayback: true)
+      hub.receiverStopReported(deviceId: chromecast.id)
+      check(
+        "aStopTheSdkRefusesAfterItsWaitCanBeAskedAgain",
+        waiting == .ending && kept.phase == .connected && kept.error == GoogleCastTargetPort.disconnectRefused
+          && sdk.asked == ["stop media", "end true", "stop media", "end true"]
+      )
+    }
+
+    // The SDK can refuse that end too, or never give it: the session is still there, and so is its receiver.
+    for accepted in [false, true] {
+      let sdk = Sdk()
+      sdk.endAccepted = accepted
+      let hub = RemoteTargetHub()
+      hub.install(playing(sdk, PortEventsRecording()))
+      hub.disconnect(stopPlayback: true)
+      _ = hub.connect(deviceId: chromecast.id)
+      if accepted {
+        sdk.sessionWatches.last??("ending", chromecast, nil, nil)
+        sdk.clock.advance(RemoteTargetConstants.sessionEndWaitMs)
+      }
+      let kept = hub.snapshot
+      sdk.endAccepted = true
+      sdk.running = nil
+      sdk.sessionWatches.last??("ended", chromecast, nil, nil)
+      check(
+        accepted
+          ? "aReceiverAskedAgainWhoseSessionNeverEndsIsKept" : "aReceiverAskedAgainWhoseEndTheSdkRefusesIsKept",
+        kept.phase == .connected && kept.target?.id == chromecast.id
+          && kept.error == (accepted ? GoogleCastTargetPort.endNeverCame : GoogleCastTargetPort.endRefused)
+          && hub.snapshot.phase == .none && sdk.started.isEmpty
+      )
+    }
+
+    // Another receiver asked instead: its start fails on that same refusal, and the first one stays, as before.
+    do {
+      let sdk = Sdk()
+      sdk.endAccepted = false
+      let hub = RemoteTargetHub()
+      hub.install(playing(sdk, PortEventsRecording()))
+      hub.disconnect(stopPlayback: true)
+      _ = hub.connect(deviceId: streamer.id)
+      check(
+        "anotherReceiverAskedWhoseSwitchTheSdkRefusesLeavesTheFirst",
+        hub.snapshot.phase == .connected && hub.snapshot.target?.id == chromecast.id
+          && hub.snapshot.failedTarget?.id == streamer.id && hub.snapshot.error == GoogleCastTargetPort.endRefused
+      )
+    }
+
+    // A port let go during the wait (another one installed) still closes the receiver app it was asked to close.
+    do {
+      let sdk = Sdk()
+      let port = playing(sdk, PortEventsRecording())
+      port.disconnect(stopPlayback: true)
+      port.stop()
+      sdk.clock.advance(stopWait)
+      check(
+        "aPortStoppedDuringTheWaitClosesTheReceiverAppAtOnce",
+        sdk.asked == ["stop media", "end true"]
+      )
     }
 
     // A launch on its way to the living room: the SDK's session still starting.
@@ -2308,6 +2662,32 @@ enum RemoteTargetTests {
       check(
         "aRefusedEndKeepsTheReceiverAndSaysWhy",
         changed && machine.snapshot == state(.connected, cast(livingRoom), error: "kept", failedTarget: cast(livingRoom))
+      )
+    }
+
+    // A Stop says the session is ending while it waits for the receiver's own stop: refused after that, the session is
+    // still there, and a state left Ending would take no play and no other Stop.
+    do {
+      let machine = connected(to: livingRoom)
+      _ = machine.volumeChanged(level: 0.62, muted: false)
+      machine.disconnectRequested()
+      _ = machine.sessionEvent("ending", device: livingRoom, error: nil)
+      let changed = machine.sessionEvent("endRefused", device: livingRoom, error: "kept")
+      var kept = state(.connected, cast(livingRoom), error: "kept", failedTarget: cast(livingRoom))
+      kept.volume = 0.62
+      check("aRefusedEndAfterTheStopsWaitGivesTheReceiverBack", changed && machine.snapshot == kept)
+    }
+
+    // A launch the SDK gives up announces its end, then its failure: no session was up, so none is kept.
+    do {
+      let machine = RemoteTargetMachine()
+      _ = machine.connectRequested(livingRoom)
+      _ = machine.sessionEvent("starting", device: livingRoom, error: nil)
+      _ = machine.sessionEvent("ending", device: livingRoom, error: nil)
+      let changed = machine.sessionEvent("startFailed", device: livingRoom, error: "gone")
+      check(
+        "aLaunchThatFailsWhileItEndsKeepsNoReceiver",
+        changed && machine.snapshot == state(.none, nil, error: "gone", failedTarget: cast(livingRoom))
       )
     }
 
