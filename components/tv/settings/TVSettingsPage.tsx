@@ -4,16 +4,23 @@ import { Platform, ScrollView } from "react-native";
 import type { OptionSources } from "@/components/settings/rows/options";
 import { cultureChoices } from "@/components/settings/sources";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import type { ResetWriters } from "@/hooks/useResetSettings";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { type KeylessRowId, settingRowKey } from "@/utils/settings/layout";
+import {
+  type KeylessRowId,
+  rowsOf,
+  settingRowKey,
+} from "@/utils/settings/layout";
 import { pageOf, shownGroups, writesToProfile } from "@/utils/settings/pages";
-import { platformFamilyOf } from "@/utils/settings/rowModel";
+import { isResettable } from "@/utils/settings/reset";
+import { platformFamilyOf, resolveRow } from "@/utils/settings/rowModel";
 import type { PageId, SettingKey } from "@/utils/settings/types";
 import type { TVRowPlacement } from "./rows/settingRowProps";
 import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
 import { TVSettingRowView } from "./rows/TVSettingRowView";
 import type { TVTextRowProps } from "./rows/TVTextRow";
+import { TVResetPageRow } from "./TVResetRows";
 import { TVSettingsSplit } from "./TVSettingsPanel";
 import { useTVRowsList } from "./useTVRowsList";
 
@@ -36,15 +43,17 @@ interface PageProps {
   >;
 }
 
-type Profile = Omit<SettingRowEnv, "syncPlay"> & {
-  readonly sources?: OptionSources;
-};
+type Profile = Omit<SettingRowEnv, "syncPlay" | "updateMediaSettings"> &
+  Pick<ResetWriters, "updateMediaSettings" | "profileReady"> & {
+    readonly sources?: OptionSources;
+  };
 
 const NO_PROFILE: Profile = {
   serverVersion: null,
   updateMediaSettings: () => {
     throw new Error("This settings page has no Jellyfin profile writer.");
   },
+  profileReady: true,
 };
 
 /** The page's one Jellyfin profile writer: it seeds the profile and runs its own queries. */
@@ -68,6 +77,7 @@ const ProfilePage = (props: PageProps) => {
         ...(areCulturesPending ? (["defaultSubtitleLanguage"] as const) : []),
       ]),
       sources: { cultures: cultureChoices(cultures, t) },
+      profileReady: isReady,
     }),
     [
       updateMediaSettings,
@@ -116,7 +126,12 @@ const PageBody = ({
     () => ({ ...given, ...profile.sources }),
     [given, profile.sources],
   );
-  const groups = shownGroups(page, useRowContext(env));
+  const context = useRowContext(env);
+  const groups = shownGroups(page, context);
+  // Its settings, the ones it hides for now included: the reset covers them.
+  const settings = rowsOf(page, context.platform)
+    .map(settingRowKey)
+    .filter((key) => key !== null);
   const first = groups[0]?.rows[0];
   const { titleKey } = pageOf(page);
   const title = t(titleKey);
@@ -166,6 +181,19 @@ const PageBody = ({
             </Fragment>
           );
         })}
+        {settings.some(isResettable) ? (
+          <TVResetPageRow
+            page={page}
+            place={place}
+            changed={settings.some((key) => resolveRow(key, context).changed)}
+            writers={{
+              syncPlay,
+              serverVersion: profile.serverVersion,
+              updateMediaSettings: profile.updateMediaSettings,
+              profileReady: profile.profileReady,
+            }}
+          />
+        ) : null}
       </ScrollView>
     </TVSettingsSplit>
   );

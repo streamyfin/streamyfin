@@ -5,6 +5,7 @@ import { pagesFor, SETTINGS_LAYOUT } from "./layout";
 import {
   SETTINGS_HOME_ROUTE,
   settingsPageRoute,
+  TV_CONFIRM_ROUTE,
   TV_LOGS_ROUTE,
   TV_SETTING_CHOICE_ROUTE,
   tvSettingsPageRoute,
@@ -139,7 +140,7 @@ describe("the links to the settings", () => {
     const pages = inTab.map(urlOfFile).filter((url) => url && url !== "/");
     expect(pages).toEqual(
       expect.arrayContaining(
-        [TV_LOGS_ROUTE, TV_SETTING_CHOICE_ROUTE].map(
+        [TV_CONFIRM_ROUTE, TV_LOGS_ROUTE, TV_SETTING_CHOICE_ROUTE].map(
           (href) => `/${href.split("/").at(-1)}`,
         ),
       ),

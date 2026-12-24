@@ -211,7 +211,9 @@ describe("the audio and subtitles page", () => {
   it("shows every row of the page with its value in words", async () => {
     await show();
 
-    expect(screen.queryAllByTestId(/^setting-row-/)).toHaveLength(20);
+    expect(
+      screen.queryAllByTestId(/^setting-row-(?!reset-page$)/),
+    ).toHaveLength(20);
     expect(row("subtitlesOnMute").getByText(ENABLED)).toBeOnTheScreen();
     expect(row("subtitleBackground").getByText(DISABLED)).toBeOnTheScreen();
     expect(row("subtitleMode").getByText("Default")).toBeOnTheScreen();
