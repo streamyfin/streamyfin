@@ -101,7 +101,6 @@ const mockPlayer = {
   seekTo: jest.fn(),
   play: jest.fn(),
   pause: jest.fn(async () => {}),
-  isPaused: jest.fn(async () => true),
   setSpeed: jest.fn(async () => {}),
   // The embedded subtitles of the file, as MPV lists them.
   getSubtitleTracks: jest.fn(
@@ -2039,7 +2038,6 @@ describe("direct player stop report", () => {
         "hears a play from a headset while the file still opens, %s by mpv",
         async (_told, events) => {
           for (const announce of events) await announce();
-          mockPlayer.isPaused.mockResolvedValueOnce(false);
           await announceState({ isReadyToSeek: true });
           await waitFor(() =>
             expect(mockReportProgress).toHaveBeenLastCalledWith(
@@ -2050,6 +2048,49 @@ describe("direct player stop report", () => {
           await pickInMenu("quality", "8000000");
 
           expect(restartParam("paused")).toBeNull();
+        },
+      );
+
+      // The headset's play, then its pause just as the file opens: the page
+      // hears both in one go.
+      test("hears a pause that comes right behind the open file", async () => {
+        await act(async () => {
+          for (const nativeEvent of [
+            { isPaused: false, isPlaying: true },
+            { isReadyToSeek: true },
+            { isPaused: true, isPlaying: false },
+          ])
+            void mockPlayerProps?.onPlaybackStateChange?.({
+              nativeEvent,
+            } as Parameters<
+              NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+            >[0]);
+        });
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBe("true");
+      });
+
+      // Play on screen, then pause on the headset. mpv tells nothing of a
+      // play and a pause it got before its first file.
+      test.each([
+        ["told", [announcePlaying, announcePaused]],
+        ["not told", []],
+      ])(
+        "follows a player paused again while the file still opens, %s by mpv",
+        async (_told, events) => {
+          await act(async () => mockSocketCommands.togglePlay?.());
+          for (const announce of events) await announce();
+          await announceState({ isReadyToSeek: true });
+          await waitFor(() =>
+            expect(mockReportProgress).toHaveBeenLastCalledWith(
+              expect.objectContaining({ IsPaused: true }),
+              expect.anything(),
+            ),
+          );
+          await pickInMenu("quality", "8000000");
+
+          expect(restartParam("paused")).toBe("true");
         },
       );
 
@@ -2072,7 +2113,6 @@ describe("direct player stop report", () => {
       ])("plays when asked to %s", async (_when, reachState) => {
         await reachState();
         await act(async () => mockSocketCommands.togglePlay?.());
-        mockPlayer.isPaused.mockResolvedValueOnce(false);
         await announcePlaying();
         await announceState({ isReadyToSeek: true });
 

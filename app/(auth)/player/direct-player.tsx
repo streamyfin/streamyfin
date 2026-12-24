@@ -294,8 +294,9 @@ export default function DirectPlayerPage() {
   // opposite of isPlaying, which is false too while the first one loads.
   const pausedRef = useRef(readPaused(routeParams));
   const getIsPaused = useCallback(() => pausedRef.current, []);
-  // A stream that opens paused is on its way to mpv, which plays until told.
-  const openingPausedRef = useRef(false);
+  // What the player last said of a stream that opens paused, until its file is
+  // open: the page takes that on then. Null for any other stream.
+  const openingRef = useRef<{ paused: boolean } | null>(null);
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
@@ -902,7 +903,7 @@ export default function DirectPlayerPage() {
           };
         }
         setTracksReady(false);
-        openingPausedRef.current = result?.startPaused ?? false;
+        openingRef.current = result?.startPaused ? { paused: true } : null;
         setStream(result);
         setStreamStatus({ isLoading: false, isError: false });
         return result;
@@ -1553,23 +1554,25 @@ export default function DirectPlayerPage() {
         return handled;
       }
       const { isPaused, isPlaying: playing, isReadyToSeek } = e.nativeEvent;
-      if (!openingPausedRef.current) return onPlaybackStateChanged(e);
+      const opening = openingRef.current;
+      if (!opening) return onPlaybackStateChanged(e);
 
+      // mpv can play until the pause this stream opens with reaches it: kept
+      // for later, or the server would be told that the film resumed.
+      if (isPaused !== undefined) opening.paused = isPaused;
       if (!isReadyToSeek) {
-        // mpv plays until the pause this stream opens with reaches it: the
-        // server would be told that the film resumed.
         if (playing === undefined && isPaused === undefined)
           await onPlaybackStateChanged(e);
         return;
       }
-      openingPausedRef.current = false;
-      // No "playing" lifts the loader here: the picture is there by now.
+      openingRef.current = null;
+      // No "playing" lifts the loader of a film that stays paused.
       setHasPlaybackStarted(true);
-      await onPlaybackStateChanged(e);
-      // Paused, unless the viewer asked for a play while the file opened.
-      const stillPaused = await videoRef.current?.isPaused().catch(() => true);
-      if (stillPaused === false)
-        await onPlaybackStateChanged({ nativeEvent: { isPlaying: true } });
+      // Nothing awaited in between: a newer event would be undone.
+      void onPlaybackStateChanged(e);
+      return onPlaybackStateChanged({
+        nativeEvent: { isPaused: opening.paused, isPlaying: !opening.paused },
+      });
     },
     [item?.Id, onPlaybackStateChanged],
   );
