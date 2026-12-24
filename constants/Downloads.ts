@@ -2,20 +2,23 @@ export const DOWNLOAD_BITS_PER_BYTE = 8;
 // Leave 10% room for the container and metadata in transcoded estimates.
 export const DOWNLOAD_SIZE_OVERHEAD = 1.1;
 
-/** What a conversion is asked for: no picture taller than this, at most this many bits a second. */
-export type DownloadQualityLevel = { maxHeight: number; bitrate: number };
-// The conversions a download can ask for instead of the original, heaviest first. Both numbers go
-// to the server: a bitrate alone does not set the picture, 8 Mb/s of a 4K film came out in 3840x1632.
+/** What a conversion is asked for: a picture that fits this box, at most this many bits a second. */
+export type DownloadQualityLevel = {
+  maxWidth: number;
+  maxHeight: number;
+  bitrate: number;
+};
+// The conversions a download can ask for instead of the original, heaviest first. All three numbers
+// go to the server: Jellyfin 10.11 to 13 drop a maximum height sent without a width, and then size
+// the picture by the bitrate alone, 720 for a 480 asked at 2 Mb/s.
 export const DOWNLOAD_QUALITY_LEVELS: readonly DownloadQualityLevel[] = [
-  { maxHeight: 1080, bitrate: 8_000_000 },
-  { maxHeight: 720, bitrate: 4_000_000 },
-  { maxHeight: 480, bitrate: 2_000_000 },
-  { maxHeight: 360, bitrate: 1_000_000 },
-  { maxHeight: 240, bitrate: 500_000 },
-  { maxHeight: 144, bitrate: 250_000 },
+  { maxWidth: 1920, maxHeight: 1080, bitrate: 8_000_000 },
+  { maxWidth: 1280, maxHeight: 720, bitrate: 4_000_000 },
+  { maxWidth: 854, maxHeight: 480, bitrate: 2_000_000 },
+  { maxWidth: 640, maxHeight: 360, bitrate: 1_000_000 },
+  { maxWidth: 426, maxHeight: 240, bitrate: 500_000 },
+  { maxWidth: 256, maxHeight: 144, bitrate: 250_000 },
 ];
-// The picture a level's name stands for: 1080p is 1920x1080, and a wide film of 1920x816 is 1080p too.
-export const DOWNLOAD_LEVEL_ASPECT_RATIO = 16 / 9;
 // How much of a level's height or width the original needs for that level to be offered. A film
 // cropped to 1916x1036 is still 1080p; the closest two levels are 25% apart, so none passes for another.
 export const DOWNLOAD_LEVEL_FIT_RATIO = 0.9;

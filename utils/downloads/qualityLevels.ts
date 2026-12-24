@@ -3,7 +3,6 @@ import type {
   UserDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import {
-  DOWNLOAD_LEVEL_ASPECT_RATIO,
   DOWNLOAD_LEVEL_FIT_RATIO,
   DOWNLOAD_QUALITY_LEVELS,
   type DownloadQualityLevel,
@@ -24,14 +23,13 @@ type VideoSource = DownloadSource & Pick<MediaSourceInfo, "MediaStreams">;
  */
 const isAsTallAs = (
   source: VideoSource,
-  { maxHeight }: DownloadQualityLevel,
+  { maxWidth, maxHeight }: DownloadQualityLevel,
 ): boolean => {
   const video = source.MediaStreams?.find((stream) => stream.Type === "Video");
   if (!video?.Width || !video.Height) return true;
-  const needed = maxHeight * DOWNLOAD_LEVEL_FIT_RATIO;
   return (
-    video.Height >= needed ||
-    video.Width >= needed * DOWNLOAD_LEVEL_ASPECT_RATIO
+    video.Height >= maxHeight * DOWNLOAD_LEVEL_FIT_RATIO ||
+    video.Width >= maxWidth * DOWNLOAD_LEVEL_FIT_RATIO
   );
 };
 

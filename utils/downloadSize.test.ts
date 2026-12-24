@@ -78,7 +78,7 @@ describe("download Live Activity totals", () => {
 });
 
 describe("the size the download sheet announces", () => {
-  const level = { maxHeight: 720, bitrate: 4_000_000 };
+  const level = { maxWidth: 1280, maxHeight: 720, bitrate: 4_000_000 };
   // 4 Mb/s for an hour, without the margin the progress estimate adds.
   const AT_LEVEL = 1_800_000_000;
   const heavy = {
@@ -110,7 +110,7 @@ describe("the size the download sheet announces", () => {
     const weighed = 2_834_506_287;
     const announced = convertedDownloadSize(
       { RunTimeTicks: 29_151_700_000 },
-      { maxHeight: 1080, bitrate: 8_000_000 },
+      { maxWidth: 1920, maxHeight: 1080, bitrate: 8_000_000 },
     );
     expect(announced).toBe(2_915_170_000);
     expect(Math.abs((announced ?? 0) / weighed - 1)).toBeLessThan(0.05);

@@ -18,19 +18,20 @@ const hourAt = (Bitrate: number) => ({
 const ALL = [1080, 720, 480, 360, 240, 144];
 
 describe("DOWNLOAD_QUALITY_LEVELS", () => {
-  test("goes from the heaviest level to the lightest, in height and bitrate", () => {
+  test("goes from the heaviest level to the lightest, in picture and bitrate", () => {
     expect(
-      DOWNLOAD_QUALITY_LEVELS.map(({ maxHeight, bitrate }) => [
+      DOWNLOAD_QUALITY_LEVELS.map(({ maxWidth, maxHeight, bitrate }) => [
+        maxWidth,
         maxHeight,
         bitrate,
       ]),
     ).toEqual([
-      [1080, 8_000_000],
-      [720, 4_000_000],
-      [480, 2_000_000],
-      [360, 1_000_000],
-      [240, 500_000],
-      [144, 250_000],
+      [1920, 1080, 8_000_000],
+      [1280, 720, 4_000_000],
+      [854, 480, 2_000_000],
+      [640, 360, 1_000_000],
+      [426, 240, 500_000],
+      [256, 144, 250_000],
     ]);
   });
 });
