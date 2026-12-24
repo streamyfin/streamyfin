@@ -60,10 +60,10 @@ export const FilterButton = <T,>({
 
   // Written by the list too, not only by a render: applying a choice makes the
   // library page build its chips again, and this one then never renders.
-  const latestValues = useRef(values);
-  latestValues.current = values;
+  const latest = useRef({ values, matchAll });
+  latest.current = { values, matchAll };
   const apply: typeof set = (...choice) => {
-    latestValues.current = choice[0];
+    latest.current = { values: choice[0], matchAll: choice[1] };
     set(...choice);
   };
 
@@ -76,11 +76,11 @@ export const FilterButton = <T,>({
         key={title}
         title={title}
         data={filters}
-        initialValues={() => latestValues.current}
+        initialValues={() => latest.current.values}
         set={apply}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
-        matchAll={matchAll}
+        matchAll={() => latest.current.matchAll}
         onMatchAllDraft={onMatchAllDraft}
         onClose={hideModal}
       />,

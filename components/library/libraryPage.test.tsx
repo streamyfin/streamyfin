@@ -485,7 +485,7 @@ test("asks once for a phone list's picks and how they combine", async () => {
   const { api, client, store } = await renderLibrary(LIBRARY_ID, genreShows());
   await fireEvent.press(await screen.findByText("library.filters.genres"));
   const list = mockShowModal.mock.lastCall?.[0].props;
-  expect(list.matchAll).toBe(false);
+  expect(list.matchAll()).toBe(false);
   await act(async () => store.set(matchAllPreferenceAtom, { other: ["tags"] }));
 
   api.mock.resetHistory();

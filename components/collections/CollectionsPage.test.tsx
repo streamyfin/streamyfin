@@ -398,7 +398,7 @@ test("matches all the tags of a phone list that says so", async () => {
   await renderPage(server.api, (store) => store.set(matchAllAtom, ["tags"]));
   await fireEvent.press(await screen.findByText("library.filters.tags"));
   const list = mockShowModal.mock.lastCall?.[0].props;
-  expect(list.matchAll).toBe(false);
+  expect(list.matchAll()).toBe(false);
 
   await act(async () => list.onMatchAllDraft(["Family", "Space"]));
   await waitFor(() => expect(server.counts()).toHaveLength(2));
