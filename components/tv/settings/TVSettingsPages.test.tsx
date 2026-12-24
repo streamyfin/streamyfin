@@ -13,6 +13,7 @@ import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
 import "@/augmentations/number";
+import { UNANSWERED_READ_RETRY_MS } from "@/constants/Query";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -143,7 +144,14 @@ beforeEach(() => {
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
 });
+let consoleError: jest.SpyInstance | undefined;
+/** For a test that expects an error to be logged. */
+const muteConsoleError = () => {
+  consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+};
 afterEach(() => {
+  consoleError?.mockRestore();
+  consoleError = undefined;
   store.set(settingsAtom, null);
   store.set(pluginSettingsAtom, undefined);
 });
@@ -191,7 +199,7 @@ describe("a page with rows that have no setting", () => {
   });
 
   it("refuses to lose a row it was not given", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    muteConsoleError();
     await expect(async () =>
       render(<TVSettingsPage page='about' pieces={{}} />),
     ).rejects.toThrow('"app-version"');
@@ -330,12 +338,21 @@ describe("quality", () => {
 });
 
 describe("interface", () => {
+  let client: QueryClient;
+  beforeEach(() => {
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retryDelay: 0 },
+      },
+    });
+  });
+  afterEach(() => {
+    client.clear();
+    jest.useRealTimers();
+  });
   const open = () => {
     const Screen =
       require("@/app/(auth)/(tabs)/(tv-settings)/interface").default;
-    const client = new QueryClient({
-      defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
-    });
     return render(
       <QueryClientProvider client={client}>
         <Screen />
@@ -382,16 +399,38 @@ describe("interface", () => {
     store.set(tvSettingChoiceAtom, null);
   });
 
-  it("keeps the libraries closed while the server does not answer: their page would be empty", async () => {
+  it("keeps the libraries closed once the server failed to answer, until it does", async () => {
+    jest.useFakeTimers();
     mockUserViews.mockRejectedValue(new Error("unreachable"));
     await open();
-    await waitFor(() => expect(mockUserViews).toHaveBeenCalled());
-    await act(async () => {});
+    // Past the last retry: before it, the read only looks slow.
+    await waitFor(() =>
+      expect(client.getQueryState(["user-views", "user-1"])?.status).toBe(
+        "error",
+      ),
+    );
 
     await focus("hiddenLibraries");
     expect(panel().getByText(en.home.settings.tv.waiting)).toBeOnTheScreen();
+    expect(control("hiddenLibraries").props.focusable).not.toBe(false);
     await press("hiddenLibraries");
     expect(appRouter.push).not.toHaveBeenCalled();
+
+    mockUserViews.mockResolvedValue({
+      data: { Items: [{ Id: "lib-movies", Name: "Movies" }] },
+    });
+    await act(() => jest.advanceTimersByTimeAsync(UNANSWERED_READ_RETRY_MS));
+    expect(panel().queryByText(en.home.settings.tv.waiting)).toBeNull();
+    await press("hiddenLibraries");
+    expect(store.get(tvSettingChoiceAtom)?.sources?.libraries).toEqual([
+      { value: "lib-movies", label: "Movies" },
+    ]);
+    store.set(tvSettingChoiceAtom, null);
+
+    // Answered: the server is left alone.
+    mockUserViews.mockClear();
+    await act(() => jest.advanceTimersByTimeAsync(UNANSWERED_READ_RETRY_MS));
+    expect(mockUserViews).not.toHaveBeenCalled();
   });
 });
 
@@ -504,6 +543,9 @@ describe("about", () => {
 describe("storage and cache", () => {
   const { cacheVersionAtom } =
     require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
+  const { Paths: disk } = require("expo-file-system") as {
+    Paths: { availableDiskSpace: number };
+  };
   const open = () => {
     const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/storage").default;
     return render(
@@ -517,6 +559,7 @@ describe("storage and cache", () => {
     alert.mockReset();
     mockClearAll.mockReset();
     store.set(cacheVersionAtom, 0);
+    disk.availableDiskSpace = 40e9;
   });
   const confirm = () =>
     act(async () => alert.mock.calls[0][2]?.at(-1)?.onPress?.());
@@ -538,8 +581,22 @@ describe("storage and cache", () => {
     expect(store.get(cacheVersionAtom)).toBe(1);
   });
 
+  it("says what is left once the cache is cleared, on the same row", async () => {
+    mockClearAll.mockImplementation(async () => {
+      disk.availableDiskSpace = 50e9;
+    });
+    await open();
+    const before = screen.getByTestId("setting-row-storage-usage");
+    await press("clear-cache");
+    await confirm();
+    expect(
+      row("storage-usage").getByText("14 GB of 64 GB used"),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId("setting-row-storage-usage")).toBe(before);
+  });
+
   it("says so when the cache could not be cleared", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    muteConsoleError();
     mockClearAll.mockRejectedValue(new Error("disk"));
     await open();
     await press("clear-cache");

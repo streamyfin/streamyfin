@@ -1,8 +1,8 @@
 /** The TV's pages of the "Advanced" section that hand their page something. */
 import { useQueryClient } from "@tanstack/react-query";
 import { Paths } from "expo-file-system";
-import { useSetAtom } from "jotai";
-import { useState } from "react";
+import { useAtomValue, useSetAtom } from "jotai";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
@@ -29,7 +29,9 @@ const readDiskSpace = () => {
 
 const StorageUsage = (placement: TVRowPlacement) => {
   const { t } = useTranslation();
-  const [space] = useState(readDiskSpace);
+  // Read again once the cache is cleared: the page stays open under the question.
+  const cacheVersion = useAtomValue(cacheVersionAtom);
+  const space = useMemo(readDiskSpace, [cacheVersion]);
   return (
     <TVInfoRow
       {...placement}
@@ -56,7 +58,8 @@ const ClearCache = ({ about, preferred }: TVRowPlacement) => {
   const clear = async () => {
     try {
       await clearAllCache(queryClient);
-      // Mounts the screens again, which still draw what was cleared.
+      // Mounts the home again, which still draws what was cleared, and has the
+      // storage row read the disk again.
       setCacheVersion((version) => version + 1);
     } catch (error) {
       console.error("Failed to clear cache:", error);

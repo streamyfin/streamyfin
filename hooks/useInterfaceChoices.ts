@@ -9,6 +9,7 @@ import {
   appLanguageChoices,
   libraryChoices,
 } from "@/components/settings/sources";
+import { UNANSWERED_READ_RETRY_MS } from "@/constants/Query";
 import { APP_LANGUAGES } from "@/i18n";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import type { SettingKey } from "@/utils/settings/types";
@@ -30,7 +31,6 @@ export const useInterfaceChoices = (): {
   const {
     data: views,
     isLoading,
-    isPending,
     failureCount,
   } = useQuery({
     queryKey: ["user-views", user?.Id],
@@ -39,6 +39,12 @@ export const useInterfaceChoices = (): {
         .Items ?? [],
     // On sign out the query would run with no api and throw inside the SDK.
     enabled: !!api && !!user?.Id,
+    // The TV's row says it waits for the server: it keeps asking, so that the
+    // row opens once the server is back, with the page still open.
+    refetchInterval: ({ state }) =>
+      Platform.isTV && state.status === "error" && !state.data
+        ? UNANSWERED_READ_RETRY_MS
+        : false,
   });
   const sources = useMemo(
     () => ({
@@ -49,8 +55,9 @@ export const useInterfaceChoices = (): {
   );
   // On the phone only while the first read is under way: one that failed must
   // not hold the row through its retries, nor offline. A TV opens the choices on
-  // a page of their own, which keeps those it opened with: without a library it
-  // would stay empty, with nothing to take the focus.
-  const waits = Platform.isTV ? isPending : isLoading && failureCount === 0;
+  // a page of their own, which keeps those it opened with: before the server's
+  // answer, a failed read included, it would stay empty, with nothing to take
+  // the focus.
+  const waits = Platform.isTV ? !views : isLoading && failureCount === 0;
   return { sources, loading: waits ? LIBRARIES_ROW : undefined };
 };
