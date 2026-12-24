@@ -431,6 +431,19 @@ describe("interface", () => {
     await act(() => jest.advanceTimersByTimeAsync(UNANSWERED_READ_RETRY_MS));
     expect(mockUserViews).not.toHaveBeenCalled();
   });
+
+  it("keeps the row closed when the server has no library for the user, and says so", async () => {
+    mockUserViews.mockResolvedValue({ data: { Items: [] } });
+    await open();
+    await focus("hiddenLibraries");
+    expect(
+      await panel().findByText(en.library.no_libraries_found),
+    ).toBeOnTheScreen();
+    expect(panel().queryByText(en.home.settings.tv.waiting)).toBeNull();
+    expect(control("hiddenLibraries").props.focusable).not.toBe(false);
+    await press("hiddenLibraries");
+    expect(appRouter.push).not.toHaveBeenCalled();
+  });
 });
 
 describe("video player", () => {
