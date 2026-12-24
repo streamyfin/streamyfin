@@ -13,6 +13,7 @@ import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
 import "@/augmentations/number";
+import { UNANSWERED_READ_RETRY_MS } from "@/constants/Query";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -329,12 +330,21 @@ describe("quality", () => {
 });
 
 describe("interface", () => {
+  let client: QueryClient;
+  beforeEach(() => {
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retryDelay: 0 },
+      },
+    });
+  });
+  afterEach(() => {
+    client.clear();
+    jest.useRealTimers();
+  });
   const open = () => {
     const Screen =
       require("@/app/(auth)/(tabs)/(tv-settings)/interface").default;
-    const client = new QueryClient({
-      defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
-    });
     return render(
       <QueryClientProvider client={client}>
         <Screen />
@@ -381,16 +391,38 @@ describe("interface", () => {
     store.set(tvSettingChoiceAtom, null);
   });
 
-  it("keeps the libraries closed while the server does not answer: their page would be empty", async () => {
+  it("keeps the libraries closed once the server failed to answer, until it does", async () => {
+    jest.useFakeTimers();
     mockUserViews.mockRejectedValue(new Error("unreachable"));
     await open();
-    await waitFor(() => expect(mockUserViews).toHaveBeenCalled());
-    await act(async () => {});
+    // Past the last retry: before it, the read only looks slow.
+    await waitFor(() =>
+      expect(client.getQueryState(["user-views", "user-1"])?.status).toBe(
+        "error",
+      ),
+    );
 
     await focus("hiddenLibraries");
     expect(panel().getByText(en.home.settings.tv.waiting)).toBeOnTheScreen();
+    expect(control("hiddenLibraries").props.focusable).not.toBe(false);
     await press("hiddenLibraries");
     expect(appRouter.push).not.toHaveBeenCalled();
+
+    mockUserViews.mockResolvedValue({
+      data: { Items: [{ Id: "lib-movies", Name: "Movies" }] },
+    });
+    await act(() => jest.advanceTimersByTimeAsync(UNANSWERED_READ_RETRY_MS));
+    expect(panel().queryByText(en.home.settings.tv.waiting)).toBeNull();
+    await press("hiddenLibraries");
+    expect(store.get(tvSettingChoiceAtom)?.sources?.libraries).toEqual([
+      { value: "lib-movies", label: "Movies" },
+    ]);
+    store.set(tvSettingChoiceAtom, null);
+
+    // Answered: the server is left alone.
+    mockUserViews.mockClear();
+    await act(() => jest.advanceTimersByTimeAsync(UNANSWERED_READ_RETRY_MS));
+    expect(mockUserViews).not.toHaveBeenCalled();
   });
 });
 
