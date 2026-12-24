@@ -1,7 +1,8 @@
 import Foundation
 import Network
 
-/// Requests made from JavaScript keep their HTTP cache in memory: the disk cache is left to the native image loaders.
+/// Requests made from JavaScript and trickplay sheets stay off the disk cache, which is left to the other native image
+/// loaders.
 /// Runs against a local server, because which responses are stored is URLSession's decision, not the app's.
 @main
 enum NetworkSessionTests {
@@ -26,6 +27,11 @@ enum NetworkSessionTests {
 		_ = try await session.data(from: server.url("/cacheable"))
 		check(server.count(of: "/cacheable") == 1, "a cacheable answer is still reused within a run")
 
+		// The player keeps the decoded sheets itself.
+		let sheets = URLSession(configuration: TrickplaySession.configuration(headers: nil))
+		_ = try await sheets.data(from: server.url("/cacheable?name=from-a-sheet"))
+		check(try await !appears("from-a-sheet", in: directory, within: 2), "a trickplay sheet stays off the disk")
+
 		// What React Native and expo/fetch set on the configuration this one replaces.
 		check(configuration.httpCookieStorage === HTTPCookieStorage.shared, "cookies are shared with the web views")
 		check(configuration.httpShouldSetCookies, "stored cookies are sent")
@@ -38,6 +44,9 @@ enum NetworkSessionTests {
 		let suite = "network-session-tests-\(ProcessInfo.processInfo.processIdentifier)"
 		let defaults = UserDefaults(suiteName: suite)!
 		defer { defaults.removePersistentDomain(forName: suite) }
+
+		// A version that reset the cache under this first key went on writing trickplay sheets to it.
+		defaults.set(true, forKey: "networkSession.responseCacheReset")
 
 		// The files go a moment after the call returns, so an app closed right away has to start over.
 		ResponseCacheReset.runOnce(cache: .shared, defaults: defaults, settleTime: 1)
@@ -90,7 +99,7 @@ enum NetworkSessionTests {
 	}
 }
 
-/// Answers every request with a 200, `/cacheable` with a year of freshness, and counts them by path.
+/// Answers every request with a 200, `/cacheable` (query included or not) with a year of freshness, and counts them by path.
 final class LocalServer: @unchecked Sendable {
 	private let listener: NWListener
 	private let queue = DispatchQueue(label: "local-server")
@@ -138,7 +147,7 @@ final class LocalServer: @unchecked Sendable {
 			}
 			let path = String(decoding: request, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
 			self.counts[path, default: 0] += 1
-			let freshness = path == "/cacheable" ? "Cache-Control: max-age=31536000\r\n" : ""
+			let freshness = path.hasPrefix("/cacheable") ? "Cache-Control: max-age=31536000\r\n" : ""
 			let answer = "HTTP/1.1 200 OK\r\n\(freshness)Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
 			connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in connection.cancel() })
 		}
