@@ -21,6 +21,7 @@ import { TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { scaleSize } from "@/utils/scaleSize";
+import { useTVUnderFieldTop } from "./useTVRowsList";
 
 /** What the left of the screen says about the row under the focus. */
 export interface TVPanelContent {
@@ -135,21 +136,32 @@ const Panel = ({
 export const TVSettingsSplit = ({
   place,
   initial = null,
+  field,
   children,
 }: {
   /** Where the page is, under the panel. */
   readonly place?: string;
   /** What the panel says before a row has the focus. */
   readonly initial?: TVPanelContent | null;
+  /** Above the panel and the rows, the whole width: a search field. */
+  readonly field?: ReactNode;
   /** The rows. Built above, they do not render again as the panel changes. */
   readonly children: ReactNode;
 }) => {
   const [content, setContent] = useState<TVPanelContent | null>(null);
   const top = useTVBelowTabBarContentTop(TV_SETTINGS_CONTENT_TOP);
+  const underFieldTop = useTVUnderFieldTop();
   return (
     <TVBelowTabBar>
+      {field ? (
+        <View style={[styles.field, { paddingTop: top }]}>{field}</View>
+      ) : null}
       <View style={styles.split}>
-        <Panel content={content ?? initial} place={place} top={top} />
+        <Panel
+          content={content ?? initial}
+          place={place}
+          top={field ? underFieldTop : top}
+        />
         <TVFocusGuideView trapFocusLeft trapFocusRight style={styles.rows}>
           <PanelContext.Provider value={setContent}>
             {children}
@@ -162,6 +174,7 @@ export const TVSettingsSplit = ({
 
 const styles = StyleSheet.create({
   split: { flex: 1, flexDirection: "row", backgroundColor: "#000000" },
+  field: { backgroundColor: "#000000" },
   panel: { width: TV_SETTINGS_PANEL_WIDTH },
   rows: { flex: 1 },
   title: { fontWeight: "bold" },

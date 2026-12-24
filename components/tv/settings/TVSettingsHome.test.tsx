@@ -119,6 +119,7 @@ describe("the root of the TV settings", () => {
 
     expect(rows()).toEqual([
       "page-account",
+      "search",
       "page-playback",
       "page-quality",
       "page-audio-subtitles",

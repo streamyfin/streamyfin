@@ -8,6 +8,7 @@ import {
   TV_CONFIRM_ROUTE,
   TV_LOGS_ROUTE,
   TV_SETTING_CHOICE_ROUTE,
+  TV_SETTINGS_SEARCH_ROUTE,
   tvSettingsPageRoute,
 } from "./routes";
 
@@ -140,9 +141,12 @@ describe("the links to the settings", () => {
     const pages = inTab.map(urlOfFile).filter((url) => url && url !== "/");
     expect(pages).toEqual(
       expect.arrayContaining(
-        [TV_CONFIRM_ROUTE, TV_LOGS_ROUTE, TV_SETTING_CHOICE_ROUTE].map(
-          (href) => `/${href.split("/").at(-1)}`,
-        ),
+        [
+          TV_CONFIRM_ROUTE,
+          TV_LOGS_ROUTE,
+          TV_SETTING_CHOICE_ROUTE,
+          TV_SETTINGS_SEARCH_ROUTE,
+        ].map((href) => `/${href.split("/").at(-1)}`),
       ),
     );
     expect(pages.filter((url) => elsewhere.has(url))).toEqual([]);

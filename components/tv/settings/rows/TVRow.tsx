@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AccessibilityProps,
@@ -19,6 +19,9 @@ import { scaleSize } from "@/utils/scaleSize";
 import { type TVPanelContent, useTVPanel } from "../TVSettingsPanel";
 
 const DOT_SIZE = 10;
+
+/** Given to a row drawn away from its page, a result of the search: where it lives. */
+export const TVRowPlaceContext = createContext<string | null>(null);
 
 /** What a row's right side is drawn with: dark on the white of the focus. */
 export interface TVRowInk {
@@ -92,6 +95,7 @@ export const TVRow = ({
   ...accessibility
 }: TVRowProps) => {
   const { t } = useTranslation();
+  const place = useContext(TVRowPlaceContext);
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({
@@ -128,7 +132,7 @@ export const TVRow = ({
         onPress={opener.onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        accessibilityLabel={title}
+        accessibilityLabel={place ? `${title}, ${place}` : title}
         // One element, which hides its dot.
         accessibilityHint={
           [accessibilityHint, changed && t("home.settings.reset.changed")]
@@ -178,18 +182,21 @@ export const TVRow = ({
               ]}
             />
           ) : null}
-          <Text
-            numberOfLines={titleLines}
-            style={[
-              styles.title,
-              {
-                fontSize: typography.callout,
-                color: lit ? "#0B0B0D" : "#FFFFFF",
-              },
-            ]}
-          >
-            {title}
-          </Text>
+          <View style={styles.texts}>
+            <Text
+              numberOfLines={titleLines}
+              style={[
+                styles.title,
+                {
+                  fontSize: typography.callout,
+                  color: lit ? "#0B0B0D" : "#FFFFFF",
+                },
+              ]}
+            >
+              {title}
+            </Text>
+            {place ? <Text style={ink}>{place}</Text> : null}
+          </View>
           <View
             style={[
               styles.value,
@@ -221,7 +228,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  title: { flexShrink: 1, fontWeight: "600" },
+  texts: { flexShrink: 1 },
+  title: { fontWeight: "600" },
   // In the row's own margin, so that no text moves; without a top, the row
   // centers it.
   dot: { position: "absolute" },

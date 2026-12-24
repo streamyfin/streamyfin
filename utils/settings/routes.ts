@@ -17,3 +17,6 @@ export const TV_SETTING_CHOICE_ROUTE =
 export const TV_LOGS_ROUTE = "/(auth)/(tabs)/(tv-settings)/logs-viewer";
 /** The question given in `tvConfirmAtom`, over the page that asks it. */
 export const TV_CONFIRM_ROUTE = "/(auth)/(tabs)/(tv-settings)/confirm";
+/** The search of the settings, over the tab's own page. */
+export const TV_SETTINGS_SEARCH_ROUTE =
+  "/(auth)/(tabs)/(tv-settings)/settings-search";

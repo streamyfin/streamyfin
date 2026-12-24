@@ -19,7 +19,10 @@ import {
   settingRowKey,
 } from "@/utils/settings/layout";
 import { shownGroups } from "@/utils/settings/pages";
-import { tvSettingsPageRoute } from "@/utils/settings/routes";
+import {
+  TV_SETTINGS_SEARCH_ROUTE,
+  tvSettingsPageRoute,
+} from "@/utils/settings/routes";
 import {
   platformFamilyOf,
   type RowContext,
@@ -104,6 +107,16 @@ export const TVSettingsHome = () => {
       {isFocused && <ProfileReader />}
       <ScrollView {...rowsList}>
         {link(SETTINGS_LAYOUT.account, user?.Name ?? undefined)}
+        {/* Under the account, where the phone has its field. */}
+        <TVLinkRow
+          id='search'
+          title={t("tabs.search")}
+          panel={{ title: t("tabs.search") }}
+          onPress={() => {
+            armPressedOpener();
+            router.push(TV_SETTINGS_SEARCH_ROUTE);
+          }}
+        />
         {SETTINGS_LAYOUT.sections.map((section) => {
           const pages = section.pages.filter((page) => shown.has(page.id));
           if (pages.length === 0) return null;
