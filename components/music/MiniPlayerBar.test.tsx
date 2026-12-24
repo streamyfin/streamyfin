@@ -540,7 +540,19 @@ describe("a swipe on the title", () => {
     loadBook({ Album: "Dune" });
     await bar();
 
-    expect(button("Dune").props.accessibilityActions).toBeUndefined();
+    expect(button("Dune").props.accessibilityActions).toEqual([]);
+  });
+
+  test("a book started after music takes the track actions away", async () => {
+    loadQueue();
+    await bar();
+    expect(
+      button("Two, Artist of Two").props.accessibilityActions,
+    ).toHaveLength(2);
+
+    loadBook({ Album: "Dune" });
+    await screen.rerender(<MiniPlayerBar />);
+    expect(button("Dune").props.accessibilityActions).toEqual([]);
   });
 
   test("a language read from the right keeps the finger's way", async () => {

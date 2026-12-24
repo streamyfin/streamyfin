@@ -283,13 +283,14 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
         ]}
         accessibilityRole='button'
         accessibilityLabel={[title, line].filter(Boolean).join(", ")}
+        // Emptied, not undefined: React Native Android keeps the old actions then.
         accessibilityActions={
           tracks
             ? [
                 { name: "next", label: t("music.next_track") },
                 { name: "previous", label: t("music.previous_track") },
               ]
-            : undefined
+            : []
         }
         onAccessibilityAction={({ nativeEvent: { actionName } }) => {
           if (actionName === "next") tracks?.next();
