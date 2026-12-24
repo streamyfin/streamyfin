@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -144,6 +145,22 @@ const episode = (season: number, name: string): DownloadedItem =>
     },
   }) as DownloadedItem;
 
+/** An episode whose season has no number: Jellyfin names it "Season Unknown". */
+const unnumberedEpisode = (
+  name: string,
+  seasonName: string | null = "Season Unknown",
+): DownloadedItem =>
+  ({
+    item: {
+      Id: `episode-unnumbered-${name}`,
+      Type: "Episode",
+      Name: name,
+      SeriesId: SERIES.Id,
+      ParentIndexNumber: null,
+      SeasonName: seasonName,
+    },
+  }) as DownloadedItem;
+
 const renderPicker = async (store: ReturnType<typeof createStore>) => {
   // No garbage collection timer nor retry: either keeps Jest from exiting.
   const client = new QueryClient({
@@ -254,6 +271,69 @@ describe("SeasonPicker offline", () => {
     await waitFor(() => expect(screen.getByText("Pilot")).toBeTruthy());
     expect(mockLoaderMounts).toBe(0);
     expect(mockRowMounts).toEqual([]);
+  });
+});
+
+// #2704: offline, the seasons are read from the downloaded episodes, and those
+// whose season has no number were skipped: nothing on the page led to them.
+describe("SeasonPicker offline, episodes without a season number", () => {
+  test("lists them when the series has nothing else", async () => {
+    // Neither has an episode number: both have to be there.
+    mockDownloads = [unnumberedEpisode("Monday"), unnumberedEpisode("Tuesday")];
+
+    await renderPicker(createStore());
+
+    await waitFor(() => expect(screen.getByText("Monday")).toBeTruthy());
+    expect(screen.getByText("Tuesday")).toBeTruthy();
+    expect(screen.getByText("Season Unknown")).toBeTruthy();
+  });
+
+  test("lists them when the server named no season either", async () => {
+    mockDownloads = [unnumberedEpisode("Monday", null)];
+
+    await renderPicker(createStore());
+
+    await waitFor(() => expect(screen.getByText("Monday")).toBeTruthy());
+  });
+
+  test("keeps them apart from the numbered seasons and the specials", async () => {
+    mockDownloads = [
+      unnumberedEpisode("Monday"),
+      episode(0, "Special"),
+      episode(1, "Pilot"),
+    ];
+    const store = createStore();
+
+    await renderPicker(store);
+    await waitFor(() => expect(screen.getByText("Pilot")).toBeTruthy());
+    expect(screen.queryByText("Monday")).toBeNull();
+
+    await act(() =>
+      store.set(seasonIndexAtom, { [SERIES.Id!]: "Season Unknown" }),
+    );
+    await waitFor(() => expect(screen.getByText("Monday")).toBeTruthy());
+    expect(screen.queryByText("Special")).toBeNull();
+
+    await act(() => store.set(seasonIndexAtom, { [SERIES.Id!]: 0 }));
+    await waitFor(() => expect(screen.getByText("Special")).toBeTruthy());
+    expect(screen.queryByText("Monday")).toBeNull();
+  });
+
+  test("moves to them when the last numbered episode is deleted, and back", async () => {
+    mockDownloads = [episode(1, "Pilot"), unnumberedEpisode("Monday")];
+    const { tree, view } = await renderPicker(createStore());
+    await waitFor(() => expect(screen.getByText("Pilot")).toBeTruthy());
+
+    mockDownloads = [unnumberedEpisode("Monday")];
+    mockRefreshKey++;
+    await view.rerender(tree());
+    await waitFor(() => expect(screen.getByText("Monday")).toBeTruthy());
+
+    mockDownloads = [episode(2, "Return")];
+    mockRefreshKey++;
+    await view.rerender(tree());
+    await waitFor(() => expect(screen.getByText("Return")).toBeTruthy());
+    expect(screen.queryByText("Monday")).toBeNull();
   });
 });
 

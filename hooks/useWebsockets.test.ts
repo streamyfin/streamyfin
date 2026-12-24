@@ -5,7 +5,7 @@ import { useWebSocket } from "./useWebsockets";
 
 // What the hook subscribed to, by message type — the subscription replaces
 // the old lastMessage slot, so the test dispatches through these mockHandlers.
-type Receipt = { receivedInBackground: boolean };
+type Receipt = { Data: unknown; receivedInBackground: boolean };
 type Handler = (data: unknown, message: Receipt) => void;
 const mockHandlers = new Map<string, Handler>();
 /** Background holds taken on the socket and not yet given back. */
@@ -19,6 +19,7 @@ const mockRetain = () => {
     mockHeld -= 1;
   };
 };
+const mockHoldStop = jest.fn();
 const mockRouter = { canGoBack: () => true, back: jest.fn(), push: jest.fn() };
 
 jest.mock("@/hooks/useAppRouter", () => ({
@@ -27,6 +28,7 @@ jest.mock("@/hooks/useAppRouter", () => ({
 }));
 jest.mock("@/providers/WebSocketProvider", () => ({
   useWebSocketContext: () => ({
+    holdStop: mockHoldStop,
     consumePendingStop: () => null,
     retainInBackground: mockRetain,
     subscribe: (type: string, handler: Handler) => {
@@ -38,11 +40,16 @@ jest.mock("@/providers/WebSocketProvider", () => ({
   }),
 }));
 
+/** What the page's stop() records at once, before it renders. */
+let hasStopped = false;
 const props = {
   isPlaying: () => true,
   isPlaybackStopped: false,
+  hasStopped: () => hasStopped,
   togglePlay: jest.fn(),
-  stopPlayback: jest.fn(),
+  stopPlayback: jest.fn(() => {
+    hasStopped = true;
+  }),
   seekPlayback: jest.fn(),
   offline: false,
 };
@@ -50,12 +57,14 @@ const props = {
 // The handlers call props/router mocks only — no React state, no act needed.
 const dispatch = (type: string, data: unknown) =>
   mockHandlers.get(type)?.(data, {
+    Data: data,
     receivedInBackground: AppState.currentState !== "active",
   });
 
 beforeEach(() => {
   mockHandlers.clear();
   mockHeld = 0;
+  hasStopped = false;
   AppState.currentState = "active";
   stubReactNative({ isTV: false });
 });
@@ -221,6 +230,22 @@ test("ordinary GeneralCommand pause still controls the player", async () => {
   expect(props.togglePlay).toHaveBeenCalledTimes(1);
 });
 
+// The film on screen gives way to a play from another client: the Stop sent
+// right after is for the film that opens.
+test.each([
+  ["Playstate", { Command: "Stop" }],
+  ["GeneralCommand", { Name: "Stop" }],
+])("a stopped page keeps a %s Stop for the next player", async (type, data) => {
+  hasStopped = true;
+  await renderHook(() => useWebSocket({ ...props, offline: true }));
+  dispatch(type, data);
+  dispatch("Playstate", { Command: "PlayPause" });
+  expect(mockHoldStop).toHaveBeenCalledTimes(1);
+  expect(mockHoldStop.mock.calls[0][0]).toMatchObject({ Data: data });
+  expect(props.stopPlayback).not.toHaveBeenCalled();
+  expect(mockRouter.back).not.toHaveBeenCalled();
+});
+
 test.each(["Pause", "Unpause"])(
   "two %s frames before a render toggle only once",
   async (Command) => {
@@ -347,6 +372,7 @@ describe("remote control in the background", () => {
     expect(mockHeld).toBe(1);
     dispatch("GeneralCommand", { Name: "Unpause" });
     expect(props.togglePlay).toHaveBeenCalledTimes(1);
+    hasStopped = true;
     await view.rerender(true);
     expect(mockHeld).toBe(0);
     dispatch("Playstate", { Command: "PlayPause" });
