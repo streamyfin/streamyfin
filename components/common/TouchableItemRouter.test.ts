@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { requireOnPlatform } from "@/test-utils/reactNative";
 import { getItemNavigation, itemRouter } from "./TouchableItemRouter";
 
 // Only the two route resolvers are under test, not the pressable around them.
@@ -45,7 +46,7 @@ describe("a playlist's route on a phone", () => {
         "(search)",
       ),
     ).toEqual({
-      pathname: "/[libraryId]",
+      pathname: "/playlist/[libraryId]",
       params: { libraryId: "playlist-1" },
     });
   });
@@ -72,4 +73,23 @@ describe("a playlist's route on a phone", () => {
       params: { playlistId: "playlist-3" },
     });
   });
+});
+
+describe("a playlist's route on TV", () => {
+  test.each(["Video", "Audio"] as const)(
+    "opens a playlist of %s in the library page",
+    (MediaType) => {
+      const navigation = requireOnPlatform({ OS: "android", isTV: true }, () =>
+        require("./TouchableItemRouter").getItemNavigation(
+          { Id: "playlist-1", Type: "Playlist", MediaType },
+          "(search)",
+        ),
+      );
+
+      expect(navigation).toEqual({
+        pathname: "/[libraryId]",
+        params: { libraryId: "playlist-1" },
+      });
+    },
+  );
 });
