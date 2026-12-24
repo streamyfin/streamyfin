@@ -59,6 +59,20 @@ describe("touchedByRequest", () => {
     expect(touched(["seerr", "detail", "movie", 1399])).toBe(false);
   });
 
+  // The issue-target query carries the Seerr server before the media type, so
+  // the existing detail predicate read the base URL as the media type.
+  test("takes the server-scoped issue target for the title asked for", () => {
+    expect(
+      touched(["seerr", "detail", "https://seerr.example", "tv", 1399]),
+    ).toBe(true);
+    expect(
+      touched(["seerr", "detail", "https://seerr.example", "tv", 1400]),
+    ).toBe(false);
+    expect(
+      touched(["seerr", "detail", "https://seerr.example", "movie", 1399]),
+    ).toBe(false);
+  });
+
   test("leaves the rest alone", () => {
     expect(touched(["seerr", "recently_added"])).toBe(false);
     expect(touched(["seerr", "settings", "public", "https://a"])).toBe(false);
@@ -69,6 +83,15 @@ describe("touchedByRequest", () => {
 
   test("takes no title without one", () => {
     expect(touchedByRequest()(["seerr", "detail", "tv", 1399])).toBe(false);
+    expect(
+      touchedByRequest()([
+        "seerr",
+        "detail",
+        "https://seerr.example",
+        "tv",
+        1399,
+      ]),
+    ).toBe(false);
     expect(touchedByRequest()(["seerr", "recent_requests"])).toBe(true);
   });
 });
