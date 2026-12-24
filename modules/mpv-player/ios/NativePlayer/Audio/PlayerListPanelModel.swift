@@ -185,9 +185,10 @@ struct PlayerListPanelModel: Equatable {
 		return .open(list: list.id, around: place(of: index, in: list))
 	}
 
-	/// The rows stay until JS publishes the pane's own.
+	/// The rows stay until JS publishes the pane's own. Once closed, nothing: the panel follows the drag that closes it,
+	/// so a tab that drag began on is still under the finger, and its press lands after.
 	func selectTab(_ id: String) -> PlayerListAction? {
-		guard let list, id != list.id else { return nil }
+		guard isShown, let list, id != list.id else { return nil }
 		return .open(list: id, around: nil)
 	}
 

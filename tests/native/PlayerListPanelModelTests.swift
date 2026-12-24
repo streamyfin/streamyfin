@@ -290,6 +290,17 @@ enum PlayerListPanelModelTests {
 		check(panel.isShown, true, "\(name): opened again")
 	}
 
+	// The drag that closes the panel can start on a tab, which moves with the finger: its press lands after.
+	static func aTabPressedOnceClosedAsksNothing() {
+		let name = "aTabPressedOnceClosedAsksNothing"
+		var panel = model(pane("chapters"))
+		check(panel.close(), .close(list: "chapters"), "\(name): closed")
+		check(panel.selectTab("bookmarks"), nil, "\(name): another pane")
+		panel.apply(nil)
+		panel.apply(pane("chapters"))
+		check(panel.selectTab("bookmarks"), .open(list: "bookmarks", around: nil), "\(name): opened again")
+	}
+
 	static func aListThatDoesNotReorderOnlyRemoves() {
 		let name = "aListThatDoesNotReorderOnlyRemoves"
 		var fixed = model(queue(reorder: false))
@@ -359,6 +370,7 @@ enum PlayerListPanelModelTests {
 		aTabAsksForItsPane()
 		theTabShownAsksNothing()
 		aPaneClosedByHandStaysClosed()
+		aTabPressedOnceClosedAsksNothing()
 		aListThatDoesNotReorderOnlyRemoves()
 		onlyTheCurrentRowShowsProgress()
 		onlyAQueueNamesItsTv()
