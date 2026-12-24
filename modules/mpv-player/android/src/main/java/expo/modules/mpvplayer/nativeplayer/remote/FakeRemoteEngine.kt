@@ -52,6 +52,9 @@ class FakeRemoteEngine(
     private var volume = 0.5
     private var suspended = false
     private var stoppedFromReceiver = false
+    // The TV took the load on its way and names its item, not played yet (simulateBuffering).
+    private var loadingRequest: ReceiverPlayRequest? = null
+    private var buffering = false
 
     // Another sender's media, its title and image: it holds the TV until this engine loads again.
     private var foreignMedia: Pair<String?, String?>? = null
@@ -73,9 +76,12 @@ class FakeRemoteEngine(
             !loaded -> if (cancelLoad != null) RemotePhase.LOADING else RemotePhase.NONE
             current == null -> RemotePhase.ENDED
             stoppedFromReceiver -> RemotePhase.STOPPED
+            buffering -> RemotePhase.LOADING
             paused -> RemotePhase.PAUSED
             else -> RemotePhase.PLAYING
         }
+    // The fake TV stops from its remote only.
+    override val stopRequested: Boolean get() = phase == RemotePhase.STOPPED
     override val reconnecting: Boolean get() = suspended
     override val queueItemIds: List<String> get() = items.map { it.id }
     override val playingIndex: Int get() = if (loaded && current != null && foreignMedia == null) index else -1
@@ -117,10 +123,11 @@ class FakeRemoteEngine(
 
     // The fake has no envelope to carry: its TV plays on as it was.
     override fun useServer(server: ReceiverServer) {}
-    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) =
+    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) =
         onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded))
 
-    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) = runOnMain {
+    // The fake TV has no Cast session to be another one's.
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?, onResult: (CastLoadResult) -> Unit) = runOnMain {
         if (stopped) {
             onResult(CastLoadResult.NotSent(STOPPED_ERROR))
             return@runOnMain
@@ -131,12 +138,15 @@ class FakeRemoteEngine(
         stopTicking()
         loaded = false
         stoppedFromReceiver = false
+        buffering = false
         foreignMedia = null
         pendingResult = onResult
+        loadingRequest = request
         delegate?.onLoadingChanged(true)
         cancelLoad = schedule(PlayerConstants.FAKE_REMOTE_LOAD_MS) {
             cancelLoad = null
             pendingResult = null
+            loadingRequest = null
             items = request.items.map { FakeRemoteItem(it.id.orEmpty(), PlayerConstants.FAKE_REMOTE_ITEM_SEC) }
             delegate?.onLoadingChanged(false)
             if (request.items.firstOrNull()?.id == PlayerConstants.FAKE_REMOTE_FAIL_ID) {
@@ -203,10 +213,27 @@ class FakeRemoteEngine(
         notifyState()
     }
 
+    /** The receiver took the load on its way and buffers its item: the TV names it, and it has not played yet. */
+    fun simulateBuffering() = runOnMain {
+        val request = loadingRequest ?: return@runOnMain
+        val result = pendingResult
+        cancelLoad?.invoke()
+        cancelLoad = null
+        pendingResult = null
+        loadingRequest = null
+        items = request.items.map { FakeRemoteItem(it.id.orEmpty(), PlayerConstants.FAKE_REMOTE_ITEM_SEC) }
+        index = request.startIndex ?: 0
+        loaded = true
+        buffering = true
+        notifyState()
+        result?.invoke(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded))
+    }
+
     /** Stopped from the TV's remote before the end: the item stays where it was, the session holds. */
     fun simulateStoppedFromReceiver() = runOnMain {
         if (!loaded || stopped || current == null) return@runOnMain
         stoppedFromReceiver = true
+        buffering = false
         setPaused(true)
         notifyState()
     }

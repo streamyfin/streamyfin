@@ -95,6 +95,8 @@ enum RemotePlayerProbe {
 		let metadata = MetadataRecord()
 		metadata.title = title
 		metadata.subtitle = "S1 E1, Bench"
+		// The item the TV holds, as every config of ours says: the screen counts only its own item's playback.
+		metadata.itemId = onSession?.currentItemId ?? (ending ? "fake-short" : FakeRemoteEngine.defaultItems.first?.id)
 		let defaults = UserDefaults.standard
 		metadata.artworkUri = defaults.string(forKey: artworkArgument)
 		config.metadata = metadata
@@ -191,6 +193,8 @@ private final class LoggingRemoteEngine: RemoteEngine {
 		set { inner.onStateChanged = newValue }
 	}
 	var phase: RemotePhase { inner.phase }
+	var stopRequested: Bool { inner.stopRequested }
+	var afterFailedLoad: Bool { inner.afterFailedLoad }
 	var reconnecting: Bool { inner.reconnecting }
 	var queueItemIds: [String] { inner.queueItemIds }
 	var playingIndex: Int { inner.playingIndex }
@@ -246,16 +250,25 @@ private final class LoggingRemoteEngine: RemoteEngine {
 
 	// The server's envelope carries the account's token: the log names the request, never the server.
 	func useServer(_ server: ReceiverServer) { inner.useServer(server) }
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		log("load of \(request.items.count) items")
-		inner.load(server: server, request: request) { [log] result in
+		inner.load(server: server, request: request, sessionId: sessionId) { [log] result in
 			log("load answered \(result)")
 			completion(result)
 		}
 	}
-	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void) {
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		log("reload")
-		inner.reloadCurrentItem(server: server, subtitleStreamIndex: subtitleStreamIndex, completion: completion)
+		inner.reloadCurrentItem(
+			server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+			completion: completion
+		)
 	}
 
 	func loadVideo(config: VideoLoadConfig, force: Bool) { inner.loadVideo(config: config, force: force) }

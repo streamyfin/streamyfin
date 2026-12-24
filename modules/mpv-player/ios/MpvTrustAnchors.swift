@@ -143,19 +143,20 @@ final class MpvTrustAnchors {
     /// The CA file to try again with when the server's CAs are no longer `previousAnchors`. A server that cannot be
     /// reached keeps the ones it had: a network drop fails a load just as a changed certificate does. One whose
     /// certificate iOS now refuses loses them.
-    func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> String? {
+    func refreshIfChanged(for url: URL, previousAnchors: [Data]) -> MpvTlsOptions.CaFileResolution? {
         let fresh = resolve(for: url, askingAgain: true)
-        guard let path = fresh.path, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
-        return path
+        guard fresh.path != nil, !fresh.anchors.isEmpty, fresh.anchors != previousAnchors else { return nil }
+        return fresh
     }
 
     /// The same, without holding the caller for the handshake: `completion` runs on `queue`.
     func refreshIfChanged(
-        for url: URL, previousAnchors: [Data], on queue: DispatchQueue, completion: @escaping (String?) -> Void
+        for url: URL, previousAnchors: [Data], on queue: DispatchQueue,
+        completion: @escaping (MpvTlsOptions.CaFileResolution?) -> Void
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let path = self.refreshIfChanged(for: url, previousAnchors: previousAnchors)
-            queue.async { completion(path) }
+            let fresh = self.refreshIfChanged(for: url, previousAnchors: previousAnchors)
+            queue.async { completion(fresh) }
         }
     }
 

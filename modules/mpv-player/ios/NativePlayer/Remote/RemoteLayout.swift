@@ -41,7 +41,8 @@ enum RemoteTopBarEnd: Equatable {
 /// How big the artwork is. Upright and wide, a square: what the rest of the screen leaves once its text is counted
 /// at the font scale asked for, between remoteArtworkMin and remoteArtworkMax (upright, at least
 /// remotePortraitArtworkMaxShare of the width); the artwork gives up its height first, and when nothing fits even at
-/// its minimum, the column scrolls. Couched, the image in its own shape, as
+/// its minimum, the column scrolls. Upright, a poster's box then grows taller than its square, into the height the
+/// rest of the screen leaves. Couched, the image in its own shape, as
 /// large as the left half and the band under the top bar leave it: the text stands beside it, and scrolls there.
 enum RemoteMetrics {
 	/// The height the rest of the screen takes above and below the artwork. Couched, `topBarHeight` is the top bar as
@@ -76,21 +77,40 @@ enum RemoteMetrics {
 
 	/// The artwork's box. `aspectRatio` is the image's width over its height, as JS sends it (artworkAspectRatio);
 	/// couched, an unknown or impossible one gives the square the artwork had before the screen knew shapes, and
-	/// `topBarHeight` is the measured top bar (see chromeHeight).
+	/// `topBarHeight` is the measured top bar (see chromeHeight). Upright, `titlesExtra` is what the titles take past
+	/// their first lines, which chromeHeight does not count.
 	static func artworkBox(
 		layout: RemoteLayout, width: Double, height: Double, fontScale: Double, aspectRatio: Double?,
-		topBarHeight: Double? = nil
+		topBarHeight: Double? = nil, titlesExtra: Double = 0
 	) -> RemoteBox {
+		let shape = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
 		guard layout == .landscape else {
 			let side = artworkHeight(layout: layout, width: width, height: height, fontScale: fontScale)
-			return RemoteBox(width: side, height: side)
+			guard layout == .portrait else { return RemoteBox(width: side, height: side) }
+			// A poster stood in its square, narrower than the column: it grows taller instead, into the height the
+			// rest of the screen and the titles' extra lines leave, never narrower than the square.
+			let room = height - chromeHeight(layout: layout, fontScale: fontScale) - titlesExtra
+			// The square already as tall as that height (a short phone), the extra lines come out of it, whatever the
+			// image's shape, down to the artwork's minimum: kept whole, they pushed the bottom row off the screen.
+			let floor = max(min(side, room), PlayerConstants.remoteArtworkMin)
+			guard let shape else { return RemoteBox(width: side, height: floor) }
+			return RemoteBox(width: side, height: max(floor, min(room, side / shape)))
 		}
-		let ratio = aspectRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1
+		let ratio = shape ?? 1
 		let maxWidth = besideWidth(layout: layout, width: width) ?? 0
 		let maxHeight = max(height - chromeHeight(layout: layout, fontScale: fontScale, topBarHeight: topBarHeight), 0)
 		// Wider than the room's shape, the width binds; otherwise the height does.
 		if maxHeight * ratio > maxWidth { return RemoteBox(width: maxWidth, height: maxWidth / ratio) }
 		return RemoteBox(width: maxHeight * ratio, height: maxHeight)
+	}
+
+	/// The image itself in `box`, scaled to fit: the failure and skip bands lie on it, never past it. An unknown or
+	/// impossible `aspectRatio` fills the box; couched, the box has the image's shape already.
+	static func imageSize(box: RemoteBox, aspectRatio: Double?) -> RemoteBox {
+		guard let ratio = aspectRatio, ratio.isFinite, ratio > 0 else { return box }
+		// Narrower than the box's shape, the height binds; otherwise the width does.
+		if box.width > box.height * ratio { return RemoteBox(width: box.height * ratio, height: box.height) }
+		return RemoteBox(width: box.width, height: box.width / ratio)
 	}
 
 	/// The square artwork's side, upright and wide; couched, the height of the box artworkBox gives a square.
@@ -142,6 +162,24 @@ struct RemoteArrangement: Equatable {
 	let column: [RemoteSlot]
 	let bottom: [RemoteSlot]
 	let spaces: [Int]
+
+	/// The fixed gap above the column's slot `index`: none above the first, the wider one beside the transport.
+	func gapAbove(_ index: Int) -> Double {
+		guard index > 0 else { return 0 }
+		return column[index] == .transport || column[index - 1] == .transport
+			? PlayerConstants.remoteTransportSlotGap : PlayerConstants.remoteSlotGap
+	}
+
+	/// The gaps above the column's slots when the slots, `slots` tall in all, and the fixed gaps outgrow `viewport`:
+	/// the gaps give way, all by the same share, so the column scrolls only once they are gone, and no slot shrinks.
+	/// With room, or before the slots are measured (0), the design's gaps. Twin: fittingGaps in RemoteLayout.kt.
+	func fittingGaps(viewport: Double, slots: Double) -> [Double] {
+		let design = column.indices.map { gapAbove($0) }
+		let total = design.reduce(0, +)
+		guard total > 0 else { return design }
+		let share = min(max((viewport - slots) / total, 0), 1)
+		return design.map { $0 * share }
+	}
 
 	private static let upright: [RemoteSlot] = [.header, .artwork, .titles, .bar, .transport, .bottomRow]
 
