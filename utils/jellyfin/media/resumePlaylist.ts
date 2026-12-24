@@ -7,18 +7,50 @@ import {
 import {
   MPV_USER_AGENT,
   RESUME_PLAYLIST_CACHE_DIR,
+  RESUME_PLAYLIST_STALL_MS,
   RESUME_SEGMENT_TIMEOUT_MS,
 } from "@/constants/Playback";
 
 const SEGMENT_LENGTH_TAG = "#EXTINF:";
 
+/**
+ * mpv used to make these requests: a status it would have been refused with stays
+ * the stream's. As a failed request of the app, a 401 would sign the user out.
+ */
+const ANY_STATUS = { validateStatus: () => true };
+
 const isAddress = (line: string) => line !== "" && !line.startsWith("#");
+
+/**
+ * What a playlist's address answers, or a throw once nothing more comes: mpv then
+ * asks for it itself. A long film's playlist weighs megabytes, so a slow link gets
+ * all the time it needs as long as it moves.
+ */
+const download = async (api: Api, url: string): Promise<string> => {
+  const stalled = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waitForMore = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stalled.abort(), RESUME_PLAYLIST_STALL_MS);
+  };
+  waitForMore();
+  try {
+    const { data, status } = await api.axiosInstance.get<string>(url, {
+      ...ANY_STATUS,
+      responseType: "text",
+      signal: stalled.signal,
+      onDownloadProgress: waitForMore,
+    });
+    if (status !== 200) throw new Error(`Playlist answered ${status}`);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** The lines of a server playlist, every address in it made absolute. */
 const readPlaylist = async (api: Api, url: string): Promise<string[]> => {
-  const { data } = await api.axiosInstance.get<string>(url, {
-    responseType: "text",
-  });
+  const data = await download(api, url);
   return data.split(/\r?\n/).map((line) =>
     isAddress(line)
       ? new URL(line, url).href
@@ -97,6 +129,7 @@ export const localResumePlaylist = async (
     if (media.some((line) => line.startsWith("#EXT-X-MAP"))) {
       await api.axiosInstance
         .get(segment, {
+          ...ANY_STATUS,
           headers: { Range: "bytes=0-0", "User-Agent": MPV_USER_AGENT },
           timeout: RESUME_SEGMENT_TIMEOUT_MS,
         })

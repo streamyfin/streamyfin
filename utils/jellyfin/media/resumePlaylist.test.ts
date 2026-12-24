@@ -1,9 +1,11 @@
+import { RESUME_PLAYLIST_STALL_MS } from "@/constants/Playback";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { localResumePlaylist, streamRequestUrl } from "./resumePlaylist";
 
 const VIDEO = "https://jellyfin.example.com/videos/item-1";
 const MASTER = `${VIDEO}/master.m3u8?ApiKey=SECRET_TOKEN`;
+const MEDIA = `${VIDEO}/main.m3u8?ApiKey=SECRET_TOKEN`;
 const LOCAL = `${CACHE}/resume-playlist/session-1`;
 
 const master = (extra = "") => `#EXTM3U
@@ -25,9 +27,7 @@ const MP4_HEADER = '#EXT-X-MAP:URI="hls1/main/-1.mp4?a=1"\n';
 const serve = (mediaPlaylist: string, masterPlaylist = master()) => {
   const api = makeApi();
   api.mock.onGet(MASTER).reply(200, masterPlaylist);
-  api.mock
-    .onGet(`${VIDEO}/main.m3u8?ApiKey=SECRET_TOKEN`)
-    .reply(200, mediaPlaylist);
+  api.mock.onGet(MEDIA).reply(200, mediaPlaylist);
   api.mock.onGet(/hls1/).reply(206, "G");
   return api;
 };
@@ -67,10 +67,7 @@ describe("localResumePlaylist", () => {
     const api = serve(media());
     await open(api);
 
-    expect(api.mock.history.get.map(({ url }) => url)).toEqual([
-      MASTER,
-      `${VIDEO}/main.m3u8?ApiKey=SECRET_TOKEN`,
-    ]);
+    expect(api.mock.history.get.map(({ url }) => url)).toEqual([MASTER, MEDIA]);
   });
 
   // The header of MP4 segments makes the server convert from the film's start,
@@ -208,6 +205,78 @@ describe("localResumePlaylist", () => {
     api.mock.onGet(MASTER).networkError();
 
     expect(await open(api)).toBeNull();
+  });
+
+  // mpv asks for the same address next and shows its own error. To the app's
+  // requests, a 401 means the session is over, and it signs the user out.
+  describe.each([
+    { what: "master playlist", refused: MASTER, opens: null },
+    { what: "media playlist", refused: MEDIA, opens: null },
+    {
+      what: "MP4 segment",
+      refused: /hls1/,
+      opens: `${LOCAL}/master.m3u8`,
+    },
+  ])("a $what the server refuses", ({ refused, opens }) => {
+    test("is no failed request of the app", async () => {
+      const api = serve(media(3, MP4_HEADER));
+      api.mock.onGet(refused).reply(401);
+      const failed = jest.fn((error) => Promise.reject(error));
+      api.axiosInstance.interceptors.response.use(undefined, failed);
+
+      expect(await open(api)).toBe(opens);
+      expect(failed).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a server that stops answering", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test.each([
+      ["master playlist", MASTER],
+      ["media playlist", MEDIA],
+    ])("on the %s leaves it to the player", async (_, silent) => {
+      const api = serve(media());
+      // The mock knows nothing of a request given up on: it is refused here.
+      api.mock.onGet(silent).reply(
+        ({ signal }) =>
+          new Promise((_, reject) => {
+            signal?.addEventListener?.("abort", () => reject(new Error()));
+          }),
+      );
+      const opened = jest.fn();
+      open(api).then(opened);
+
+      await jest.advanceTimersByTimeAsync(RESUME_PLAYLIST_STALL_MS - 1);
+      expect(opened).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(opened).toHaveBeenCalledWith(null);
+    });
+
+    // A long film's playlist weighs megabytes: given up on a slow link, the
+    // player would have to download it again.
+    test("is not one that sends a long playlist slowly", async () => {
+      const api = serve(media());
+      api.mock.onGet(MEDIA).reply(async (config) => {
+        for (let part = 0; part < 5; part++) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, RESUME_PLAYLIST_STALL_MS - 1),
+          );
+          config.onDownloadProgress?.({
+            loaded: part,
+            bytes: 1,
+            lengthComputable: false,
+          });
+        }
+        return [200, media()];
+      });
+      const opened = jest.fn();
+      open(api).then(opened);
+
+      await jest.advanceTimersByTimeAsync(RESUME_PLAYLIST_STALL_MS * 5);
+      expect(opened).toHaveBeenCalledWith(`${LOCAL}/master.m3u8`);
+    });
   });
 
   test("still starts when the segment asked ahead fails", async () => {

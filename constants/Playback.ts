@@ -122,6 +122,8 @@ export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 
 /** Where a resumed transcode keeps its playlist, under Paths.cache. MpvResumePlaylist.kt empties it. */
 export const RESUME_PLAYLIST_CACHE_DIR = "resume-playlist";
+/** How long reading that playlist goes on with nothing more coming from the server. */
+export const RESUME_PLAYLIST_STALL_MS = 10_000;
 /** How long the player waits for a slow server to convert the segment it resumes at. */
 export const RESUME_SEGMENT_TIMEOUT_MS = 30_000;
 /** mpv's own User-Agent. Jellyfin keeps one conversion per User-Agent, so a request made for mpv needs it. */
