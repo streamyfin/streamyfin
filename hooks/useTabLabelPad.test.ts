@@ -3,7 +3,7 @@ import { createStore, Provider } from "jotai";
 import { createElement, type ReactNode } from "react";
 import { Dimensions, Platform } from "react-native";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { tabLabelsCutWidthsAtom } from "@/utils/atoms/tabBar";
 import { useTabLabelPad } from "./useTabLabelPad";
 
 /** iPadOS 26 and later, as playerPanel.test.ts holds. */
@@ -63,10 +63,15 @@ test("turned upright, the label is itself again", async () => {
   expect(label()).toBe("Accueil");
 });
 
-test("a label cut once stays short", async () => {
-  onDevice(true, 1210, 834);
+test("a label cut at a width stays short there, and only there", async () => {
+  onDevice(true, 1130, 834);
   const label = await home();
-  await act(async () => store.set(tabLabelsCutAtom, true));
+  await act(async () => store.set(tabLabelsCutWidthsAtom, [1130]));
+  expect(label()).toBe("Accueil");
+
+  await act(async () => onDevice(true, 1210, 834));
+  expect(label()).toContain(NBSP);
+  await act(async () => onDevice(true, 1130, 834));
   expect(label()).toBe("Accueil");
 });
 

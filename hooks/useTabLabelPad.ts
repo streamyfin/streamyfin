@@ -1,7 +1,7 @@
 import { useAtomValue } from "jotai";
 import { useWindowDimensions } from "react-native";
 import { PLAYER_PANEL_RESERVE } from "@/constants/PlayerPanel";
-import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { tabLabelsCutWidthsAtom } from "@/utils/atoms/tabBar";
 import { tabsAreCapsule, usePlayerPanelFits } from "@/utils/player/playerPanel";
 import { padTabLabel, tabLabelPad } from "@/utils/tabs/tabLabelPad";
 
@@ -14,7 +14,7 @@ export const useTabLabelPad = (
 ): ((label: string) => string) => {
   const { width } = useWindowDimensions();
   const fits = usePlayerPanelFits();
-  const cut = useAtomValue(tabLabelsCutAtom);
+  const cut = useAtomValue(tabLabelsCutWidthsAtom).includes(width);
   const pad =
     tabsAreCapsule && fits && !cut
       ? tabLabelPad({ barWidth: width - PLAYER_PANEL_RESERVE, labels })

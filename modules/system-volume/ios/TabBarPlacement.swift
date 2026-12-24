@@ -28,8 +28,8 @@ final class TabBarPlacement {
   private var titleObservers: [NSKeyValueObservation] = []
   private var labelsCheck: DispatchWorkItem?
   private var labelsCut = false
-  /// Long enough for JavaScript to fit the labels to a window that just changed: the capsule stays short for good
-  /// once a label is cut, so only a cut that lasts counts.
+  /// Long enough for JavaScript to fit the labels to a window that just changed: the capsule stays short at that
+  /// width once a label is cut, so only a cut that lasts counts.
   private static let labelsSettleDelay = 0.5
 
   func add(_ view: TabBarPlacementView, under found: UITabBarController) {
@@ -77,7 +77,7 @@ final class TabBarPlacement {
     guard #available(iOS 26.0, *) else { return }
     // The labels change with the app's language and the window. At each view too: a tab can bring its own.
     titleObservers = (tabs.tabBar.items ?? []).map { item in
-      item.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.checkLabels() } }
+      item.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.titleChanged() } }
     }
     guard frameObservers.isEmpty else { return }
     // The system gives the bar all of the width again at each change of size.
@@ -103,6 +103,12 @@ final class TabBarPlacement {
     placing = true
     bar.frame = CGRect(x: x, y: bar.frame.minY, width: width, height: bar.frame.height)
     placing = false
+  }
+
+  /// The system widens the label at once and leaves the capsule at the width of the last one, which cuts the word.
+  private func titleChanged() {
+    tabs?.tabBar.setNeedsLayout()
+    checkLabels()
   }
 
   /// The number of spaces around the labels is worked out from measures: should the system change its own, a word

@@ -11,7 +11,7 @@ import {
 import { loadTrack, resetPlayers } from "@/test-utils/miniPlayer";
 import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
 import { audioPanelUpAtom } from "@/utils/atoms/playerPanel";
-import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { tabLabelsCutWidthsAtom } from "@/utils/atoms/tabBar";
 import { writeErrorLog } from "@/utils/log";
 import { MiniPlayerTabContent } from "./MiniPlayerTabContent";
 
@@ -550,7 +550,7 @@ describe("an iPad's tabs, held at the bottom", () => {
     });
   });
 
-  test("fall back to their short labels once one is cut, and say it once", async () => {
+  test("fall back to their short labels at the width one is cut at, and say it once", async () => {
     turnWindow(1210, 834);
     const store = createStore();
     await render(
@@ -567,15 +567,19 @@ describe("an iPad's tabs, held at the bottom", () => {
       });
 
     await report(false);
-    expect(store.get(tabLabelsCutAtom)).toBe(false);
+    expect(store.get(tabLabelsCutWidthsAtom)).toEqual([]);
     expect(writeErrorLog).not.toHaveBeenCalled();
 
     await report(true);
-    expect(store.get(tabLabelsCutAtom)).toBe(true);
+    expect(store.get(tabLabelsCutWidthsAtom)).toEqual([1210]);
     // The short labels fit: the spaces would come back, then the cut.
     await report(false);
-    expect(store.get(tabLabelsCutAtom)).toBe(true);
+    expect(store.get(tabLabelsCutWidthsAtom)).toEqual([1210]);
     expect(writeErrorLog).toHaveBeenCalledTimes(1);
+
+    await act(async () => turnWindow(1130, 834));
+    await report(true);
+    expect(store.get(tabLabelsCutWidthsAtom)).toEqual([1210, 1130]);
   });
 
   test("are the system's own where there is no such view", async () => {

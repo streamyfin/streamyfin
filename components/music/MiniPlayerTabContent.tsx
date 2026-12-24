@@ -27,7 +27,7 @@ import { TabBarPlacement } from "@/modules/system-volume/TabBarPlacement";
 import { TabBottomInset } from "@/modules/system-volume/TabBottomInset";
 import { miniPlayerBottomInsetsAtom } from "@/utils/atoms/miniPlayer";
 import { playerPanelShownAtom } from "@/utils/atoms/playerPanel";
-import { tabLabelsCutAtom } from "@/utils/atoms/tabBar";
+import { tabLabelsCutWidthsAtom } from "@/utils/atoms/tabBar";
 import { writeErrorLog } from "@/utils/log";
 import { miniPlayerPlacement } from "@/utils/miniPlayer/miniPlayerPlacement";
 import { tabsAreCapsule, usePlayerPanelFits } from "@/utils/player/playerPanel";
@@ -109,13 +109,14 @@ const useBoundedWait = (pending: boolean, ms: number) => {
 };
 
 /** Each tab is told: the first one to hear of a cut label speaks for all. */
-const useLabelsFit = () => {
+const useLabelsFit = (width: number) => {
   const store = useStore();
   return ({ nativeEvent: { cut } }: { nativeEvent: { cut: boolean } }) => {
-    if (!cut || store.get(tabLabelsCutAtom)) return;
-    store.set(tabLabelsCutAtom, true);
+    const widths = store.get(tabLabelsCutWidthsAtom);
+    if (!cut || widths.includes(width)) return;
+    store.set(tabLabelsCutWidthsAtom, [...widths, width]);
     writeErrorLog(
-      "A label of the tab capsule was cut, the capsule stays short",
+      `A label of the tab capsule was cut, the capsule stays short in a window ${width} wide`,
     );
   };
 };
@@ -135,7 +136,7 @@ export const MiniPlayerTabContent = phone
       const tabBottomInset = useTabBottomInset(added);
       const { width: windowWidth } = useWindowDimensions();
       const panelFits = usePlayerPanelFits();
-      const onLabelsFit = useLabelsFit();
+      const onLabelsFit = useLabelsFit(windowWidth);
       const placement = miniPlayerPlacement({
         isPad: Platform.OS === "ios" && Platform.isPad,
         width: windowWidth,
