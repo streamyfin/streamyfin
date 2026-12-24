@@ -20,13 +20,14 @@ import type { IntegrationKey } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { CustomHeaderSelector } from "./CustomHeaderSelector";
 import { CustomHeadersSettings } from "./CustomHeadersSettings";
+import { useIsOwnScreen } from "./foundRows";
 import { LocalNetworkSettings } from "./LocalNetworkSettings";
 import { ActionRow } from "./rows/ActionRow";
 import { InfoRow } from "./rows/InfoRow";
 import { RowSeparator } from "./rows/SettingsGroup";
 import { TextRow, type TextRowProps } from "./rows/TextRow";
 import { SeerrSettings } from "./Seerr";
-import { SettingsPage, useIsOwnScreen } from "./SettingsPage";
+import { SettingsPage } from "./SettingsPage";
 
 /** The address the server was added with, and the one the app reaches it at now. */
 const CurrentServer = () => {

@@ -3,22 +3,16 @@
  * finds, set from the results as on their page.
  */
 import { Ionicons } from "@expo/vector-icons";
-import { type ComponentType, Fragment, memo, useMemo } from "react";
+import { type ComponentType, Fragment, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { useRowContext } from "@/hooks/useSettingRow";
-import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { settingRowKey } from "@/utils/settings/layout";
-import { platformFamilyOf, resolveRow } from "@/utils/settings/rowModel";
-import {
-  buildSearchIndex,
-  type PageResults,
-  searchSettings,
-} from "@/utils/settings/search";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useSettingsResults } from "@/hooks/useSettingsSearch";
+import type { PageResults } from "@/utils/settings/search";
 import type { PageId } from "@/utils/settings/types";
 import { LogsSettingsPage } from "./AdvancedPages";
 import { AudiobooksSettingsPage } from "./AudiobooksSettingsPage";
 import { IntegrationsSettingsPage } from "./ConnectionPages";
+import { FoundRowsContext } from "./foundRows";
 import {
   DownloadsSettingsPage,
   HomeSettingsPage,
@@ -27,7 +21,7 @@ import {
 import { RowText } from "./rows/RowFrame";
 import { ResultLink } from "./rows/SearchResult";
 import { RowSeparator, SettingsGroup } from "./rows/SettingsGroup";
-import { FoundRowsContext, SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "./SettingsPage";
 import {
   AudioSubtitlesSettingsPage,
   GesturesSettingsPage,
@@ -118,8 +112,8 @@ const ResultsOfPage = ({ page, entries }: PageResults) => {
 };
 
 /**
- * The rows found, in one card. A row its page would hide now is not one of
- * them. Memoized: a letter typed draws the field, not the rows, until it rests.
+ * The rows found, in one card. Memoized: a letter typed draws the field, not
+ * the rows, until it rests.
  */
 export const SettingsSearchResults = memo(function SettingsSearchResults({
   query,
@@ -130,27 +124,7 @@ export const SettingsSearchResults = memo(function SettingsSearchResults({
   readonly hiddenPages: ReadonlySet<PageId>;
 }) {
   const { t } = useTranslation();
-  const { available: syncPlay } = useSyncPlay();
-  // No row hides on the server's version, which only a profile page knows.
-  const context = useRowContext({ syncPlay, serverVersion: null });
-  const platform = platformFamilyOf(Platform);
-  // `t` changes with the language, and the index with it.
-  const index = useMemo(() => buildSearchIndex(t, platform), [t, platform]);
-  const results = useMemo(
-    () =>
-      searchSettings(
-        index.filter(({ row, page }) => {
-          const key = settingRowKey(row);
-          return (
-            !hiddenPages.has(page) &&
-            (key === null || resolveRow(key, context).visible)
-          );
-        }),
-        query,
-      ),
-    [index, context, hiddenPages, query],
-  );
-  const count = results.reduce((sum, { entries }) => sum + entries.length, 0);
+  const { results, count } = useSettingsResults(query, hiddenPages);
 
   if (count === 0) {
     return (

@@ -9,10 +9,11 @@ import { useAutoBitrateMeasure } from "@/hooks/useAutoBitrateMeasure";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { lastMeasureLabel } from "@/utils/autoBitrateLabels";
 import { CastReceiverSettings } from "./CastReceiverSettings";
+import { useIsOwnScreen } from "./foundRows";
 import { RemotePlaybackQualitySettings } from "./RemotePlaybackQualitySettings";
 import { ActionRow } from "./rows/ActionRow";
 import { InfoRow } from "./rows/InfoRow";
-import { SettingsPage, useIsOwnScreen } from "./SettingsPage";
+import { SettingsPage } from "./SettingsPage";
 import { SubtitlePreview } from "./SubtitlePreview";
 import {
   bitrateChoices,

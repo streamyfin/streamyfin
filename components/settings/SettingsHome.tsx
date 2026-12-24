@@ -1,19 +1,16 @@
 import type { Ionicons } from "@expo/vector-icons";
-import { type ComponentProps, useEffect, useState } from "react";
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
-import {
-  SETTINGS_GROUP_GAP,
-  SETTINGS_SEARCH_DEBOUNCE_MS,
-} from "@/constants/Settings";
+import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSettingsQuery } from "@/hooks/useSettingsSearch";
 import { pagesFor, SETTINGS_LAYOUT } from "@/utils/settings/layout";
 import { settingsPageRoute } from "@/utils/settings/routes";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
-import { isSearchable } from "@/utils/settings/search";
 import type { PageId } from "@/utils/settings/types";
 import { ResetAllRow } from "./ResetSettings";
 import { LinkRow } from "./rows/LinkRow";
@@ -67,14 +64,7 @@ export const SettingsHome = () => {
 
   useDismissKeyboardOnLeave();
   const keyboardHeight = useAndroidKeyboardHeight();
-  const [text, setText] = useState("");
-  const [query, setQuery] = useState("");
-  useEffect(() => {
-    const rest = setTimeout(() => setQuery(text), SETTINGS_SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(rest);
-  }, [text]);
-  // The field as it is now counts too: cleared, the pages are back at once.
-  const searching = isSearchable(text) && isSearchable(query);
+  const { text, setText, query, searching } = useSettingsQuery();
 
   return (
     <ScrollView

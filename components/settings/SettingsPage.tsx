@@ -1,6 +1,5 @@
 import {
   type ComponentType,
-  createContext,
   Fragment,
   type ReactNode,
   useContext,
@@ -25,8 +24,8 @@ import { shownGroups, writesToProfile } from "@/utils/settings/pages";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import { isResettable } from "@/utils/settings/reset";
 import { platformFamilyOf, resolveRow } from "@/utils/settings/rowModel";
-import type { SearchEntry } from "@/utils/settings/search";
 import type { CustomControl, PageId, SettingKey } from "@/utils/settings/types";
+import { FoundRowsContext } from "./foundRows";
 import { ResetPageLink } from "./ResetSettings";
 import type { OptionSources } from "./rows/options";
 import { ChangedDot, RowChangedContext } from "./rows/RowFrame";
@@ -72,20 +71,6 @@ const pieceNameOf = (row: string): CustomControl | KeylessRowId =>
   customOf(row) ?? (row as KeylessRowId);
 
 const drawsOwnGroup = (row: string): boolean => OWN_GROUP.has(pieceNameOf(row));
-
-/**
- * What the search found on a page. A page drawn under it gives those rows
- * alone, in that order and without its groups: the same rows, with what the
- * page hands them, so a result sets a setting the way its page does. A piece
- * drawn by hand gives a link to the page instead.
- */
-export const FoundRowsContext = createContext<readonly SearchEntry[] | null>(
-  null,
-);
-
-/** False while the page only gives its rows to the search, on the settings home. */
-export const useIsOwnScreen = (): boolean =>
-  useContext(FoundRowsContext) === null;
 
 type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 
