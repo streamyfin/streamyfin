@@ -79,3 +79,10 @@ export const BACKGROUND_IMAGE_TRANSITION: ImageTransition = {
   duration: BACKGROUND_IMAGE_TRANSITION_DURATION,
   skipOnCacheHit: "all",
 };
+
+// The Seerr slideshow on Android, as React Native's own Image did it there: an
+// image from the network or the disk fades in, one still in memory shows at once.
+export const SLIDESHOW_IMAGE_TRANSITION: ImageTransition = {
+  duration: BACKGROUND_IMAGE_TRANSITION_DURATION,
+  skipOnCacheHit: "memory",
+};

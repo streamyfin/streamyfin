@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 import { BackgroundDownloader } from "@/modules";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImage } from "@/utils/getItemImage";
 import { liveActivityPosterFileName } from "./utils";
 
@@ -31,16 +32,11 @@ function getActivityText(item: BaseItemDto): {
   subtitle: string;
 } {
   if (item.Type === "Episode") {
-    const season = item.ParentIndexNumber
-      ? String(item.ParentIndexNumber).padStart(2, "0")
-      : "??";
-    const episode = item.IndexNumber
-      ? String(item.IndexNumber).padStart(2, "0")
-      : "??";
-
     return {
       title: item.SeriesName || item.Name || "",
-      subtitle: `S${season}E${episode}${item.Name ? ` · ${item.Name}` : ""}`,
+      subtitle: [episodeCode(item, "", 2), item.Name]
+        .filter(Boolean)
+        .join(" · "),
     };
   }
 

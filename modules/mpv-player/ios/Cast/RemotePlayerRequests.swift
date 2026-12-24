@@ -7,26 +7,35 @@ import Foundation
 final class RemotePlayerRequests {
   static let shared = RemotePlayerRequests()
 
+  /// Seconds on CLOCK_MONOTONIC, which on Darwin counts sleep: a request kept while the phone slept is as old as it
+  /// looks.
+  private let clock: () -> TimeInterval
   private let lock = NSLock()
-  private var pending = false
+  private var requestedAt: TimeInterval?
   private var listener: (() -> Void)?
   private var listenerId = 0
+
+  init(clock: @escaping () -> TimeInterval = { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9 }) {
+    self.clock = clock
+  }
 
   func request() {
     // Kept before it is announced: the listener's own consume() finds it.
     lock.lock()
-    pending = true
+    requestedAt = clock()
     let heard = listener
     lock.unlock()
     heard?()
   }
 
-  func consume() -> Bool {
+  /// How long ago the kept request was made, in ms, once; nil when none is kept. JS counts its wait from the
+  /// request: one kept while no JS listened has waited already.
+  func consume() -> Double? {
     lock.lock()
     defer { lock.unlock() }
-    let kept = pending
-    pending = false
-    return kept
+    guard let at = requestedAt else { return nil }
+    requestedAt = nil
+    return max(0, (clock() - at) * 1000)
   }
 
   /// The module of the JS instance in place; the remover leaves a later module's listener alone.

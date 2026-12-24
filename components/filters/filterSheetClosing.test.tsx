@@ -61,6 +61,7 @@ const nextFrame = () =>
 const sheetClosed = () =>
   act(async () => {
     mockSheet.props?.onChange?.(-1, 0, 0);
+    mockSheet.props?.onDismiss?.();
     await nextFrame();
   });
 

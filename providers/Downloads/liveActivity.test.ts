@@ -88,3 +88,44 @@ describe("the poster staged for the download Live Activity", () => {
     },
   );
 });
+
+describe("the subtitle of the download Live Activity", () => {
+  const episode: BaseItemDto = {
+    Id: "episode-1",
+    Type: "Episode",
+    Name: "Pilot",
+    SeriesName: "Lost",
+  };
+
+  // An episode of a "Season Unknown" read "S??E1100", and a special "S??E01".
+  test.each([
+    ["both numbers", 1, 5, "S01E05 · Pilot"],
+    ["no season", undefined, 1100, "E1100 · Pilot"],
+    ["a null season", null, 1100, "E1100 · Pilot"],
+    ["a special", 0, 1, "S00E01 · Pilot"],
+    ["an episode 0", 1, 0, "S01E00 · Pilot"],
+    ["no number", 1, undefined, "Pilot"],
+    ["a null number", 1, null, "Pilot"],
+  ])(
+    "names an episode with %s",
+    async (_label, ParentIndexNumber, IndexNumber, subtitle) => {
+      const metadata = await stage({
+        ...episode,
+        ParentIndexNumber,
+        IndexNumber,
+      });
+
+      expect(metadata).toMatchObject({ title: "Lost", subtitle });
+    },
+  );
+
+  test("is the code alone when the episode has no name", async () => {
+    const metadata = await stage({
+      ...episode,
+      Name: undefined,
+      IndexNumber: 1100,
+    });
+
+    expect(metadata?.subtitle).toBe("E1100");
+  });
+});

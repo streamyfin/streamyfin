@@ -9,7 +9,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -87,6 +87,7 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
   isPlaceholderTick,
@@ -1133,16 +1134,7 @@ export default function DirectPlayerPage() {
     };
   }, [itemId, item?.Id, stream?.sessionId, mediaSourceId]);
 
-  // Stop before the screen is removed, whichever way it is left: stop()
-  // destroys the decoder, which has to happen before the next screen mounts.
-  // Expo Router 58 removed `beforeRemove`, so the removal is held long enough
-  // to stop, then let through.
-  const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving, ({ repeat }) => {
-    stopRef.current();
-    setLeaving(true);
-    repeat();
-  });
+  const isUnderNextFilm = useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
@@ -1586,6 +1578,7 @@ export default function DirectPlayerPage() {
   useWebSocket({
     isPlaying: () => isPlayingRef.current,
     isPlaybackStopped,
+    hasStopped: () => isPlaybackStoppedRef.current,
     togglePlay: togglePlay,
     stopPlayback: stop,
     offline,
@@ -2221,6 +2214,7 @@ export default function DirectPlayerPage() {
       >
         <VideoProvider
           getSubtitleDelay={getSubtitleDelay}
+          getSessionPositionTicks={getSessionPositionTicks}
           onTvSubtitleSelect={
             Platform.isTV ? handleTvSubtitleSelection : undefined
           }
@@ -2345,6 +2339,7 @@ export default function DirectPlayerPage() {
             {isMounted === true &&
               item &&
               !isPipMode &&
+              !isUnderNextFilm &&
               (Platform.isTV ? (
                 <TVControls
                   mediaSource={trackMediaSource}
