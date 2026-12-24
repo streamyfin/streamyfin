@@ -60,6 +60,12 @@ export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;
 // so the card never shows an ETA that contradicts its displayed speed.
 export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;
 
+// Height of the poster staged for the iOS download Live Activity, in points, so the pixels asked
+// for follow the screen. iOS draws a grey box in place of an image taller than 192 points, 384
+// pixels at 2x and 576 at 3x by its log, however small it is drawn. 150 stays under that once
+// rounded up to the next IMAGE_SIZE_STEP_PX, and is sharp at the 90 points it is drawn at.
+export const DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT = 150;
+
 // Storage keys of the downloads store (providers/Downloads/store). Each record and each request
 // has a key of its own, the prefix followed by its id, so a change writes that one entry instead
 // of every download.

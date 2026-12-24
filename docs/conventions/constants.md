@@ -27,7 +27,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 
 | File | Holds |
 | --- | --- |
-| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height) |
+| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height, the image transitions) |
 | `constants/Keyboard.ts` | What the app passes to the keyboard: the start of the id that keeps the toolbar away from an iOS number pad |
 | `constants/Colors.ts` | Colour tokens |
 | `constants/MediaTypes.ts` | Media type unions |
@@ -35,7 +35,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/TVSizes.ts` | TV poster sizes, gaps, padding, animation timings, how close to the end a growing grid asks for more, where Android TV's top tab bar ends |
 | `constants/TVLaunch.ts` | Android TV launch background color, logo dp size and asset path shared by `plugins/withAndroidTVLaunchBackground.ts` and `components/tv/TVLaunchCover.tsx` |
 | `constants/TVTypography.ts` | TV type scale and the `useScaledTVTypography` hook |
-| `constants/TVSheet.ts` | How TV sheets come in: backdrop fade, slide, and the delays before their cards mount and take focus |
+| `constants/TVSheet.ts` | How TV sheets come in: backdrop fade, slide, the delays before their cards mount and take focus, and the delay before the page takes the focus back |
 | `constants/TVPosterSizes.ts` | TV poster size keys |
 | `constants/TVDetailLayout.ts` | A TV detail page's layout shares of the window: the poster beside the header, the overview's widest, the header's lowest, which the loading skeleton reads too |
 | `constants/LiveTVGuide.ts` | The phone's Live TV guide: an hour's width, the channel column, and how far before a program's end its pinned title stops |
@@ -62,7 +62,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/Cast.ts` | Official Jellyfin Cast receiver: its session client name, the name it gets for a TV whose own name it cannot take, the bitrate cap it is sent when the user picked none and the Auto ceiling of the Chromecast stick, how many receivers the remote quality settings remember, how many items one message hands it, how long a cast waits for the TV to start, how long it may stay idle between two items, how long Continue here waits for its status and for the item lookup, how long a Play waits for a connection, how long a send to a TV that just connected waits for its session, how long a Change waits for the next TV and keeps the TV left as the way back, how many times its channel is tried, the window and waits used to tell a stopped receiver from a live one, the music queue's progress tick, end margin and start failure window, the marker the output sheet puts a receiver's name at, and the error the native engines report when the receiver stops on a playback error. The load wait, the next item wait, the queue page, the cap and that error have native mirrors (`CastEngineConstants`, `ReceiverProtocol`) that `constants/Cast.test.ts` pins |
 | `constants/RemotePlayer.ts` | The remote player's colors: the active color, the CIELAB tones of the background's tint at the top and below, the chroma under which an artwork's color gives the neutral, the neutral itself, how long a new tint fades in, and the shapes its image is sized to before it loads, with the widest an episode's wide image is drawn on a phone and the native layout's largest artwork box, upright a share of the width, that the image is asked at. The accent, the neutral, the fade and the artwork box have native mirrors (`PlayerConstants`, Kotlin and Swift) that `constants/RemotePlayer.test.ts` pins |
 | `constants/CastCrew.ts` | Cast and crew on item detail pages: how many actors the TV text line and the TV cast cards show, and how many get a "more movies with" row. |
-| `constants/Downloads.ts` | Downloads: sizing units and overhead, sidecar and `.part` naming suffixes, failure toast and card removal timings, offline progress sync storage key and timeout, the thresholds and read limits that prove a finished file cut short, speed averaging/stall thresholds and sanity cap, ETA smoothing, and the storage keys of the store of requests and records, of the database before it, and of what is known of its carry-over |
+| `constants/Downloads.ts` | Downloads: sizing units and overhead, sidecar and `.part` naming suffixes, failure toast and card removal timings, offline progress sync storage key and timeout, the thresholds and read limits that prove a finished file cut short, speed averaging/stall thresholds and sanity cap, ETA smoothing, the storage keys of the store of requests and records, of the database before it and of what is known of its carry-over, and the Live Activity poster height |
 
 Add a new domain file when a group grows its own identity (playback, downloads,
 networking). Do not let `Values.ts` become the place where everything lands.
