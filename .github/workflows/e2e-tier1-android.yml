@@ -51,6 +51,7 @@ jobs:
               - 'components/JellyfinCastSwitchCarry.tsx'
               - 'components/PlayButton.tsx'
               - 'components/music/MiniPlayerProgress.tsx'
+              - 'components/player/PlayerPanelController.tsx'
               - 'hooks/useMiniPlayerSource.ts'
               - 'utils/miniPlayer/miniPlayerSource.ts'
               - 'providers/MusicPlayerProvider.tsx'
