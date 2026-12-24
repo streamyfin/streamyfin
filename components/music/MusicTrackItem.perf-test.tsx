@@ -45,6 +45,22 @@ jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({ book: null, chapters: [] }),
   useAudiobookProgress: () => ({ position: 0, duration: 0, chapterIndex: -1 }),
 }));
+// The video player is native; the bar only takes this from it. One function for
+// every render, as the provider's: a new one each time would redraw the bar.
+jest.mock("@/providers/NativePlayerProvider", () => {
+  const closePictureInPicture = async () => {};
+  return { useNativePlayer: () => ({ closePictureInPicture }) };
+});
+// The bar's tint is read from the artwork by a native module.
+jest.mock("react-native-image-colors", () => ({
+  getColors: async () => ({
+    platform: "ios",
+    background: "#123456",
+    primary: "#3366CC",
+    secondary: "#654321",
+    detail: "#765432",
+  }),
+}));
 
 jest.mock(
   "@/hooks/useNetworkStatus",
@@ -113,7 +129,8 @@ describe("MusicPlayer Performance", () => {
       beforeEach: resetRun,
       scenario: async () => {
         await act(async () => player?.playQueue(sampleTracks, 0));
-        await screen.findAllByText("Track 0");
+        // Its row and the bar, which must be there to be measured.
+        expect(await screen.findAllByText("Track 0")).toHaveLength(2);
         await act(async () => emitPlaying(mockAudio));
         for (let i = 1; i <= 30; i++) {
           await act(async () => emitProgress(mockAudio, i));
