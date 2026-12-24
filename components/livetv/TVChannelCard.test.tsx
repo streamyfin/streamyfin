@@ -43,7 +43,7 @@ describe("TVChannelCard", () => {
   });
 
   test("shows the channel number, not an untagged URL, without a logo", async () => {
-    const { root } = await render(
+    const { root, getByText } = await render(
       <TVChannelCard
         api={api}
         onPress={jest.fn()}
@@ -52,5 +52,6 @@ describe("TVChannelCard", () => {
     );
 
     expect(imageIds(root)).toEqual([]);
+    expect(getByText("live_tv.channel_number")).toBeTruthy();
   });
 });

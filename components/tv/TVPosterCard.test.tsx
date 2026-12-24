@@ -292,3 +292,17 @@ describe("the bullet between the episode number and the text after it", () => {
     },
   );
 });
+
+test("a playlist counts its tracks in the user's language", async () => {
+  await render(
+    <TVPosterCard
+      item={{ Id: "p1", Name: "Road trip", Type: "Playlist", ChildCount: 3 }}
+      orientation='vertical'
+      imageUrlGetter={() => undefined}
+      width={200}
+      onPress={() => {}}
+    />,
+  );
+
+  expect(screen.getByText("music.track_count")).toBeTruthy();
+});

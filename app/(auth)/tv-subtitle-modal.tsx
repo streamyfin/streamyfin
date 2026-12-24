@@ -35,7 +35,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { deferToMicrotask } from "@/utils/deferToMicrotask";
 import { subtitleSearchErrorMessage } from "@/utils/jellyfin/subtitleSearchAccess";
-import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
+import { commonSubtitleLanguages } from "@/utils/opensubtitles/api";
 import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
@@ -782,8 +782,8 @@ export default function TVSubtitleModal() {
   );
 
   const displayLanguages = useMemo(
-    () => COMMON_SUBTITLE_LANGUAGES.slice(0, 16),
-    [],
+    () => commonSubtitleLanguages(t).slice(0, 16),
+    [t],
   );
 
   const trackOptions = useMemo(() => {

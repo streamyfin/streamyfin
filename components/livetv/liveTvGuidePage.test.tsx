@@ -111,6 +111,7 @@ describe("LiveTvGuidePage", () => {
     await act(async () => store.set(apiAtom, api));
 
     await waitFor(() => expect(screen.getByText("Evening News")).toBeTruthy());
+    expect(screen.getByText("live_tv.page")).toBeTruthy();
     expect(api.mock.history.get).toHaveLength(1);
     expect(api.mock.history.get[0].url).toContain("userId=user-1");
     expect(api.mock.history.post).toHaveLength(1);

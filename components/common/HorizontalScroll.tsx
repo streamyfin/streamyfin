@@ -1,5 +1,6 @@
 import { FlashList, type FlashListProps } from "@shopify/flash-list";
 import React, { useImperativeHandle, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { View, type ViewStyle } from "react-native";
 import { Text } from "./Text";
 
@@ -25,6 +26,7 @@ export const HorizontalScroll = <T,>(
     ref?: React.ForwardedRef<HorizontalScrollRef>;
   },
 ) => {
+  const { t } = useTranslation();
   const {
     data = [],
     keyExtractor,
@@ -82,7 +84,7 @@ export const HorizontalScroll = <T,>(
         ListEmptyComponent={() => (
           <View className='flex-1 justify-center items-center'>
             <Text className='text-center text-gray-500'>
-              {noItemsText || "No data available"}
+              {noItemsText || t("common.no_data")}
             </Text>
           </View>
         )}

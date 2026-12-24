@@ -235,11 +235,11 @@ export default function SuggestionsScreen() {
       (latestError as Error | undefined)?.message ||
       (recentlyPlayedError as Error | undefined)?.message ||
       (frequentError as Error | undefined)?.message ||
-      "Unknown error";
+      t("common.unknown_error");
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
         <Text className='text-neutral-500 text-center'>
-          Failed to load music: {msg}
+          {t("music.failed_to_load", { error: msg })}
         </Text>
       </View>
     );

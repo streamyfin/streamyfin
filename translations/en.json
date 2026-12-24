@@ -1101,8 +1101,12 @@
       "UnknownAudioStreamInfo": "Unknown audio stream",
       "DirectPlayError": "Direct play error",
       "VideoRangeTypeNotSupported": "HDR not supported",
-      "VideoCodecTagNotSupported": "Video codec tag not supported"
-    }
+      "VideoCodecTagNotSupported": "Video codec tag not supported",
+      "StreamCountExceedsLimit": "Stream count exceeds limit",
+      "VideoRotationNotSupported": "Video rotation not supported"
+    },
+    "playback_channel_name": "Video playback",
+    "playback_channel_description": "Controls for the video that is playing"
   },
   "chapters": {
     "title": "Chapters",
@@ -1509,7 +1513,8 @@
     "unknown_artist": "Unknown artist",
     "failed_to_load": "Failed to load music: {{error}}",
     "failed_to_load_artists": "Failed to load artists: {{error}}",
-    "failed_to_load_playlists": "Failed to load playlists: {{error}}"
+    "failed_to_load_playlists": "Failed to load playlists: {{error}}",
+    "track_count": "{{count}} tracks"
   },
   "audiobooks": {
     "title": "Audiobooks",

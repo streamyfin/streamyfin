@@ -6,7 +6,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
-import type { TFunction } from "i18next";
+import i18next, { type TFunction } from "i18next";
 import { Platform } from "react-native";
 import type { Bitrate } from "@/constants/Playback";
 import type {
@@ -60,7 +60,7 @@ import {
 } from "@/utils/jellyfin/subtitleUtils";
 import { type TrackTags, trackMenuText } from "@/utils/jellyfin/trackLabel";
 import { logAndCaptureError } from "@/utils/log";
-import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
+import { commonSubtitleLanguages } from "@/utils/opensubtitles/api";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import { SEGMENT_SKIP_KEY, SEGMENT_SKIPPED_KEY } from "@/utils/segments";
 import {
@@ -296,7 +296,7 @@ export const buildTrickplayDescriptor = (
 
 /**
  * ISO 639-2/T → /B. Jellyfin's CultureDto.ThreeLetterISOLanguageName carries
- * .NET-style /T codes ("fra", "deu"), while COMMON_SUBTITLE_LANGUAGES and the
+ * .NET-style /T codes ("fra", "deu"), while the search languages and the
  * OpenSubtitles 3→2 mapping use /B codes ("fre", "ger") — an unmapped /T code
  * matches neither the picker nor the fallback search. ron maps to the app
  * list's existing "rom" entry rather than the standard "rum".
@@ -325,11 +325,11 @@ const ISO_639_2_T_TO_B: Record<string, string> = {
 };
 
 /** The subtitle search's languages, and the one it starts on: the user's subtitle language, else English. */
-export const subtitleSearchLanguageOptions = (settings: Settings) => ({
-  subtitleSearchLanguages: COMMON_SUBTITLE_LANGUAGES.map((l) => ({
-    code: l.code,
-    name: l.name,
-  })),
+export const subtitleSearchLanguageOptions = (
+  settings: Settings,
+  t: TFunction,
+) => ({
+  subtitleSearchLanguages: commonSubtitleLanguages(t),
   subtitleSearchDefaultLanguage: (() => {
     const raw =
       settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName?.toLowerCase();
@@ -836,7 +836,7 @@ export async function buildNativePlayerConfig(params: {
       // Server search needs connectivity; the OpenSubtitles fallback needs
       // the network either way — offline sessions hide the entry.
       subtitleSearchEnabled: !offline && !!api,
-      ...subtitleSearchLanguageOptions(settings),
+      ...subtitleSearchLanguageOptions(settings, i18next.t),
       strings,
       allowCast: castAllowed,
       outputPickerStrings: castAllowed ? params.outputPickerStrings : undefined,

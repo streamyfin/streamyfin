@@ -29,7 +29,8 @@ export const SubtitleTrackSelector: React.FC<Props> = ({
         selectedIndex: selected ?? SUBTITLES_OFF,
         offLabel: t("item_card.none"),
         isTranscoding: Boolean(source?.TranscodingUrl),
-        formatLabel: (s) => s.DisplayTitle || `Subtitle Stream ${s.Index}`,
+        formatLabel: (s) =>
+          s.DisplayTitle || t("common.track_number", { number: s.Index }),
       }),
     [source, selected, t],
   );

@@ -5,7 +5,6 @@ import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { defaultValues } from "@/utils/atoms/settings";
 import { buildMetadata } from "@/utils/nativePlayer/buildNativePlayerConfig";
-import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
 import {
   buildReducedRemotePlayerConfig,
   buildRemotePlayerConfig,
@@ -113,9 +112,11 @@ test("the search offers the languages and starts on the user's subtitle language
     }),
   ).ui;
 
-  expect(ui.subtitleSearchLanguages).toEqual(
-    COMMON_SUBTITLE_LANGUAGES.map(({ code, name }) => ({ code, name })),
-  );
+  expect(ui.subtitleSearchLanguages).toHaveLength(32);
+  expect(ui.subtitleSearchLanguages).toContainEqual({
+    code: "fre",
+    name: "languages.fre",
+  });
   expect(ui.subtitleSearchDefaultLanguage).toBe("fre");
 });
 

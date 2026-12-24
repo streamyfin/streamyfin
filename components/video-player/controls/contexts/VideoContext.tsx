@@ -242,7 +242,7 @@ export const VideoProvider: React.FC<{
           const audio: Track[] = [
             {
               name: tagOriginalAudioTrack(
-                audioDisplayTitle(downloadedTrack) || "Audio",
+                audioDisplayTitle(downloadedTrack) || t("common.audio"),
                 downloadedTrack,
                 originalAudioLabel,
               ),
@@ -262,11 +262,11 @@ export const VideoProvider: React.FC<{
 
         // A transcoded download carries only text subs; an image sub chosen at
         // download time was burned into the video and is inert — the builder
-        // returns it as the sole row rather than advertising "Disable" and
+        // returns it as the sole row rather than advertising "None" and
         // alternatives that cannot affect pixels.
         const subs: Track[] = buildSubtitleMenu(allSubs, {
           selectedIndex: currentSubtitleIndex,
-          offLabel: "Disable",
+          offLabel: t("common.none"),
           isTranscoding: false,
           offline: true,
           offlineTranscoded: {
@@ -274,7 +274,7 @@ export const VideoProvider: React.FC<{
           },
           burnedInLabel: (subtitle) =>
             t("player.menu.subtitle_burned_in", { subtitle }),
-          formatLabel: (s) => s.DisplayTitle || "Unknown",
+          formatLabel: (s) => s.DisplayTitle || t("common.unknown"),
         }).map((row) => ({
           name: row.label,
           index: row.index,
@@ -319,12 +319,12 @@ export const VideoProvider: React.FC<{
       // embedded subs (#954/#1690/#618/#1467/#976/#1451).
       const subs: Track[] = buildSubtitleMenu(allSubs, {
         selectedIndex: currentSubtitleIndex,
-        offLabel: "Disable",
+        offLabel: t("common.none"),
         isTranscoding,
         offline,
         // TV is the only surface that can download a sidecar mid-playback.
         localSubs: Platform.isTV ? localSubFiles : undefined,
-        formatLabel: (s) => s.DisplayTitle || "Unknown",
+        formatLabel: (s) => s.DisplayTitle || t("common.unknown"),
       }).map((row) => ({
         name: row.label,
         index: row.index,

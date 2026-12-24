@@ -330,7 +330,8 @@ export function useDownloadOperations({
           );
         }
         toast.error(t("home.downloads.toasts.failed_to_start_download"), {
-          description: error instanceof Error ? error.message : "Unknown error",
+          description:
+            error instanceof Error ? error.message : t("common.unknown_error"),
         });
         throw error;
       } finally {

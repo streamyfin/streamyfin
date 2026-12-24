@@ -1,6 +1,7 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Animated, Pressable, StyleSheet, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -28,6 +29,7 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
   hasTVPreferredFocus = false,
   disabled = false,
 }) => {
+  const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({
@@ -123,7 +125,7 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
               },
             ]}
           >
-            Ch. {channel.ChannelNumber}
+            {t("live_tv.channel_number", { number: channel.ChannelNumber })}
           </Text>
         )}
       </Animated.View>

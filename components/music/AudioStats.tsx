@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Badge } from "@/components/Badge";
 import { formatBitrate } from "@/utils/bitrate";
@@ -27,6 +28,7 @@ interface Props {
  * until the server has described the file.
  */
 export const AudioStats: React.FC<Props> = ({ mediaSource, isTranscoding }) => {
+  const { t } = useTranslation();
   const audioStream = mediaSource?.MediaStreams?.find(
     (stream) => stream.Type === "Audio",
   );
@@ -44,7 +46,11 @@ export const AudioStats: React.FC<Props> = ({ mediaSource, isTranscoding }) => {
       {codec && <Badge variant='gray' text={codec} />}
       <Badge
         variant='gray'
-        text={isTranscoding ? "Transcoding" : "Direct"}
+        text={t(
+          isTranscoding
+            ? "home.downloads.transcoding"
+            : "player.technical_info.direct",
+        )}
         iconLeft={
           <Ionicons
             name={isTranscoding ? "swap-horizontal" : "play"}

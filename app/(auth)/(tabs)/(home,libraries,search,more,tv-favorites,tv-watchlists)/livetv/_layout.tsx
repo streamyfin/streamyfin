@@ -1,5 +1,6 @@
 import { Slot, Stack } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 
 // Opens on Programs. Expo Router 58 dropped initialRouteName; without an
@@ -7,6 +8,7 @@ import { Platform } from "react-native";
 export const unstable_settings = { anchor: "programs" };
 
 const Layout = () => {
+  const { t } = useTranslation();
   // On TV, skip the Material Top Tab Navigator and render children directly
   // The TV version handles its own tab navigation internally
   if (Platform.isTV) {
@@ -20,7 +22,7 @@ const Layout = () => {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Live TV" }} />
+      <Stack.Screen options={{ title: t("live_tv.title") }} />
       <TopTabs
         keyboardDismissMode='none'
         screenOptions={{

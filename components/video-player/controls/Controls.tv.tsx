@@ -346,7 +346,7 @@ export const Controls: FC<Props> = ({
         isTranscoding: Boolean(mediaSource?.TranscodingUrl),
         formatLabel: (s) =>
           s.DisplayTitle ||
-          `${streamLanguageName(s) || "Unknown"} (${s.Codec})`,
+          `${streamLanguageName(s) || t("home.settings.subtitles.unknown_language")} (${s.Codec})`,
         originalLabel: t("common.original_audio"),
       }).map((row) => ({
         label: row.label,
@@ -395,7 +395,7 @@ export const Controls: FC<Props> = ({
         isTranscoding: Boolean(mediaSource?.TranscodingUrl),
         formatLabel: (s) =>
           s.DisplayTitle ||
-          `${streamLanguageName(s) || "Unknown"} (${s.Codec})`,
+          `${streamLanguageName(s) || t("home.settings.subtitles.unknown_language")} (${s.Codec})`,
       })
         .filter((row) => row.kind !== "off")
         .map((row) => ({

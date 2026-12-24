@@ -1,5 +1,7 @@
 /** How the technical info panels write what plays: the local JS player's and the remote player's. */
 
+import type { TFunction } from "i18next";
+
 export type PlayMethod = "DirectPlay" | "DirectStream" | "Transcode";
 
 export const formatBitrate = (bitsPerSecond: number): string => {
@@ -46,48 +48,22 @@ export const formatCodec = (codec: string): string => {
   return codecMap[codec.toLowerCase()] || codec.toUpperCase();
 };
 
-export const getPlayMethodLabel = (method: PlayMethod): string => {
+export const getPlayMethodLabel = (
+  method: PlayMethod,
+  t: TFunction,
+): string => {
   switch (method) {
     case "DirectPlay":
-      return "Direct Play";
+      return t("player.technical_info.direct_play");
     case "DirectStream":
-      return "Direct Stream";
+      return t("player.technical_info.direct_stream");
     case "Transcode":
-      return "Transcoding";
+      return t("home.downloads.transcoding");
     default:
       return method;
   }
 };
 
-export const formatTranscodeReason = (reason: string): string => {
-  // Convert camelCase/PascalCase to readable format
-  const reasonMap: Record<string, string> = {
-    ContainerNotSupported: "Container not supported",
-    VideoCodecNotSupported: "Video codec not supported",
-    AudioCodecNotSupported: "Audio codec not supported",
-    SubtitleCodecNotSupported: "Subtitle codec not supported",
-    AudioIsExternal: "Audio is external",
-    SecondaryAudioNotSupported: "Secondary audio not supported",
-    VideoProfileNotSupported: "Video profile not supported",
-    VideoLevelNotSupported: "Video level not supported",
-    VideoResolutionNotSupported: "Resolution not supported",
-    VideoBitDepthNotSupported: "Bit depth not supported",
-    VideoFramerateNotSupported: "Framerate not supported",
-    RefFramesNotSupported: "Ref frames not supported",
-    AnamorphicVideoNotSupported: "Anamorphic video not supported",
-    InterlacedVideoNotSupported: "Interlaced video not supported",
-    AudioChannelsNotSupported: "Audio channels not supported",
-    AudioProfileNotSupported: "Audio profile not supported",
-    AudioSampleRateNotSupported: "Sample rate not supported",
-    AudioBitDepthNotSupported: "Audio bit depth not supported",
-    ContainerBitrateExceedsLimit: "Bitrate exceeds limit",
-    VideoBitrateNotSupported: "Video bitrate not supported",
-    AudioBitrateNotSupported: "Audio bitrate not supported",
-    UnknownVideoStreamInfo: "Unknown video stream",
-    UnknownAudioStreamInfo: "Unknown audio stream",
-    DirectPlayError: "Direct play error",
-    VideoRangeTypeNotSupported: "HDR not supported",
-    VideoCodecTagNotSupported: "Video codec tag not supported",
-  };
-  return reasonMap[reason] || reason;
-};
+/** @param reason As the server spells it. One the catalogue does not have shows as it is. */
+export const formatTranscodeReason = (reason: string, t: TFunction): string =>
+  t(`player.transcode_reasons.${reason}`, { defaultValue: reason });

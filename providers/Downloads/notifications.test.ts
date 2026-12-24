@@ -31,6 +31,12 @@ const movie: BaseItemDto = {
 };
 
 describe("getNotificationContent", () => {
+  it("names an item the server left without a name", () => {
+    expect(getNotificationContent({ Type: "Video" }, t).body).toBe(
+      "home.downloads.unknown_item",
+    );
+  });
+
   it("names a completed episode with its number and series", () => {
     expect(getNotificationContent(episode, t)).toEqual({
       title: "home.downloads.toasts.download_completed",

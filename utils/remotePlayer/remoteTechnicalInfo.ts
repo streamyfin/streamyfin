@@ -45,7 +45,7 @@ export const remoteTechnicalInfo = (
   const lines: RemoteTechnicalLine[] = [
     {
       label: t("player.technical_info.play_method"),
-      value: getPlayMethodLabel(method),
+      value: getPlayMethodLabel(method, t),
     },
   ];
   const transcode = session?.TranscodingInfo;
@@ -82,7 +82,7 @@ export const remoteTechnicalInfo = (
   );
   add(
     "player.technical_info.transcode_reasons",
-    reasons.map(formatTranscodeReason).join(", "),
+    reasons.map((reason) => formatTranscodeReason(reason, t)).join(", "),
   );
   return lines;
 };

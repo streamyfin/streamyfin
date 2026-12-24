@@ -136,8 +136,9 @@ export default function PlaylistsScreen() {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
         <Text className='text-neutral-500 text-center'>
-          Failed to load playlists:{" "}
-          {(error as Error)?.message || "Unknown error"}
+          {t("music.failed_to_load_playlists", {
+            error: (error as Error)?.message || t("common.unknown_error"),
+          })}
         </Text>
       </View>
     );

@@ -241,7 +241,7 @@ export default function NowPlayingScreen() {
                     : "text-neutral-500"
                 }
               >
-                Queue ({queue.length})
+                {t("music.queue_count", { count: queue.length })}
               </Text>
             </TouchableOpacity>
           </View>

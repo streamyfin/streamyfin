@@ -3,6 +3,7 @@ import { getSubtitleApi } from "@jellyfin/sdk/lib/utils/api";
 import { useMutation } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { Directory, File, Paths } from "expo-file-system";
+import { t } from "i18next";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { Platform } from "react-native";
@@ -61,7 +62,9 @@ function openSubtitlesToResult(
   return {
     id: sub.id,
     name:
-      sub.attributes.release || sub.attributes.files[0]?.file_name || "Unknown",
+      sub.attributes.release ||
+      sub.attributes.files[0]?.file_name ||
+      t("common.unknown"),
     providerName: "OpenSubtitles",
     format: sub.attributes.format || "srt",
     language: sub.attributes.language,

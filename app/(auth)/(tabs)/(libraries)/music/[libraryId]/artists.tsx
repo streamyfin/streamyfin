@@ -104,7 +104,9 @@ export default function ArtistsScreen() {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
         <Text className='text-neutral-500 text-center'>
-          Failed to load artists: {(error as Error)?.message || "Unknown error"}
+          {t("music.failed_to_load_artists", {
+            error: (error as Error)?.message || t("common.unknown_error"),
+          })}
         </Text>
       </View>
     );
