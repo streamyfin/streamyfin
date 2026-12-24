@@ -380,6 +380,18 @@ describe("interface", () => {
     ]);
     store.set(tvSettingChoiceAtom, null);
   });
+
+  it("keeps the libraries closed while the server does not answer: their page would be empty", async () => {
+    mockUserViews.mockRejectedValue(new Error("unreachable"));
+    await open();
+    await waitFor(() => expect(mockUserViews).toHaveBeenCalled());
+    await act(async () => {});
+
+    await focus("hiddenLibraries");
+    expect(panel().getByText(en.home.settings.tv.waiting)).toBeOnTheScreen();
+    await press("hiddenLibraries");
+    expect(appRouter.push).not.toHaveBeenCalled();
+  });
 });
 
 describe("video player", () => {

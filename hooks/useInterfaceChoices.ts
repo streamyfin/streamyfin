@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Platform } from "react-native";
 import type { OptionSources } from "@/components/settings/rows/options";
 import {
   appLanguageChoices,
@@ -29,6 +30,7 @@ export const useInterfaceChoices = (): {
   const {
     data: views,
     isLoading,
+    isPending,
     failureCount,
   } = useQuery({
     queryKey: ["user-views", user?.Id],
@@ -45,10 +47,10 @@ export const useInterfaceChoices = (): {
     }),
     [t, views],
   );
-  return {
-    sources,
-    // Only while the first read is under way: one that failed must not hold
-    // the row through its retries, nor offline.
-    loading: isLoading && failureCount === 0 ? LIBRARIES_ROW : undefined,
-  };
+  // On the phone only while the first read is under way: one that failed must
+  // not hold the row through its retries, nor offline. A TV opens the choices on
+  // a page of their own, which keeps those it opened with: without a library it
+  // would stay empty, with nothing to take the focus.
+  const waits = Platform.isTV ? isPending : isLoading && failureCount === 0;
+  return { sources, loading: waits ? LIBRARIES_ROW : undefined };
 };
