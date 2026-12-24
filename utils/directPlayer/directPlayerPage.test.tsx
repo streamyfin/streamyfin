@@ -17,7 +17,9 @@ import i18next from "i18next";
 import { getDefaultStore } from "jotai";
 import { Alert, AppState, StyleSheet, View } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
+import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
+import DropdownView from "@/components/video-player/controls/dropdown/DropdownView";
 import type { Track } from "@/components/video-player/controls/types";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
@@ -137,6 +139,8 @@ type ControlsProps = {
 };
 let mockControlsProps: ControlsProps | null = null;
 let mockSubtitleTracks: Track[] | null = null;
+/** The sections of the phone's playback menu, as last rendered. */
+let mockPhoneMenuGroups: OptionGroup[] = [];
 /** What the page does when the seeking flag changes, to run by hand: the
  * reaction itself lives on the UI thread, which a spec does not have. */
 let mockSeekReaction:
@@ -172,6 +176,7 @@ const mockSettings: {
   subtitlesOnMute?: boolean;
   videoPlayer?: VideoPlayer;
   nativeVideoPlayerAndroidTV?: boolean;
+  subtitleSize?: number;
 } = {};
 let mockDownloads: Record<string, unknown> = {};
 let mockNextItem: BaseItemDto | null = null;
@@ -385,6 +390,13 @@ jest.mock("@/components/video-player/controls/Controls", () => ({
     return mockControlsView();
   },
 }));
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: ({ groups }: { groups: OptionGroup[] }) => {
+    mockPhoneMenuGroups = groups;
+    return null;
+  },
+}));
+jest.mock("react-native-awesome-slider", () => ({ Slider: () => null }));
 jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
@@ -1615,6 +1627,158 @@ describe("direct player stop report", () => {
       await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
 
       expect(restartPosition()).toBe("12000000000");
+    });
+  });
+
+  // The phone menu took the position from the route, which is where the video
+  // was launched for the first 30 s: a change at 11 s of a video started from
+  // the beginning asked the server for 0 again.
+  describe("on a phone, where the menu re-negotiates the stream", () => {
+    beforeEach(() => {
+      // The phone controls show their real playback menu here.
+      const phoneControls = jest.requireMock<{
+        Controls: (props: ControlsProps) => React.ReactNode;
+      }>("@/components/video-player/controls/Controls");
+      jest.spyOn(phoneControls, "Controls").mockImplementation((props) => {
+        mockControlsProps = props;
+        return <DropdownView />;
+      });
+      mockSettings.subtitleSize = 1;
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      mockMediaStreams = [
+        { Type: "Audio", Index: 1, Codec: "aac", DisplayTitle: "English" },
+        { Type: "Audio", Index: 2, Codec: "aac", DisplayTitle: "French" },
+        {
+          Type: "Subtitle",
+          Index: 3,
+          Codec: "PGSSUB",
+          DeliveryMethod: "Encode",
+          IsTextSubtitleStream: false,
+          DisplayTitle: "Burned in",
+        },
+      ];
+    });
+
+    afterEach(() => {
+      mockPhoneMenuGroups = [];
+      delete mockSettings.subtitleSize;
+      mockParams.playbackPosition = String(RESUME_TICKS);
+      mockParams.bitrateValue = "";
+    });
+
+    /** Opens the player and has mpv list the tracks the menu offers. */
+    const openWithMenu = async () => {
+      await openPlayer();
+      await act(async () => {
+        mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onTracksReady"]>
+        >[0]);
+      });
+    };
+
+    const pickInMenu = async (section: string, value: string) => {
+      const option = mockPhoneMenuGroups
+        .find((group) => group.title === `player.menu.${section}`)
+        ?.options.find((o) => "value" in o && o.value === value);
+      if (!option || !("onPress" in option))
+        throw new Error(`no ${value} row in ${section}`);
+      await act(async () => option.onPress?.());
+    };
+
+    describe.each([
+      ["quality", "quality", "4000000"],
+      ["transcoded audio track", "audio", "2"],
+      ["burned in subtitle", "subtitles", "3"],
+    ])("a %s change", (_change, section, value) => {
+      test.each([
+        ["the beginning", 0, 11],
+        ["the middle", RESUME_TICKS, 1200],
+      ])(
+        "restarts where playback is in a video started from %s",
+        async (_start, startTicks, seconds) => {
+          mockParams.playbackPosition = String(startTicks);
+          await openWithMenu();
+          await tick(seconds);
+          await pickInMenu(section, value);
+
+          expect(restartPosition()).toBe(
+            String(seconds * JELLYFIN_TICKS_PER_SECOND),
+          );
+        },
+      );
+
+      test("restarts from the start position before MPV has a position", async () => {
+        await openWithMenu();
+        await tick(0);
+        await pickInMenu(section, value);
+
+        expect(restartPosition()).toBe(String(RESUME_TICKS));
+      });
+    });
+
+    test("restarts where a paused video stands", async () => {
+      await openWithMenu();
+      await tick(1200);
+      await act(async () => {
+        await mockPlayerProps?.onPlaybackStateChange?.({
+          nativeEvent: { isPaused: true, isPlaying: false },
+        } as Parameters<
+          NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+        >[0]);
+      });
+      await pickInMenu("quality", "4000000");
+
+      expect(restartPosition()).toBe("12000000000");
+    });
+
+    // The scrubber moves the position itself, before MPV reports it.
+    test("restarts where the scrubber was just dropped", async () => {
+      await openWithMenu();
+      await tick(1200);
+      await act(async () => {
+        mockControlsProps?.progress.set(600_000);
+        mockControlsProps?.seek(600_000);
+      });
+      await pickInMenu("quality", "4000000");
+
+      expect(restartPosition()).toBe("6000000000");
+    });
+
+    /** Follows the route the menu asked for: a new page, a new MPV. */
+    const followRestart = async () => {
+      mockParams.playbackPosition = restartPosition() ?? "";
+      mockParams.bitrateValue = restartParam("bitrateValue") ?? "";
+      mockRouter.replace.mockClear();
+      await screen.unmount();
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      extraStopAttempts.push(stopReports()[0].PlaySessionId);
+      await render(<DirectPlayerPage />);
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+    };
+
+    test("keeps the position through two changes in a row", async () => {
+      mockParams.playbackPosition = "0";
+      await openWithMenu();
+      await tick(11);
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+      await pickInMenu("quality", "8000000");
+
+      expect(restartPosition()).toBe("110000000");
+    });
+
+    // A channel has no position to come back to: it rejoins the live edge.
+    test("rejoins live television at the live edge", async () => {
+      api.mock
+        .onGet(/\/Items\/item-1/)
+        .reply(200, { Id: "item-1", Type: "TvChannel" });
+      mockParams.playbackPosition = "";
+      await openWithMenu();
+      await tick(45);
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+
+      expect(mockPlayerProps?.source?.startPosition ?? 0).toBe(0);
     });
   });
 
