@@ -962,6 +962,27 @@ describe("the default quality", () => {
   });
 });
 
+describe("never transcoding at Max", () => {
+  const store = getDefaultStore();
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+
+  test("is off until it is turned on", () => {
+    expect(defaultValues.neverTranscodeAtMax).toBe(false);
+  });
+
+  test.each([true, false])("is %s when the admin locks it so", (value) => {
+    store.set(settingsAtom, { neverTranscodeAtMax: !value });
+    store.set(pluginSettingsAtom, {
+      neverTranscodeAtMax: { locked: true, value },
+    } as unknown as PluginLockableSettings);
+
+    expect(store.get(effectiveSettingsAtom).neverTranscodeAtMax).toBe(value);
+  });
+});
+
 describe("a setting the admin locked meanwhile", () => {
   const store = getDefaultStore();
   afterEach(() => store.set(pluginSettingsAtom, undefined));
