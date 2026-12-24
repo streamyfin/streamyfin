@@ -4,6 +4,12 @@ import Foundation
 protocol RemoteTargetListener: AnyObject {
   func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot)
   func remoteTargetDevicesDidChange(_ devices: [TargetDevice])
+  /// A Stop waits for the server to have `device`'s receiver stop: the module asks JS to look for it there.
+  func receiverStopping(_ device: TargetDevice)
+}
+
+extension RemoteTargetListener {
+  func receiverStopping(_ device: TargetDevice) {}
 }
 
 /// What a port tells the hub: the SDK's session events, under the names the module emits, and what discovery sees.
@@ -14,6 +20,8 @@ protocol TargetPortEvents: AnyObject {
   func devicesChanged(_ devices: [TargetDevice])
   /// The receiver's volume, 0 to 1, and its mute, as the SDK reports them for the current session.
   func volumeChanged(level: Double, muted: Bool)
+  /// A Stop stopped `device`'s media and waits for the server to have the receiver's stop: see receiverStopReported.
+  func receiverStopping(_ device: TargetDevice)
 }
 
 extension TargetPortEvents {
@@ -22,6 +30,8 @@ extension TargetPortEvents {
   }
 
   func volumeChanged(level: Double, muted: Bool) {}
+
+  func receiverStopping(_ device: TargetDevice) {}
 }
 
 /// The receivers as the hub reaches them: the Cast SDK (GoogleCastTargetPort), or the fake ones a
@@ -39,6 +49,12 @@ protocol TargetPort: AnyObject {
   /// The current session's receiver volume, 0 to 1; the state follows what the SDK reports back.
   func setVolume(_ level: Double)
   func setMuted(_ muted: Bool)
+  /// The server has the stop of `deviceId`'s receiver, which a Stop waits for before it closes the receiver app.
+  func receiverStopReported(deviceId: String)
+}
+
+extension TargetPort {
+  func receiverStopReported(deviceId: String) {}
 }
 
 /// Where playback goes, for the whole process: the module publishes it to JS, and native callers
@@ -197,6 +213,16 @@ final class RemoteTargetHub {
     updateDevices(devices)
   }
 
+  fileprivate func receiverStopping(from port: TargetPort, _ device: TargetDevice) {
+    guard port === self.port else { return }
+    liveListeners().forEach { $0.receiverStopping(device) }
+  }
+
+  /// JS read the stop of `deviceId`'s receiver on the server: a Stop waiting for it closes the receiver app.
+  func receiverStopReported(deviceId: String) {
+    port?.receiverStopReported(deviceId: deviceId)
+  }
+
   private func publish() {
     if givingUp { return }
     let next = machine.snapshot
@@ -290,5 +316,10 @@ private final class PortEvents: TargetPortEvents {
   func devicesChanged(_ devices: [TargetDevice]) {
     guard let hub, let port else { return }
     hub.devicesChanged(from: port, devices)
+  }
+
+  func receiverStopping(_ device: TargetDevice) {
+    guard let hub, let port else { return }
+    hub.receiverStopping(from: port, device)
   }
 }

@@ -101,4 +101,11 @@ describe("episodeCode", () => {
     expect(episodeCode(episode)).toBe("S1E2");
     expect(episodeCode(episode, " ")).toBe("S1 E2");
   });
+
+  test("pads both numbers to the digits the caller asks for", () => {
+    expect(episodeCode({ ParentIndexNumber: 0, IndexNumber: 5 }, "", 2)).toBe(
+      "S00E05",
+    );
+    expect(episodeCode({ IndexNumber: 1100 }, "", 2)).toBe("E1100");
+  });
 });

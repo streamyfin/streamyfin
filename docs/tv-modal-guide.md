@@ -400,10 +400,13 @@ useEffect(() => {
 
 ### Reference Implementation
 
-`tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
-TV, back returns to the cards before closing the route. On tvOS the Menu press never
-reaches JavaScript inside a modal route and pops it natively in one press, so stepping
-back there takes [one route per step](#stepping-back-on-apple-tv).
+On Android TV, `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker
+route, and back returns to the cards before closing the route. On tvOS the Menu press never
+reaches JavaScript inside a modal route and pops it natively in one press, so the step
+is [a route of its own](#stepping-back-on-apple-tv) there, `tv-user-switch-entry-modal.tsx`.
+A switch closes both routes with `router.dismiss(2)`: it leaves a user signed in, so
+`useTVSheetEndsWithSession` does not run. Neither a PIN nor a password goes into an atom
+or a route parameter.
 
 While the picker is open, `settings.tv.tsx` blocks background focus with
 `TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
@@ -413,7 +416,31 @@ Select and directional navigation throughout Settings.
 
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
 it instead. Settings waits for both a cleared atom and navigation focus before
-handing focus back to the Switch user row.
+handing focus back to the Switch user row. Android TV also waits
+`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
+
+---
+
+## Focus Trapping
+
+For modals that should trap focus (prevent navigation outside the modal), use `TVFocusGuideView` with trap props:
+
+```typescript
+import { TVFocusGuideView } from "react-native";
+
+<TVFocusGuideView
+  trapFocusUp
+  trapFocusDown
+  trapFocusLeft
+  trapFocusRight
+>
+  {/* Modal content - focus cannot escape */}
+</TVFocusGuideView>
+```
+
+**Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
+This warning applies to wrappers containing bidirectional guides, while a guide that
+toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ---
 
@@ -440,36 +467,14 @@ list then follows every rule above. Sets with several picks have to stay open an
 so the library sheet keeps `tv-library-list-modal.tsx`.
 
 On Android TV, Back does reach JavaScript, and a closed modal route leaves nothing
-focused: the library and request sheets keep their lists in place there. Do not use `usePreventRemove`
+focused: the library and request sheets keep their lists in place there, and the user
+switch sheet its PIN and password. Do not use `usePreventRemove`
 to hold a modal route on tvOS: the screen goes away anyway. See
 `.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
 
 ### Reference Implementation
 
 See `app/(auth)/tv-library-sheet-modal.tsx` and `app/(auth)/tv-library-list-modal.tsx`.
-
----
-
-## Focus Trapping
-
-For modals that should trap focus (prevent navigation outside the modal), use `TVFocusGuideView` with trap props:
-
-```typescript
-import { TVFocusGuideView } from "react-native";
-
-<TVFocusGuideView
-  trapFocusUp
-  trapFocusDown
-  trapFocusLeft
-  trapFocusRight
->
-  {/* Modal content - focus cannot escape */}
-</TVFocusGuideView>
-```
-
-**Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
-This warning applies to wrappers containing bidirectional guides, while a guide that
-toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ---
 

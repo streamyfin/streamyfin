@@ -1,6 +1,21 @@
 export const DOWNLOAD_BITS_PER_BYTE = 8;
 // Leave 10% room for the container and metadata in transcoded estimates.
 export const DOWNLOAD_SIZE_OVERHEAD = 1.1;
+// A direct download below this fraction of its source's Size was cut. Size is exact, but it is
+// what the last library scan saw: a source replaced by a smaller file since then is whole.
+export const DOWNLOAD_MIN_COMPLETION_FRACTION = 0.5;
+// A transcode that ends between two fragments was cut when it lacks more than both of these.
+// A runtime is the length of the source's longest track, which can outlast the picture and the
+// one audio track a transcode keeps. Half is generous on purpose: a late cut that passes costs a
+// new download, a whole file taken for a cut one is deleted at every attempt.
+export const DOWNLOAD_MISSING_MEDIA_SECONDS = 5;
+export const DOWNLOAD_MISSING_MEDIA_FRACTION = 0.5;
+// Boxes looked at before a file is left unchecked, so that reading it cannot hold the JS thread
+// for long. A film copied from a Blu-ray has a fragment, two boxes, for each second or so.
+export const DOWNLOAD_MEDIA_MAX_BOXES = 40_000;
+// The largest header loaded from a finished download. They are kilobytes; a damaged file can claim
+// gigabytes, and running out of memory would kill the app at every launch.
+export const DOWNLOAD_MEDIA_MAX_BOX_BYTES = 16 * 1024 * 1024;
 
 // Names of what a download writes next to its video. The writer and the cleanup both go
 // through the builders in providers/Downloads/utils.ts, so a rename cannot leave the cleanup
@@ -44,3 +59,9 @@ export const DOWNLOAD_ETA_EMA_ALPHA = 0.2;
 // When raw ETA diverges from the smoothed EMA by more than this factor, snap to the current ETA
 // so the card never shows an ETA that contradicts its displayed speed.
 export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;
+
+// Height of the poster staged for the iOS download Live Activity, in points, so the pixels asked
+// for follow the screen. iOS draws a grey box in place of an image taller than 192 points, 384
+// pixels at 2x and 576 at 3x by its log, however small it is drawn. 150 stays under that once
+// rounded up to the next IMAGE_SIZE_STEP_PX, and is sharp at the 90 points it is drawn at.
+export const DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT = 150;

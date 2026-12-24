@@ -250,16 +250,25 @@ private final class LoggingRemoteEngine: RemoteEngine {
 
 	// The server's envelope carries the account's token: the log names the request, never the server.
 	func useServer(_ server: ReceiverServer) { inner.useServer(server) }
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		log("load of \(request.items.count) items")
-		inner.load(server: server, request: request) { [log] result in
+		inner.load(server: server, request: request, sessionId: sessionId) { [log] result in
 			log("load answered \(result)")
 			completion(result)
 		}
 	}
-	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void) {
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		log("reload")
-		inner.reloadCurrentItem(server: server, subtitleStreamIndex: subtitleStreamIndex, completion: completion)
+		inner.reloadCurrentItem(
+			server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+			completion: completion
+		)
 	}
 
 	func loadVideo(config: VideoLoadConfig, force: Bool) { inner.loadVideo(config: config, force: force) }
