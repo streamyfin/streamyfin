@@ -27,6 +27,11 @@ import { PreviousServersList } from "./PreviousServersList";
  * time even while JS is busy.
  */
 const CLOSE_MS = 60;
+/** Far past any real wait here, and short of Jest's own 5 s limit. */
+const STUCK_MS = 3000;
+
+/** Never steps back, unlike Date.now(), which performance.now() is under Jest. */
+const now = () => Number(process.hrtime.bigint()) / 1e6;
 
 interface SheetProps {
   children?: ReactNode;
@@ -46,13 +51,17 @@ interface Sheet {
 const mockSheets = new Set<Sheet>();
 /** Runs between the two calls a sheet makes as it ends its close. */
 let onceClosed: (() => void) | undefined;
-let mockAnimations: { sheet: Sheet; due: number; finish: () => void }[] = [];
+interface Animation {
+  sheet: Sheet;
+  due: number;
+  finish: () => void;
+}
+let mockAnimations: Animation[] = [];
 
-/** Ends what the UI thread would have ended by now. */
-const catchUpUiThread = () => {
-  const due = mockAnimations.filter((a) => Date.now() >= a.due);
-  mockAnimations = mockAnimations.filter((a) => !due.includes(a));
-  for (const animation of due) animation.finish();
+const endAnimations = (isOver: (animation: Animation) => boolean) => {
+  const over = mockAnimations.filter(isOver);
+  mockAnimations = mockAnimations.filter((a) => !over.includes(a));
+  for (const animation of over) animation.finish();
 };
 
 /** Keeps JS busy from the moment a sheet starts to move. */
@@ -60,9 +69,10 @@ let mockBusyAsItMovesMs = 0;
 /** Animations turned off in the phone's settings: over before JS hears of it. */
 let mockInstant = false;
 const blockJs = (ms: number) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end);
-  catchUpUiThread();
+  const end = now() + ms;
+  while (now() < end);
+  // Ends what the UI thread would have ended by now.
+  endAnimations((a) => now() >= a.due);
 };
 
 const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
@@ -106,8 +116,10 @@ const mockBottomSheet = forwardRef<unknown, SheetProps>((props, ref) => {
       finish();
       return;
     }
-    mockAnimations.push({ sheet, due: Date.now() + CLOSE_MS, finish });
-    setTimeout(catchUpUiThread, CLOSE_MS + 1);
+    const animation = { sheet, due: now() + CLOSE_MS, finish };
+    mockAnimations.push(animation);
+    // Its only timer: asked for the time, it could find it early and never end.
+    setTimeout(() => endAnimations((a) => a === animation), CLOSE_MS + 1);
     if (mockBusyAsItMovesMs) blockJs(mockBusyAsItMovesMs);
   };
 
@@ -203,13 +215,19 @@ const nextFrame = () =>
   new Promise((resolve) => requestAnimationFrame(resolve));
 /** Until nothing has moved for a while: a tap takes some frames to reach the sheet. */
 const settle = async () => {
-  let still = Date.now();
+  const start = now();
+  let still = start;
   let frames = 0;
-  while (frames < 8 || Date.now() - still < CLOSE_MS * 2) {
+  while (frames < 8 || now() - still < CLOSE_MS * 2) {
+    if (now() - start > STUCK_MS) {
+      throw new Error(
+        `The sheets never came to rest: ${mockAnimations.length} still moving after ${STUCK_MS} ms`,
+      );
+    }
     await nextFrame();
     frames++;
     if (mockAnimations.length) {
-      still = Date.now();
+      still = now();
       frames = 0;
     }
   }
