@@ -27,6 +27,12 @@ enum AudioPassthroughTests {
         state.muted = true
         state.muted = false
         expect(state.spdifCodecs == "eac3", "unmuted passthrough returns")
+
+        // The refresh seek on leaving passthrough is for the compressed sink only.
+        expect(AudioPassthrough.isBitstream(outputFormat: "spdif-eac3"), "the sink holds audio it has not played")
+        expect(!AudioPassthrough.isBitstream(outputFormat: "floatp"), "PCM on avfoundation, after audiounit failed, has none")
+        expect(!AudioPassthrough.isBitstream(outputFormat: "s16"), "nor has any other sample format")
+        expect(!AudioPassthrough.isBitstream(outputFormat: nil), "nor a player with no output open")
         print("AudioPassthrough tests passed")
     }
 }

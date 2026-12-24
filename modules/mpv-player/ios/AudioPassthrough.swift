@@ -26,4 +26,11 @@ struct AudioPassthrough: Equatable {
             || volumePercent != 100
         return needsDecodedAudio ? "" : "eac3"
     }
+
+    /// Whether mpv's `audio-out-params/format` names a bitstream ("spdif-eac3")
+    /// and not samples ("floatp"). Only the compressed sink holds audio it has
+    /// taken and not played yet, which the decoder that follows must redo.
+    static func isBitstream(outputFormat: String?) -> Bool {
+        outputFormat?.hasPrefix("spdif-") == true
+    }
 }
