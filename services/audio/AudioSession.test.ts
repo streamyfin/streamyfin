@@ -966,6 +966,18 @@ describe("the audio session", () => {
     expect(second.reports()).toEqual(["start k1 420000000"]);
   });
 
+  // Nothing plays yet to say it: the screen read a remaining time of zero until the first play.
+  it("a restored track has its length before anything plays", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 1 });
+    first.output.emit(state("k1", "paused", 42));
+    await flush();
+
+    const second = setup();
+    second.session.configure(accountA);
+    expect(second.session.getSnapshot().durationSeconds).toBe(200);
+  });
+
   // A queue saved when its last track ended comes back paused at the end:
   // played from there it would end at once, with nothing heard.
   it("a queue restored at the end of its track plays that track from 0", async () => {
