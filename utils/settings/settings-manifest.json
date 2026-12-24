@@ -1404,7 +1404,7 @@
       "secret": false,
       "onlyLocked": null,
       "title": "Sign in automatically",
-      "description": "Sign in to Seerr on launch. On a server with Quick Connect this needs no password; otherwise your Jellyfin password is kept in the device's secure storage and removed when you log out.",
+      "description": "Sign in to Seerr on launch and after you sign in to Jellyfin. On a server with Quick Connect this needs no password; otherwise your Jellyfin password is kept in the device's secure storage and removed when you log out.",
       "page": "integrations",
       "group": "seerr",
       "platforms": {

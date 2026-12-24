@@ -1,5 +1,7 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
+import { Platform } from "react-native";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
@@ -162,6 +164,11 @@ beforeEach(() => {
   mockUpdateSettings.mockReset();
 });
 
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
 describe("TV settings tab", () => {
   // Swiping across the tvOS tab bar landed on the first settings row. The row
   // rendered with `isFirst` set hasTVPreferredFocus, and a tab root that sets
@@ -283,6 +290,33 @@ describe("TV settings tab", () => {
     await act(nextFrame);
     expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
     // The row that opened the picker, not just any view.
+    expect(
+      textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
+    ).toContain("home.settings.switch_user.switch_user");
+  });
+
+  // The test above runs as Apple TV, which keeps the next frame. Android TV
+  // still blocks the page for a moment after the pop and drops a request made
+  // that early: nothing had the focus.
+  test("Android TV waits for the picker's route to leave before restoring the row", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    mockServers = [serverWithTwoAccounts()];
+    const { getByText } = await render(
+      <Provider store={store}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    await fireEvent.press(getByText("home.settings.switch_user.switch_user"));
+
+    jest.useFakeTimers();
+    await act(async () => store.set(tvUserSwitchModalAtom, null));
+    await act(async () =>
+      jest.advanceTimersByTime(TVSheetTiming.focusReturnDelayMs - 1),
+    );
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
     expect(
       textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
     ).toContain("home.settings.switch_user.switch_user");

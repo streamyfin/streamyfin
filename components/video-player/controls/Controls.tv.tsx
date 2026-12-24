@@ -2,7 +2,7 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client";
-import { useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   type FC,
@@ -931,11 +931,18 @@ export const Controls: FC<Props> = ({
   ]);
 
   // Continuous seeking functions (for button long-press and D-pad long-press)
-  const stopContinuousSeeking = useCallback(() => {
+  // A hold can begin again without its release: Android loses it when a second
+  // arrow is tapped meanwhile. Both starts clear the interval first, or the
+  // older one could never be stopped.
+  const clearContinuousSeekInterval = useCallback(() => {
     if (continuousSeekRef.current) {
       clearInterval(continuousSeekRef.current);
       continuousSeekRef.current = null;
     }
+  }, []);
+
+  const stopContinuousSeeking = useCallback(() => {
+    clearContinuousSeekInterval();
     seekAccelerationRef.current = 1;
 
     if (seekBubbleTimeoutRef.current) {
@@ -947,7 +954,7 @@ export const Controls: FC<Props> = ({
 
     // Start minimal seekbar hide timeout (if it's showing)
     startMinimalSeekHideTimeout();
-  }, [startMinimalSeekHideTimeout]);
+  }, [clearContinuousSeekInterval, startMinimalSeekHideTimeout]);
 
   const startContinuousSeekForward = useCallback(() => {
     // For live TV, check if we're already at the live edge
@@ -960,6 +967,7 @@ export const Controls: FC<Props> = ({
 
     handleSeekForwardButton();
 
+    clearContinuousSeekInterval();
     continuousSeekRef.current = setInterval(() => {
       // For live TV, stop continuous seeking when we hit the live edge
       if (isLiveTV && max.value - progress.value < LIVE_EDGE_THRESHOLD) {
@@ -987,6 +995,7 @@ export const Controls: FC<Props> = ({
       controlsInteractionRef.current();
     }, CONTROLS_CONSTANTS.LONG_PRESS_INTERVAL);
   }, [
+    clearContinuousSeekInterval,
     handleSeekForwardButton,
     max,
     progress,
@@ -1002,6 +1011,7 @@ export const Controls: FC<Props> = ({
 
     handleSeekBackwardButton();
 
+    clearContinuousSeekInterval();
     continuousSeekRef.current = setInterval(() => {
       const seekAmount =
         CONTROLS_CONSTANTS.LONG_PRESS_INITIAL_SEEK *
@@ -1023,6 +1033,7 @@ export const Controls: FC<Props> = ({
       controlsInteractionRef.current();
     }, CONTROLS_CONSTANTS.LONG_PRESS_INTERVAL);
   }, [
+    clearContinuousSeekInterval,
     handleSeekBackwardButton,
     min,
     progress,
@@ -1155,8 +1166,13 @@ export const Controls: FC<Props> = ({
     setIsExiting(false);
   }, []);
 
+  // Every sheet the player opens is a route above it, so the player loses the
+  // navigation focus for exactly as long as one is up.
+  const isPlayerFocused = useIsFocused();
+
   const { isSliding: isRemoteSliding } = useRemoteControl({
     showControls: showControls,
+    disableSeeking: !isPlayerFocused,
     toggleControls,
     togglePlay,
     isProgressBarFocused,

@@ -542,6 +542,50 @@ describe("the question before an address or a key is erased", () => {
     expect(link()).toBeDisabled();
   });
 
+  // An address still being looked for is saved when its server answers.
+  it("is asked again when what goes changed while it was open", async () => {
+    set({ marlinServerUrl: MINE.marlinServerUrl });
+    await show(<IntegrationsSettingsPage />);
+    await fireEvent.press(link());
+    const both = {
+      marlinServerUrl: MINE.marlinServerUrl,
+      streamyStatsServerUrl: MINE.streamyStatsServerUrl,
+    };
+    await act(async () => set(both));
+
+    await answer("Reset");
+
+    expect(store.get(settingsAtom)).toMatchObject(both);
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(alert.mock.calls[1][1]?.split("\n\n").sort()).toEqual(
+      [TEXTS.erases_streamystats_address, TEXTS.erases_marlin_address].sort(),
+    );
+
+    await answer("Reset");
+
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(stored()).toMatchObject({
+      streamyStatsServerUrl: "",
+      marlinServerUrl: "",
+    });
+  });
+
+  it("is not asked again when nothing typed is left to lose", async () => {
+    set({ marlinServerUrl: MINE.marlinServerUrl, useKefinTweaks: true });
+    await show(<IntegrationsSettingsPage />);
+    await fireEvent.press(link());
+    await act(async () =>
+      serve({
+        marlinServerUrl: { locked: true, value: "https://theirs.example" },
+      }),
+    );
+
+    await answer("Reset");
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(stored().useKefinTweaks).toBe(false);
+  });
+
   it("is asked for the OpenSubtitles key, on its page", async () => {
     set({ openSubtitlesApiKey: "my-key", subtitleSize: 2 });
     await show(<AudioSubtitlesSettingsPage />);

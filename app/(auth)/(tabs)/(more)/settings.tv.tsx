@@ -38,6 +38,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
@@ -133,10 +134,16 @@ export default function SettingsTV() {
     // The atom clears before the route pops. Wait for Settings and its
     // re-enabled focus guide before handing focus back to the row.
     if (!switchWasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       switchWasOpen.current = false;
       requestTVFocus(switchUserRowRef.current);
-    });
+    };
+    // Only Android TV drops a request made before the route has left.
+    if (Platform.OS === "android") {
+      const timer = setTimeout(restore, TVSheetTiming.focusReturnDelayMs);
+      return () => clearTimeout(timer);
+    }
+    const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused]);
 
