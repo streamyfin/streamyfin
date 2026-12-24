@@ -14,17 +14,20 @@ export const episodeNumberLabel = (
 /**
  * "S1:E2" with the caller's separator between the two numbers. An episode
  * without a season number, as in Jellyfin's "Season Unknown", is "E2", and one
- * without a number of its own has no code.
+ * without a number of its own has no code. `digits` is the least each number
+ * is written with: 2 gives "S01E02".
  */
 export const episodeCode = (
   episode: Pick<BaseItemDto, "ParentIndexNumber" | "IndexNumber">,
   separator = "",
+  digits = 1,
 ): string => {
   const { ParentIndexNumber: season, IndexNumber: number } = episode;
   if (number === null || number === undefined) return "";
+  const pad = (value: number) => String(value).padStart(digits, "0");
   return season === null || season === undefined
-    ? `E${number}`
-    : `S${season}${separator}E${number}`;
+    ? `E${pad(number)}`
+    : `S${pad(season)}${separator}E${pad(number)}`;
 };
 
 /**

@@ -1,5 +1,5 @@
 import { act, render, renderHook } from "@testing-library/react-native";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useRef } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
 import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
@@ -128,12 +128,17 @@ afterAll(() => {
 
 const stopPlayback = jest.fn();
 function Player() {
+  const stopped = useRef(false);
   useVideoSession();
   useWebSocket({
     isPlaying: () => true,
     isPlaybackStopped: false,
+    hasStopped: () => stopped.current,
     togglePlay: jest.fn(),
-    stopPlayback,
+    stopPlayback: () => {
+      stopped.current = true;
+      stopPlayback();
+    },
     offline: false,
   });
   return null;
