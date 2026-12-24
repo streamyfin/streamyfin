@@ -55,7 +55,10 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import {
+  PICTURE_IN_PICTURE_TAP_GRACE_MS,
+  PROGRESS_REPORT_INTERVAL,
+} from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
@@ -193,6 +196,23 @@ export default function DirectPlayerPage() {
   const [isPipMode, setIsPipMode] = useState(false);
   // What the native view last said, for stop(): isPipMode turns on before it.
   const pictureInPictureActiveRef = useRef(false);
+  // The window itself. On Android the view says "active" on every pause of a
+  // playing film, a tap on a notification included, before it knows whether a
+  // window opens: this waits for the system to say so.
+  const pictureInPictureWindowRef = useRef({ open: false, closedAt: 0 });
+  const confirmPictureInPicture = useCallback(async () => {
+    if (
+      !pictureInPictureActiveRef.current ||
+      pictureInPictureWindowRef.current.open
+    )
+      return;
+    const open = await videoRef.current
+      ?.isPictureInPictureActive()
+      .catch(() => false);
+    if (open && pictureInPictureActiveRef.current) {
+      pictureInPictureWindowRef.current.open = true;
+    }
+  }, []);
   const [aspectRatio] = useState<"default" | "16:9" | "4:3" | "1:1" | "21:9">(
     "default",
   );
@@ -1082,6 +1102,7 @@ export default function DirectPlayerPage() {
       // The native side stops watching for the window once asked to close it,
       // so no event says it closed: a page left up would keep its controls hidden.
       pictureInPictureActiveRef.current = false;
+      pictureInPictureWindowRef.current.open = false;
       setIsPipMode(false);
     }
     // Synchronously destroy the mpv instance + decoder + surface buffers
@@ -1157,7 +1178,9 @@ export default function DirectPlayerPage() {
       onPageFromOutside(
         () =>
           navigationRef.current.isFocused() &&
-          !pictureInPictureActiveRef.current,
+          !pictureInPictureWindowRef.current.open &&
+          Date.now() - pictureInPictureWindowRef.current.closedAt >=
+            PICTURE_IN_PICTURE_TAP_GRACE_MS,
       ),
     [],
   );
@@ -1256,6 +1279,10 @@ export default function DirectPlayerPage() {
   /** Progress handler for MPV - position in seconds */
   const onProgress = useCallback(
     async (data: { nativeEvent: MpvOnProgressEventPayload }) => {
+      // The window opens a moment after the view says so, and timers do not run
+      // while the activity is paused: the film's own ticks do.
+      void confirmPictureInPicture();
+
       if (isSeeking.get() || isPlaybackStoppedRef.current) return;
 
       // An in-place episode switch clears the stream and resets the position
@@ -1329,6 +1356,7 @@ export default function DirectPlayerPage() {
       // Depend on the builder itself rather than re-listing what it reads: it
       // also covers the mute state, which this list used to miss.
       currentPlayStateInfo,
+      confirmPictureInPicture,
       reportProgress,
       item?.Id,
       itemId,
@@ -1553,12 +1581,21 @@ export default function DirectPlayerPage() {
     (e: { nativeEvent: { isActive: boolean } }) => {
       const { isActive } = e.nativeEvent;
       pictureInPictureActiveRef.current = isActive;
+      const pipWindow = pictureInPictureWindowRef.current;
+      if (Platform.OS !== "android") {
+        pipWindow.open = isActive;
+      } else if (isActive) {
+        void confirmPictureInPicture();
+      } else if (pipWindow.open) {
+        pipWindow.open = false;
+        pipWindow.closedAt = Date.now();
+      }
       setIsPipMode(isActive);
       if (isActive) {
         _setShowControls(false);
       }
     },
-    [],
+    [confirmPictureInPicture],
   );
 
   const [isMounted, setIsMounted] = useState(false);
@@ -2244,6 +2281,9 @@ export default function DirectPlayerPage() {
           }
         >
           <View
+            // The window resizes the page as it opens, even while the film is
+            // loading or paused and has no tick to ask on.
+            onLayout={confirmPictureInPicture}
             style={{
               flex: 1,
               backgroundColor: "black",
