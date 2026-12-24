@@ -25,7 +25,6 @@ import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { Loader } from "@/components/Loader";
 import { TVLibraryTabs } from "@/components/library/TVLibraryTabs";
 import {
-  FOCUS_RESTORE_DELAY_MS,
   TVLibraryToolbar,
   type TVLibraryToolbarAction,
 } from "@/components/library/TVLibraryToolbar";
@@ -37,6 +36,7 @@ import {
   tvPosterCardHeight,
 } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -779,7 +779,7 @@ export function TVLibraryContent({
     const timer = setTimeout(() => {
       focusedLetter.current = letter.serial;
       requestTVFocus(letterCard);
-    }, FOCUS_RESTORE_DELAY_MS);
+    }, TVSheetTiming.focusReturnDelayMs);
     return () => clearTimeout(timer);
   }, [letterCard, letter, openTVSheet]);
 

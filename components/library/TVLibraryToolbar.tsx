@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv/TVButton";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -18,8 +19,6 @@ import { scaleSize } from "@/utils/scaleSize";
 // rendering bug on TV, and the labels differ in length in every language.
 const ACTION_WIDTH = scaleSize(210);
 const DISABLED_OPACITY = 0.4;
-/** Long enough, in ms, for a sheet's route to have left the screen. */
-export const FOCUS_RESTORE_DELAY_MS = 300;
 
 export interface TVLibraryToolbarAction {
   key: string;
@@ -84,7 +83,7 @@ export const TVLibraryToolbar: React.FC<Props> = ({
     if (!focusRequest) return;
     const timer = setTimeout(
       () => requestTVFocus(buttons.current[focusRequest.key]),
-      FOCUS_RESTORE_DELAY_MS,
+      TVSheetTiming.focusReturnDelayMs,
     );
     return () => clearTimeout(timer);
   }, [focusRequest]);

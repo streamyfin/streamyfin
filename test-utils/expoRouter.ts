@@ -35,10 +35,10 @@ export const expoRouterModule = {
   useNavigation: () => navigation,
   useLocalSearchParams: () => ({}),
   useGlobalSearchParams: () => ({}),
+  useIsFocused: () => true,
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback?.(), [callback]);
   },
-  useIsFocused: () => true,
 };
 
 /** `expo-router/react-navigation`, with no navigator, so no navigation context. */

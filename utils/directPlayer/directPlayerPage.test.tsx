@@ -15,7 +15,7 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
-import { Alert, AppState, StyleSheet } from "react-native";
+import { Alert, AppState, StyleSheet, View } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
 import type { Track } from "@/components/video-player/controls/types";
@@ -36,6 +36,7 @@ import {
   releaseSharedValueWrites,
 } from "@/test-utils/reanimated";
 import { VideoPlayer } from "@/utils/atoms/settings";
+import { openPlayerPage } from "@/utils/directPlayer/playerPage";
 import { markExpectedError } from "@/utils/errors";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
@@ -71,8 +72,12 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
   held: false,
 };
 const mockRepeat = jest.fn();
+const mockControlsView = () => <View testID='controls' />;
+/** Whether the page is the one on screen, or under another. */
+let mockIsFocused = true;
 const mockRouter = {
   setParams: jest.fn(),
+  push: jest.fn(),
   replace: jest.fn(),
   back: jest.fn(),
 };
@@ -183,6 +188,7 @@ let mockSocketCommands: {
   togglePlay?: () => Promise<void>;
   seekPlayback?: (ticks: number) => void;
   isPlaybackStopped?: boolean;
+  hasStopped?: () => boolean;
   volumeUp?: () => Promise<void>;
   volumeDown?: () => Promise<void>;
   stopPlayback?: () => void;
@@ -191,12 +197,20 @@ let mockSocketCommands: {
 const mockVolumeCalls: string[] = [];
 
 jest.mock("expo-router", () => ({
+  get router() {
+    return mockRouter;
+  },
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   usePreventRemove: (held: boolean, onRemove?: MockRemoval) => {
     mockPreventRemove = { held, onRemove };
-    return () => {};
+    return mockNoop; // The same one at every render, as the router's.
   },
+  unstable_useIsNavigating: () => false,
+  useIsFocused: () => mockIsFocused,
+  useNavigation: () => ({ isFocused: () => mockIsFocused }),
+  useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
+    .useFocusEffect,
 }));
 jest.mock(
   "expo-router/react-navigation",
@@ -368,14 +382,14 @@ jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
 jest.mock("@/components/video-player/controls/Controls", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
-    return null;
+    return mockControlsView();
   },
 }));
 jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
     mockSubtitleTracks = mockUseVideoContext().subtitleTracks;
-    return null;
+    return mockControlsView();
   },
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
@@ -572,6 +586,7 @@ describe("direct player stop report", () => {
     mockPlayer.destroy.mockClear();
     mockRepeat.mockClear();
     mockPreventRemove = { held: false };
+    mockIsFocused = true;
     api.mock.reset();
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -826,6 +841,50 @@ describe("direct player stop report", () => {
       mockRepeat.mock.invocationCallOrder[0],
     );
     expect(mockPreventRemove.held).toBe(false);
+  });
+
+  // A remote Stop, then a film that came in before the page could close.
+  test("keeps no controls under the next film", async () => {
+    await openPlayer();
+    expect(screen.getByTestId("controls")).toBeTruthy();
+    await act(async () => mockSocketCommands.stopPlayback?.());
+    mockRouter.setParams.mockClear();
+    mockIsFocused = false;
+    await removePlayer();
+
+    expect(screen.queryByTestId("controls")).toBeNull();
+    // Its position does not go to the film now on top.
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
+  });
+
+  // What the router does with the two pages is in playerPage.test.tsx.
+  test("stops where it is, once, for a play from another client that takes its place", async () => {
+    await openPlayer();
+    await tick(1_200);
+    await act(async () => openPlayerPage({ itemId: "item-2", offline: false }));
+
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    expect(stopReports()[0]).toMatchObject({
+      ItemId: "item-1",
+      PositionTicks: 1_200 * JELLYFIN_TICKS_PER_SECOND,
+    });
+    expect(restartParam("itemId")).toBe("item-2");
+    // The old decoder is gone before the next page mounts, and nothing holds
+    // the page back.
+    expect(mockPlayer.destroy.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRouter.replace.mock.invocationCallOrder[0],
+    );
+    expect(mockPreventRemove.held).toBe(false);
+    expect(mockSocketCommands.hasStopped?.()).toBe(true);
+  });
+
+  test("leaves its place to no play once a remote Stop ended it", async () => {
+    await openPlayer();
+    await act(async () => mockSocketCommands.stopPlayback?.());
+    await act(async () => openPlayerPage({ itemId: "item-2", offline: false }));
+
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
   });
 
   // The view ticks as soon as the duration is known. Before the renderer
