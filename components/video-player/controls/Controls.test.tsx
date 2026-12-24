@@ -205,7 +205,10 @@ const episode = (Id: string): BaseItemDto => ({
   MediaSources: [release(`${Id}-source`)],
 });
 
-const advanceFrom = async (route: Record<string, string>) => {
+const advanceFrom = async (
+  route: Record<string, string>,
+  played: MediaSourceInfo = release("ep1-source"),
+) => {
   mockParams = {
     itemId: "ep1",
     bitrateValue: "",
@@ -216,7 +219,7 @@ const advanceFrom = async (route: Record<string, string>) => {
   await render(
     <Controls
       item={episode("ep1") as any}
-      mediaSource={release("ep1-source") as any}
+      mediaSource={played as any}
       isPlaying={true}
       isBuffering={false}
       showControls={true}
@@ -341,7 +344,51 @@ test("TV can turn off subtitles before the track list is ready", async () => {
   expect(onSubtitleIndexChange).toHaveBeenCalledWith(-1);
 });
 
+// A forced original leaves out what it cannot draw: here the French subtitle.
+const withoutFrench = (): MediaSourceInfo => ({
+  ...release("ep1-source"),
+  MediaStreams: [video, audio, subtitle(2, "eng")],
+});
+
+test("TV's subtitle list is on off when the stream does not list the pick", async () => {
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={withoutFrench()}
+      isPlaying={true}
+      showControls={true}
+      setShowControls={() => {}}
+      togglePlay={() => {}}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(0) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+      subtitleIndex={3}
+      onSubtitleIndexChange={() => {}}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+  await fireEvent.press(screen.getByText("text"));
+
+  expect(store.get(tvSubtitleModalAtom)?.currentSubtitleIndex).toBe(-1);
+});
+
 describe("Controls, moving to the next episode", () => {
+  test("carries a pick the stream does not list", async () => {
+    mockOffline = false;
+
+    const next = await advanceFrom(
+      { audioIndex: "", subtitleIndex: "3" },
+      withoutFrench(),
+    );
+
+    expect(next).toEqual(
+      expect.objectContaining({ itemId: "ep2", subtitleIndex: "3" }),
+    );
+  });
+
   // A download opens with no track in its route: the record says which ones
   // play, and the player shows them. The next episode was handed the route's
   // blank instead, and played without the subtitles the viewer had on.

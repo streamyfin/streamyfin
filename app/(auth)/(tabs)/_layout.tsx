@@ -1,6 +1,14 @@
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useCallback, useEffect, useMemo } from "react";
+import { useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
@@ -17,7 +25,7 @@ import {
   useTVHomeBackHandler,
   useTVTabRootBackHandler,
 } from "@/hooks/useTVBackHandler";
-import { useSettings } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { eventBus } from "@/utils/eventBus";
 import {
   isTVTabGone,
@@ -56,8 +64,7 @@ function TVTabLayout() {
 
   const currentTab = segments.find(isTabRoute);
   const atTabRoot = isAtTabRoot(segments);
-  const { settings } = useSettings();
-  const watchlists = showsWatchlists(settings);
+  const watchlists = useAtomValue(watchlistsShownAtom);
 
   const tabs: TVNavBarTab[] = useMemo(() => {
     const labels: Record<TVTabGroup, string> = {
@@ -71,7 +78,14 @@ function TVTabLayout() {
     return tvTabGroups(watchlists).map((key) => ({ key, label: labels[key] }));
   }, [t, watchlists]);
 
-  const activeTabKey = currentTab ?? "(home)";
+  // A modal route sits outside the tab groups, so no segment names a tab while
+  // one is open. Falling back to Home moved the bar's preferred focus there and
+  // back, taking the focus off the control that opened the modal.
+  const lastTab = useRef<string>("(home)");
+  useLayoutEffect(() => {
+    if (currentTab) lastTab.current = currentTab;
+  }, [currentTab]);
+  const activeTabKey = currentTab ?? lastTab.current;
 
   const handleTabChange = useCallback(
     (key: string) => {
@@ -127,8 +141,7 @@ function TVHomeBackHandler() {
 
 function NativeTabsLayout() {
   const { t } = useTranslation();
-  const { settings } = useSettings();
-  const watchlists = showsWatchlists(settings);
+  const watchlists = useAtomValue(watchlistsShownAtom);
 
   return (
     <View style={{ flex: 1 }}>
@@ -234,6 +247,10 @@ function NativeTabsLayout() {
     </View>
   );
 }
+
+// Only the two settings that build the tab set: a plugin refresh touching any
+// other setting must not knock the tab bar into a re-render.
+const watchlistsShownAtom = selectAtom(effectiveSettingsAtom, showsWatchlists);
 
 // Covered by components/TabsIndexGate.test.tsx and components/TabsIndexGate.perf-test.tsx.
 export default function TabLayout() {

@@ -43,6 +43,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -144,10 +145,16 @@ export default function SettingsTV() {
     // The atom clears before the route pops. Wait for Settings and its
     // re-enabled focus guide before handing focus back to the row.
     if (!switchWasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       switchWasOpen.current = false;
       requestTVFocus(switchUserRowRef.current);
-    });
+    };
+    // Only Android TV drops a request made before the route has left.
+    if (Platform.OS === "android") {
+      const timer = setTimeout(restore, TVSheetTiming.focusReturnDelayMs);
+      return () => clearTimeout(timer);
+    }
+    const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused]);
 
@@ -796,6 +803,9 @@ export default function SettingsTV() {
 
   return (
     <TVFocusGuideView
+      // tvOS keeps the native guide after focusable flips back. Without
+      // autoFocus it stays nonselectable and blocks every Settings row.
+      autoFocus={Platform.OS === "ios"}
       focusable={!switchOpen}
       pointerEvents={switchOpen ? "none" : "auto"}
       style={{ flex: 1, backgroundColor: "#000000" }}
@@ -943,6 +953,16 @@ export default function SettingsTV() {
               })
             }
           />
+
+          <TVSettingsToggle
+            disabledByAdmin={pluginSettings?.neverTranscodeAtMax?.locked}
+            label={t("home.settings.quality.never_transcode_at_max")}
+            value={settings.neverTranscodeAtMax}
+            onToggle={(value) => updateSettings({ neverTranscodeAtMax: value })}
+          />
+          <Text style={playerNoteStyle}>
+            {t("home.settings.quality.never_transcode_at_max_hint")}
+          </Text>
 
           <TVAutoQualitySettings />
 
