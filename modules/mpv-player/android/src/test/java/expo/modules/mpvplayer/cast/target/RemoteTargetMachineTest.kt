@@ -248,6 +248,22 @@ class RemoteTargetMachineTest {
         assertEquals(RemoteTargetSnapshot(TargetPhase.CONNECTED, cast(livingRoom), false, "kept", failedTarget = cast(livingRoom)), machine.snapshot)
     }
 
+    // A Stop says the session is ending while it waits for the receiver's own stop: refused after that, the session is
+    // still there, and a state left Ending would take no play and no other Stop.
+    @Test
+    fun aRefusedEndAfterTheStopsWaitGivesTheReceiverBack() {
+        val machine = connectedTo(livingRoom)
+        machine.volumeChanged(0.62, false)
+        machine.disconnectRequested()
+        machine.sessionEvent("ending", livingRoom, null)
+
+        assertTrue(machine.sessionEvent("endRefused", livingRoom, "kept"))
+        assertEquals(
+            RemoteTargetSnapshot(TargetPhase.CONNECTED, cast(livingRoom), false, "kept", volume = 0.62, failedTarget = cast(livingRoom)),
+            machine.snapshot,
+        )
+    }
+
     // The output sheet's slider and mute follow the receiver's own volume, as the SDK reports it.
     @Test
     fun aVolumeChangeWhileConnectedIsPublished() {
