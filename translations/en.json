@@ -1418,6 +1418,7 @@
       "failed_to_remove": "Failed to remove from playlist",
       "failed_to_create": "Failed to create playlist",
       "delete_playlist": "Delete playlist",
+      "playlist_options": "Playlist options",
       "delete_confirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
       "deleted": "Playlist deleted",
       "failed_to_delete": "Failed to delete playlist"

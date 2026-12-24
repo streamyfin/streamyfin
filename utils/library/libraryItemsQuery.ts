@@ -55,6 +55,8 @@ export interface LibraryItemsFilter {
   userId?: string;
   libraryId: string;
   collectionType?: CollectionType;
+  /** The page lists the entries of one playlist, not a library. */
+  isPlaylist?: boolean;
   sortBy: ItemSortBy;
   sortOrder: SortOrder;
   filterBy: ItemFilter[];
@@ -117,6 +119,16 @@ export const serverSortBy = (
     : sortBy;
 
 /**
+ * Whether a request keeps the order the user arranged a playlist in. The
+ * Default sort of a playlist is that request: it carries no sort key and no
+ * sort order, so a page must not offer an order to choose there.
+ */
+export const keepsPlaylistOrder = (
+  isPlaylist: boolean | undefined,
+  sortBy: string | undefined,
+): boolean => !!isPlaylist && sortBy === "Default";
+
+/**
  * The part of the items request that decides which items a library page
  * lists and in what order. The grid and the play queue both start from it, so
  * Play All can never queue something the filters hide.
@@ -134,19 +146,31 @@ export const buildLibraryItemsQuery = ({
   tags,
   matchAll,
   serverVersion,
+  isPlaylist,
 }: LibraryItemsFilter): ItemsRequest => {
+  // The server answers in the order the user arranged a playlist only to a
+  // request that is not recursive and names no sort key: any key, a name
+  // tie-breaker included, or recursion gives name order. The Default sort of a
+  // playlist is that request, and Play All and Shuffle inherit it from here.
+  const keepsOrder = keepsPlaylistOrder(isPlaylist, sortBy);
+
   return {
     userId,
     parentId: libraryId,
-    sortBy: [
-      serverSortBy(sortBy, collectionType, serverVersion),
-      "SortName",
-      "ProductionYear",
-    ],
-    sortOrder: [sortOrder],
+    sortBy: keepsOrder
+      ? undefined
+      : [
+          serverSortBy(sortBy, collectionType, serverVersion),
+          "SortName",
+          "ProductionYear",
+        ],
+    sortOrder: keepsOrder ? undefined : [sortOrder],
     filters: filterBy,
     // true is needed for merged versions
-    recursive: true,
+    recursive: !keepsOrder,
+    // A server that groups movies into collections would list the collection in
+    // place of the movies the user put in the playlist.
+    collapseBoxSetItems: isPlaylist ? false : undefined,
     genres,
     officialRatings,
     tags,

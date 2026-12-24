@@ -475,11 +475,11 @@ test("offers a phone grid's next page again when it failed", async () => {
   expect(footer().props.isRetrying).toBe(false);
   await act(async () => footer().props.onRetry());
   // Shown at work, and not started over by another tap.
-  expect(footer().props.isRetrying).toBe(true);
+  await waitFor(() => expect(footer().props.isRetrying).toBe(true));
   await act(async () => footer().props.onRetry());
-  expect(held).toHaveLength(1);
   await act(async () => held[0]());
   await waitFor(() => expect(list()?.data?.at(-1)?.id).toBe("item-18"));
+  expect(held).toHaveLength(1);
   expect(list()?.ListFooterComponent).toBeUndefined();
 });
 
