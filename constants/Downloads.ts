@@ -14,6 +14,11 @@ export const DOWNLOAD_QUALITY_LEVELS: readonly DownloadQualityLevel[] = [
   { maxHeight: 240, bitrate: 500_000 },
   { maxHeight: 144, bitrate: 250_000 },
 ];
+// The picture a level's name stands for: 1080p is 1920x1080, and a wide film of 1920x816 is 1080p too.
+export const DOWNLOAD_LEVEL_ASPECT_RATIO = 16 / 9;
+// How much of a level's height or width the original needs for that level to be offered. A film
+// cropped to 1916x1036 is still 1080p; the closest two levels are 25% apart, so none passes for another.
+export const DOWNLOAD_LEVEL_FIT_RATIO = 0.9;
 
 // A direct download below this fraction of its source's Size was cut. Size is exact, but it is
 // what the last library scan saw: a source replaced by a smaller file since then is whole.

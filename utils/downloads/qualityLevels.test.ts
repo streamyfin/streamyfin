@@ -82,6 +82,62 @@ describe("offeredQualityLevels", () => {
     );
   });
 
+  describe("with the picture of the original", () => {
+    const pictured = (
+      Width: number | null,
+      Height: number | null,
+      bitrate = 10_000_000,
+    ) => ({
+      ...hourAt(bitrate),
+      MediaStreams: [
+        { Type: "Audio" as const },
+        { Type: "Video" as const, Width, Height },
+      ],
+    });
+    const UP_TO_720 = [720, 480, 360, 240, 144];
+
+    // It would come out in 720p under a 1080p name.
+    test("leaves out a level taller than the original, lighter or not", () => {
+      expect(heights([pictured(1280, 720)])).toEqual(UP_TO_720);
+    });
+
+    test("takes a wide film for the height its width goes with", () => {
+      expect(heights([pictured(1920, 816)])).toEqual(ALL);
+      expect(heights([pictured(3840, 1632)])).toEqual(ALL);
+      expect(heights([pictured(1280, 536)])).toEqual(UP_TO_720);
+    });
+
+    test("takes a narrow film for its own height", () => {
+      expect(heights([pictured(1440, 1080)])).toEqual(ALL);
+    });
+
+    test("does not drop a level over a few cropped pixels", () => {
+      expect(heights([pictured(1916, 1036)])).toEqual(ALL);
+    });
+
+    // Held to 1080, a 1080x1920 picture is really 1080 tall.
+    test("goes by the height of an upright video", () => {
+      expect(heights([pictured(1080, 1920)])).toEqual(ALL);
+      expect(heights([pictured(406, 720)])).toEqual(UP_TO_720);
+    });
+
+    test("goes by the weight alone without the dimensions", () => {
+      expect(heights([pictured(null, null)])).toEqual(ALL);
+      expect(heights([pictured(0, 0)])).toEqual(ALL);
+      expect(heights([pictured(1280, null)])).toEqual(ALL);
+      expect(heights([{ ...hourAt(10_000_000), MediaStreams: null }])).toEqual(
+        ALL,
+      );
+    });
+
+    test("needs one episode that is both as tall and heavier", () => {
+      const tallAndLight = pictured(1920, 1080, 3_000_000);
+      const shortAndHeavy = pictured(1280, 720);
+      expect(heights([tallAndLight, shortAndHeavy])).toEqual(UP_TO_720);
+      expect(heights([pictured(1920, 1080), shortAndHeavy])).toEqual(ALL);
+    });
+  });
+
   test("offers no level to an account that may not convert video", () => {
     const denied = {
       Policy: { EnableVideoPlaybackTranscoding: false } as never,
