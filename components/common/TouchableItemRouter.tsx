@@ -167,9 +167,18 @@ export const getItemNavigation = (item: BaseItemDto, _from: string) => {
   }
 
   if (item.Type === "Playlist") {
+    // The music playlist screen queues audio streams, so a playlist of movies
+    // or episodes played as sound alone. The library page lists the entries
+    // and plays them in the video player, as TV does for every playlist.
     if (Platform.isTV) {
       return {
         pathname: "/[libraryId]" as const,
+        params: { libraryId: item.Id! },
+      };
+    }
+    if (item.MediaType === "Video") {
+      return {
+        pathname: "/playlist/[libraryId]" as const,
         params: { libraryId: item.Id! },
       };
     }

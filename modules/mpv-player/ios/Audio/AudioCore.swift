@@ -337,10 +337,14 @@ final class AudioCore {
 		publishState(.app)
 	}
 
-	func onSeekDone() {
+	/// `arrived` is false when the engine stopped waiting: the player can be anywhere. `at` is where it landed,
+	/// a little off the target; nil when it cannot tell.
+	func onSeekDone(arrived: Bool = true, at landed: Double? = nil) {
 		// The player also says so when a file starts playing: only a seek in flight is done here.
 		guard seeking else { return }
 		seeking = false
+		// Playback goes on from there: a stop between here and the next position is crossed.
+		if arrived { crossedFrom = landed ?? positionSeconds }
 		guard let current = track else { return }
 		emit(.seeked(trackId: current.id, positionSeconds: positionSeconds, cause: seekCause))
 	}
@@ -373,7 +377,8 @@ final class AudioCore {
 
 	/// The native 1 s clock, running only while play is asked. Progress and the sleep timer count played time.
 	func onTick(elapsedMs: Int64) {
-		guard state == .playing, let current = track else { return }
+		// Between two tracks nothing plays, for as long as the next file takes to open.
+		guard state == .playing, !advancing, let current = track else { return }
 		if !seeking {
 			emit(.progress(trackId: current.id, positionSeconds: positionSeconds, durationSeconds: durationSeconds))
 		}

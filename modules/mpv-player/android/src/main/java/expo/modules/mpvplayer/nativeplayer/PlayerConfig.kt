@@ -227,6 +227,8 @@ class RemotePlayerFailureRecord : Record {
     @Field var message: String = ""
     /** Offers Play here, which plays on the phone from where the TV is. */
     @Field var canPlayHere: Boolean = false
+    /** The `failureMark` of the onError this failure answers; null for a send's own failure. */
+    @Field var mark: Int? = null
 }
 
 class RemotePlayerConfigRecord : Record {
