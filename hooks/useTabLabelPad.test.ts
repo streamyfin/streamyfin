@@ -53,7 +53,7 @@ afterEach(() => onDevice(false, 402, 874));
 test("a couched iPad widens the label to its room", async () => {
   onDevice(true, 1210, 834);
   const label = await home();
-  expect(label()).toBe(`${NBSP.repeat(23)}Accueil${NBSP.repeat(23)}`);
+  expect(label()).toBe(`\u200e${NBSP.repeat(23)}Accueil${NBSP.repeat(23)}`);
 });
 
 test("turned upright, the label is itself again", async () => {

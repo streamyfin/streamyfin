@@ -205,8 +205,8 @@ describe("TabLayout", () => {
     await renderLayout();
 
     const labels = screen
-      .getAllByText(/^\u00a0+\S+\u00a0+$/, { normalizer: (text) => text })
-      .map((node) => String(node.props.children).trim());
+      .getAllByText(/^\u200e\u00a0+\S+\u00a0+$/, { normalizer: (text) => text })
+      .map((node) => String(node.props.children).replace("\u200e", "").trim());
     expect(labels).toEqual(["tabs.home", "tabs.library", "tabs.more"]);
     expect(screen.getByText("tabs.search")).toBeTruthy();
     expect(mockSpokenLabels).toMatchObject({
