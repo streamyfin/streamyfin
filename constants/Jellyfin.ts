@@ -8,8 +8,10 @@ export const DEFAULT_MESSAGE_HEADER = "Message from Server";
 export const JELLYFIN_TICKS_PER_SECOND = 10_000_000;
 export const JELLYFIN_TICKS_PER_MS = 10_000;
 
-/** How long the server makes a segment of a video it converts. One it copies gets 6 s. */
+/** The shortest segment of a video the server converts. A fractional frame rate makes it a little longer. */
 export const TRANSCODE_SEGMENT_SECONDS = 3;
+/** The segment length the server aims for when it copies the video. */
+export const COPIED_SEGMENT_SECONDS = 6;
 
 // A GUID written with its dashes, which the bracketed forms wrap.
 const DASHED_GUID =

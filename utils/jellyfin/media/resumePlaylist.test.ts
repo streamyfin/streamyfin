@@ -11,12 +11,13 @@ ${extra}#EXT-X-STREAM-INF:BANDWIDTH=4000000
 main.m3u8?ApiKey=SECRET_TOKEN
 `;
 
-/** Four segments of `seconds`, as Jellyfin lists a whole film. */
-const media = (seconds = 3, head = "") => `#EXTM3U
+/** The segments of a whole film as Jellyfin lists them, the last one shorter when `last` says so. */
+const media = (seconds = 3, head = "", count = 4, last = seconds) => `#EXTM3U
 #EXT-X-PLAYLIST-TYPE:VOD
-#EXT-X-TARGETDURATION:${seconds}
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:${Math.ceil(seconds)}
 #EXT-X-MEDIA-SEQUENCE:0
-${head}${[0, 1, 2, 3].map((n) => `#EXTINF:${seconds}.000000, nodesc\nhls1/main/${n}.ts?runtimeTicks=${n}\n`).join("")}#EXT-X-ENDLIST
+${head}${Array.from({ length: count }, (_, n) => `#EXTINF:${(n === count - 1 ? last : seconds).toFixed(6)}, nodesc\nhls1/main/${n}.ts?runtimeTicks=${n}\n`).join("")}#EXT-X-ENDLIST
 `;
 
 const MP4_HEADER = '#EXT-X-MAP:URI="hls1/main/-1.mp4?a=1"\n';
@@ -128,10 +129,52 @@ describe("localResumePlaylist", () => {
     expect(top).toContain("\nmain.m3u8\n");
   });
 
+  // The server keeps a whole number of frames in each segment, so a fractional
+  // frame rate makes them a little longer than 3 s.
+  describe.each([
+    { fps: 23.976, seconds: 3.003, atTwoHours: 2397 },
+    { fps: 24, seconds: 3, atTwoHours: 2400 },
+    { fps: 25, seconds: 3, atTwoHours: 2400 },
+    { fps: 29.97, seconds: 3.003, atTwoHours: 2397 },
+    { fps: 59.94, seconds: 3.003, atTwoHours: 2397 },
+  ])("a film converted at $fps fps", ({ seconds, atTwoHours }) => {
+    const COUNT = 2500;
+    const LAST = COUNT - 1;
+
+    test.each([
+      { where: "near its start", start: 10, segment: 3 },
+      { where: "two hours in", start: 7200, segment: atTwoHours },
+      {
+        where: "in its last segment",
+        start: LAST * seconds + 0.5,
+        segment: LAST,
+      },
+    ])("resumes $where", async ({ start, segment }) => {
+      const ts = serve(media(seconds, "", COUNT, 2.724));
+      expect(await open(ts, start)).toBe(`${LOCAL}/master.m3u8`);
+      expect(fakeFiles.content(`${LOCAL}/main.m3u8`)).toContain(
+        `#EXT-X-START:TIME-OFFSET=${start}\n`,
+      );
+
+      const mp4 = serve(media(seconds, MP4_HEADER, COUNT, 2.724));
+      expect(await open(mp4, start)).toBe(`${LOCAL}/master.m3u8`);
+      expect(mp4.mock.history.get.at(-1)?.url).toBe(
+        `${VIDEO}/hls1/main/${segment}.ts?runtimeTicks=${segment}`,
+      );
+    });
+  });
+
   // A copied video is cut on its own keyframes: the listed times are not the real
   // ones, and starting on them would shift the clock and the subtitles.
-  test("leaves a copied video on the server's playlist", async () => {
-    const api = serve(media(6));
+  test.each([
+    ["at the times asked", media(6)],
+    ["on regular keyframes", media(6.006)],
+    [
+      "on irregular keyframes",
+      media(6.006).replace("#EXTINF:6.006000", "#EXTINF:3.003000"),
+    ],
+  ])("leaves a video copied %s on the server's playlist", async (_, copied) => {
+    const api = serve(copied);
 
     expect(await open(api)).toBeNull();
     expect(fakeFiles.remaining()).toEqual([]);

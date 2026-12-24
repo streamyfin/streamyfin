@@ -1,11 +1,16 @@
 import type { Api } from "@jellyfin/sdk";
 import { Directory, File, Paths } from "expo-file-system";
-import { TRANSCODE_SEGMENT_SECONDS } from "@/constants/Jellyfin";
+import {
+  COPIED_SEGMENT_SECONDS,
+  TRANSCODE_SEGMENT_SECONDS,
+} from "@/constants/Jellyfin";
 import {
   MPV_USER_AGENT,
   RESUME_PLAYLIST_CACHE_DIR,
   RESUME_SEGMENT_TIMEOUT_MS,
 } from "@/constants/Playback";
+
+const SEGMENT_LENGTH_TAG = "#EXTINF:";
 
 const isAddress = (line: string) => line !== "" && !line.startsWith("#");
 
@@ -21,6 +26,23 @@ const readPlaylist = async (api: Api, url: string): Promise<string[]> => {
           return `URI="${new URL(uri, url).href}"`;
         }),
   );
+};
+
+/**
+ * How long each segment of a converted video is, or null for a copied one. A
+ * conversion is cut in equal parts, whatever is left going to the last. A copied
+ * video is cut on its own keyframes, not at the times listed.
+ */
+const convertedSegmentSeconds = (media: string[]): number | null => {
+  const lengths = media
+    .filter((line) => line.startsWith(SEGMENT_LENGTH_TAG))
+    .map((line) => Number.parseFloat(line.slice(SEGMENT_LENGTH_TAG.length)));
+  const [seconds] = lengths;
+  const isConverted =
+    seconds >= TRANSCODE_SEGMENT_SECONDS &&
+    seconds < COPIED_SEGMENT_SECONDS &&
+    lengths.slice(0, -1).every((length) => length === seconds);
+  return isConverted ? seconds : null;
 };
 
 /**
@@ -43,17 +65,11 @@ export const localResumePlaylist = async (
     const [mediaUrl, ...others] = new Set(master.filter(isAddress));
     if (!mediaUrl || others.length > 0) return null;
     const media = await readPlaylist(api, mediaUrl);
+    const segmentSeconds = convertedSegmentSeconds(media);
+    if (!segmentSeconds || !media.includes("#EXT-X-ENDLIST")) return null;
     const segment =
-      media.filter(isAddress)[
-        Math.floor(startSeconds / TRANSCODE_SEGMENT_SECONDS)
-      ];
-    // A copied video is cut on its own keyframes, not at the times listed.
-    const isConverted = media.includes(
-      `#EXT-X-TARGETDURATION:${TRANSCODE_SEGMENT_SECONDS}`,
-    );
-    if (!segment || !isConverted || !media.includes("#EXT-X-ENDLIST")) {
-      return null;
-    }
+      media.filter(isAddress)[Math.floor(startSeconds / segmentSeconds)];
+    if (!segment) return null;
 
     const folder = new Directory(
       Paths.cache,
