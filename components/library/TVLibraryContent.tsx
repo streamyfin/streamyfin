@@ -98,7 +98,7 @@ interface LanguageFilterEntry {
 type FilterControl<T = string> = [T[], (selection: T[]) => void];
 
 interface Props {
-  filterOptions: ReturnType<typeof useQueryFilterOptions>;
+  filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   libraryId: string;
   library: BaseItemDto | null | undefined;
   fromSeeAll?: string;

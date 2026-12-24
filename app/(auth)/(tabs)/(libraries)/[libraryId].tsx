@@ -171,7 +171,6 @@ const LibraryPage = () => {
     const offer = (options: string[], selected: string[]) =>
       serverOptions.isLoaded ? withSelected(options, selected) : options;
     return {
-      ...serverOptions,
       genres: offer(serverOptions.genres, selectedGenres),
       years: offer(serverOptions.years, selectedYears),
       tags: offer(serverOptions.tags, selectedTags),
