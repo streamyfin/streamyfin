@@ -503,6 +503,9 @@ describe("about", () => {
 describe("storage and cache", () => {
   const { cacheVersionAtom } =
     require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
+  const { Paths: disk } = require("expo-file-system") as {
+    Paths: { availableDiskSpace: number };
+  };
   const open = () => {
     const Screen = require("@/app/(auth)/(tabs)/(tv-settings)/storage").default;
     return render(
@@ -516,6 +519,7 @@ describe("storage and cache", () => {
     alert.mockReset();
     mockClearAll.mockReset();
     store.set(cacheVersionAtom, 0);
+    disk.availableDiskSpace = 40e9;
   });
   const confirm = () =>
     act(async () => alert.mock.calls[0][2]?.at(-1)?.onPress?.());
@@ -535,6 +539,20 @@ describe("storage and cache", () => {
     await confirm();
     expect(mockClearAll).toHaveBeenCalledTimes(1);
     expect(store.get(cacheVersionAtom)).toBe(1);
+  });
+
+  it("says what is left once the cache is cleared, on the same row", async () => {
+    mockClearAll.mockImplementation(async () => {
+      disk.availableDiskSpace = 50e9;
+    });
+    await open();
+    const before = screen.getByTestId("setting-row-storage-usage");
+    await press("clear-cache");
+    await confirm();
+    expect(
+      row("storage-usage").getByText("14 GB of 64 GB used"),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId("setting-row-storage-usage")).toBe(before);
   });
 
   it("says so when the cache could not be cleared", async () => {
