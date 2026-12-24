@@ -15,9 +15,9 @@ import {
 } from "@/utils/autoSubtitleOnMute";
 import {
   findSubtitleTrackIdentity,
+  listedSubtitleIndex,
   pickAutoSubtitleTrack,
 } from "@/utils/jellyfin/subtitleUtils";
-import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import type { AutoSubtitleNoticeKind } from "../AutoSubtitleNotice";
 
 /**
@@ -45,11 +45,15 @@ type UseAutoSubtitlesOnMuteParams = {
   isPipMode: boolean;
   itemId: string | undefined;
   currentSubtitleIndex: number;
+  /** The user's pick: one the source does not list shows as off. */
+  pickedSubtitleIndex: number;
   subtitleStreams: MediaStream[];
   isTranscoding: boolean;
   preferredLanguage: string | null | undefined;
   audioLanguage: string | null | undefined;
   onSelect: (index: number) => void;
+  /** Keeps `index` as the pick, once `onSelect` has shown what of it is listed. */
+  onPickRestored: (index: number) => void;
 };
 
 /**
@@ -118,6 +122,7 @@ export const useAutoSubtitlesOnMute = (
           current.subtitleStreams,
           current.currentSubtitleIndex,
         ),
+        pickedSubtitleIndex: current.pickedSubtitleIndex,
         pick: () =>
           pickAutoSubtitleTrack({
             subtitleStreams: current.subtitleStreams,
@@ -135,7 +140,10 @@ export const useAutoSubtitlesOnMute = (
         current.onSelect(action.index);
         setNotice("enabled");
       } else if (action.kind === "revert") {
-        current.onSelect(SUBTITLES_OFF);
+        current.onSelect(
+          listedSubtitleIndex(current.subtitleStreams, action.index),
+        );
+        current.onPickRestored(action.index);
       } else if (action.kind === "notice") {
         setNotice(action.reason);
       }
