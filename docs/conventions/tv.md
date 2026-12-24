@@ -169,8 +169,9 @@ the initial focus, at launch, before the user touches the bar. Later Homes, on A
 TV's presses or after a cache clear remounts it, ask for nothing. Content a page shows
 after the user acted inside it (Search's Discover cards), pushed screens and modals keep
 their preferred focus, because the user has already left the bar. When the user-switch
-route closes, `settings.tv.tsx` waits for navigation focus before calling
-`requestTVFocus` on the Switch user row. The learned fact
+route closes, `settings.tv.tsx` waits for navigation focus, and on Android TV for
+`TVSheetTiming.focusReturnDelayMs` more, before calling `requestTVFocus` on the Switch
+user row. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
 behaves this way. An opener restored after its own modal closes may take
 `hasTVPreferredFocus` in a tab root. It asks only on return from the modal, never on
