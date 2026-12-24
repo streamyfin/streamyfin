@@ -78,6 +78,8 @@ export interface CastDoubleState {
   connectRequests: string[];
   /** The `stopPlayback` of each `disconnect` call, in order. */
   disconnectCalls: boolean[];
+  /** Device ids handed to `reportReceiverStopped`, in order. */
+  receiverStopReports: string[];
   /** Levels handed to `setTargetVolume`, in order. */
   volumeCalls: number[];
   /** Flags handed to `setTargetMuted`, in order. */
@@ -88,14 +90,20 @@ export interface CastDoubleState {
   remoteServerCalls: (ReceiverServerRecord | null)[];
   /** What `loadOnReceiver` answers. */
   loadAnswer: RemoteLoadResult;
-  /** Loads handed to `loadOnReceiver`, in order. */
-  loadCalls: { server: ReceiverServerRecord; request: ReceiverPlayRequest }[];
+  /** Loads handed to `loadOnReceiver`, in order, with the Cast session each was meant for. */
+  loadCalls: {
+    server: ReceiverServerRecord;
+    request: ReceiverPlayRequest;
+    sessionId: string | null;
+  }[];
   /** What `reloadOnReceiver` answers. */
   reloadAnswer: RemoteLoadResult;
   /** Servers handed to `reloadOnReceiver`, in order. */
   reloadCalls: ReceiverServerRecord[];
   /** The subtitle index each `reloadOnReceiver` carried, null for the one the TV plays. */
   reloadSubtitles: (number | null)[];
+  /** The audio index each `reloadOnReceiver` carried, null for the one the TV plays. */
+  reloadAudios: (number | null)[];
   /** Directions handed to `skipOnReceiver`, in order. */
   skipCalls: ("next" | "previous")[];
   /** Tracks handed to `setRemoteAudioTrack` and `setRemoteSubtitleTrack`, in order. */
@@ -106,6 +114,8 @@ export interface CastDoubleState {
   outputPickerAnswer: boolean;
   /** A remote player request native keeps until JS takes it (`requestRemotePlayer`). */
   pendingRemotePlayerRequest: boolean;
+  /** How long ago native says the kept request was made, in ms, when JS takes it. */
+  pendingRemotePlayerRequestAgeMs: number;
   /** Listeners registered through `addListener`, by event. */
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
@@ -141,6 +151,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
   connectAnswer: true,
   connectRequests: [],
   disconnectCalls: [],
+  receiverStopReports: [],
   volumeCalls: [],
   muteCalls: [],
   remotePlayback: NO_REMOTE_PLAYBACK,
@@ -150,11 +161,13 @@ export const createCastDoubleState = (): CastDoubleState => ({
   reloadAnswer: { outcome: "loaded" },
   reloadCalls: [],
   reloadSubtitles: [],
+  reloadAudios: [],
   skipCalls: [],
   trackCalls: [],
   outputPickerCalls: [],
   outputPickerAnswer: true,
   pendingRemotePlayerRequest: false,
+  pendingRemotePlayerRequestAgeMs: 0,
   listeners: {
     onCastStateChanged: [],
     onDevicesChanged: [],
@@ -166,6 +179,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
     onRemotePlaybackFailed: [],
     onOutputPickerAction: [],
     onRemotePlayerRequested: [],
+    onReceiverStopping: [],
   },
 });
 
@@ -327,6 +341,9 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   disconnect: jest.fn(async (stopPlayback: boolean) => {
     state().disconnectCalls.push(stopPlayback);
   }),
+  reportReceiverStopped: jest.fn(async (deviceId: string) => {
+    state().receiverStopReports.push(deviceId);
+  }),
   setTargetVolume: jest.fn(async (level: number) => {
     state().volumeCalls.push(level);
   }),
@@ -339,8 +356,12 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     state().remoteServerCalls.push(server);
   }),
   loadOnReceiver: jest.fn(
-    async (server: ReceiverServerRecord, request: ReceiverPlayRequest) => {
-      state().loadCalls.push({ server, request });
+    async (
+      server: ReceiverServerRecord,
+      request: ReceiverPlayRequest,
+      sessionId: string | null,
+    ) => {
+      state().loadCalls.push({ server, request, sessionId });
       return { ...state().loadAnswer };
     },
   ),
@@ -348,9 +369,11 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     async (
       server: ReceiverServerRecord,
       subtitleStreamIndex: number | null,
+      audioStreamIndex: number | null,
     ) => {
       state().reloadCalls.push(server);
       state().reloadSubtitles.push(subtitleStreamIndex);
+      state().reloadAudios.push(audioStreamIndex);
       return { ...state().reloadAnswer };
     },
   ),
@@ -366,7 +389,7 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   consumePendingRemotePlayerRequest: jest.fn(() => {
     const kept = state().pendingRemotePlayerRequest;
     state().pendingRemotePlayerRequest = false;
-    return kept;
+    return kept ? state().pendingRemotePlayerRequestAgeMs : null;
   }),
   presentOutputPicker: jest.fn(async (options: OutputPickerOptions) => {
     state().outputPickerCalls.push(options);
