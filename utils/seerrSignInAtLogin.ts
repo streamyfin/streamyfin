@@ -49,8 +49,6 @@ export interface SeerrSignInAtLogin {
   test: () => Promise<TestResult>;
   /** Opens a session with the password, and stores it. */
   login: () => Promise<SeerrUser>;
-  /** Drops the stored Seerr session, cookies included. */
-  forget: () => void;
   /** Whether the account this started for is still the one signed in. */
   stillCurrent: () => boolean;
   /** Hands the session to the app. */
@@ -61,23 +59,18 @@ export interface SeerrSignInAtLogin {
 
 /**
  * Hands a session to the app while the account it was opened for is still the
- * one signed in, and drops it otherwise. Every sign-in stores its session as
- * it opens, before the account can be checked again, and a sign-out or a
- * switch meanwhile would leave the previous account's session to the next.
- * True if handed over.
+ * one signed in. Nothing is cleared otherwise: the client stored nothing for an
+ * account that has left (SeerrApi's stillCurrent), so what is stored by then is
+ * the next account's. True if handed over.
  */
 export const handOverSeerrSession = (
   user: SeerrUser,
   {
     stillCurrent,
-    forget,
     signedIn,
-  }: Pick<SeerrSignInAtLogin, "stillCurrent" | "forget" | "signedIn">,
+  }: Pick<SeerrSignInAtLogin, "stillCurrent" | "signedIn">,
 ): boolean => {
-  if (!stillCurrent()) {
-    forget();
-    return false;
-  }
+  if (!stillCurrent()) return false;
   signedIn(user);
   return true;
 };
@@ -124,8 +117,6 @@ export interface SeerrApiKeySignIn {
   quickConnect: () => Promise<SeerrUser | undefined>;
   /** Resolves the account through the admin key, and stores the session. */
   loginWithApiKey: () => Promise<SeerrUser>;
-  /** Drops the stored Seerr session, cookies included. */
-  forget: () => void;
   /** Whether the account this started for is still the one signed in. */
   stillCurrent: () => boolean;
   /** Hands the session to the app. */

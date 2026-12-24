@@ -10,7 +10,7 @@ import {
   getUserApi,
 } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { SERVER_INFO_STALE_TIME_MS } from "@/constants/Jellyfin";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
@@ -51,6 +51,30 @@ export type ServerBackedSetting = (typeof SERVER_BACKED_KEYS)[number];
 // Stable reference so a pending cultures query does not churn effect deps.
 const EMPTY_CULTURES: CultureDto[] = [];
 
+const PROFILE_KEY = ["authUser"];
+
+/**
+ * The writes the server has not answered yet, oldest first, by session and
+ * user. Each one also holds the changes of those before it, as what it sends
+ * does.
+ *
+ * By access token rather than by server: a restored server has the ids of its
+ * original, and one server can be reached at two addresses.
+ *
+ * Kept outside the hook because they outlive the screen that made them, and
+ * outside the cached profile because that one is what the server confirmed: a
+ * read served before a write would put the old value back over it.
+ */
+const pendingWrites = new Map<string, Partial<UserConfiguration>[]>();
+
+const pendingWritesOf = (token: string, userId: string | undefined) => {
+  if (!userId) return [];
+  const key = `${token}:${userId}`;
+  const writes = pendingWrites.get(key) ?? [];
+  pendingWrites.set(key, writes);
+  return writes;
+};
+
 export interface MediaPreferences {
   settings: Settings | null;
   /** Writes locally *and* mirrors the change to the Jellyfin user profile. */
@@ -78,15 +102,17 @@ export interface MediaPreferences {
 export function useMediaPreferences(): MediaPreferences {
   const { settings, updateSettings, pluginSettings } = useSettings();
   const api = useAtomValue(apiAtom);
+  const store = useStore();
   const queryClient = useNetworkAwareQueryClient();
 
+  const readProfile = useCallback(async () => {
+    if (!api) return;
+    const res = await getUserApi(api).getCurrentUser();
+    return res.data;
+  }, [api]);
   const { data: user } = useQuery({
-    queryKey: ["authUser"],
-    queryFn: async () => {
-      if (!api) return;
-      const res = await getUserApi(api).getCurrentUser();
-      return res.data;
-    },
+    queryKey: PROFILE_KEY,
+    queryFn: readProfile,
     enabled: !!api,
     staleTime: 0,
   });
@@ -123,24 +149,13 @@ export function useMediaPreferences(): MediaPreferences {
   const isReady = !!user && isServerInfoAvailable && areCulturesAvailable;
 
   /**
-   * Our running belief about what the server's configuration holds.
-   *
-   * Jellyfin replaces the whole configuration on write, so each PATCH has to
-   * merge onto a baseline. Reading that baseline straight off `user` is wrong:
-   * `user` only refreshes once the invalidation round-trips, so two edits inside
-   * that window both merge onto the same pre-edit snapshot and the second
-   * silently reverts the first — toggle two settings quickly and one of them
-   * comes back on its own. Folding each write into the baseline keeps a burst of
-   * edits additive.
-   */
-  const serverConfigRef = useRef<UserConfiguration | undefined>(undefined);
-  useEffect(() => {
-    if (user?.Configuration) serverConfigRef.current = user.Configuration;
-  }, [user]);
-
-  /**
    * Apply a partial configuration on top of the server's own copy, so
    * preferences this client did not touch are never overwritten.
+   *
+   * Jellyfin replaces the whole configuration on write, so each one also
+   * carries the changes still waiting for an answer: without them, two quick
+   * edits would both start from the same profile and the second would revert
+   * the first.
    *
    * Resolves true when the server accepted the write.
    */
@@ -150,26 +165,62 @@ export function useMediaPreferences(): MediaPreferences {
       { invalidateItems = false }: { invalidateItems?: boolean } = {},
     ): Promise<boolean> => {
       if (!api) return false;
-      const merged = { ...serverConfigRef.current, ...configuration };
+      // Waits for the first read when it has not landed: a write sent without
+      // the rest of the profile would reset it.
+      const profile = await queryClient
+        .ensureQueryData({ queryKey: PROFILE_KEY, queryFn: readProfile })
+        .catch(() => undefined);
+      if (!profile) return false;
+      const writes = pendingWritesOf(api.accessToken, profile.Id);
+      const write = { ...writes.at(-1), ...configuration };
+      writes.push(write);
+      const merged = {
+        ...profile.Configuration,
+        ...write,
+      } as UserConfiguration;
       try {
         await getUserApi(api).updateUserConfiguration({
           userConfiguration: merged,
         });
-        serverConfigRef.current = merged;
-        queryClient.invalidateQueries({ queryKey: ["authUser"] });
-        if (invalidateItems) {
-          // Audio/subtitle preferences feed the server-computed
-          // DefaultAudio/SubtitleStreamIndex carried by each item's MediaSources.
-          queryClient.invalidateQueries({ queryKey: ["item"] });
-        }
-        return true;
       } catch {
         // Offline or a server that rejects the write: the local copy still
         // applies, and the next mount re-seeds from whatever the server has.
+        if (writes.includes(write)) writes.splice(writes.indexOf(write), 1);
         return false;
       }
+
+      // Gone already when a later write, which carried this one, was answered
+      // first. The cache may also hold another account by now, and this screen
+      // be closed: the session is read from the store.
+      const answered = writes.splice(0, writes.indexOf(write) + 1);
+      const cached = queryClient.getQueryData<UserDto>(PROFILE_KEY);
+      if (
+        answered.length > 0 &&
+        cached &&
+        cached.Id === profile.Id &&
+        store.get(apiAtom)?.accessToken === api.accessToken
+      ) {
+        // A read under way may bring the profile from before this write.
+        void queryClient.cancelQueries({ queryKey: PROFILE_KEY });
+        // Set here, as nothing reads the profile again with no screen open.
+        queryClient.setQueryData<UserDto>(PROFILE_KEY, {
+          ...cached,
+          // Only what was sent as a change: the rest may have been read since.
+          Configuration: {
+            ...cached.Configuration,
+            ...write,
+          } as UserConfiguration,
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: PROFILE_KEY });
+      if (invalidateItems) {
+        // Audio/subtitle preferences feed the server-computed
+        // DefaultAudio/SubtitleStreamIndex carried by each item's MediaSources.
+        queryClient.invalidateQueries({ queryKey: ["item"] });
+      }
+      return true;
     },
-    [api, queryClient],
+    [api, queryClient, readProfile, store],
   );
 
   const updateMediaSettings = useCallback(
@@ -257,10 +308,13 @@ export function useMediaPreferences(): MediaPreferences {
   const seededForUserId = useRef<string | null>(null);
   const correctedForUserId = useRef<string | null>(null);
   useEffect(() => {
-    if (!isReady || !user?.Id) return;
+    if (!api || !isReady || !user?.Id) return;
 
-    const config = user.Configuration;
-    const userAudioPreference = config?.AudioLanguagePreference;
+    const config: Partial<UserConfiguration> = {
+      ...user.Configuration,
+      ...pendingWritesOf(api.accessToken, user.Id).at(-1),
+    };
+    const userAudioPreference = config.AudioLanguagePreference;
     const findCulture = (code: string | null | undefined) =>
       code
         ? cultures.find((c) => c.ThreeLetterISOLanguageName === code)
@@ -273,7 +327,7 @@ export function useMediaPreferences(): MediaPreferences {
     const correctsPlayDefaultAudioTrack =
       supportsOriginalLanguage &&
       userAudioPreference === ORIGINAL_LANGUAGE &&
-      config?.PlayDefaultAudioTrack === true &&
+      config.PlayDefaultAudioTrack === true &&
       !playDefaultAudioTrackLocked;
 
     if (seededForUserId.current !== user.Id) {
@@ -283,7 +337,7 @@ export function useMediaPreferences(): MediaPreferences {
       // `undefined` would blank a perfectly good local value — and a toggle
       // whose value is `undefined` renders off and refuses to stay on.
       const seed: Partial<Settings> = {};
-      if (config?.SubtitleLanguagePreference !== undefined) {
+      if (config.SubtitleLanguagePreference !== undefined) {
         seed.defaultSubtitleLanguage = findCulture(
           config.SubtitleLanguagePreference,
         );
@@ -296,10 +350,10 @@ export function useMediaPreferences(): MediaPreferences {
             ? ({ ThreeLetterISOLanguageName: ORIGINAL_LANGUAGE } as CultureDto)
             : findCulture(userAudioPreference);
       }
-      if (config?.SubtitleMode !== undefined) {
+      if (config.SubtitleMode !== undefined) {
         seed.subtitleMode = config.SubtitleMode;
       }
-      if (config?.PlayDefaultAudioTrack !== undefined) {
+      if (config.PlayDefaultAudioTrack !== undefined) {
         // Seeded from the correction decision, not the raw server field: track
         // resolution reads this local copy and cannot wait for the round trip,
         // so seeding the uncorrected `true` would pick the default-flagged
@@ -308,10 +362,10 @@ export function useMediaPreferences(): MediaPreferences {
           ? false
           : config.PlayDefaultAudioTrack;
       }
-      if (config?.RememberAudioSelections !== undefined) {
+      if (config.RememberAudioSelections !== undefined) {
         seed.rememberAudioSelections = config.RememberAudioSelections;
       }
-      if (config?.RememberSubtitleSelections !== undefined) {
+      if (config.RememberSubtitleSelections !== undefined) {
         seed.rememberSubtitleSelections = config.RememberSubtitleSelections;
       }
 
@@ -341,6 +395,7 @@ export function useMediaPreferences(): MediaPreferences {
     // updateSettings is intentionally omitted: it is recreated on every settings
     // write, and depending on it would re-run this effect on our own writes.
   }, [
+    api,
     user,
     isReady,
     cultures,
