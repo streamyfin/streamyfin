@@ -520,8 +520,6 @@ class PlayerViewModel : PlayerEngine.Delegate {
             subtitleSearchError = null
             downloadingResultId = null
             subtitleSearchLanguage = config.ui.subtitleSearchDefaultLanguage
-            // The previous item's cast must not show against this item's position until its own timeline comes.
-            xray = null
         }
         currentItemId = newItemId
         metadata = config.metadata
@@ -626,6 +624,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun updateChapters(newChapters: List<ChapterRecord>) {
         chapters = newChapters.sortedBy { it.startSec }
+    }
+
+    /**
+     * Before an in-place load: a new item drops the previous item's cast, so it never shows against this item's
+     * position before its own timeline comes. Not in [apply]: a first presentation applies its config only once
+     * the renderer has started, which can be after JS delivered the timeline.
+     */
+    fun forgetXRayIfItemChanges(config: PlayerPresentConfigRecord) {
+        val newItemId = config.metadata?.itemId
+        if (newItemId == null || newItemId != currentItemId) xray = null
     }
 
     /** showInScene stays as the viewer left it: the next episode's panel opens with its timeline. */

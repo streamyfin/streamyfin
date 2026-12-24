@@ -791,6 +791,7 @@ class NativePlayerSession(
                 // The PiP window's buttons follow the stream as well as the
                 // play state: a channel loaded over a film has no skip.
                 pipActionsPlaying = null
+                viewModel.forgetXRayIfItemChanges(config)
                 viewModel.prepareForReload()
                 viewModel.apply(config)
                 followCastIfAllowed(activity)

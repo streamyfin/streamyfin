@@ -194,6 +194,7 @@ final class NativePlayerSession: PresentedPlayer {
 	/// episode changes. The renderer replaces the current file on the live mpv
 	/// handle — no destroy/restart dance is needed on this path.
 	func load(config: PlayerPresentConfigRecord) {
+		viewModel.forgetXRayIfItemChanges(config)
 		viewModel.prepareForReload()
 		viewModel.apply(config: config)
 		#if os(iOS) && !targetEnvironment(macCatalyst)
