@@ -16,7 +16,8 @@ protocol MPVLayerRendererDelegate: AnyObject {
     func rendererPlaybackDidRestart(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
     /// Fired only for a genuine end-of-file (MPV_END_FILE_REASON_EOF) — never
     /// for stop/quit during teardown, which would emit spurious end events.
-    func rendererDidReachEnd(_ renderer: MPVLayerRenderer)
+    /// `loadGeneration` names the load whose file ended.
+    func rendererDidReachEnd(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
     /// mpv gave up on the file of the load `loadGeneration` names (see `MpvLoadFailure`).
     func renderer(_ renderer: MPVLayerRenderer, didFailToLoad message: String, loadGeneration: UInt)
 }
@@ -1121,7 +1122,6 @@ final class MPVLayerRenderer {
             ("sid", MPV_FORMAT_STRING),
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
-            ("current-ao", MPV_FORMAT_STRING),
             ("deinterlace-active", MPV_FORMAT_FLAG)
         ]
         #if os(iOS)
@@ -1226,6 +1226,8 @@ final class MPVLayerRenderer {
                 pendingLoads[index].entryId = Self.playlistEntryId(in: reply.result)
             }
 
+        case MPV_EVENT_AUDIO_RECONFIG:
+            notifyAudioOutputOpened()
         case MPV_EVENT_VIDEO_RECONFIG:
             applySubtitleLayout()
             logDeinterlaceActive(atReconfig: true)
@@ -1334,6 +1336,17 @@ final class MPVLayerRenderer {
                 refreshVideoToolboxRecovery(handle)
             }
             #endif
+            // The landed time-pos can be observed after this event, and a pause
+            // that came while the seek was pending stored the pre-seek position.
+            // Record the landed position here so the picture in picture range
+            // rebuild queued below reads it.
+            if !isLoadPending, let handle = mpv {
+                var landed = Double(0)
+                if getProperty(handle: handle, name: "time-pos", format: MPV_FORMAT_DOUBLE, value: &landed) >= 0,
+                   landed.isFinite, landed >= 0 {
+                    cachedPosition = landed
+                }
+            }
             let generation = activeLoadGeneration
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -1356,9 +1369,10 @@ final class MPVLayerRenderer {
             // end event would incorrectly trigger the native player's
             // auto-advance/auto-close.
             if endFile.reason == MPV_END_FILE_REASON_EOF {
+                let generation = activeLoadGeneration
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    self.delegate?.rendererDidReachEnd(self)
+                    self.delegate?.rendererDidReachEnd(self, loadGeneration: generation)
                 }
             } else if MpvLoadFailure.isFailure(
                 endedWithError: endFile.reason == MPV_END_FILE_REASON_ERROR,
@@ -1377,7 +1391,7 @@ final class MPVLayerRenderer {
                     let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
                     guard isCurrentLoad(activeLoadGeneration, on: handle)
                             && latestLoadGeneration == activeLoadGeneration else { break }
-                    if let refreshedPath = refreshed,
+                    if let refreshedPath = refreshed?.path,
                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
                                            warn: { Logger.shared.log($0, type: "Warn") }) {
                         Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
@@ -1430,6 +1444,20 @@ final class MPVLayerRenderer {
         }
     }
     
+    /// mpv sends the event each time it opens its audio output. Observing
+    /// "current-ao" misses some: a file that swaps in at another sample rate
+    /// reopens the same output, and the property's value has not changed.
+    private func notifyAudioOutputOpened() {
+        // It is sent for a closed output too, which has no name.
+        guard let handle = mpv,
+              let aoName = getStringProperty(handle: handle, name: "current-ao") else { return }
+        print("[MPV] 🔊 Audio output selected: \(aoName)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.delegate?.renderer(self, didSelectAudioOutput: aoName)
+        }
+    }
+
     private func refreshProperty(named name: String, event: mpv_event) {
         guard let handle = mpv else { return }
         switch name {
@@ -1513,6 +1541,10 @@ final class MPVLayerRenderer {
                     let pausedPosition: Double? = positionStatus >= 0
                         && physicalPosition.isFinite && physicalPosition >= 0
                         ? physicalPosition : nil
+                    // A seek mpv never applied leaves its target in the cache, and no
+                    // time-pos replaces it while paused; the picture in picture window
+                    // reads the cache when the pause is sent.
+                    if let pausedPosition { cachedPosition = pausedPosition }
                     let duration = cachedDuration
                     let cacheSeconds = cachedCacheSeconds
                     let generation = activeLoadGeneration
@@ -1550,15 +1582,6 @@ final class MPVLayerRenderer {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.requestedLoadGeneration == generation else { return }
                     self.delegate?.renderer(self, didBecomeTracksReady: true, loadGeneration: generation)
-                }
-            }
-        case "current-ao":
-            // Audio output is now active - notify delegate
-            if let aoName = getStringProperty(handle: handle, name: name) {
-                print("[MPV] 🔊 Audio output selected: \(aoName)")
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.delegate?.renderer(self, didSelectAudioOutput: aoName)
                 }
             }
         case "deinterlace-active":
@@ -1788,6 +1811,9 @@ final class MPVLayerRenderer {
         if status >= 0 { subtitleASSOverrides = overrides }
     }
     
+    /// mpv's latest time-pos, readable from any thread.
+    var currentPosition: Double { cachedPosition }
+
     /// Sync timebase - no-op for vo_avfoundation (mpv handles timing)
     func syncTimebase() {
         // vo_avfoundation manages its own timebase
