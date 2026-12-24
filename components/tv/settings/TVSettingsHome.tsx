@@ -28,6 +28,7 @@ import {
 import { armPressedOpener } from "@/utils/tvModalOpener";
 import { TVGroupHeader } from "./rows/TVGroupHeader";
 import { TVLinkRow } from "./rows/TVLinkRow";
+import { TVResetAllRow } from "./TVResetRows";
 import { TVSettingsSplit } from "./TVSettingsPanel";
 import { useTVRowsList } from "./useTVRowsList";
 
@@ -113,6 +114,8 @@ export const TVSettingsHome = () => {
             </Fragment>
           );
         })}
+        {/* Under Advanced, the last section: it is no page. */}
+        <TVResetAllRow />
       </ScrollView>
     </TVSettingsSplit>
   );

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { toast } from "sonner-native";
 import { eraseSentences } from "@/components/settings/resetQuestion";
+import { useResetAll } from "@/components/settings/useResetAll";
 import useRouter from "@/hooks/useAppRouter";
 import {
   type ResetWriters,
@@ -89,5 +90,37 @@ export const TVResetPageRow = ({
         }}
       />
     </View>
+  );
+};
+
+/** "Reset all settings", under the Advanced section of the root. */
+export const TVResetAllRow = () => {
+  const { t } = useTranslation();
+  const confirm = useTVConfirm();
+  const { prepare, resetAll, writers } = useResetAll();
+  const title = t("home.settings.reset.all");
+  return (
+    <>
+      <TVActionRow
+        id='reset-all'
+        title={title}
+        panel={{ title, description: t("home.settings.reset.all_description") }}
+        onPress={() => {
+          prepare();
+          confirm({
+            title: t("home.settings.reset.all_confirm_title"),
+            sentences: () => [
+              t("home.settings.reset.all_confirm_changes"),
+              t("home.settings.reset.all_confirm_integrations_tv"),
+              t("home.settings.reset.all_confirm_kept"),
+            ],
+            confirmLabel: t("library.filters.reset"),
+            place: t("home.settings.settings_title"),
+            onConfirm: resetAll,
+          });
+        }}
+      />
+      {writers}
+    </>
   );
 };

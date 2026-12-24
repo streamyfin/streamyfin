@@ -131,6 +131,7 @@ describe("the root of the TV settings", () => {
       "page-storage",
       "page-logs",
       "page-about",
+      "reset-all",
     ]);
     for (const section of Object.values(en.home.settings.sections)) {
       expect(screen.getByText(section)).toBeOnTheScreen();

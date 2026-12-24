@@ -19,6 +19,10 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import {
+  getIntegrationHeaderConfig,
+  updateIntegrationHeaderConfig,
+} from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 
@@ -143,15 +147,18 @@ beforeEach(() => {
   // Going back unmounts the question, which lets go of the page that asked.
   appRouter.back.mockImplementation(() => store.set(tvConfirmAtom, null));
   mock.reset();
+  // A server that keeps what it is sent: the root reads the profile again when
+  // the question closes.
+  let profile: object = { SubtitleMode: "Always" };
   mock
     .onGet(/\/Users\/Me$/)
-    .reply(() => [
-      200,
-      { Id: "user-1", Configuration: { SubtitleMode: "Always" } },
-    ]);
+    .reply(() => [200, { Id: "user-1", Configuration: profile }]);
   mock.onGet(/\/System\/Info\/Public/).reply(200, { Version: "10.11.5" });
   mock.onGet(/\/Localization\/Cultures/).reply(200, []);
-  mock.onPost(/\/Configuration/).reply(204);
+  mock.onPost(/\/Configuration/).reply(({ data }) => {
+    profile = JSON.parse(data);
+    return [204];
+  });
   mock.onAny().reply(404);
 });
 afterEach(() => {
@@ -384,5 +391,85 @@ describe("the question before an address or a key is erased", () => {
     expect(appRouter.back).toHaveBeenCalledTimes(1);
     expect(stored().useKefinTweaks).toBe(false);
     expect(store.get(settingsAtom)?.marlinServerUrl).toBe(MINE.marlinServerUrl);
+  });
+});
+
+describe("the reset of every setting", () => {
+  it("is the last row of the root, under Advanced", async () => {
+    await show("root");
+    expect(rows().slice(-2)).toEqual(["page-about", "reset-all"]);
+  });
+
+  it("asks on a page, on Cancel, what it touches and what it keeps", async () => {
+    set({ forwardSkipTime: 60 });
+    await show("root");
+    await press("reset-all");
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(appRouter.push).toHaveBeenCalledWith(ROUTE);
+    expect(question().getByText(TEXTS.all_confirm_title)).toBeOnTheScreen();
+    for (const sentence of [
+      TEXTS.all_confirm_changes,
+      TEXTS.all_confirm_integrations_tv,
+      TEXTS.all_confirm_kept,
+    ]) {
+      expect(
+        question().getByText(sentence, { exact: false }),
+      ).toBeOnTheScreen();
+    }
+    // The TV has no way to sign in to Seerr: it must not send the user there.
+    expect(question().queryByText(/sign in to Seerr again/)).toBeNull();
+
+    await press("confirm-cancel");
+    await nextFrame();
+    expect(stored().forwardSkipTime ?? 60).toBe(60);
+    expect(focusedLast()).toBe("setting-reset-all");
+  });
+
+  it("resets the app's settings and the profile's, those of a phone too", async () => {
+    set({
+      ...MINE,
+      forwardSkipTime: 60,
+      skipIntro: "none",
+      sentryEnabled: false,
+      disableHapticFeedback: true,
+    });
+    await show("root");
+    await press("reset-all");
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)));
+    await press("confirm-accept");
+    await nextFrame();
+
+    expect(appRouter.back).toHaveBeenCalledTimes(1);
+    expect(stored()).toMatchObject({
+      forwardSkipTime: defaultValues.forwardSkipTime,
+      skipIntro: defaultValues.skipIntro,
+      disableHapticFeedback: defaultValues.disableHapticFeedback,
+      subtitleMode: "Default",
+      // The user's own consent.
+      sentryEnabled: false,
+    });
+    expect(stored().marlinServerUrl).toBeFalsy();
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done),
+    );
+    expect(focusedLast()).toBe("setting-reset-all");
+  });
+
+  it("keeps the private headers", async () => {
+    updateIntegrationHeaderConfig("marlin", {
+      source: "custom",
+      customHeaders: [{ key: "X-A", value: "b", enabled: true }],
+    });
+    const before = getIntegrationHeaderConfig("marlin");
+    set({ skipIntro: "none" });
+    await show("root");
+    await press("reset-all");
+    await press("confirm-accept");
+    await nextFrame();
+    expect(stored().skipIntro).toBe(defaultValues.skipIntro);
+    expect(before.customHeaders).toHaveLength(1);
+    expect(getIntegrationHeaderConfig("marlin")).toEqual(before);
   });
 });
