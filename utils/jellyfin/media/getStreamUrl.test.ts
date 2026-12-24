@@ -881,7 +881,7 @@ describe("a converted film resumed partway", () => {
       .onGet(/main\.m3u8/)
       .reply(
         200,
-        "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:3\n#EXTINF:3,\n0.ts\n#EXTINF:3,\n1.ts\n#EXT-X-ENDLIST\n",
+        `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:3\n${"#EXTINF:3,\n0.ts\n".repeat(20)}#EXT-X-ENDLIST\n`,
       );
     api.mock.onGet(/\.ts/).reply(206, "G");
     const result = await getStreamUrl({

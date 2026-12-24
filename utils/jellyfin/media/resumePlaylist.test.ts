@@ -1,4 +1,7 @@
-import { RESUME_PLAYLIST_STALL_MS } from "@/constants/Playback";
+import {
+  RESUME_PLAYLIST_MIN_LEFT_SECONDS,
+  RESUME_PLAYLIST_STALL_MS,
+} from "@/constants/Playback";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { localResumePlaylist, streamRequestUrl } from "./resumePlaylist";
@@ -14,7 +17,7 @@ main.m3u8?ApiKey=SECRET_TOKEN
 `;
 
 /** The segments of a whole film as Jellyfin lists them, the last one shorter when `last` says so. */
-const media = (seconds = 3, head = "", count = 4, last = seconds) => `#EXTM3U
+const media = (seconds = 3, head = "", count = 8, last = seconds) => `#EXTM3U
 #EXT-X-PLAYLIST-TYPE:VOD
 #EXT-X-VERSION:3
 #EXT-X-TARGETDURATION:${Math.ceil(seconds)}
@@ -58,7 +61,10 @@ describe("localResumePlaylist", () => {
       .split("\n")
       .filter((line) => line && !line.startsWith("#"));
     expect(segments).toEqual(
-      [0, 1, 2, 3].map((n) => `${VIDEO}/hls1/main/${n}.ts?runtimeTicks=${n}`),
+      Array.from(
+        { length: 8 },
+        (_, n) => `${VIDEO}/hls1/main/${n}.ts?runtimeTicks=${n}`,
+      ),
     );
   });
 
@@ -142,9 +148,9 @@ describe("localResumePlaylist", () => {
       { where: "near its start", start: 10, segment: 3 },
       { where: "two hours in", start: 7200, segment: atTwoHours },
       {
-        where: "in its last segment",
-        start: LAST * seconds + 0.5,
-        segment: LAST,
+        where: "with just enough left",
+        start: LAST * seconds + 2.724 - RESUME_PLAYLIST_MIN_LEFT_SECONDS - 0.5,
+        segment: LAST - 3,
       },
     ])("resumes $where", async ({ start, segment }) => {
       const ts = serve(media(seconds, "", COUNT, 2.724));
@@ -205,6 +211,26 @@ describe("localResumePlaylist", () => {
     api.mock.onGet(MASTER).networkError();
 
     expect(await open(api)).toBeNull();
+  });
+
+  // FFmpeg waits for more segments when the film ends before it has read enough,
+  // and nothing closes the playlist until the file has loaded.
+  describe.each([
+    ["TS", ""],
+    ["MP4", MP4_HEADER],
+  ])("a film converted to %s", (_, head) => {
+    test.each([1, 5, RESUME_PLAYLIST_MIN_LEFT_SECONDS - 0.1])(
+      "keeps the server's playlist when %s s are left",
+      async (left) => {
+        const api = serve(media(3, head));
+
+        expect(await open(api, 24 - left)).toBeNull();
+        expect(api.mock.history.get.map(({ url }) => url)).toEqual([
+          MASTER,
+          MEDIA,
+        ]);
+      },
+    );
   });
 
   // mpv asks for the same address next and shows its own error. To the app's

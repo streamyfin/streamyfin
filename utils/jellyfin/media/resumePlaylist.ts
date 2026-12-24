@@ -7,6 +7,7 @@ import {
 import {
   MPV_USER_AGENT,
   RESUME_PLAYLIST_CACHE_DIR,
+  RESUME_PLAYLIST_MIN_LEFT_SECONDS,
   RESUME_PLAYLIST_STALL_MS,
   RESUME_SEGMENT_TIMEOUT_MS,
 } from "@/constants/Playback";
@@ -60,15 +61,17 @@ const readPlaylist = async (api: Api, url: string): Promise<string[]> => {
   );
 };
 
+const segmentLengths = (media: string[]): number[] =>
+  media
+    .filter((line) => line.startsWith(SEGMENT_LENGTH_TAG))
+    .map((line) => Number.parseFloat(line.slice(SEGMENT_LENGTH_TAG.length)));
+
 /**
  * How long each segment of a converted video is, or null for a copied one. A
  * conversion is cut in equal parts, whatever is left going to the last. A copied
  * video is cut on its own keyframes, not at the times listed.
  */
-const convertedSegmentSeconds = (media: string[]): number | null => {
-  const lengths = media
-    .filter((line) => line.startsWith(SEGMENT_LENGTH_TAG))
-    .map((line) => Number.parseFloat(line.slice(SEGMENT_LENGTH_TAG.length)));
+const convertedSegmentSeconds = (lengths: number[]): number | null => {
   const [seconds] = lengths;
   const isConverted =
     seconds >= TRANSCODE_SEGMENT_SECONDS &&
@@ -97,8 +100,13 @@ export const localResumePlaylist = async (
     const [mediaUrl, ...others] = new Set(master.filter(isAddress));
     if (!mediaUrl || others.length > 0) return null;
     const media = await readPlaylist(api, mediaUrl);
-    const segmentSeconds = convertedSegmentSeconds(media);
+    const lengths = segmentLengths(media);
+    const segmentSeconds = convertedSegmentSeconds(lengths);
     if (!segmentSeconds || !media.includes("#EXT-X-ENDLIST")) return null;
+    const filmSeconds = lengths.reduce((total, length) => total + length, 0);
+    if (filmSeconds - startSeconds < RESUME_PLAYLIST_MIN_LEFT_SECONDS) {
+      return null;
+    }
     const segment =
       media.filter(isAddress)[Math.floor(startSeconds / segmentSeconds)];
     if (!segment) return null;

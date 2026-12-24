@@ -124,6 +124,13 @@ export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 export const RESUME_PLAYLIST_CACHE_DIR = "resume-playlist";
 /** How long reading that playlist goes on with nothing more coming from the server. */
 export const RESUME_PLAYLIST_STALL_MS = 10_000;
+/**
+ * How much of the film a resume has to leave for that playlist to be used. Closer
+ * to the end, FFmpeg can run out of segments before it has read enough to start,
+ * and waits for more: the playlist is open until the file has loaded. 5.17 s were
+ * not enough for a converted AV1 film.
+ */
+export const RESUME_PLAYLIST_MIN_LEFT_SECONDS = 10;
 /** How long the player waits for a slow server to convert the segment it resumes at. */
 export const RESUME_SEGMENT_TIMEOUT_MS = 30_000;
 /** mpv's own User-Agent. Jellyfin keeps one conversion per User-Agent, so a request made for mpv needs it. */
