@@ -46,11 +46,14 @@ jest.mock("@gorhom/bottom-sheet", () => {
 });
 
 let leavePage: () => void;
+let nameSortLikeGenres: () => void;
 const set = jest.fn();
 const setSort = jest.fn();
 
 const Page = () => {
   const [genres, setGenres] = useState(["Drama"]);
+  const [sortTitle, setSortTitle] = useState("Sort by");
+  nameSortLikeGenres = () => setSortTitle("Genres");
   return (
     <>
       <FilterButton
@@ -69,7 +72,7 @@ const Page = () => {
       />
       <FilterButton
         id='movies'
-        title='Sort by'
+        title={sortTitle}
         options={["Name", "Runtime"]}
         values={["Name"]}
         set={setSort}
@@ -258,4 +261,16 @@ test("a second chip tapped before the sheet is up opens its own list", async () 
   await sheetGone();
   expect(screen.queryAllByRole("radio")).toEqual([]);
   expect(setSort.mock.calls).toEqual([[["Runtime"]]]);
+});
+
+// Norwegian has one text for "Sort by" and "Sort order".
+test("a second chip with the same title opens its own list too", async () => {
+  await act(async () => nameSortLikeGenres());
+  const [genres, sort] = screen.getAllByText("Genres");
+  await fireEvent.press(genres);
+  await fireEvent.press(sort);
+
+  expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getByText("Runtime")).toBeTruthy();
 });

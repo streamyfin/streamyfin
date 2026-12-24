@@ -1,6 +1,6 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -40,6 +40,7 @@ export const FilterButton = <T,>({
   ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
+  const chipId = useId();
 
   const { data } = useQuery<T[]>({
     // Not the title, which is in the app's language: after a change of
@@ -67,8 +68,9 @@ export const FilterButton = <T,>({
     showModal(
       <FilterSheetContent<T>
         // The modal swaps its content in place, and the list keeps the rows it
-        // opened with: another chip's list must not inherit them.
-        key={title}
+        // opened with: another chip's list must not inherit them. Not keyed by
+        // the title, which two chips share in some languages.
+        key={chipId}
         title={title}
         data={filters}
         initialValues={() => latestValues.current}
