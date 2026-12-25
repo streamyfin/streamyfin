@@ -121,6 +121,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     }).start();
 
   const colorClasses = getColorClasses(color, variant, focused);
+  const inactive = loading || disabled;
 
   const lightHapticFeedback = useHaptic("light");
 
@@ -130,7 +131,13 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   return Platform.isTV ? (
     <Pressable
       className='w-full'
-      onPress={onPress}
+      // Dimmed with a press guard, never `disabled`: see docs/conventions/tv.md.
+      onPress={() => {
+        if (!inactive) onPress?.();
+      }}
+      accessibilityState={
+        Platform.OS === "ios" ? { disabled: inactive } : undefined
+      }
       onFocus={() => {
         setFocused(true);
         animateTo(1.03);
@@ -162,7 +169,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
             // Over the caller's own border, which would hide the focus.
             focused && props.style ? FOCUSED_BORDER : undefined,
           ]}
-          className={colorClasses}
+          className={`${colorClasses} ${inactive ? "opacity-50" : ""}`}
         >
           <Text
             style={{
@@ -180,16 +187,16 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     <TouchableOpacity
       className={`
         p-3 rounded-xl items-center justify-center
-        ${(loading || disabled) && "opacity-50"}
+        ${inactive && "opacity-50"}
         ${colorClasses}
       `}
       onPress={() => {
-        if (!loading && !disabled && onPress) {
+        if (!inactive && onPress) {
           onPress();
           lightHapticFeedback();
         }
       }}
-      disabled={disabled || loading}
+      disabled={inactive}
       {...props}
     >
       {loading ? (
