@@ -302,7 +302,21 @@ function dropRecord(record: DownloadRecord): void {
 /** Drops a request, and every title that nothing else wants: its transfer and its files. */
 export function removeDownload(requestId: string): void {
   cancelStarts((start) => start.requestId === requestId);
-  for (const record of detachRequest(requestId)) dropRecord(record);
+  const named = listRecords().filter(({ wantedBy }) =>
+    wantedBy.includes(requestId),
+  );
+  try {
+    detachRequest(requestId);
+  } catch (error) {
+    if (isRequestSaved(requestId)) throw error;
+    // The request is gone, and a full phone only refused to note it on its titles. They go all the
+    // same: that is what makes room.
+    writeErrorLog("Could not note a removal on its downloads", error);
+  }
+  for (const { id } of named) {
+    const record = getRecord(id);
+    if (record && !isWanted(record)) dropRecord(record);
+  }
 }
 
 /**

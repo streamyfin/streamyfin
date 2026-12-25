@@ -383,6 +383,30 @@ describe("cancelling a title", () => {
     expect(getTransfer(ID)).toBeUndefined();
   });
 
+  // What fills the phone is often this very title, and the user gives it up to make room.
+  test("that fills the phone: it stops, and makes its room", () => {
+    given("running", { taskId: 7 });
+    fakeFiles.add(`${DOCUMENTS}/film.src.mkv.part`);
+    const { freeSpace } = fillDisk();
+    cancelDownload(ID);
+    freeSpace();
+    expect(nativeDownloads.calls()).toEqual([["cancelDownload", 7]]);
+    expect(fakeFiles.remaining()).toEqual([]);
+    expect(listRecords()).toEqual([]);
+    expect(listRequests()).toEqual([]);
+  });
+
+  test("on a full phone leaves one that another request wants", () => {
+    given("running", { taskId: 7, wantedBy: [REQUEST, "season:s1"] });
+    putRequest(request("film", { id: "season:s1", itemId: "s1" }));
+    const { freeSpace } = fillDisk();
+    cancelDownload(ID);
+    freeSpace();
+    expect(nativeDownloads.calls()).toEqual([]);
+    expect(getRecord(ID)?.state).toBe("running");
+    expect(getRequest(REQUEST)).toBeUndefined();
+  });
+
   test("leaves a finished one alone", () => {
     const record = given("done");
     cancelDownload(ID);
