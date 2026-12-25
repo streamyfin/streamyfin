@@ -17,7 +17,8 @@ import androidx.annotation.RequiresApi
  * What [DownloadService] is before Android 14: keeps the process alive for the downloads and shows
  * them. A user-initiated data transfer job is not held to the 6 hours a day of a dataSync service.
  *
- * The system keeps the device awake while it runs, stops it when its network goes, and starts it
+ * The system keeps the device awake while it runs, so a queue in a long wait gives it back, see
+ * [ServiceKeeper.Service.handBack]. The system stops it when its network goes, and starts it
  * again once the network is back, in a new process if need be, also after a reboot.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -41,6 +42,16 @@ class DownloadJobService : JobService() {
     }
 
     override fun stop() = jobFinished(params, false)
+
+    /**
+     * The system starts it again after [BACKOFF_MS], then twice, three times that, and so on. At
+     * the earliest: it does not wake the device up for it.
+     */
+    override fun handBack(): Boolean {
+      Log.i(TAG, "Given back to the system until the downloads can go on")
+      jobFinished(params, true)
+      return true
+    }
   }
 
   override fun onStartJob(params: JobParameters): Boolean {
@@ -69,7 +80,9 @@ class DownloadJobService : JobService() {
     private const val NAMESPACE = "downloads"
     private const val JOB_ID = 1
     private const val ALLOWS_METERED = "allowsMetered"
-    private const val BACKOFF_MS = 30_000L
+
+    /** The interval of the queue: the first tries of the system are no closer than its own. */
+    private const val BACKOFF_MS = 60_000L
 
     /**
      * Replaces the job that is there: the system then stops it and starts this one after it.
@@ -82,8 +95,9 @@ class DownloadJobService : JobService() {
         .setUserInitiated(true)
         .setRequiredNetwork(network(allowsMetered))
         .setPersisted(true)
-        // Every third stop counts as a failure of the job. The default doubles the wait each
-        // time: a long queue on a poor Wi-Fi would end up waiting for hours.
+        // A job given back counts as a failure, and so does every third stop by the system. The
+        // default doubles the wait each time: after a night without its server, or a long queue
+        // on a poor Wi-Fi, it would be hours.
         .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_LINEAR)
         // For the process that the system starts by itself.
         .setExtras(PersistableBundle().apply { putBoolean(ALLOWS_METERED, allowsMetered) })

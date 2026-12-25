@@ -320,6 +320,59 @@ class DownloadQueueTest {
     assertEquals(listOf("a 1 running"), queue.states())
   }
 
+  /** Lets a wait end, then fails the try that follows. */
+  private fun failAgain(queue: DownloadQueue) {
+    host.time = host.wake!!
+    queue.advance()
+    fail(UNREACHABLE)
+  }
+
+  @Test
+  fun `the host hears of a long wait at the eleventh failure a minute apart`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    fail(UNREACHABLE)
+    // The two other short waits, then ten of a minute.
+    repeat(12) { failAgain(queue) }
+    assertFalse(host.status.isLongWait)
+
+    failAgain(queue)
+    assertTrue(host.status.isLongWait)
+    assertTrue(host.status.goesOnAlone)
+  }
+
+  @Test
+  fun `a process started again in a long wait has one try, then says so again`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    fail(UNREACHABLE)
+    repeat(13) { failAgain(queue) }
+
+    host.time += 120_000
+    val next = open()
+    next.advance()
+    assertEquals(listOf("a 1 running"), next.states())
+    assertFalse(host.status.isLongWait)
+
+    fail(UNREACHABLE)
+    assertTrue(host.status.isLongWait)
+  }
+
+  @Test
+  fun `a transfer that still stops is waited for`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    fail(UNREACHABLE)
+    repeat(13) { failAgain(queue) }
+    queue.enqueue(title("b"))
+    assertFalse(host.status.isLongWait)
+    queue.cancelWaiting("https://media.test/b")
+    assertFalse(host.status.isLongWait)
+
+    end(TransferResult.Stopped(0))
+    assertTrue(host.status.isLongWait)
+  }
+
   // Pause and cancel.
 
   @Test
