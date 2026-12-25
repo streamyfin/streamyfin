@@ -395,6 +395,27 @@ describe("a conversion cut on the way", () => {
     expect(getRecord(ID)).toMatchObject({ state: "running", attempts: 0 });
   });
 
+  // Native tells each failure once: a record changed meanwhile would be passed over.
+  test("still fails when the network goes while native is asked", async () => {
+    await cut();
+    nativeDownloads.setActive([]);
+    jest.spyOn(native, "takeFailedDownloads").mockImplementation(async () => {
+      say(false);
+      return [
+        {
+          itemId: "film",
+          destinationPath: "/documents/film.src.mkv",
+          failure: { kind: "other" },
+          keptBytes: 0,
+          failedAt: Date.now() + 1,
+        },
+      ];
+    });
+    leaveAndReturn();
+    await settle();
+    expect(getRecord(ID)?.state).toBe("failed");
+  });
+
   test("still has it for a file that then ends short", async () => {
     await cut();
     say(false);

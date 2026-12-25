@@ -1,4 +1,7 @@
-import { DOWNLOAD_PENDING_CARRIED_KEY } from "@/constants/Downloads";
+import {
+  DOWNLOAD_PENDING_CARRIED_KEY,
+  DOWNLOAD_QUEUE_PAUSED_KEY,
+} from "@/constants/Downloads";
 import type { ManagedDownloadOptions } from "@/modules/background-downloader";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import {
@@ -314,7 +317,7 @@ describe("a transfer native tries again", () => {
   });
 
   test.each<[string, TransferFailure, Partial<DownloadRecord>]>([
-    ["the last try was used up", { kind: "cut" }, { attempts: 5 }],
+    ["the last try was used up", http(500), { attempts: 5 }],
     ["trying again looks useless", { kind: "other" }, {}],
     [
       "the file changed twice",
@@ -337,10 +340,19 @@ describe("a transfer native tries again", () => {
     expect(getTransfer(ID)).toEqual(transfer("film", 7));
   });
 
+  // Android stops a transfer by itself, or waits to know whether the network went: no try is used.
+  test("counts nothing for a cut without a next try", () => {
+    given("running", { taskId: 7, source: conversion });
+
+    applyRetrying(retrying({ kind: "cut" }), context);
+
+    expect(getRecord(ID)).toMatchObject({ state: "queued", attempts: 0 });
+  });
+
   test("counts for a title whose start was not heard", () => {
     given("queued");
 
-    applyRetrying(retrying({ kind: "cut" }, 40), context);
+    applyRetrying(retrying({ kind: "cut" }, 40, 1_000), context);
 
     expect(getRecord(ID)).toMatchObject({ state: "waiting", attempts: 1 });
     expect(kept()).toBe(40);
@@ -494,6 +506,16 @@ describe("a transfer the server refuses", () => {
       expect(getTransfer(ID)).toMatchObject({ url: NEW_URL, taskId: 8 });
     },
   );
+
+  test("gives a conversion its own new try, whatever the original had used", async () => {
+    given("running", { taskId: 7, attempts: 3 });
+    mockStreamUrl.mockResolvedValue({ url: NEW_URL, mediaSource: conversion });
+
+    await applyError(failed(http(403)), context);
+
+    const [call] = nativeDownloads.callsTo("enqueueDownload");
+    expect(call[5]).toMatchObject({ transcoded: true, retry: { limit: 1 } });
+  });
 
   test("fails the second time", async () => {
     given("running", { taskId: 7 });
@@ -711,7 +733,7 @@ describe("a transfer that completes", () => {
 
     test("has no other try after one that native made for a cut", async () => {
       given("running", { source: long, taskId: 7 });
-      applyRetrying(retrying({ kind: "cut" }), context);
+      applyRetrying(retrying({ kind: "cut" }, 0, 1_000), context);
       applyStarted(started(), context);
 
       expect((await short())?.state).toBe("failed");
@@ -736,6 +758,15 @@ describe("a transfer that completes", () => {
       mockStreamUrl.mockRejectedValue(new Error("Network Error"));
 
       expect((await short())?.state).toBe("queued");
+
+      expect(enqueued()).toEqual([]);
+    });
+
+    test("waits with the others when the queue is paused", async () => {
+      given("running", { source: long, taskId: 7 });
+      storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+
+      expect((await short())?.state).toBe("paused");
 
       expect(enqueued()).toEqual([]);
     });

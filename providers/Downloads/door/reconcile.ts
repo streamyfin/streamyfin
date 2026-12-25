@@ -195,10 +195,16 @@ const isUnwanted = (transfer: ActiveDownload): boolean =>
   !listRecords().some((record) => isAbout(record, transfer)) &&
   !isLeftToCarryOver(transfer.itemId);
 
+let isReading = false;
+
+/** Whether a comparison is under way that passes over the records that change meanwhile. */
+export const isComparing = (): boolean => isReading;
+
 async function compareWithNative(
   context: DoorContext,
   onCompared?: (settled: Settled) => void,
 ): Promise<Settled | undefined> {
+  isReading = true;
   const before = listRecords();
   let active: ActiveDownload[];
   let failures: FailedDownload[];
@@ -242,6 +248,8 @@ async function compareWithNative(
     );
   }
 
+  isReading = false;
+
   for (const transfer of unwanted) {
     await attempt(() => isUnwanted(transfer) && stopUnwanted(transfer));
   }
@@ -284,6 +292,7 @@ export function reconcile(
   onCompared?: (settled: Settled) => void,
 ): Promise<Settled | undefined> {
   comparison ??= compareWithNative(context, onCompared).finally(() => {
+    isReading = false;
     comparison = undefined;
   });
   return comparison;

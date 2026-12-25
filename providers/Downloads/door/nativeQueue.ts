@@ -122,7 +122,7 @@ function noteRunning(record: DownloadRecord, network: NetworkAccess): void {
 const ownRequest = (record: DownloadRecord): DownloadRequest | undefined =>
   record.wantedBy.flatMap((id) => getRequest(id) ?? [])[0];
 
-/** The record as the server would send it now: an original and a conversion share no byte. */
+/** The record as the server would send it now: an original and a conversion share no byte or try. */
 function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
   if (!record.media) return record;
   const next: DownloadRecord = {
@@ -138,7 +138,7 @@ function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
   };
   return isTranscoded(next) === isTranscoded(record)
     ? next
-    : { ...next, resume: undefined };
+    : { ...next, attempts: 0, resume: undefined };
 }
 
 /** Builds the address of a record that has none. Undefined when it was cancelled meanwhile. */
