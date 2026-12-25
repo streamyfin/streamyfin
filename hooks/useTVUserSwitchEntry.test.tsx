@@ -355,14 +355,29 @@ describe.each(["ios", "android"] as const)("Forgot PIN? on %s", (OS) => {
     saved = [
       ["user-1", "Ada", "none"],
       ["user-2", "Bea", "pin"],
+      ["user-3", "Cyd", "pin"],
+    ];
+    onAccountRemove.mockResolvedValueOnce();
+    const app = await openSheetOn(OS);
+    await forgetPIN("Cyd", "common.continue");
+
+    expect(openRoutes(app)).toEqual(["index", SHEET]);
+    expect(cards()).toEqual(["Ada", "Bea"]);
+    expect(preferredCards()).toEqual([OS === "ios" ? "Bea" : "Ada"]);
+  });
+
+  // Its card cannot be picked: the sheet stayed open on it alone.
+  test("closes the sheet once only the account in use is left", async () => {
+    saved = [
+      ["user-1", "Ada", "none"],
+      ["user-2", "Bea", "pin"],
     ];
     onAccountRemove.mockResolvedValueOnce();
     const app = await openSheetOn(OS);
     await forgetPIN("Bea", "common.continue");
 
-    expect(openRoutes(app)).toEqual(["index", SHEET]);
-    expect(cards()).toEqual(["Ada"]);
-    expect(preferredCards()).toEqual(["Ada"]);
+    expect(openRoutes(app)).toEqual(["index"]);
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
   });
 
   // The account in use has no card when it was never saved.

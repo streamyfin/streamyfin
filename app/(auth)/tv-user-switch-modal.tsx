@@ -120,10 +120,12 @@ export default function TVUserSwitchModalPage() {
     if (modalState && userId && userId !== modalState.currentUserId) close();
   }, [modalState, userId, close]);
 
-  // Every account was forgotten: nothing is left to focus.
+  // Every other account was forgotten: nobody is left to switch to.
   useEffect(() => {
-    if (accounts?.length === 0 && !entry) close();
-  }, [accounts, entry, close]);
+    if (!modalState || entry) return;
+    const { accounts, currentUserId } = modalState;
+    if (accounts.every(({ userId }) => userId === currentUserId)) close();
+  }, [modalState, entry, close]);
 
   const handleBack = () => {
     // A PIN check can finish after Back, even after another card opens.
