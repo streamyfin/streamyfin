@@ -52,6 +52,7 @@ describe("Settings, the pages", () => {
     ["home.settings.pages.interface", "/settings/interface/page"],
     ["home.settings.pages.downloads", "/settings/downloads/page"],
     ["home.settings.network.title", "/settings/network/page"],
+    ["home.settings.pages.integrations", "/settings/integrations/page"],
     ["home.settings.pages.storage", "/settings/storage/page"],
     ["home.settings.pages.logs", "/settings/logs/page"],
     ["home.settings.pages.about", "/settings/about/page"],
@@ -70,6 +71,7 @@ describe("Settings, the pages", () => {
       "home.settings.appearance.title",
       "home.settings.intro.title",
       "home.settings.languages.title",
+      "home.settings.plugins.plugins_title",
       "home.settings.storage.music_cache_title",
       "home.settings.storage.delete_all_downloaded_files",
     ]) {

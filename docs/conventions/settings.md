@@ -32,7 +32,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    sends it under another name or form, or does not declare it. A `secret` is never
    logged or seeded. Write `tsType`, the member's text in `type Settings`, when the kind
    does not say it: an enum, a list or an object. Choices go through `selectOf` and
-   `multiselectOf`, which make the compiler ask for every member of the type.
+   `multiselectOf`, which make the compiler ask for every member of the type. A choice of
+   a select that needs another setting carries an `enabledWhen` of its own: the menu
+   greys it until then.
    A setting with declared choices whose row is drawn by hand names its piece in
    `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
@@ -43,9 +45,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 6. **The plugin.** See the order below.
 
 A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is every page but Integrations and Notifications, which keeps the plugin's own
-screen. Until every screen is drawn that way, a setting on another page also needs its
-row on the settings screens of the platforms it shows on, the TV's included.
+far that is every page but Notifications, which keeps the plugin's own screen. Until
+every screen is drawn that way, a setting on another page also needs its row on the
+settings screens of the platforms it shows on, the TV's included.
 
 ## What fails when a step is missing
 

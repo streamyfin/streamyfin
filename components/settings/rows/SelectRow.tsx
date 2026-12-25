@@ -24,12 +24,15 @@ export const MenuTrigger = ({ label }: { readonly label: string }) => (
 export const SelectRow = ({
   look,
   options,
+  closedChoices,
   value,
   valueLabel,
   onSelect,
 }: {
   readonly look: RowLook;
   readonly options: readonly ResolvedOption[];
+  /** The values among them that wait on another setting. */
+  readonly closedChoices?: readonly unknown[];
   readonly value: unknown;
   readonly valueLabel: string;
   readonly onSelect: (value: unknown) => void;
@@ -41,6 +44,7 @@ export const SelectRow = ({
         label: option.label,
         value: option.value,
         selected: sameChoice(option.value, value),
+        disabled: closedChoices?.includes(option.value),
         onPress: () => onSelect(option.value),
       })),
     },

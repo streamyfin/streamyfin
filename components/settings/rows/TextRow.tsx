@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, TextInput } from "react-native";
+import { type KeyboardTypeOptions, StyleSheet, TextInput } from "react-native";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame } from "./RowFrame";
 
@@ -8,19 +8,23 @@ import { RowFrame } from "./RowFrame";
  * and never handed to screen readers or the row's other texts. A locked field
  * opens no keyboard.
  */
+export interface TextRowProps {
+  readonly look: RowLook;
+  readonly value: string | undefined;
+  readonly secret: boolean;
+  readonly placeholder?: string;
+  readonly keyboardType?: KeyboardTypeOptions;
+  readonly onChange: (next: string) => void;
+}
+
 export const TextRow = ({
   look,
   value,
   secret,
   placeholder,
+  keyboardType,
   onChange,
-}: {
-  readonly look: RowLook;
-  readonly value: string | undefined;
-  readonly secret: boolean;
-  readonly placeholder?: string;
-  readonly onChange: (next: string) => void;
-}) => {
+}: TextRowProps) => {
   // Null until the user types: the field shows the value that holds, and
   // leaving it writes nothing.
   const [draft, setDraft] = useState<string | null>(null);
@@ -51,6 +55,7 @@ export const TextRow = ({
           editable={look.canOpen}
           secureTextEntry={secret}
           placeholder={placeholder}
+          keyboardType={keyboardType}
           placeholderTextColor='#5A5960'
           autoCapitalize='none'
           autoCorrect={false}
