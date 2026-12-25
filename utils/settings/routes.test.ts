@@ -160,10 +160,11 @@ describe("the links to the settings", () => {
         SETTINGS_LAYOUT.account,
       ].map((page) => settingsPageRoute(page.id)),
     );
+    // The screens a settings page opens itself, each named on purpose.
+    const opened = new Set(["/settings/logs/viewer"]);
     const orphans = [...SCREENS].filter(
       (url) =>
-        url.startsWith("/settings/") &&
-        !pages.has(`/settings/${url.split("/")[2]}`),
+        url.startsWith("/settings/") && !pages.has(url) && !opened.has(url),
     );
     expect(orphans).toEqual([]);
   });

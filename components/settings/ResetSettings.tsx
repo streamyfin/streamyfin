@@ -80,7 +80,7 @@ export const ResetPageLink = ({
 export const ResetAllRow = () => {
   const { t } = useTranslation();
   const confirm = useConfirmDelete();
-  const { prepare, resetAll, writers } = useResetAll();
+  const { prepare, resetAll, pending, writers } = useResetAll();
 
   const ask = () => {
     prepare();
@@ -104,6 +104,7 @@ export const ResetAllRow = () => {
         title={t("home.settings.reset.all")}
         description={t("home.settings.reset.all_description")}
         destructive
+        disabled={pending}
         onPress={ask}
       />
       {writers}
