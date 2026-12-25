@@ -6,11 +6,13 @@ import {
   AUDIOBOOK_SLEEP_FADE_MS,
 } from "@/constants/Audiobooks";
 import { downloadTrack } from "@/providers/AudioStorage";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import { resolveTrackSource } from "@/utils/audio/trackSource";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import {
   getBookmarks,
@@ -19,12 +21,16 @@ import {
   setLocalProgress,
 } from "@/utils/audiobooks/storage";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createBookContent } from "./bookContent";
 import type { OutputEvent, OutputStart } from "./output";
 
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 jest.mock("@/providers/AudioStorage", () => ({
   getLocalPath: jest.fn(() => null),
   isDownloading: jest.fn(() => false),
@@ -152,6 +158,7 @@ const started = (context: ReturnType<typeof setup>) => {
 
 beforeEach(() => {
   clearMmkv();
+  setJellyfinHeaders({});
   store.set(apiAtom, api);
   store.set(userAtom, { Id: "user-a" });
   store.set(settingsAtom, {});
@@ -388,6 +395,117 @@ describe("the lock screen's controls", () => {
       skipBackSeconds: 15,
       skipForwardSeconds: 45,
       askPlayAfterPausedMs: 60_000,
+    });
+  });
+});
+
+// The chapter's title replaces all the lock screen shows of the track: sent
+// without its cover, the notification lost it as the book loaded.
+describe("the cover on the lock screen", () => {
+  const proxy = { "X-Proxy-Auth": "proxy-secret" };
+  const covered = (item: BaseItemDto): BaseItemDto => ({
+    ...item,
+    ImageTags: { Primary: `cover-${item.Id}` },
+  });
+  const coveredBook = (): Audiobook => ({
+    ...bookWith(),
+    parts: bookWith().parts.map(covered),
+  });
+  const singleChapter = (): Audiobook => ({
+    ...bookWith(),
+    parts: [covered(part("p1", []))],
+  });
+
+  type Shown = {
+    title: string;
+    artworkUrl?: string;
+    artworkHeaders?: Record<string, string>;
+  };
+  const shown = (context: ReturnType<typeof setup>) =>
+    context.output.argsOf("setNowPlaying") as Shown[];
+  const coverOf = ({ artworkUrl, artworkHeaders }: Omit<Shown, "title">) => ({
+    artworkUrl,
+    artworkHeaders,
+  });
+  /** What the engine loads a part with: the same address, or it fetches the cover again. */
+  const loadedWith = async (item: BaseItemDto) => {
+    const { track } = await resolveTrackSource(
+      { key: "k", item },
+      {
+        api,
+        userId: "user-a",
+        profile: generateAudioProfile(),
+        localPath: () => "/book.mp3",
+        volumeFor: () => 1,
+      },
+    );
+    return coverOf(track);
+  };
+
+  beforeEach(() => setJellyfinHeaders(proxy, api.basePath));
+
+  it.each([
+    ["one chapter", singleChapter, false],
+    ["several chapters", coveredBook, false],
+    ["one chapter, downloaded and offline", singleChapter, true],
+  ])("stays as a book of %s loads", async (_label, book, offline) => {
+    const context = started(setup(undefined, () => offline));
+    await context.content.resumeBook(book());
+    await flush();
+
+    const loaded = await loadedWith(book().parts[0]);
+    expect(loaded.artworkUrl).toContain("/Items/p1/Images/Primary");
+    expect(loaded.artworkHeaders).toEqual(proxy);
+    expect(shown(context).length).toBeGreaterThan(0);
+    for (const info of shown(context)) expect(coverOf(info)).toEqual(loaded);
+  });
+
+  it("stays as the chapter changes, then is the next part's own", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(coveredBook(), { position: 590 });
+    await flush();
+    playing(context, "k0", 590);
+    context.reset();
+
+    context.output.emit(progress("k0", 601));
+    await flush();
+    expect(shown(context).at(-1)).toMatchObject({
+      title: "B",
+      ...(await loadedWith(coveredBook().parts[0])),
+    });
+
+    context.output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 1000,
+      toKey: "k1",
+    });
+    await flush();
+    expect(shown(context).at(-1)).toMatchObject({
+      title: "C",
+      ...(await loadedWith(coveredBook().parts[1])),
+    });
+  });
+
+  it("is the book's when the part has none of its own", async () => {
+    const context = started(setup());
+    await context.content.resumeBook({ ...bookWith(), imageItemId: "folder" });
+    await flush();
+
+    const last = shown(context).at(-1);
+    expect(last?.artworkUrl).toContain("/Items/folder/Images/Primary");
+    expect(last?.artworkHeaders).toEqual(proxy);
+  });
+
+  it("a book without a cover shows none", async () => {
+    const context = started(setup());
+    await context.content.resumeBook({ ...bookWith(), imageItemId: null });
+    await flush();
+
+    expect(shown(context).at(-1)).toMatchObject({ title: "A" });
+    expect(coverOf(shown(context).at(-1) as Shown)).toEqual({
+      artworkUrl: undefined,
+      artworkHeaders: undefined,
     });
   });
 });
@@ -1322,6 +1440,111 @@ describe("the end of chapter timer", () => {
     await flush();
 
     expect(context.session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
+  });
+
+  // A, B and E in one file: A ends inside it, and B too.
+  const threeInPart = () => {
+    const book = bookWith();
+    book.parts[0] = part("p1", [
+      ["A", 0],
+      ["B", 600],
+      ["E", 800],
+    ]);
+    return book;
+  };
+  const timedAt = async (book: Audiobook, position: number) => {
+    const context = started(setup());
+    await context.content.resumeBook(book, { position });
+    await flush();
+    playing(context, "k0", position);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    await flush();
+    context.reset();
+    return context;
+  };
+  const report = async (
+    context: ReturnType<typeof setup>,
+    ...positions: number[]
+  ) => {
+    for (const position of positions) {
+      context.output.emit(progress("k0", position));
+      await flush();
+    }
+  };
+  const seekedOutside = async (
+    context: ReturnType<typeof setup>,
+    positionSeconds: number,
+  ) => {
+    context.output.emit({ type: "seeked", key: "k0", positionSeconds });
+    await flush();
+  };
+
+  // The next chapter shows a hair before it starts: one report a second lands
+  // there one time in four, and the stop just ahead has to stay.
+  describe.each([
+    ["the last of its file", bookWith],
+    ["one inside its file", threeInPart],
+  ])("before %s", (_label, book) => {
+    it.each([0, 0.1, 0.3, 0.5, 0.6, 0.7, 0.75, 0.8, 0.8666, 0.9, 0.9625])(
+      "stops once at the chapter's end, reports at +%s",
+      async (phase) => {
+        const context = await timedAt(book(), 590);
+
+        for (let second = 595; second + phase < 600; second++)
+          await report(context, second + phase);
+        expect(context.output.argsOf("setStopAt")).toEqual([]);
+        // The engine crosses its stop: its pause comes first, then the timer.
+        paused(context, "k0", 600.02);
+        await flush();
+        context.output.emit({
+          type: "sleepTimer",
+          reason: "stopAt",
+          positionSeconds: 600.02,
+        });
+        await flush();
+
+        expect(context.content.getState().sleepTimer).toEqual({ mode: "off" });
+        // Nothing is left to stop the chapter Play goes on with.
+        expect(context.session.getSnapshot().sleepTimer.mode).toBe("off");
+        expect(context.output.argsOf("setStopAt")).toEqual([]);
+      },
+    );
+  });
+
+  it.each([
+    ["further on", 599.9, 700],
+    ["just past the chapter's start", 300, 601],
+  ])("follows a remote seek %s", async (_label, from, to) => {
+    const context = await timedAt(threeInPart(), 590);
+    await report(context, from);
+
+    await seekedOutside(context, to);
+    await report(context, to + 1, to + 6);
+
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(800);
+  });
+
+  it("keeps the chapter's stop when a remote seek goes back from its last moment", async () => {
+    const context = await timedAt(threeInPart(), 590);
+    await report(context, 599.9);
+
+    await seekedOutside(context, 300);
+
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("stopAt");
+    expect(
+      context.output.argsOf("setStopAt").every((seconds) => seconds === 600),
+    ).toBe(true);
+  });
+
+  it("stays off when playback moves on to the next chapter", async () => {
+    const context = await timedAt(threeInPart(), 590);
+    await context.content.setBookSleepTimer({ mode: "off" });
+    context.reset();
+
+    await report(context, 599.9, 600.9, 610);
+
+    expect(context.output.argsOf("setStopAt")).toEqual([]);
+    expect(context.session.getSnapshot().sleepTimer.mode).toBe("off");
   });
 });
 

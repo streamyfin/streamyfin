@@ -43,8 +43,9 @@ Native code has its own two places. Kotlin is tested with JUnit under
 `modules/<name>/android/src/test`. Swift that imports nothing but Foundation or
 AVFoundation is tested by a standalone check: `tests/native/<Name>Tests.swift`, compiled
 with the sources it covers by `scripts/ios/test-<name>.sh`, with no Xcode target and no
-simulator. `scripts/ios/run-native-checks.sh` runs every check, and CI runs both kinds
-when a module, a check or the receiver vectors change. The receiver protocol vectors in
+simulator. A source that needs UIKit can be built for Mac Catalyst the same way, as
+`test-now-playing-artwork.sh` does. `scripts/ios/run-native-checks.sh` runs every check,
+and CI runs both kinds when a module, a check or the receiver vectors change. The receiver protocol vectors in
 `e2e/fixtures/receiver-protocol` are replayed by Jest, the bench, JUnit and the Swift
 check alike: a new case goes there first, see its README.
 
@@ -266,7 +267,8 @@ jest.mock(
   JS side of the module runs for real on top of it.
 - `fakeAudioOutput()` (`test-utils/fakeAudioOutput.ts`): an output of the audio session
   that records its calls and lets the spec play the output's part with `emit(event)`. It
-  announces each entry it is asked to play as resolved, with a play session id of its own.
+  announces the current entry and the first upcoming one as resolved, each with a play
+  session id of its own; `autoResolve: false` leaves that to the spec.
 
 ### Writing your own mock
 
