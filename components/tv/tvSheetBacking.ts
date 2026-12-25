@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { TV_PANEL_BACKING } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 
 /**
  * The backing a TV sheet draws behind its content. Android TV does not blur
@@ -9,5 +9,5 @@ import { TV_PANEL_BACKING } from "@/constants/Colors";
  */
 export const tvSheetBacking = (over = false) =>
   over || Platform.OS === "android"
-    ? { backgroundColor: TV_PANEL_BACKING }
+    ? { backgroundColor: Colors.surface }
     : undefined;

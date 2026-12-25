@@ -13,7 +13,7 @@ import { Provider } from "jotai";
 import { StyleSheet, Text } from "react-native";
 import TVUserSwitchEntryModal from "@/app/(auth)/tv-user-switch-entry-modal";
 import TVUserSwitchModalPage from "@/app/(auth)/tv-user-switch-modal";
-import { TV_PANEL_BACKING } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -192,7 +192,7 @@ describe("the user switch sheet on Apple TV", () => {
     expect(
       StyleSheet.flatten(screen.getByTestId("tv-password-panel").props.style)
         .backgroundColor,
-    ).toBe(TV_PANEL_BACKING);
+    ).toBe(Colors.surface);
   });
 
   test("the right PIN switches to the account and closes both routes", async () => {

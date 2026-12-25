@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv";
-import { Colors, TV_PANEL_BACKING } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
     overflow: "visible",
   },
   // Hides the part of the sheet a list lies over.
-  contentOver: { backgroundColor: TV_PANEL_BACKING },
+  contentOver: { backgroundColor: Colors.surface },
   title: {
     fontWeight: "500",
     color: Colors.white60,
