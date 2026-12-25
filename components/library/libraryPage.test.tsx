@@ -777,7 +777,9 @@ test("retries a failed TV append when scrolling away and back", async () => {
       : [200, { Items: shows(37).slice(36), TotalRecordCount: 37 }];
   });
   await scrollGrid(1500);
-  await waitFor(() => expect(errors).toHaveLength(1));
+  // The page only counts a scroll away once it shows the failure.
+  await screen.findByText("home.retry");
+  expect(errors).toHaveLength(1);
   expect(starts).toEqual([36]);
   await scrollGrid(0);
   await scrollGrid(1500);
