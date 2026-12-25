@@ -120,6 +120,7 @@ export type HomeSection = {
   items?: HomeSectionItemResolver;
   nextUp?: HomeSectionNextUpResolver;
   latest?: HomeSectionLatestResolver;
+  upcoming?: HomeSectionUpcomingResolver;
   custom?: HomeSectionCustomEndpointResolver;
 };
 
@@ -139,6 +140,11 @@ export type HomeSectionCustomEndpointResolver = {
   endpoint: string;
   headers?: any;
   query?: any;
+};
+
+export type HomeSectionUpcomingResolver = {
+  parentId?: string;
+  limit?: number;
 };
 
 export type HomeSectionNextUpResolver = {
@@ -1118,6 +1124,13 @@ export const effectiveSettingsAtom = atom<Settings>((get) =>
     normalizePluginValue,
   ),
 );
+
+/**
+ * How the app reads a value the plugin sends, for the settings rows: a free
+ * default is the value a row resets to. An alias, because the plugin's
+ * generator reads the function under its own name, where it stands.
+ */
+export const readPluginValue = normalizePluginValue;
 
 /**
  * The plugin's settings under the app's names, logged with their secrets

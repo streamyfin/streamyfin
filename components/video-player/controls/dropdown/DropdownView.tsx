@@ -229,7 +229,12 @@ const DropdownView = ({
   onToggleTechnicalInfo,
   onOpenSubtitleScale,
 }: DropdownViewProps) => {
-  const { subtitleTracks, audioTracks, getSubtitleDelay } = useVideoContext();
+  const {
+    subtitleTracks,
+    audioTracks,
+    getSubtitleDelay,
+    getSessionPositionTicks,
+  } = useVideoContext();
   const { item, mediaSource, downloadedItem } = usePlayerContext();
   const { settings, pluginSettings } = useSettings();
   const subtitleScaleModalRef = useRef<BottomSheetModal>(null);
@@ -237,15 +242,13 @@ const DropdownView = ({
   const isOffline = useOfflineMode();
   const { t } = useTranslation();
 
-  const { subtitleIndex, audioIndex, bitrateValue, playbackPosition } =
-    useLocalSearchParams<{
-      itemId: string;
-      audioIndex: string;
-      subtitleIndex: string;
-      mediaSourceId: string;
-      bitrateValue: string;
-      playbackPosition: string;
-    }>();
+  const { subtitleIndex, audioIndex, bitrateValue } = useLocalSearchParams<{
+    itemId: string;
+    audioIndex: string;
+    subtitleIndex: string;
+    mediaSourceId: string;
+    bitrateValue: string;
+  }>();
 
   const selected = resolveRouteTrackIndexes({
     audioIndex,
@@ -265,10 +268,6 @@ const DropdownView = ({
     selected.subtitleIndex,
   );
 
-  // Use ref to track playbackPosition without causing re-renders
-  const playbackPositionRef = useRef(playbackPosition);
-  playbackPositionRef.current = playbackPosition;
-
   // Stabilize IDs to prevent unnecessary recalculations
   const itemIdRef = useRef(item.Id);
   const mediaSourceIdRef = useRef(mediaSource?.Id);
@@ -283,12 +282,20 @@ const DropdownView = ({
         subtitleIndex: subtitleIndex?.toString() ?? "",
         mediaSourceId: mediaSourceIdRef.current ?? "",
         bitrateValue: bitrate.toString(),
-        playbackPosition: playbackPositionRef.current,
+        // Not the route's own: the player writes it every 30 s only.
+        playbackPosition: getSessionPositionTicks().toString(),
         ...subtitleDelayQuery(getSubtitleDelay?.() ?? subtitleDelay),
       }).toString();
       router.replace(`player/direct-player?${queryParams}` as any);
     },
-    [audioIndex, subtitleIndex, getSubtitleDelay, subtitleDelay, router],
+    [
+      audioIndex,
+      subtitleIndex,
+      getSubtitleDelay,
+      getSessionPositionTicks,
+      subtitleDelay,
+      router,
+    ],
   );
 
   // Create stable identifiers for tracks
