@@ -306,6 +306,28 @@ describe("signing out", () => {
     expect(getRecord(ID)?.state).toBe("queued");
   });
 
+  // Native starts the next one in line by itself, with the token of the account that left.
+  test("stops the others when native refuses to stop one", async () => {
+    const items = ["film", "second", "third"];
+    for (const itemId of items) given("queued", { itemId });
+    nativeDownloads.setActive(
+      items.map((id) => listed(id, { taskId: -1, state: "queued" })),
+    );
+    watch();
+    await settle();
+    nativeDownloads.answerPause(async (path) => {
+      if (path === FILE) throw new Error("no answer");
+      return null;
+    });
+
+    signOut();
+    await settle();
+
+    const paths = items.map((id) => `/documents/${id}.src.mkv`);
+    // Once by its record, once more as native still lists it.
+    expect(pausedPaths().sort()).toEqual([...paths, ...paths].sort());
+  });
+
   test("does not keep the address the server was asked for meanwhile", async () => {
     given("queued");
     let answer = (_link: unknown) => {};

@@ -67,7 +67,12 @@ export async function stopDownloads(): Promise<void> {
   // What a pause could not stop, or no record names. Not `cancelAllDownloads`: the music has no
   // item id, and would wait for good for a track stopped without a word.
   for (const transfer of await BackgroundDownloader.getActiveDownloads()) {
-    if (transfer.itemId) await stopUnwanted(transfer);
+    if (!transfer.itemId) continue;
+    try {
+      await stopUnwanted(transfer);
+    } catch (error) {
+      writeErrorLog("Could not stop a download native still had", error);
+    }
   }
 }
 
