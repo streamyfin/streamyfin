@@ -901,7 +901,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                       }}
                     >
                       {hasProgress
-                        ? `${remainingTime} ${t("item_card.left")}`
+                        ? t("home.sessions.time_left", { time: remainingTime })
                         : t("common.play")}
                     </Text>
                     {/* In a group this button plays for everyone in it. */}
