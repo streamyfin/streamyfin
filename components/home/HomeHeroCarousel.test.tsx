@@ -19,6 +19,15 @@ jest.mock("@/modules", () => {
   };
 });
 
+// The long-press sheet of a card reaches the downloads.
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
+
 jest.mock(
   "@/providers/JellyfinProvider",
   () =>
