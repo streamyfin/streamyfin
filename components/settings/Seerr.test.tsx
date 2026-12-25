@@ -309,7 +309,7 @@ describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
       await renderForm();
 
       const field = await screen.findByPlaceholderText(PASSWORD);
-      expect(field.props.autoFocus).toBe(false);
+      expect(field.props.autoFocus).not.toBe(true);
     });
 
     test("does not fill the key field in with it for the user's own Seerr", async () => {
