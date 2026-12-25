@@ -106,9 +106,9 @@ export interface ActiveDownload {
  * Everything the iOS Live Activity and the Android notification need in order to render without a JS
  * runtime.
  *
- * Both are driven from native code, which keeps working once the JS runtime is gone — so nothing here can be resolved lazily later. In particular `labels` carries
- * pre-translated strings, keeping i18n in `translations/*.json` instead of duplicating it in native
- * code.
+ * Both are driven from native code, which keeps working once the JS runtime is gone — so nothing here
+ * can be resolved lazily later. In particular `labels` carries pre-translated strings, keeping i18n
+ * in `translations/*.json` instead of duplicating it in native code.
  */
 export interface DownloadActivityMetadata {
   itemId: string;

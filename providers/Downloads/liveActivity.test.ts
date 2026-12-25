@@ -175,7 +175,10 @@ describe("the text native shows of a download", () => {
   };
 
   // Each platform gets modules of its own, the double of the file system included.
-  const on = async (platform: Parameters<typeof requireOnPlatform>[0]) => {
+  const on = async (
+    platform: Parameters<typeof requireOnPlatform>[0],
+    item = movie,
+  ) => {
     const { build, files } = requireOnPlatform(platform, () => ({
       build: (require("./liveActivity") as typeof import("./liveActivity"))
         .buildDownloadActivityMetadata,
@@ -184,7 +187,7 @@ describe("the text native shows of a download", () => {
       ).fakeFiles,
     }));
     const metadata = await build({
-      item: movie,
+      item,
       api,
       t,
       estimatedTotalBytes: 1000,
@@ -213,6 +216,29 @@ describe("the text native shows of a download", () => {
           channel: "home.downloads.downloads_title",
         },
       });
+    },
+  );
+
+  // The one line Android has for it: every episode of a series would read the same without them.
+  test.each([
+    ["all of it", { ParentIndexNumber: 5 }, "Lost · S05E14 · Pilot"],
+    ["no season", {}, "Lost · E14 · Pilot"],
+    ["no number", { IndexNumber: undefined }, "Lost · Pilot"],
+    ["no series", { SeriesName: null, ParentIndexNumber: 5 }, "S05E14 · Pilot"],
+    ["no name", { Name: null, ParentIndexNumber: 5 }, "Lost · S05E14"],
+  ])(
+    "says which episode on Android, given %s",
+    async (_label, given, title) => {
+      const item: BaseItemDto = {
+        Id: "episode-1",
+        Type: "Episode",
+        Name: "Pilot",
+        SeriesName: "Lost",
+        IndexNumber: 14,
+        ...given,
+      };
+      const { metadata } = await on({ OS: "android", isTV: false }, item);
+      expect(metadata?.title).toBe(title);
     },
   );
 

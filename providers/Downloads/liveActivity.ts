@@ -24,18 +24,21 @@ const hasLiveActivity = Platform.OS === "ios" && isSupported;
 
 /**
  * Title/subtitle for the activity, matching the phrasing `getNotificationContent` uses for the
- * completion notification so the two never disagree.
+ * completion notification so the two never disagree. The Android notification has a title alone.
  */
 function getActivityText(item: BaseItemDto): {
   title: string;
   subtitle: string;
 } {
   if (item.Type === "Episode") {
+    const code = episodeCode(item, "", 2);
+    const join = (...parts: BaseItemDto["Name"][]) =>
+      parts.filter(Boolean).join(" · ");
     return {
-      title: item.SeriesName || item.Name || "",
-      subtitle: [episodeCode(item, "", 2), item.Name]
-        .filter(Boolean)
-        .join(" · "),
+      title: hasLiveActivity
+        ? item.SeriesName || item.Name || ""
+        : join(item.SeriesName, code, item.Name),
+      subtitle: join(code, item.Name),
     };
   }
 
