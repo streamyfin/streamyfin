@@ -270,6 +270,21 @@ describe("generateDeviceProfile", () => {
       expect(converted.filter(playsAt)).toEqual([]);
     });
 
+    // Jellyfin hands its rules 0 for a file with no frame rate, 10.11 to 13.
+    test.each(ASKED)(
+      "%s with no frame rate is not taken as too fast",
+      (codec) => {
+        const noRate = { VideoFramerate: 0 };
+        const size4k = { ...noRate, Width: 3840, Height: 2160 };
+        const limited = { ...player, ...device({ [codec]: 30 }) };
+        const stops = { ...player, ...device({}) };
+        expect(plays(codec, limited, noRate)).toBe(true);
+        expect(plays(codec, stops, noRate)).toBe(false);
+        for (const options of [limited, stops])
+          expect(plays(codec, options, size4k)).toBe(true);
+      },
+    );
+
     // Hardware rarely decodes it, a server's GPU included: a conversion there is
     // an error, where the player's software decodes the file.
     test("h264 plays as it is, whatever the device decodes", () => {
@@ -315,11 +330,27 @@ describe("generateDeviceProfile", () => {
         );
       });
 
+      test.each(ASKED)("%s past 4K and too fast, any shape", (codec) => {
+        const limited = { ...player, ...device({ [codec]: 30 }) };
+        const at = (VideoFramerate: number) =>
+          PAST_4K.filter(
+            playsAt(codec, limited, { ...unknown, VideoFramerate }),
+          );
+        expect(at(30.02)).toEqual(PAST_4K);
+        expect(at(0)).toEqual(PAST_4K);
+        expect(at(30.5)).toEqual([]);
+        expect(at(59.94)).toEqual([]);
+      });
+
       test.each(ASKED)("%s a 4K decoder holds is left alone", (codec) => {
-        const stops = { ...player, ...device({}) };
-        const file =
-          codec === "hevc" ? { VideoLevel: 153, ...unknown } : unknown;
-        expect(IN_4K.filter(playsAt(codec, stops, file))).toEqual(IN_4K);
+        const file = {
+          ...(codec === "hevc" ? { VideoLevel: 153, ...unknown } : unknown),
+          VideoFramerate: 59.94,
+        };
+        for (const max of [0, 30]) {
+          const options = { ...player, ...device({ [codec]: max }) };
+          expect(IN_4K.filter(playsAt(codec, options, file))).toEqual(IN_4K);
+        }
       });
     });
 
@@ -332,13 +363,15 @@ describe("generateDeviceProfile", () => {
     });
 
     test("a square H.264 picture is copied when only its sound is converted", () => {
-      const options = {
-        ...player,
-        ...device({}),
-        supportsAv1Transcode: true,
-      };
-      const square = { Width: 3840, Height: 3840 };
-      expect(copiesPicture("h264", options, square)).toBe(true);
+      const square = { Width: 3840, Height: 3840, VideoFramerate: 59.94 };
+      for (const max of [0, 30]) {
+        const options = {
+          ...player,
+          ...device({ hevc: max, av1: max, vp9: max }),
+          supportsAv1Transcode: true,
+        };
+        expect(copiesPicture("h264", options, square)).toBe(true);
+      }
     });
 
     // A server without a GPU makes 8K H.264 at a frame or two a second. Jellyfin

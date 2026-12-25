@@ -307,33 +307,32 @@ const HELD_TO_4K = [
 /**
  * Has the 8K files of a codec converted, past the frame rate the device decodes
  * them at, or all of them at 0. The rule is on the size, not the level: a
- * decoder can report a level that covers 8K and still stop at 4K. That one also
- * stops at a picture taller than 4K is wide, and at a square with more pixels.
+ * decoder can report a level that covers 8K and still stop at 4K. A picture
+ * taller than 4K is wide counts too, and a square with more pixels.
+ *
+ * Jellyfin gives its rules a rate of 0 for a file that has none, so such a file
+ * plays as it is where the device decodes 8K at some rate.
  */
 const limit8k = (
   codec: string,
   maxFrameRate: number,
   ...levels: ProfileCondition[]
 ): CodecProfile[] => {
+  const tooFast =
+    maxFrameRate > 0
+      ? [atLeast("VideoFramerate", maxFrameRate + FRAME_RATE_MARGIN)]
+      : [];
   const convert = (
     sizes: ProfileCondition[],
     Conditions = HELD_TO_4K,
   ): CodecProfile => ({
     Type: MediaTypes.Video,
     Codec: codec,
-    ApplyConditions: [...sizes, ...levels],
+    ApplyConditions: [...sizes, ...tooFast, ...levels],
     Conditions,
   });
-  const wide = moreThan("Width", MAX_4K_WIDTH);
-  if (maxFrameRate > 0)
-    return [
-      convert([
-        wide,
-        atLeast("VideoFramerate", maxFrameRate + FRAME_RATE_MARGIN),
-      ]),
-    ];
   return [
-    convert([wide]),
+    convert([moreThan("Width", MAX_4K_WIDTH)]),
     convert([moreThan("Height", MAX_4K_WIDTH)]),
     convert(
       [moreThan("Width", MAX_4K_SQUARE), moreThan("Height", MAX_4K_SQUARE)],
