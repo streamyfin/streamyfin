@@ -10,12 +10,13 @@ export const MAX_LOG_ENTRIES = 250;
 // both fail on it, or reading it throws.
 export const UNRENDERABLE_LOG_VALUE = "[unrenderable]";
 
-// The longest line the app log sends to the system log, in UTF-8 bytes.
-// Unified logging keeps only 1024 bytes of a message's dynamic content in its
-// persistent store (os/log.h), and iOS cuts the stored copy without a marker
-// when a line passes that, as a line of CJK text does within 1000 characters
-// (live views keep it whole). Counting bytes lets the app cut it, marked.
-export const MAX_SYSTEM_LOG_LINE_BYTES = 1024;
+// The longest line the app log sends to the system log, in UTF-8 bytes. Past its
+// own cap, unified logging cuts the line and ends it with its "<…>", which takes
+// our marker away. os/log.h gives that cap as 1024 bytes of dynamic content, but
+// a line keeps only 1015 of them (measured on iOS 27.3), so this stays under
+// both. Bytes and not characters: a line of CJK text gets there three times
+// sooner.
+export const MAX_SYSTEM_LOG_LINE_BYTES = 1000;
 
 // Ends a system log line that was cut to MAX_SYSTEM_LOG_LINE_BYTES.
 export const SYSTEM_LOG_CUT_MARKER = "…[cut]";

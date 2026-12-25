@@ -79,7 +79,17 @@ describe("writeToLog and the system log", () => {
     expect(readFromLog()[0].message).toHaveLength(5000);
   });
 
-  // Unified logging keeps 1024 bytes: 400 CJK characters are 1200.
+  // Measured on iOS 27.3: past 1015 bytes the system cuts the line itself, and
+  // the marker goes with the end.
+  test.each([
+    ["ASCII", "x"],
+    ["CJK", "字"],
+  ])("a cut %s line fits what iOS keeps of it", (_name, char) => {
+    writeToLog("INFO", char.repeat(5000));
+    expect(byteLength(writeMock.mock.calls[0][1])).toBeLessThanOrEqual(1015);
+  });
+
+  // 400 CJK characters are 1200 bytes.
   test("the limit counts UTF-8 bytes, not characters", () => {
     writeToLog("INFO", "字".repeat(400));
     const line = writeMock.mock.calls[0][1];
