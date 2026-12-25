@@ -726,6 +726,42 @@ describe("the reset of every setting", () => {
     invalidate.mockRestore();
   });
 
+  // With the profile's settings written here already, a second reset had
+  // nothing left to send, and said it was done over a write still refused.
+  it("waits for the server's answer before it can be asked again", async () => {
+    let refuse = () => {};
+    const answered = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await ask();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    // Asked twice, as two quick presses do.
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    mock.onPost(/\/Configuration/).reply(async () => {
+      await answered;
+      return [500];
+    });
+
+    // Each dialog's yes, without waiting for what it starts.
+    const yes = (dialog: number) =>
+      act(async () => {
+        void alert.mock.calls[dialog][2]?.at(-1)?.onPress?.();
+      });
+    await yes(0);
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    await yes(1);
+
+    expect(screen.getByTestId("setting-reset-all")).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
+  });
+
   it("says when the server refused the profile's settings", async () => {
     await ask();
     await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
