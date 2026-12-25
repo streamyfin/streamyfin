@@ -27,4 +27,16 @@ describe("the Include subfolders switch", () => {
     const next = await renderHook(() => useIncludeSubfolders());
     expect(next.result.current.value).toBe(false);
   });
+
+  // The native stack keeps the parent folder mounted under the one it opened.
+  it("changes in the parent folder too when a subfolder changes it", async () => {
+    const parent = await renderHook(() => useIncludeSubfolders());
+    const child = await renderHook(() => useIncludeSubfolders());
+
+    await act(() => child.result.current.onChange(false));
+    expect(parent.result.current.value).toBe(false);
+
+    await act(() => child.result.current.onChange(true));
+    expect(parent.result.current.value).toBe(true);
+  });
 });
