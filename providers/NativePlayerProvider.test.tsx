@@ -578,6 +578,8 @@ const mockSyncPlay = {
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
   suspendGroup: jest.fn(async () => undefined),
+  notifyReady: jest.fn(),
+  notifyOpened: jest.fn(),
 };
 const mockDownloads = {
   getDownloadedItemById: () => undefined,
@@ -3402,6 +3404,32 @@ describe("Auto during playback", () => {
 
     expect(mockNative.loaded).toHaveLength(0);
     expect(mockKeepPlaybackRate).not.toHaveBeenCalled();
+  });
+
+  // Android sends isReadyToSeek with every state; a stall later in the film
+  // is not a file opening.
+  test("tells the group once that a load's file opened", async () => {
+    await mount();
+    await playAt("auto");
+    mockSyncPlay.enabled = true;
+    try {
+      const state = (isReadyToSeek: boolean, isLoading: boolean) =>
+        act(async () =>
+          mockNative.emit("onPlaybackStateChange", {
+            isReadyToSeek,
+            isLoading,
+          }),
+        );
+      await state(false, true);
+      expect(mockSyncPlay.notifyOpened).not.toHaveBeenCalled();
+      await state(true, true);
+      await state(true, false);
+      await state(true, true);
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+
+    expect(mockSyncPlay.notifyOpened).toHaveBeenCalledTimes(1);
   });
 
   // The dropped stream left Auto waiting for it: out of the group, the

@@ -1901,6 +1901,70 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
   });
 
+  describe("a file that opens before its first frame", () => {
+    const opened = async () => {
+      state.isReady = true;
+      controller.notifyReady();
+      controller.notifyOpened();
+      await settle();
+    };
+
+    beforeEach(async () => {
+      await join();
+      state.isBuffering = true;
+      queue();
+      await settle();
+    });
+
+    test("gets the wait again, and the member stays when the picture comes", async () => {
+      await tick(20_000);
+      await opened();
+      expect(transport.ready).not.toHaveBeenCalled();
+      await tick(29_999);
+      state.isBuffering = false;
+      controller.notifyBuffering(false);
+      await settle();
+      expect(transport.ready).toHaveBeenCalledTimes(1);
+      await tick(60_000);
+      expect(controller.getSnapshot().group).not.toBeNull();
+    });
+
+    test("gets it once, however often the stream is opened again", async () => {
+      await tick(20_000);
+      await opened();
+      await tick(20_000);
+      await opened();
+      await tick(9_999);
+      expect(controller.getSnapshot().group).not.toBeNull();
+      await tick(1);
+      expect(controller.getSnapshot().group).toBeNull();
+      expect(controller.getSnapshot().error).toBe("playback_failed");
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+    });
+
+    test("does not pass the wait on to the next title", async () => {
+      await tick(20_000);
+      await opened();
+      state.isReady = false;
+      queue(0, "movie-2", "playlist-2");
+      await settle();
+      await tick(29_999);
+      expect(controller.getSnapshot().group).not.toBeNull();
+      await tick(1);
+      expect(controller.getSnapshot().group).toBeNull();
+    });
+
+    test("leaves no wait behind once the member has left", async () => {
+      await tick(20_000);
+      await opened();
+      await controller.leaveGroup();
+      await opened();
+      await tick(60_000);
+      expect(controller.getSnapshot().error).toBeNull();
+      expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("participant updates preserve separate sessions of the same user", async () => {
     await join();
     controller.handleGroupUpdate({

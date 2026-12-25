@@ -2903,6 +2903,9 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onPlaybackStateChange", (payload) => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
+        // Android repeats isReadyToSeek with every state: only its first one
+        // for a load is the file opening.
+        const opened = payload.isReadyToSeek === true && !session.isReady;
         if (typeof payload.isReadyToSeek === "boolean") {
           session.isReady = payload.isReadyToSeek;
         }
@@ -2925,6 +2928,7 @@ const NativePlayerProviderInner: React.FC<{
         }
         if (payload.isReadyToSeek === true) {
           if (syncRef.current.enabled) syncRef.current.notifyReady();
+          if (opened && syncRef.current.enabled) syncRef.current.notifyOpened();
         }
         if (payload.isPlaying === undefined && payload.isPaused === undefined) {
           return;

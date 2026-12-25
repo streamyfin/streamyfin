@@ -91,6 +91,8 @@ export class SyncPlayController {
   private commandAppliedAt = 0;
   private readyPending = false;
   private readyReportPending = false;
+  /** This wait was already given its second timeout; see notifyOpened. */
+  private readyExtended = false;
   private readyReportId = 0;
   private readinessReports: Promise<void> = Promise.resolve();
   private playbackRequests: Promise<void> = Promise.resolve();
@@ -884,6 +886,7 @@ export class SyncPlayController {
 
   private startReadyTimeout() {
     if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyExtended = false;
     const generation = this.generation;
     this.readyTimer = setTimeout(() => {
       if (
@@ -1316,6 +1319,18 @@ export class SyncPlayController {
           this.fail("request_failed");
         }
       });
+  };
+
+  /**
+   * The decoder opened its file and its first frame is still to come. The
+   * member is loading, not stuck, so the wait starts over: once, or a stream
+   * that keeps being opened again would hold the group for good.
+   */
+  notifyOpened = () => {
+    if (!this.readyPending || this.readyExtended || !this.readinessRequest())
+      return;
+    this.startReadyTimeout();
+    this.readyExtended = true;
   };
 
   notifyBuffering = (isBuffering: boolean) => {
