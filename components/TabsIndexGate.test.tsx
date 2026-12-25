@@ -1,5 +1,11 @@
 import { act, render, screen } from "@testing-library/react-native";
-import { createContext, type ReactNode, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  Suspense,
+  startTransition,
+  useState,
+} from "react";
 import { Text } from "react-native";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import {
@@ -20,12 +26,16 @@ const mockSegmentsContext = createContext<string[]>([
 jest.mock("expo-router", () => {
   const { createElement, useContext: readContext } = require("react");
   const { Text: Label } = require("react-native");
+  const pending = new Promise(() => {});
   return {
     ...jest.requireActual("@/test-utils/expoRouterModule"),
     useSegments: () => readContext(mockSegmentsContext),
     Redirect: ({ href }: { href: string }) =>
       createElement(Label, null, `redirect:${href}`),
-    Stack: () => null,
+    Stack: () => {
+      if (readContext(mockSegmentsContext).at(-1) === "pending") throw pending;
+      return null;
+    },
   };
 });
 
@@ -54,7 +64,10 @@ const navigate = async (segments: string[]) => {
 jest.mock("@/components/tv/TVNavBar", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
-  return { TVNavBar: () => createElement(Label, null, "tv-nav-bar") };
+  return {
+    TVNavBar: ({ activeTabKey }: { activeTabKey: string }) =>
+      createElement(Label, { accessibilityLabel: activeTabKey }, "tv-nav-bar"),
+  };
 });
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
@@ -67,16 +80,20 @@ jest.mock("@/utils/atoms/settings", () =>
 // trigger rendered, since recreating the triggers on every navigation is the
 // regression this guards.
 const mockTriggerRenders: Record<string, number> = {};
+const mockPopToTopDisabled: Record<string, boolean> = {};
 jest.mock("expo-router/native-tabs", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
   const Trigger = ({
     children,
     name,
+    disablePopToTop,
   }: {
     name: string;
     children?: ReactNode;
+    disablePopToTop?: boolean;
   }) => {
+    mockPopToTopDisabled[name] = disablePopToTop ?? false;
     mockTriggerRenders[name] = (mockTriggerRenders[name] ?? 0) + 1;
     return children;
   };
@@ -94,7 +111,9 @@ const renderLayout = async (
   mockSetSegments = () => {};
   await render(
     <SegmentsProvider initial={segments}>
-      <TabLayout />
+      <Suspense fallback={null}>
+        <TabLayout />
+      </Suspense>
     </SegmentsProvider>,
   );
 };
@@ -180,6 +199,26 @@ describe("TabLayout", () => {
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
   });
 
+  // tvOS counts focus moving up to the selected tab as selecting it again, so a
+  // tab that pops to its root there closes the page the user swiped up from.
+  test("on Apple TV no tab pops its stack when it is selected again", async () => {
+    stubReactNative({ isTV: true });
+    await renderLayout();
+
+    const popping = Object.keys(mockPopToTopDisabled).filter(
+      (name) => !mockPopToTopDisabled[name] && name !== "(more)",
+    );
+    expect(popping).toEqual([]);
+  });
+
+  test("on a phone Home and Search still pop to their root on a second press", async () => {
+    await renderLayout();
+
+    expect(mockPopToTopDisabled["(home)"]).toBe(false);
+    expect(mockPopToTopDisabled["(search)"]).toBe(false);
+    expect(mockPopToTopDisabled["(libraries)"]).toBe(false);
+  });
+
   test("on TV the Menu key is intercepted only off the home tab root", async () => {
     stubReactNative({ isTV: true });
     await renderLayout();
@@ -206,6 +245,21 @@ describe("TabLayout", () => {
 
     expect(screen.getByText("tv-nav-bar")).toBeTruthy();
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  test("on Android TV a modal keeps Settings active when Search never committed", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    await renderLayout(["(auth)", "(tabs)", "(tv-settings)"]);
+
+    await act(async () => {
+      startTransition(() => {
+        mockSetSegments(["(auth)", "(tabs)", "(search)", "pending"]);
+      });
+    });
+    expect(screen.getByLabelText("(tv-settings)")).toBeOnTheScreen();
+
+    await navigate(["(auth)", "tv-option-modal"]);
+    expect(screen.getByLabelText("(tv-settings)")).toBeOnTheScreen();
   });
 
   test("on Android TV the tabs group's index route redirects Home without mounting the TV tab bar", async () => {

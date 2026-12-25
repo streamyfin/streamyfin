@@ -13,6 +13,10 @@ android {
     versionCode 1
     versionName "0.1.0"
   }
+  testOptions {
+    // The view test inflates the player layout.
+    unitTests.includeAndroidResources = true
+  }
 }
 
 dependencies {
@@ -40,6 +44,8 @@ dependencies {
   implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
 
   testImplementation 'junit:junit:4.13.2'
+  // The view test builds an AppContext, whose constructor takes a React context.
+  testImplementation 'com.facebook.react:react-android'
   testImplementation 'org.robolectric:robolectric:4.17'
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
   testImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.1'

@@ -40,6 +40,8 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   connectToDevice(deviceId: string): Promise<boolean>;
   /** Ends the session, or a connection the SDK has not started yet. */
   disconnect(stopPlayback: boolean): Promise<void>;
+  /** The server has the stop of that receiver, which a Stop waits for before it closes the receiver app. */
+  reportReceiverStopped(deviceId: string): Promise<void>;
   /** The connected receiver's own volume, 0 to 1; the state follows what the SDK reports back. */
   setTargetVolume(level: number): Promise<void>;
   setTargetMuted(muted: boolean): Promise<void>;
@@ -47,15 +49,23 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   getRemotePlayback(): RemotePlaybackState;
   /** The account's server for the remote engine; null drops the engine, sending nothing to the TV. */
   setRemoteServer(server: ReceiverServerRecord | null): Promise<void>;
-  /** Loads on the TV through the session's engine; resolves when the load settles. */
+  /**
+   * Loads on the TV through the session's engine; resolves when the load settles. `sessionId`: the session meant,
+   * not sent once another is current; null for the current one.
+   */
   loadOnReceiver(
     server: ReceiverServerRecord,
     request: ReceiverPlayRequest,
+    sessionId: string | null,
   ): Promise<RemoteLoadResult>;
-  /** Reloads what the TV plays under this server, from where it is; resolves once it settles, as a load. */
+  /**
+   * Reloads what the TV plays under this server, from where it is; resolves once it settles, as a load. The audio
+   * index goes only with a subtitle.
+   */
   reloadOnReceiver(
     server: ReceiverServerRecord,
     subtitleStreamIndex: number | null,
+    audioStreamIndex: number | null,
   ): Promise<RemoteLoadResult>;
   /** Next or previous inside the receiver's queue, through the session's engine. */
   skipOnReceiver(direction: "next" | "previous"): Promise<void>;
@@ -63,8 +73,11 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   setRemoteAudioTrack(index: number): Promise<void>;
   /** The subtitle the TV shows, by Jellyfin index, -1 for none, through the session's engine. */
   setRemoteSubtitleTrack(index: number): Promise<void>;
-  /** True once for a remote player request native kept (the app started from the notification), then false. */
-  consumePendingRemotePlayerRequest(): boolean;
+  /**
+   * A remote player request native kept (the app started from the notification): how long ago it was made, in ms,
+   * once, then null.
+   */
+  consumePendingRemotePlayerRequest(): number | null;
   /** The output sheet: true once on screen, false on a TV or a Mac, which have none. */
   presentOutputPicker(options: OutputPickerOptions): Promise<boolean>;
   /** Closes the output sheet at once, for a player about to open over it. */

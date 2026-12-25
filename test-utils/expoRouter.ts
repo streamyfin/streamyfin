@@ -35,6 +35,7 @@ export const expoRouterModule = {
   useNavigation: () => navigation,
   useLocalSearchParams: () => ({}),
   useGlobalSearchParams: () => ({}),
+  useIsFocused: () => true,
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback?.(), [callback]);
   },

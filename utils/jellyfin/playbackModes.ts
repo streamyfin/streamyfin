@@ -91,9 +91,10 @@ export const nextRepeatMode = (
  */
 export const supportedCommands = (isTV: boolean): GeneralCommandType[] =>
   isTV
-    ? [GeneralCommandType.Play]
+    ? [GeneralCommandType.Play, GeneralCommandType.DisplayMessage]
     : [
         GeneralCommandType.Play,
+        GeneralCommandType.DisplayMessage,
         GeneralCommandType.SetRepeatMode,
         GeneralCommandType.SetShuffleQueue,
       ];
