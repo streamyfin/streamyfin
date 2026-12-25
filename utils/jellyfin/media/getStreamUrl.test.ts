@@ -220,10 +220,33 @@ describe("getStreamUrl", () => {
   // 10.11, 12 and 13, and the channel never played from the phone. A tuner
   // source it handed out is one it knows: a change of audio track or quality
   // asks for it again, and a remote Play may name it.
+  // Jellyfin types a channel TvChannel or LiveTvChannel, by endpoint.
   test.each([
-    ["from its page does not name its static source", "channel-1", undefined],
-    ["with its tuner source names that source", "native-1", "native-1"],
-  ])("a channel played %s", async (_, mediaSourceId, named) => {
+    [
+      "TvChannel",
+      "from its page does not name its static source",
+      "channel-1",
+      undefined,
+    ],
+    [
+      "TvChannel",
+      "with its tuner source names that source",
+      "native-1",
+      "native-1",
+    ],
+    [
+      "LiveTvChannel",
+      "from its page does not name its static source",
+      "channel-1",
+      undefined,
+    ],
+    [
+      "LiveTvChannel",
+      "with its tuner source names that source",
+      "native-1",
+      "native-1",
+    ],
+  ] as const)("a %s played %s", async (type, _, mediaSourceId, named) => {
     const api = makeApi();
     let asked: unknown;
     api.mock.onPost(/\/Items\/channel-1\/PlaybackInfo/).reply((config) => {
@@ -243,7 +266,7 @@ describe("getStreamUrl", () => {
 
     const result = await getStreamUrl({
       api,
-      item: { Id: "channel-1", Type: "TvChannel" },
+      item: { Id: "channel-1", Type: type },
       userId: "user-1",
       startTimeTicks: 0,
       deviceProfile: {},

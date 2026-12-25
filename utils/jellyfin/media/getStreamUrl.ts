@@ -363,8 +363,11 @@ export const getStreamUrl = async ({
     // A channel's sources are its tuner's, none with the id of the static
     // source its page names, the channel's own: the server answers
     // NoCompatibleStream to it. A tuner source it handed out stays named.
+    // Jellyfin types a channel TvChannel or LiveTvChannel, by endpoint.
     MediaSourceId:
-      item.Type === BaseItemKind.TvChannel && mediaSourceId === item.Id
+      (item.Type === BaseItemKind.TvChannel ||
+        item.Type === BaseItemKind.LiveTvChannel) &&
+      mediaSourceId === item.Id
         ? undefined
         : mediaSourceId,
   };
