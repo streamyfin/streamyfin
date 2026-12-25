@@ -15,7 +15,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
-import { SeerrStatusColors } from "@/constants/Colors";
+import { type SeerrStatusColor, SeerrStatusColors } from "@/constants/Colors";
 import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -34,7 +34,7 @@ import { createSubmission } from "@/utils/submission";
 
 // A season already asked for or in the library shows where it stands, in the
 // colours of the phone's season list (SeasonPicker).
-const STATUS_COLORS: Partial<Record<MediaStatus, string>> = {
+const STATUS_COLORS: Partial<Record<MediaStatus, SeerrStatusColor>> = {
   [MediaStatus.PENDING]: SeerrStatusColors.pending,
   [MediaStatus.PROCESSING]: SeerrStatusColors.requested,
   [MediaStatus.PARTIALLY_AVAILABLE]: SeerrStatusColors.available,

@@ -1,14 +1,14 @@
 import React from "react";
-import { View } from "react-native";
+import { type ColorValue, View } from "react-native";
 import { scaleSize } from "@/utils/scaleSize";
 
 export interface TVProgressBarProps {
   /** Progress value between 0 and 1 */
   progress: number;
   /** Background color of the track */
-  trackColor?: string;
+  trackColor?: ColorValue;
   /** Color of the progress fill */
-  fillColor?: string;
+  fillColor?: ColorValue;
   /** Maximum width of the progress bar */
   maxWidth?: number;
   /** Height of the progress bar */

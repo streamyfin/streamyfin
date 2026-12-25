@@ -1,6 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import {
+  type OpaqueColorValue,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Text } from "@/components/common/Text";
 
 /**
@@ -32,7 +37,7 @@ interface RowProps {
   value?: string;
   /** A control at the trailing edge, such as a switch. */
   children?: ReactNode;
-  color?: string;
+  color?: string | OpaqueColorValue;
   disabled?: boolean;
   onPress?: () => void;
 }

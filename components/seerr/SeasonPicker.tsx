@@ -3,7 +3,12 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/common/Text";
-import { Colors, SeerrStatusColors, SheetColors } from "@/constants/Colors";
+import {
+  Colors,
+  type SeerrStatusColor,
+  SeerrStatusColors,
+  SheetColors,
+} from "@/constants/Colors";
 import {
   SEERR_BLOCKED_OPACITY,
   SEERR_STATUS_TINT_ALPHA,
@@ -19,7 +24,7 @@ import { MediaStatus } from "@/utils/seerr/types";
 // A season already asked for or in the library shows where it stands in its
 // circle, with the season list's own icon, so the column of circles reads as
 // the state of the whole series.
-const STATUS_COLORS: Partial<Record<MediaStatus, string>> = {
+const STATUS_COLORS: Partial<Record<MediaStatus, SeerrStatusColor>> = {
   [MediaStatus.PENDING]: SeerrStatusColors.pending,
   [MediaStatus.PROCESSING]: SeerrStatusColors.requested,
   [MediaStatus.PARTIALLY_AVAILABLE]: SeerrStatusColors.available,

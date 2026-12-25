@@ -5,14 +5,19 @@
  */
 
 import { memo, useState } from "react";
-import { type LayoutChangeEvent, PixelRatio, View } from "react-native";
+import {
+  type ColorValue,
+  type LayoutChangeEvent,
+  PixelRatio,
+  View,
+} from "react-native";
 import type { ChapterMarker } from "@/utils/chapters";
 
 interface ChapterTicksProps {
   /** Pre-computed markers (caller memoizes — avoids double-computing here). */
   markers: ChapterMarker[];
   /** Tick colour. */
-  color?: string;
+  color?: ColorValue;
   /** Tick height in px — slightly less than the slider track thickness. */
   height?: number;
   /** Tick width in px — integer to avoid sub-pixel anti-aliasing. */

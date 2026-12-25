@@ -1,8 +1,8 @@
-import { View, type ViewProps } from "react-native";
+import { type ColorValue, View, type ViewProps } from "react-native";
 
 export type ThemedViewProps = ViewProps & {
-  lightColor?: string;
-  darkColor?: string;
+  lightColor?: ColorValue;
+  darkColor?: ColorValue;
 };
 
 export function ThemedView({

@@ -86,6 +86,18 @@ Translucent colors have tokens too:
 `foreground`. A fill, a border or a glow is `white`, and the text on a white fill is
 `black`.
 
+## Types
+
+Never type a color that React Native draws as `string`:
+
+- A prop or helper that ends in a style, an SVG or a gradient takes `ColorValue` from
+  `react-native`.
+- One that ends in an icon takes `string | OpaqueColorValue`, which is all that
+  `@expo/vector-icons` accepts.
+
+`string` stays right for a color that code reads as text: one it parses or appends an
+alpha to, saves in settings, or sends to a native player as JSON.
+
 ## When nothing fits
 
 Use the nearest token. Add one only for a job that no token does, with a row in the

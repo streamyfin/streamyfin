@@ -1,13 +1,19 @@
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useMemo } from "react";
-import { Animated, Pressable, View, type ViewInstance } from "react-native";
+import {
+  Animated,
+  type ColorValue,
+  Pressable,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
 // Sci-fi gradient color pairs (from, to) - cyberpunk/neon vibes
-const SERVER_GRADIENTS: [string, string][] = [
+const SERVER_GRADIENTS: [ColorValue, ColorValue][] = [
   ["#00D4FF", "#0066FF"], // Cyan to Blue
   ["#FF00E5", "#7B00FF"], // Magenta to Purple
   ["#00FF94", "#00B4D8"], // Neon Green to Cyan
@@ -62,7 +68,7 @@ const SERVER_GRADIENTS: [string, string][] = [
 
 // Generate a consistent gradient index based on URL (deterministic hash)
 // Uses cyrb53 hash - fast and good distribution
-const getGradientForString = (str: string): [string, string] => {
+const getGradientForString = (str: string): [ColorValue, ColorValue] => {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < str.length; i++) {

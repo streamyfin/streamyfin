@@ -1,3 +1,4 @@
+import type { ColorValue } from "react-native";
 import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
 
 /**
@@ -84,7 +85,7 @@ export const Colors = {
   tabIconDefault: "#9BA1A6",
   // The LIVE badge of a Live TV program, on the cards and in the TV guide.
   live: "#EF4444",
-};
+} as const satisfies Record<string, ColorValue>;
 
 /**
  * The settings switch: a white knob on the app's purple, on both platforms.
@@ -116,6 +117,9 @@ export const SeerrStatusColors = {
   pending: "#f59e0b",
   requested: "#818cf8",
 } as const;
+
+export type SeerrStatusColor =
+  (typeof SeerrStatusColors)[keyof typeof SeerrStatusColors];
 
 /** Seerr's badges (its Badge): each tone's fill, edge and text. */
 export const SeerrBadgeColors = {
@@ -193,7 +197,7 @@ export const ParallaxPageColors = {
  * draws with styles: the phone's badge (SeerrStatusIcon) has the same ones as
  * classes.
  */
-export const SeerrStatusBadgeColors: Record<SeerrStatusTone, string> = {
+export const SeerrStatusBadgeColors: Record<SeerrStatusTone, ColorValue> = {
   pending: "#eab308",
   processing: "#6366f1",
   partial: "#22c55e",

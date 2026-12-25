@@ -11,7 +11,13 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import {
+  type ColorValue,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -110,7 +116,7 @@ const formatFps = (fps: number): string => {
   return fps.toFixed(2);
 };
 
-const getPlayMethodColor = (method: PlayMethod): string => {
+const getPlayMethodColor = (method: PlayMethod): ColorValue => {
   switch (method) {
     case "DirectPlay":
       return "#4ade80"; // green

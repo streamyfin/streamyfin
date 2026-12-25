@@ -1,7 +1,12 @@
 import type { ImageContentFit } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import type React from "react";
-import { StyleSheet, View, type ViewProps } from "react-native";
+import {
+  type ColorValue,
+  StyleSheet,
+  View,
+  type ViewProps,
+} from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
@@ -25,7 +30,7 @@ const GenericSlideCard: React.FC<
     id: string;
     url?: string;
     title?: string;
-    colors?: readonly [string, string, ...string[]];
+    colors?: readonly [ColorValue, ColorValue, ...ColorValue[]];
     contentFit?: ImageContentFit;
   } & ViewProps
 > = ({

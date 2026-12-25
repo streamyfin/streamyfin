@@ -1,5 +1,10 @@
 import React from "react";
-import { StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  type ColorValue,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 export interface ChapterMarkersProps {
   /** Array of chapter positions as percentages (0-100) */
@@ -9,7 +14,7 @@ export interface ChapterMarkersProps {
   /** Height of the marker lines (should be > track height to extend above) */
   markerHeight?: number;
   /** Color of the marker lines */
-  markerColor?: string;
+  markerColor?: ColorValue;
 }
 
 /**

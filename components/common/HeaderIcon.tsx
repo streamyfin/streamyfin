@@ -1,3 +1,4 @@
+import type { OpaqueColorValue } from "react-native";
 /**
  * The icon vocabulary for native headers.
  *
@@ -79,7 +80,7 @@ const FALLBACK_GLYPHS: Partial<
 interface Props {
   name: HeaderIconName;
   /** Defaults to white; pass a colour to signal a toggle's "on" state. */
-  tintColor?: string;
+  tintColor?: string | OpaqueColorValue;
   /** Only override for icons rendered outside a header. */
   size?: number;
 }
