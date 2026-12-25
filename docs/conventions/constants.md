@@ -55,7 +55,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/Inactivity.ts` | The TV inactivity sign-out's storage key for the last activity |
 | `constants/StillWatching.ts` | The "Still watching?" presets, jellyfin-web 12's episode counts and session minutes |
 | `constants/Sentry.ts` | Error reporting policy: which builds report, the per session dedupe cap, the failure storm window |
-| `constants/Query.ts` | The app's query client: how many times a failed query is tried again |
+| `constants/Query.ts` | The app's query client: how many times a failed query is tried again, and how long an open TV page waits before it asks again for a read it needs |
 | `constants/Jellyfin.ts` | The Jellyfin server itself: the tick rate for positions and durations, the product name that identifies one in its public system info, the header it gives a message sent without one, how long that info is trusted, the two ways it writes an item id, the bracketed forms it also reads one in, and how long a sign-out lets it take to end the session |
 | `constants/Upcoming.ts` | Upcoming episodes: how many are asked per request, on the screen and in the home row |
 | `constants/Hero.ts` | The home hero cards: the largest font scale they follow on a phone, and the window width from which they follow the system's |
@@ -68,7 +68,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/RemotePlayer.ts` | The remote player's colors: the active color, the CIELAB tones of the background's tint at the top and below, the chroma under which an artwork's color gives the neutral, the saturation up to which a color read on iOS is a grey, the neutral itself, how long a new tint fades in, and the shapes its image is sized to before it loads, with the widest an episode's wide image is drawn on a phone and the native layout's largest artwork box, upright a share of the width, that the image is asked at. The accent, the neutral, the fade and the artwork box have native mirrors (`PlayerConstants`, Kotlin and Swift) that `constants/RemotePlayer.test.ts` pins |
 | `constants/CastCrew.ts` | Cast and crew on item detail pages: how many actors the TV text line and the TV cast cards show, and how many get a "more movies with" row. |
 | `constants/Downloads.ts` | Downloads: sizing units and overhead, sidecar and `.part` naming suffixes, failure toast and card removal timings, offline progress sync storage key and timeout, the thresholds and read limits that prove a finished file cut short, speed averaging/stall thresholds and sanity cap, ETA smoothing, the storage keys of the store of requests and records, of the database before it and of what is known of its carry-over, and the Live Activity poster height |
-| `constants/Settings.ts` | The phone's settings screens: the system text size from which a row puts its control under its title, how far the lock of a mention grows with that size, and the space between two groups of a page |
+| `constants/Settings.ts` | The phone's settings screens: the system text size from which a row puts its control under its title, how far the lock of a mention grows with that size, the space between two groups of a page, and from how many letters and after what rest their search looks |
 
 Add a new domain file when a group grows its own identity (playback, downloads,
 networking). Do not let `Values.ts` become the place where everything lands.

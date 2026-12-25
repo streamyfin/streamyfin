@@ -148,6 +148,15 @@ export const sameChoice = (a: unknown, b: unknown): boolean =>
     b !== null &&
     identityOf(a) === identityOf(b));
 
+/** A list with an item added, or taken out when it was in. */
+export const toggled = (
+  list: readonly unknown[],
+  item: unknown,
+): readonly unknown[] =>
+  list.some((chosen) => sameChoice(chosen, item))
+    ? list.filter((chosen) => !sameChoice(chosen, item))
+    : [...list, item];
+
 /** The words an object value carries itself, when no choice names it. */
 const ownNameOf = (value: object): string | undefined => {
   const named = value as Named;
