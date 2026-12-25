@@ -178,6 +178,26 @@ class DownloadQueueTest {
     assertEquals(listOf("a 1 running"), queue.states())
   }
 
+  // An unreachable address takes up to 30 seconds to say so, out of each minute of the wait.
+  @Test
+  fun `a new try still waits for the server until its first byte`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+    transfers.last().progress(40, 100)
+
+    fail(UNREACHABLE, 40)
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    host.time = host.wake!!
+    queue.advance()
+    assertEquals(listOf("a 1 running"), queue.states())
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    assertEquals(40L, host.status.shown?.bytesWritten)
+
+    transfers.last().progress(41, 100)
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+  }
+
   @Test
   fun `each try says that it started at its first byte, under the same task`() {
     val queue = open()

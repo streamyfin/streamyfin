@@ -347,9 +347,16 @@ internal class DownloadQueue(
       isLongWait = running == null && QueueRules.isLongWait(downloads, network),
       shown = shown?.let {
         val bytes = if (it.state == QueueState.RUNNING) running?.bytesWritten else null
-        QueueStatus.Shown(it.details, it.state, bytes ?: it.keptBytes, it.totalBytes)
+        QueueStatus.Shown(it.details, shownState(it), bytes ?: it.keptBytes, it.totalBytes)
       }
     )
+  }
+
+  /** A new try has the server to reach first, which can take as long as giving up on it. */
+  private fun shownState(download: QueuedDownload): QueueState {
+    val isRetrying = download.state == QueueState.RUNNING && download.tries > 0
+    return if (isRetrying && running?.hasStarted != true) QueueState.WAITING_SERVER
+    else download.state
   }
 
   private fun start(download: QueuedDownload) {

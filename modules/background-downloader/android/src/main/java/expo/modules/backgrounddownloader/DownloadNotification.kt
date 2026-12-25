@@ -10,13 +10,19 @@ import java.util.Locale
 
 /** The notification of the downloads, whichever of the service and the job shows it. */
 internal class DownloadNotification(private val context: Context) {
+  private val manager = context.getSystemService(NotificationManager::class.java)
   private val appName = context.applicationInfo.loadLabel(context.packageManager).toString()
 
   /** Written by the keeper on any thread, read as the service or the job starts on the main one. */
   private var content = NotificationContent.of(null, appName, Locale.getDefault())
 
   init {
-    createChannel()
+    // One that is there has the name the app gave it, in the user's language.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+      manager.getNotificationChannel(CHANNEL_ID) == null
+    ) {
+      createChannel("Downloads")
+    }
   }
 
   /** As it was last, or without any title before the queue is read. */
@@ -28,30 +34,34 @@ internal class DownloadNotification(private val context: Context) {
   fun update(shown: QueueStatus.Shown?): Notification? {
     val next = NotificationContent.of(shown, appName, Locale.getDefault())
     if (next == content) return null
+    if (next.channel != null && next.channel != content.channel) createChannel(next.channel)
     content = next
     return build(next)
   }
 
-  private fun createChannel() {
+  /** For a channel that is there, Android takes the name and leaves what the user has set. */
+  private fun createChannel(name: String) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val channel = NotificationChannel(
-      CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW
+      CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW
     ).apply {
       description = "Video download progress"
       setShowBadge(false)
     }
-    context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    manager.createNotificationChannel(channel)
   }
 
   private fun build(content: NotificationContent): Notification =
     NotificationCompat.Builder(context, CHANNEL_ID)
       .setContentTitle(content.title)
       .setContentText(content.text)
-      .setProgress(100, content.percent ?: 0, content.percent == null)
+      .setProgress(100, content.percent ?: 0, content.isBarMoving)
       .setSmallIcon(android.R.drawable.stat_sys_download)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      // Android 12 and later show the one of a dataSync service up to 10 seconds late.
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
 
   companion object {
