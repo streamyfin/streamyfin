@@ -67,6 +67,7 @@ enum DownloadQueueTests {
         lockScreenAtTheEnd()
         lockScreenWithTwoTransfers()
         lockScreenWithMusic()
+        lockScreenDuringAWait()
         try storage()
         print("DownloadQueue checks passed")
     }
@@ -639,6 +640,32 @@ enum DownloadQueueTests {
         precondition(queue.shownTitle?.id == a, "a waits, whatever the track does")
         queue.remove(a)
         precondition(!queue.hasNext && queue.shownTitle == nil, "a track leaves nothing to show")
+    }
+
+    static func lockScreenDuringAWait() {
+        func said(_ queue: DownloadQueue) -> DownloadActivitySnapshot {
+            queue.activitySnapshot(of: queue.shownTitle!)
+        }
+        // The title that starts is not one of those behind it.
+        var queue = filled(title("a"), title("b"))
+        let a = begin(&queue)
+        precondition(said(queue).queuedCount == 1)
+
+        // No progress comes to correct a wait: all that changes in it has to be said.
+        _ = queue.fail(a, .unreachable, keptBytes: 300, now: start)
+        let waiting = said(queue)
+        precondition(waiting.bytes == 300 && !waiting.replaces(waiting))
+        try! queue.enqueue(title("c"))
+        precondition(said(queue).queuedCount == 2 && said(queue).replaces(waiting), "one more behind it")
+        let behind = said(queue)
+        _ = queue.fail(a, .http(503), keptBytes: 300, now: start)
+        precondition(said(queue).state == .waitingServer && said(queue).bytes == 0)
+        precondition(said(queue).replaces(behind), "it starts over")
+
+        // One that downloads is up to its progress.
+        begin(&queue)
+        _ = queue.progressed(a, received: 10, expected: 100)
+        precondition(!said(queue).replaces(waiting))
     }
 
     static func storage() throws {

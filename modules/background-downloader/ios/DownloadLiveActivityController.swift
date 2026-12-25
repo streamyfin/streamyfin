@@ -53,8 +53,7 @@
       var activityId: String
       var taskId: Int
       var metadata: DownloadActivityMetadata
-      /// The last one shown.
-      var state: DownloadActivityState
+      var said: DownloadActivitySnapshot
       var lastPushedAt: Date
       var lastSampleAt: Date
       var lastBytes: Int64
@@ -99,53 +98,49 @@
 
     /// Shows a title that starts. Opens an activity when there is none to take over.
     func start(
-      taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
-      total: Int64
+      taskId: Int, metadata: DownloadActivityMetadata, saying snapshot: DownloadActivitySnapshot
     ) {
       queue.async {
-        self.showLocked(
-          taskId: taskId, metadata: metadata, state: state, bytes: bytes, total: total,
-          mayOpen: true)
+        self.showLocked(taskId: taskId, metadata: metadata, saying: snapshot, mayOpen: true)
       }
     }
 
     /// Shows a title in the activity that is there: what it waits for, or that it goes on once the
     /// one shown is over. It never opens one.
     func show(
-      taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
-      total: Int64
+      taskId: Int, metadata: DownloadActivityMetadata, saying snapshot: DownloadActivitySnapshot
     ) {
       queue.async {
-        self.showLocked(
-          taskId: taskId, metadata: metadata, state: state, bytes: bytes, total: total,
-          mayOpen: false)
+        self.showLocked(taskId: taskId, metadata: metadata, saying: snapshot, mayOpen: false)
       }
     }
 
     private func showLocked(
-      taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
-      total: Int64, mayOpen: Bool
+      taskId: Int, metadata: DownloadActivityMetadata, saying snapshot: DownloadActivitySnapshot,
+      mayOpen: Bool
     ) {
+      // Ahead of the push: a title that starts is no longer one of those behind it.
+      queuedCount = snapshot.queuedCount
       guard isEnabled else { return }
 
       let now = Date()
       // No projection: iOS would move the bar by itself, with nothing coming in.
       let content = contentState(
         for: metadata,
-        progress: Self.fraction(bytes, of: total),
-        bytesDownloaded: bytes,
-        totalBytes: total,
+        progress: Self.fraction(snapshot.bytes, of: snapshot.total),
+        bytesDownloaded: snapshot.bytes,
+        totalBytes: snapshot.total,
         speed: 0,
-        state: state
+        state: snapshot.state
       )
       // What a wait says does not get old.
-      let staleDate = state.isWaiting ? nil : now.addingTimeInterval(Self.staleInterval)
+      let staleDate = snapshot.state.isWaiting ? nil : now.addingTimeInterval(Self.staleInterval)
 
       if var tracker, tracker.taskId == taskId {
         // One that downloads is up to update(), which knows its speed.
-        guard state.isWaiting, state != tracker.state else { return }
-        tracker.state = state
-        tracker.lastBytes = bytes
+        guard snapshot.replaces(tracker.said) else { return }
+        tracker.said = snapshot
+        tracker.lastBytes = snapshot.bytes
         self.tracker = tracker
         push(activityId: tracker.activityId, state: content, staleDate: staleDate)
         return
@@ -156,10 +151,10 @@
           activityId: activityId,
           taskId: taskId,
           metadata: metadata,
-          state: state,
+          said: snapshot,
           lastPushedAt: now,
           lastSampleAt: now,
-          lastBytes: bytes,
+          lastBytes: snapshot.bytes,
           emaSpeed: 0
         )
       }
@@ -210,9 +205,9 @@
 
         let now = Date()
         // The first bytes after a wait: shown at once, and the wait does not count in the speed.
-        let isFirst = tracker.state != .downloading
+        let isFirst = tracker.said.state != .downloading
         if isFirst {
-          tracker.state = .downloading
+          tracker.said.state = .downloading
           tracker.lastSampleAt = now
           tracker.lastBytes = bytesWritten
           tracker.emaSpeed = 0
@@ -308,7 +303,7 @@
         )
 
         if hasNext {
-          tracker.state = finalState
+          tracker.said.state = finalState
           self.tracker = tracker
           // More downloads are to come and the app may be backgrounded, where a replacement
           // activity could not be requested. Keep this one alive showing the result; the next
@@ -411,7 +406,12 @@
               activityId: activity.id,
               taskId: match.key,
               metadata: match.value,
-              state: activity.content.state.state,
+              said: DownloadActivitySnapshot(
+                state: activity.content.state.state,
+                bytes: activity.content.state.bytesDownloaded,
+                total: activity.content.state.totalBytes,
+                queuedCount: activity.content.state.queuedCount
+              ),
               // Backdated so the first post-relaunch progress tick pushes immediately instead of
               // waiting out the update throttle.
               lastPushedAt: .distantPast,

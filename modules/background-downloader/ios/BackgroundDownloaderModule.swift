@@ -904,8 +904,7 @@ public class BackgroundDownloaderModule: Module {
         DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
         if let shown = queue.shownTitle, let taskId = shown.taskId, let metadata = shown.metadata {
           DownloadLiveActivityController.shared.show(
-            taskId: taskId, metadata: metadata, state: shown.activityState,
-            bytes: shown.activityBytes, total: shown.activityTotal)
+            taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: shown))
         }
       }
     #endif
@@ -928,8 +927,7 @@ public class BackgroundDownloaderModule: Module {
         queue.shownTitle?.id == entry.id
       else { return }
       DownloadLiveActivityController.shared.start(
-        taskId: taskId, metadata: metadata, state: entry.activityState, bytes: entry.activityBytes,
-        total: entry.activityTotal)
+        taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: entry))
     #endif
   }
 

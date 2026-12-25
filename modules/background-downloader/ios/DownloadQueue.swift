@@ -193,6 +193,12 @@ struct DownloadQueue: Codable {
       ?? waiting.first(where: \.isReady)
   }
 
+  func activitySnapshot(of entry: DownloadEntry) -> DownloadActivitySnapshot {
+    DownloadActivitySnapshot(
+      state: entry.activityState, bytes: entry.activityBytes, total: entry.activityTotal,
+      queuedCount: queuedCount)
+  }
+
   /// Whether another title takes the Live Activity over from one that left the queue, now or after
   /// a wait: with the app closed, iOS does not let another one start.
   var hasNext: Bool {

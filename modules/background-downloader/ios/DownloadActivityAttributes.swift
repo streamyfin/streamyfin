@@ -43,6 +43,20 @@ extension DownloadActivityState {
   }
 }
 
+/// What the activity last said of a title, to tell whether it has something else to say.
+struct DownloadActivitySnapshot: Equatable {
+  var state: DownloadActivityState
+  var bytes: Int64
+  var total: Int64
+  /// The titles behind it.
+  var queuedCount: Int
+
+  /// One that downloads is left to its progress, which knows the speed.
+  func replaces(_ last: DownloadActivitySnapshot) -> Bool {
+    state.isWaiting && self != last
+  }
+}
+
 #if os(iOS)
   import ActivityKit
 
