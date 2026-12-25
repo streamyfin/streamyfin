@@ -5,9 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class FakeService(override val allowsMetered: Boolean = true) : ServiceKeeper.Service {
+private class FakeService(
+  override val allowsMetered: Boolean = true,
+  private val isJob: Boolean = false
+) : ServiceKeeper.Service {
   val shown = mutableListOf<ServiceNeed>()
   var stops = 0
+  var handBacks = 0
 
   override fun show(need: ServiceNeed) {
     shown += need
@@ -15,11 +19,16 @@ private class FakeService(override val allowsMetered: Boolean = true) : ServiceK
   override fun stop() {
     stops++
   }
+  override fun handBack(): Boolean {
+    if (isJob) handBacks++
+    return isJob
+  }
 }
 
 private val BUSY = QueueStatus(goesOnAlone = true, needsAwake = true)
 private val BUSY_ON_WIFI = BUSY.copy(allowsMetered = false)
 private val IDLE = QueueStatus()
+private val LONG_WAIT = QueueStatus(goesOnAlone = true, isLongWait = true)
 
 class ServiceKeeperTest {
   private var starts = 0
@@ -151,7 +160,7 @@ class ServiceKeeperTest {
 
   /** What onStartJob does. */
   private fun startedJob(status: QueueStatus, allowsMetered: Boolean = true): FakeService =
-    FakeService(allowsMetered).also {
+    FakeService(allowsMetered, isJob = true).also {
       jobKeeper.onStarted(it, promoted = true)
       jobKeeper.onQueue(status)
     }
@@ -311,6 +320,82 @@ class ServiceKeeperTest {
     keeper.onQueue(BUSY)
 
     assertEquals(1, starts)
+  }
+
+  // A long wait: the phone may sleep, and the system says when to look again.
+
+  @Test
+  fun `a job is given back in a long wait, and nothing runs until the system starts the next`() {
+    val job = startedJob(BUSY)
+    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertFalse(jobKeeper.onQueue(BUSY))
+
+    assertEquals(1, job.handBacks)
+    assertEquals(listOf(0, 0, 0), listOf(job.stops, cancels, jobs.size))
+    assertFalse("already let go of", jobKeeper.onStopped(job))
+  }
+
+  @Test
+  fun `the job that the system starts again has its try, then is given back as well`() {
+    jobKeeper.onQueue(BUSY)
+    startedJob(LONG_WAIT)
+    val next = startedJob(BUSY)
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertEquals(0, next.handBacks)
+
+    jobKeeper.onQueue(LONG_WAIT)
+    assertEquals(1, next.handBacks)
+    assertEquals(1, jobs.size)
+  }
+
+  @Test
+  fun `a request of the app does not wait for the system to start a job that was given back`() {
+    startedJob(LONG_WAIT)
+    jobKeeper.allow()
+
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertEquals(1, jobs.size)
+  }
+
+  @Test
+  fun `a job that was given back is taken back once there is nothing left to do`() {
+    startedJob(LONG_WAIT)
+    jobKeeper.onQueue(IDLE)
+
+    assertEquals(1, cancels)
+  }
+
+  @Test
+  fun `a job is only given back once the transfers outside of the queue are over`() {
+    val job = startedJob(BUSY)
+    jobKeeper.onDirect(1)
+    assertTrue(jobKeeper.onQueue(LONG_WAIT))
+    assertEquals(0, job.handBacks)
+
+    jobKeeper.onDirect(0)
+    assertEquals(1, job.handBacks)
+  }
+
+  @Test
+  fun `a job goes on in a long wait while the app is in front`() {
+    jobKeeper.onAppOpened()
+    val job = startedJob(LONG_WAIT)
+    assertTrue(jobKeeper.onQueue(LONG_WAIT))
+    assertEquals(0, job.handBacks)
+
+    jobKeeper.onAppLeft()
+    jobKeeper.onQueue(LONG_WAIT)
+    assertEquals(1, job.handBacks)
+  }
+
+  @Test
+  fun `a service is never given back, it lets the phone sleep by itself`() {
+    keeper.onQueue(BUSY)
+    started(service, LONG_WAIT)
+
+    assertTrue(keeper.onQueue(LONG_WAIT))
+    assertEquals(listOf(0, 1), listOf(service.stops, starts))
+    assertFalse(service.shown.last().needsAwake)
   }
 
   // The network is back.

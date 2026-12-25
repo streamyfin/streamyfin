@@ -35,6 +35,13 @@ internal class ServiceKeeper(
 
     /** Takes its notification away and ends. */
     fun stop()
+
+    /**
+     * Ends for now, for the system to start it again later.
+     *
+     * @return false when the system would not, as for a service: it then goes on.
+     */
+    fun handBack(): Boolean = false
   }
 
   private var service: Service? = null
@@ -143,6 +150,13 @@ internal class ServiceKeeper(
       current?.stop()
       if (isScheduled) takeBack()
       return true
+    }
+    // With the app in front the phone is awake anyway, and somebody may be waiting for it.
+    if (queue.isLongWait && direct == 0 && !isAppOpen && current?.handBack() == true) {
+      service = null
+      isScheduled = true
+      isRefused = true
+      return false
     }
     current?.show(ServiceNeed(queue.needsAwake || direct > 0, queue.shown))
 

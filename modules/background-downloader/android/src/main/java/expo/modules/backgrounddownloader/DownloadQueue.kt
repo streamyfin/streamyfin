@@ -45,6 +45,8 @@ internal data class QueueStatus(
   val needsAwake: Boolean = false,
   /** Whether one of those downloads may use mobile data. Means nothing without any. */
   val allowsMetered: Boolean = true,
+  /** Whether it is time to let the system say when to look again, see [QueueRules.isLongWait]. */
+  val isLongWait: Boolean = false,
   /** The download to show, the one that runs or else the first that will. */
   val shown: Shown? = null
 ) {
@@ -341,6 +343,8 @@ internal class DownloadQueue(
       goesOnAlone = alone.isNotEmpty(),
       needsAwake = downloads.any(QueueRules::needsAwake),
       allowsMetered = alone.isEmpty() || alone.any(QueueRules::allowsMetered),
+      // A transfer that still stops may have left the list, but not its file.
+      isLongWait = running == null && QueueRules.isLongWait(downloads, network),
       shown = shown?.let {
         val bytes = if (it.state == QueueState.RUNNING) running?.bytesWritten else null
         QueueStatus.Shown(it.details, it.state, bytes ?: it.keptBytes, it.totalBytes)

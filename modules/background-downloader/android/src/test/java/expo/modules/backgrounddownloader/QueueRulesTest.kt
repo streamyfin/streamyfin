@@ -42,6 +42,20 @@ private fun next(
   now: Long = NOW
 ) = QueueRules.nextToStart(downloads.toList(), network, now)?.details?.itemId
 
+/** After [longWaits] waits of a whole interval, the short ones before them. */
+private fun serverGone(longWaits: Int, name: String = "a") = managed(name).copy(
+  state = QueueState.WAITING_SERVER, tries = policy().delaysMs.size + longWaits, retryAt = NOW + 60_000
+)
+
+private fun diskFull(waits: Int, name: String = "a") = managed(name).copy(
+  state = QueueState.WAITING_SPACE, tries = waits, retryAt = NOW + 60_000, totalBytes = 900
+)
+
+private fun isLongWait(
+  vararg downloads: QueuedDownload,
+  network: NetworkAccess = NetworkAccess.UNMETERED
+) = QueueRules.isLongWait(downloads.toList(), network)
+
 class QueueRulesTest {
   // What a failure calls for.
 
@@ -282,6 +296,66 @@ class QueueRulesTest {
     assertTrue(QueueRules.needsAwake(failed(managed(), UNREACHABLE)!!))
     assertFalse(QueueRules.needsAwake(failed(managed().copy(tries = 3), UNREACHABLE)!!))
     assertFalse(QueueRules.needsAwake(managed()))
+  }
+
+  // Long waits, after which the system says when to look again.
+
+  @Test
+  fun `a wait is long from the eleventh try a minute apart`() {
+    assertFalse(isLongWait(serverGone(10)))
+    assertTrue(isLongWait(serverGone(11)))
+  }
+
+  @Test
+  fun `a wait for room is long from the eleventh look as well`() {
+    var waiting = failed(managed().copy(totalBytes = 900), NO_SPACE)!!
+    repeat(9) { waiting = QueueRules.afterSpaceCheck(waiting, 0, NOW) }
+    assertFalse(isLongWait(waiting))
+    assertTrue(isLongWait(QueueRules.afterSpaceCheck(waiting, 0, NOW)))
+  }
+
+  @Test
+  fun `no wait is long while a download can go on`() {
+    for (other in listOf(
+      managed("b"), managed("b").copy(state = QueueState.RUNNING), serverGone(-1, "b"), serverGone(10, "b")
+    )) {
+      assertFalse("$other", isLongWait(serverGone(11), other))
+    }
+    assertTrue(isLongWait(serverGone(11), serverGone(40, "b")))
+  }
+
+  @Test
+  fun `the last cut is not a long wait`() {
+    val last = failed(managed().copy(attempts = 5, tries = 40), CUT)!!
+    assertFalse(isLongWait(last))
+  }
+
+  @Test
+  fun `what a full disk holds does not keep the phone awake`() {
+    assertTrue(isLongWait(diskFull(11), managed("b"), serverGone(1, "c")))
+    // Neither of these is held: one looks at the disk by itself, the other keeps its turn.
+    assertFalse(isLongWait(diskFull(11), diskFull(10, "b")))
+    assertFalse(isLongWait(diskFull(11), serverGone(0, "b")))
+  }
+
+  @Test
+  fun `a queue that waits for its network is left to the system`() {
+    assertFalse(isLongWait(managed(), network = NetworkAccess.NONE))
+    assertFalse(isLongWait(managed().copy(allowMetered = false), network = NetworkAccess.METERED))
+  }
+
+  @Test
+  fun `a download that waits for Wi-Fi does not keep the phone awake for another`() {
+    val wifiOnly = managed("b").copy(allowMetered = false)
+    assertTrue(isLongWait(serverGone(11), wifiOnly, network = NetworkAccess.METERED))
+    assertFalse(isLongWait(serverGone(11), wifiOnly))
+  }
+
+  @Test
+  fun `downloads that only the app can start do not count`() {
+    val lost = managed("b").copy(access = null)
+    assertFalse(isLongWait(lost))
+    assertTrue(isLongWait(serverGone(11), lost, diskFull(1, "c").copy(retryAt = null)))
   }
 
   // The app asking again.
