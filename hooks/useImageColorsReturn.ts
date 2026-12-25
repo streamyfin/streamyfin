@@ -10,6 +10,7 @@ import {
 } from "@/utils/atoms/primaryColor";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getItemImage } from "@/utils/getItemImage";
+import { imageColorKey } from "@/utils/imageCache";
 import { extractImageColor } from "@/utils/imageColors";
 import { storage } from "@/utils/mmkv";
 
@@ -69,8 +70,8 @@ export const useImageColorsReturn = ({
     if (isTv) return;
     if (disabled) return;
     if (source?.uri) {
-      const _primary = storage.getString(`${source.uri}-primary`);
-      const _text = storage.getString(`${source.uri}-text`);
+      const _primary = storage.getString(imageColorKey(source.uri, "primary"));
+      const _text = storage.getString(imageColorKey(source.uri, "text"));
 
       if (_primary && _text) {
         setColors({
@@ -111,8 +112,8 @@ export const useImageColorsReturn = ({
 
           // Cache the colors in storage
           if (source.uri && primary) {
-            storage.set(`${source.uri}-primary`, primary);
-            storage.set(`${source.uri}-text`, text);
+            storage.set(imageColorKey(source.uri, "primary"), primary);
+            storage.set(imageColorKey(source.uri, "text"), text);
           }
         })
         .catch((error: any) => {

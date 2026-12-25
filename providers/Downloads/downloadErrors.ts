@@ -105,3 +105,11 @@ export const downloadFailureReason = (
   }
   return { kind: "other" };
 };
+
+/**
+ * Why a download whose response ended cleanly is still cut short. A transcode ends where its
+ * encoder stopped; the source file itself only stops early when something on the way cut it.
+ */
+export const cutShortReason = (transcoded: boolean): DownloadFailureReason => ({
+  kind: transcoded ? "conversion" : "connection",
+});

@@ -17,7 +17,7 @@ import java.util.Locale
 /**
  * The script: track 1 from 20 s before its end, track 2 armed as next; after the advance, pause at 5 s,
  * play at 8 s, seek to 30 s at 12 s, seek to 5 s before the end at 16 s; after the end, play (from the
- * start), then stop after `playSeconds`. The whole run plays at `rate`, set by the first load.
+ * start), then stop once it played `playSeconds`. The whole run plays at `rate`, set by the first load.
  */
 internal class AudioEngineProbe(
     private val engine: AudioEngine,
@@ -36,6 +36,7 @@ internal class AudioEngineProbe(
     private var duration2 = 0.0
     private var started = false
     private var restarted = false
+    private var awaitingReplay = false
 
     // The gap: the last position of track 1 and when it came, then the first of track 2 after the advance.
     private var lastPositionAt = 0L
@@ -91,6 +92,11 @@ internal class AudioEngineProbe(
                     }
                 }
                 if (event.trackId == track2.id && event.durationSeconds > 0) duration2 = event.durationSeconds
+                // From here, not from the ask: a reload slower than playSeconds would be stopped before a sound.
+                if (awaitingReplay && event.state == AudioState.PLAYING) {
+                    awaitingReplay = false
+                    at((playSeconds * 1000).toLong()) { stopAndFinish() }
+                }
             }
             is AudioEvent.Progress -> log("state playing ${format(event.positionSeconds)}")
             is AudioEvent.Seeked -> log("seeked ${format(event.positionSeconds)} cause=${event.cause.name.lowercase()}")
@@ -107,16 +113,21 @@ internal class AudioEngineProbe(
                 log("ended ${format(event.positionSeconds)}")
                 if (!restarted) {
                     restarted = true
-                    at(2_000) { step("play-after-end") { it.play() } }
-                    at(2_000 + (playSeconds * 1000).toLong()) {
-                        step("stop") { it.stop() }
-                        main.postDelayed({ finish() }, 1_000)
+                    at(2_000) {
+                        awaitingReplay = true
+                        step("play-after-end") { it.play() }
                     }
                 }
             }
             is AudioEvent.RemoteRequest -> log("remote ${event.request}")
             is AudioEvent.SleepTimer -> log("sleepTimer ${event.reason}")
-            is AudioEvent.Error -> log("error ${event.message}")
+            is AudioEvent.Error -> {
+                log("error ${event.message}")
+                if (awaitingReplay) {
+                    awaitingReplay = false
+                    stopAndFinish()
+                }
+            }
         }
     }
 
@@ -145,6 +156,11 @@ internal class AudioEngineProbe(
 
     private fun at(delayMs: Long, work: () -> Unit) {
         main.postDelayed(work, delayMs)
+    }
+
+    private fun stopAndFinish() {
+        step("stop") { it.stop() }
+        at(1_000) { finish() }
     }
 
     private fun finish() {

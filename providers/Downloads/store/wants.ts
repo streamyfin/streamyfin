@@ -1,7 +1,7 @@
 import {
   deleteRequest,
   getRecord,
-  getRequest,
+  isRequestSaved,
   listRecords,
   putRecord,
   putRequest,
@@ -22,7 +22,7 @@ export function requestId(
 
 /** A record can still name a request that is gone, or that was never saved. */
 const isWanted = ({ wantedBy }: DownloadRecord): boolean =>
-  wantedBy.some((id) => getRequest(id) !== undefined);
+  wantedBy.some(isRequestSaved);
 
 /** Takes the request off the records that name it, or off the `only` ones, and returns those. */
 function releaseRecords(
@@ -52,7 +52,7 @@ export function attachRequest(
 ): void {
   // Named by a request that is not saved: a detach was cut before it got to them. Saving the
   // request again must not take them back.
-  if (!getRequest(request.id)) {
+  if (!isRequestSaved(request.id)) {
     releaseRecords(request.id, ({ id }) => !recordIds.includes(id));
   }
   for (const id of recordIds) {

@@ -147,6 +147,8 @@ export interface BackgroundDownloaderModuleType {
   /** iOS only — absent from the Android module. */
   setLiveActivityEnabled?(enabled: boolean): void;
   /** iOS only — absent from the Android module. */
+  rejectLiveActivity?(itemId: string): void;
+  /** iOS only — absent from the Android module. */
   getLiveActivityDirectory?(): string | null;
   addListener(
     eventName: string,

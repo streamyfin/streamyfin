@@ -296,6 +296,37 @@
       }
     }
 
+    /// Takes back a "Downloaded" that turned out false: native finishes a transfer as completed
+    /// before JS has checked the file. iOS ignores updates to an ended activity, so only one kept
+    /// for queued downloads can say "failed". An ended one is dismissed instead.
+    func reject(itemId: String) {
+      queue.async {
+        if let tracker = self.tracker, tracker.metadata.itemId == itemId {
+          let content = self.contentState(
+            for: tracker.metadata,
+            progress: 0,
+            bytesDownloaded: tracker.lastBytes,
+            totalBytes: tracker.metadata.estimatedTotalBytes,
+            speed: 0,
+            state: .failed
+          )
+          self.push(
+            activityId: tracker.activityId,
+            state: content,
+            staleDate: Date().addingTimeInterval(Self.staleInterval)
+          )
+          return
+        }
+
+        // The tracked activity is left alone: it has moved on to the next download, even while
+        // its content still names this one.
+        for activity in Activity<DownloadActivityAttributes>.activities
+        where activity.id != self.tracker?.activityId && activity.content.state.itemId == itemId {
+          Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+      }
+    }
+
     func cancel(taskId: Int) {
       queue.async {
         guard let tracker = self.tracker, tracker.taskId == taskId else { return }

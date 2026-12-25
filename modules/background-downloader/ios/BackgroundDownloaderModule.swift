@@ -222,6 +222,14 @@ public class BackgroundDownloaderModule: Module {
       #endif
     }
 
+    Function("rejectLiveActivity") { (itemId: String) in
+      #if os(iOS)
+        if #available(iOS 16.2, *) {
+          DownloadLiveActivityController.shared.reject(itemId: itemId)
+        }
+      #endif
+    }
+
     /// Path of the App Group directory the widget extension can read. JS stages poster images here,
     /// since the extension has no access to the app's Documents directory.
     Function("getLiveActivityDirectory") { () -> String? in
