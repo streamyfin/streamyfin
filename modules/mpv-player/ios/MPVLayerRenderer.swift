@@ -165,6 +165,8 @@ final class MPVLayerRenderer {
     private var _cachedCacheSeconds: Double = 0
     private var _isPaused: Bool = true
     private var _playbackSpeed: Double = 1.0
+    /// Only touched on the mpv queue.
+    private var audioPassthrough = AudioPassthrough()
     private var _isLoading: Bool = false
     private var _isReadyToSeek: Bool = false
     private var _isSeeking: Bool = false
@@ -583,12 +585,34 @@ final class MPVLayerRenderer {
         // kAudioUnitProperty_AudioChannelLayout query outright, and stock
         // ao_audiounit.m treated that as fatal ("unable to retrieve audio unit
         // channel layout") - so with audiounit pinned there was no audio output
-        // at all. MPVKit 0.41.0-av4 falls back to stereo there instead, the way
-        // VLC's audiounit_ios does; av3's clamp for layouts that come back with
-        // labels mpv cannot map stays in as well. iOS is unchanged either way -
-        // its autoprobe already picks audiounit ahead of avfoundation.
+        // at all. MPVKit 0.41.0-av4 falls back to stereo there instead, so every
+        // 5.1 and 7.1 track plays in stereo on those routes (an Atmos soundbar
+        // with Dolby Atmos on). streamyfin/MPVKit#13 keeps the stream's own layout
+        // when the session grants its channel count and declares it to the
+        // audio unit, the way VLC's audiounit_ios does; it ships with the first
+        // MPVKit release after av5, which app.json does not point at yet.
+        // av3's clamp for layouts that come back with labels mpv cannot map
+        // stays in as well. iOS is unchanged either way - its autoprobe already
+        // picks audiounit ahead of avfoundation.
+        //
+        // avfoundation comes second for the one thing audiounit refuses since
+        // streamyfin/MPVKit#13: a bitstream. E-AC-3 named in audio-spdif goes to
+        // its compressed sink, an AVPlayer on the system's Dolby decoder, which
+        // is how Dolby Atmos reaches the receiver. PCM only gets there when
+        // audiounit fails to open, where there would be no sound at all.
         #if os(tvOS)
-        checkError(mpv_set_option_string(handle, "ao", "audiounit"))
+        // A new handle has none of the settings passthrough gives way to, except
+        // the mute re-applied below.
+        var freshPassthrough = AudioPassthrough(muted: isMuted)
+        // Only an MPVKit with the compressed sink knows this option.
+        freshPassthrough.compressedSinkAvailable =
+            mpv_set_option_string(handle, "ao-avfoundation-accept-compressed", "yes") >= 0
+        // Without the sink audiounit stays the only output, as before: there
+        // avfoundation would take PCM whenever audiounit failed to open.
+        let outputs = freshPassthrough.compressedSinkAvailable ? "audiounit,avfoundation" : "audiounit"
+        checkError(mpv_set_option_string(handle, "ao", outputs))
+        checkError(mpv_set_option_string(handle, "audio-spdif", freshPassthrough.spdifCodecs))
+        onQueue { [weak self] in self?.audioPassthrough = freshPassthrough }
         // Physical Apple TV HDMI latency (~79 ms) causes continuous audiounit
         // underruns with libmpv's default 0.2 s buffer.
         checkError(mpv_set_option_string(handle, "audio-buffer", "0.5"))
@@ -1070,6 +1094,35 @@ final class MPVLayerRenderer {
         checkError(mpv_set_option_string(handle, name, value))
     }
 
+    /// Changes what passthrough depends on, then gives mpv the codec list that
+    /// follows. On the mpv queue, so the list and the setting it follows reach
+    /// mpv in the order they were asked for.
+    private func updateAudioPassthrough(_ change: @escaping (inout AudioPassthrough) -> Void) {
+        #if os(tvOS)
+        onQueue { [weak self] in
+            guard let self else { return }
+            let before = self.audioPassthrough.spdifCodecs
+            change(&self.audioPassthrough)
+            guard self.audioPassthrough.spdifCodecs != before else { return }
+            // Asked of the format and not of the output's name: avfoundation
+            // also takes PCM, when audiounit fails to open.
+            let sinkWasPlaying = AudioPassthrough.isBitstream(
+                outputFormat: self.mpv.flatMap {
+                    self.getStringProperty(handle: $0, name: "audio-out-params/format")
+                }
+            )
+            self.setProperty(name: "audio-spdif", value: self.audioPassthrough.spdifCodecs)
+            guard sinkWasPlaying else { return }
+            // The compressed sink had taken seconds of audio ahead of what it
+            // played, and the decoder would resume past them, in silence.
+            self.onQueue { [weak self] in
+                guard let self, let handle = self.mpv else { return }
+                _ = self.commandSync(handle, ["seek", "0", "relative+exact"])
+            }
+        }
+        #endif
+    }
+
     private func setProperty(name: String, value: String) {
         onQueue { [weak self] in
             guard let self, let handle = self.mpv else { return }
@@ -1091,7 +1144,9 @@ final class MPVLayerRenderer {
     /// come back audible while JS still believes playback is muted.
     func setMute(_ muted: Bool) {
         isMuted = muted
+        // Before the codec list, so the decoded output that follows opens muted.
         setProperty(name: "mute", value: muted ? "yes" : "no")
+        updateAudioPassthrough { $0.muted = muted }
     }
 
     private func clearProperty(name: String) {
@@ -1821,6 +1876,7 @@ final class MPVLayerRenderer {
     
     func setSpeed(_ speed: Double) {
         playbackSpeed = speed
+        updateAudioPassthrough { $0.speed = speed }
         setProperty(name: "speed", value: String(speed))
     }
     
@@ -2122,6 +2178,7 @@ final class MPVLayerRenderer {
     func setVolumeBoost(_ percent: Int) {
         // Softvol gain: 100 = neutral, above amplifies. volume-max defaults
         // to 130, so lift the ceiling first or 150/200% writes get clamped.
+        updateAudioPassthrough { $0.volumePercent = percent }
         setProperty(name: "volume-max", value: "200")
         setProperty(name: "volume", value: String(percent))
     }
@@ -2133,6 +2190,7 @@ final class MPVLayerRenderer {
     /// is available. Gains are modest and net-neutral-ish so the float path
     /// cannot clip.
     func setDialogueBoost(_ enabled: Bool) {
+        updateAudioPassthrough { $0.dialogueBoost = enabled }
         if enabled {
             setProperty(
                 name: "af",
@@ -2146,6 +2204,7 @@ final class MPVLayerRenderer {
     /// Accessibility mono downmix — collapses all channels to a single one so
     /// both ears hear the full mix. "auto-safe" is mpv's default layout pick.
     func setMonoDownmix(_ enabled: Bool) {
+        updateAudioPassthrough { $0.monoDownmix = enabled }
         setProperty(name: "audio-channels", value: enabled ? "mono" : "auto-safe")
     }
     
