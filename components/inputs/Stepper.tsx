@@ -41,9 +41,7 @@ export const Stepper: React.FC<StepperProps> = ({
       >
         <Text>-</Text>
       </TouchableOpacity>
-      <Text
-        className={`w-auto h-8 bg-surface-raised py-2 px-1 flex items-center justify-center${appendValue ? "first-letter:px-2" : ""}`}
-      >
+      <Text className='w-auto h-8 bg-surface-raised py-2 px-1 flex items-center justify-center'>
         {formatValue ? formatValue(value) : value}
         {appendValue}
       </Text>
