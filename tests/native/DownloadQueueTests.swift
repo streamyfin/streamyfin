@@ -568,11 +568,21 @@ enum DownloadQueueTests {
         queue.remove(b)
         precondition(queue.shownTitle?.id == a)
 
-        // Nothing starts it without the app: nothing to say on a locked phone.
+        // iOS started the app again, without the user's headers. Its bar must not go on alone.
         queue = filled(title("a", needsAppHeaders: true, headers: ["X": "1"]))
         _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start)
         precondition(queue.shownTitle != nil && queue.hasNext)
         queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        precondition(next(queue, at: start + 1000) == nil, "only the app can start it")
+        precondition(queue.shownTitle != nil && shown(queue, queue.shownTitle!.id) == .waitingServer)
+        let cut = queue.shownTitle!.id
+        queue.begin(cut, attempt: "found", notBefore: nil)
+        _ = queue.progressed(cut, received: 10, expected: 100)
+        _ = queue.interrupt(cut, keptBytes: 10, now: start)
+        precondition(queue.shownTitle?.id == cut && shown(queue, cut) == .queued)
+        precondition(queue.hasNext, "the activity stays for it")
+        // One that never started has nothing on the lock screen to correct.
+        queue = filled(title("a", needsAppHeaders: true))
         precondition(queue.shownTitle == nil && !queue.hasNext)
     }
 
