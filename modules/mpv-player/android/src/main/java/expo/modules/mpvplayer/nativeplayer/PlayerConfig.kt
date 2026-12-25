@@ -55,6 +55,8 @@ class MetadataRecord : Record {
     @Field var artworkUri: String? = null
     // Typed loosely: a value Expo cannot convert would reject the whole config.
     @Field var artworkHeaders: Map<String, Any?>? = null
+    // The artwork's width over its height, known before it loads; couched, the remote screen's image takes it.
+    @Field var artworkAspectRatio: Double? = null
     @Field var isEpisode: Boolean = false
 }
 
@@ -95,6 +97,8 @@ class NextEpisodeRecord : Record {
 
 class TrackMenuItemRecord : Record {
     @Field var label: String = ""
+    /** Format, codec and flags, drawn under the label; null when the label says it all. */
+    @Field var detail: String? = null
     @Field var jellyfinIndex: Int = -1
     @Field var selected: Boolean = false
     @Field var requiresReload: Boolean = false
@@ -210,11 +214,19 @@ class RemoteTintRecord : Record {
     @Field var accent: String? = null
 }
 
+/** One line of the remote screen's technical info panel, what the TV plays (JS: RemoteTechnicalLine). */
+class RemoteTechnicalLineRecord : Record {
+    @Field var label: String = ""
+    @Field var value: String = ""
+}
+
 /** A send that failed, as the remote screen says it (JS: RemotePlayerFailure). */
 class RemotePlayerFailureRecord : Record {
     @Field var message: String = ""
     /** Offers Play here, which plays on the phone from where the TV is. */
     @Field var canPlayHere: Boolean = false
+    /** The `failureMark` of the onError this failure answers; null for a send's own failure. */
+    @Field var mark: Int? = null
 }
 
 class RemotePlayerConfigRecord : Record {
@@ -232,6 +244,8 @@ class RemotePlayerConfigRecord : Record {
     @Field var tint: RemoteTintRecord? = null
     /** Custom proxy auth headers for the images the screen loads itself, when the artwork has none of its own. */
     @Field var imageHeaders: Map<String, String>? = null
+    /** The TV plays media our server does not know: the reduced player (RemoteScreenModel). */
+    @Field var reduced: Boolean = false
 
     /** The config the chrome's view model takes, with an empty stream it never loads. */
     fun toPresentConfig(): PlayerPresentConfigRecord {

@@ -13,9 +13,12 @@ final class RemotePlayback: PlayerEngineDelegate {
   static let shared = RemotePlayback()
   static let noEngineError = "No remote engine: no Cast session, or no server from JS"
 
-  /// A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code.
+  /// A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code, and a load meant for
+  /// another session the code JS's own sends get for it.
   static func resultForJs(_ result: CastLoadResult) -> [String: Any] {
     switch result {
+    case .notSent(ReceiverChannelHub.otherSessionError):
+      return ["outcome": "notSent", "error": ReceiverChannelHub.otherSessionCode]
     case .notSent(let error): return ["outcome": "notSent", "error": error]
     case .settled(.loaded): return ["outcome": "loaded"]
     case .settled(.superseded): return ["outcome": "superseded"]
@@ -33,6 +36,7 @@ final class RemotePlayback: PlayerEngineDelegate {
   private var suspended = false
   private weak var screen: PlayerEngineDelegate?
   private var listeners: [(token: Int, listener: (RemotePlaybackSnapshot) -> Void)] = []
+  private var errorListeners: [(token: Int, listener: (String) -> Void)] = []
   private var nextToken = 0
 
   // What the engine last said, for a screen that attaches later.
@@ -81,15 +85,42 @@ final class RemotePlayback: PlayerEngineDelegate {
     reconcile()
   }
 
-  /// Plays `request` on the TV through the session's engine, under `server`; never sent without one.
-  func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+  /// Plays `request` on the TV through the session's engine, under `server`; never sent without one, nor once the
+  /// engine is another session's than `sessionId`.
+  func load(
+    server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String? = nil,
+    completion: @escaping (CastLoadResult) -> Void
+  ) {
     guard let engine else { return completion(.notSent(Self.noEngineError)) }
-    engine.load(server: server, request: request, completion: completion)
+    engine.load(server: server, request: request, sessionId: sessionId, completion: completion)
   }
 
-  /// The TV's item again where it is, under `server`; nothing without an engine.
-  func reload(server: ReceiverServer) {
-    engine?.reloadCurrentItem(server: server)
+  /// The TV's item again where it is, under `server`, with `subtitleStreamIndex` and, with it, `audioStreamIndex` when
+  /// named; nothing without an engine.
+  func reload(
+    server: ReceiverServer, subtitleStreamIndex: Int? = nil, audioStreamIndex: Int? = nil,
+    completion: @escaping (CastLoadResult) -> Void = { _ in }
+  ) {
+    guard let engine else { return completion(.notSent(Self.noEngineError)) }
+    engine.reloadCurrentItem(
+      server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+      completion: completion
+    )
+  }
+
+  /// The audio track the remote player's menu chose, by Jellyfin index; nothing without an engine.
+  func setAudioTrack(_ index: Int) {
+    engine?.setAudioTrack(index)
+  }
+
+  /// The subtitle the remote player's menu chose, by Jellyfin index; -1 turns them off.
+  func setSubtitleTrack(_ index: Int) {
+    guard let engine else { return }
+    if index < 0 {
+      engine.disableSubtitles()
+    } else {
+      engine.setSubtitleTrack(index)
+    }
   }
 
   /// What the target hub says of the session: connected, or suspended while the SDK tries to resume it.
@@ -121,6 +152,14 @@ final class RemotePlayback: PlayerEngineDelegate {
     let token = nextToken
     listeners.append((token, listener))
     return { [weak self] in self?.listeners.removeAll { $0.token == token } }
+  }
+
+  /// The TV's failures while no screen is attached: the module says them to JS, as nothing else would.
+  func addErrorListener(_ listener: @escaping (String) -> Void) -> () -> Void {
+    nextToken += 1
+    let token = nextToken
+    errorListeners.append((token, listener))
+    return { [weak self] in self?.errorListeners.removeAll { $0.token == token } }
   }
 
   /// The engine a session gets: the fake one for a tier 1 build's fake receivers, which have no TV behind them.
@@ -182,7 +221,10 @@ final class RemotePlayback: PlayerEngineDelegate {
       connected: sessionHolds && server != nil, phase: engine?.phase ?? RemotePhase.none,
       reconnecting: suspended || engine?.reconnecting == true, itemId: engine?.currentItemId, positionSec: 0,
       durationSec: 0, audioIndex: audio, subtitleIndex: subtitle, queueItemIds: engine?.queueItemIds ?? [],
-      playingIndex: engine?.playingIndex ?? -1
+      playingIndex: engine?.playingIndex ?? -1, foreign: engine?.foreign == true, title: engine?.mediaTitle,
+      imageUrl: engine?.mediaImageUrl,
+      playMethod: engine?.playMethod, stopRequested: engine?.stopRequested == true,
+      afterFailedLoad: engine?.afterFailedLoad == true
     )
     if next.itemId == nil { readyToSeek = false }
     lock.lock()
@@ -242,7 +284,9 @@ final class RemotePlayback: PlayerEngineDelegate {
   }
 
   func engine(_ engine: TransportEngine, didFailWithError message: String) {
-    screen?.engine(engine, didFailWithError: message)
+    // The screen attached says it; once it closed, only JS can.
+    guard let screen else { return errorListeners.map(\.listener).forEach { $0(message) } }
+    screen.engine(engine, didFailWithError: message)
   }
 
   func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double) {

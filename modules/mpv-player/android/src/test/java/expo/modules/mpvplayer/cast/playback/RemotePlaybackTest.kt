@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.playback
 
+import expo.modules.mpvplayer.cast.ReceiverChannelHub
 import expo.modules.mpvplayer.cast.engine.CastEngineConstants
 import expo.modules.mpvplayer.cast.engine.CastLoadResult
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
@@ -27,7 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The fake TV, with every call that could reach a real one written down. */
-private class RecordingRemoteEngine(private val inner: FakeRemoteEngine) : RemoteEngine by inner {
+private class RecordingRemoteEngine(val inner: FakeRemoteEngine) : RemoteEngine by inner {
     val calls = mutableListOf<String>()
 
     override fun start(owner: PlayerEngine.Owner, onStarted: () -> Unit) {
@@ -54,13 +55,30 @@ private class RecordingRemoteEngine(private val inner: FakeRemoteEngine) : Remot
 
     override fun useServer(server: ReceiverServer) { calls += "useServer"; servers += server; inner.useServer(server) }
 
-    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) {
+    /** The Cast session each load was meant for. */
+    val sessionIds = mutableListOf<String?>()
+
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?, onResult: (CastLoadResult) -> Unit) {
         calls += "load"
         servers += server
-        inner.load(server, request, onResult)
+        sessionIds += sessionId
+        inner.load(server, request, sessionId, onResult)
     }
 
-    override fun reloadCurrentItem(server: ReceiverServer) { calls += "reload"; servers += server; inner.reloadCurrentItem(server) }
+    /** The subtitle index each reload carried, null for the one the TV plays. */
+    val reloadSubtitles = mutableListOf<Int?>()
+    /** The audio index each reload carried, null for the one the TV plays. */
+    val reloadAudios = mutableListOf<Int?>()
+    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) {
+        calls += "reload"
+        servers += server
+        reloadSubtitles += subtitleStreamIndex
+        reloadAudios += audioStreamIndex
+        inner.reloadCurrentItem(server, subtitleStreamIndex, audioStreamIndex, onResult)
+    }
+    override fun setAudioTrack(trackId: Int) { calls += "setAudioTrack $trackId"; inner.setAudioTrack(trackId) }
+    override fun setSubtitleTrack(trackId: Int) { calls += "setSubtitleTrack $trackId"; inner.setSubtitleTrack(trackId) }
+    override fun disableSubtitles() { calls += "disableSubtitles"; inner.disableSubtitles() }
 
     /** What reached the TV: everything but binding to it and letting go of it. */
     val sent get() = calls - setOf("start", "stop")
@@ -150,6 +168,32 @@ class RemotePlaybackTest {
         assertEquals(heard, screen.positions.size)
     }
 
+    // A failure of the TV once the screen closed still reaches JS, which says it: nothing else would.
+    @Test
+    fun anErrorWithNoScreenGoesToTheErrorListeners() {
+        connected()
+        val heard = mutableListOf<String>()
+        val remove = playback.addErrorListener { heard += it }
+        playback.onError("The receiver stopped on a playback error")
+        remove()
+        playback.onError("Another one")
+        assertEquals(listOf("The receiver stopped on a playback error"), heard)
+    }
+
+    // The screen attached says it itself: JS hearing it too would say it twice.
+    @Test
+    fun anErrorWithAScreenGoesToTheScreenAlone() {
+        connected()
+        val heard = mutableListOf<String>()
+        playback.addErrorListener { heard += it }
+        playback.attachScreen(screen)
+        playback.onError("Could not play there")
+        playback.detachScreen(screen)
+        playback.onError("The receiver stopped on a playback error")
+        assertEquals(listOf("Could not play there"), screen.errors)
+        assertEquals(listOf("The receiver stopped on a playback error"), heard)
+    }
+
     @Test
     fun anAttachedScreenIsBroughtUpToDateAtOnce() {
         connected()
@@ -161,6 +205,33 @@ class RemotePlaybackTest {
         assertEquals(1, screen.readyToSeek)
         tick(1)
         assertEquals(4.0, screen.positions.last(), 0.0)
+    }
+
+    // Media another sender loaded: the snapshot says so, with what its Cast metadata names (PR 6).
+    @Test
+    fun theSnapshotNamesForeignMediaWithItsTitleAndImage() {
+        connected()
+        assertFalse(published.last().foreign)
+        made.last().inner.simulateForeignMedia("Big Buck Bunny", "https://other.example.test/bbb.jpg")
+        val state = published.last()
+        assertTrue(state.foreign)
+        assertNull(state.itemId)
+        assertEquals("Big Buck Bunny", state.title)
+        assertEquals("https://other.example.test/bbb.jpg", state.imageUrl)
+        val map = state.toMap()
+        assertEquals(true, map["foreign"])
+        assertEquals("Big Buck Bunny", map["title"])
+        assertEquals("https://other.example.test/bbb.jpg", map["imageUrl"])
+    }
+
+    // How the TV plays what it holds goes to JS with the rest: the technical info panel reads it.
+    @Test
+    fun theSnapshotPublishesHowTheTvPlays() {
+        connected()
+        assertNull(published.last().playMethod)
+        made.last().inner.simulatePlayMethod("Transcode")
+        assertEquals("Transcode", published.last().playMethod)
+        assertEquals("Transcode", published.last().toMap()["playMethod"])
     }
 
     @Test
@@ -218,6 +289,23 @@ class RemotePlaybackTest {
         val real = RecordingRemoteEngine(FakeRemoteEngine(clock.schedule, { it() }))
         assertSame(fake, RemotePlayback.factoryFor(fake = true, real = { real }, fakeEngine = { fake })(SERVER))
         assertSame(real, RemotePlayback.factoryFor(fake = false, real = { real }, fakeEngine = { fake })(SERVER))
+    }
+
+    // Review 34: the session JS checked goes down to the engine, which sends nothing for another one.
+    @Test
+    fun aLoadHandsTheEngineTheSessionItIsMeantFor() {
+        connected()
+        playback.load(CAPPED, REQUEST, sessionId = "session-1") {}
+        assertEquals(listOf<String?>("session-1"), made.single().sessionIds)
+    }
+
+    // JS reads that refusal by the code its own sends get for it (CAST_OTHER_SESSION_ERROR_CODE).
+    @Test
+    fun aLoadRefusedForAnotherSessionReachesJsWithTheOtherSessionCode() {
+        assertEquals(
+            mapOf("outcome" to "notSent", "error" to "ERR_CAST_OTHER_SESSION"),
+            RemotePlayback.resultForJs(CastLoadResult.NotSent(ReceiverChannelHub.OTHER_SESSION_ERROR)),
+        )
     }
 
     // JS loads through the holder, on the engine of the session: the answer is the engine's.
@@ -279,10 +367,22 @@ class RemotePlaybackTest {
         playback.reload(CAPPED)
         assertEquals(listOf("start", "reload"), made.single().calls)
         assertEquals(listOf(CAPPED), made.single().servers)
-        // Without an engine, nothing to reload and nothing made.
+        // Without an engine, nothing to reload and nothing made: the caller hears it.
         playback.setServer(null)
-        playback.reload(CAPPED)
+        val results = mutableListOf<CastLoadResult>()
+        playback.reload(CAPPED) { results += it }
         assertEquals(1, made.size)
+        assertEquals(listOf<CastLoadResult>(CastLoadResult.NotSent(RemotePlayback.NO_ENGINE_ERROR)), results)
+    }
+
+    @Test
+    fun aReloadCarriesTheSubtitleItWasGiven() {
+        connected()
+        playback.reload(SERVER)
+        playback.reload(SERVER, subtitleStreamIndex = 9)
+        playback.reload(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        assertEquals(listOf(null, 9, 0), made.single().reloadSubtitles)
+        assertEquals(listOf(null, null, 3), made.single().reloadAudios)
     }
 
     // What JS reads of a load: the outcome under the names of RemoteLoadResult, the failure's code, the text of a
@@ -304,5 +404,21 @@ class RemotePlaybackTest {
         val SERVER = ReceiverServer("https://jellyfin.example.test", "tok-123", "user-1", "Living Room TV")
         val CAPPED = SERVER.copy(maxBitrate = 8_000_000L)
         val REQUEST = ReceiverPlayRequest(items = listOf(ReceiverItem(id = "ep-1"), ReceiverItem(id = "ep-2")))
+    }
+
+    // The remote player's menus choose by Jellyfin index; -1 turns the subtitles off.
+    @Test
+    fun aTrackChoiceGoesToTheEngine() {
+        connected()
+        playback.setAudioTrack(2)
+        playback.setSubtitleTrack(5)
+        playback.setSubtitleTrack(-1)
+        assertEquals(listOf("setAudioTrack 2", "setSubtitleTrack 5", "disableSubtitles"), made.single().sent)
+    }
+
+    @Test
+    fun aTrackChoiceWithoutAnEngineSendsNothing() {
+        playback.setAudioTrack(2)
+        assertTrue(made.isEmpty())
     }
 }

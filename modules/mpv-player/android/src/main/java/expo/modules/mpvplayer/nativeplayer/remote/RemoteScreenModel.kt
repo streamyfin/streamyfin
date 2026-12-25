@@ -16,13 +16,16 @@ enum class RemoteClose(val reason: String) {
 
     /** The connection to the TV is over. */
     REMOTE_ENDED("remoteEnded"),
+
+    /** The TV was stopped, from its remote or a sender. */
+    REMOTE_STOPPED("remoteStopped"),
 }
 
 /**
  * What the remote screen shows for the state of the TV, the design's table of states: a loading TV spins in the
  * play button, a reconnecting one dims the controls and cuts the transport, between two items the bar and the
- * track menus rest, a TV stopped from its remote keeps the screen and play resumes, and the end of the film or of
- * the connection closes it. Pure. Twin: RemoteScreenModel.swift.
+ * track menus rest, a TV stopped on an error keeps the screen for its failure, and a stop from the TV's remote, the
+ * end of the film or of the connection closes it. Pure. Twin: RemoteScreenModel.swift.
  */
 data class RemoteScreenModel(
     val targetLabel: TargetLabel,
@@ -30,12 +33,19 @@ data class RemoteScreenModel(
     val transportEnabled: Boolean,
     val seekEnabled: Boolean,
     val trackMenusEnabled: Boolean,
+    /** What the reduced player leaves out: it plays media our server does not know, so nothing comes from it. */
+    val showsEpisodes: Boolean,
+    val showsTrackMenus: Boolean,
+    val showsMoreMenu: Boolean,
+    val showsPreviousNext: Boolean,
     val playShowsSpinner: Boolean,
     val nextUpVisible: Boolean,
     /** A failure, shown whatever the rest says. */
     val failure: String?,
     /** The failure offers to play on the phone instead. */
     val canPlayHere: Boolean,
+    /** The segment skip band may show: not over Play here, the one way out the failure offers. */
+    val showsSkip: Boolean,
     val closes: RemoteClose?,
 ) {
     companion object {
@@ -54,6 +64,24 @@ data class RemoteScreenModel(
             before || phase == RemotePhase.PLAYING || phase == RemotePhase.PAUSED
 
         /**
+         * [sawPlayback] for a new config of [itemId] while the TV is at [snapshot]: the item it holds already when JS
+         * followed it onto the next of its list, since no phase change comes before that item's end. That item loading
+         * counts too, so a stop while it loads closes as one during playback; another item waits for the TV to name it.
+         * A [reduced] config carries no item id and is built from what the TV holds now: its playback counts.
+         */
+        fun sawPlaybackOnUpdate(itemId: String?, snapshot: RemotePlaybackSnapshot, reduced: Boolean = false): Boolean =
+            if (reduced) sawPlayback(false, snapshot.phase)
+            else itemId != null && itemId == snapshot.itemId &&
+                (snapshot.phase == RemotePhase.LOADING || sawPlayback(false, snapshot.phase))
+
+        /**
+         * [sawPlayback] as the session follows the TV, for the screen of [itemId]: only that item loading or playing counts
+         * ([sawPlaybackOnUpdate]). The item the TV played before it, which its load replaces, neither ends nor stops it.
+         */
+        fun sawPlayback(before: Boolean, itemId: String?, snapshot: RemotePlaybackSnapshot, reduced: Boolean = false): Boolean =
+            before || sawPlaybackOnUpdate(itemId, snapshot, reduced)
+
+        /**
          * [hasNext]: the phone knows an episode after this one. [reduced]: the TV plays media our server does not
          * know, so there are no track menus. [canPlayHere] only counts with a [failure]. [sawPlayback]: see
          * [sawPlayback]; an end the screen never saw play neither closes it nor offers the next episode.
@@ -70,23 +98,51 @@ data class RemoteScreenModel(
             val reconnecting = snapshot.reconnecting
             // Something is loaded on the TV, so a seek or a track change has something to act on.
             val itemLoaded = snapshot.phase in setOf(RemotePhase.LOADING, RemotePhase.PLAYING, RemotePhase.PAUSED)
-            val ended = snapshot.phase == RemotePhase.ENDED && sawPlayback
+            // What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
+            val ended = snapshot.phase == RemotePhase.ENDED && sawPlayback && !snapshot.afterFailedLoad
+            // The reduced player knows nothing after what plays, nor how to play it on the phone.
+            val next = hasNext && !reduced
+            val playHere = failure != null && canPlayHere && !reduced
             return RemoteScreenModel(
                 targetLabel = if (reconnecting) TargetLabel.Reconnecting else TargetLabel.Name(targetName),
                 controlsDimmed = reconnecting,
                 transportEnabled = !reconnecting,
                 seekEnabled = !reconnecting && itemLoaded,
                 trackMenusEnabled = !reconnecting && itemLoaded && !reduced,
+                showsEpisodes = !reduced,
+                showsTrackMenus = !reduced,
+                showsMoreMenu = !reduced,
+                showsPreviousNext = !reduced,
                 playShowsSpinner = !reconnecting && (snapshot.phase == RemotePhase.LOADING || snapshot.phase == RemotePhase.BETWEEN),
-                nextUpVisible = snapshot.connected && ended && hasNext,
+                nextUpVisible = snapshot.connected && ended && next,
                 failure = failure,
-                canPlayHere = failure != null && canPlayHere,
+                canPlayHere = playHere,
+                showsSkip = !playHere,
                 closes = when {
                     !snapshot.connected -> RemoteClose.REMOTE_ENDED
-                    ended && !hasNext -> RemoteClose.PLAYBACK_ENDED
+                    ended && !next -> RemoteClose.PLAYBACK_ENDED
+                    // A Stop, not an error: an error waits for its failure from JS, and a failure shown stays.
+                    snapshot.stopRequested && !snapshot.afterFailedLoad && !reconnecting && sawPlayback && failure == null ->
+                        RemoteClose.REMOTE_STOPPED
                     else -> null
                 },
             )
         }
     }
+}
+
+/**
+ * Counts the failures the screen took away. An engine error goes to JS with the count of its moment, and JS's failure
+ * for it comes back with it: once the TV loaded or played again since, that failure is late and stays away. A failure
+ * with no mark is a send's own, always shown. Main thread only. Twin: RemoteFailureMarks in RemoteScreenModel.swift.
+ */
+class RemoteFailureMarks {
+    var current = 0
+        private set
+
+    fun cleared() {
+        current += 1
+    }
+
+    fun accepts(mark: Int?): Boolean = mark == null || mark == current
 }

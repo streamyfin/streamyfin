@@ -1,8 +1,12 @@
 package expo.modules.mpvplayer.nativeplayer.remote
 
 import android.content.pm.ActivityInfo
+import android.graphics.Rect
 import android.os.Looper.getMainLooper
+import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -16,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
+import expo.modules.mpvplayer.cast.output.OutputSheetOutput
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.receiver.ReceiverItem
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
@@ -35,6 +40,7 @@ import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
 import expo.modules.mpvplayer.nativeplayer.TrackMenuItemRecord
 import expo.modules.mpvplayer.nativeplayer.TrackMenusRecord
+import expo.modules.mpvplayer.nativeplayer.UIOptionsRecord
 import expo.modules.mpvplayer.nativeplayer.jsTransportTarget
 import expo.modules.mpvplayer.nativeplayer.engine.RemoteEngine
 import java.time.Duration
@@ -50,6 +56,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 // The remote screen is the chrome over a remote engine and nothing else: no surface, no change to the window
 // (the bars stay, the phone sleeps, it turns with the phone), and closing it hands the engine back to the holder
@@ -108,7 +115,8 @@ class RemotePlayerSessionTest {
             screenContent = { _, _ -> },
         )
         session.present(on, RemotePlayerConfigRecord().also {
-            it.metadata = MetadataRecord().also { metadata -> metadata.title = "Bench episode" }
+            // The item the fake TV plays: every config of ours carries the id of what it sends.
+            it.metadata = MetadataRecord().also { metadata -> metadata.itemId = "film"; metadata.title = "Bench episode" }
             it.targetName = "Bench TV"
             configure(it)
         })
@@ -123,6 +131,32 @@ class RemotePlayerSessionTest {
         if (root is ViewGroup) listOf(root) + (0 until root.childCount).flatMap { everyView(root.getChildAt(it)) } else listOf(root)
 
     private fun hasScreen(): Boolean = everyView(content()).any { it is ComposeView }
+
+    @Test
+    fun aVolumeChangeOnTheTvShowsTheIndicatorUntilTheScreenCloses() {
+        val scheduler = ManualScheduler()
+        val hub = RemoteTargetHub().also { it.install(FakeCastDevices(scheduler.schedule)) }
+        hub.startDiscovery(RemoteTargetHub.APP_DISCOVERY)
+        hub.connect(FakeCastDevices.DEVICES[0].id)
+        scheduler.advance(RemoteTargetConstants.FAKE_CONNECT_DELAY_MS + RemoteTargetConstants.FAKE_VOLUME_ECHO_MS)
+
+        val session = presented(hub = hub)
+        // The level read as the screen opens is no change.
+        assertNull(session.screenState?.volumeIndicator)
+
+        hub.setVolume(0.4)
+        scheduler.advance(RemoteTargetConstants.FAKE_VOLUME_ECHO_MS)
+        assertEquals(VolumeIndicator(0.4, muted = false), session.screenState?.volumeIndicator)
+
+        val state = session.screenState
+        session.dismiss("closeButton")
+        shadowOf(getMainLooper()).idle()
+        assertNull(state?.volumeIndicator)
+        // Closed, it follows the hub no more.
+        hub.setMuted(true)
+        scheduler.advance(RemoteTargetConstants.FAKE_VOLUME_ECHO_MS)
+        assertNull(state?.volumeIndicator)
+    }
 
     // The TV button says the session's state (connected, connecting) to TalkBack, as the local chrome's does.
     @Test
@@ -302,6 +336,84 @@ class RemotePlayerSessionTest {
         assertFalse(OutputPickerPresenter.isPresented)
     }
 
+    // The TV button opens the Cast sheet over the screen, in the app's language, for Stop and the volume. Its Remote
+    // row is this screen: it closes the sheet and opens no other.
+    @Test
+    fun theTvButtonOpensTheCastSheetOverTheScreen() {
+        val session = presented(idle = false) {
+            it.ui = UIOptionsRecord().also { ui -> ui.outputPickerStrings = mapOf("title" to "Diffuser") }
+        }
+
+        session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+
+        assertTrue(OutputPickerPresenter.isPresented)
+        assertEquals("Diffuser", OutputPickerPresenter.strings.get("title"))
+        assertEquals(false, OutputPickerPresenter.presentedController?.environment?.handOff)
+        val emitted = events.size
+        OutputPickerPresenter.presentedController?.remote()
+        assertFalse(OutputPickerPresenter.isPresented)
+        assertTrue(hasScreen())
+        assertEquals(emitted, events.size)
+    }
+
+    // The sheet is a view of its own on the activity: left there, its rows would answer a closed screen.
+    @Test
+    fun theTvButtonsSheetGoesWithTheScreen() {
+        val session = presented(idle = false)
+        session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+
+        session.dismiss("closeButton")
+
+        assertFalse(OutputPickerPresenter.isPresented)
+    }
+
+    // The reduced screen holds no play the phone could go on with (review M11): its sheet offers no Continue here,
+    // whose tap would close the sheet and do nothing. A full config brings it back.
+    @Test
+    fun theReducedScreensSheetOffersNoContinueHere() {
+        OutputPickerPresenter.receiverPlaying = { true }
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        try {
+            val session = presented(idle = false, configure = { it.reduced = true })
+
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            assertEquals(false, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+
+            OutputPickerPresenter.dismiss()
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            assertEquals(true, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+        } finally {
+            OutputPickerPresenter.receiverPlaying = { false }
+            OutputPickerPresenter.receiverGoesOnHere = { false }
+        }
+    }
+
+    // The sheet stays open as JS takes over what the TV plays, or lets go of it: Continue here follows, and goes to
+    // this screen's play.
+    @Test
+    fun anUpdateChangesContinueHereInTheOpenSheet() {
+        OutputPickerPresenter.receiverPlaying = { true }
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        try {
+            val session = presented(idle = false, configure = { it.reduced = true })
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            val offered = { OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere }
+
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            assertEquals(true, offered())
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
+            assertEquals(false, offered())
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            OutputPickerPresenter.presentedController?.onOutput?.invoke(OutputSheetOutput.PLAY_HERE)
+
+            assertEquals(1, events.count { it.first == "onPlayHereRequested" })
+        } finally {
+            OutputPickerPresenter.receiverPlaying = { false }
+            OutputPickerPresenter.receiverGoesOnHere = { false }
+        }
+    }
+
     @Test
     fun aTintFromJsReachesTheScreen() {
         val session = presented()
@@ -400,17 +512,201 @@ class RemotePlayerSessionTest {
         assertNull(session.viewModel.countdownRemaining)
     }
 
+    // Continue on the card: JS sends what comes after the list the TV got. The screen stays for it.
     @Test
-    fun aTvStoppedFromItsRemoteKeepsTheScreen() {
+    fun continueAsksForTheNextUp() {
+        val session = presented(configure = { it.nextEpisode = NextEpisodeRecord().apply { itemId = "next"; title = "Next" } })
+        engine.skipToNext()
+        shadowOf(getMainLooper()).idle()
+        events.clear()
+
+        session.screenState!!.continueNextUp()
+
+        assertEquals(
+            listOf(
+                "onNextEpisodeRequested" to mapOf<String, Any?>(
+                    "reason" to "nextUp",
+                    "positionSec" to session.viewModel.authoritativePosition,
+                    "remote" to true,
+                ),
+            ),
+            events,
+        )
+        assertTrue(hasScreen())
+    }
+
+    // The card waits for the user however long the TV sits at its end: no countdown, no question, nothing sent.
+    // The TV is finished, so the main looper can run on.
+    @Test
+    fun theNextUpCardNeverCountsDown() {
+        val session = presented(configure = {
+            it.nextEpisode = NextEpisodeRecord().apply {
+                itemId = "next"
+                title = "Next"
+                countdownSeconds = 10.0
+                stillWatchingRequired = true
+            }
+        })
+        engine.skipToNext()
+        shadowOf(getMainLooper()).idleFor(Duration.ofSeconds(30))
+
+        assertTrue(session.screenState!!.model.nextUpVisible)
+        assertNull(session.viewModel.countdownRemaining)
+        assertFalse(session.viewModel.showStillWatching)
+        assertFalse("$events", events.any { it.first == "onNextEpisodeRequested" })
+        assertTrue(hasScreen())
+    }
+
+    // JS follows the TV onto the item it already plays (the next of the list it got): no phase change comes before
+    // that item's end, which still closes the screen.
+    @Test
+    fun anUpdateForTheItemTheTvPlaysStillEndsIt() {
         val session = presented()
+        session.update(RemotePlayerConfigRecord().also {
+            it.metadata = MetadataRecord().also { metadata -> metadata.itemId = "film"; metadata.title = "Film" }
+            it.targetName = "Bench TV"
+        })
+        shadowOf(getMainLooper()).idle()
+
+        engine.skipToNext()
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals("playbackEnded", events.singleOrNull { it.first == "onDismiss" }?.second?.get("reason"))
+        assertFalse(hasScreen())
+    }
+
+    // A new send while the TV still holds the item before: that item's end is not the new one's.
+    @Test
+    fun anUpdateForAnotherItemWaitsForItsPlayback() {
+        val session = presented()
+        session.update(RemotePlayerConfigRecord().also {
+            it.metadata = MetadataRecord().also { metadata -> metadata.itemId = "next-film"; metadata.title = "Next film" }
+            it.targetName = "Bench TV"
+        })
+        shadowOf(getMainLooper()).idle()
+
+        engine.skipToNext()
+        shadowOf(getMainLooper()).idle()
+
+        assertTrue(hasScreen())
+        assertFalse("$events", events.any { it.first == "onDismiss" })
+    }
+
+    // Stopped from the TV's remote: the screen closes, and says no end of playback (the film is not over).
+    @Test
+    fun aTvStoppedFromItsRemoteClosesTheScreen() {
+        presented()
+
+        fake.simulateStoppedFromReceiver()
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals("remoteStopped", events.single { it.first == "onDismiss" }.second["reason"])
+        assertFalse("a stop is no end of playback: $events", events.any { it.first == "onPlaybackEnded" })
+        assertFalse(hasScreen())
+    }
+
+    // R1: the failure band and its Play here stay when the TV then stops, whatever a stop does to the screen.
+    @Test
+    fun aFailureOnScreenStaysWhenTheTvStops() {
+        val session = presented()
+        session.showFailure(failure("The TV could not play this"))
 
         fake.simulateStoppedFromReceiver()
         shadowOf(getMainLooper()).idle()
 
         assertTrue(hasScreen())
         assertFalse(events.any { it.first == "onDismiss" })
-        assertFalse(session.screenState!!.model.seekEnabled)
-        assertTrue(session.screenState!!.model.transportEnabled)
+        assertEquals("The TV could not play this", session.screenState!!.model.failure)
+        assertTrue(session.screenState!!.model.canPlayHere)
+    }
+
+    // Another item sent while the TV plays one: the screen opens before the load leaves, and the receiver drops the
+    // item before as a Stop does. That stop is not this screen's: it stays for the failure and Play here (R1).
+    @Test
+    fun aFailedSendOverAnotherItemKeepsItsFailure() {
+        val session = presented(configure = { it.metadata!!.itemId = "duel" })
+
+        fake.simulateStoppedFromReceiver()
+        shadowOf(getMainLooper()).idle()
+        session.showFailure(failure("The TV could not play this"))
+
+        assertTrue(hasScreen())
+        assertFalse("$events", events.any { it.first == "onDismiss" })
+        assertEquals("The TV could not play this", session.screenState!!.model.failure)
+        assertTrue(session.screenState!!.model.canPlayHere)
+    }
+
+    // R1 on a TV at rest: the failure of what was sent shows with Play here.
+    @Test
+    fun aFailedSendOnAStoppedTvKeepsItsFailure() {
+        fake.simulateStoppedFromReceiver()
+        shadowOf(getMainLooper()).idle()
+
+        val session = presented(configure = { it.metadata!!.itemId = "duel" })
+        session.showFailure(failure("The TV could not play this"))
+
+        assertTrue(hasScreen())
+        assertFalse("$events", events.any { it.first == "onDismiss" })
+        assertTrue(session.screenState!!.model.canPlayHere)
+    }
+
+    // The same send, loaded: the screen stays on the new item, which a stop from the TV then closes.
+    @Test
+    fun aSendOverAnotherItemStaysOnTheNewOne() {
+        presented(configure = { it.metadata!!.itemId = "next-film" })
+
+        playback.load(server, ReceiverPlayRequest(listOf(ReceiverItem("next-film")))) {}
+        clock.advance(PlayerConstants.FAKE_REMOTE_LOAD_MS)
+        // Paused, as the fixture's film: a playing TV keeps the main looper busy.
+        engine.pause()
+        shadowOf(getMainLooper()).idle()
+        assertTrue(hasScreen())
+        assertFalse("$events", events.any { it.first == "onDismiss" })
+
+        fake.simulateStoppedFromReceiver()
+        shadowOf(getMainLooper()).idle()
+        assertEquals("remoteStopped", events.single { it.first == "onDismiss" }.second["reason"])
+    }
+
+    // The same send, stopped from the TV while the new item buffers: the screen closes as a stop during playback does.
+    @Test
+    fun aStopWhileTheSentItemLoadsClosesTheScreen() {
+        presented(configure = { it.metadata!!.itemId = "next-film" })
+
+        playback.load(server, ReceiverPlayRequest(listOf(ReceiverItem("next-film")))) {}
+        fake.simulateBuffering()
+        shadowOf(getMainLooper()).idle()
+        assertTrue(hasScreen())
+
+        fake.simulateStoppedFromReceiver()
+        shadowOf(getMainLooper()).idle()
+        assertEquals("remoteStopped", events.single { it.first == "onDismiss" }.second["reason"])
+        assertFalse("a stop is no end of playback: $events", events.any { it.first == "onPlaybackEnded" })
+    }
+
+    // Each config JS sends says whether the TV plays media our server does not know (PR 6): a full one after a
+    // reduced one brings the menus back, and the other way round.
+    @Test
+    fun aReducedConfigReducesTheScreenAndAFullOneRestoresIt() {
+        val session = presented(configure = { it.reduced = true })
+        assertFalse(session.screenState!!.model.showsTrackMenus)
+        assertFalse(session.screenState!!.model.showsPreviousNext)
+
+        assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+        assertTrue(session.screenState!!.model.showsTrackMenus)
+
+        session.viewModel.openSubtitleSearch()
+        assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
+        assertFalse(session.screenState!!.model.showsEpisodes)
+        assertFalse(session.viewModel.showSubtitleSearch)
+    }
+
+    @Test
+    fun aReducedConfigDismissesTheEpisodeList() {
+        val session = presented()
+        session.viewModel.showEpisodeList = true
+        assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
+        assertFalse(session.viewModel.showEpisodeList)
     }
 
     @Test
@@ -437,9 +733,36 @@ class RemotePlayerSessionTest {
         assertEquals("Could not play there", session.screenState!!.model.failure)
     }
 
-    private fun failure(message: String, canPlayHere: Boolean = true) = RemotePlayerFailureRecord().also {
+    private fun failure(message: String, canPlayHere: Boolean = true, mark: Int? = null) = RemotePlayerFailureRecord().also {
         it.message = message
         it.canPlayHere = canPlayHere
+        it.mark = mark
+    }
+
+    // The mark the engine's error went to JS with, which JS's failure for it brings back.
+    private fun errorMark(): Int? = events.last { it.first == "onError" }.second["failureMark"] as Int?
+
+    // Review 29: JS's failure for an engine error came back after the TV played again, and stayed on for good.
+    @Test
+    fun aFailureJsSaysOfAnErrorTheTvGotOverStaysAway() {
+        val session = presented()
+        playback.onError("Could not play there")
+        val mark = errorMark()
+        engine.play()
+
+        session.showFailure(failure("The TV could not play this", mark = mark))
+
+        assertNull(session.screenState!!.model.failure)
+    }
+
+    @Test
+    fun aFailureJsSaysOfAnErrorStillOnShows() {
+        val session = presented()
+        playback.onError("Could not play there")
+
+        session.showFailure(failure("The TV could not play this", mark = errorMark()))
+
+        assertEquals("The TV could not play this", session.screenState!!.model.failure)
     }
 
     private val server = ReceiverServer("https://jellyfin.example.test", "tok-123", "user-1", "Bench TV")
@@ -562,8 +885,108 @@ class RemotePlayerSessionTest {
         assertEquals(emptyList<String>(), saidEnabled.sorted())
     }
 
-    // The Skip pill over the bar is a control of its own: a bar the TV's state disables takes it along, or TalkBack
-    // still runs it.
+    // "Technical info" in the More menu shows the panel on the remote screen, and JS writes its lines (what the TV
+    // plays) only while it is up: shown, it asks for them; closed, here with the screen, it stops. The flag is up
+    // before the screen composes: under Robolectric, after other suites, Compose does not always run a later frame,
+    // so the test reads the first composition and the disposal, which need none.
+    @Test
+    fun theTechnicalInfoFlagShowsThePanelAndAsksJsForItsLinesWhileItIsUp() {
+        val session = presentedWithPanel()
+        val panelEvents = { events.filter { it.first.startsWith("onTechnicalInfo") } }
+
+        assertTrue("no panel on the screen", panelShown())
+        assertEquals(listOf("onTechnicalInfoRequested" to mapOf<String, Any?>("remote" to true)), panelEvents())
+
+        session.teardownImmediately()
+        shadowOf(getMainLooper()).idle()
+        assertEquals(listOf("onTechnicalInfoRequested", "onTechnicalInfoClosed"), panelEvents().map { it.first })
+    }
+
+    // The panel's close button speaks the user's language, as the screen's chevron does.
+    @Test
+    fun thePanelsCloseButtonSaysCloseInTheUsersLanguage() {
+        presentedWithPanel { it.ui = UIOptionsRecord().also { ui -> ui.strings = mapOf("close" to "Fermer") } }
+
+        assertTrue("no panel on the screen", panelShown())
+        val labels = semanticsNodes().mapNotNull { it.label() }
+        assertEquals(emptyList<String>(), labels.filter { it == "Close" })
+    }
+
+    // A small phone held sideways leaves the card little room for its header: a long title gives way, and the close
+    // button keeps its size (review, 14/12).
+    @Test
+    @Config(qualifiers = "w400dp-h360dp-land")
+    fun thePanelsCloseButtonKeepsItsSizeBesideALongTitle() {
+        presentedWithPanel {
+            it.ui = UIOptionsRecord().also { ui -> ui.strings = mapOf("technicalInfo" to "Informations techniques de la lecture en cours") }
+        }
+
+        // The screen's chevron says Close too: the panel's button is the one on the title's line.
+        val title = semanticsNodes().first { "Informations techniques de la lecture en cours" in texts(it) }.boundsInWindow
+        val close = semanticsNodes().filter { it.label() == "Close" }
+            .minBy { kotlin.math.abs(it.boundsInWindow.center.y - title.center.y) }
+        val dp = activity.resources.displayMetrics.density
+        assertEquals(24f * dp, close.boundsInWindow.width, 1f)
+    }
+
+    // The panel takes the touches on it: a double tap on its text seeks nothing, where one on the artwork above it
+    // still seeks, which also says the taps reached the screen. The TV is mid-film so a seek either way shows.
+    @Test
+    fun aDoubleTapOnThePanelStaysOnIt() {
+        engine.seekTo(30.0)
+        val session = presentedWithPanel()
+        val title = semanticsNodes().first { "Technical Info" in texts(it) }.boundsInWindow
+        val dp = activity.resources.displayMetrics.density
+
+        // Above the panel's top padding, on the artwork it covers.
+        doubleTap(title.center.x, title.top - 32 * dp)
+        val afterArtwork = session.viewModel.authoritativePosition
+        assertTrue("the artwork's double tap did not seek", afterArtwork != 30.0)
+
+        doubleTap(title.center.x, title.center.y)
+        assertEquals("the panel's double tap seeked", afterArtwork, session.viewModel.authoritativePosition, 0.0)
+    }
+
+    /** Two taps through the window, as a finger makes them: 50 ms apart, inside the double tap timeout. */
+    private fun doubleTap(x: Float, y: Float) {
+        val start = SystemClock.uptimeMillis()
+        listOf(0L to MotionEvent.ACTION_DOWN, 50L to MotionEvent.ACTION_UP, 100L to MotionEvent.ACTION_DOWN, 150L to MotionEvent.ACTION_UP)
+            .forEach { (at, action) ->
+                val event = MotionEvent.obtain(start + at - at % 100, start + at, action, x, y, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                activity.window.decorView.dispatchTouchEvent(event)
+                event.recycle()
+                shadowOf(getMainLooper()).idle()
+            }
+    }
+
+    /** The real screen with the panel up from its first composition, the TV paused. */
+    private fun presentedWithPanel(configure: (RemotePlayerConfigRecord) -> Unit = {}): RemotePlayerSession {
+        val session = RemotePlayerSession(
+            hub = RemoteTargetHub(),
+            playback = playback,
+            emit = { name, body -> events += name to body },
+            onTornDown = { tornDown += 1 },
+        )
+        this.session = session
+        session.viewModel.showTechnicalInfo = true
+        session.present(activity, RemotePlayerConfigRecord().also {
+            it.metadata = MetadataRecord().also { metadata -> metadata.title = "Bench episode" }
+            it.targetName = "Bench TV"
+            configure(it)
+        })
+        shadowOf(getMainLooper()).idleFor(Duration.ofMillis(PlayerConstants.REMOTE_TINT_FADE_MS.toLong()))
+        return session
+    }
+
+    private fun panelShown(): Boolean =
+        semanticsNodes().any { "Technical Info" in texts(it) }
+
+    private fun texts(node: SemanticsNode): List<String> =
+        node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
+
+    // The Skip band on the artwork is a control of its own: the TV's state that disables the bar takes it along, or
+    // TalkBack still runs it.
     @Test
     fun aReconnectingTvSaysTheSkipPillDisabledToTalkBack() {
         playback.targetChanged(connected = true, suspended = true)

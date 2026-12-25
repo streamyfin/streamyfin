@@ -59,6 +59,11 @@ export type NativePlayerMetadata = {
   artworkUri?: string;
   /** Custom proxy auth headers for `artworkUri`, when it needs them. */
   artworkHeaders?: Record<string, string>;
+  /**
+   * The artwork's width over its height, when known before it loads: the
+   * remote screen sizes its image's box to it lying down.
+   */
+  artworkAspectRatio?: number;
   isEpisode?: boolean;
 };
 
@@ -124,6 +129,8 @@ export type NativePlayerNextEpisode = {
 
 export type NativePlayerTrackMenuItem = {
   label: string;
+  /** A second line under the label: format, codec and flags. Absent when the label says it all. */
+  detail?: string;
   jellyfinIndex: number;
   selected?: boolean;
   /**
@@ -216,6 +223,7 @@ export type NativePlayerStrings = Partial<
     | "segmentSkippedCommercial"
     | "segmentSkippedPreview"
     | "nextEpisode"
+    | "previousEpisode"
     | "playNow"
     | "cancel"
     | "episodes"
@@ -246,6 +254,7 @@ export type NativePlayerStrings = Partial<
     | "live"
     | "zoomToFill"
     | "pictureInPicture"
+    | "playingOnExternalDisplay"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"
@@ -438,7 +447,8 @@ export type NativePlayerTrackSelectionRequest = {
 };
 
 export type NativePlayerNextEpisodeRequest = {
-  reason: "userTap" | "countdown";
+  /** `nextUp`: Continue on the remote player's card, at the end of the list the TV got. */
+  reason: "userTap" | "countdown" | "nextUp";
   positionSec: number;
 };
 
@@ -448,7 +458,9 @@ export type NativePlayerDismissReason =
   | "playbackEnded"
   | "error"
   /** The remote player only: the connection to the TV is over. */
-  | "remoteEnded";
+  | "remoteEnded"
+  /** The remote player only: the TV was stopped, from its remote or a sender. */
+  | "remoteStopped";
 
 export type NativePlayerDismissPayload = {
   positionSec: number;
@@ -469,13 +481,20 @@ export type NativePlayerEvents = {
   }) => void;
   onProgress: (payload: NativePlayerProgressPayload) => void;
   onPlaybackStateChange: (payload: NativePlayerStateChangePayload) => void;
-  onError: (payload: { error: string }) => void;
+  /** `failureMark`: the remote player's, which the failure shown for this error carries back. */
+  onError: (payload: { error: string; failureMark?: number }) => void;
   /**
    * Fired after embedded track enumeration AND again after each external
    * sub-add — re-run the subtitle identity resolution on every fire.
    */
   onTracksReady: (payload: Record<string, never>) => void;
   onPictureInPictureChange: (payload: { isActive: boolean }) => void;
+  /**
+   * iOS only: the player's screen closed while its video plays in the picture
+   * in picture window, over the page it covered, or is back. The player is
+   * still presented (isNativePlayerPresented), and plays on.
+   */
+  onPlayerScreenChange: (payload: { isShown: boolean }) => void;
   onTrackSelectionRequested: (
     payload: NativePlayerTrackSelectionRequest,
   ) => void;
@@ -530,4 +549,8 @@ export type NativePlayerEvents = {
   }) => void;
   /** The remote player only: Play here under a failed send, from the TV's position. */
   onPlayHereRequested: (payload: { positionSec: number }) => void;
+  /** The remote player only: its technical info panel opened, and JS writes it (`updateRemoteTechnicalInfo`). */
+  onTechnicalInfoRequested: (payload: Record<string, unknown>) => void;
+  /** The remote player only: the panel closed, the screen with it included. */
+  onTechnicalInfoClosed: (payload: Record<string, unknown>) => void;
 };

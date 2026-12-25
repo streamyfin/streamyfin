@@ -85,6 +85,7 @@ public class NativePlayerModule: Module {
 		Events(
 			"onLoad", "onProgress", "onPlaybackStateChange", "onError",
 			"onTracksReady", "onPictureInPictureChange",
+			"onPlayerScreenChange",
 			"onTrackSelectionRequested", "onSpeedChange",
 			"onQualitySelected", "onSubtitleScaleChange",
 			"onOrientationChangeRequested",
@@ -92,7 +93,7 @@ public class NativePlayerModule: Module {
 			"onEpisodeSelected", "onPlaybackEnded", "onDismiss",
 			"onSubtitleSearchRequested", "onSubtitleDownloadRequested",
 			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
-			"onPlayHereRequested"
+			"onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed"
 		)
 
 		// MARK: - Lifecycle
@@ -183,6 +184,13 @@ public class NativePlayerModule: Module {
 			#endif
 		}.runOnQueue(.main)
 
+		// What the TV plays, for the remote screen's technical info panel: nothing when no remote screen is up.
+		AsyncFunction("updateRemoteTechnicalInfo") { (lines: [RemoteTechnicalLineRecord]) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.viewModel.technicalLines = lines.map { (label: $0.label, value: $0.value) }
+			#endif
+		}.runOnQueue(.main)
+
 		// What JS says of a send that failed, nil to take it away: nothing when no remote screen is up.
 		AsyncFunction("showRemotePlayerFailure") { (failure: RemotePlayerFailureRecord?) in
 			#if os(iOS)
@@ -217,6 +225,13 @@ public class NativePlayerModule: Module {
 		Function("isPresented") { () -> Bool in
 			return self.presented != nil
 		}
+
+		// iPhone and iPad: a player whose screen closed for picture in picture, back full screen.
+		AsyncFunction("showPlayer") {
+			#if os(iOS)
+			self.session?.showPlayer()
+			#endif
+		}.runOnQueue(.main)
 
 		// MARK: - Late-arriving data pushes
 
@@ -354,10 +369,23 @@ public class NativePlayerModule: Module {
 		}.runOnQueue(.main)
 
 		OnDestroy {
-			// App reload / module teardown while a player is up: tear down
-			// synchronously so the mpv handle and audio session are released.
-			self.presented?.teardownImmediately()
-			self.presented = nil
+			// App reload / module teardown while a player is up: the player is
+			// dismissed and the mpv handle and audio session released. That is
+			// UIKit work (the presented player, the external display's window),
+			// and Expo can destroy a module off the main thread. Every async
+			// function of this module runs on the main queue, so a teardown queued
+			// there still comes before anything a new JS instance asks for; mpv
+			// itself is destroyed off the main thread either way
+			// (MPVLayerRenderer.stop).
+			let teardown = {
+				self.presented?.teardownImmediately()
+				self.presented = nil
+			}
+			if Thread.isMainThread {
+				teardown()
+			} else {
+				DispatchQueue.main.async(execute: teardown)
+			}
 		}
 	}
 

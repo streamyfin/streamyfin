@@ -106,6 +106,7 @@ export const TVAutoQualitySettings: React.FC = () => {
         label={t("home.settings.quality.measure_now")}
         value={lastMeasure}
         disabled={measuring}
+        focusableWhenDisabled
         onPress={() => void measure()}
       />
     </>

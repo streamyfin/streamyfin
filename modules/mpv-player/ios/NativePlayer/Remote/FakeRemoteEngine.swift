@@ -38,6 +38,11 @@ final class FakeRemoteEngine: RemoteEngine {
 	private var volume = 0.5
 	private var suspended = false
 	private var stoppedFromReceiver = false
+	// The TV took the load on its way and names its item, not played yet (simulateBuffering).
+	private var loadingRequest: ReceiverPlayRequest?
+	private var buffering = false
+	// Another sender's media, its title and image: it holds the TV until this engine loads again.
+	private var foreignMedia: (title: String?, imageUrl: String?)?
 	private var heardState: [AnyHashable?]?
 
 	init(deliver: @escaping Delivery, items: [FakeRemoteItem] = FakeRemoteEngine.defaultItems) {
@@ -49,18 +54,26 @@ final class FakeRemoteEngine: RemoteEngine {
 
 	var intendedPlayState: Bool { !paused }
 	var canChangeSpeed: Bool { false }
-	var currentItemId: String? { loaded ? current?.id : nil }
+	var currentItemId: String? { loaded && foreignMedia == nil ? current?.id : nil }
 	var targetVolume: Double? { volume }
 
 	var phase: RemotePhase {
+		if foreignMedia != nil { return paused ? .paused : .playing }
 		guard loaded else { return cancelLoad != nil ? .loading : .none }
 		guard current != nil else { return .ended }
 		if stoppedFromReceiver { return .stopped }
+		if buffering { return .loading }
 		return paused ? .paused : .playing
 	}
+	// The fake TV stops from its remote only.
+	var stopRequested: Bool { phase == .stopped }
 	var reconnecting: Bool { suspended }
 	var queueItemIds: [String] { items.map(\.id) }
-	var playingIndex: Int { loaded && current != nil ? index : -1 }
+	var playingIndex: Int { loaded && current != nil && foreignMedia == nil ? index : -1 }
+	var foreign: Bool { foreignMedia != nil }
+	var mediaTitle: String? { foreignMedia?.title }
+	var mediaImageUrl: String? { foreignMedia?.imageUrl }
+	private(set) var playMethod: String?
 
 	// MARK: - Lifecycle
 
@@ -95,9 +108,18 @@ final class FakeRemoteEngine: RemoteEngine {
 
 	// The fake has no envelope to carry: its TV plays on as it was.
 	func useServer(_ server: ReceiverServer) {}
-	func reloadCurrentItem(server: ReceiverServer) {}
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
+		completion(.settled(.loaded))
+	}
 
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+	// The fake TV has no Cast session to be another one's.
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		guard !stopped else { return completion(.notSent(Self.stoppedError)) }
 		// The load before this one, still on its way, is replaced; the TV starts over on this one.
 		cancelLoad?()
@@ -105,12 +127,16 @@ final class FakeRemoteEngine: RemoteEngine {
 		stopTicking()
 		loaded = false
 		stoppedFromReceiver = false
+		buffering = false
+		foreignMedia = nil
 		pendingCompletion = completion
+		loadingRequest = request
 		delegate?.engine(self, didChangeLoading: true)
 		cancelLoad = deliver(PlayerConstants.fakeRemoteLoadMs) { [weak self] in
 			guard let self else { return }
 			self.cancelLoad = nil
 			self.pendingCompletion = nil
+			self.loadingRequest = nil
 			self.items = request.items.map { FakeRemoteItem(id: $0.id ?? "", durationSec: PlayerConstants.fakeRemoteItemSec) }
 			self.delegate?.engine(self, didChangeLoading: false)
 			guard request.items.first?.id != PlayerConstants.fakeRemoteFailId else {
@@ -183,10 +209,42 @@ final class FakeRemoteEngine: RemoteEngine {
 		notifyState()
 	}
 
+	/// The receiver names how it plays what it holds (its customData).
+	func simulatePlayMethod(_ method: String?) {
+		guard !stopped else { return }
+		playMethod = method
+		notifyState()
+	}
+
+	/// Another sender loads media our receiver does not name; the fake's own list is left behind.
+	func simulateForeignMedia(title: String?, imageUrl: String?) {
+		guard !stopped else { return }
+		foreignMedia = (title, imageUrl)
+		stoppedFromReceiver = false
+		notifyState()
+	}
+
+	/// The receiver took the load on its way and buffers its item: the TV names it, and it has not played yet.
+	func simulateBuffering() {
+		guard let request = loadingRequest else { return }
+		let completion = pendingCompletion
+		cancelLoad?()
+		cancelLoad = nil
+		pendingCompletion = nil
+		loadingRequest = nil
+		items = request.items.map { FakeRemoteItem(id: $0.id ?? "", durationSec: PlayerConstants.fakeRemoteItemSec) }
+		index = request.startIndex ?? 0
+		loaded = true
+		buffering = true
+		notifyState()
+		completion?(.settled(.loaded))
+	}
+
 	/// Stopped from the TV's remote before the end: the item stays where it was, the session holds.
 	func simulateStoppedFromReceiver() {
 		guard loaded, !stopped, current != nil else { return }
 		stoppedFromReceiver = true
+		buffering = false
 		setPaused(true)
 		notifyState()
 	}
@@ -274,7 +332,7 @@ final class FakeRemoteEngine: RemoteEngine {
 	}
 
 	private func notifyState() {
-		let state: [AnyHashable?] = [phase, suspended, currentItemId, playingIndex]
+		let state: [AnyHashable?] = [phase, suspended, currentItemId, playingIndex, foreign, mediaTitle, mediaImageUrl, playMethod]
 		guard !stopped, state != heardState else { return }
 		heardState = state
 		onStateChanged?()

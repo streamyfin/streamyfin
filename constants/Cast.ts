@@ -1,7 +1,8 @@
 /**
- * Jellyfin session client name of the official Cast receiver (F007D354). The
- * server keys a session on client + device + user, so a stop reported on the
- * receiver's behalf has to use this exact name.
+ * Jellyfin session client name the Streamyfin Cast receiver reports, kept
+ * from the Jellyfin receiver it forks. The server keys a session on client +
+ * device + user, so a stop reported on the receiver's behalf has to use this
+ * exact name.
  */
 export const JELLYFIN_RECEIVER_CLIENT = "Chromecast";
 
@@ -25,6 +26,13 @@ export const CHROMECAST_STICK_AUTO_MAX_BITRATE = 7_000_000;
  */
 export const RECEIVER_FALLBACK_NAME = "Chromecast";
 export const RECEIVER_FALLBACK_ID_LENGTH = 8;
+
+/**
+ * The error the Cast engine reports when the receiver stops on a playback error, word for word as CastEngine.kt
+ * (PLAYBACK_ERROR) and CastEngine.swift (playbackError) send it. Its other errors leave the TV playing.
+ */
+export const RECEIVER_PLAYBACK_ERROR =
+  "The receiver stopped on a playback error";
 
 /**
  * Bitrate cap, in bit/s, sent when the user picked none ("Max", or music): the
@@ -135,6 +143,30 @@ export const RECEIVER_SESSION_WINDOW_SECONDS = 960;
  * receiver to report its own stop before checking on it.
  */
 export const RECEIVER_STOP_GRACE_MS = 3_000;
+
+/**
+ * Once the phone closed the receiver app (a stop from the phone, a Change),
+ * how long to leave the receiver to report its own stop before looking at the
+ * server: on the Chromecast that report came up to 3 s after the phone's look
+ * (bench, 15/12), and a look before it stopped the session a second time, at
+ * an older position.
+ */
+export const RECEIVER_CLOSED_STOP_GRACE_MS = 5_000;
+
+/**
+ * While the output sheet's Stop waits for the server to have the receiver's
+ * stop, how often the phone reads the server: that stop took 2.2 to 3.4 s from
+ * the media stop on both TVs, most of it the server ending the transcode
+ * (bench, 15/12, read every 200 ms).
+ */
+export const RECEIVER_STOP_POLL_MS = 200;
+
+/**
+ * How long the phone reads the server for that stop at most: past the Cast
+ * port's own wait (RECEIVER_STOP_WAIT_MS, 6 s), whose end closes the receiver
+ * app and ends this watch with the session.
+ */
+export const RECEIVER_STOP_WATCH_MS = 8_000;
 
 /**
  * Once the receiver app is closed (a stop from the phone, a Change), when to

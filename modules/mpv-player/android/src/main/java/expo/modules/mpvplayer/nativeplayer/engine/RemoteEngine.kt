@@ -15,6 +15,20 @@ enum class RemotePhase { NONE, LOADING, PLAYING, PAUSED, BETWEEN, STOPPED, ENDED
 interface RemoteEngine : ChromeEngine {
     val phase: RemotePhase
 
+    /**
+     * Idle on a Stop, from the TV's remote or a sender, not on an error: [phase] is [RemotePhase.STOPPED], or
+     * [RemotePhase.NONE] once nothing is left (iOS drops a foreign item's media).
+     */
+    val stopRequested: Boolean
+
+    /**
+     * What the TV shows is from before a load of ours that failed (refused, or never started): its stop or its end is
+     * not that load's. Until the next load or the TV playing. An engine with no receiver of its own (the fake TV)
+     * never shows what one left.
+     */
+    val afterFailedLoad: Boolean
+        get() = false
+
     /** True from a suspension of the session to its resume: what the engine holds may be stale. */
     val reconnecting: Boolean
 
@@ -22,7 +36,17 @@ interface RemoteEngine : ChromeEngine {
     val queueItemIds: List<String>
     val playingIndex: Int
 
-    /** Called on the main thread when anything but the position changed: phase, item, list, index, a track, [reconnecting]. */
+    /** The TV holds media without our receiver's item id: another app or sender loaded it. */
+    val foreign: Boolean
+
+    /** The Cast metadata's title and first image of what the TV holds, whoever loaded it; null without media. */
+    val mediaTitle: String?
+    val mediaImageUrl: String?
+
+    /** How the TV plays what it holds, in the receiver's word ("DirectPlay", "DirectStream", "Transcode"); null unknown. */
+    val playMethod: String?
+
+    /** Called on the main thread when anything but the position changed: phase, item, list, index, a track, [reconnecting], the media's title or image. */
     var onStateChanged: (() -> Unit)?
 
     /**
@@ -31,9 +55,28 @@ interface RemoteEngine : ChromeEngine {
      */
     fun useServer(server: ReceiverServer)
 
-    /** Plays [request] on the TV under [server], which the commands that follow carry; a newer load supersedes it. */
-    fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit)
+    /**
+     * Plays [request] on the TV under [server], which the commands that follow carry; a newer load supersedes it.
+     * [sessionId]: the Cast session the caller checked, nothing sent once the engine is another one's; null for its own.
+     */
+    fun load(
+        server: ReceiverServer,
+        request: ReceiverPlayRequest,
+        sessionId: String? = null,
+        onResult: (CastLoadResult) -> Unit,
+    )
 
-    /** The item again where it is, under [server]: how a quality change applies its new cap. */
-    fun reloadCurrentItem(server: ReceiverServer)
+    /**
+     * The item again where it is, under [server]: how a quality change applies its new cap. With
+     * [subtitleStreamIndex], that subtitle instead (one the server just downloaded), and a server that names
+     * no cap keeps the TV's, as [useServer] does. With the subtitle, [audioStreamIndex] names the audio the TV plays
+     * as the server numbers it now; null keeps the index it plays. [onResult] hears how the receiver answered, or why
+     * nothing left.
+     */
+    fun reloadCurrentItem(
+        server: ReceiverServer,
+        subtitleStreamIndex: Int? = null,
+        audioStreamIndex: Int? = null,
+        onResult: (CastLoadResult) -> Unit = {},
+    )
 }

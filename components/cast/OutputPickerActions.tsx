@@ -7,6 +7,7 @@ import {
   RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
   RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
+import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   castClientFor,
@@ -14,10 +15,11 @@ import {
   disconnectRemoteTarget,
   onOutputPickerAction,
   remoteTarget,
-  showExpandedControls,
 } from "@/modules/mpv-player/src/cast";
+import { isNativePlayerPresented } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
 import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
@@ -25,6 +27,7 @@ import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { isNotFound } from "@/utils/pluginReads";
+import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 
 type Store = ReturnType<typeof useStore>;
 type PlayMedia = ReturnType<typeof usePlayMedia>;
@@ -53,13 +56,15 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
 /**
  * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its
  * moment (a later choice, another account, a group joined). Continue here's last step, and the remote player's Play
- * here. Resolves with whether the video plays here, and with nothing when the tap went stale.
+ * here. Resolves with whether the video plays here, and with nothing when the tap went stale. `itemIsComplete` says
+ * `item` was read whole: an item that carries only the version sent is read again by the player.
  */
 export const stopAndPlayHere = async (
   { store, playMedia }: { store: Pick<Store, "get">; playMedia: PlayMedia },
   from: Omit<PlayRequest, "offline">,
   item: BaseItemDto,
   goneStale: () => boolean,
+  itemIsComplete: boolean,
 ): Promise<boolean | undefined> => {
   await disconnectRemoteTarget({ stopPlayback: true });
   if (goneStale()) return undefined;
@@ -69,7 +74,7 @@ export const stopAndPlayHere = async (
       bitrateValue: store.get(effectiveSettingsAtom).defaultBitrate?.value,
       offline: false,
     },
-    { item, itemIsComplete: true },
+    itemIsComplete ? { item, itemIsComplete } : { item },
   );
 };
 
@@ -164,14 +169,16 @@ const continueReceiverHere = async (
     from,
     item,
     () => tapGoneStale() || inGroup(),
+    // Read whole just above.
+    true,
   );
   // Nothing plays here after all (a native player still presented): the receiver is stopped, so the user is told.
   if (plays === false) stoppedThere();
 };
 
 /**
- * Answers the output sheet's actions for the whole app, mounted once: its remote opens the Cast expanded controls,
- * and this device chosen while the receiver plays continues the receiver's video here. At the root, its plays go
+ * Answers the output sheet's actions for the whole app, mounted once: its remote opens the remote player on what the
+ * TV plays, and this device chosen while the receiver plays continues the receiver's video here. At the root, its plays go
  * through no screen that could lose the focus meanwhile, and no Cast button holds a player. Renders nothing.
  * Its usePlayMedia holds useAppRouter at the root, which native-bottom-tabs-userouter-conflict warns about: expo-router
  * 57's useRouter is the imperative router (it reads the preview context only), so nothing here follows the
@@ -182,24 +189,65 @@ export function OutputPickerActions() {
   const store = useStore();
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
+  const router = useRouter();
   // Read when the sheet answers: a group joined while it was open (a SyncPlay rejoin) counts then. Set at the
   // commit, so an answer arriving before the passive effects already reads it.
-  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t });
+  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t, router });
   useLayoutEffect(() => {
-    latest.current = { playMedia, inGroup: syncPlay.enabled, t };
-  }, [playMedia, syncPlay.enabled, t]);
+    latest.current = { playMedia, inGroup: syncPlay.enabled, t, router };
+  }, [playMedia, syncPlay.enabled, t, router]);
   // One Continue here at a time: a second tap while one runs would open a second player.
   const continuing = useRef(false);
+  // One Remote at a time: a second answer while the first opens would be refused natively and reported.
+  const opening = useRef(false);
 
   useEffect(() => {
     const subscription = onOutputPickerAction((action) => {
       if (action === "remote") {
-        showExpandedControls().catch((error) => {
-          logAndCaptureError(
-            "The Cast expanded controls failed to open",
-            error,
+        const target = remoteTarget().target;
+        const api = store.get(apiAtom);
+        const userId = store.get(userAtom)?.Id;
+        // Nothing to show without a Cast receiver or an account.
+        if (target?.kind !== "cast" || !api || !userId || opening.current)
+          return;
+        const { t } = latest.current;
+        // A player is up (the local one in picture in picture): native refuses the remote player over it. The
+        // remote one shows the TV already.
+        if (isNativePlayerPresented()) {
+          if (store.get(remotePlayAtom) || store.get(remoteForeignAtom)) return;
+          Alert.alert(
+            t("cast.output.remote"),
+            t("cast.output.remote_player_busy"),
           );
-        });
+          return;
+        }
+        opening.current = true;
+        openRemotePlayer(
+          {
+            api,
+            userId,
+            store,
+            t,
+            // The route the music mini player opens.
+            openMusicPlayer: () =>
+              latest.current.router.push("/(auth)/now-playing"),
+          },
+          target,
+        )
+          .then((shown) => {
+            // A send of this phone (`sending`) shows on its own screen, already up.
+            if (shown !== "nothing") return;
+            Alert.alert(
+              t("cast.output.remote"),
+              t("cast.output.remote_nothing_playing", { name: target.name }),
+            );
+          })
+          .catch((error) => {
+            logAndCaptureError("The remote player failed to open", error);
+          })
+          .finally(() => {
+            opening.current = false;
+          });
         return;
       }
       // An action this build does not know is left alone.

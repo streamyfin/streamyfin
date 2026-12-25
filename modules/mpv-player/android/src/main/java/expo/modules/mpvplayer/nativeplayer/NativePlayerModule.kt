@@ -154,7 +154,7 @@ class NativePlayerModule : Module() {
             "onEpisodeSelected", "onPlaybackEnded", "onDismiss",
             "onSubtitleSearchRequested", "onSubtitleDownloadRequested",
             "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
-            "onPlayHereRequested"
+            "onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed"
         )
 
         // MARK: - Lifecycle
@@ -190,6 +190,12 @@ class NativePlayerModule : Module() {
             (this@NativePlayerModule.presented as? RemotePlayerSession)?.update(config) ?: false
         }.runOnQueue(Queues.MAIN)
 
+        // What the TV plays, for the remote screen's technical info panel: nothing when no remote screen is up.
+        AsyncFunction("updateRemoteTechnicalInfo") { lines: List<RemoteTechnicalLineRecord> ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.viewModel?.technicalLines =
+                lines.map { it.label to it.value }
+        }.runOnQueue(Queues.MAIN)
+
         // What JS says of a send that failed, null to take it away: nothing when no remote screen is up.
         AsyncFunction("showRemotePlayerFailure") { failure: RemotePlayerFailureRecord? ->
             (this@NativePlayerModule.presented as? RemotePlayerSession)?.showFailure(failure)
@@ -205,8 +211,7 @@ class NativePlayerModule : Module() {
                 promise.reject(InvalidStreamUrlException())
                 return@AsyncFunction
             }
-            s.load(config)
-            promise.resolve(null)
+            s.load(config) { promise.resolve(null) }
         }
 
         AsyncFunction("dismiss") { promise: Promise ->

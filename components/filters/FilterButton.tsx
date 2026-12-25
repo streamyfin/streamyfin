@@ -7,7 +7,6 @@ import { FilterSheetContent } from "./FilterSheetContent";
 
 interface FilterButtonProps<T> extends ViewProps {
   id: string;
-  queryKey: string;
   values: T[];
   title: string;
   set: (value: T[]) => void;
@@ -18,9 +17,13 @@ interface FilterButtonProps<T> extends ViewProps {
 
 // One or the other: a chip given neither would render and never open.
 type FilterSource<T> =
-  | { queryFn: (params: any) => Promise<any>; options?: undefined }
+  | {
+      queryKey: string;
+      queryFn: (params: any) => Promise<any>;
+      options?: undefined;
+    }
   // Options the caller already holds. The query is skipped.
-  | { options: T[]; queryFn?: undefined };
+  | { options: T[]; queryKey?: undefined; queryFn?: undefined };
 
 export const FilterButton = <T,>({
   id,
@@ -38,7 +41,9 @@ export const FilterButton = <T,>({
   const { showModal, hideModal } = useGlobalModal();
 
   const { data } = useQuery<T[]>({
-    queryKey: ["filters", title, queryKey, id],
+    // Not the title, which is in the app's language: after a change of
+    // language the chip finds the options it cached, offline too.
+    queryKey: ["filters", queryKey, id],
     // Not undefined: React Query logs a missing queryFn on every render, even
     // for a disabled query. The token also disables it.
     queryFn: queryFn ?? skipToken,

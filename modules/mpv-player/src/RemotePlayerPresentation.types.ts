@@ -30,6 +30,14 @@ export type RemotePlayerTint = {
 export type RemotePlayerFailure = {
   message: string;
   canPlayHere: boolean;
+  /** The `failureMark` of the remote onError this answers: a later state drops it. None for a send's own failure. */
+  mark?: number;
+};
+
+/** One line of the remote screen's technical info panel, written by JS: what the TV plays. */
+export type RemoteTechnicalLine = {
+  label: string;
+  value: string;
 };
 
 /**
@@ -57,4 +65,10 @@ export type RemotePlayerPresentConfig = {
    * item; left out when the user has none.
    */
   imageHeaders?: Record<string, string>;
+  /**
+   * The TV plays media this server does not know: the reduced player, with
+   * the title, the artwork, the transport, the bar, the TV and the volume, and
+   * no menu, list, previous or next. Left out for the full player.
+   */
+  reduced?: boolean;
 };

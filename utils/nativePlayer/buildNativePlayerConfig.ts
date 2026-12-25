@@ -29,6 +29,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   PLAYBACK_BITRATES,
   toBitrateRequest,
@@ -41,6 +42,7 @@ import {
   hasHeaders,
 } from "@/utils/customHeaders";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { episodeCode } from "@/utils/episodeLabel";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -56,7 +58,7 @@ import {
   getExternalSubtitleUrl,
   getMpvAudioId,
 } from "@/utils/jellyfin/subtitleUtils";
-import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
+import { type TrackTags, trackMenuText } from "@/utils/jellyfin/trackLabel";
 import { logAndCaptureError } from "@/utils/log";
 import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
 import { generateDeviceProfile } from "@/utils/profiles/native";
@@ -70,6 +72,7 @@ import { buildSubtitleStyle } from "@/utils/subtitles/subtitleStyle";
 import {
   buildAudioMenu,
   buildSubtitleMenu,
+  burnedInDownloadSubtitle,
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
 import { ticksToSeconds } from "@/utils/time";
@@ -100,6 +103,8 @@ export interface NativePlayerSessionSeed {
    * old enough.
    */
   bitrateValue: BitrateRequest;
+  /** The stream was asked for as the original file, see `forcesOriginalFile`. */
+  forceOriginal: boolean;
   /**
    * The cap the stream was asked at, Auto's measure included; none for Max
    * or offline. A re-negotiation of the same item at the same quality reuses
@@ -137,6 +142,7 @@ export const buildNativePlayerStrings = (
   segmentSkippedCommercial: t(SEGMENT_SKIPPED_KEY.Commercial),
   segmentSkippedPreview: t(SEGMENT_SKIPPED_KEY.Preview),
   nextEpisode: t("player.next_episode"),
+  previousEpisode: t("player.previous_episode"),
   playNow: t("common.play"),
   cancel: t("common.cancel"),
   episodes: t("common.episodes"),
@@ -153,6 +159,8 @@ export const buildNativePlayerStrings = (
   subtitleSize: t("player.menu.subtitle_scale"),
   zoomToFill: t("player.zoom_to_fill"),
   pictureInPicture: t("player.picture_in_picture"),
+  // Where the video was, while an external display plays it (iOS).
+  playingOnExternalDisplay: t("player.playing_on_external_display"),
   subtitleSync: t("player.subtitle_sync"),
   audioSync: t("player.audio_sync"),
   volumeBoost: t("player.volume_boost"),
@@ -316,14 +324,31 @@ const ISO_639_2_T_TO_B: Record<string, string> = {
   zho: "chi",
 };
 
+/** The subtitle search's languages, and the one it starts on: the user's subtitle language, else English. */
+export const subtitleSearchLanguageOptions = (settings: Settings) => ({
+  subtitleSearchLanguages: COMMON_SUBTITLE_LANGUAGES.map((l) => ({
+    code: l.code,
+    name: l.name,
+  })),
+  subtitleSearchDefaultLanguage: (() => {
+    const raw =
+      settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName?.toLowerCase();
+    if (!raw) return "eng";
+    return ISO_639_2_T_TO_B[raw] ?? raw;
+  })(),
+});
+
 /**
  * Menu display models for the native track menus. Selection stays in JS —
  * these only carry labels, Jellyfin indices and the requiresReload flag
  * (burned-in subtitle / audio-under-transcode → stream re-negotiation).
  */
-/** Native menu labels: DisplayTitle, else language, else the raw index. */
-const nativeLabel = (s: MediaStream) =>
-  s.DisplayTitle || streamLanguageName(s) || `#${s.Index}`;
+/** The words of the track rows' detail lines, in the app's language. */
+export const trackTagLabels = (t: TFunction): TrackTags => ({
+  forced: t("common.track_forced"),
+  default: t("common.track_default"),
+  external: t("common.track_external"),
+});
 
 export const buildTrackMenus = (options: {
   mediaSource: MediaSourceInfo;
@@ -334,12 +359,16 @@ export const buildTrackMenus = (options: {
   offLabel: string;
   /** Localized tag for the original-language audio track. */
   originalLabel: string;
+  /** Localized label of the subtitle a transcoded download burned in. */
+  burnedInLabel: (subtitle: string) => string;
   /** The localized name of a quality (`bitrateLabel`). */
   qualityLabel: (bitrate: Bitrate) => string;
   /** The quality the stream plays at, marked in the quality menu. */
   bitrateValue: BitrateRequest;
   /** Client-side downloaded sidecar subtitle, listed after the server tracks. */
   localSubtitle?: { label: string; selected: boolean };
+  /** The flags a row's detail line names (`trackTagLabels`). */
+  trackTags: TrackTags;
 }): NativePlayerTrackMenus => {
   const isTranscoding = Boolean(options.mediaSource.TranscodingUrl);
   const streams = options.mediaSource.MediaStreams ?? [];
@@ -350,12 +379,24 @@ export const buildTrackMenus = (options: {
   const offlineTranscoded =
     options.offline && options.downloadedItem?.userData?.isTranscoded === true;
 
-  const toMenuItem = (row: TrackMenuRow): NativePlayerTrackMenuItem => ({
-    label: row.label,
-    jellyfinIndex: row.index,
-    selected: row.selected,
-    requiresReload: row.requiresReload,
-  });
+  const menuLabel = (stream: MediaStream) =>
+    trackMenuText(stream, options.trackTags).label;
+  // The second line of a server row, looked up by its index: the shared rows carry the label only.
+  const streamsByIndex = new Map(streams.map((s) => [s.Index, s]));
+  const toMenuItem = (row: TrackMenuRow): NativePlayerTrackMenuItem => {
+    const stream =
+      row.kind === "server" ? streamsByIndex.get(row.index) : undefined;
+    const detail = stream
+      ? trackMenuText(stream, options.trackTags).detail
+      : undefined;
+    return {
+      label: row.label,
+      ...(detail ? { detail } : {}),
+      jellyfinIndex: row.index,
+      selected: row.selected,
+      requiresReload: row.requiresReload,
+    };
+  };
 
   const subtitleItems: NativePlayerTrackMenuItem[] = buildSubtitleMenu(
     streams,
@@ -363,7 +404,16 @@ export const buildTrackMenus = (options: {
       selectedIndex: options.subtitleIndex,
       offLabel: options.offLabel,
       isTranscoding,
-      formatLabel: nativeLabel,
+      offline: options.offline,
+      // The same burned-in row as the JS player's menu.
+      offlineTranscoded: offlineTranscoded
+        ? {
+            burnedInIndex:
+              options.downloadedItem?.userData?.subtitleStreamIndex,
+          }
+        : undefined,
+      burnedInLabel: options.burnedInLabel,
+      formatLabel: menuLabel,
       localSubs: options.localSubtitle
         ? // The native session carries at most one sidecar, so it always occupies
           // position 0 of the shared block. The path is unused here — selection
@@ -378,7 +428,7 @@ export const buildTrackMenus = (options: {
     selectedIndex: options.audioIndex,
     isTranscoding,
     offlineTranscoded,
-    formatLabel: nativeLabel,
+    formatLabel: menuLabel,
     originalLabel: options.originalLabel,
   }).map(toMenuItem);
 
@@ -404,11 +454,7 @@ export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
   const isEpisode = item.Type === "Episode";
   let subtitle: string | undefined;
   if (isEpisode) {
-    const epNumber =
-      item.ParentIndexNumber !== undefined && item.IndexNumber !== undefined
-        ? `S${item.ParentIndexNumber}E${item.IndexNumber}`
-        : undefined;
-    subtitle = [item.SeriesName, epNumber].filter(Boolean).join(" · ");
+    subtitle = [item.SeriesName, episodeCode(item)].filter(Boolean).join(" · ");
   } else if (item.ProductionYear) {
     subtitle = String(item.ProductionYear);
   }
@@ -450,6 +496,10 @@ export async function buildNativePlayerConfig(params: {
   originalLabel: string;
   /** The name of a quality, finished in JS for the same reason. */
   qualityLabel: (bitrate: Bitrate) => string;
+  /** The label of a subtitle a download burned in, finished in JS too. */
+  burnedInLabel: (subtitle: string) => string;
+  /** The words of the track rows' detail lines, finished in JS for the same reason. */
+  trackTags: TrackTags;
   /** Skip the item refetch when the caller already has it (episode switch). */
   item?: BaseItemDto;
   /** The output sheet's texts, for the player's Cast button. */
@@ -499,17 +549,23 @@ export async function buildNativePlayerConfig(params: {
   // playMedia({ itemId }) — would otherwise fall through to the server's
   // defaults, silently bypassing the per-series memory and the language
   // preferences. Offline, the download record outranks any such resolution.
-  const { audioIndex, subtitleIndex } = resolveTrackIndexes({
-    item,
-    settings,
-    offline,
-    downloaded: downloadedItem?.userData,
-    requested: {
-      audioIndex: req.audioIndex,
-      subtitleIndex: req.subtitleIndex,
-      mediaSourceId: req.mediaSourceId,
-    },
-  });
+  const { audioIndex, subtitleIndex: resolvedSubtitleIndex } =
+    resolveTrackIndexes({
+      item,
+      settings,
+      offline,
+      downloaded: downloadedItem?.userData,
+      requested: {
+        audioIndex: req.audioIndex,
+        subtitleIndex: req.subtitleIndex,
+        mediaSourceId: req.mediaSourceId,
+      },
+    });
+  // A subtitle burned into the download shows whatever was asked for (the next
+  // episode asks by language): another one would draw over it, with no row left
+  // in the menu to turn it off.
+  const subtitleIndex =
+    burnedInDownloadSubtitle(downloadedItem)?.Index ?? resolvedSubtitleIndex;
   // A request that names no quality (a Play command from another client, a
   // Top Shelf tile, a SyncPlay group) plays at the default one, but for Live
   // TV, which plays uncapped.
@@ -517,6 +573,8 @@ export async function buildNativePlayerConfig(params: {
     liveTvBitrateRequest(item, req.bitrateValue),
     settings.defaultBitrate,
   );
+  const forceOriginal =
+    !offline && forcesOriginalFile(bitrateValue, settings, item);
   // The decoding engine — device profile and config must agree on it (see
   // getActivePlayerType).
   const engine = getActivePlayerType(settings);
@@ -553,10 +611,12 @@ export async function buildNativePlayerConfig(params: {
       maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
+      forceOriginal,
       deviceProfile: generateDeviceProfile({
         player: engine,
         audioMode: settings.audioTranscodeMode,
       }),
+      player: engine,
     });
     if (!res?.url || !res.mediaSource || !res.sessionId) return null;
     stream = {
@@ -725,8 +785,10 @@ export async function buildNativePlayerConfig(params: {
       downloadedItem,
       offLabel: strings.off ?? "None",
       originalLabel: params.originalLabel,
+      burnedInLabel: params.burnedInLabel,
       qualityLabel: params.qualityLabel,
       bitrateValue,
+      trackTags: params.trackTags,
     }),
     subtitleStyle: {
       ...buildSubtitleStyle(settings, {
@@ -774,16 +836,7 @@ export async function buildNativePlayerConfig(params: {
       // Server search needs connectivity; the OpenSubtitles fallback needs
       // the network either way — offline sessions hide the entry.
       subtitleSearchEnabled: !offline && !!api,
-      subtitleSearchLanguages: COMMON_SUBTITLE_LANGUAGES.map((l) => ({
-        code: l.code,
-        name: l.name,
-      })),
-      subtitleSearchDefaultLanguage: (() => {
-        const raw =
-          settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName?.toLowerCase();
-        if (!raw) return "eng";
-        return ISO_639_2_T_TO_B[raw] ?? raw;
-      })(),
+      ...subtitleSearchLanguageOptions(settings),
       strings,
       allowCast: castAllowed,
       outputPickerStrings: castAllowed ? params.outputPickerStrings : undefined,
@@ -799,6 +852,7 @@ export async function buildNativePlayerConfig(params: {
       stream,
       mediaSourceId: req.mediaSourceId ?? mediaSource.Id ?? undefined,
       bitrateValue,
+      forceOriginal,
       maxStreamingBitrate,
       audioIndex,
       subtitleIndex,

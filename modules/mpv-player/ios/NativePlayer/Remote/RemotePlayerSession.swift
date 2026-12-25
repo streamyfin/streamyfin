@@ -12,10 +12,16 @@ final class RemoteScreenState: ObservableObject {
 	/// The TV held this screen's item at some point (RemoteScreenModel.sawPlayback).
 	@Published var sawPlayback = false
 	@Published var targetName: String?
+	/// The TV plays media our server does not know: the reduced player.
+	@Published var reduced = false
 	/// What JS said of a send that failed; the engine's own error shows when there is none.
 	@Published var failure: RemoteFailure?
+	/// The TV's level while it shows after a change (VolumeIndicatorModel); nil when hidden.
+	@Published var volumeIndicator: VolumeIndicator?
 	/// The screen's Play here button; the session sets it.
 	var playHere: () -> Void = {}
+	/// Continue on the next episode's card; the session sets it.
+	var continueNextUp: () -> Void = {}
 
 	private let viewModel: PlayerViewModel
 
@@ -23,12 +29,11 @@ final class RemoteScreenState: ObservableObject {
 		self.viewModel = viewModel
 	}
 
-	/// What the screen shows of the TV, from the snapshot, the next episode and the engine's error; a view that
-	/// observes this state and the view model follows all three. The reduced player (media our server does not
-	/// know) comes with the foreign media.
+	/// What the screen shows of the TV, from the snapshot, the next episode, the engine's error and the config's
+	/// `reduced`; a view that observes this state and the view model follows them all.
 	var model: RemoteScreenModel {
 		RemoteScreenModel.of(
-			snapshot, targetName: targetName, hasNext: viewModel.nextEpisode != nil, reduced: false,
+			snapshot, targetName: targetName, hasNext: viewModel.nextEpisode != nil, reduced: reduced,
 			failure: failure?.message ?? viewModel.errorMessage, canPlayHere: failure?.canPlayHere == true,
 			sawPlayback: sawPlayback
 		)
@@ -58,7 +63,11 @@ final class RemotePlayerSession: PresentedPlayer {
 	private let presenterProvider: () -> UIViewController?
 	private var viewController: RemotePlayerViewController?
 	private var closed = false
+	private var failureMarks = RemoteFailureMarks()
 	private var unfollowPlayback: (() -> Void)?
+	private var unfollowVolume: (() -> Void)?
+	private var volumeWatch: VolumeWatch?
+	private var openedSheet = false
 
 	init(
 		playback: RemotePlayback = .shared,
@@ -74,11 +83,17 @@ final class RemotePlayerSession: PresentedPlayer {
 		self.onTornDown = onTornDown
 		self.presenterProvider = presenterProvider
 
-		viewModel.emit = { name, body in emit(name, markRemote(body)) }
+		viewModel.emit = { [weak self] name, body in
+			// JS's failure for this error carries the mark back: a late one stays away.
+			var marked = body
+			if name == "onError", let self { marked["failureMark"] = self.failureMarks.current }
+			emit(name, markRemote(marked))
+		}
 		viewModel.onDismissRequested = { [weak self] reason in
 			self?.dismiss(reason: reason)
 		}
 		screen.playHere = { [weak self] in self?.playHere() }
+		screen.continueNextUp = { [weak self] in self?.continueNextUp() }
 	}
 
 	/// `onPresented` runs once the screen is up; the module resolves its promise there, the debug probe logs.
@@ -96,14 +111,28 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.apply(config: config.toPresentConfig())
 		// The TV button says the session's state to VoiceOver; willTeardown stops following it.
 		viewModel.followCast()
+		#if !targetEnvironment(macCatalyst)
+		// It opens the Cast sheet over the screen, for Stop and the volume; Continue here is Play here, and Remote
+		// is this screen already.
+		viewModel.onOutputSheetRequested = { [weak self, weak viewModel] anchor in
+			guard let viewModel else { return }
+			self?.openedSheet = true
+			let sheet = OutputPickerPresenter.shared
+			sheet.strings = OutputPickerStrings(viewModel.outputPickerStrings)
+			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: self?.playsHere()) {}
+		}
+		#endif
 		if let tint = config.tint { updateTint(tint) }
 		screen.targetName = config.targetName
+		screen.reduced = config.reduced
 
 		// After apply(), which starts the view model at the config's position: the screen opens on the TV's. The
 		// holder started the engine with the session and stays its delegate.
 		_ = playback.attachScreen(viewModel)
 		let opening = playback.snapshot
-		screen.sawPlayback = RemoteScreenModel.sawPlaybackAtOpen(opening, itemId: config.metadata?.itemId)
+		screen.sawPlayback = RemoteScreenModel.sawPlaybackAtOpen(
+			opening, itemId: config.metadata?.itemId, reduced: config.reduced
+		)
 		screen.snapshot = opening
 
 		let vc = RemotePlayerViewController(viewModel: viewModel, screen: screen)
@@ -117,16 +146,39 @@ final class RemotePlayerSession: PresentedPlayer {
 			guard let self, !self.closed else { return }
 			self.unfollowPlayback = self.playback.addListener { [weak self] in self?.follow($0) }
 			self.follow(self.playback.snapshot)
+			// The first state may have closed the screen: nothing to follow while it goes.
+			guard !self.closed else { return }
+			self.followVolume()
 		}
 	}
 
-	// The holder publishes on the main thread. The film over with nothing after it, or the connection over: the
-	// screen closes, an end of playback reported first as the local player does.
+	// The TV's level for a moment after it changes; the hub publishes on the main thread. The volume buttons reach
+	// the TV through the Cast SDK and show nothing on the iPhone: this is their only trace.
+	private func followVolume() {
+		let screen = self.screen
+		let model = VolumeIndicatorModel(
+			schedule: { delay, action in
+				let work = DispatchWorkItem(block: action)
+				DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+				return { work.cancel() }
+			},
+			show: { screen.volumeIndicator = $0 }
+		)
+		let watch = VolumeWatch(model: model)
+		watch.remoteTargetDidChange(RemoteTargetHub.shared.snapshot)
+		volumeWatch = watch
+		unfollowVolume = RemoteTargetHub.shared.addListener(watch)
+	}
+
+	// The holder publishes on the main thread. The film over with nothing after it, a stop from the TV, or the
+	// connection over: the screen closes, an end of playback reported first as the local player does.
 	private func follow(_ snapshot: RemotePlaybackSnapshot) {
 		guard !closed else { return }
 		// A failure goes once the TV loads or plays again.
 		let clears = RemoteScreenModel.failureClears(from: screen.snapshot.phase, to: snapshot.phase)
-		screen.sawPlayback = RemoteScreenModel.sawPlayback(before: screen.sawPlayback, phase: snapshot.phase)
+		screen.sawPlayback = RemoteScreenModel.sawPlayback(
+			before: screen.sawPlayback, itemId: viewModel.metadata?.itemId, snapshot: snapshot, reduced: screen.reduced
+		)
 		screen.snapshot = snapshot
 		if clears { clearFailure() }
 		guard let close = screen.model.closes else { return }
@@ -136,6 +188,8 @@ final class RemotePlayerSession: PresentedPlayer {
 			dismiss(reason: .playbackEnded)
 		case .remoteEnded:
 			dismiss(reason: .remoteEnded)
+		case .remoteStopped:
+			dismiss(reason: .remoteStopped)
 		}
 	}
 
@@ -150,9 +204,16 @@ final class RemotePlayerSession: PresentedPlayer {
 		guard viewController != nil, !closed else { return false }
 		viewModel.apply(config: config.toPresentConfig())
 		screen.targetName = config.targetName
+		screen.reduced = config.reduced
+		#if !targetEnvironment(macCatalyst)
+		if openedSheet { OutputPickerPresenter.shared.replacePlayHere(playsHere()) }
+		#endif
 		screen.colors = RemoteColors.of(top: config.tint?.top, bottom: config.tint?.bottom, accent: config.tint?.accent)
-		// Another item: an end the TV reports before it holds it is the item before's.
-		screen.sawPlayback = false
+		// Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
+		// already (JS followed it through its list) ends this screen.
+		screen.sawPlayback = RemoteScreenModel.sawPlaybackOnUpdate(
+			itemId: config.metadata?.itemId, snapshot: screen.snapshot, reduced: config.reduced
+		)
 		clearFailure()
 		// apply() starts the view model at the config's position: the TV's state again, as present() does.
 		_ = playback.attachScreen(viewModel)
@@ -165,7 +226,13 @@ final class RemotePlayerSession: PresentedPlayer {
 			clearFailure()
 			return
 		}
+		guard failureMarks.accepts(failure.mark) else { return }
 		screen.failure = RemoteFailure(message: failure.message, canPlayHere: failure.canPlayHere)
+	}
+
+	// The reduced player holds no play to go on with: no Continue here in its sheet, as no Play here.
+	private func playsHere() -> (() -> Void)? {
+		screen.reduced ? nil : { [weak self] in self?.playHere() }
 	}
 
 	// Play here: JS plays on the phone from the TV's position, and closes this screen first.
@@ -174,8 +241,15 @@ final class RemotePlayerSession: PresentedPlayer {
 		emit("onPlayHereRequested", markRemote(["positionSec": viewModel.position]))
 	}
 
-	// Both failures go: the one JS said, and the engine's own error.
+	// Continue on the next episode's card: JS sends what comes after the list the TV got.
+	private func continueNextUp() {
+		guard !closed else { return }
+		emit("onNextEpisodeRequested", markRemote(["reason": "nextUp", "positionSec": viewModel.position]))
+	}
+
+	// Both failures go: the one JS said, and the engine's own error. JS's word of an error from before is late now.
 	private func clearFailure() {
+		failureMarks.cleared()
 		screen.failure = nil
 		viewModel.errorMessage = nil
 	}
@@ -218,10 +292,34 @@ final class RemotePlayerSession: PresentedPlayer {
 	private func detach() {
 		unfollowPlayback?()
 		unfollowPlayback = nil
+		unfollowVolume?()
+		unfollowVolume = nil
+		volumeWatch?.model.close()
+		volumeWatch = nil
+		screen.volumeIndicator = nil
 		playback.detachScreen(viewModel)
 		viewModel.engine = nil
 		viewController = nil
+		#if !targetEnvironment(macCatalyst)
+		// A sheet the TV button opened goes down with the screen, which UIKit does not report.
+		if openedSheet { OutputPickerPresenter.shared.releaseRemoteScreenSheet() }
+		#endif
 		onTornDown()
 	}
+}
+
+/// Hears the hub for the volume indicator; the hub holds its listeners weakly, the session holds this one.
+private final class VolumeWatch: RemoteTargetListener {
+	let model: VolumeIndicatorModel
+
+	init(model: VolumeIndicatorModel) {
+		self.model = model
+	}
+
+	func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
+		model.update(level: snapshot.volume, muted: snapshot.muted)
+	}
+
+	func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {}
 }
 #endif

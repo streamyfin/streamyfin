@@ -15,6 +15,16 @@ data class RemotePlaybackSnapshot(
     val subtitleIndex: Int,
     val queueItemIds: List<String>,
     val playingIndex: Int,
+    /** Media without our receiver's item id, and the title and image its Cast metadata names (any media's). */
+    val foreign: Boolean,
+    val title: String?,
+    val imageUrl: String?,
+    /** How the TV plays it, in the receiver's word; null unknown. */
+    val playMethod: String? = null,
+    /** Idle on a Stop (TV remote or a sender), not on an error, which [RemotePhase.STOPPED] also covers. Native only. */
+    val stopRequested: Boolean = false,
+    /** What the TV shows is from before a load of ours that failed: its stop or its end is not that load's. Native only. */
+    val afterFailedLoad: Boolean = false,
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
         "connected" to connected,
@@ -27,6 +37,10 @@ data class RemotePlaybackSnapshot(
         "subtitleIndex" to subtitleIndex,
         "queueItemIds" to queueItemIds,
         "playingIndex" to playingIndex,
+        "foreign" to foreign,
+        "title" to title,
+        "imageUrl" to imageUrl,
+        "playMethod" to playMethod,
     )
 
     companion object {
@@ -41,6 +55,9 @@ data class RemotePlaybackSnapshot(
             subtitleIndex = -1,
             queueItemIds = emptyList(),
             playingIndex = -1,
+            foreign = false,
+            title = null,
+            imageUrl = null,
         )
     }
 }

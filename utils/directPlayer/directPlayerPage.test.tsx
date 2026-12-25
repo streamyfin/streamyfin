@@ -1,28 +1,45 @@
 // Spec for app/(auth)/player/direct-player.tsx. It lives here rather than next
 // to the page because Expo Router turns every file under app/ into a route.
 
-import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
+import type {
+  BaseItemDto,
+  MediaStream,
+} from "@jellyfin/sdk/lib/generated-client";
 import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react-native";
 import i18next from "i18next";
-import { StyleSheet } from "react-native";
+import { getDefaultStore } from "jotai";
+import { Alert, AppState, StyleSheet, View } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
+import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
+import DropdownView from "@/components/video-player/controls/dropdown/DropdownView";
 import type { Track } from "@/components/video-player/controls/types";
-import type { MpvPlayerViewProps, MpvSubtitleTrack } from "@/modules";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
+import type {
+  MpvAudioTrack,
+  MpvPlayerViewProps,
+  MpvSubtitleTrack,
+} from "@/modules";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import {
   holdSharedValueWrites,
   releaseSharedValueWrites,
 } from "@/test-utils/reanimated";
 import { VideoPlayer } from "@/utils/atoms/settings";
+import { openPlayerPage } from "@/utils/directPlayer/playerPage";
+import { markExpectedError } from "@/utils/errors";
 import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
 jest.mock(
@@ -31,10 +48,10 @@ jest.mock(
 );
 
 /** 19m 18s, the resume position of the item in the bug report. */
-const RESUME_TICKS = 11_580_000_000;
+const RESUME_TICKS = 1_158 * JELLYFIN_TICKS_PER_SECOND;
 /** 5m, the resume position of the episode after it. */
-const NEXT_RESUME_TICKS = 3_000_000_000;
-const RUNTIME_TICKS = 34_000_000_000;
+const NEXT_RESUME_TICKS = 300 * JELLYFIN_TICKS_PER_SECOND;
+const RUNTIME_TICKS = 3_400 * JELLYFIN_TICKS_PER_SECOND;
 
 const mockParams = {
   itemId: "item-1",
@@ -57,14 +74,28 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
   held: false,
 };
 const mockRepeat = jest.fn();
+const mockControlsView = () => <View testID='controls' />;
+/** Whether the page is the one on screen, or under another. */
+let mockIsFocused = true;
 const mockRouter = {
   setParams: jest.fn(),
+  push: jest.fn(),
   replace: jest.fn(),
   back: jest.fn(),
 };
-const mockReportProgress = jest.fn(async (_info: unknown) => {});
+const mockReportProgress = jest.fn(
+  async (_info: unknown, _signal: AbortSignal) => {},
+);
+const mockSaveLocalProgress = jest.fn();
+/** The audio tracks mpv finds in the file once it is open. */
+let mockAudioTracks: MpvAudioTrack[] = [];
+const mockUpdateDownload = jest.fn();
 const mockPlayer = {
   destroy: jest.fn(async () => {}),
+  stopPictureInPicture: jest.fn(async () => {}),
+  // A new list on each call, as the native bridge hands one.
+  getAudioTracks: jest.fn(async () => [...mockAudioTracks]),
+  setAudioTrack: jest.fn(async () => {}),
   seekTo: jest.fn(),
   play: jest.fn(),
   pause: jest.fn(async () => {}),
@@ -92,12 +123,16 @@ let mockPlayerProps: MpvPlayerViewProps | null = null;
 let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
+  isBuffering: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
+  goToNextItem?: () => void;
+  mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
+  audioIndex?: number;
   subtitleDelay?: number;
   onSubtitleDelayChange?: (seconds: number) => void;
   subtitleIndex?: number;
@@ -105,6 +140,8 @@ type ControlsProps = {
 };
 let mockControlsProps: ControlsProps | null = null;
 let mockSubtitleTracks: Track[] | null = null;
+/** The sections of the phone's playback menu, as last rendered. */
+let mockPhoneMenuGroups: OptionGroup[] = [];
 /** What the page does when the seeking flag changes, to run by hand: the
  * reaction itself lives on the UI thread, which a spec does not have. */
 let mockSeekReaction:
@@ -112,10 +149,18 @@ let mockSeekReaction:
   | null = null;
 /** Set to have the server answer with a transcode instead of a direct stream. */
 let mockTranscodingUrl: string | undefined;
+/** The streams the server lists for the source. */
 let mockMediaStreams: MediaStream[] = [];
+/** What the page last handed the automatic subtitle. */
+let mockAutoSubtitle: {
+  audioLanguage?: string | null;
+  awaitsAudioLanguage?: boolean;
+} | null = null;
+const mockAskedAudio: (number | undefined)[] = [];
 const mockAskedSubtitles: (number | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
+  failure?: "incomplete" | Error;
   held: boolean;
   release?: () => void;
   liveStreamId?: string;
@@ -124,31 +169,58 @@ const mockStreamHold: {
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
+const mockAskedOriginals: (boolean | undefined)[] = [];
 const mockSettings: {
   defaultBitrate?: { key: string; value?: number };
+  neverTranscodeAtMax?: boolean;
+  rememberSubtitleSelections?: boolean;
+  subtitlesOnMute?: boolean;
   videoPlayer?: VideoPlayer;
   nativeVideoPlayerAndroidTV?: boolean;
+  subtitleSize?: number;
 } = {};
 let mockDownloads: Record<string, unknown> = {};
+let mockNextItem: BaseItemDto | null = null;
 /** The subtitles saved on this device for the item, as the item page lists them. */
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
+let mockAutoSelect: (index: number) => Promise<void>;
+/** Whether the page takes itself to be in picture in picture. */
+let mockPipMode = false;
+/** Set to run the real subtitles-on-mute hook rather than record its inputs. */
+let mockRealAutoSubtitles = false;
+let mockMuted = false;
 /** The commands the page handed the session socket. */
 let mockSocketCommands: {
+  isPlaying?: () => boolean;
+  togglePlay?: () => Promise<void>;
+  seekPlayback?: (ticks: number) => void;
+  isPlaybackStopped?: boolean;
+  hasStopped?: () => boolean;
   volumeUp?: () => Promise<void>;
   volumeDown?: () => Promise<void>;
   stopPlayback?: () => void;
+  rewindPlayback?: () => void;
+  fastForwardPlayback?: () => void;
 } = {};
 /** What the page did with the device volume: reads and writes, in order. */
 const mockVolumeCalls: string[] = [];
 
 jest.mock("expo-router", () => ({
+  get router() {
+    return mockRouter;
+  },
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   usePreventRemove: (held: boolean, onRemove?: MockRemoval) => {
     mockPreventRemove = { held, onRemove };
-    return () => {};
+    return mockNoop; // The same one at every render, as the router's.
   },
+  unstable_useIsNavigating: () => false,
+  useIsFocused: () => mockIsFocused,
+  useNavigation: () => ({ isFocused: () => mockIsFocused }),
+  useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
+    .useFocusEffect,
 }));
 jest.mock(
   "expo-router/react-navigation",
@@ -176,6 +248,7 @@ jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
     getDownloadedItems: () => [],
     getDownloadedItemById: (id: string) => mockDownloads[id],
+    updateDownloadedItem: mockUpdateDownload,
   }),
 }));
 jest.mock("@/providers/InactivityProvider", () => ({
@@ -198,8 +271,9 @@ jest.mock("@/hooks/useOrientation", () => ({
 }));
 jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => ({
-    reportPlaybackProgress: mockReportProgress,
-    nextItem: null,
+    saveLocalPlaybackProgress: mockSaveLocalProgress,
+    reportRemotePlaybackProgress: mockReportProgress,
+    nextItem: mockNextItem,
     previousItem: null,
   }),
 }));
@@ -265,18 +339,26 @@ jest.mock("@/constants/Playback", () => ({
 jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getStreamUrl: async ({
     item,
+    audioStreamIndex,
     maxStreamingBitrate,
     subtitleStreamIndex,
+    forceOriginal,
   }: {
     item: { Id: string };
+    audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
+    forceOriginal?: boolean;
   }) => {
     mockAskedBitrates.push(maxStreamingBitrate);
+    mockAskedOriginals.push(forceOriginal);
+    mockAskedAudio.push(audioStreamIndex);
     mockAskedSubtitles.push(subtitleStreamIndex);
     if (mockStreamHold.held) {
       await new Promise<void>((resolve) => (mockStreamHold.release = resolve));
     }
+    if (mockStreamHold.failure === "incomplete") return {};
+    if (mockStreamHold.failure) throw mockStreamHold.failure;
     return {
       mediaSource: {
         Id: "source-1",
@@ -310,20 +392,44 @@ jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
 jest.mock("@/components/video-player/controls/Controls", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
+    return mockControlsView();
+  },
+}));
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: ({ groups }: { groups: OptionGroup[] }) => {
+    mockPhoneMenuGroups = groups;
     return null;
   },
 }));
+jest.mock("react-native-awesome-slider", () => ({ Slider: () => null }));
 jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
     mockSubtitleTracks = mockUseVideoContext().subtitleTracks;
-    return null;
+    return mockControlsView();
   },
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
-  useAutoSubtitlesOnMute: () => ({ notice: null, clearNotice: mockNoop }),
+  useAutoSubtitlesOnMute: (
+    options: NonNullable<typeof mockAutoSubtitle> & {
+      onSelect: typeof mockAutoSelect;
+      isPipMode: boolean;
+    },
+  ) => {
+    if (mockRealAutoSubtitles) {
+      return jest
+        .requireActual(
+          "@/components/video-player/controls/hooks/useAutoSubtitlesOnMute",
+        )
+        .useAutoSubtitlesOnMute(options);
+    }
+    mockAutoSubtitle = options;
+    mockAutoSelect = options.onSelect;
+    mockPipMode = options.isPipMode;
+    return { notice: null, clearNotice: mockNoop };
+  },
   useMuteState: () => ({
-    isMuted: false,
+    isMuted: mockMuted,
     toggleMute: mockNoop,
     reapplyPlayerMute: mockNoop,
   }),
@@ -352,6 +458,11 @@ jest.mock("@/components/video-player/VideoPlayerView", () => {
 const api: ReturnType<typeof makeApi> = jest.requireMock(
   "@/providers/JellyfinProvider",
 ).mockApi;
+
+/** The real one, loaded here: its first load takes longer than a test may. */
+const { usePlaybackManager } = jest.requireActual<
+  typeof import("@/hooks/usePlaybackManager")
+>("@/hooks/usePlaybackManager");
 
 const stopReports = () =>
   api.mock.history.post
@@ -389,6 +500,17 @@ const announcePlaying = async () => {
   await act(async () => {
     await mockPlayerProps?.onPlaybackStateChange?.({
       nativeEvent: { isPaused: false, isPlaying: true },
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+
+/** What the native view sends when a load, a seek or a stall begins or ends. */
+const announceLoading = async (isLoading: boolean) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent: { isLoading },
     } as Parameters<
       NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
     >[0]);
@@ -462,9 +584,15 @@ const leavePlayer = async () => {
 
 // The language the stream headers carry, the same for every test.
 beforeAll(() => i18next.init({ lng: "sv", resources: {} }));
+beforeEach(() => {
+  AppState.currentState = "active";
+});
 
 describe("direct player stop report", () => {
+  let extraStopAttempts: string[];
+
   beforeEach(() => {
+    extraStopAttempts = [];
     // The page logs each stream fetch it skips while the item is loading.
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockPlayerProps = null;
@@ -472,6 +600,11 @@ describe("direct player stop report", () => {
     mockControlsProps = null;
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
+    mockMediaStreams = [];
+    mockAudioTracks = [];
+    mockAutoSubtitle = null;
+    mockPlayer.getAudioTracks.mockClear();
+    mockPlayer.setAudioTrack.mockClear();
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
@@ -483,6 +616,7 @@ describe("direct player stop report", () => {
     mockPlayer.destroy.mockClear();
     mockRepeat.mockClear();
     mockPreventRemove = { held: false };
+    mockIsFocused = true;
     api.mock.reset();
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -504,10 +638,237 @@ describe("direct player stop report", () => {
     // Wait for it here, or it lands in the next test's request history.
     const sessions = new Set(
       startReports().map((request) => JSON.parse(request.data).PlaySessionId),
-    ).size;
-    screen.unmount();
-    await waitFor(() => expect(stopReports()).toHaveLength(sessions));
+    );
+    await screen.unmount();
+    await waitFor(() =>
+      expect(
+        stopReports()
+          .map((report) => report.PlaySessionId)
+          .sort(),
+      ).toEqual([...sessions, ...extraStopAttempts].sort()),
+    );
     jest.restoreAllMocks();
+  });
+
+  describe("while the previous episode's Stop is in flight", () => {
+    let answer: (status?: number) => void;
+
+    beforeEach(async () => {
+      // The status answers the first Stop; the ones after it go through.
+      let first = true;
+      const pending = new Promise<number>((resolve) => {
+        answer = (status = 204) => resolve(status);
+      });
+      api.mock.onPost(/\/Sessions\/Playing/).reply(async (request) => {
+        if (!request.url?.endsWith("/Stopped")) return [204];
+        const isFirst = first;
+        first = false;
+        const status = await pending;
+        return [isFirst ? status : 204];
+      });
+      await openPlayer();
+      mockParams.itemId = "item-2";
+      mockParams.playbackPosition = "";
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+      expect(stopReports()).toHaveLength(1);
+    });
+
+    afterEach(() => {
+      answer();
+      mockParams.itemId = "item-1";
+      mockParams.playbackPosition = String(RESUME_TICKS);
+      mockParams.mediaSourceId = "source-1";
+    });
+
+    test("saves locally while Start and progress wait", async () => {
+      await announcePlaying();
+      await tick(1200);
+      expect(mockSaveLocalProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ ItemId: "item-2" }),
+      );
+      expect(startReports()).toHaveLength(1);
+      expect(mockReportProgress).not.toHaveBeenCalled();
+
+      await act(async () => answer());
+      await waitFor(() => expect(mockReportProgress).toHaveBeenCalled());
+      expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
+        NEXT_RESUME_TICKS,
+      );
+    });
+
+    // Jellyfin clears what the device plays on any Stop, whichever session it
+    // names: sent after the next Start, the retry hid the running episode.
+    test("retries a failed Stop before the next episode's Start", async () => {
+      extraStopAttempts.push("session-item-1");
+      await act(async () => answer(500));
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+      const reports = api.mock.history.post
+        .filter((request) => request.url?.includes("/Sessions/Playing"))
+        .map((request) => [
+          request.url?.split("/").pop(),
+          JSON.parse(request.data).PlaySessionId,
+        ]);
+      expect(reports).toEqual([
+        ["Playing", "session-item-1"],
+        ["Stopped", "session-item-1"],
+        ["Stopped", "session-item-1"],
+        ["Playing", "session-item-2"],
+      ]);
+    });
+
+    test("cancels Start but sends the closing position once", async () => {
+      extraStopAttempts.push("session-item-2");
+      await announcePlaying();
+      await tick(1200);
+      await removePlayer();
+      await act(async () => answer());
+      expect(stopReports()).toHaveLength(2);
+      expect(stopReports()[1]).toMatchObject({
+        PlaySessionId: "session-item-2",
+        PositionTicks: 12_000_000_000,
+      });
+      expect(startReports()).toHaveLength(1);
+      expect(mockReportProgress).not.toHaveBeenCalled();
+    });
+
+    test("an Android background Stop does not wait for the previous episode's Stop", async () => {
+      extraStopAttempts.push("session-item-2");
+      stubReactNative({ OS: "android" });
+      try {
+        await announcePlaying();
+        await tick(1200);
+        AppState.currentState = "background";
+        await act(async () => mockSocketCommands.stopPlayback?.());
+        expect(
+          api.mock.history.post.find((request) =>
+            request.url?.endsWith("/Stopped"),
+          )?.signal?.aborted,
+        ).toBe(true);
+        expect(stopReports()[1]).toMatchObject({
+          PlaySessionId: "session-item-2",
+          PositionTicks: 12_000_000_000,
+        });
+        expect(startReports()).toHaveLength(1);
+      } finally {
+        stubReactNative();
+        AppState.currentState = "active";
+      }
+    });
+
+    test("cancels the old Start while a new source is still loading", async () => {
+      mockStreamHold.held = true;
+      mockParams.mediaSourceId = "source-2";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+        await act(async () => answer());
+        expect(startReports()).toHaveLength(1);
+        expect(stopReports()).toHaveLength(2);
+        expect(stopReports()[1].PositionTicks).toBe(NEXT_RESUME_TICKS);
+      } finally {
+        await act(async () => mockStreamHold.release?.());
+      }
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+    });
+  });
+
+  // The position is saved from an effect: the error MMKV throws on a full disk
+  // replaced the player with "Something went wrong", over a file that plays.
+  test("plays a download to the end of the session when the disk is too full to save its position", async () => {
+    mockDownloads = {
+      "item-1": {
+        item: { Id: "item-1", Type: "Episode", RunTimeTicks: RUNTIME_TICKS },
+      },
+    };
+    mockUpdateDownload.mockImplementation(() => {
+      throw new Error("MMKV.set(...): Failed to set value");
+    });
+    const { result } = await renderHook(() => usePlaybackManager(), {
+      wrapper: QueryWrapper,
+    });
+    mockSaveLocalProgress.mockImplementation((info) =>
+      result.current.saveLocalPlaybackProgress(info),
+    );
+    try {
+      await openPlayer();
+      await announcePlaying();
+      await tick(1200);
+
+      expect(mockUpdateDownload).toHaveBeenCalled();
+      expect(screen.getByTestId("mpv-view")).toBeTruthy();
+      expect(mockReportProgress).toHaveBeenLastCalledWith(
+        expect.objectContaining({ PositionTicks: 12_000_000_000 }),
+        expect.anything(),
+      );
+      await leavePlayer();
+      expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+    } finally {
+      mockDownloads = {};
+      mockUpdateDownload.mockReset();
+      mockSaveLocalProgress.mockReset();
+    }
+  });
+
+  test("closes the first session once when a network change replaces the API", async () => {
+    await openPlayer();
+    const store = getDefaultStore();
+    // Keep both clients on the same request history while the next stream loads.
+    mockStreamHold.held = true;
+    try {
+      await act(async () => store.set(apiAtom, new Proxy(api, {})));
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      expect(startReports()).toHaveLength(1);
+      expect(stopReports()[0].PlaySessionId).toBe(
+        JSON.parse(startReports()[0].data).PlaySessionId,
+      );
+    } finally {
+      await screen.unmount();
+      store.set(apiAtom, api);
+      mockStreamHold.release?.();
+    }
+  });
+
+  const holdStart = (stopStatus: () => number) => {
+    let answer!: () => void;
+    api.mock.onPost(/\/Sessions\/Playing/).reply((request) => {
+      if (request.url?.endsWith("/Stopped")) return [stopStatus()];
+      return new Promise((resolve) => {
+        answer = () => resolve([204]);
+      });
+    });
+    return () => answer();
+  };
+
+  test("unmount retries a failed Stop queued behind Start at the same position", async () => {
+    extraStopAttempts.push("session-item-1");
+    let attempts = 0;
+    const answer = holdStart(() => (++attempts === 1 ? 500 : 204));
+    await openPlayer();
+    await tick(1200);
+    await removePlayer();
+    await screen.unmount();
+    expect(stopReports()).toHaveLength(0);
+    await act(async () => answer());
+    const expected = expect.objectContaining({
+      PlaySessionId: "session-item-1",
+      PositionTicks: 12_000_000_000,
+    });
+    expect(stopReports()).toEqual([expected, expected]);
+  });
+
+  test("an immediate Stop waits for a Start already on the wire", async () => {
+    const answer = holdStart(() => 204);
+    await openPlayer();
+    try {
+      await announcePlaying();
+      expect(mockReportProgress).not.toHaveBeenCalled();
+      await removePlayer();
+      expect(stopReports()).toHaveLength(0);
+    } finally {
+      answer();
+    }
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
   });
 
   // Jellyfin clears the resume point of an item stopped below its minimum
@@ -536,6 +897,50 @@ describe("direct player stop report", () => {
       mockRepeat.mock.invocationCallOrder[0],
     );
     expect(mockPreventRemove.held).toBe(false);
+  });
+
+  // A remote Stop, then a film that came in before the page could close.
+  test("keeps no controls under the next film", async () => {
+    await openPlayer();
+    expect(screen.getByTestId("controls")).toBeTruthy();
+    await act(async () => mockSocketCommands.stopPlayback?.());
+    mockRouter.setParams.mockClear();
+    mockIsFocused = false;
+    await removePlayer();
+
+    expect(screen.queryByTestId("controls")).toBeNull();
+    // Its position does not go to the film now on top.
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
+  });
+
+  // What the router does with the two pages is in playerPage.test.tsx.
+  test("stops where it is, once, for a play from another client that takes its place", async () => {
+    await openPlayer();
+    await tick(1_200);
+    await act(async () => openPlayerPage({ itemId: "item-2", offline: false }));
+
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    expect(stopReports()[0]).toMatchObject({
+      ItemId: "item-1",
+      PositionTicks: 1_200 * JELLYFIN_TICKS_PER_SECOND,
+    });
+    expect(restartParam("itemId")).toBe("item-2");
+    // The old decoder is gone before the next page mounts, and nothing holds
+    // the page back.
+    expect(mockPlayer.destroy.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRouter.replace.mock.invocationCallOrder[0],
+    );
+    expect(mockPreventRemove.held).toBe(false);
+    expect(mockSocketCommands.hasStopped?.()).toBe(true);
+  });
+
+  test("leaves its place to no play once a remote Stop ended it", async () => {
+    await openPlayer();
+    await act(async () => mockSocketCommands.stopPlayback?.());
+    await act(async () => openPlayerPage({ itemId: "item-2", offline: false }));
+
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
   });
 
   // The view ticks as soon as the duration is known. Before the renderer
@@ -570,6 +975,7 @@ describe("direct player stop report", () => {
     expect(mockReportProgress).toHaveBeenCalledTimes(1);
     expect(mockReportProgress).toHaveBeenCalledWith(
       expect.objectContaining({ PositionTicks: RESUME_TICKS }),
+      expect.any(AbortSignal),
     );
   });
 
@@ -721,7 +1127,7 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.isLive).toBe(true);
   });
 
-  /** MPV announcing the file's tracks, which the first seek waits for. */
+  /** MPV announcing the file's tracks. */
   const announceTracks = () =>
     act(async () => {
       mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
@@ -729,11 +1135,30 @@ describe("direct player stop report", () => {
       >[0]);
     });
 
-  test("takes an episode to the route's position once its tracks are in", async () => {
+  // The page also sought there once the tracks were in. On Android that seek
+  // goes to a keyframe, so it cut short the exact start and the episode
+  // resumed seconds, or minutes, early (#2457).
+  test("starts an episode at the route's position, with no second seek there", async () => {
     await openPlayer();
     await announceTracks();
 
-    expect(mockPlayer.seekTo).toHaveBeenCalledWith(RESUME_TICKS / 10_000_000);
+    expect(mockPlayerProps?.source?.startPosition).toBe(
+      RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
+    );
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
+  // mpv ticks at the start position once it knows the duration, and says it
+  // plays, while it still decodes to that position: seconds of black screen.
+  test("keeps the loader until the player is done loading", async () => {
+    await openPlayer();
+    await announceLoading(true);
+    await announcePlaying();
+    await tick(RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND);
+    expect(mockControlsProps?.isBuffering).toBe(true);
+
+    await announceLoading(false);
+    expect(mockControlsProps?.isBuffering).toBe(false);
   });
 
   test.each(["TvChannel", "Program"])(
@@ -808,6 +1233,215 @@ describe("direct player stop report", () => {
     expect(liveStreamReleases()).toEqual(["live-1"]);
   });
 
+  test.each(["incomplete", "declined"])(
+    "no alert for a stream response that arrives %s after backgrounding",
+    async (failure) => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      mockStreamHold.held = true;
+      try {
+        await render(<DirectPlayerPage />);
+        await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+        mockStreamHold.failure =
+          failure === "incomplete"
+            ? failure
+            : markExpectedError(new Error("NoCompatibleStream"));
+        AppState.currentState = "background";
+        await act(async () => mockStreamHold.release?.());
+        await screen.findByText("player.error");
+        expect(alert).not.toHaveBeenCalled();
+      } finally {
+        mockStreamHold.failure = undefined;
+      }
+    },
+  );
+
+  const failDecoder = () =>
+    act(async () =>
+      mockPlayerProps?.onError?.({
+        nativeEvent: { error: "decode failed" },
+      } as Parameters<NonNullable<MpvPlayerViewProps["onError"]>>[0]),
+    );
+
+  test("shows a foreground decoder failure before the replacement stream starts", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await openPlayer();
+    await announcePlaying();
+    mockParams.bitrateValue = "8000000";
+    try {
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(mockPlayerMounts).toBe(2));
+      await failDecoder();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("player.error")).toBeTruthy();
+    } finally {
+      mockParams.bitrateValue = "";
+    }
+  });
+
+  test("a decoder failure before playback in PiP leaves a way out on return", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await openPlayer();
+    AppState.currentState = "background";
+    await failDecoder();
+    expect(alert).not.toHaveBeenCalled();
+    AppState.currentState = "active";
+    expect(screen.getByText("player.error")).toBeTruthy();
+    expect(screen.getByLabelText("common.close")).toBeTruthy();
+    mockParams.bitrateValue = "8000000";
+    try {
+      await screen.rerender(<DirectPlayerPage />);
+      await screen.findByTestId("mpv-view");
+      expect(screen.queryByText("player.error")).toBeNull();
+    } finally {
+      mockParams.bitrateValue = "";
+    }
+  });
+
+  test("automatic subtitles after a mute cannot replace the route while inactive", async () => {
+    const state = AppState.currentState;
+    try {
+      mockMediaStreams = [
+        { Type: "Subtitle", Index: 3, DeliveryMethod: "Encode" },
+      ];
+      await openPlayer();
+      AppState.currentState = "inactive";
+      await act(async () => mockAutoSelect(3));
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(mockPlayer.destroy).not.toHaveBeenCalled();
+    } finally {
+      AppState.currentState = state;
+      mockMediaStreams = [];
+    }
+  });
+
+  test("a remote seek in PiP reaches the decoder in seconds", async () => {
+    await openPlayer();
+    const state = AppState.currentState;
+    try {
+      AppState.currentState = "background";
+      await act(async () => mockSocketCommands.seekPlayback?.(600_000_000));
+      expect(mockPlayer.seekTo).toHaveBeenCalledWith(60);
+    } finally {
+      AppState.currentState = state;
+    }
+  });
+
+  test.each([
+    { command: "Rewind", channel: false, to: 1185 },
+    { command: "FastForward", channel: false, to: 1220 },
+    { command: "Rewind", channel: true, to: null },
+    { command: "FastForward", channel: true, to: null },
+  ])(
+    "a remote $command skips by the user's setting, and leaves a channel alone (channel: $channel)",
+    async ({ command, channel, to }) => {
+      if (channel)
+        api.mock.onGet(/\/Items\/item-1/).reply(200, {
+          Id: "item-1",
+          Type: "TvChannel",
+          UserData: {},
+        });
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockPlayer.seekTo.mockClear();
+      try {
+        await openPlayer();
+        await tick(1200);
+        await act(async () =>
+          command === "Rewind"
+            ? mockSocketCommands.rewindPlayback?.()
+            : mockSocketCommands.fastForwardPlayback?.(),
+        );
+        expect(mockPlayer.seekTo.mock.calls).toEqual(to === null ? [] : [[to]]);
+      } finally {
+        for (const key of ["forwardSkipTime", "rewindSkipTime"])
+          delete (mockSettings as Record<string, unknown>)[key];
+      }
+    },
+  );
+
+  // The debounced mute can fire while a stopped page is still up: the route it
+  // replaced was no longer the player's, and the stopped film came back.
+  test("automatic subtitles after a remote Stop ask for no new stream", async () => {
+    mockMediaStreams = [
+      { Type: "Subtitle", Index: 3, DeliveryMethod: "Encode" },
+    ];
+    try {
+      await openPlayer();
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockAutoSelect(3));
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    } finally {
+      mockMediaStreams = [];
+    }
+  });
+
+  // The position only moves with the player's next tick: three presses in a
+  // row all asked for the same place.
+  test("remote skips faster than the player's ticks each move the video further", async () => {
+    Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+    mockPlayer.seekTo.mockClear();
+    try {
+      await openPlayer();
+      await tick(1200);
+      await act(async () => mockSocketCommands.fastForwardPlayback?.());
+      await act(async () => mockSocketCommands.fastForwardPlayback?.());
+      await act(async () => mockSocketCommands.rewindPlayback?.());
+      expect(mockPlayer.seekTo.mock.calls.flat()).toEqual([1220, 1240, 1225]);
+    } finally {
+      for (const key of ["forwardSkipTime", "rewindSkipTime"])
+        delete (mockSettings as Record<string, unknown>)[key];
+    }
+  });
+
+  // The player stops at the end of the film, so a skip has to start there.
+  test.each([
+    { runtime: 1800, to: 1785 },
+    { runtime: null, to: 1980 },
+  ])(
+    "a remote Rewind after a Seek past the end starts from the end when it is known (runtime: $runtime)",
+    async ({ runtime, to }) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "Movie",
+        RunTimeTicks: runtime && runtime * 10_000_000,
+        UserData: {},
+      });
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockPlayer.seekTo.mockClear();
+      try {
+        await openPlayer();
+        await tick(1200);
+        await act(async () =>
+          mockSocketCommands.seekPlayback?.(19_950_000_000),
+        );
+        await act(async () => mockSocketCommands.rewindPlayback?.());
+        expect(mockPlayer.seekTo.mock.calls.flat()).toEqual([1995, to]);
+      } finally {
+        for (const key of ["forwardSkipTime", "rewindSkipTime"])
+          delete (mockSettings as Record<string, unknown>)[key];
+      }
+    },
+  );
+
+  test.each(["inactive", "background"] as const)(
+    "a Stop while %s retires the socket hold without updating the route",
+    async (appState) => {
+      await openPlayer();
+      expect(mockSocketCommands.isPlaybackStopped).toBe(false);
+      mockRouter.setParams.mockClear();
+      const state = AppState.currentState;
+      try {
+        AppState.currentState = appState;
+        await act(async () => mockSocketCommands.stopPlayback?.());
+        expect(mockSocketCommands.isPlaybackStopped).toBe(true);
+        expect(mockRouter.setParams).not.toHaveBeenCalled();
+      } finally {
+        AppState.currentState = state;
+      }
+    },
+  );
+
   // A remote Stop goes back only when there is a screen to go back to, and
   // the page stays up otherwise: the channel's tuner stayed held until the
   // user left it, once the stop report no longer named the stream.
@@ -865,6 +1499,152 @@ describe("direct player stop report", () => {
     }
   });
 
+  describe("on an Android phone, in picture in picture", () => {
+    beforeEach(() => stubReactNative({ OS: "android" }));
+    afterEach(() => stubReactNative());
+
+    const enterPictureInPicture = async (isActive = true) => {
+      await act(async () => {
+        mockPlayerProps?.onPictureInPictureChange?.({
+          nativeEvent: { isActive },
+        } as Parameters<
+          NonNullable<MpvPlayerViewProps["onPictureInPictureChange"]>
+        >[0]);
+      });
+    };
+
+    // Android suspends the report timeout while the activity is paused.
+    test.each(["Start", "progress"])(
+      "a background Stop cancels an unanswered %s before reporting the final position",
+      async (kind) => {
+        let answer!: () => void;
+        const pending = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        let signal: Pick<AbortSignal, "aborted"> | undefined;
+        let cancelledBeforeStop: boolean | undefined;
+        api.mock.onPost(/\/Sessions\/Playing/).reply(async (request) => {
+          if (request.url?.endsWith("/Stopped")) {
+            cancelledBeforeStop = signal?.aborted;
+          } else if (kind === "Start") {
+            signal = request.signal;
+            await pending;
+          }
+          return [204];
+        });
+        if (kind === "progress") {
+          mockReportProgress.mockImplementationOnce((_, given) => {
+            signal = given;
+            return pending;
+          });
+        }
+        const state = AppState.currentState;
+        try {
+          await openPlayer();
+          await announcePlaying();
+          await tick(1200);
+          expect(signal?.aborted).toBe(false);
+          AppState.currentState = "background";
+          await act(async () => mockSocketCommands.stopPlayback?.());
+          expect(mockPlayer.destroy).toHaveBeenCalled();
+          expect(stopReports()).toEqual([
+            expect.objectContaining({ PositionTicks: 12_000_000_000 }),
+          ]);
+          expect(cancelledBeforeStop).toBe(true);
+        } finally {
+          AppState.currentState = state;
+          await act(async () => answer());
+        }
+      },
+    );
+
+    // Nothing else closes the window there: a remote Stop left it up with
+    // the last frame once the player was gone.
+    test("takes the app out of the window before a remote Stop frees MPV", async () => {
+      await openPlayer();
+      await enterPictureInPicture();
+
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+      expect(
+        mockPlayer.stopPictureInPicture.mock.invocationCallOrder[0],
+      ).toBeLessThan(mockPlayer.destroy.mock.invocationCallOrder[0]);
+    });
+
+    // Leaving the route stops the player again, and the native side no longer
+    // reports the window closed once asked to close it.
+    test("closes the window once when the page's removal stops the player again", async () => {
+      await openPlayer();
+      await enterPictureInPicture();
+
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+    });
+
+    // The window opens before its event crosses to JS, and a Stop handled in
+    // between left it up. Native knows, and moves nothing without a window.
+    test("closes a window whose event has not arrived yet, and ignores that event", async () => {
+      await openPlayer();
+
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+      expect(mockPlayer.destroy).toHaveBeenCalled();
+
+      // Native no longer watches the window: nothing would undo this one.
+      await enterPictureInPicture();
+      expect(mockPipMode).toBe(false);
+    });
+
+    // The alert waits for the viewer, as React Native's own did on Android
+    // before the background guard: once playing, nothing else says why the
+    // window froze.
+    test("says on return that the stream failed in the window", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await openPlayer();
+      await announcePlaying();
+      await enterPictureInPicture();
+      AppState.currentState = "background";
+      await failDecoder();
+      expect(alert).not.toHaveBeenCalled();
+
+      AppState.currentState = "active";
+      await act(async () => emitAppState("active"));
+      await act(async () => emitAppState("active"));
+
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert).toHaveBeenCalledWith(
+        "player.error",
+        "player.an_error_occurred_while_playing_the_video",
+      );
+    });
+
+    test("keeps quiet on return about a failed stream already replaced", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await openPlayer();
+      await announcePlaying();
+      await enterPictureInPicture();
+      AppState.currentState = "background";
+      await failDecoder();
+      mockParams.bitrateValue = "8000000";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockPlayerMounts).toBe(2));
+
+        AppState.currentState = "active";
+        await act(async () => emitAppState("active"));
+
+        expect(alert).not.toHaveBeenCalled();
+      } finally {
+        mockParams.bitrateValue = "";
+      }
+    });
+  });
+
   describe("on TV, where the controls re-negotiate the stream through the page", () => {
     beforeEach(() => stubReactNative({ isTV: true }));
     afterEach(() => stubReactNative());
@@ -890,6 +1670,54 @@ describe("direct player stop report", () => {
       await act(async () => mockControlsProps?.onAudioIndexChange?.(2));
 
       expect(restartPosition()).toBe(String(RESUME_TICKS));
+    });
+
+    test("keeps the source on a route writeback and resumes there after a subtitle refresh", async () => {
+      const streamModule = jest.requireMock<
+        typeof import("@/utils/jellyfin/media/getStreamUrl")
+      >("@/utils/jellyfin/media/getStreamUrl");
+      const getStreamUrl = jest.spyOn(streamModule, "getStreamUrl");
+      await openPlayer();
+      await announceTracks();
+      const source = mockPlayerProps?.source;
+      expect(source?.startPosition).toBe(1158);
+
+      await tick(1200);
+      const written = mockRouter.setParams.mock.calls.at(-1)?.[0];
+      expect(written).toEqual({ playbackPosition: "12000000000" });
+      mockParams.playbackPosition = written.playbackPosition;
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        expect(mockPlayerProps?.source).toBe(source);
+        expect(getStreamUrl).toHaveBeenCalledTimes(1);
+
+        mockStreamHold.held = true;
+        let refreshing: Promise<unknown> | undefined;
+        await act(async () => {
+          refreshing = mockControlsProps?.onRefreshSubtitleTracks?.();
+        });
+        expect(screen.queryByTestId("mpv-view")).toBeNull();
+        await act(async () => {
+          mockStreamHold.release?.();
+          await refreshing;
+        });
+        expect(mockPlayerMounts).toBe(2);
+        expect(mockPlayerProps?.source?.startPosition).toBe(1200);
+        expect(getStreamUrl.mock.calls[1][0].startTimeTicks).toBe(
+          12_000_000_000,
+        );
+        await announceTracks();
+        expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+        await waitFor(() => expect(startReports()).toHaveLength(2));
+        expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
+          12_000_000_000,
+        );
+        await tick(0);
+        await leavePlayer();
+        expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+      } finally {
+        mockParams.playbackPosition = String(RESUME_TICKS);
+      }
     });
 
     // The server counts one reference per negotiation, and a shared channel
@@ -951,6 +1779,480 @@ describe("direct player stop report", () => {
 
       expect(restartPosition()).toBe("12000000000");
     });
+  });
+
+  // The phone menu took the position from the route, which is where the video
+  // was launched for the first 30 s: a change at 11 s of a video started from
+  // the beginning asked the server for 0 again.
+  describe("on a phone, where the menu re-negotiates the stream", () => {
+    beforeEach(() => {
+      // The phone controls show their real playback menu here.
+      const phoneControls = jest.requireMock<{
+        Controls: (props: ControlsProps) => React.ReactNode;
+      }>("@/components/video-player/controls/Controls");
+      jest.spyOn(phoneControls, "Controls").mockImplementation((props) => {
+        mockControlsProps = props;
+        return <DropdownView />;
+      });
+      mockSettings.subtitleSize = 1;
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      mockMediaStreams = [
+        { Type: "Audio", Index: 1, Codec: "aac", DisplayTitle: "English" },
+        { Type: "Audio", Index: 2, Codec: "aac", DisplayTitle: "French" },
+        {
+          Type: "Subtitle",
+          Index: 3,
+          Codec: "PGSSUB",
+          DeliveryMethod: "Encode",
+          IsTextSubtitleStream: false,
+          DisplayTitle: "Burned in",
+        },
+      ];
+    });
+
+    afterEach(() => {
+      mockPhoneMenuGroups = [];
+      delete mockSettings.subtitleSize;
+      mockParams.playbackPosition = String(RESUME_TICKS);
+      mockParams.bitrateValue = "";
+    });
+
+    /** Opens the player and has mpv list the tracks the menu offers. */
+    const openWithMenu = async () => {
+      await openPlayer();
+      await act(async () => {
+        mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onTracksReady"]>
+        >[0]);
+      });
+    };
+
+    const pickInMenu = async (section: string, value: string) => {
+      const option = mockPhoneMenuGroups
+        .find((group) => group.title === `player.menu.${section}`)
+        ?.options.find((o) => "value" in o && o.value === value);
+      if (!option || !("onPress" in option))
+        throw new Error(`no ${value} row in ${section}`);
+      await act(async () => option.onPress?.());
+    };
+
+    describe.each([
+      ["quality", "quality", "4000000"],
+      ["transcoded audio track", "audio", "2"],
+      ["burned in subtitle", "subtitles", "3"],
+    ])("a %s change", (_change, section, value) => {
+      test.each([
+        ["the beginning", 0, 11],
+        ["the middle", RESUME_TICKS, 1200],
+      ])(
+        "restarts where playback is in a video started from %s",
+        async (_start, startTicks, seconds) => {
+          mockParams.playbackPosition = String(startTicks);
+          await openWithMenu();
+          await tick(seconds);
+          await pickInMenu(section, value);
+
+          expect(restartPosition()).toBe(
+            String(seconds * JELLYFIN_TICKS_PER_SECOND),
+          );
+        },
+      );
+
+      test("restarts from the start position before MPV has a position", async () => {
+        await openWithMenu();
+        await tick(0);
+        await pickInMenu(section, value);
+
+        expect(restartPosition()).toBe(String(RESUME_TICKS));
+      });
+    });
+
+    test("restarts where a paused video stands", async () => {
+      await openWithMenu();
+      await tick(1200);
+      await act(async () => {
+        await mockPlayerProps?.onPlaybackStateChange?.({
+          nativeEvent: { isPaused: true, isPlaying: false },
+        } as Parameters<
+          NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+        >[0]);
+      });
+      await pickInMenu("quality", "4000000");
+
+      expect(restartPosition()).toBe("12000000000");
+    });
+
+    // The scrubber moves the position itself, before MPV reports it.
+    test("restarts where the scrubber was just dropped", async () => {
+      await openWithMenu();
+      await tick(1200);
+      await act(async () => {
+        mockControlsProps?.progress.set(600_000);
+        mockControlsProps?.seek(600_000);
+      });
+      await pickInMenu("quality", "4000000");
+
+      expect(restartPosition()).toBe("6000000000");
+    });
+
+    /** Follows the route the menu asked for: a new page, a new MPV. */
+    const followRestart = async () => {
+      mockParams.playbackPosition = restartPosition() ?? "";
+      mockParams.bitrateValue = restartParam("bitrateValue") ?? "";
+      mockRouter.replace.mockClear();
+      await screen.unmount();
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      extraStopAttempts.push(stopReports()[0].PlaySessionId);
+      await render(<DirectPlayerPage />);
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+    };
+
+    test("keeps the position through two changes in a row", async () => {
+      mockParams.playbackPosition = "0";
+      await openWithMenu();
+      await tick(11);
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+      await pickInMenu("quality", "8000000");
+
+      expect(restartPosition()).toBe("110000000");
+    });
+
+    // A channel has no position to come back to: it rejoins the live edge.
+    test("rejoins live television at the live edge", async () => {
+      api.mock
+        .onGet(/\/Items\/item-1/)
+        .reply(200, { Id: "item-1", Type: "TvChannel" });
+      mockParams.playbackPosition = "";
+      await openWithMenu();
+      await tick(45);
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+
+      expect(mockPlayerProps?.source?.startPosition ?? 0).toBe(0);
+    });
+  });
+
+  // A server that names tracks from the file name (AIOStreams serving a debrid
+  // link) lists one audio stream for a MULTi release; mpv finds them all once
+  // the file is open.
+  describe("on TV, when mpv finds audio tracks the server does not list", () => {
+    beforeEach(() => {
+      stubReactNative({ isTV: true });
+      mockMediaStreams = [
+        { Type: "Video", Index: 0 },
+        { Type: "Audio", Index: 1, Language: "fre" },
+      ] as MediaStream[];
+      mockAudioTracks = [
+        { id: 1, lang: "fre" },
+        { id: 2, lang: "eng" },
+      ];
+    });
+    afterEach(() => stubReactNative());
+
+    /** What the native view sends once mpv has read the file's track list. */
+    const tracksReady = async () => {
+      await act(async () => {
+        mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onTracksReady"]>
+        >[0]);
+      });
+      await waitFor(() => expect(mockPlayer.getAudioTracks).toHaveBeenCalled());
+    };
+
+    test("switches mpv to a track only it found and hands its language to the automatic subtitle, without a reload", async () => {
+      await openPlayer();
+      await tracksReady();
+      await waitFor(() => expect(mockAutoSubtitle?.audioLanguage).toBe("fre"));
+
+      await act(async () =>
+        mockControlsProps?.onAudioIndexChange?.(PLAYER_AUDIO_INDEX_BASE + 1),
+      );
+
+      expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      await waitFor(() => expect(mockAutoSubtitle?.audioLanguage).toBe("eng"));
+    });
+
+    // The route carries English, which is in no list until mpv answers: the
+    // automatic subtitle would take the server's default, French, for it.
+    describe("and the route carries one of them", () => {
+      const list = mockPlayer.getAudioTracks.getMockImplementation();
+      beforeEach(() => {
+        mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      });
+      afterEach(() => {
+        mockParams.audioIndex = "";
+        mockPlayer.getAudioTracks.mockImplementation(list);
+      });
+
+      test("holds the automatic subtitle of a mute until mpv lists it", async () => {
+        const found = mockAudioTracks;
+        mockAudioTracks = [];
+        await openPlayer();
+        await tracksReady();
+        expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(true);
+
+        mockAudioTracks = found;
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+        );
+        expect(mockAutoSubtitle?.audioLanguage).toBe("eng");
+      });
+
+      // mpv then plays the server's default.
+      test("lets the automatic subtitle act when mpv fails to list them", async () => {
+        mockPlayer.getAudioTracks.mockImplementation(async () => {
+          throw new Error("no list");
+        });
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+        );
+        expect(mockAutoSubtitle?.audioLanguage).toBe("fre");
+      });
+    });
+
+    // The route's index comes from the stream's own list, which can hold more
+    // than the item's. Only a track the server never listed is kept from it.
+    test.each([
+      ["a track only the stream lists", 2, 2],
+      [
+        "no track for one only mpv found",
+        PLAYER_AUDIO_INDEX_BASE + 1,
+        undefined,
+      ],
+    ])("asks the server for %s", async (_, routed, asked) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "Movie",
+        RunTimeTicks: RUNTIME_TICKS,
+        MediaSources: [
+          {
+            Id: "source-1",
+            MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }],
+          },
+        ],
+      });
+      mockAskedAudio.length = 0;
+      mockParams.audioIndex = String(routed);
+      try {
+        await openPlayer();
+
+        expect(mockAskedAudio).toEqual([asked]);
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // A ready event names no stream: one left over from the previous stream
+    // can come in before the new file is open, when mpv lists no track yet.
+    test("reads mpv's audio tracks again on each ready event", async () => {
+      const found = mockAudioTracks;
+      mockAudioTracks = [];
+      await openPlayer();
+      await tracksReady();
+      mockAudioTracks = found;
+      await tracksReady();
+      // The controls are handed the row, so it can be picked from the menu.
+      const english = await waitFor(() => {
+        const row = mockControlsProps?.mediaSource?.MediaStreams?.find(
+          (s) => s.Type === "Audio" && s.Language === "eng",
+        );
+        expect(row?.Index).toBeDefined();
+        return row?.Index as number;
+      });
+
+      await act(async () => mockControlsProps?.onAudioIndexChange?.(english));
+
+      expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    // A transcode carries only the track the server encoded into it.
+    test("falls back to the server's default audio when a transcode cannot carry a track only mpv found", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        expect(mockControlsProps).not.toBeNull();
+        expect(mockControlsProps?.audioIndex).toBeUndefined();
+        expect(mockPlayer.setAudioTrack).not.toHaveBeenCalled();
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // A subtitle or bitrate change re-opens the route with the selection; the
+    // server was asked without it, so mpv starts on its first track.
+    test("puts mpv back on a track only it found when the route carries it", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // The server lists English since the route was written (it probed the
+    // file meanwhile): the track the route carries is the file's second, which
+    // the new list gives English's own index, whether the list still misses a
+    // track or names them all. The route takes it too, for the controls that
+    // read it.
+    test.each([
+      [
+        "misses one",
+        [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ],
+      ],
+      [
+        "names them all",
+        [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+          { Type: "Audio", Index: 3, Language: "ger" },
+        ],
+      ],
+    ])(
+      "follows a track the route carries onto the row the server now lists it under, when its list %s",
+      async (_, audio) => {
+        mockMediaStreams = [
+          { Type: "Video", Index: 0 },
+          ...audio,
+        ] as MediaStream[];
+        mockAudioTracks = [
+          { id: 1, lang: "fre" },
+          { id: 2, lang: "eng" },
+          { id: 3, lang: "ger" },
+        ];
+        mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+        try {
+          await openPlayer();
+          await tracksReady();
+
+          await waitFor(() =>
+            expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+          );
+          expect(mockControlsProps?.audioIndex).toBe(2);
+          expect(mockRouter.setParams).toHaveBeenCalledWith({
+            audioIndex: "2",
+          });
+        } finally {
+          mockParams.audioIndex = "";
+        }
+      },
+    );
+
+    // The first tracksReady comes as the file opens; at FILE_LOADED mpv then
+    // goes back to the stream's initial track, the server's default, and
+    // announces the tracks again, as many as before.
+    test("puts mpv back on a track the route carries once the loaded file resets its track", async () => {
+      mockMediaStreams = [
+        { Type: "Video", Index: 0 },
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ] as MediaStream[];
+      mockAudioTracks = [
+        { id: 1, lang: "fre" },
+        { id: 2, lang: "eng" },
+        { id: 3, lang: "ger" },
+      ];
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      try {
+        await openPlayer();
+        await tracksReady();
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+        mockPlayer.setAudioTrack.mockClear();
+
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    // A switch mpv refuses is the player's to report: the effect that asked
+    // for it leaves no rejection unhandled, which Jest fails the test on.
+    test("leaves no unhandled rejection when mpv refuses to go back to a track only it found", async () => {
+      mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+      mockPlayer.setAudioTrack.mockRejectedValueOnce(new Error("refused"));
+      try {
+        await openPlayer();
+        await tracksReady();
+
+        await waitFor(() =>
+          expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2),
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+
+    test("stops reporting the listed audio index once mpv plays a track only it found", async () => {
+      mockParams.audioIndex = "1";
+      try {
+        await openPlayer();
+        await tracksReady();
+        await announcePlaying();
+        expect(mockReportProgress.mock.lastCall?.[0]).toHaveProperty(
+          "AudioStreamIndex",
+          1,
+        );
+
+        await act(async () =>
+          mockControlsProps?.onAudioIndexChange?.(PLAYER_AUDIO_INDEX_BASE + 1),
+        );
+        expect(mockPlayer.setAudioTrack).toHaveBeenCalledWith(2);
+        await announcePlaying();
+
+        expect(mockReportProgress.mock.lastCall?.[0]).toHaveProperty(
+          "AudioStreamIndex",
+          undefined,
+        );
+      } finally {
+        mockParams.audioIndex = "";
+      }
+    });
+  });
+
+  // The phone's controls re-negotiate from the route (VideoContext), so the
+  // route has to drop a track a transcode cannot carry, or a later direct
+  // stream would put mpv back on it.
+  test("clears an mpv-only audio index from the route when a transcode plays the server's default", async () => {
+    mockMediaStreams = [
+      { Type: "Video", Index: 0 },
+      { Type: "Audio", Index: 1, Language: "fre" },
+    ] as MediaStream[];
+    mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    try {
+      await openPlayer();
+
+      await waitFor(() =>
+        expect(mockRouter.setParams).toHaveBeenCalledWith({ audioIndex: "" }),
+      );
+    } finally {
+      mockParams.audioIndex = "";
+    }
   });
 
   describe("on TV, with subtitles saved on the TV", () => {
@@ -1352,6 +2654,18 @@ describe("direct player stop report", () => {
     }
   });
 
+  test("remote commands see a pause before the player renders again", async () => {
+    await openPlayer();
+    await announcePlaying();
+    const { isPlaying, togglePlay } = mockSocketCommands;
+    expect(isPlaying?.()).toBe(true);
+    await act(async () => {
+      const pause = togglePlay?.();
+      expect(isPlaying?.()).toBe(false);
+      await pause;
+    });
+  });
+
   // The synchronous read is a round trip to the audio server on iOS, which
   // can hold the JS thread for seconds in the middle of playback.
   test("reads the volume off the JS thread for a remote volume step", async () => {
@@ -1451,12 +2765,28 @@ describe("direct player subtitles", () => {
     await waitFor(() => expect(mockPlayer.disableSubtitles).toHaveBeenCalled());
     expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
   });
+
+  // mpv is not asked for the audio tracks of a download: nothing to wait for,
+  // even when the route carries a track only mpv found in the stream.
+  test("lets the automatic subtitle act on a download", async () => {
+    mockParams.audioIndex = String(PLAYER_AUDIO_INDEX_BASE + 1);
+    try {
+      await openWithTracks();
+
+      await waitFor(() =>
+        expect(mockAutoSubtitle?.awaitsAudioLanguage).toBe(false),
+      );
+    } finally {
+      mockParams.audioIndex = "";
+    }
+  });
 });
 
 describe("direct player quality", () => {
   beforeEach(() => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockAskedBitrates.length = 0;
+    mockAskedOriginals.length = 0;
     api.mock.reset();
     api.mock.onGet(/\/Items\/item-1/).reply(200, {
       Id: "item-1",
@@ -1471,6 +2801,7 @@ describe("direct player quality", () => {
     await waitFor(() => expect(stopReports()).toHaveLength(1));
     mockParams.bitrateValue = "";
     delete mockSettings.defaultBitrate;
+    delete mockSettings.neverTranscodeAtMax;
     jest.restoreAllMocks();
   });
 
@@ -1516,6 +2847,61 @@ describe("direct player quality", () => {
     await openPlayer();
 
     expect(mockAskedBitrates).toEqual([8_000_000]);
+  });
+
+  // A route with no quality is a Play command from another client or a SyncPlay
+  // group; the next episode's carries the one playing.
+  test.each([
+    ["max", undefined, true],
+    ["", { key: "Max" }, true],
+    ["auto", undefined, false],
+    ["8000000", undefined, false],
+  ] as const)(
+    "never transcoding at Max, a route of '%s' forces the original file: %#",
+    async (route, defaultBitrate, forced) => {
+      mockSettings.neverTranscodeAtMax = true;
+      if (defaultBitrate) mockSettings.defaultBitrate = defaultBitrate;
+      mockParams.bitrateValue = route;
+
+      await openPlayer();
+
+      expect(mockAskedOriginals).toEqual([forced]);
+    },
+  );
+
+  test("asks for a transcode at Max while the setting is off", async () => {
+    mockParams.bitrateValue = "max";
+
+    await openPlayer();
+
+    expect(mockAskedOriginals).toEqual([false]);
+  });
+
+  test.each(["", "max"])(
+    "never transcoding at Max leaves live television alone, route '%s'",
+    async (route) => {
+      mockSettings.neverTranscodeAtMax = true;
+      mockParams.bitrateValue = route;
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "TvChannel",
+      });
+
+      await openPlayer();
+
+      expect(mockAskedOriginals).toEqual([false]);
+    },
+  );
+
+  // The settings can change under a playback: the admin's come from the server.
+  test("a setting turned on during playback leaves the stream alone", async () => {
+    mockParams.bitrateValue = "max";
+    await openPlayer();
+
+    mockSettings.neverTranscodeAtMax = true;
+    await screen.rerender(<DirectPlayerPage />);
+
+    expect(mockAskedOriginals).toEqual([false]);
   });
 
   // A Play command from another client opens a channel with no quality: it
@@ -1863,7 +3249,7 @@ describe("a player left while its stream is negotiated", () => {
   test("closes the live stream that comes back after it", async () => {
     await render(<DirectPlayerPage />);
     await waitFor(() => expect(mockStreamHold.release).toBeDefined());
-    screen.unmount();
+    await screen.unmount();
 
     await act(async () => mockStreamHold.release?.());
 
@@ -1875,5 +3261,133 @@ describe("a player left while its stream is negotiated", () => {
       ),
     );
     expect(startReports()).toHaveLength(0);
+  });
+});
+
+// A forced original leaves out what it cannot draw: the stream lists subtitle
+// 3 of the item's source, not 2, the French one the route picks.
+describe("direct player, a pick the stream does not list", () => {
+  const subtitle = (Index: number, Language: string): MediaStream => ({
+    Type: "Subtitle",
+    Index,
+    Language,
+    Codec: "subrip",
+    DeliveryMethod: "Embed",
+  });
+
+  beforeEach(() => {
+    stubReactNative({ isTV: true });
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockRouter.replace.mockClear();
+    mockParams.subtitleIndex = "2";
+    mockParams.bitrateValue = "max";
+    mockSettings.neverTranscodeAtMax = true;
+    mockMediaStreams = [subtitle(3, "eng")];
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Movie",
+      RunTimeTicks: RUNTIME_TICKS,
+      MediaSources: [
+        {
+          Id: "source-1",
+          MediaStreams: [subtitle(2, "fre"), subtitle(3, "eng")],
+        },
+      ],
+    });
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    await screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    stubReactNative();
+    mockParams.subtitleIndex = "";
+    mockParams.bitrateValue = "";
+    mockMediaStreams = [];
+    mockNextItem = null;
+    mockRealAutoSubtitles = false;
+    mockMuted = false;
+    delete mockSettings.neverTranscodeAtMax;
+    delete mockSettings.rememberSubtitleSelections;
+    delete mockSettings.subtitlesOnMute;
+    jest.restoreAllMocks();
+  });
+
+  test("reports no subtitle", async () => {
+    await openPlayer();
+
+    expect(JSON.parse(startReports()[0].data).SubtitleStreamIndex).toBe(-1);
+  });
+
+  // ExoPlayer otherwise shows a default text track of the file by itself.
+  test("tells the player there is none", async () => {
+    await openPlayer();
+    mockPlayer.disableSubtitles.mockClear();
+
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    expect(mockPlayer.disableSubtitles).toHaveBeenCalled();
+  });
+
+  test("asks for the pick again at another quality", async () => {
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
+
+    expect(restartParam("subtitleIndex")).toBe("2");
+  });
+
+  // Turning the automatic subtitle off with the sound back dropped the pick, and
+  // the next quality asked for no subtitle.
+  test("keeps the pick across a mute and its return", async () => {
+    mockRealAutoSubtitles = true;
+    mockSettings.subtitlesOnMute = true;
+    const setMuted = async (muted: boolean) => {
+      mockMuted = muted;
+      await screen.rerender(<DirectPlayerPage />);
+    };
+    await openPlayer();
+    await act(async () => {
+      mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+        NonNullable<MpvPlayerViewProps["onTracksReady"]>
+      >[0]);
+    });
+
+    await setMuted(true);
+    await waitFor(() =>
+      expect(mockPlayer.setSubtitleTrack).toHaveBeenCalledWith(1),
+    );
+    mockPlayer.disableSubtitles.mockClear();
+    await setMuted(false);
+    await waitFor(() => expect(mockPlayer.disableSubtitles).toHaveBeenCalled());
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
+
+    expect(restartParam("subtitleIndex")).toBe("2");
+  });
+
+  test("carries the pick to the next item", async () => {
+    mockSettings.rememberSubtitleSelections = true;
+    mockNextItem = {
+      Id: "item-2",
+      Type: "Movie",
+      MediaSources: [
+        {
+          Id: "source-2",
+          MediaStreams: [subtitle(5, "fre"), subtitle(6, "eng")],
+        },
+      ],
+    };
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.goToNextItem?.());
+
+    expect(restartParam("subtitleIndex")).toBe("5");
   });
 });

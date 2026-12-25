@@ -62,8 +62,9 @@ export const SeasonDropdown: React.FC<Props> = ({
   const sortByIndex = (a: BaseItemDto, b: BaseItemDto) =>
     Number(a.IndexNumber) - Number(b.IndexNumber);
 
-  const optionGroups = useMemo(
-    () => [
+  const optionGroups = useMemo(() => {
+    const selectedSeason = findRememberedSeason(seasons, seasonIndex);
+    return [
       {
         options:
           seasons?.sort(sortByIndex).map((season: any) => {
@@ -72,15 +73,13 @@ export const SeasonDropdown: React.FC<Props> = ({
               type: "radio" as const,
               label: title,
               value: season.Id || season.IndexNumber,
-              // Compare season's IndexNumber with the selected seasonIndex
-              selected: Number(season.IndexNumber) === Number(seasonIndex),
+              selected: season === selectedSeason,
               onPress: () => onSelect(season),
             };
           }) || [],
       },
-    ],
-    [seasons, seasonIndex, onSelect, t],
-  );
+    ];
+  }, [seasons, seasonIndex, onSelect, t]);
 
   useEffect(() => {
     if (isTv) return;

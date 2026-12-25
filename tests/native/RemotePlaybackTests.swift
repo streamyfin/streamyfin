@@ -22,9 +22,14 @@ final class RecordingRemoteEngine: RemoteEngine {
 		set { inner.onStateChanged = newValue }
 	}
 	var phase: RemotePhase { inner.phase }
+	var stopRequested: Bool { inner.stopRequested }
 	var reconnecting: Bool { inner.reconnecting }
 	var queueItemIds: [String] { inner.queueItemIds }
 	var playingIndex: Int { inner.playingIndex }
+	var foreign: Bool { inner.foreign }
+	var mediaTitle: String? { inner.mediaTitle }
+	var mediaImageUrl: String? { inner.mediaImageUrl }
+	var playMethod: String? { inner.playMethod }
 	var currentItemId: String? { inner.currentItemId }
 	var targetVolume: Double? { inner.targetVolume }
 	var intendedPlayState: Bool { inner.intendedPlayState }
@@ -56,12 +61,12 @@ final class RecordingRemoteEngine: RemoteEngine {
 	func setNowPlayingMetadata(_ metadata: [String: String], artworkHeaders: [String: String]?) {}
 	func setSkipIntervals(forward: Double, backward: Double) {}
 	func getSubtitleTracks(completion: @escaping ([[String: Any]]) -> Void) { completion([]) }
-	func setSubtitleTrack(_ trackId: Int) { calls.append("setSubtitleTrack") }
+	func setSubtitleTrack(_ trackId: Int) { calls.append("setSubtitleTrack \(trackId)") }
 	func disableSubtitles() { calls.append("disableSubtitles") }
 	func getCurrentSubtitleTrack(completion: @escaping (Int) -> Void) { completion(-1) }
 	func addSubtitleFile(url: String, select: Bool) {}
 	func getAudioTracks(completion: @escaping ([[String: Any]]) -> Void) { completion([]) }
-	func setAudioTrack(_ trackId: Int) { calls.append("setAudioTrack") }
+	func setAudioTrack(_ trackId: Int) { calls.append("setAudioTrack \(trackId)") }
 	func getCurrentAudioTrack(completion: @escaping (Int) -> Void) { completion(-1) }
 	func setAudioDelay(_ seconds: Double) {}
 	func setVolumeBoost(_ percent: Int) {}
@@ -80,15 +85,33 @@ final class RecordingRemoteEngine: RemoteEngine {
 		servers.append(server)
 		inner.useServer(server)
 	}
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+	/// The Cast session each load was meant for.
+	private(set) var sessionIds: [String?] = []
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		calls.append("load")
 		servers.append(server)
-		inner.load(server: server, request: request, completion: completion)
+		sessionIds.append(sessionId)
+		inner.load(server: server, request: request, sessionId: sessionId, completion: completion)
 	}
-	func reloadCurrentItem(server: ReceiverServer) {
+	/// The subtitle index each reload carried, nil for the one the TV plays.
+	private(set) var reloadSubtitles: [Int?] = []
+	/// The audio index each reload carried, nil for the one the TV plays.
+	private(set) var reloadAudios: [Int?] = []
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
 		calls.append("reload")
 		servers.append(server)
-		inner.reloadCurrentItem(server: server)
+		reloadSubtitles.append(subtitleStreamIndex)
+		reloadAudios.append(audioStreamIndex)
+		inner.reloadCurrentItem(
+			server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+			completion: completion
+		)
 	}
 }
 
@@ -97,6 +120,7 @@ final class ScreenDelegate: PlayerEngineDelegate {
 	var pauses: [Bool] = []
 	var loadings: [Bool] = []
 	var readyToSeek = 0
+	var errors: [String] = []
 
 	func engine(_ engine: TransportEngine, didLoad config: VideoLoadConfig) {}
 	func engine(_ engine: TransportEngine, didUpdateProgress position: Double, duration: Double, cacheSeconds: Double) {
@@ -107,7 +131,7 @@ final class ScreenDelegate: PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) { if ready { readyToSeek += 1 } }
 	func engine(_ engine: TransportEngine, didBecomeTracksReady ready: Bool) {}
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {}
-	func engine(_ engine: TransportEngine, didFailWithError message: String) {}
+	func engine(_ engine: TransportEngine, didFailWithError message: String) { errors.append(message) }
 	func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double) {}
 	func engineDidReachEnd(_ engine: TransportEngine) {}
 }
@@ -269,6 +293,34 @@ enum RemotePlaybackTests {
 			)
 		}
 
+		// A failure of the TV once the screen closed still reaches JS, which says it: nothing else would.
+		do {
+			let bench = Bench()
+			let engine = bench.connected()!
+			var heard: [String] = []
+			let remove = bench.playback.addErrorListener { heard.append($0) }
+			bench.playback.engine(engine, didFailWithError: "The receiver stopped on a playback error")
+			remove()
+			bench.playback.engine(engine, didFailWithError: "Another one")
+			check("anErrorWithNoScreenGoesToTheErrorListeners", heard == ["The receiver stopped on a playback error"])
+		}
+
+		// The screen attached says it itself: JS hearing it too would say it twice.
+		do {
+			let bench = Bench()
+			let engine = bench.connected()!
+			var heard: [String] = []
+			_ = bench.playback.addErrorListener { heard.append($0) }
+			_ = bench.playback.attachScreen(bench.screen)
+			bench.playback.engine(engine, didFailWithError: "Could not play there")
+			bench.playback.detachScreen(bench.screen)
+			bench.playback.engine(engine, didFailWithError: "The receiver stopped on a playback error")
+			check(
+				"anErrorWithAScreenGoesToTheScreenAlone",
+				bench.screen.errors == ["Could not play there"] && heard == ["The receiver stopped on a playback error"]
+			)
+		}
+
 		do {
 			let bench = Bench()
 			bench.connected()
@@ -280,6 +332,37 @@ enum RemotePlaybackTests {
 			check("anAttachedScreenIsBroughtUpToDateAtOnce", caughtUp && bench.screen.positions.last == 4)
 		}
 
+		// How the TV plays what it holds goes to JS with the rest: the technical info panel reads it.
+		do {
+			let bench = Bench()
+			bench.connected()
+			let before = bench.published.last?.playMethod == nil
+			bench.made.last?.inner.simulatePlayMethod("Transcode")
+			let state = bench.published.last
+			check(
+				"theSnapshotPublishesHowTheTvPlays",
+				before && state?.playMethod == "Transcode"
+					&& state?.toDictionary()["playMethod"] as? String == "Transcode"
+			)
+		}
+
+		// Media another sender loaded: the snapshot says so, with what its Cast metadata names (PR 6).
+		do {
+			let bench = Bench()
+			bench.connected()
+			let before = bench.published.last?.foreign == false
+			bench.made.last?.inner.simulateForeignMedia(title: "Big Buck Bunny", imageUrl: "https://other.example.test/bbb.jpg")
+			let state = bench.published.last
+			let map = state?.toDictionary()
+			check(
+				"theSnapshotNamesForeignMediaWithItsTitleAndImage",
+				before && state?.foreign == true && state?.itemId == nil && state?.title == "Big Buck Bunny"
+					&& state?.imageUrl == "https://other.example.test/bbb.jpg" && map?["foreign"] as? Bool == true
+					&& map?["title"] as? String == "Big Buck Bunny"
+					&& map?["imageUrl"] as? String == "https://other.example.test/bbb.jpg"
+			)
+		}
+
 		do {
 			let bench = Bench()
 			let engine = bench.connected()
@@ -289,9 +372,12 @@ enum RemotePlaybackTests {
 			bench.clock.advance(2_000)
 			engine?.pause()
 			let last = bench.published.last
+			bench.made.last?.inner.simulateStoppedFromReceiver()
+			let stop = bench.published.last
 			check(
 				"theSnapshotFollowsTheEngineState",
 				playing && last?.phase == .paused && last?.positionSec == 2 && last?.durationSec == 60 && last?.connected == true
+					&& last?.stopRequested == false && stop?.phase == .stopped && stop?.stopRequested == true
 			)
 		}
 
@@ -340,6 +426,14 @@ enum RemotePlaybackTests {
 				RemotePlayback.factory(fake: true, real: { _ in real }, fakeEngine: { fake })(server) === fake
 					&& RemotePlayback.factory(fake: false, real: { _ in real }, fakeEngine: { fake })(server) === real
 			)
+		}
+
+		// Review 34: the session JS checked goes down to the engine, which sends nothing for another one.
+		do {
+			let bench = Bench()
+			_ = bench.connected()
+			bench.playback.load(server: capped, request: episodes, sessionId: "session-1") { _ in }
+			check("aLoadHandsTheEngineTheSessionItIsMeantFor", bench.made[0].sessionIds == ["session-1"])
 		}
 
 		// JS loads through the holder, on the engine of the session: the answer is the engine's.
@@ -405,10 +499,44 @@ enum RemotePlaybackTests {
 			bench.connected()
 			bench.playback.reload(server: capped)
 			let reloaded = bench.made[0].calls == ["start", "reload"] && bench.made[0].servers == [capped]
-			// Without an engine, nothing to reload and nothing made.
+			// Without an engine, nothing to reload and nothing made: the caller hears it.
 			bench.playback.setServer(nil)
+			var unsent = false
+			bench.playback.reload(server: capped) { result in
+				if case .notSent(RemotePlayback.noEngineError) = result { unsent = true }
+			}
+			check("aReloadGoesToTheEngineUnderTheServerGiven", reloaded && bench.made.count == 1 && unsent)
+		}
+
+		do {
+			let bench = Bench()
+			bench.connected()
 			bench.playback.reload(server: capped)
-			check("aReloadGoesToTheEngineUnderTheServerGiven", reloaded && bench.made.count == 1)
+			bench.playback.reload(server: capped, subtitleStreamIndex: 9)
+			bench.playback.reload(server: capped, subtitleStreamIndex: 0, audioStreamIndex: 3)
+			check(
+				"aReloadCarriesTheSubtitleItWasGiven",
+				bench.made[0].reloadSubtitles == [nil, 9, 0] && bench.made[0].reloadAudios == [nil, nil, 3]
+			)
+		}
+
+		// The remote player's menus choose by Jellyfin index; -1 turns the subtitles off.
+		do {
+			let bench = Bench()
+			bench.connected()
+			bench.playback.setAudioTrack(2)
+			bench.playback.setSubtitleTrack(5)
+			bench.playback.setSubtitleTrack(-1)
+			check(
+				"aTrackChoiceGoesToTheEngine",
+				bench.made[0].calls == ["start", "setAudioTrack 2", "setSubtitleTrack 5", "disableSubtitles"]
+			)
+		}
+
+		do {
+			let bench = Bench()
+			bench.playback.setAudioTrack(2)
+			check("aTrackChoiceWithoutAnEngineSendsNothing", bench.made.isEmpty)
 		}
 
 		// What JS reads of a load: the outcome under the names of RemoteLoadResult, the failure's code, the text of a
@@ -422,6 +550,12 @@ enum RemotePlaybackTests {
 					&& js(result(.settled(.failed(.playbackInfoFailed, .unparsed("x")))))
 						== "error=playback_info_failed outcome=failed"
 					&& js(result(.notSent("receiver busy"))) == "error=receiver busy outcome=notSent"
+			)
+			// A load meant for another session: the code JS's own sends get for it (CAST_OTHER_SESSION_ERROR_CODE).
+			check(
+				"aLoadRefusedForAnotherSessionReachesJsWithTheOtherSessionCode",
+				js(result(.notSent(ReceiverChannelHub.otherSessionError)))
+					== "error=ERR_CAST_OTHER_SESSION outcome=notSent"
 			)
 		}
 

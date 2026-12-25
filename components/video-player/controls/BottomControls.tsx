@@ -18,6 +18,7 @@ import {
   hasChapterMarkers,
 } from "@/utils/chapters";
 import { episodeSubtitle } from "@/utils/episodeLabel";
+import { useVideoTime } from "./hooks/useVideoTime";
 import { TimeDisplay } from "./TimeDisplay";
 import { TrickplayBubble } from "./TrickplayBubble";
 
@@ -34,8 +35,9 @@ interface BottomControlsProps {
   showControls: boolean;
   isSliding: boolean;
   showRemoteBubble: boolean;
-  currentTime: number;
-  remainingTime: number;
+  /** Live playback position in milliseconds, for the time displays. */
+  progress: SharedValue<number>;
+  isSeeking: SharedValue<boolean>;
   handleControlsInteraction: () => void;
 
   // Slider props
@@ -78,8 +80,8 @@ export const BottomControls: FC<BottomControlsProps> = ({
   showControls,
   isSliding,
   showRemoteBubble,
-  currentTime,
-  remainingTime,
+  progress,
+  isSeeking,
   handleControlsInteraction,
   min,
   max,
@@ -98,6 +100,15 @@ export const BottomControls: FC<BottomControlsProps> = ({
   const { t } = useTranslation();
   const insets = useControlsSafeAreaInsets();
   const [chapterListVisible, setChapterListVisible] = useState(false);
+
+  // The per-second feed lives here so it only re-renders this bar, and only
+  // while the controls can be seen.
+  const { currentTime, remainingTime } = useVideoTime({
+    progress,
+    max,
+    isSeeking,
+    enabled: showControls,
+  });
 
   const chapterMarkerList = useMemo(
     () => chapterMarkers(chapters, durationMs),
@@ -147,6 +158,8 @@ export const BottomControls: FC<BottomControlsProps> = ({
         <View
           className='flex flex-col items-start shrink'
           pointerEvents={showControls ? "box-none" : "none"}
+          // Same crash as the header, see HeaderControls.
+          collapsable={false}
         >
           {item?.Type === "Episode" && (
             <Text className='opacity-50'>{episodeSubtitle(t, item)}</Text>
@@ -182,6 +195,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
       <View
         className={"flex flex-col-reverse rounded-lg items-center my-2"}
         pointerEvents={showControls ? "box-none" : "none"}
+        collapsable={false}
       >
         <View className={"flex flex-col w-full shrink"}>
           <View

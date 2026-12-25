@@ -20,6 +20,10 @@ import expo.modules.mpvplayer.nativeplayer.engine.ChromeEngine
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RenderingEngine
 import expo.modules.mpvplayer.nativeplayer.engine.isRemote
+import expo.modules.mpvplayer.nativeplayer.engine.RemoteEngine
+import expo.modules.mpvplayer.nativeplayer.remote.EpisodeNeighbours
+import expo.modules.mpvplayer.nativeplayer.remote.PreviousAction
+import expo.modules.mpvplayer.nativeplayer.remote.previousAction
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -635,12 +639,19 @@ class PlayerViewModel : PlayerEngine.Delegate {
         episodeList = episodes
     }
 
+    // As on iOS: "applied" closes the sheet and resets it, so the next open searches fresh (the track list changed). The
+    // remote screen reloads nothing on the phone, and the reload was all that closed it here.
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
-        subtitleSearchStatus = state.status
-        subtitleSearchResults = state.results
-        subtitleSearchError = state.errorMessage
-        if (state.status == "applied" || state.status == "idle" || state.status == "error") {
-            downloadingResultId = null
+        if (state.status != "downloading") downloadingResultId = null
+        if (state.status == "applied") {
+            closeSubtitleSearch()
+            subtitleSearchStatus = "idle"
+            subtitleSearchResults = emptyList()
+            subtitleSearchError = null
+        } else {
+            subtitleSearchStatus = state.status
+            subtitleSearchResults = state.results
+            subtitleSearchError = state.errorMessage
         }
     }
 
@@ -663,7 +674,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
     }
 
+    // Only unlocking shows locked controls, not the next episode loading (iOS parity).
     fun showControls() {
+        if (controlsLocked) return
         controlsVisible = true
         scheduleAutoHide()
     }
@@ -1055,6 +1068,19 @@ class PlayerViewModel : PlayerEngine.Delegate {
     /** What the technical info overlay shows: empty for an engine without a screen. */
     fun technicalInfo(): Map<String, Any> = technicalInfoOf(engine)
 
+    /** The panel's lines when JS writes them (capabilities.technicalInfoFromJs): what the TV plays. */
+    var technicalLines by mutableStateOf<List<Pair<String, String>>>(emptyList())
+
+    /**
+     * The panel opened or closed: JS writes its lines while it is open, from the first. Emptied both ways: lines JS
+     * sent before it heard of a close land on the closed panel.
+     */
+    fun technicalInfoShown(shown: Boolean) {
+        if (!capabilities.technicalInfoFromJs) return
+        technicalLines = emptyList()
+        emit?.invoke(if (shown) "onTechnicalInfoRequested" else "onTechnicalInfoClosed", emptyMap())
+    }
+
     fun updateSubtitleGeometry(width: Int, height: Int) {
         subtitleSurfaceWidth = width
         subtitleSurfaceHeight = height
@@ -1402,6 +1428,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
         ))
     }
 
+    /** JS refuses the next episode until the first stream loads: one asked for before that can be asked for again. */
+    fun rearmNextEpisode() {
+        countdownFired = false
+        countdownCanceled = false
+    }
+
     fun continueWatchingFromStillWatching() {
         showStillWatching = false
         fireNextEpisode(reason = "userTap")
@@ -1456,6 +1488,37 @@ class PlayerViewModel : PlayerEngine.Delegate {
         onDismissRequested?.invoke("closeButton")
     }
 
+    // MARK: - Remote previous and next
+
+    /**
+     * Previous and next on a remote screen, from the episode list: the receiver's queue ends where the bounded list
+     * does. A list that is not a series has no episode list, and moves inside the receiver's queue.
+     */
+    val remoteNeighbours: EpisodeNeighbours
+        get() {
+            if (episodeList.isNotEmpty()) {
+                return EpisodeNeighbours.of(episodeList.map { it.itemId }, episodeList.firstOrNull { it.isCurrent }?.itemId)
+            }
+            val remote = engine as? RemoteEngine ?: return EpisodeNeighbours(hasPrevious = false, hasNext = false)
+            val index = remote.playingIndex
+            return EpisodeNeighbours(hasPrevious = index > 0, hasNext = index in 0 until remote.queueItemIds.size - 1)
+        }
+
+    /** Restarts the episode on the engine past the first seconds or on the first one, else asks JS for the one before. */
+    fun remotePrevious() {
+        haptic()
+        when (previousAction(displayPosition, remoteNeighbours.hasPrevious)) {
+            PreviousAction.RESTART -> seekTo(0.0)
+            PreviousAction.PREVIOUS_ITEM -> emit?.invoke("onPreviousEpisodeRequested", mapOf("positionSec" to displayPosition))
+        }
+    }
+
+    /** JS sends the episode after the one the TV plays, with its own bounded list. */
+    fun remoteNext() {
+        haptic()
+        emit?.invoke("onNextEpisodeRequested", mapOf("reason" to "userTap", "positionSec" to displayPosition))
+    }
+
     // MARK: - Episode List & Subtitle Search
     fun selectEpisode(itemId: String) {
         haptic()
@@ -1469,7 +1532,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun openSubtitleSearch() {
         showSubtitleSearch = true
-        emit?.invoke("onSubtitleSearchRequested", mapOf("language" to subtitleSearchLanguage))
+        searchSubtitles(subtitleSearchLanguage)
         scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
     }
 
@@ -1479,13 +1542,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun searchSubtitles(language: String) {
+        if (downloadingResultId != null) return
         subtitleSearchLanguage = language
         subtitleSearchStatus = "searching"
         emit?.invoke("onSubtitleSearchRequested", mapOf("language" to language))
     }
 
     fun downloadSubtitle(resultId: String) {
+        if (downloadingResultId != null) return
         downloadingResultId = resultId
+        subtitleSearchError = null
         subtitleSearchStatus = "downloading"
         emit?.invoke("onSubtitleDownloadRequested", mapOf(
             "resultId" to resultId,
@@ -1680,6 +1746,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val orig = this
         return TrackMenuItemRecord().apply {
             label = orig.label
+            detail = orig.detail
             jellyfinIndex = orig.jellyfinIndex
             this.selected = selected
             requiresReload = orig.requiresReload

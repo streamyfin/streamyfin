@@ -4,6 +4,19 @@
  * library left; the values are the strings the native side emits.
  */
 
+// Type-only: nothing of the config plugin is bundled into the app.
+import type { CastReceiverChannel } from "@/plugins/withCast";
+
+export type { CastReceiverChannel };
+
+/** The receiver channel as the native copy holds it; a TV, which has no Cast, has none. */
+export interface ReceiverChannelState {
+  /** What the next launch uses; on Android, what the SDK uses now. */
+  channel: CastReceiverChannel;
+  /** The build's default, followed while nothing is chosen. */
+  defaultChannel: CastReceiverChannel;
+}
+
 export const CastState = {
   NO_DEVICES_AVAILABLE: "noDevicesAvailable",
   NOT_CONNECTED: "notConnected",
@@ -95,7 +108,7 @@ export interface CastMediaInfo {
   /** What the receiver put on its media: item id, play session, play method. */
   customData: Record<string, unknown> | null;
   metadata: CastMediaMetadata | null;
-  /** The ids of the media's text tracks; the Jellyfin receiver names each by its subtitle stream index. */
+  /** The ids of the media's text tracks; the receiver names each by its subtitle stream index. */
   textTrackIds?: number[];
 }
 
@@ -268,6 +281,13 @@ export interface RemotePlaybackState {
   /** The list the native engine cast, and where in it the TV plays, -1 when nowhere. */
   queueItemIds: string[];
   playingIndex: number;
+  /** The TV holds media without the receiver's item id: another app or sender loaded it. */
+  foreign: boolean;
+  /** The Cast metadata's title and first image of what the TV holds, whoever loaded it. */
+  title: string | null;
+  imageUrl: string | null;
+  /** How the receiver plays the item, from its customData: "DirectPlay", "DirectStream", "Transcode"; null unknown. */
+  playMethod: string | null;
 }
 
 export const NO_REMOTE_PLAYBACK: RemotePlaybackState = Object.freeze({
@@ -281,7 +301,17 @@ export const NO_REMOTE_PLAYBACK: RemotePlaybackState = Object.freeze({
   subtitleIndex: -1,
   queueItemIds: [],
   playingIndex: -1,
+  foreign: false,
+  title: null,
+  imageUrl: null,
+  playMethod: null,
 }) as RemotePlaybackState;
+
+/** The TV failing while no remote player is up, with the state it failed in: the closed screen can no longer say it. */
+export interface RemotePlaybackFailure {
+  error: string;
+  state: RemotePlaybackState;
+}
 
 /** The envelope every receiver message carries, which native needs to play from the account's server. */
 export interface ReceiverServerRecord {
@@ -290,6 +320,8 @@ export interface ReceiverServerRecord {
   userId: string;
   /** The name the receiver takes as its Jellyfin device name: see `receiverNameFor`. */
   receiverName?: string;
+  /** The Cast device's own id, which the receiver takes as its DeviceId instead of one made from the name. */
+  receiverId?: string;
   /** Bit/s; none sends the receiver's own ceiling. */
   maxBitrate?: number;
 }
@@ -412,5 +444,13 @@ export type CastNativeEvents = {
   onRemoteTargetChanged: (payload: RemoteTargetState) => void;
   /** Carries the new state, sent on each change but the position; remotePlayback() reads the present. */
   onRemotePlaybackChanged: (payload: RemotePlaybackState) => void;
+  onRemotePlaybackFailed: (payload: RemotePlaybackFailure) => void;
   onOutputPickerAction: (payload: { action: OutputPickerAction }) => void;
+  /** The Cast notification (Android) or the local player's Remote, the local player gone; kept natively too. */
+  onRemotePlayerRequested: (payload: Record<string, never>) => void;
+  /**
+   * The output sheet's Stop stopped this receiver's media and waits, the Cast port's wait at most, for the server to
+   * have the receiver's stop before it closes the receiver app: reportReceiverStopped tells it the server has it.
+   */
+  onReceiverStopping: (payload: { deviceId: string }) => void;
 };

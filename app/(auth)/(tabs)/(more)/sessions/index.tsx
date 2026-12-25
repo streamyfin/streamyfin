@@ -16,13 +16,16 @@ import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import Poster from "@/components/posters/Poster";
 import { SessionModeControls } from "@/components/sessions/SessionModeControls";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { useInterval } from "@/hooks/useInterval";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { formatBitrate } from "@/utils/bitrate";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatTimeString } from "@/utils/time";
 
+// Covered by components/sessions/SessionsPage.test.tsx.
 export default function SessionsPage() {
   const { sessions, isLoading } = useSessions({} as useSessionsProps);
   const { t } = useTranslation();
@@ -71,7 +74,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
 
   const tick = () => {
     if (session.PlayState?.IsPaused) return;
-    setRemainingTicks(remainingTicks - 10000000);
+    setRemainingTicks(remainingTicks - JELLYFIN_TICKS_PER_SECOND);
   };
 
   const getProgressPercentage = () => {
@@ -192,9 +195,12 @@ const SessionCard = ({ session }: SessionCardProps) => {
                     {session.NowPlayingItem?.Name}
                   </Text>
                   <Text numberOfLines={1} className='text-xs opacity-50'>
-                    {`S${session.NowPlayingItem.ParentIndexNumber?.toString()}:E${session.NowPlayingItem.IndexNumber?.toString()}`}
-                    {" - "}
-                    {session.NowPlayingItem.SeriesName}
+                    {[
+                      episodeCode(session.NowPlayingItem, ":"),
+                      session.NowPlayingItem.SeriesName,
+                    ]
+                      .filter(Boolean)
+                      .join(" - ")}
                   </Text>
                 </>
               ) : (

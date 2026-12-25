@@ -20,6 +20,8 @@ struct PlayerCenterControls: View {
 	var style: TransportStyle?
 	/// The remote screen spins from the state of the TV (RemoteScreenModel); nil follows the engine's loading.
 	var showsSpinner: Bool?
+	/// The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
+	var showsPreviousNext = true
 
 	private var hasChapters: Bool { !viewModel.chapters.isEmpty }
 
@@ -99,6 +101,7 @@ struct PlayerCenterControls: View {
 				controlButton(systemName: "backward.end.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
 					viewModel.playPreviousEpisode()
 				}
+				.accessibilityLabel(previousLabel)
 				.disabled(viewModel.isSyncPlayActive && viewModel.syncPlay?.hasPrevious != true)
 			}
 
@@ -146,6 +149,7 @@ struct PlayerCenterControls: View {
 				controlButton(systemName: "forward.end.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
 					viewModel.playNextEpisode()
 				}
+				.accessibilityLabel(nextLabel)
 				.opacity((viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext == true : viewModel.nextEpisode != nil) ? 1 : 0.35)
 				.disabled(viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext != true : viewModel.nextEpisode == nil)
 			}
@@ -157,13 +161,15 @@ struct PlayerCenterControls: View {
 	/// Previous, back, play, forward, next at fixed sizes: play a white disc with a dark icon and its loading ring
 	/// inside, no chapter buttons (the "more" menu has the chapters).
 	private func discRow(_ s: TransportStyle) -> some View {
-		let showEpisodeButtons = viewModel.isSyncPlayActive || viewModel.metadata?.isEpisode == true
+		// From the episode list, not nextEpisode: on a remote screen that is what comes after the list sent. Previous
+		// restarts the episode or asks JS for the one before, so it stands on the first episode of a list too.
+		let neighbours = viewModel.remoteNeighbours
 		return FittingGapStack(gap: s.gap) {
-			if showEpisodeButtons {
+			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {
 				controlButton(systemName: "backward.end.fill", iconSize: 22, frame: s.side) {
-					viewModel.playPreviousEpisode()
+					viewModel.remotePrevious()
 				}
-				.disabled(viewModel.isSyncPlayActive && viewModel.syncPlay?.hasPrevious != true)
+				.accessibilityLabel(previousLabel)
 			}
 
 			seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
@@ -193,12 +199,13 @@ struct PlayerCenterControls: View {
 				viewModel.seekForward()
 			}
 
-			if showEpisodeButtons {
+			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {
 				controlButton(systemName: "forward.end.fill", iconSize: 22, frame: s.side) {
-					viewModel.playNextEpisode()
+					viewModel.remoteNext()
 				}
-				.opacity((viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext == true : viewModel.nextEpisode != nil) ? 1 : 0.35)
-				.disabled(viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext != true : viewModel.nextEpisode == nil)
+				.accessibilityLabel(nextLabel)
+				.opacity(neighbours.hasNext ? 1 : 0.35)
+				.disabled(!neighbours.hasNext)
 			}
 		}
 	}
@@ -217,6 +224,10 @@ struct PlayerCenterControls: View {
 				.contentShape(Rectangle())
 		}
 	}
+
+	// Without a label VoiceOver reads the symbols' names, "Go To End" and "Go To Start", not what the buttons do.
+	private var previousLabel: String { viewModel.str("previousEpisode", "Previous episode") }
+	private var nextLabel: String { viewModel.str("nextEpisode", "Next episode") }
 
 	private func controlButton(
 		systemName: String,
