@@ -3,7 +3,8 @@ import type { TFunction } from "i18next";
 import { PixelRatio } from "react-native";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
+import en from "@/translations/en.json";
 
 // The Live Activity only exists on the iPhone and the iPad.
 stubReactNative({ OS: "ios", isTV: false });
@@ -161,5 +162,84 @@ describe("the subtitle of the download Live Activity", () => {
     });
 
     expect(metadata?.subtitle).toBe("E1100");
+  });
+});
+
+describe("the text native shows of a download", () => {
+  const movie: BaseItemDto = {
+    Id: "movie-1",
+    Type: "Movie",
+    Name: "Some Movie",
+    ProductionYear: 2019,
+    ImageTags: { Primary: "tag-1" },
+  };
+
+  // Each platform gets modules of its own, the double of the file system included.
+  const on = async (platform: Parameters<typeof requireOnPlatform>[0]) => {
+    const { build, files } = requireOnPlatform(platform, () => ({
+      build: (require("./liveActivity") as typeof import("./liveActivity"))
+        .buildDownloadActivityMetadata,
+      files: (
+        require("@/test-utils/fileSystem") as typeof import("@/test-utils/fileSystem")
+      ).fakeFiles,
+    }));
+    const metadata = await build({
+      item: movie,
+      api,
+      t,
+      estimatedTotalBytes: 1000,
+    });
+    return { metadata, posters: files.downloads().length };
+  };
+
+  // The Android notification had neither a title nor a word: it said "Streamyfin" and a number.
+  test.each(["ios", "android"] as const)(
+    "says on %s what the download does, or waits for",
+    async (OS) => {
+      const { metadata } = await on({ OS, isTV: false });
+
+      expect(metadata).toMatchObject({
+        itemId: "movie-1",
+        title: "Some Movie",
+        subtitle: "2019",
+        estimatedTotalBytes: 1000,
+        labels: {
+          downloading: "home.downloads.live_activity.downloading",
+          completed: "home.downloads.live_activity.completed",
+          failed: "home.downloads.live_activity.failed",
+          queued: "home.downloads.live_activity.queued",
+          waiting_server: "home.downloads.live_activity.waiting_server",
+          no_space: "home.downloads.live_activity.no_space",
+          channel: "home.downloads.downloads_title",
+        },
+      });
+    },
+  );
+
+  test("fetches a poster for iOS alone, as the Android notification has none", async () => {
+    expect((await on({ OS: "ios", isTV: false })).posters).toBe(1);
+
+    const { metadata, posters } = await on({ OS: "android", isTV: false });
+    expect(metadata?.title).toBe("Some Movie");
+    expect(metadata?.posterFileName).toBeUndefined();
+    expect(posters).toBe(0);
+  });
+
+  test("is not made on a TV, which downloads nothing", async () => {
+    for (const OS of ["ios", "android"] as const) {
+      expect((await on({ OS, isTV: true })).metadata).toBeUndefined();
+    }
+  });
+
+  test.each([
+    "downloading",
+    "completed",
+    "failed",
+    "queued",
+    "waiting_server",
+    "no_space",
+  ])("has a sentence in the app's language for %s", (state) => {
+    const { live_activity } = en.home.downloads;
+    expect(live_activity[state as keyof typeof live_activity]).toBeTruthy();
   });
 });
