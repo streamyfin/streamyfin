@@ -209,7 +209,7 @@ fun TvControlsRow(
         TvIconButton(
             control = TvControl.PLAY_PAUSE,
             icon = if (viewModel.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (viewModel.isPlaying) viewModel.syncStr("pause", "Pause") else viewModel.syncStr("play", "Play"),
+            contentDescription = viewModel.playPauseLabel,
             focusRequester = focusRequesters.getValue(TvControl.PLAY_PAUSE),
             onFocused = onControlFocused,
             onClick = { viewModel.togglePlayPause() }

@@ -47,6 +47,21 @@ test("no Kotlin player control is described by a text of its own", () => {
   ).toEqual([]);
 });
 
+// The SyncPlay texts only come with a group: a control that is always there would be read in English without one.
+test("no Kotlin control takes from SyncPlay a name the player already has", () => {
+  const described =
+    sources(KOTLIN, ".kt").match(/contentDescription = .*\bsyncStr\(.*/g) ?? [];
+
+  expect(described.length).toBeGreaterThan(0);
+  expect(
+    described.filter(
+      (line) =>
+        !line.includes("syncPlayActive") &&
+        askedFor(line, /syncStr\("(\w+)"/g).some((name) => name in sent),
+    ),
+  ).toEqual([]);
+});
+
 // The notification and both picture in picture windows: the text follows the icon.
 test("no Android playback button is named by a text of its own", () => {
   const kotlin = sources(ANDROID, ".kt");
