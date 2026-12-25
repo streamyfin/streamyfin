@@ -3,7 +3,8 @@
 
 seed.py adds many bare items. This adds a few complete ones, for work on screens that need
 artwork, people, chapters, tracks, audiobooks, live TV or watch progress. Every title, name,
-picture and sound is generated here, so screenshots of it can be published.
+picture and sound is generated here, so screenshots of it can be published. Jellyfin may still
+look up the people and authors online.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -316,11 +317,18 @@ def showcase_items(token, user):
     for spec in LIBRARIES:
         query = urllib.parse.urlencode({
             "ParentId": folders[spec["name"]], "Recursive": "true",
-            "IncludeItemTypes": ",".join(dict.fromkeys(kind for _, kind in spec["expected"])),
+            "IncludeItemTypes": ",".join(spec["types"]),
         })
         for item in setup.api(f"/Users/{user}/Items?{query}", token=token)["Items"]:
             found[(item["Name"], item["Type"])] = item
     return found
+
+
+def lead_actor(token, user):
+    """The person biography() writes to, or None until Jellyfin has created it."""
+    name = CAST[0][0]
+    people = setup.api("/Persons?" + urllib.parse.urlencode({"userId": user, "searchTerm": name}), token=token)["Items"]
+    return next((person for person in people if person["Name"] == name), None)
 
 
 def missing(token, user):
@@ -330,6 +338,9 @@ def missing(token, user):
     pending += [(name, "TvChannel") for name in CHANNELS if name not in channels]
     if not setup.api(f"/LiveTv/Programs?userId={user}&isAiring=true&limit=1", token=token)["Items"]:
         pending.append(("a program on air", "Program"))
+    # Jellyfin saves a movie before it creates the people in it.
+    if not lead_actor(token, user):
+        pending.append((CAST[0][0], "Person"))
     return pending
 
 
@@ -343,9 +354,7 @@ def watch_state(token, user):
 
 
 def biography(token, user):
-    name = CAST[0][0]
-    people = setup.api("/Persons?" + urllib.parse.urlencode({"userId": user, "searchTerm": name}), token=token)["Items"]
-    person = next(person for person in people if person["Name"] == name)
+    person = lead_actor(token, user)
     details = setup.api(f"/Items/{person['Id']}?userId={user}", token=token)
     if details.get("Overview") != BIOGRAPHY:
         setup.api(f"/Items/{person['Id']}", "POST", {**details, "Overview": BIOGRAPHY}, token)

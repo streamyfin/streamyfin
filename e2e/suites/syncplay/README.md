@@ -101,8 +101,8 @@ The movies and the series have a poster, a backdrop, ratings, genres and a cast,
 actor has a biography. `syncplay-host` has items in progress, watched items and favorites.
 
 Every title, name, picture and sound is generated locally, so screenshots of these
-libraries can be published, unlike the artwork `e2e:enrich` downloads. Nothing is fetched
-from the internet. Files live in `.state/showcase/`.
+libraries can be published, unlike the artwork `e2e:enrich` downloads. Jellyfin may still
+look up the made-up people and book authors online. Files live in `.state/showcase/`.
 
 Rerun `e2e:seed` to renew the guide, which starts on the day of the run, and to reset the
 watch state. On a Docker server that was set up before these libraries existed, rerun

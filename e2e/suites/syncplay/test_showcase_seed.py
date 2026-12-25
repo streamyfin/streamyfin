@@ -113,8 +113,11 @@ class ShowcaseStateTest(unittest.TestCase):
             {"Id": name, "Name": name, "Type": kind, "RunTimeTicks": 1000}
             for spec in showcase_seed.LIBRARIES for name, kind in spec["expected"]
         ]
+        # Kinds a library holds without the seed waiting for any one of them by name.
+        self.items += [{"Id": kind, "Name": kind, "Type": kind} for kind in ("Season", "MusicArtist")]
+        self.people = [{"Id": "actor", "Name": showcase_seed.CAST[0][0]}]
         self.live_tv = {"GuideDays": None, "TunerHosts": [], "ListingProviders": []}
-        self.posts = {}
+        self.posts = []
         for patch in (
             mock.patch.object(setup, "api", side_effect=self.api),
             mock.patch.object(setup, "backend", return_value=backend.DockerBackend()),
@@ -125,31 +128,43 @@ class ShowcaseStateTest(unittest.TestCase):
     def api(self, path, method="GET", data=None, token=None):
         route = urlsplit(path).path
         if method == "POST":
-            self.posts[route] = data
+            self.posts.append((route, data))
             return None
         if route == "/Library/VirtualFolders":
             return [{"Name": spec["name"], "ItemId": spec["name"]} for spec in showcase_seed.LIBRARIES]
         if route == "/System/Configuration/livetv":
             return self.live_tv
-        return {"Items": self.items}
+        if route == "/Persons":
+            return {"Items": self.people}
+        if route.startswith("/LiveTv/"):
+            return {"Items": [{"Name": name} for name in showcase_seed.CHANNELS]}
+        kinds = parse_qs(urlsplit(path).query)["IncludeItemTypes"][0].split(",")
+        return {"Items": [item for item in self.items if item["Type"] in kinds]}
 
     def state(self, name):
-        return self.posts.get(f"/UserItems/{name}/UserData")
+        return dict(self.posts).get(f"/UserItems/{name}/UserData")
 
     def test_every_item_gets_its_whole_state_back(self):
         showcase_seed.watch_state("token", "user")
         self.assertEqual(self.state("Six Quiet Doors"), {"PlaybackPositionTicks": 0, "Played": False, "IsFavorite": False})
         self.assertEqual(self.state("Borrowed Weather"), {"PlaybackPositionTicks": 750, "Played": False, "IsFavorite": False})
         self.assertEqual(self.state("Paper Satellites"), {"PlaybackPositionTicks": 0, "Played": True, "IsFavorite": False})
+        self.assertTrue(self.state(showcase_seed.SERIES["title"])["IsFavorite"])
+        self.assertEqual(len(self.posts), len(self.items))
 
     def test_live_tv_is_registered_once_and_in_one_write(self):
         showcase_seed.ensure_live_tv("token")
-        self.assertEqual(list(self.posts), ["/System/Configuration/livetv"])
-        self.live_tv = self.posts.pop("/System/Configuration/livetv")
+        self.assertEqual([route for route, _ in self.posts], ["/System/Configuration/livetv"])
+        self.live_tv = self.posts.pop()[1]
         self.assertEqual((len(self.live_tv["TunerHosts"]), len(self.live_tv["ListingProviders"])), (1, 1))
         self.assertEqual(self.live_tv["GuideDays"], showcase_seed.GUIDE_DAYS)
         showcase_seed.ensure_live_tv("token")
-        self.assertEqual(self.posts, {})
+        self.assertEqual(self.posts, [])
+
+    def test_the_seed_waits_for_the_actor_whose_biography_it_writes(self):
+        self.assertEqual(showcase_seed.missing("token", "user"), [])
+        self.people = []
+        self.assertEqual(showcase_seed.missing("token", "user"), [(showcase_seed.CAST[0][0], "Person")])
 
 
 if __name__ == "__main__":
