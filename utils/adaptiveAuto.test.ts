@@ -339,8 +339,12 @@ describe("the load of a seek", () => {
     });
   });
 
-  test("asks nothing when the picture is late and the cache full", () => {
-    expect(seek(started(), 20_000, full(14))).toBeNull();
+  test("waits as long when the cache is full and only the picture is late", () => {
+    expect(seek(started(), 20_000, full(20))).toEqual({
+      after: 15_000,
+      kind: "stepDown",
+      cap: 4 * MB,
+    });
   });
 
   test("asks nothing once it landed, however long it took", () => {
