@@ -168,6 +168,9 @@ protocol RenderingEngine: AnyObject {
 
 	func syncSubtitleLayerFrame()
 	func setPictureInPictureAutoStartEnabled(_ enabled: Bool)
+	/// Whether picture in picture is possible at all: not while an external
+	/// display shows the video.
+	func setPictureInPictureAvailable(_ available: Bool)
 	func setPictureInPictureHostVisible(_ visible: Bool)
 	func startPictureInPicture()
 	func stopPictureInPicture()
@@ -260,11 +263,20 @@ protocol RemoteEngine: TransportEngine, QueueEngine {
 	/// at a send): the cap stays the one the last load or reload named.
 	func useServer(_ server: ReceiverServer)
 	/// Plays `request` on the TV under `server`, which the commands that follow carry; a newer load supersedes it.
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void)
+	/// `sessionId`: the Cast session the caller checked, nothing sent once the engine is another one's; nil for its own.
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	)
 	/// The item again where it is, under `server`: how a quality change applies its new cap. With
 	/// `subtitleStreamIndex`, that subtitle instead (one the server just downloaded), and a server that names no cap
-	/// keeps the TV's, as `useServer` does. `completion` hears how the receiver answered, or why nothing left.
-	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void)
+	/// keeps the TV's, as `useServer` does. With the subtitle, `audioStreamIndex` names the audio the TV plays as the
+	/// server numbers it now; nil keeps the index it plays. `completion` hears how the receiver answered, or why
+	/// nothing left.
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	)
 }
 
 /// Whether the chrome offers picture in picture: only an engine with a screen that can float.
@@ -288,4 +300,11 @@ func readTechnicalInfo(from engine: ChromeEngine?, completion: @escaping ([Strin
 extension RemoteEngine {
 	/// An engine with no receiver of its own to refuse a load (the fake TV) never shows what one left.
 	var afterFailedLoad: Bool { false }
+}
+
+extension RemoteEngine {
+	/// A load for the session the engine is bound to, whichever it is.
+	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+		load(server: server, request: request, sessionId: nil, completion: completion)
+	}
 }

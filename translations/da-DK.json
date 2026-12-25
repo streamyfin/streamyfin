@@ -7,7 +7,6 @@
     "invalid_url": "Indtast en gyldig adresse"
   },
   "login": {
-    "username_required": "Brugernavn er påkrævet",
     "error_title": "Fejl",
     "login_title": "Log ind",
     "login_to_title": "Log ind på",
@@ -18,6 +17,8 @@
     "password_placeholder": "Adgangskode",
     "login_button": "Log ind",
     "quick_connect": "Hurtigforbindelse",
+    "login_with_browser": "Log ind med SSO / adgangsnøgle",
+    "browser_not_finished": "Ikke logget ind endnu? Fortsæt i browseren",
     "quick_connect_instructions": "Indtast denne kode på en enhed, der allerede er logget ind. Du bliver logget ind automatisk.",
     "tap_code_to_copy": "Tryk på koden for at kopiere den",
     "code_copied": "Kode kopieret",
@@ -25,8 +26,10 @@
     "got_it": "Forstået",
     "connection_failed": "Forbindelsen mislykkedes",
     "could_not_connect_to_server": "Kunne ikke oprette forbindelse til serveren. Tjek venligst URL'en og din netværksforbindelse.",
+    "https_answered_http_not_tried": "Denne adresse svarede via https, men ikke som en Jellyfin-server. Tjek adressen og dine tilpassede headere. Hvis din server kun bruger http, så skriv http:// foran adressen: dine tilpassede headere sendes i så fald ukrypteret.",
     "an_unexpected_error_occurred": "Der opstod en uventet fejl",
     "change_server": "Skift server",
+    "server_changed": "En anden server blev valgt, før dette login var færdigt. Log ind igen.",
     "invalid_username_or_password": "Ugyldigt brugernavn eller adgangskode",
     "user_does_not_have_permission_to_log_in": "Brugeren har ikke tilladelse til at logge ind",
     "server_is_taking_too_long_to_respond_try_again_later": "Serveren svarer for langsomt, prøv igen senere",
@@ -37,7 +40,7 @@
     "too_old_server_description": "Opdater venligst Jellyfin til den seneste version"
   },
   "server": {
-    "enter_url_to_jellyfin_server": "Indtast URL'en til din Jellyfin server",
+    "enter_url_to_jellyfin_server": "Indtast URL'en til din Jellyfin-server",
     "server_url_placeholder": "http(s)://din-server.com",
     "connect_button": "Forbind",
     "previous_servers": "Tidligere servere",
@@ -82,6 +85,7 @@
     "enter_pin": "Indtast PIN",
     "enter_pin_for": "Indtast PIN for {{username}}",
     "enter_4_digits": "Indtast 4 cifre",
+    "digits_entered": "{{count}} af {{total}} cifre indtastet",
     "invalid_pin": "Ugyldig PIN",
     "setup_pin": "Opsæt PIN",
     "confirm_pin": "Bekræft PIN",
@@ -102,7 +106,7 @@
     "checking_server_connection_message": "Kontrollerer forbindelse til server",
     "go_to_downloads": "Gå til downloads",
     "retry": "Forsøg igen",
-    "server_unreachable": "Server Utilgængelig",
+    "server_unreachable": "Server utilgængelig",
     "server_unreachable_message": "Kunne ikke nå serveren.\nKontroller venligst din netværksforbindelse.",
     "oops": "Ups!",
     "error_message": "Noget gik galt.\nLog venligst ud og ind igen.",
@@ -129,9 +133,9 @@
       "seerr_feature_description": "Opret forbindelse til din Seerr-instans, og anmod om film direkte i appen.",
       "downloads_feature_title": "Downloads",
       "downloads_feature_description": "Download film og tv-serier, så du kan se dem offline.",
-      "chromecast_feature_description": "Cast film og tv-serier til dine Chromecast enheder.",
+      "chromecast_feature_description": "Cast film og tv-serier til dine Chromecast-enheder.",
       "centralised_settings_plugin_title": "Centraliseret indstillingsplugin",
-      "centralised_settings_plugin_description": "Konfigurer indstillinger centralt på din Jellyfin server. Alle brugeres klientindstillinger synkroniseres automatisk.",
+      "centralised_settings_plugin_description": "Konfigurer indstillinger centralt på din Jellyfin-server. Alle brugeres klientindstillinger synkroniseres automatisk.",
       "done_button": "Færdig",
       "go_to_settings_button": "Gå til indstillinger",
       "read_more": "Læs mere",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Indstillinger",
       "disabled_by_admin": "Deaktiveret af administrator",
+      "disabled_reasons": {
+        "autoplay_off": "Slå “Afspil næste afsnit automatisk” til for at ændre dette.",
+        "hold_to_speed_off": "Slå “Hold nede for at ændre hastigheden” til for at ændre dette.",
+        "subtitles_on_mute_off": "Slå “Slå undertekster til, når lyden er slået fra” til for at ændre dette.",
+        "subtitle_background_off": "Slå “Undertekstbaggrund” til for at ændre dette.",
+        "lookahead_off": "Slå “Aktivér forudindlæsning” til for at ændre dette.",
+        "no_streamystats_url": "Indtast URL'en til din Streamystats-server for at ændre dette.",
+        "hero_carousel_off": "Slå “Hovedkarrusel” til for at ændre dette.",
+        "needs_tvos_26": "Kræver tvOS 26. Opdater dit Apple TV for at bruge det."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Log ud",
       "switch_user": {
         "title": "Skift bruger",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Kategorier"
       },
-      "playback_controls": {
-        "title": "Afspilning og betjening"
+      "remote_quality": {
+        "title": "Kvalitet for fjernafspilning",
+        "description": "Den kvalitet, en modtager afspiller i. Kvaliteten, der vælges på et elements side, gælder kun for denne enhed.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Samme som Chromecast",
+        "chromecast_stick_auto": "På en Chromecast-stick går Auto ikke højere end {{bitrate}}: enheden fryser ved de tungere streams, som serveren ellers ville sende uden konvertering.",
+        "forget": "Glem denne enhed"
+      },
+      "cast_receiver": {
+        "title": "Cast-modtager",
+        "version": "Version",
+        "stable": "Stabil",
+        "beta": "Beta",
+        "beta_warning": "Betaversionen får alle ændringer først og kan gå i stykker.",
+        "applies_next_launch": "Gælder, næste gang du åbner Streamyfin.",
+        "ends_cast_in_progress": "Hvis du ændrer dette, afsluttes den igangværende casting."
       },
       "audio_subtitles": {
         "title": "Lyd og undertekster"
@@ -171,14 +208,16 @@
         "hide_remote_session_button_hint": "Skjuler knappen til fjernsessioner i startsidens overskrift.",
         "show_home_backdrop": "Dynamisk baggrund på startsiden",
         "show_hero_carousel": "Hovedkarrusel",
-        "show_hero_carousel_hint": "Viser den store karrusel, du kan stryge igennem, øverst på startsiden.",
+        "show_hero_carousel_hint": "En stor række øverst på startsiden, som du kan stryge igennem, med indhold fra “Fortsæt med at se”, “Næste” og “Senest tilføjet”.",
         "show_series_poster_on_episode": "Vis serieplakat på afsnit",
         "theme_music": "Temamusik",
         "display_size": "Visningsstørrelse",
         "display_size_small": "Lille",
         "display_size_default": "Standard",
         "display_size_large": "Stor",
-        "display_size_extra_large": "Ekstra stor"
+        "display_size_extra_large": "Ekstra stor",
+        "hero_sections": "Skjul sektioner i hovedkarrusellen",
+        "hero_media_types": "Skjul medier i hovedkarrusellen"
       },
       "network": {
         "title": "Netværk",
@@ -237,9 +276,8 @@
       },
       "media_controls": {
         "media_controls_title": "Mediekontrol",
-        "forward_skip_length": "Spol frem længde",
-        "rewind_length": "Spol tilbage længde",
-        "seconds_unit": "s"
+        "forward_skip_length": "Længde på fremspoling",
+        "rewind_length": "Længde på tilbagespoling"
       },
       "video_player": {
         "title": "Videoafspiller",
@@ -252,7 +290,10 @@
         "mpv_note": "MPV på TV videresender i øjeblikket ikke HDR-metadata til skærmen, så HDR10/HDR10+-indhold tonemappes til SDR. Skift til ExoPlayer for HDR-output.",
         "native_tv": "Native afspiller (eksperimentel)",
         "native_tv_note": "Brug den nye, fuldt native Apple TV-afspiller. Slå den fra for at falde tilbage til den tidligere afspiller, hvis du oplever afspilningsproblemer.",
-        "native_android_tv_note": "Brug den nye, fuldt native Android TV-afspiller med den samme MPV- eller ExoPlayer-motor, som du har valgt ovenfor. Slå den fra for at falde tilbage til den tidligere afspiller, hvis du oplever afspilningsproblemer."
+        "native_android_tv_note": "Brug den nye, fuldt native Android TV-afspiller med den samme MPV- eller ExoPlayer-motor, som du har valgt ovenfor. Slå den fra for at falde tilbage til den tidligere afspiller, hvis du oplever afspilningsproblemer.",
+        "match_refresh_rate": "Tilpas skærmens opdateringshastighed",
+        "match_refresh_rate_note": "Indstiller tv'et til en opdateringshastighed, der passer til videoens billedhastighed, for eksempel 50 Hz til 25 fps, så bevægelser er jævne og ikke hakker. Skærmen blinker kort, når hastigheden skifter. Kun Android TV.",
+        "engine": "Afspilningsmotor"
       },
       "buffer": {
         "title": "Bufferindstillinger",
@@ -272,11 +313,11 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Bevægelsesstyring",
-        "horizontal_swipe_skip": "Vandret Stryg for at springe over",
-        "horizontal_swipe_skip_description": "Stryg venstre/højre, når kontroller skjules for at springe over",
-        "left_side_brightness": "Kontrol Af Venstre Lysstyrke",
+        "horizontal_swipe_skip": "Vandret strygning for at spole",
+        "horizontal_swipe_skip_description": "Stryg til venstre/højre, når kontrollerne er skjult, for at spole",
+        "left_side_brightness": "Lysstyrkekontrol i venstre side",
         "left_side_brightness_description": "Stryg op/ned på venstre side for at justere lysstyrken",
-        "right_side_volume": "Højre Side Volumen Kontrol",
+        "right_side_volume": "Lydstyrkekontrol i højre side",
         "right_side_volume_description": "Stryg op/ned på højre side for at justere lydstyrken",
         "hold_to_speed": "Hold nede for at ændre hastigheden",
         "hold_to_speed_description": "Hold fingeren på videoen for at afspille med hastigheden nedenfor, indtil du slipper",
@@ -309,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Undertekster",
-        "language_behavior_title": "Sprog og adfærd",
-        "language_behavior_hint": "Vælg foretrukne lyd- og undertekstspor, og bestem, hvordan valgene huskes.",
         "subtitle_appearance_title": "Udseende af undertekster",
         "subtitle_appearance_hint": "Tilpas underteksternes skrifttype, farve, størrelse, placering og baggrund.",
         "subtitle_language": "Undertekstsprog",
@@ -331,8 +370,8 @@
         "subtitle_font": "Undertekstskrifttype",
         "subtitle_color": "Undertekstfarve",
         "unknown_language": "Ukendt",
+        "preview_title": "Forhåndsvisning af undertekster",
         "preview_load_error": "Kunne ikke indlæse forhåndsvisning",
-        "color_accessibility_label": "Undertekstfarve: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",
@@ -375,12 +414,12 @@
         "video_orientation": "Videoorientering",
         "orientation": "Orientering",
         "orientations": {
-          "DEFAULT": "Standard",
+          "DEFAULT": "Følg enhedens retning",
           "ALL": "Alle",
-          "PORTRAIT": "Portræt",
+          "PORTRAIT": "Portræt auto",
           "PORTRAIT_UP": "Portræt op",
           "PORTRAIT_DOWN": "Portræt ned",
-          "LANDSCAPE": "Landskab",
+          "LANDSCAPE": "Landskab auto",
           "LANDSCAPE_LEFT": "Landskab venstre",
           "LANDSCAPE_RIGHT": "Landskab højre",
           "OTHER": "Andet",
@@ -391,11 +430,11 @@
         "show_custom_menu_links_hint": "Viser de tilpassede links, som din serveradministrator har tilføjet i webkonfigurationen.",
         "show_large_home_carousel": "Vis stor karrusel på startsiden (beta)",
         "hide_libraries": "Skjul biblioteker",
-        "select_libraries_you_want_to_hide": "Vælg de biblioteker, du ønsker at skjule fra fanen Bibliotek og startside sektionerne.",
+        "select_libraries_you_want_to_hide": "Vælg de biblioteker, du ønsker at skjule fra fanen Bibliotek og startsidens sektioner.",
         "disable_haptic_feedback": "Deaktiver haptisk feedback",
         "resume_dialog": "Spørg, om der skal fortsættes eller startes forfra",
         "confirm_before_stopping_playback": "Bekræft før afspilningen stoppes",
-        "default_quality": "Standard kvalitet",
+        "default_quality": "Standardkvalitet",
         "default_playback_speed": "Standardhastighed for afspilning",
         "auto_play_next_episode": "Afspil næste afsnit automatisk",
         "still_watching": "Spørg \"Ser du stadig med?\"",
@@ -436,7 +475,10 @@
         "caching_title": "Cachelagring",
         "caching_description": "Gem kommende sange fra køen på forhånd. De ældste fjernes, når størrelsesgrænsen nås.",
         "lookahead_enabled": "Aktivér forudindlæsning",
-        "lookahead_count": "Sange der skal forudindlæses",
+        "lookahead_count": "Sange, der skal forudindlæses",
+        "lookahead_songs_one": "{{count}} sang",
+        "lookahead_songs_other": "{{count}} sange",
+        "lookahead_songs": "{{count}} sange",
         "max_cache_size": "Maks. cachestørrelse"
       },
       "plugins": {
@@ -476,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktivér Marlin søgning",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
-          "marlin_search_hint": "Indtast URL'en til Marlin serveren. URL'en skal inkludere http eller https og eventuelt porten.",
-          "read_more_about_marlin": "Læs mere om Marlin.",
-          "save_button": "Gem",
-          "toasts": {
-            "saved": "Gemt"
-          }
+          "marlin_search_hint": "Indtast URL'en til Marlin-serveren. URL'en skal inkludere http eller https og eventuelt porten.",
+          "read_more_about_marlin": "Læs mere om Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Deaktiver Streamystats",
-          "enable_search": "Brug til søgning",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Indtast URL'en til din Streamystats-server. URL'en skal indeholde http eller https og eventuelt porten.",
           "read_more_about_streamystats": "Læs mere om Streamystats.",
-          "save": "Gem",
-          "features_title": "Funktioner",
           "enable_movie_recommendations": "Filmanbefalinger",
           "enable_series_recommendations": "Serieanbefalinger",
           "enable_promoted_watchlists": "Fremhævede ønskelister",
@@ -503,7 +537,6 @@
           "recommended_movies": "Anbefalede film",
           "recommended_series": "Anbefalede serier",
           "toasts": {
-            "saved": "Gemt",
             "refreshed": "Indstillinger opdateret fra serveren",
             "refresh_failed": "Kunne ikke opdatere indstillinger fra serveren",
             "disabled": "Streamystats deaktiveret"
@@ -512,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Aktivér integration med ønskelister"
-        }
+        },
+        "search_engine": "Søgemaskine"
       },
       "storage": {
         "storage_title": "Lagring",
@@ -530,6 +564,9 @@
         "delete_all_downloaded_songs": "Slet alle downloadede sange",
         "downloaded_songs_size": "{{size}} downloadet",
         "downloaded_songs_deleted": "Downloadede sange er slettet",
+        "clear_cache": "Ryd cache",
+        "clear_cache_description": "Plakater, baggrunde og farverne fra dem hentes igen fra serveren. Downloads, konti, indstillinger og historik bevares.",
+        "cache_cleared": "Cachen er ryddet",
         "clear_all_cache": "Ryd al cache",
         "clear_all_cache_confirm": "Ryd al cache?",
         "clear_all_cache_confirm_desc": "Er du sikker på, at du vil rydde alle cachede data? Det rydder alle cachede billeder, musikfiler, undertekster og forespørgselscacher. Dine indstillinger og dit login bevares.",
@@ -557,6 +594,23 @@
       },
       "toasts": {
         "error_deleting_files": "Fejl ved sletning af filer"
+      },
+      "quality": {
+        "title": "Kvalitet",
+        "description": "Auto måler forbindelsen til serveren før afspilning og beder om en stream, der passer til den. Under afspilningen sænkes kvaliteten, når streamen går i stå, og hæves igen, så snart forbindelsen tillader det. Rækkerne under den første kontakt bestemmer, hvordan der måles.",
+        "never_transcode_at_max": "Transkod aldrig ved Max",
+        "never_transcode_at_max_hint": "Afspiller den originale fil. Nogle filer kan muligvis ikke afspilles.",
+        "share": "Andel af den målte hastighed",
+        "remeasure_after": "Mål igen efter",
+        "in_network_min": "Minimum på serverens netværk",
+        "in_network_min_none": "Ingen",
+        "adapt": "Tilpas under afspilning",
+        "last_measure": "Auto streamer med",
+        "last_measure_none": "Ikke målt endnu",
+        "last_measure_failed": "Kunne ikke måle: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, den seneste måling mislykkedes: {{cause}}",
+        "measure_now": "Mål nu",
+        "measuring": "Måler…"
       },
       "security": {
         "title": "Sikkerhed",
@@ -648,6 +702,24 @@
           "help": "For hver type notifikation, i Androids indstillinger"
         },
         "account_footer": "Disse valg følger din konto på alle enheder."
+      },
+      "sections": {
+        "video_audio": "Video og lyd",
+        "personalization": "Personalisering",
+        "connections": "Forbindelser",
+        "advanced": "Avanceret"
+      },
+      "pages": {
+        "playback": "Afspilning",
+        "gestures": "Bevægelser og betjening",
+        "segment_skip": "Spring segmenter over",
+        "home": "Hjem",
+        "interface": "Brugerflade",
+        "downloads": "Downloads",
+        "integrations": "Integrationer",
+        "storage": "Lagring og cache",
+        "logs": "Logfiler og fejlfinding",
+        "about": "Om"
       }
     },
     "sessions": {
@@ -673,7 +745,7 @@
       "active_download": "Aktiv download",
       "no_active_downloads": "Ingen aktive downloads",
       "active_downloads": "Aktive downloads",
-      "new_app_version_requires_re_download": "Ny app version kræver ny download",
+      "new_app_version_requires_re_download": "Ny appversion kræver ny download",
       "new_app_version_requires_re_download_description": "Den nye opdatering kræver, at indhold downloades igen. Fjern venligst alt downloadet indhold og prøv igen.",
       "back": "Tilbage",
       "delete": "Slet",
@@ -681,6 +753,7 @@
       "something_went_wrong": "Noget gik galt",
       "could_not_get_stream_url_from_jellyfin": "Kunne ikke hente stream URL'en fra Jellyfin",
       "eta": "{{eta}} tilbage",
+      "stalled": "Venter på data",
       "live_activity": {
         "downloading": "Downloader",
         "completed": "Downloadet",
@@ -696,19 +769,25 @@
         "deleted_media_successfully": "Slettede andre medier med succes!",
         "failed_to_delete_media": "Kunne ikke slette andre medier",
         "download_cancelled": "Download afbrudt",
-        "could_not_delete_download": "Kunne Ikke Slette Download",
+        "could_not_delete_download": "Kunne ikke slette download",
         "download_completed": "Download fuldført",
         "download_failed": "Download mislykkedes",
-        "download_failed_for_item": "Download mislykkedes for {{item}} - {{error}}",
         "download_completed_for_item": "Download fuldført for {{item}}",
         "download_started_for_item": "Download startet til {{item}}",
         "failed_to_start_download": "Kunne ikke starte download",
         "item_already_downloading": "{{item}} downloades allerede",
         "all_files_deleted": "Alle downloads er slettet",
         "files_deleted_by_type": "{{count}} {{type}} slettet",
-        "could_not_get_download_url_for_item": "Kunne ikke hente download URL til {{itemName}}",
+        "could_not_get_download_url_for_item": "Kunne ikke hente download-URL til {{itemName}}",
         "no_media_source_to_download": "Dette element kan ikke downloades",
         "file_deleted": "{{item}} slettet"
+      },
+      "failure": {
+        "conversion": "Serveren kunne ikke konvertere {{item}} til download. Prøv igen, eller hent i kvaliteten Max.",
+        "refused": "Serveren afviste at sende {{item}} (HTTP {{status}}).",
+        "no_space": "Der er ikke nok ledig plads på denne enhed til {{item}}.",
+        "connection": "Forbindelsen til serveren blev afbrudt under download af {{item}}.",
+        "other": "Noget gik galt under download af {{item}}. Detaljerne findes i appens logfiler."
       }
     }
   },
@@ -724,6 +803,9 @@
     "none": "Ingen",
     "track": "Spor",
     "original_audio": "Original",
+    "track_forced": "Tvungen",
+    "track_default": "Standard",
+    "track_external": "Ekstern",
     "cancel": "Annuller",
     "stop": "Stop",
     "open_menu": "Åbn menu",
@@ -779,7 +861,14 @@
     "tmdb_studio": "TMDB-studie",
     "tmdb_network": "TMDB-netværk",
     "tmdb_movie_streaming_services": "TMDB film streamingtjenester",
-    "tmdb_tv_streaming_services": "TMDB TV-streamingtjenester"
+    "tmdb_tv_streaming_services": "TMDB TV-streamingtjenester",
+    "library_sort": {
+      "Relevance": "Relevans",
+      "Name": "Navn",
+      "CommunityRating": "Bedømmelse",
+      "ProductionYear": "År",
+      "DateCreated": "Dato tilføjet"
+    }
   },
   "library": {
     "no_results": "Ingen resultater",
@@ -848,8 +937,8 @@
     "noData": "Elementer, du markerer som favoritter, vises her."
   },
   "custom_links": {
-    "no_links": "Ingen links",
-    "could_not_open_link": "Linket kunne ikke åbnes"
+    "could_not_open_link": "Linket kunne ikke åbnes",
+    "load_failed": "De tilpassede links kunne ikke indlæses"
   },
   "player": {
     "live": "LIVE",
@@ -867,7 +956,8 @@
       "speed": "Hastighed",
       "playback_options": "Afspilningsmuligheder",
       "show_technical_info": "Vis teknisk info",
-      "hide_technical_info": "Skjul teknisk info"
+      "hide_technical_info": "Skjul teknisk info",
+      "subtitle_burned_in": "{{subtitle}} (indbrændt)"
     },
     "technical_info": {
       "video": "Video:",
@@ -881,6 +971,13 @@
       "transcode_progress": "Transkodet: {{percent}} %",
       "transcode_speed": "Transkodningshastighed: {{fps}} fps",
       "transcode_hardware": "Hardwareacceleration: {{type}}",
+      "play_method": "Afspilningsmetode",
+      "container": "Container",
+      "video_codec": "Videocodec",
+      "audio_codec": "Lydcodec",
+      "stream_bitrate": "Bitrate",
+      "resolution": "Opløsning",
+      "transcode_reasons": "Årsager til transkodning",
       "loading": "Indlæser..."
     },
     "mpv_player_title": "MPV-afspiller",
@@ -891,25 +988,37 @@
     "error": "Fejl",
     "failed_to_get_stream_url": "Kunne ikke hente stream URL'en",
     "unsupported_item_type": "Streamyfin kan ikke afspille denne type element",
+    "no_playable_source": "Ingen afspilbar kilde til dette element",
     "an_error_occurred_while_playing_the_video": "Der opstod en fejl under afspilning af videoen. Tjek logfilerne i indstillinger.",
     "client_error": "Klientfejl",
     "could_not_create_stream_for_chromecast": "Kunne ikke oprette en stream til Chromecast",
     "chromecast_playback_failed": "Chromecast kunne ikke afspille denne stream",
-    "chromecast_server_unreachable": "Chromecast kunne ikke nå din Jellyfin-server",
+    "chromecast_playback_request_failed": "Chromecastens anmodning om afspilning til din Jellyfin-server mislykkedes",
     "chromecast_did_not_start": "Chromecasten startede ikke afspilningen. Sørg for, at den kan nå din Jellyfin-server.",
+    "remote_did_not_start": "Chromecasten startede ikke afspilningen. Opret forbindelse til den igen, eller tjek, at den kan nå din Jellyfin-server.",
+    "play_on": "Afspil på {{name}}",
+    "connecting_to": "Opretter forbindelse til {{name}}…",
+    "play_here": "Afspil på denne enhed",
+    "download_plays_here": "Downloads afspilles på denne enhed",
     "message_from_server": "Besked fra server: {{message}}",
+    "untitled_message_from_server": "Besked fra serveren",
     "next_episode": "Næste episode",
+    "previous_episode": "Forrige afsnit",
     "up_next": "Næste",
     "continue_watching": "Fortsæt med at se",
-    "go_back": "Gå Tilbage",
+    "go_back": "Gå tilbage",
     "downloaded_file_title": "Du har allerede downloadet denne fil",
     "downloaded_file_message": "Vil du afspille den downloadede fil?",
     "downloaded_file_yes": "Ja",
     "downloaded_file_no": "Nej",
+    "play_downloaded_file": "Afspil den downloadede fil",
+    "stream_file": "Stream filen",
     "downloaded_file_cancel": "Annuller",
     "swipe_down_settings": "Stryg ned for indstillinger",
     "ends_at": "Slutter kl. {{time}}",
     "zoom_to_fill": "Zoom for at udfylde",
+    "picture_in_picture": "Billede i billede",
+    "playing_on_external_display": "Afspiller på den eksterne skærm",
     "subtitle_sync": "Undertekstsynkronisering",
     "audio_sync": "Lydsynkronisering",
     "volume_boost": "Lydstyrkeforstærkning",
@@ -964,13 +1073,14 @@
     "cast_and_crew": "Medvirkende & besætning",
     "series": "Serier",
     "seasons": "Sæsoner",
-    "season": "Sæson",
+    "episode_number": "Afsnit {{episode_number}}",
     "from_this_series": "Fra denne serie",
     "more_from_this_season": "Mere fra denne sæson",
     "view_series": "Vis serie",
     "view_season": "Vis sæson",
     "select_season": "Vælg sæson",
     "no_episodes_for_this_season": "Ingen episoder for denne sæson",
+    "episodes_load_failed": "Afsnittene kunne ikke indlæses.",
     "missing": "Mangler",
     "not_yet_aired": "Endnu ikke sendt",
     "overview": "Oversigt",
@@ -982,6 +1092,7 @@
     "more_details": "Flere detaljer",
     "media_options": "Medieindstillinger",
     "quality": "Kvalitet",
+    "quality_auto": "Auto",
     "audio": "Lyd",
     "subtitles": {
       "label": "Undertekst",
@@ -1043,7 +1154,7 @@
       "download_episode": "Download afsnit",
       "download_movie": "Download film",
       "download_x_item": "Download {{item_count}} elementer",
-      "download_unwatched_only": "Kun Usete",
+      "download_unwatched_only": "Kun usete",
       "download_button": "Hent"
     },
     "mark_played": "Marker som set",
@@ -1128,6 +1239,7 @@
     "advanced": "Avanceret",
     "request_as": "Anmod som",
     "tags": "Mærker",
+    "no_tags": "Ingen mærker",
     "quality_profile": "Kvalitetsprofil",
     "root_folder": "Rodmappe",
     "season_all": "Sæson (alle)",
@@ -1207,8 +1319,52 @@
   "accessibility": {
     "play_button": "Afspilningsknap",
     "play_hint": "Tryk for at afspille indholdet",
+    "cast_button": "Cast-knap",
+    "cast_connected": "Forbundet",
+    "cast_not_connected": "Ikke forbundet",
+    "playback_position": "Afspilningsposition",
     "toggle_orientation": "Skift skærmorientering",
     "toggle_orientation_hint": "Skifter skærmorienteringen mellem portræt og landskab"
+  },
+  "cast": {
+    "output": {
+      "title": "Afspil på",
+      "this_phone": "Denne telefon",
+      "this_tablet": "Denne tablet",
+      "this_iphone": "Denne iPhone",
+      "this_ipad": "Denne iPad",
+      "playing": "Afspiller",
+      "continue_here": "Fortsæt her",
+      "continue_here_failed": "Videoen kunne ikke fortsætte her, så den afspilles stadig på modtageren.",
+      "continue_here_stopped": "Videoen stoppede på modtageren, men kunne ikke fortsætte her.",
+      "switch_failed_going_back": "Kunne ikke skifte til det tv, så afspilningen går tilbage til {{name}}.",
+      "receiver_failed_title": "Afspilningen stoppede på {{name}}",
+      "receiver_failed": "{{title}} kunne ikke afspilles der.",
+      "receiver_failed_play_here": "Du kan afspille her fra det sted, hvor det stoppede.",
+      "cast_caption": "Chromecast",
+      "searching": "Søger efter enheder",
+      "no_devices": "Ingen enheder fundet",
+      "play_services_missing": "Casting kræver Google Play-tjenester",
+      "play_services_update": "Casting kræver en opdatering af Google Play-tjenester",
+      "play_services_action": "Hent",
+      "connecting": "Opretter forbindelse",
+      "connected": "Chromecast, forbundet",
+      "reconnecting": "Genopretter forbindelse",
+      "change": "Skift",
+      "mute": "Slå lyden fra",
+      "unmute": "Slå lyden til",
+      "volume": "Lydstyrke",
+      "remote": "Fjernbetjening",
+      "remote_player_busy": "Fjernbetjeningen kan ikke åbnes, mens en anden afspiller er åben.",
+      "remote_nothing_playing": "Der afspilles ikke noget på {{name}}.",
+      "disconnect": "Afbryd forbindelse",
+      "device_gone": "Denne enhed er ikke længere på netværket",
+      "receiver_unavailable": "Streamyfin-modtageren kunne ikke starte på denne enhed",
+      "network": "Forbindelsen til denne enhed gik tabt",
+      "failed": "Forbindelsen mislykkedes",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Kun lyd for videoer. Brug Dubler skærm til billedet."
+    }
   },
   "not_found": {
     "title": "Denne skærm findes ikke.",
@@ -1220,7 +1376,11 @@
     "library": "Bibliotek",
     "custom_links": "Tilpassede links",
     "favorites": "Favoritter",
-    "settings": "Indstillinger"
+    "settings": "Indstillinger",
+    "more": "Mere"
+  },
+  "more": {
+    "your_media": "Dine medier"
   },
   "music": {
     "title": "Musik",
@@ -1228,6 +1388,7 @@
     "queue_empty": "Køen er tom",
     "playing_from_queue": "Afspiller fra kø",
     "up_next": "Næste",
+    "next_track": "Næste spor",
     "now_playing": "Afspiller nu",
     "missing_library_id": "Manglende musikbiblioteks-ID.",
     "tabs": {
@@ -1242,6 +1403,7 @@
     "frequently_played": "Ofte afspillet",
     "top_tracks": "Mest afspillede sange",
     "play": "Afspil",
+    "pause": "Pause",
     "shuffle": "Bland",
     "play_top_tracks": "Afspil mest afspillede sange",
     "no_suggestions": "Ingen forslag",
@@ -1283,6 +1445,7 @@
       "failed_to_remove": "Kunne ikke fjerne fra afspilningslisten",
       "failed_to_create": "Kunne ikke oprette afspilningslisten",
       "delete_playlist": "Slet afspilningsliste",
+      "playlist_options": "Indstillinger for afspilningsliste",
       "delete_confirm": "Er du sikker på, at du vil slette “{{name}}”? Handlingen kan ikke fortrydes.",
       "deleted": "Afspilningsliste slettet",
       "failed_to_delete": "Kunne ikke slette afspilningslisten"
@@ -1291,6 +1454,105 @@
       "title": "Sorter efter",
       "alphabetical": "Alfabetisk",
       "date_created": "Oprettelsesdato"
+    }
+  },
+  "audiobooks": {
+    "title": "Lydbøger",
+    "tabs": {
+      "listen_now": "Lyt nu",
+      "books": "Bøger",
+      "authors": "Forfattere"
+    },
+    "continue_listening": "Fortsæt med at lytte",
+    "recently_added": "Senest tilføjet",
+    "downloaded": "Downloadet",
+    "no_books": "Ingen lydbøger i dette bibliotek",
+    "no_downloaded_books": "Ingen downloadede lydbøger. Hent en bog for at lytte offline.",
+    "no_authors": "Ingen forfattere fundet. Forfattere hentes fra filernes tag for albumkunstner.",
+    "failed_to_load_library": "Biblioteket kunne ikke indlæses",
+    "failed_to_load": "Bogen kunne ikke indlæses",
+    "not_downloaded": "Denne bog er ikke downloadet",
+    "book_not_found": "Bogen blev ikke fundet",
+    "search_placeholder": "Søg efter titel, forfatter eller oplæser",
+    "sort": {
+      "title": "Sortér efter",
+      "by_title": "Titel",
+      "by_author": "Forfatter",
+      "by_added": "Senest tilføjet",
+      "by_listened": "Senest lyttet til"
+    },
+    "filter": {
+      "title": "Vis",
+      "all": "Alle bøger",
+      "unstarted": "Ikke påbegyndt",
+      "started": "I gang",
+      "finished": "Færdige"
+    },
+    "book_count": "{{count}} bøger",
+    "book_count_one": "{{count}} bog",
+    "book_count_other": "{{count}} bøger",
+    "chapter_count": "{{count}} kapitler",
+    "chapter_count_one": "{{count}} kapitel",
+    "chapter_count_other": "{{count}} kapitler",
+    "chapter_of": "{{current}} af {{total}}",
+    "length_hours": "{{hours}} t {{minutes}} min",
+    "length_minutes": "{{minutes}} min",
+    "time_left_hours": "{{hours}} t {{minutes}} min tilbage",
+    "time_left_minutes": "{{minutes}} min tilbage",
+    "book_left_percent": "{{left}} · {{percent}} %",
+    "read_by": "Læst op af {{names}}",
+    "play": "Afspil",
+    "pause": "Pause",
+    "resume": "Fortsæt",
+    "listen_again": "Lyt igen",
+    "play_from_start": "Afspil fra begyndelsen",
+    "finished": "Færdig",
+    "mark_finished": "Marker som færdig",
+    "mark_unfinished": "Marker som ikke færdig",
+    "download": "Hent",
+    "cancel_download": "Annuller download",
+    "delete_download": "Slet download",
+    "download_unavailable": "Nogle dele kan kun streames med transkodning og blev ikke downloadet",
+    "go_to_author": "Gå til forfatter",
+    "more": "Mere",
+    "less": "Mindre",
+    "now_playing": "Afspiller nu",
+    "nothing_playing": "Ingen bog afspilles",
+    "up_next": "Næste",
+    "queue_empty": "Ingen bøger i kø. Tilføj en fra bogens menu.",
+    "previous_chapter": "Forrige kapitel",
+    "next_chapter": "Næste kapitel",
+    "skip_back_seconds": "{{seconds}} sekunder tilbage",
+    "skip_forward_seconds": "{{seconds}} sekunder frem",
+    "output": "Lydudgang",
+    "bookmark": "Bogmærke",
+    "bookmarks": "Bogmærker",
+    "add_bookmark": "Tilføj et bogmærke her",
+    "bookmark_added": "Bogmærke tilføjet ved {{time}}",
+    "no_bookmarks": "Ingen bogmærker endnu",
+    "sleep": {
+      "title": "Sleep-timer",
+      "off": "Fra",
+      "minutes": "{{count}} minutter",
+      "minutes_one": "{{count}} minut",
+      "minutes_other": "{{count}} minutter",
+      "end_of_chapter": "Slutningen af kapitlet",
+      "chapter_short": "Kapitel"
+    },
+    "settings": {
+      "playback_title": "Afspilning",
+      "playback_description": "Knapperne til at springe bestemmer også, hvor langt låseskærmen og hovedtelefonerne springer.",
+      "skip_back": "Spring tilbage",
+      "skip_forward": "Spring frem",
+      "auto_rewind": "Spol tilbage ved genoptagelse",
+      "auto_rewind_hint": "Går et par sekunder tilbage efter en pause, og mere, jo længere den varede.",
+      "storage_title": "Downloads og cache",
+      "storage_description": "Den næste del af en bog i flere filer hentes på forhånd til den lydcache, der deles med musikken.",
+      "cache_next_part": "Gem den næste del i cachen",
+      "delete_downloads": "Slet downloadede lydbøger",
+      "delete_downloads_confirm": "Vil du slette alle downloadede lydbøger fra denne enhed?",
+      "downloads_deleted": "Downloadede lydbøger slettet",
+      "delete_downloads_failed": "Nogle downloadede lydbøger kunne ikke slettes"
     }
   },
   "watchlists": {
@@ -1311,7 +1573,15 @@
     "is_public_label": "Offentlig ønskeliste",
     "is_public_description": "Tillad andre at se denne ønskeliste",
     "allowed_type_label": "Indholdstype",
+    "all_types": "Alle typer",
+    "movies_only": "Kun film",
+    "series_only": "Kun serier",
+    "episodes_only": "Kun afsnit",
     "sort_order_label": "Standardsortering",
+    "sort_custom": "Brugerdefineret rækkefølge",
+    "sort_name": "Navn",
+    "sort_date_added": "Dato tilføjet",
+    "sort_release_date": "Udgivelsesdato",
     "empty_title": "Ingen ønskelister",
     "empty_description": "Opret en ønskeliste for at samle det du vil se",
     "empty_watchlist": "Denne ønskeliste er tom",
@@ -1319,12 +1589,15 @@
     "not_configured_title": "Streamystats er ikke konfigureret",
     "not_configured_description": "Konfigurer Streamystats i indstillingerne for at bruge ønskelister",
     "go_to_settings": "Gå til indstillinger",
+    "load_failed_title": "Dine ønskelister kunne ikke indlæses",
+    "load_failed_description": "Streamystats-serveren kunne ikke nås eller svarede med en fejl. Prøv igen.",
     "add_to_watchlist": "Føj til ønskeliste",
     "remove_from_watchlist": "Fjern fra ønskeliste",
     "select_watchlist": "Vælg ønskeliste",
     "create_new": "Opret ny ønskeliste",
-    "item": "titel",
-    "items": "titler",
+    "item_count_one": "{{count}} element",
+    "item_count_other": "{{count}} elementer",
+    "item_count": "{{count}} elementer",
     "public": "Offentlig",
     "private": "Privat",
     "you": "Dig",
@@ -1336,7 +1609,21 @@
     "remove_item_message": "Fjern “{{name}}” fra denne ønskeliste?",
     "loading": "Indlæser ønskelister...",
     "no_compatible_watchlists": "Ingen kompatible ønskelister",
-    "create_one_first": "Opret en ønskeliste, der accepterer denne indholdstype"
+    "create_one_first": "Opret en ønskeliste, der accepterer denne indholdstype",
+    "toasts": {
+      "created": "Ønskeliste oprettet",
+      "updated": "Ønskeliste opdateret",
+      "deleted": "Ønskeliste slettet",
+      "added_to": "Tilføjet til {{name}}",
+      "added": "Tilføjet til ønskelisten",
+      "removed_from": "Fjernet fra {{name}}",
+      "removed": "Fjernet fra ønskelisten",
+      "create_failed": "Ønskelisten kunne ikke oprettes",
+      "update_failed": "Ønskelisten kunne ikke gemmes",
+      "delete_failed": "Ønskelisten kunne ikke slettes",
+      "add_failed": "Kunne ikke føje til ønskelisten",
+      "remove_failed": "Kunne ikke fjerne fra ønskelisten"
+    }
   },
   "playback_speed": {
     "title": "Afspilningshastighed",

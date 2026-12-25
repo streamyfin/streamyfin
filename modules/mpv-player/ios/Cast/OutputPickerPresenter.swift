@@ -139,6 +139,14 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
     finish(keepHandOff: false)
   }
 
+  /// The remote screen changed under the sheet it opened: "Continue here" calls `onPlayHere` from now on, and is not
+  /// offered without it.
+  func replacePlayHere(_ onPlayHere: (() -> Void)?) {
+    guard controller != nil else { return }
+    self.onPlayHere = onPlayHere
+    refresh()
+  }
+
   /// The receiver started or changed what it plays: the panel's remote row follows.
   func refresh() {
     controller?.environment.receiverTitle = receiverTitle()
@@ -266,7 +274,8 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   }
 
   private static func topViewController() -> UIViewController? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    // Not the external display's scene: the player's video window there is no place for a sheet.
+    let scenes = ExternalDisplayCoordinator.applicationWindowScenes()
     let windows = scenes.filter { $0.activationState == .foregroundActive }.flatMap(\.windows)
     let window = windows.first(where: \.isKeyWindow) ?? windows.first
     var top = window?.rootViewController
