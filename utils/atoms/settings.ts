@@ -59,6 +59,7 @@ import {
 import { storage } from "../mmkv";
 import {
   type AppliedPluginDefaults,
+  appliedAfterReset,
   dropSeededSecrets,
   hasMeaningfulSettingValue,
   pluginRefreshOverlay,
@@ -1165,6 +1166,21 @@ const loadAppliedPluginDefaults = (): AppliedPluginDefaults => {
     return {};
   }
 };
+
+/** Records what a reset of these settings did to the server's defaults applied so far. */
+export const recordDefaultsReset = (
+  keys: readonly (keyof Settings)[],
+  plugin: PluginLockableSettings | undefined,
+): void =>
+  storage.setAny(
+    PLUGIN_APPLIED_DEFAULTS_KEY,
+    appliedAfterReset(
+      keys,
+      plugin,
+      loadAppliedPluginDefaults(),
+      normalizePluginValue,
+    ),
+  );
 
 export const useSettings = () => {
   const jotaiStore = useStore();

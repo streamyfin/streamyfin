@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Platform } from "react-native";
 import type { ReceiverChannelState } from "@/modules/mpv-player/src/cast/Cast.types";
+import { drawnOpacity } from "@/test-utils/drawnOpacity";
 import { settingsAtom } from "@/utils/atoms/settings";
 import { CastReceiverSettings } from "./CastReceiverSettings";
 
@@ -55,11 +56,19 @@ jest.mock("@/components/PlatformDropdown", () => {
     PlatformDropdown: ({
       title,
       groups,
+      disabled,
+      accessibilityLabel,
     }: {
       title: string;
       groups: { options: Option[] }[];
+      disabled?: boolean;
+      accessibilityLabel?: string;
     }) => (
       <View>
+        <View
+          accessibilityLabel={accessibilityLabel}
+          accessibilityState={{ disabled: disabled === true }}
+        />
         {groups
           .flatMap((group) => group.options)
           .map((option) => (
@@ -154,7 +163,7 @@ test("a channel the admin locked takes no change here", async () => {
     castReceiverChannel: { locked: true, value: "stable" },
   };
   await render(<CastReceiverSettings />);
-  expect(screen.getByText("Disabled by admin")).toBeTruthy();
+  expect(screen.getByText("home.settings.disabled_by_admin")).toBeTruthy();
   expect(
     screen.getByLabelText(`${VERSION} / ${STABLE} (selected)`),
   ).toBeTruthy();
@@ -162,4 +171,16 @@ test("a channel the admin locked takes no change here", async () => {
     fireEvent.press(screen.getByLabelText(`${VERSION} / ${BETA}`)),
   );
   expect(mockUpdateSettings).not.toHaveBeenCalled();
+});
+
+// The group greys everything in it: a row greyed again on its own came out at a quarter.
+test("a locked channel is greyed once and still read as disabled", async () => {
+  mockPluginSettings = {
+    castReceiverChannel: { locked: true, value: "stable" },
+  };
+  await render(<CastReceiverSettings />);
+  expect(drawnOpacity(screen.getByText(VERSION))).toBe(0.5);
+  expect(screen.getByLabelText(VERSION).props.accessibilityState).toEqual({
+    disabled: true,
+  });
 });

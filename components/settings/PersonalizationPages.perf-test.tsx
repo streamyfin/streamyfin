@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
-import HomePage from "@/app/(auth)/(tabs)/(more)/settings/home/page";
+import HomePage from "@/app/(auth)/(tabs)/(more)/settings/home/index";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
