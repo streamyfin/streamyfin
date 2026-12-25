@@ -153,7 +153,19 @@
         "lookahead_off": "Turn on look-ahead caching to change this.",
         "no_streamystats_url": "Enter your Streamystats server URL to change this.",
         "hero_carousel_off": "Turn on Hero carousel to change this.",
-        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
+        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it.",
+        "needs_native_player": "Only works with the native player."
+      },
+      "tv": {
+        "all_languages": "All languages",
+        "hint_choose": "Press to choose.",
+        "hint_keyboard": "Press to open the keyboard.",
+        "hint_number": "Left and right change the value. Press for the list.",
+        "hint_turn_off": "Press to turn it off.",
+        "hint_turn_on": "Press to turn it on.",
+        "phone_keyboard_android": "The Google TV app on your phone can be the keyboard.",
+        "phone_keyboard_apple": "An iPhone near your Apple TV can be the keyboard.",
+        "waiting": "Waiting for your server's answer."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +181,8 @@
         "title": "Switch user",
         "account": "Account",
         "switch_user": "Switch user on this server",
+        "no_other_account": "No other account is saved on this TV for this server.",
         "current": "current"
-      },
-      "categories": {
-        "title": "Categories"
       },
       "remote_quality": {
         "title": "Remote playback quality",
@@ -258,6 +268,10 @@
         "user": "User",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Hidden",
+        "copy_token": "Copy token",
+        "token_copied": "Token copied",
+        "token_copy_failed": "The token could not be copied",
         "app_version": "App version"
       },
       "quick_connect": {
@@ -288,6 +302,7 @@
         "native_note": "Both options use the same MPV engine, this only changes the player controls. The native player uses native system controls and opens instantly. Switch back if you run into playback issues.",
         "exoplayer_note": "ExoPlayer does not support advanced ASS/SSA subtitle styling or horizontal subtitle alignment. Switch to MPV if you need those.",
         "mpv_note": "MPV on TV does not currently pass HDR metadata to the display, so HDR10/HDR10+ content is tone-mapped to SDR. Switch to ExoPlayer for HDR output.",
+        "native_apple_tv": "Native player",
         "native_tv": "Native player (experimental)",
         "native_tv_note": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
         "native_android_tv_note": "Use the new fully-native Android TV player with the same MPV or ExoPlayer engine you selected above. Turn it off to fall back to the previous player if you run into playback issues.",
@@ -344,9 +359,7 @@
         "play_default_audio_track": "Play default audio track",
         "set_audio_track": "Set audio track from previous item",
         "audio_language": "Audio language",
-        "none": "None",
         "original_language": "Original language",
-        "language": "Language",
         "transcode_mode": {
           "title": "Audio transcoding",
           "description": "Controls how surround audio (7.1, TrueHD, DTS-HD) is handled",
@@ -395,8 +408,6 @@
           "magenta": "Magenta",
           "red": "Red"
         },
-        "none": "None",
-        "language": "Language",
         "modes": {
           "Default": "Default",
           "Smart": "Smart",
@@ -418,9 +429,7 @@
         }
       },
       "other": {
-        "other_title": "Other",
         "video_orientation": "Video orientation",
-        "orientation": "Orientation",
         "orientations": {
           "DEFAULT": "Follow device orientation",
           "ALL": "All",
@@ -453,8 +462,6 @@
           "long": "Long",
           "veryLong": "Very long"
         },
-        "segment_skip_settings": "Segment skip settings",
-        "segment_skip_settings_description": "Configure skip behavior for intros, outros, and other segments",
         "skip_intro": "Skip intro",
         "skip_intro_description": "Action when intro segment is detected",
         "skip_outro": "Skip outro",
@@ -591,7 +598,6 @@
         "click_for_more_info": "Click for more info",
         "level": "Level",
         "no_logs_available": "No logs available",
-        "delete_all_logs": "Delete all logs",
         "copy": "Copy",
         "copied": "Copied to clipboard"
       },
@@ -710,6 +716,50 @@
           "help": "For each kind of notification, in Android's settings"
         },
         "account_footer": "These choices follow your account on every device."
+      },
+      "search": {
+        "clear": "Clear search",
+        "open_page": "Open {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} results",
+        "results_one": "{{count}} result",
+        "results_other": "{{count}} results",
+        "words": {
+          "auto_play": "autoplay, binge",
+          "orientation": "rotate, rotation, landscape, portrait",
+          "hold_to_speed": "long press, fast forward",
+          "haptics": "vibration, vibrate",
+          "safe_area": "notch, cutout",
+          "bitrate": "bitrate, bandwidth, resolution",
+          "remote_quality": "Chromecast, cast",
+          "language": "translation, locale",
+          "seerr": "Jellyseerr, Overseerr, requests",
+          "crash_reports": "telemetry, privacy, analytics",
+          "log_out": "sign out, disconnect",
+          "local_network": "wifi, home network, SSID",
+          "pair_tv": "television, sign in, connect"
+        }
+      },
+      "reset": {
+        "page": "Reset the settings on this page",
+        "page_confirm_title": "Reset this page?",
+        "erases_seerr_address": "Your Seerr address will be erased.",
+        "erases_seerr_key": "Your Seerr API key will be erased.",
+        "erases_streamystats_address": "Your Streamystats address will be erased.",
+        "erases_marlin_address": "Your Marlin address will be erased.",
+        "erases_opensubtitles_key": "Your OpenSubtitles API key will be erased.",
+        "seerr_sign_in_again": "You may have to sign in to Seerr again.",
+        "all": "Reset all settings",
+        "all_description": "Settings managed by your administrator stay as they are.",
+        "all_confirm_title": "Reset all settings?",
+        "all_confirm_changes": "Every setting goes back to your server's default, or to the app's when the server gives none.",
+        "all_confirm_integrations": "The addresses and keys of Seerr, Streamystats, Marlin and OpenSubtitles are cleared when the server gives none, and you may have to sign in to Seerr again.",
+        "all_confirm_integrations_tv": "The addresses and keys of Seerr, Streamystats, Marlin and OpenSubtitles are cleared when the server gives none. You cannot sign in to Seerr from the TV's settings yet.",
+        "all_confirm_kept": "Settings managed by your administrator, crash reports, accounts, servers, custom headers, the local network and downloads stay as they are.",
+        "all_done": "Settings reset",
+        "nothing_changed": "Nothing on this page was changed.",
+        "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server did not answer or refused them. Try again later.",
+        "changed": "Changed from the default"
       },
       "sections": {
         "video_audio": "Video and audio",
@@ -1667,7 +1717,6 @@
     "open_settings": "Open Settings"
   },
   "pairing": {
-    "pair_with_phone": "Pair with phone",
     "pair_with_phone_title": "Log in on TV",
     "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
     "code_expired": "This code has expired.",

@@ -16,6 +16,7 @@ import {
   defaultFor,
   isInternal,
   PENDING_TV_PLAYER_PROOF,
+  PENDING_TV_SEERR_SIGN_IN,
   RETIRED_SETTINGS,
   SETTINGS_REGISTRY,
 } from "./registry";
@@ -158,6 +159,22 @@ describe("the settings registry", () => {
       expect(!isInternal(entry) && entry.platforms.androidtv).toBe(
         PENDING_TV_PLAYER_PROOF,
       );
+    }
+  });
+
+  it("keeps Seerr's sign-in off the TV until it has rows that sign in", () => {
+    for (const key of [
+      "seerrServerUrl",
+      "seerrApiKey",
+      "autoLoginSeerr",
+    ] as const) {
+      const entry = SETTINGS_REGISTRY[key];
+      expect(!isInternal(entry) && entry.platforms).toMatchObject({
+        ios: true,
+        android: true,
+        tvos: PENDING_TV_SEERR_SIGN_IN,
+        androidtv: PENDING_TV_SEERR_SIGN_IN,
+      });
     }
   });
 
