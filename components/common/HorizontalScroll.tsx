@@ -84,7 +84,7 @@ export const HorizontalScroll = <T,>(
         ListEmptyComponent={() => (
           <View className='flex-1 justify-center items-center'>
             <Text className='text-center text-gray-500'>
-              {noItemsText || t("common.no_data")}
+              {noItemsText || t("item_card.no_items_to_display")}
             </Text>
           </View>
         )}

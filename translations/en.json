@@ -798,7 +798,6 @@
     "something_went_wrong": "Something went wrong",
     "unknown": "Unknown",
     "unknown_error": "Unknown error",
-    "no_data": "No data available",
     "track_number": "Track {{number}}"
   },
   "search": {

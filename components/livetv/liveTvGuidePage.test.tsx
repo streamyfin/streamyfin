@@ -18,6 +18,12 @@ jest.mock("@/providers/JellyfinProvider", () =>
     .requireActual("@/test-utils/jellyfinProvider")
     .makeJellyfinAtomsModule(null, { Id: "user-1" }),
 );
+jest.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { page?: number }) =>
+      values ? `${key} ${values.page}` : key,
+  }),
+}));
 jest.mock("@/components/common/ItemImage", () => ({ ItemImage: () => null }));
 // The row layout is not what is under test; a channel shows up as the names
 // of its programs.
@@ -111,7 +117,7 @@ describe("LiveTvGuidePage", () => {
     await act(async () => store.set(apiAtom, api));
 
     await waitFor(() => expect(screen.getByText("Evening News")).toBeTruthy());
-    expect(screen.getByText("live_tv.page")).toBeTruthy();
+    expect(screen.getByText("live_tv.page 1")).toBeTruthy();
     expect(api.mock.history.get).toHaveLength(1);
     expect(api.mock.history.get[0].url).toContain("userId=user-1");
     expect(api.mock.history.post).toHaveLength(1);

@@ -3,6 +3,12 @@ import { render } from "@testing-library/react-native";
 import type { TestInstance } from "test-renderer";
 import { TVChannelCard } from "./TVChannelCard";
 
+jest.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { number?: string }) =>
+      values ? `${key} ${values.number}` : key,
+  }),
+}));
 // The hook only drives the focus scale; its import drags in the provider graph.
 jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({
   useTVFocusAnimation: () => ({
@@ -52,6 +58,6 @@ describe("TVChannelCard", () => {
     );
 
     expect(imageIds(root)).toEqual([]);
-    expect(getByText("live_tv.channel_number")).toBeTruthy();
+    expect(getByText("live_tv.channel_number 7")).toBeTruthy();
   });
 });
