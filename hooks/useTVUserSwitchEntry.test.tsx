@@ -335,6 +335,26 @@ test("on Apple TV only the card after a forgotten one takes the focus back", asy
   expect(selectable()).toEqual(["Ada", "Cyd"]);
 });
 
+// The account in use is not always saved: one saved account is enough then, as
+// it is for the row that opens the sheet.
+describe.each(["ios", "android"] as const)("opening the sheet on %s", (OS) => {
+  test("one saved account that is not in use gets its card and the focus", async () => {
+    saved = [["user-2", "Bea", "pin"]];
+    await openSheetOn(OS);
+    expect(cards()).toEqual(["Bea"]);
+    expect(preferredCards()).toEqual(["Bea"]);
+  });
+
+  test("the account in use alone opens nothing", async () => {
+    saved = [["user-1", "Ada", "none"]];
+    stubReactNative({ OS, isTV: true });
+    store.set(userAtom, { Id: "user-1" });
+    const app = await renderApp();
+    await press("Switch user");
+    expect(openRoutes(app)).toEqual(["index"]);
+  });
+});
+
 // Back reaches JavaScript there, and a closed modal route leaves nothing
 // focused: the steps stay inside the sheet.
 test("on Android TV a step opens inside the sheet and Back returns to the first card", async () => {
