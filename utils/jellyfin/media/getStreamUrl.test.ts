@@ -257,6 +257,36 @@ describe("getStreamUrl", () => {
     );
   });
 
+  // Track 0 is normally the video. A server that takes the request at its word
+  // builds a stream with no sound, so an unknown track is left for it to choose.
+  test.each([
+    ["a movie", { Id: "item-1", Type: "Movie" as const }],
+    ["a channel", { Id: "item-1", Type: "TvChannel" as const }],
+    [
+      "a live TV program",
+      { Id: "program-1", Type: "Program" as const, ChannelId: "item-1" },
+    ],
+  ])("asks for no audio track of %s when none is known", async (_, item) => {
+    const api = makeApi({
+      PlaySessionId: "session-1",
+      MediaSources: [{ Id: "media-1", Container: "mkv" }],
+    });
+
+    const result = await getStreamUrl({
+      api,
+      item,
+      userId: "user-1",
+      startTimeTicks: 0,
+      deviceProfile: {},
+      player: "mpv",
+    });
+
+    const request = api.mock.history.post[0]!;
+    expect(JSON.parse(request.data)).not.toHaveProperty("AudioStreamIndex");
+    expect(request.url).not.toMatch(/audioStreamIndex/i);
+    expect(new URL(result!.url!).searchParams.get("audioStreamIndex")).toBe("");
+  });
+
   // REACT-NATIVE-54 / REACT-NATIVE-5H: Jellyfin answers PlaybackInfo with a
   // 400 for an item that has no stream. Seen in production for a Book opened
   // from a home row (Android) and for a Season opened on Apple TV, each one
@@ -547,6 +577,20 @@ describe("getDownloadStreamUrl", () => {
     });
     return new URL(result!.url!);
   };
+
+  test("asks for no audio track when none is known", async () => {
+    const api = makeApi({ MediaSources: [{ Id: "media-1" }] });
+
+    await getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+    });
+
+    expect(JSON.parse(api.mock.history.post[0].data)).not.toHaveProperty(
+      "AudioStreamIndex",
+    );
+  });
 
   test("returns null when the server offers no media source", async () => {
     const api = makeApi();
