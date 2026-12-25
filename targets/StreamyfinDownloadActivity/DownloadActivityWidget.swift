@@ -2,7 +2,7 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-private let brandTint = Color(red: 147 / 255, green: 52 / 255, blue: 233 / 255)  // #9334E9
+private let brandTint = Color(red: 147 / 255, green: 52 / 255, blue: 233 / 255)  // #9334E9, Colors.primary
 
 /// Live Activity for the active download.
 ///

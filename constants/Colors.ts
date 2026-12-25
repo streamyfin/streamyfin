@@ -160,9 +160,9 @@ export const SeerrIssueColors = {
 
 /** The background of a page drawn under a parallax header (ParallaxPage). */
 export const ParallaxPageColors = {
-  background: "black",
+  background: Colors.black,
   /** The background, see-through, for a fade into it. */
-  clear: "rgba(0, 0, 0, 0)",
+  clear: "transparent",
 } as const;
 
 /** Seerr's status badge colours per tone (StatusBadgeMini). */
