@@ -51,6 +51,13 @@ export const AudioTrackSelector: React.FC<Props> = ({
     [originalLabel],
   );
 
+  const selectedName =
+    selectedAudioSteam &&
+    labelFor(
+      selectedAudioSteam,
+      audioStreams?.indexOf(selectedAudioSteam) ?? 0,
+    );
+
   const optionGroups: OptionGroup[] = useMemo(
     () => [
       {
@@ -82,13 +89,7 @@ export const AudioTrackSelector: React.FC<Props> = ({
         className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'
         onPress={() => setOpen(true)}
       >
-        <Text numberOfLines={1}>
-          {selectedAudioSteam &&
-            labelFor(
-              selectedAudioSteam,
-              audioStreams?.indexOf(selectedAudioSteam) ?? 0,
-            )}
-        </Text>
+        <Text numberOfLines={1}>{selectedName}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -100,6 +101,8 @@ export const AudioTrackSelector: React.FC<Props> = ({
       groups={optionGroups}
       trigger={trigger}
       title={t("item_card.audio")}
+      accessibilityLabel={t("item_card.audio")}
+      accessibilityValue={selectedName}
       open={open}
       onOpenChange={setOpen}
       onOptionSelect={handleOptionSelect}

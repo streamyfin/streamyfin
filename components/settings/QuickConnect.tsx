@@ -347,6 +347,8 @@ export const QuickConnect: React.FC<Props> = ({ ...props }) => {
                       groups={userGroups}
                       trigger={userPickerTrigger}
                       title={t("home.settings.quick_connect.user")}
+                      accessibilityLabel={t("home.settings.quick_connect.user")}
+                      accessibilityValue={targetUser?.Name ?? ""}
                     />
                   </View>
                 )}
