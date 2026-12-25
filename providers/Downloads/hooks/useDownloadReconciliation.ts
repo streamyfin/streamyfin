@@ -9,7 +9,7 @@ import { getHeadersForUrl } from "@/utils/customHeaders";
 import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { store } from "@/utils/store";
-import { cancelTransfer } from "../cancelledTransfers";
+import { awaitStart, cancelTransfer } from "../cancelledTransfers";
 import { cutShortReason } from "../downloadErrors";
 import { withDownloadAuthorization } from "../downloadHeaders";
 import { notifyDownloadFailure } from "../failureNotice";
@@ -140,6 +140,7 @@ async function reEnqueue(
       taskId: undefined,
       hasContentLength: undefined,
     });
+    awaitStart(record.itemId);
     // The account can have changed since the download was started. The header
     // would win over the token in the link, so only its own session adds one.
     const api = store.get(apiAtom);

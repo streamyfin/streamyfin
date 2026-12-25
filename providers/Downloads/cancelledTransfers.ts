@@ -16,3 +16,23 @@ export function cancelTransfer(taskId: number): void {
 export function isCancelledTransfer(taskId: number): boolean {
   return cancelledTaskIds.has(taskId);
 }
+
+// The items handed back to native after a relaunch whose new transfer has not started yet. Not
+// stored either: the next launch looks at every record again.
+const awaitingStart = new Set<string>();
+
+/**
+ * Says that `itemId` was handed back to native. Until its new transfer starts, an error can only
+ * come from the one it replaces: iOS can report it after it stopped listing it.
+ */
+export function awaitStart(itemId: string): void {
+  awaitingStart.add(itemId);
+}
+
+export function noteStarted(itemId: string): void {
+  awaitingStart.delete(itemId);
+}
+
+export function isAwaitingStart(itemId: string): boolean {
+  return awaitingStart.has(itemId);
+}

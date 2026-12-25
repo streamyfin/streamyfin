@@ -368,6 +368,7 @@ describe("a download that was running when the app was killed", () => {
 
   type LoadedApp = {
     disk: typeof import("@/test-utils/fileSystem");
+    transfers: typeof import("../cancelledTransfers");
     database: typeof import("../database");
     store: typeof import("../pendingDownloads");
     hook: typeof import("./useDownloadReconciliation");
@@ -397,6 +398,7 @@ describe("a download that was running when the app was killed", () => {
       jest.doMock("react", () => react);
       app = {
         disk: require("@/test-utils/fileSystem"),
+        transfers: require("../cancelledTransfers"),
         database: require("../database"),
         store: require("../pendingDownloads"),
         hook: require("./useDownloadReconciliation"),
@@ -436,6 +438,7 @@ describe("a download that was running when the app was killed", () => {
       enqueued,
       cards: cards.map(({ id, status }) => [id, status]),
       record: app.store.getPendingDownload,
+      isAwaitingStart: app.transfers.isAwaitingStart,
       finished: app.database.getAllDownloadedItems().map(({ item }) => item.Id),
       files: app.disk.fakeFiles
         .remaining()
@@ -539,6 +542,18 @@ describe("a download that was running when the app was killed", () => {
     expect(app.record("movie")).toMatchObject({ status: "queued" });
     expect(app.record("movie")?.taskId).toBeUndefined();
     expect(app.cards).toEqual([["movie", "queued"]]);
+  });
+
+  // Until it starts, an error reported for it is the dead transfer's.
+  it("awaits its new start, unlike a download left to its transfer", async () => {
+    mockGetActiveDownloads.mockResolvedValue([
+      running(5, "live", "/documents/live.source-1.mp4"),
+    ]);
+
+    const app = await relaunch([lost("movie"), lost("live")]);
+
+    expect(app.isAwaitingStart("movie")).toBe(true);
+    expect(app.isAwaitingStart("live")).toBe(false);
   });
 
   // It says how a cut file is recognised, and the next response can be another kind.

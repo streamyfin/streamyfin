@@ -11,7 +11,12 @@ import type {
 import { BackgroundDownloader } from "@/modules";
 import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
-import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
+import {
+  cancelTransfer,
+  isAwaitingStart,
+  isCancelledTransfer,
+  noteStarted,
+} from "../cancelledTransfers";
 import {
   classifyDownloadError,
   cutShortReason,
@@ -122,6 +127,7 @@ export function useDownloadEventHandlers({
         if (!itemId) return;
         // The record can be a new start's by now.
         if (isCancelledTransfer(event.taskId)) return;
+        noteStarted(itemId);
 
         if (!getPendingDownload(itemId)) {
           // The record is saved before the download is handed to native, so a video download
@@ -363,9 +369,8 @@ export function useDownloadEventHandlers({
 
         const record = getPendingDownload(itemId);
         if (!record || isFromOtherTransfer(record, event.taskId)) return;
-        // Native reports a start before any error, so this one is from the transfer of a previous
-        // session, reported after the download was handed back.
-        if (record.status === "queued") return;
+        // Native reports a start before any error: this one is from the transfer it replaces.
+        if (isAwaitingStart(itemId)) return;
 
         // User-environment failures stay in the local log; the rest is
         // reported once per distinct error per session, however many queued
