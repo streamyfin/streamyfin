@@ -121,7 +121,7 @@ struct DownloadEntry: Codable {
     if waitsForServer == true { return .waitingServer }
     // iOS can hold a transfer for minutes, and does not say so: only a byte proves that it runs.
     // The one place that decides it.
-    return state == .running && receivedBytes > 0 ? .downloading : .queued
+    return isRunning && receivedBytes > 0 ? .downloading : .queued
   }
   /// Where its bar stands: what is kept, during a wait.
   var activityBytes: Int64 { activityState == .downloading ? receivedBytes : keptBytes }
@@ -131,6 +131,8 @@ struct DownloadEntry: Codable {
   }
 
   var hasTransfer: Bool { attempt != nil || unnamedTaskId != nil }
+
+  fileprivate var isRunning: Bool { state == .running || state == .pausing }
 
   fileprivate var isReady: Bool { !needsAppHeaders || headers != nil }
 
@@ -182,24 +184,20 @@ struct DownloadQueue: Codable {
   /// The titles that start by themselves after this one.
   var queuedCount: Int { entries.filter { $0.state == .queued && $0.isReady }.count }
 
-  /// The title that waits while nothing runs, for the Live Activity to say what for.
-  var heldTitle: DownloadEntry? {
-    guard !entries.contains(where: { $0.state == .running || $0.state == .pausing })
-    else { return nil }
-    let waiting = entries.filter { $0.state == .waiting }
-    return waiting.first(where: \.hasTransfer) ?? waiting.first(where: \.isReady)
+  /// The title the Live Activity is about: the one that runs, else the first that waits. A music
+  /// track is a transfer like another, but nothing shows it.
+  var shownTitle: DownloadEntry? {
+    let shown = entries.filter { $0.metadata != nil }
+    let waiting = shown.filter { $0.state == .waiting }
+    return shown.first(where: \.isRunning) ?? waiting.first(where: \.hasTransfer)
+      ?? waiting.first(where: \.isReady)
   }
 
-  /// Whether a title that does not run yet will by itself. The Live Activity is kept for it: with
-  /// the app closed, iOS does not let another one start.
+  /// Whether another title takes the Live Activity over from one that left the queue, now or after
+  /// a wait: with the app closed, iOS does not let another one start.
   var hasNext: Bool {
-    entries.contains { entry in
-      switch entry.state {
-      case .running, .pausing: return false
-      case .queued: return entry.isReady
-      case .waiting: return entry.hasTransfer || entry.isReady
-      }
-    }
+    shownTitle != nil
+      || entries.contains { $0.metadata != nil && $0.state == .queued && $0.isReady }
   }
 
   /// Nothing is moving, and nothing will without the app, room on the disk or a server that has

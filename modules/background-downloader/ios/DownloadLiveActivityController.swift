@@ -109,8 +109,9 @@
       }
     }
 
-    /// Shows what a title waits for, in the activity that is there. A wait never opens one.
-    func hold(
+    /// Shows a title in the activity that is there: what it waits for, or that it goes on once the
+    /// one shown is over. It never opens one.
+    func show(
       taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
       total: Int64
     ) {

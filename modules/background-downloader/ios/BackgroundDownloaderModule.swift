@@ -895,17 +895,17 @@ public class BackgroundDownloaderModule: Module {
   // confines its own state to its own queue; calls from here never block.
 
   /// Called after every change to the queue: persists it (so it survives process death) and tells
-  /// the Live Activity, what a waiting title waits for included, and the keeper. The controller
+  /// the Live Activity, what the title it shows waits for included, and the keeper. The controller
   /// keeps its own copy of the count because its updates come from the delegate callbacks.
   private func queueDidChangeLocked() {
     if isQueueRead { taskStore.save(queue) }
     #if os(iOS)
       if #available(iOS 16.2, *) {
         DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
-        if let held = queue.heldTitle, let taskId = held.taskId, let metadata = held.metadata {
-          DownloadLiveActivityController.shared.hold(
-            taskId: taskId, metadata: metadata, state: held.activityState,
-            bytes: held.activityBytes, total: held.activityTotal)
+        if let shown = queue.shownTitle, let taskId = shown.taskId, let metadata = shown.metadata {
+          DownloadLiveActivityController.shared.show(
+            taskId: taskId, metadata: metadata, state: shown.activityState,
+            bytes: shown.activityBytes, total: shown.activityTotal)
         }
       }
     #endif
@@ -923,7 +923,10 @@ public class BackgroundDownloaderModule: Module {
   /// already live and degrades to the timer projection instead of leaving the lock screen empty.
   private func startLiveActivity(taskId: Int, of entry: DownloadEntry) {
     #if os(iOS)
-      guard #available(iOS 16.2, *), let metadata = entry.metadata else { return }
+      // Two run at once when a long wait ends during another transfer: one of them is shown.
+      guard #available(iOS 16.2, *), let metadata = entry.metadata,
+        queue.shownTitle?.id == entry.id
+      else { return }
       DownloadLiveActivityController.shared.start(
         taskId: taskId, metadata: metadata, state: entry.activityState, bytes: entry.activityBytes,
         total: entry.activityTotal)

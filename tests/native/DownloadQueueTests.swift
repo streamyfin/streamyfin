@@ -65,6 +65,8 @@ enum DownloadQueueTests {
         lockScreen()
         lockScreenOfAWaitingQueue()
         lockScreenAtTheEnd()
+        lockScreenWithTwoTransfers()
+        lockScreenWithMusic()
         try storage()
         print("DownloadQueue checks passed")
     }
@@ -502,14 +504,14 @@ enum DownloadQueueTests {
         _ = queue.progressed(a, received: 400, expected: 2000)
         precondition(shown(queue, a) == .downloading && queue[a]!.activityBytes == 400)
         precondition(queue[a]!.activityTotal == 2000, "the server's size wins over the estimate")
-        precondition(queue.heldTitle == nil)
+        precondition(queue.shownTitle?.id == a)
 
         // The server is off: the bar stops at what is kept, whoever has the next try.
         _ = queue.fail(a, .unreachable, keptBytes: 300, now: start)
         precondition(shown(queue, a) == .waitingServer && queue[a]!.activityBytes == 300)
-        precondition(queue.heldTitle?.id == a && queue[a]!.activityTotal == 2000)
+        precondition(queue.shownTitle?.id == a && queue[a]!.activityTotal == 2000)
         begin(&queue)
-        precondition(shown(queue, a) == .waitingServer && queue.heldTitle?.id == a)
+        precondition(shown(queue, a) == .waitingServer && queue.shownTitle?.id == a)
         // Its hour has passed and the app was there to start it: the server may still be off.
         _ = queue.fail(a, .cut, keptBytes: 300, now: start)
         begin(&queue, at: start + 1000)
@@ -519,7 +521,7 @@ enum DownloadQueueTests {
 
         // The disk is full, then it has room.
         _ = queue.fail(a, .noSpace, keptBytes: 301, now: start)
-        precondition(shown(queue, a) == .noSpace && queue.heldTitle?.id == a)
+        precondition(shown(queue, a) == .noSpace && queue.shownTitle?.id == a)
         begin(&queue, free: 10 * gigabyte)
         precondition(state(queue, a) == .waiting && shown(queue, a) == .queued)
         _ = queue.progressed(a, received: 302, expected: 2000)
@@ -559,18 +561,18 @@ enum DownloadQueueTests {
         var queue = filled(title("a"), title("b"))
         for _ in 1...6 { _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start) }
         let a = queue.entries[0].id
-        precondition(queue.heldTitle?.id == a)
+        precondition(queue.shownTitle?.id == a)
         let b = begin(&queue)
-        precondition(queue.heldTitle == nil && b != a)
+        precondition(queue.shownTitle?.id == b && b != a)
         queue.remove(b)
-        precondition(queue.heldTitle?.id == a)
+        precondition(queue.shownTitle?.id == a)
 
         // Nothing starts it without the app: nothing to say on a locked phone.
         queue = filled(title("a", needsAppHeaders: true, headers: ["X": "1"]))
         _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start)
-        precondition(queue.heldTitle != nil && queue.hasNext)
+        precondition(queue.shownTitle != nil && queue.hasNext)
         queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
-        precondition(queue.heldTitle == nil && !queue.hasNext)
+        precondition(queue.shownTitle == nil && !queue.hasNext)
     }
 
     static func lockScreenAtTheEnd() {
@@ -588,19 +590,55 @@ enum DownloadQueueTests {
         for _ in 1...6 { _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start) }
         let away = queue.entries[0].id
         queue.remove(begin(&queue))
-        precondition(queue.hasNext && queue.heldTitle?.id == away, "a still waits")
+        precondition(queue.hasNext && queue.shownTitle?.id == away, "a still waits")
         queue.remove(away)
-        precondition(!queue.hasNext && queue.heldTitle == nil, "a was cancelled")
+        precondition(!queue.hasNext && queue.shownTitle == nil, "a was cancelled")
 
-        // The only title there is does not follow itself: running, or given up.
+        // Given up, or cancelled with all the others.
         queue = filled(title("a"))
-        let alone = begin(&queue)
-        precondition(!queue.hasNext)
-        _ = queue.fail(alone, .http(404), keptBytes: 0, now: start)
+        _ = queue.fail(begin(&queue), .http(404), keptBytes: 0, now: start)
         precondition(!queue.hasNext)
         queue = filled(title("a"), title("b"))
         queue.removeAll()
-        precondition(!queue.hasNext && queue.heldTitle == nil)
+        precondition(!queue.hasNext && queue.shownTitle == nil)
+    }
+
+    static func lockScreenWithTwoTransfers() {
+        // iOS starts a long wait at its date, whatever else runs by then.
+        var queue = filled(title("a"))
+        for _ in 1...6 { _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start) }
+        let a = begin(&queue)
+        try! queue.enqueue(title("b"))
+        let b = begin(&queue)
+        precondition(queue[a]!.hasTransfer && a != b)
+        _ = queue.progressed(b, received: 10, expected: 100)
+        _ = queue.progressed(a, received: 10, expected: 100)
+        precondition(state(queue, a) == .running && state(queue, b) == .running)
+
+        // The first to end leaves the activity to the other.
+        queue.remove(a)
+        precondition(queue.hasNext, "b still downloads")
+        precondition(queue.shownTitle?.id == b && shown(queue, b) == .downloading)
+        // Pausing, it has the same bytes until it is gone.
+        _ = queue.pausing { $0.id == b }
+        precondition(queue.shownTitle?.id == b && shown(queue, b) == .downloading)
+        queue.remove(b)
+        precondition(!queue.hasNext && queue.shownTitle == nil)
+    }
+
+    static func lockScreenWithMusic() {
+        // A track is a transfer of the same queue, and nothing shows it.
+        var track = title("track", options: nil)
+        track.metadata = nil
+        var queue = filled(title("a"), track)
+        let a = begin(&queue)
+        let playing = queue.entries[1].id
+        queue.begin(playing, attempt: "track", notBefore: nil)
+        _ = queue.progressed(playing, received: 10, expected: 100)
+        _ = queue.fail(a, .unreachable, keptBytes: 0, now: start)
+        precondition(queue.shownTitle?.id == a, "a waits, whatever the track does")
+        queue.remove(a)
+        precondition(!queue.hasNext && queue.shownTitle == nil, "a track leaves nothing to show")
     }
 
     static func storage() throws {
