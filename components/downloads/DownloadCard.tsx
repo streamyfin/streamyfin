@@ -120,9 +120,11 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     return null;
   }
 
+  // A title between two tries is in line again, with what was measured before still in its job.
+  const isMoving = process.status === "downloading" && !isStalled;
   const activeSpeed =
-    !isStalled && (process.speed ?? 0) > 0 ? process.speed : undefined;
-  const activeEta = !isStalled ? eta : null;
+    isMoving && (process.speed ?? 0) > 0 ? process.speed : undefined;
+  const activeEta = isMoving ? eta : null;
 
   return (
     <TouchableOpacity

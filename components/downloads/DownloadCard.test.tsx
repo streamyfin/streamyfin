@@ -1,5 +1,9 @@
 import { act, render, screen } from "@testing-library/react-native";
-import { DOWNLOAD_STALL_AFTER_MS } from "@/constants/Downloads";
+import {
+  DOWNLOAD_SPEED_MIN_ELAPSED_MS,
+  DOWNLOAD_STALL_AFTER_MS,
+} from "@/constants/Downloads";
+import { addSpeedDataPoint } from "@/providers/Downloads/hooks/useDownloadSpeedCalculator";
 import type { JobStatus } from "@/providers/Downloads/types";
 import { DownloadCard } from "./DownloadCard";
 
@@ -54,6 +58,25 @@ describe("DownloadCard", () => {
 
     expect(screen.getByText("home.downloads.stalled")).toBeTruthy();
     expect(screen.queryByText("4.00 MB/s")).toBeNull();
+  });
+
+  // Native tries again by itself: the card goes back in line with what was measured before.
+  it("shows no speed nor time left while the title waits for its next try", async () => {
+    const measured = job({ id: "waits", bytesDownloaded: 355 * 1024 * 1024 });
+    addSpeedDataPoint("waits", 0);
+    jest.advanceTimersByTime(DOWNLOAD_SPEED_MIN_ELAPSED_MS);
+    addSpeedDataPoint("waits", 355 * 1024 * 1024);
+    const { rerender } = await render(<DownloadCard process={measured} />);
+    expect(screen.getByText("4.00 MB/s")).toBeTruthy();
+    expect(screen.getByText("home.downloads.eta")).toBeTruthy();
+
+    await rerender(
+      <DownloadCard process={{ ...measured, status: "queued" }} />,
+    );
+
+    expect(screen.queryByText("4.00 MB/s")).toBeNull();
+    expect(screen.queryByText("home.downloads.eta")).toBeNull();
+    expect(screen.getByText("86%")).toBeTruthy();
   });
 
   // A bare 0 from `speed && ...` is text outside <Text>, which React Native refuses to render.
