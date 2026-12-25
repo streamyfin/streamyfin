@@ -33,3 +33,41 @@ describe("the track player's transcode", () => {
     );
   });
 });
+
+/** As Jellyfin matches a file: its container and its codec, both by exact name. */
+const playsAsIs = (
+  options: Parameters<typeof generateTrackPlayerProfile>[0],
+  container: string,
+  codec: string,
+) =>
+  generateTrackPlayerProfile(options).DirectPlayProfiles?.some(
+    (profile) =>
+      profile.Container?.split(",").includes(container) &&
+      profile.AudioCodec?.split(",").includes(codec),
+  );
+
+// Jellyfin names PCM by its sample format, so a bare "pcm" matched no file and
+// every WAV and AIFF reached the phone as an mp3.
+describe.each([
+  ["music", false],
+  ["a book", true],
+])("uncompressed sound in %s", (_case, audiobook) => {
+  test.each([
+    ["ios", "wav", "pcm_s16le"],
+    ["ios", "wav", "pcm_s24le"],
+    ["ios", "wav", "pcm_f32le"],
+    ["ios", "aiff", "pcm_s16be"],
+    ["ios", "aiff", "pcm_s24be"],
+    ["android", "wav", "pcm_s16le"],
+    ["android", "wav", "pcm_s24le"],
+    ["android", "wav", "pcm_f32le"],
+  ] as const)("%s plays %s %s as it is", (platform, container, codec) => {
+    expect(playsAsIs({ platform, audiobook }, container, codec)).toBe(true);
+  });
+
+  // ExoPlayer has no reader for the container.
+  test("Android has an AIFF converted", () => {
+    const options = { platform: "android", audiobook } as const;
+    expect(playsAsIs(options, "aiff", "pcm_s16be")).toBe(false);
+  });
+});
