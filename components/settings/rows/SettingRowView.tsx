@@ -1,40 +1,14 @@
-import type { TFunction } from "i18next";
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { type SettingRowEnv, useSettingRow } from "@/hooks/useSettingRow";
-import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
-import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import type { SettingControl, SettingKey } from "@/utils/settings/types";
-import type { RowLook } from "./look";
 import { MultiSelectRow } from "./MultiSelectRow";
-import {
-  labelOf,
-  type OptionSources,
-  optionsOf,
-  type ResolvedOption,
-} from "./options";
+import { labelOf, type OptionSources, optionsOf } from "./options";
+import { choicesOf, isSecret, lookOf } from "./rowParts";
 import { SelectRow } from "./SelectRow";
 import { StepperRow } from "./StepperRow";
 import { SwitchRow } from "./SwitchRow";
 import { TextRow, type TextRowProps } from "./TextRow";
-
-const isSecret = (key: SettingKey): boolean => {
-  const entry = SETTINGS_REGISTRY[key];
-  return !isInternal(entry) && entry.secret === true;
-};
-
-/** The original language, offered after none on a server that resolves it (Jellyfin 12). */
-const withOriginalLanguage = (
-  options: readonly ResolvedOption[],
-  t: TFunction,
-): ResolvedOption[] => {
-  const original = {
-    value: { ThreeLetterISOLanguageName: ORIGINAL_LANGUAGE },
-    label: t("home.settings.audio.original_language"),
-  };
-  const none = options.findIndex((option) => option.value === null) + 1;
-  return [...options.slice(0, none), original, ...options.slice(none)];
-};
 
 /**
  * The row of one setting, drawn for its control from what the row model says:
@@ -58,17 +32,7 @@ export const SettingRowView = ({
   const { t, i18n } = useTranslation();
   if (!row.visible) return null;
 
-  const look: RowLook = {
-    rowTestID: `setting-row-${settingKey}`,
-    testID: `setting-${settingKey}`,
-    title: t(row.titleKey),
-    description: row.descriptionKey ? t(row.descriptionKey) : undefined,
-    notice: row.disabledReason
-      ? { text: t(row.disabledReason), locked: row.locked }
-      : undefined,
-    dimmed: row.disabled,
-    canOpen: row.canOpen,
-  };
+  const look = lookOf(row, t);
   const control = row.control as SettingControl<unknown>;
   const set = row.set as (value: unknown) => void;
   const words = { t, language: i18n.language, sources };
@@ -78,9 +42,7 @@ export const SettingRowView = ({
     case "switch":
       return <SwitchRow look={look} value={value === true} onChange={set} />;
     case "select": {
-      const options = row.offersOriginalLanguage
-        ? withOriginalLanguage(optionsOf(control, words), t)
-        : optionsOf(control, words);
+      const options = choicesOf(row, words);
       return (
         <SelectRow
           look={look}

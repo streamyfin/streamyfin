@@ -14,7 +14,7 @@
 import { storage } from "../mmkv";
 
 // MMKV storage key
-const DOWNLOADED_SUBTITLES_KEY = "downloadedSubtitles.json";
+export const DOWNLOADED_SUBTITLES_KEY = "downloadedSubtitles.json";
 
 /**
  * Metadata for a downloaded subtitle file
