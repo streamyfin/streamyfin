@@ -209,11 +209,11 @@ describe("generateDeviceProfile", () => {
    * Every codec the server may convert to has its say on the picture of a file
    * converted for its sound alone: one size too small, and it is not copied.
    */
-  const copiesPicture = (codec: Codec, options: Options) =>
+  const copiesPicture = (codec: Codec, options: Options, file: File = {}) =>
     allowed(
       generateDeviceProfile(options),
       conversion(options)?.VideoCodec?.split(",") ?? [],
-      FILES[codec],
+      { ...FILES[codec], ...file },
     );
 
   test("MPV claims the HEVC level the device reports", () => {
@@ -281,23 +281,64 @@ describe("generateDeviceProfile", () => {
       expect(plays(codec, { ...player, ...device({}) }, size)).toBe(true);
     });
 
-    // The device's level lets it through, and its width is a 4K one.
-    test.each([
-      ["a square", 3840, 3840],
-      ["an over-under", 3840, 4320],
-    ])("%s HEVC picture past 4K follows the decoder", (_, Width, Height) => {
-      const stops = { ...player, ...device({}) };
-      const decodes = { ...player, ...device({ hevc: 30 }) };
-      expect(plays("hevc", stops, { Width, Height })).toBe(false);
-      expect(plays("hevc", decodes, { Width, Height })).toBe(true);
+    // Square, over-under and upright pictures: past 4K without being wider.
+    const PAST_4K = [
+      [3840, 3840],
+      [3840, 4320],
+      [4096, 4096],
+      [2880, 5760],
+      [2160, 7680],
+      [4320, 7680],
+      [5760, 5760],
+    ];
+    const IN_4K = [
+      [2880, 2880],
+      [2160, 3840],
+      [2304, 4096],
+      [4096, 2304],
+    ];
+    const playsAt =
+      (codec: Codec, options: Options, file: File) =>
+      ([Width, Height]: number[]) =>
+        plays(codec, options, { ...file, Width, Height });
+
+    // Jellyfin 12 gives no level when it could not read one.
+    describe.each(["read", "unknown"])("%s level", (level) => {
+      const unknown = level === "unknown" ? { VideoLevel: undefined } : {};
+
+      test.each(ASKED)("%s past 4K follows the decoder, any shape", (codec) => {
+        const stops = { ...player, ...device({}) };
+        const decodes = { ...player, ...device({ [codec]: 30 }) };
+        expect(PAST_4K.filter(playsAt(codec, stops, unknown))).toEqual([]);
+        expect(PAST_4K.filter(playsAt(codec, decodes, unknown))).toEqual(
+          PAST_4K,
+        );
+      });
+
+      test.each(ASKED)("%s a 4K decoder holds is left alone", (codec) => {
+        const stops = { ...player, ...device({}) };
+        const file =
+          codec === "hevc" ? { VideoLevel: 153, ...unknown } : unknown;
+        expect(IN_4K.filter(playsAt(codec, stops, file))).toEqual(IN_4K);
+      });
     });
 
-    test("an HEVC picture a 4K decoder holds is left alone, upright too", () => {
+    // The level says what the size alone does not: 4:3 is past 4K by a little.
+    test("an HEVC level past 4K is trusted, except upright", () => {
       const stops = { ...player, ...device({}) };
-      const upright = { Width: 2160, Height: 3840, VideoLevel: 183 };
-      const square = { Width: 2880, Height: 2880, VideoLevel: 153 };
-      expect(plays("hevc", stops, upright)).toBe(true);
-      expect(plays("hevc", stops, square)).toBe(true);
+      const past = { VideoLevel: 183 };
+      expect(playsAt("hevc", stops, past)([3840, 2880])).toBe(false);
+      expect(playsAt("hevc", stops, past)([2160, 3840])).toBe(true);
+    });
+
+    test("a square H.264 picture is copied when only its sound is converted", () => {
+      const options = {
+        ...player,
+        ...device({}),
+        supportsAv1Transcode: true,
+      };
+      const square = { Width: 3840, Height: 3840 };
+      expect(copiesPicture("h264", options, square)).toBe(true);
     });
 
     // A server without a GPU makes 8K H.264 at a frame or two a second. Jellyfin

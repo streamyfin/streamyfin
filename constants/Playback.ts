@@ -211,6 +211,9 @@ export const MAX_4K_HEVC_LEVEL = 156;
 export const MAX_4K_WIDTH = 4096;
 export const MAX_4K_HEIGHT = 2304;
 
+/** The side of a square with as many pixels as the largest 4K picture. */
+export const MAX_4K_SQUARE = 3072;
+
 /**
  * From how far past the rate a decoder takes a file counts as too fast, in fps:
  * Jellyfin reads a file's average rate, a hair over 30 for a phone's recording at 30.

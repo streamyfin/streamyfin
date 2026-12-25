@@ -14,6 +14,7 @@ import {
   FRAME_RATE_MARGIN,
   MAX_4K_HEIGHT,
   MAX_4K_HEVC_LEVEL,
+  MAX_4K_SQUARE,
   MAX_4K_WIDTH,
   MAX_AV1_LEVEL,
   MIN_HEVC_LEVEL,
@@ -306,24 +307,40 @@ const HELD_TO_4K = [
 /**
  * Has the 8K files of a codec converted, past the frame rate the device decodes
  * them at, or all of them at 0. The rule is on the size, not the level: a
- * decoder can report a level that covers 8K and still stop at 4K.
+ * decoder can report a level that covers 8K and still stop at 4K. That one also
+ * stops at a picture taller than 4K is wide, and at a square with more pixels.
  */
 const limit8k = (
   codec: string,
   maxFrameRate: number,
   ...levels: ProfileCondition[]
-): CodecProfile => ({
-  Type: MediaTypes.Video,
-  Codec: codec,
-  ApplyConditions: [
-    moreThan("Width", MAX_4K_WIDTH),
-    ...(maxFrameRate > 0
-      ? [atLeast("VideoFramerate", maxFrameRate + FRAME_RATE_MARGIN)]
-      : []),
-    ...levels,
-  ],
-  Conditions: HELD_TO_4K,
-});
+): CodecProfile[] => {
+  const convert = (
+    sizes: ProfileCondition[],
+    Conditions = HELD_TO_4K,
+  ): CodecProfile => ({
+    Type: MediaTypes.Video,
+    Codec: codec,
+    ApplyConditions: [...sizes, ...levels],
+    Conditions,
+  });
+  const wide = moreThan("Width", MAX_4K_WIDTH);
+  if (maxFrameRate > 0)
+    return [
+      convert([
+        wide,
+        atLeast("VideoFramerate", maxFrameRate + FRAME_RATE_MARGIN),
+      ]),
+    ];
+  return [
+    convert([wide]),
+    convert([moreThan("Height", MAX_4K_WIDTH)]),
+    convert(
+      [moreThan("Width", MAX_4K_SQUARE), moreThan("Height", MAX_4K_SQUARE)],
+      [atMost("Height", MAX_4K_HEIGHT)],
+    ),
+  ];
+};
 
 /**
  * Which 8K files the device cannot play as they are. Jellyfin also reads the
@@ -338,18 +355,21 @@ const get8kLimits = (decoders: VideoDecoders | null): CodecProfile[] => {
   const { hevc, av1, vp9 } = decoders.max8kFrameRate;
   const past4kLevel = moreThan("VideoLevel", MAX_4K_HEVC_LEVEL, false);
   return [
-    limit8k("hevc,h265", hevc, past4kLevel),
-    limit8k("av1", av1, atMost("VideoLevel", MAX_AV1_LEVEL)),
-    limit8k("vp9", vp9),
-    // A square or over-under picture is past 4K without being wider. The level
-    // the device reports lets it through, where 5.1 used to stop it.
+    ...limit8k("hevc,h265", hevc, past4kLevel),
+    ...limit8k("av1", av1, atMost("VideoLevel", MAX_AV1_LEVEL)),
+    ...limit8k("vp9", vp9),
+    // A known level tells the pictures just past 4K, which their size does not.
+    // The level the device reports lets them through, where 5.1 used to stop them.
     ...(hevc > 0
       ? []
       : [
           {
             Type: MediaTypes.Video,
             Codec: "hevc,h265",
-            ApplyConditions: [moreThan("Width", MAX_4K_HEIGHT), past4kLevel],
+            ApplyConditions: [
+              moreThan("Width", MAX_4K_HEIGHT),
+              moreThan("VideoLevel", MAX_4K_HEVC_LEVEL),
+            ],
             Conditions: [atMost("Height", MAX_4K_HEIGHT)],
           },
         ]),
