@@ -120,10 +120,12 @@ export const MusicFolderContents: React.FC<Props> = ({
         ? {
             userId: user.Id,
             parentId: folderId,
-            recursive: includeSubfolders.value,
+            // The switch is hidden without subfolders, and the server orders a
+            // recursive answer differently from the list.
+            recursive: hasSubfolders && includeSubfolders.value,
           }
         : null,
-    [user?.Id, folderId, includeSubfolders.value],
+    [user?.Id, folderId, hasSubfolders, includeSubfolders.value],
   );
   const { playAll, shuffle, isStarting } = useMusicPlayQueue(source);
 

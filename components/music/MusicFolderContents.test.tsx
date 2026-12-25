@@ -8,7 +8,10 @@ import {
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import type { MusicQueueSource } from "@/utils/music/musicQueries";
 import { MusicFolderContents } from "./MusicFolderContents";
+
+const mockQueueSource = jest.fn<void, [MusicQueueSource | null]>();
 
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
@@ -22,11 +25,10 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/hooks/useMusicPlayQueue", () => ({
-  useMusicPlayQueue: () => ({
-    playAll: jest.fn(),
-    shuffle: jest.fn(),
-    isStarting: false,
-  }),
+  useMusicPlayQueue: (source: MusicQueueSource | null) => {
+    mockQueueSource(source);
+    return { playAll: jest.fn(), shuffle: jest.fn(), isStarting: false };
+  },
 }));
 jest.mock("@/hooks/usePlayFromSongList", () => ({
   usePlayFromSongList: () => jest.fn(),
@@ -35,9 +37,14 @@ jest.mock("@/hooks/useIncludeSubfolders", () => ({
   useIncludeSubfolders: () => ({ value: true, setValue: jest.fn() }),
 }));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
-// The states under test render no list, and these pull in modules Jest does
-// not transform (the list itself, and the router behind a row's press).
-jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
+// The states under test need no rows, and these pull in modules Jest does not
+// transform (the list itself, and the router behind a row's press).
+jest.mock("@shopify/flash-list", () => ({
+  FlashList: () => {
+    const { View } = jest.requireActual("react-native");
+    return <View testID='list' />;
+  },
+}));
 jest.mock("@/components/music/MusicFolderRow", () => ({
   MusicFolderRow: () => null,
 }));
@@ -106,5 +113,30 @@ describe("a music folder that failed to load", () => {
       expect(screen.getByText("music.folder_empty")).toBeTruthy(),
     );
     expect(screen.queryByText("common.something_went_wrong")).toBeNull();
+  });
+});
+
+// Without subfolders the switch is hidden, but its setting used to apply: the
+// server then answered in another order than the list on screen.
+describe("Play all in a folder with Include subfolders on", () => {
+  it.each([
+    ["only its own songs when it has no subfolders", [], false],
+    ["the songs below it when it has subfolders", [{ Id: "sub-1" }], true],
+  ])("plays %s", async (_label, subfolders, recursive) => {
+    const { api, show } = setup();
+    api.mock.onGet(SUBFOLDERS).reply(200, { Items: subfolders });
+    api.mock.onGet(SONGS).reply(200, {
+      Items: [{ Id: "song-1", Type: "Audio" }],
+      TotalRecordCount: 1,
+    });
+    await show();
+
+    // The list replaces the loader once both answers are in.
+    await screen.findByTestId("list");
+    expect(mockQueueSource).toHaveBeenLastCalledWith({
+      userId: "user-1",
+      parentId: "folder-1",
+      recursive,
+    });
   });
 });
