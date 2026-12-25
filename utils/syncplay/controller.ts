@@ -87,7 +87,8 @@ export class SyncPlayController {
   private endedPlaylistId: string | null = null;
   private expectedSeek: number | null = null;
   /**
-   * Where the file being launched starts, until a command moves the member.
+   * Where the file being launched starts, until the server has the member's
+   * Ready or a command moves the member.
    * Once it has opened, the member is there wherever its first frame is: a
    * recording can begin later than the start asked for, out of tolerance.
    */
@@ -1107,6 +1108,8 @@ export class SyncPlayController {
       this.readyPending = true;
       this.readyPlaylistId = null;
       this.startReadyTimeout();
+    } else if (command.Command === "Pause") {
+      this.pauseDuringLaunch(command);
     } else if (command.Command === "Stop") {
       if (this.stopped) {
         this.nativeScheduled = null;
@@ -1185,6 +1188,7 @@ export class SyncPlayController {
           break;
         }
         case "Pause":
+          this.pauseDuringLaunch(command);
           await player.pause();
           if (
             current() &&
@@ -1213,6 +1217,24 @@ export class SyncPlayController {
         this.leaveQuietly();
       }
     }
+  }
+
+  /**
+   * A Pause away from the launch's start moves the member, as a Seek does.
+   * One at that start, which Jellyfin sends to whoever opens a file in a
+   * paused group, leaves it there, and a channel never moves.
+   */
+  private pauseDuringLaunch(command: SyncPlayCommand) {
+    const target = ticks(command.PositionTicks);
+    if (
+      !this.launchStart ||
+      this.player?.getState().canSeek === false ||
+      Math.abs(target - this.launchStart.positionTicks) <=
+        SYNCPLAY_READY_TOLERANCE_TICKS
+    )
+      return;
+    this.expectedSeek = target;
+    this.launchStart = null;
   }
 
   private estimatePosition(command: SyncPlayCommand) {
@@ -1303,7 +1325,7 @@ export class SyncPlayController {
       return;
     this.readyPending = this.reportedBuffering = false;
     this.readyPlaylistId = request.PlaylistItemId;
-    this.expectedSeek = this.launchStart = null;
+    this.expectedSeek = null;
     this.readyReportPending = true;
     const reportId = ++this.readyReportId;
     this.startReadyTimeout();
@@ -1317,6 +1339,8 @@ export class SyncPlayController {
     void this.sendReadinessReport("ready", request)
       .then(() => {
         if (!current()) return;
+        // Not before: a Ready that failed is sent again with the same start.
+        this.launchStart = null;
         this.readyReportPending = false;
         if (!this.readyPending) {
           if (this.readyTimer) clearTimeout(this.readyTimer);
