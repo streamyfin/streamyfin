@@ -1,18 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { Input } from "@/components/common/Input";
+import { TextInput, TouchableOpacity, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
+import { Colors, SheetColors } from "@/constants/Colors";
 import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
+import { selectedFirst } from "@/utils/selectedFirst";
 
 interface Props<T> {
   title: string;
   data: T[];
-  initialValues: T[];
+  /**
+   * A function is read when the list opens rather than when it is asked for:
+   * the same list, still closing by then, applies its choice in between.
+   */
+  initialValues: T[] | (() => T[]);
   set: (value: T[]) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
@@ -20,15 +25,100 @@ interface Props<T> {
 }
 
 const SEARCH_THRESHOLD = 15;
-const ROW_RADIUS = 20;
+const GROUP_RADIUS = 16;
+const GROUP_GAP = 14;
+const ROW_INSET = 16;
 
-// Module level so the list does not see a new separator component each render.
-const RowSeparator = () => (
+const HeaderAction = ({
+  label,
+  filled = false,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  filled?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) => (
+  // Never narrower than a quarter of the row, and equal, so the title between
+  // the two actions stays centred and gives way first.
   <View
-    style={{ height: StyleSheet.hairlineWidth }}
-    className='bg-neutral-700'
-  />
+    style={{
+      flexGrow: 1,
+      flexShrink: 0,
+      flexBasis: "25%",
+      alignItems: filled ? "flex-end" : "flex-start",
+    }}
+  >
+    <TouchableOpacity
+      accessibilityRole='button'
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      style={
+        filled && {
+          backgroundColor: Colors.primary,
+          borderRadius: 18,
+          paddingHorizontal: 16,
+          paddingVertical: 7,
+        }
+      }
+    >
+      <Text
+        // Some translations are several long words.
+        numberOfLines={filled ? 1 : 2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        style={
+          filled
+            ? { fontSize: 15, fontWeight: "600" }
+            : {
+                fontSize: 16,
+                color: disabled ? SheetColors.idle : SheetColors.text,
+              }
+        }
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  </View>
 );
+
+const SearchField = ({
+  value,
+  onChangeText,
+}: {
+  value: string;
+  onChangeText: (value: string) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <View style={{ justifyContent: "center", marginBottom: GROUP_GAP }}>
+      <TextInput
+        placeholder={t("search.search")}
+        placeholderTextColor={SheetColors.secondaryText}
+        value={value}
+        onChangeText={onChangeText}
+        allowFontScaling={false}
+        clearButtonMode='while-editing'
+        returnKeyType='done'
+        style={{
+          height: 44,
+          borderRadius: 12,
+          paddingVertical: 0,
+          paddingLeft: 38,
+          paddingRight: 12,
+          backgroundColor: SheetColors.field,
+          color: "white",
+          fontSize: 16,
+        }}
+      />
+      <View pointerEvents='none' style={{ position: "absolute", left: 12 }}>
+        <Ionicons name='search' size={18} color={SheetColors.secondaryText} />
+      </View>
+    </View>
+  );
+};
 
 /**
  * Same selection semantics as a deep `isEqual` scan, cheap first: a same-value
@@ -47,10 +137,25 @@ const sameEntry = <T,>(a: T, b: T): boolean => {
 };
 
 /**
+ * Whether an entry is among `values`. O(1) for primitives and shared
+ * references; the deep scan only runs for object entries the caller did not
+ * share a reference with.
+ */
+const entryIn = <T,>(values: T[]): ((entry: T) => boolean) => {
+  const set = new Set(values);
+  return (entry) =>
+    set.has(entry) ||
+    (entry !== null &&
+      typeof entry === "object" &&
+      values.some((value) => isEqual(value, entry)));
+};
+
+/**
  * Sheet content for FilterButton, rendered inside the GlobalModal bottom
  * sheet. The GlobalModal stores its content as a static snapshot, so this
- * component owns the selection state locally and mirrors changes back to the
- * caller through `set`.
+ * component owns the selection state locally and hands it back through `set`:
+ * a single choice at once, a multiple one when the list closes, because the
+ * grid behind the sheet refetches on every change.
  *
  * Uses a virtualized BottomSheetFlatList — filter lists (genres, tags, years)
  * can contain thousands of entries.
@@ -73,36 +178,55 @@ export const FilterSheetContent = <T,>({
   const padding = useSheetContentPadding();
 
   const [values, setValues] = useState<T[]>(initialValues);
+  const [openedWith] = useState(values);
   const [search, setSearch] = useState("");
+  const isSelected = useMemo(() => entryIn(values), [values]);
+  // The first render's order and groups, kept while the list is open: what was
+  // selected then is a group of its own on top.
+  const [entries] = useState(() => selectedFirst(data, isSelected));
+  const [selectedAtOpening] = useState(() => data.filter(isSelected).length);
+
+  // Every way out (Done, a swipe, the backdrop, Android's back) ends with the
+  // modal dropping its content, so the unmount is the one place that applies.
+  // Null until something is picked, and again once applied.
+  const pending = useRef<T[] | null>(null);
+  useEffect(
+    () => () => {
+      const next = pending.current;
+      pending.current = null;
+      if (!next) return;
+      const unchanged =
+        next.length === openedWith.length && next.every(entryIn(openedWith));
+      if (!unchanged) set(next);
+    },
+    [],
+  );
 
   const showSearch = data.length > SEARCH_THRESHOLD;
 
   const filteredData = useMemo(() => {
-    if (!search || !showSearch) return data;
+    if (!search || !showSearch) return entries;
     const query = search.toLowerCase();
-    return data.filter((item) =>
+    return entries.filter((item) =>
       renderItemLabel(item).toLowerCase().includes(query),
     );
-  }, [data, search, showSearch, renderItemLabel]);
+  }, [entries, search, showSearch, renderItemLabel]);
+  // What a search finds is one group.
+  const topGroupSize = search ? 0 : selectedAtOpening;
 
-  const selectedSet = useMemo(() => new Set(values), [values]);
-
-  // O(1) for primitives and shared references; the deep scan only runs for
-  // object items the caller did not share a reference with.
-  const isSelected = (item: T) =>
-    selectedSet.has(item) ||
-    (item !== null &&
-      typeof item === "object" &&
-      values.some((v) => isEqual(v, item)));
+  const change = (next: T[]) => {
+    pending.current = next;
+    setValues(next);
+  };
 
   const select = (item: T) => {
     const selected = isSelected(item);
     if (multiple) {
-      const next = selected
-        ? values.filter((v) => !sameEntry(v, item))
-        : values.concat(item);
-      setValues(next);
-      set(next);
+      change(
+        selected
+          ? values.filter((v) => !sameEntry(v, item))
+          : values.concat(item),
+      );
     } else {
       if (!selected) {
         setValues([item]);
@@ -114,23 +238,66 @@ export const FilterSheetContent = <T,>({
 
   const header = useMemo(
     () => (
-      <>
-        <Text className='font-bold text-2xl'>{title}</Text>
-        <Text className='mb-2 text-neutral-500'>
-          {t("search.x_items", { count: data.length })}
-        </Text>
-        {showSearch && (
-          <Input
-            placeholder={t("search.search")}
-            className='my-2 border-neutral-800 border'
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType='done'
-          />
-        )}
-      </>
+      // Opaque: a multiple choice's rows scroll under it. The sheet's top
+      // padding is in here, or the header moves up by it once the list scrolls.
+      <View
+        style={{
+          backgroundColor: SheetColors.background,
+          paddingTop: padding.paddingTop,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            marginBottom: 16,
+          }}
+        >
+          {multiple && (
+            <HeaderAction
+              label={t("seerr.clear_selection")}
+              disabled={values.length === 0}
+              onPress={() => change([])}
+            />
+          )}
+          <View
+            style={{ flexShrink: 1, alignItems: "center", marginHorizontal: 8 }}
+          >
+            <Text
+              numberOfLines={2}
+              style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}
+            >
+              {title}
+            </Text>
+            {multiple && values.length > 0 ? (
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "500",
+                  color: Colors.primaryLightRGB,
+                }}
+              >
+                {t("library.filters.selected_count", { count: values.length })}
+              </Text>
+            ) : (
+              <Text style={{ fontSize: 13, color: SheetColors.secondaryText }}>
+                {t("search.x_items", { count: data.length })}
+              </Text>
+            )}
+          </View>
+          {multiple && (
+            <HeaderAction
+              label={t("custom_headers.done")}
+              filled
+              onPress={onClose}
+            />
+          )}
+        </View>
+        {showSearch && <SearchField value={search} onChangeText={setSearch} />}
+      </View>
     ),
-    [title, data.length, showSearch, search, t],
+    [title, data.length, showSearch, search, multiple, values.length, t],
   );
 
   return (
@@ -139,34 +306,60 @@ export const FilterSheetContent = <T,>({
       keyExtractor={(item, index) => `${renderItemLabel(item)}-${index}`}
       keyboardShouldPersistTaps='handled'
       initialNumToRender={20}
-      contentContainerStyle={padding}
+      contentContainerStyle={{ ...padding, paddingTop: 0 }}
       ListHeaderComponent={header}
-      ItemSeparatorComponent={RowSeparator}
+      stickyHeaderIndices={multiple ? [0] : undefined}
       renderItem={({ item, index }) => {
         const selected = isSelected(item);
-        // The rounded block used to come from a wrapper around the list; the
-        // list now carries its own header, so the ends round themselves.
-        const isFirst = index === 0;
-        const isLast = index === filteredData.length - 1;
+        const startsGroup = index === 0 || index === topGroupSize;
+        const endsGroup =
+          index === topGroupSize - 1 || index === filteredData.length - 1;
         return (
           <TouchableOpacity
+            accessibilityRole={multiple ? "checkbox" : "radio"}
+            accessibilityState={{ checked: selected }}
             onPress={() => select(item)}
-            accessibilityRole='button'
-            accessibilityState={{ selected }}
+            // The list is one flat run of rows, so the ends of a group round
+            // themselves, and the second group keeps the distance.
             style={{
-              borderTopLeftRadius: isFirst ? ROW_RADIUS : 0,
-              borderTopRightRadius: isFirst ? ROW_RADIUS : 0,
-              borderBottomLeftRadius: isLast ? ROW_RADIUS : 0,
-              borderBottomRightRadius: isLast ? ROW_RADIUS : 0,
+              backgroundColor: SheetColors.group,
+              paddingLeft: ROW_INSET,
+              marginTop: startsGroup && index > 0 ? GROUP_GAP : 0,
+              borderTopLeftRadius: startsGroup ? GROUP_RADIUS : 0,
+              borderTopRightRadius: startsGroup ? GROUP_RADIUS : 0,
+              borderBottomLeftRadius: endsGroup ? GROUP_RADIUS : 0,
+              borderBottomRightRadius: endsGroup ? GROUP_RADIUS : 0,
             }}
-            className='bg-neutral-800 px-4 py-3 flex flex-row items-center justify-between'
           >
-            <Text className='flex shrink'>{renderItemLabel(item)}</Text>
-            <Ionicons
-              name={selected ? "radio-button-on" : "radio-button-off"}
-              size={24}
-              color='white'
-            />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                minHeight: 48,
+                paddingVertical: 10,
+                paddingRight: ROW_INSET,
+                borderBottomWidth: endsGroup ? 0 : 1,
+                borderBottomColor: SheetColors.separator,
+              }}
+            >
+              <Text
+                style={{
+                  flexShrink: 1,
+                  fontSize: 16,
+                  fontWeight: selected ? "600" : "400",
+                  color: selected ? "white" : SheetColors.text,
+                }}
+              >
+                {renderItemLabel(item)}
+              </Text>
+              <Ionicons
+                name={selected ? "checkmark-circle" : "ellipse-outline"}
+                size={26}
+                color={selected ? Colors.primary : SheetColors.idle}
+              />
+            </View>
           </TouchableOpacity>
         );
       }}

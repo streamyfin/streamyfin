@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "설정",
       "disabled_by_admin": "관리자에 의해 비활성화됨",
+      "disabled_reasons": {
+        "autoplay_off": "\"다음 에피소드 자동 재생\" 설정을 켜야 변경할 수 있습니다.",
+        "hold_to_speed_off": "\"길게 눌러 재생 속도 변경\" 설정을 켜야 변경할 수 있습니다.",
+        "subtitles_on_mute_off": "\"음소거하면 자막 자동 켜기\" 설정을 켜야 변경할 수 있습니다.",
+        "subtitle_background_off": "\"자막 배경\" 설정을 켜야 변경할 수 있습니다.",
+        "lookahead_off": "\"다음 곡 미리 캐싱 활성화\" 설정을 켜야 변경할 수 있습니다.",
+        "no_streamystats_url": "Streamystats 서버 URL을 입력해야 변경할 수 있습니다.",
+        "hero_carousel_off": "\"메인 캐러셀\" 설정을 켜야 변경할 수 있습니다.",
+        "needs_tvos_26": "tvOS 26이 필요합니다. 사용하려면 Apple TV를 업데이트하세요."
+      },
+      "units": {
+        "seconds": "{{value}}초",
+        "minutes": "{{value}}분",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "로그아웃",
       "switch_user": {
         "title": "사용자 전환",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "카테고리"
-      },
-      "playback_controls": {
-        "title": "재생 & 컨트롤"
       },
       "remote_quality": {
         "title": "원격 재생 화질",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "홈 화면 상단에서 원격 세션 버튼을 숨깁니다.",
         "show_home_backdrop": "동적 홈 배경",
         "show_hero_carousel": "메인 캐러셀",
-        "show_hero_carousel_hint": "홈 화면 상단에 좌우로 넘겨볼 수 있는 큰 추천 영역을 표시합니다.",
+        "show_hero_carousel_hint": "홈 화면 상단에 표시되는, 좌우로 넘겨볼 수 있는 큰 영역입니다. \"이어서 보기\", \"다음 시청\", \"최근 추가한 항목\"의 콘텐츠로 채워집니다.",
         "show_series_poster_on_episode": "에피소드에 시리즈 포스터 표시",
         "theme_music": "테마 음악",
         "display_size": "표시 크기",
         "display_size_small": "작게",
         "display_size_default": "기본",
         "display_size_large": "크게",
-        "display_size_extra_large": "매우 크게"
+        "display_size_extra_large": "매우 크게",
+        "hero_sections": "메인 캐러셀에서 섹션 숨기기",
+        "hero_media_types": "메인 캐러셀에서 미디어 숨기기"
       },
       "network": {
         "title": "네트워크",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "미디어 컨트롤",
         "forward_skip_length": "앞으로 건너뛸 시간",
-        "rewind_length": "뒤로 되감을 시간",
-        "seconds_unit": "초"
+        "rewind_length": "뒤로 되감을 시간"
       },
       "video_player": {
         "title": "비디오 플레이어",
@@ -275,7 +292,8 @@
         "native_tv_note": "새로운 Apple TV 전용 플레이어를 사용합니다. 재생 문제가 발생하면 이 기능을 끄고 기존 플레이어를 사용하세요.",
         "native_android_tv_note": "위에서 선택한 MPV 또는 ExoPlayer 엔진을 그대로 사용하는 새로운 Android TV 전용 플레이어를 사용합니다. 재생 문제가 발생하면 이 기능을 끄고 기존 플레이어를 사용하세요.",
         "match_refresh_rate": "화면 주사율 맞추기",
-        "match_refresh_rate_note": "TV를 영상의 프레임 속도에 맞는 주사율로 전환합니다(예: 25fps 영상은 50Hz). 움직임이 끊기지 않고 부드럽게 재생됩니다. 주사율이 바뀔 때 화면이 잠깐 깜박입니다. Android TV 전용입니다."
+        "match_refresh_rate_note": "TV를 영상의 프레임 속도에 맞는 주사율로 전환합니다(예: 25fps 영상은 50Hz). 움직임이 끊기지 않고 부드럽게 재생됩니다. 주사율이 바뀔 때 화면이 잠깐 깜박입니다. Android TV 전용입니다.",
+        "engine": "재생 엔진"
       },
       "buffer": {
         "title": "버퍼 설정",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "자막",
-        "language_behavior_title": "언어 및 재생 방식",
-        "language_behavior_hint": "선호하는 오디오와 자막을 선택하고, 선택한 항목을 기억하는 방식을 설정합니다.",
         "subtitle_appearance_title": "자막 표시 설정",
         "subtitle_appearance_hint": "자막의 글꼴, 색상, 크기, 위치 및 배경을 설정합니다.",
         "subtitle_language": "자막 언어",
@@ -354,8 +370,8 @@
         "subtitle_font": "자막 폰트",
         "subtitle_color": "자막 색상",
         "unknown_language": "알 수 없음",
+        "preview_title": "자막 미리보기",
         "preview_load_error": "미리보기를 불러오지 못했습니다",
-        "color_accessibility_label": "자막 색상: {{color}}",
         "fonts": {
           "system": "시스템 기본 글꼴",
           "sans_serif": "고딕체",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin 검색 활성화",
           "url": "URL",
           "server_url_placeholder": "http(s)://도메인:포트",
           "marlin_search_hint": "Marlin 서버의 URL을 입력하세요. URL에는 http 또는 https를 포함해야 하며, 필요한 경우 포트도 입력할 수 있습니다.",
-          "read_more_about_marlin": "Marlin에 대해 자세히 알아보기.",
-          "save_button": "저장",
-          "toasts": {
-            "saved": "저장됨"
-          }
+          "read_more_about_marlin": "Marlin에 대해 자세히 알아보기."
         },
         "streamystats": {
           "disable_streamystats": "Streamystats 비활성화",
-          "enable_search": "검색에 사용",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Streamystats 서버의 URL을 입력하세요. URL에는 http 또는 https를 포함해야 하며, 필요한 경우 포트도 입력할 수 있습니다.",
           "read_more_about_streamystats": "Streamystats에 대해 자세히 알아보기.",
-          "save": "저장",
-          "features_title": "기능",
           "enable_movie_recommendations": "영화 추천",
           "enable_series_recommendations": "시리즈 추천",
           "enable_promoted_watchlists": "추천 관심 목록",
@@ -529,7 +537,6 @@
           "recommended_movies": "추천 영화",
           "recommended_series": "추천 시리즈",
           "toasts": {
-            "saved": "저장됨",
             "refreshed": "서버에서 설정을 새로고침했습니다",
             "refresh_failed": "서버에서 설정을 새로고침하지 못했습니다",
             "disabled": "Streamystats 비활성화됨"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "관심 목록 통합 기능 활성화"
-        }
+        },
+        "search_engine": "검색 엔진"
       },
       "storage": {
         "storage_title": "저장소",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "다운로드한 노래 모두 삭제",
         "downloaded_songs_size": "다운로드됨: {{size}}",
         "downloaded_songs_deleted": "다운로드한 노래가 삭제되었습니다",
+        "clear_cache": "캐시 삭제",
+        "clear_cache_description": "포스터, 배경 및 여기서 추출한 색상을 서버에서 다시 불러옵니다. 다운로드, 계정, 설정, 기록은 그대로 유지됩니다.",
+        "cache_cleared": "캐시가 삭제되었습니다",
         "clear_all_cache": "모든 캐시 삭제",
         "clear_all_cache_confirm": "모든 캐시를 삭제하시겠습니까?",
         "clear_all_cache_confirm_desc": "캐시된 모든 데이터를 삭제하시겠습니까? 캐시된 이미지, 음악 파일, 자막 및 검색 캐시가 모두 삭제됩니다. 설정과 로그인 세션은 유지됩니다.",
@@ -691,6 +702,24 @@
           "help": "알림 종류별로 Android 설정에서 변경"
         },
         "account_footer": "이 설정은 모든 기기에서 계정에 적용됩니다."
+      },
+      "sections": {
+        "video_audio": "비디오 및 오디오",
+        "personalization": "개인 맞춤 설정",
+        "connections": "연결",
+        "advanced": "고급"
+      },
+      "pages": {
+        "playback": "재생",
+        "gestures": "제스처 및 컨트롤",
+        "segment_skip": "구간 건너뛰기",
+        "home": "홈",
+        "interface": "인터페이스",
+        "downloads": "다운로드",
+        "integrations": "연동 서비스",
+        "storage": "저장소 및 캐시",
+        "logs": "로그 및 진단",
+        "about": "정보"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "건너뛰기 버튼 설정은 잠금 화면과 헤드폰의 건너뛰기 시간에도 적용됩니다.",
       "skip_back": "뒤로 건너뛰기",
       "skip_forward": "앞으로 건너뛰기",
-      "seconds": "{{count}}초",
-      "seconds_one": "{{count}}초",
-      "seconds_other": "{{count}}초",
       "auto_rewind": "이어 들을 때 되감기",
       "auto_rewind_hint": "일시 중지 후 몇 초 뒤로 돌아갑니다. 오래 멈출수록 더 많이 돌아갑니다.",
       "storage_title": "다운로드 및 캐시",

@@ -408,14 +408,14 @@ A switch closes both routes with `router.dismiss(2)`: it leaves a user signed in
 `useTVSheetEndsWithSession` does not run. Neither a PIN nor a password goes into an atom
 or a route parameter.
 
-While the picker is open, `settings.tv.tsx` blocks background focus with
+While the picker is open, `TVAccountPage` blocks background focus with
 `TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
 installs a native guide that can survive dismissal when the layout stays the same.
 Without `autoFocus`, restoring `focusable` leaves that guide nonselectable and blocks
-Select and directional navigation throughout Settings.
+Select and directional navigation throughout the page.
 
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
-it instead. Settings waits for both a cleared atom and navigation focus before
+it instead. The page waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row. Android TV also waits
 `TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
 

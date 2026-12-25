@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Setări",
       "disabled_by_admin": "Dezactivat de administrator",
+      "disabled_reasons": {
+        "autoplay_off": "Activează opțiunea „Redă automat episodul următor” pentru a modifica această setare.",
+        "hold_to_speed_off": "Activează opțiunea „Ține apăsat pentru a schimba viteza” pentru a modifica această setare.",
+        "subtitles_on_mute_off": "Activează opțiunea „Activează subtitrările când sunetul este oprit” pentru a modifica această setare.",
+        "subtitle_background_off": "Activează opțiunea „Fundal subtitrări” pentru a modifica această setare.",
+        "lookahead_off": "Activează opțiunea „Activează preîncărcarea” pentru a modifica această setare.",
+        "no_streamystats_url": "Introdu URL-ul serverului Streamystats pentru a modifica această setare.",
+        "hero_carousel_off": "Activează opțiunea „Carusel principal” pentru a modifica această setare.",
+        "needs_tvos_26": "Necesită tvOS 26. Actualizează Apple TV pentru a folosi funcția."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Deconectare",
       "switch_user": {
         "title": "Schimbă utilizatorul",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Categorii"
-      },
-      "playback_controls": {
-        "title": "Redare și controale"
       },
       "remote_quality": {
         "title": "Calitatea redării la distanță",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Ascunde butonul de sesiuni la distanță din antetul paginii principale.",
         "show_home_backdrop": "Fundal dinamic pe pagina principală",
         "show_hero_carousel": "Carusel principal",
-        "show_hero_carousel_hint": "Afișează caruselul mare, derulabil prin glisare, în partea de sus a ecranului principal.",
+        "show_hero_carousel_hint": "Un rând mare, derulabil prin glisare, în partea de sus a ecranului principal, cu conținut din „Continuă vizionarea”, „Urmează” și „Adăugate recent”.",
         "show_series_poster_on_episode": "Afișează afișul serialului la episoade",
         "theme_music": "Muzica temei",
         "display_size": "Dimensiunea afișării",
         "display_size_small": "Mic",
         "display_size_default": "Implicit",
         "display_size_large": "Mare",
-        "display_size_extra_large": "Foarte mare"
+        "display_size_extra_large": "Foarte mare",
+        "hero_sections": "Ascunde secțiuni din caruselul principal",
+        "hero_media_types": "Ascunde conținut din caruselul principal"
       },
       "network": {
         "title": "Rețea",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Controale media",
         "forward_skip_length": "Durata saltului înainte",
-        "rewind_length": "Durata saltului înapoi",
-        "seconds_unit": "s"
+        "rewind_length": "Durata saltului înapoi"
       },
       "video_player": {
         "title": "Player video",
@@ -275,7 +292,8 @@
         "native_tv_note": "Folosește noul player Apple TV complet nativ. Dezactivează-l pentru a reveni la playerul anterior dacă întâmpini probleme la redare.",
         "native_android_tv_note": "Folosește noul player Android TV complet nativ, cu același motor MPV sau ExoPlayer selectat mai sus. Dezactivează-l pentru a reveni la playerul anterior dacă întâmpini probleme la redare.",
         "match_refresh_rate": "Adaptează frecvența ecranului",
-        "match_refresh_rate_note": "Setează televizorul la o rată de reîmprospătare potrivită cu cea a videoclipului, de exemplu 50 Hz pentru 25 fps, pentru mișcări fluide, fără sacadări. Ecranul clipește scurt când se schimbă frecvența. Doar pe Android TV."
+        "match_refresh_rate_note": "Setează televizorul la o rată de reîmprospătare potrivită cu cea a videoclipului, de exemplu 50 Hz pentru 25 fps, pentru mișcări fluide, fără sacadări. Ecranul clipește scurt când se schimbă frecvența. Doar pe Android TV.",
+        "engine": "Motor de redare"
       },
       "buffer": {
         "title": "Setări buffer",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Subtitrări",
-        "language_behavior_title": "Limbă și comportament",
-        "language_behavior_hint": "Alege pistele audio și de subtitrare preferate și modul în care sunt reținute selecțiile.",
         "subtitle_appearance_title": "Aspect subtitrări",
         "subtitle_appearance_hint": "Personalizează fontul, culoarea, dimensiunea, poziția și fundalul subtitrărilor.",
         "subtitle_language": "Limbă subtitrări",
@@ -354,8 +370,8 @@
         "subtitle_font": "Font subtitrări",
         "subtitle_color": "Culoare subtitrări",
         "unknown_language": "Necunoscută",
+        "preview_title": "Previzualizare subtitrări",
         "preview_load_error": "Previzualizarea nu a putut fi încărcată",
-        "color_accessibility_label": "Culoare subtitrări: {{color}}",
         "fonts": {
           "system": "Sistem",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Activează căutarea Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Introduceți adresa URL pentru serverul Marlin. Adresa URL trebuie să includă http sau https și, opțional, portul.",
-          "read_more_about_marlin": "Citește mai multe despre Marlin.",
-          "save_button": "Salvează",
-          "toasts": {
-            "saved": "Salvat"
-          }
+          "read_more_about_marlin": "Citește mai multe despre Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Dezactivează Streamystats",
-          "enable_search": "Folosește pentru căutare",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Introdu URL-ul serverului Streamystats. URL-ul trebuie să includă http sau https și, opțional, portul.",
           "read_more_about_streamystats": "Află mai multe despre Streamystats.",
-          "save": "Salvează",
-          "features_title": "Funcții",
           "enable_movie_recommendations": "Recomandări de filme",
           "enable_series_recommendations": "Recomandări de seriale",
           "enable_promoted_watchlists": "Liste de vizionare promovate",
@@ -529,7 +537,6 @@
           "recommended_movies": "Filme recomandate",
           "recommended_series": "Seriale recomandate",
           "toasts": {
-            "saved": "Salvat",
             "refreshed": "Setările au fost reîmprospătate de pe server",
             "refresh_failed": "Nu s-au putut reîmprospăta setările de pe server",
             "disabled": "Streamystats dezactivat"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Activează integrarea cu listele de vizionare"
-        }
+        },
+        "search_engine": "Motor de căutare"
       },
       "storage": {
         "storage_title": "Memorie",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Șterge toate melodiile descărcate",
         "downloaded_songs_size": "{{size}} descărcate",
         "downloaded_songs_deleted": "Melodiile descărcate au fost șterse",
+        "clear_cache": "Golește cache-ul",
+        "clear_cache_description": "Afișele, fundalurile și culorile extrase din ele se încarcă din nou de pe server. Descărcările, conturile, setările și istoricul se păstrează.",
+        "cache_cleared": "Cache-ul a fost golit",
         "clear_all_cache": "Golește tot cache-ul",
         "clear_all_cache_confirm": "Golești tot cache-ul?",
         "clear_all_cache_confirm_desc": "Sigur vrei să golești toate datele din cache? Se vor șterge imaginile, fișierele de muzică, subtitrările și rezultatele salvate în cache. Setările și sesiunea ta vor fi păstrate.",
@@ -691,6 +702,24 @@
           "help": "Pentru fiecare tip de notificare, în setările Android"
         },
         "account_footer": "Aceste preferințe vă urmează contul pe toate dispozitivele."
+      },
+      "sections": {
+        "video_audio": "Video și audio",
+        "personalization": "Personalizare",
+        "connections": "Conexiuni",
+        "advanced": "Avansat"
+      },
+      "pages": {
+        "playback": "Redare",
+        "gestures": "Gesturi și controale",
+        "segment_skip": "Omiterea segmentelor",
+        "home": "Acasă",
+        "interface": "Interfață",
+        "downloads": "Descărcări",
+        "integrations": "Integrări",
+        "storage": "Memorie și cache",
+        "logs": "Loguri și diagnosticare",
+        "about": "Despre"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Butoanele de salt stabilesc și saltul de pe ecranul de blocare și din căști.",
       "skip_back": "Salt înapoi",
       "skip_forward": "Salt înainte",
-      "seconds": "{{count}} s",
-      "seconds_one": "{{count}} secundă",
-      "seconds_other": "{{count}} s",
       "auto_rewind": "Derulează înapoi la reluare",
       "auto_rewind_hint": "Revine cu câteva secunde după o pauză, mai mult dacă pauza a fost lungă.",
       "storage_title": "Descărcări și cache",
