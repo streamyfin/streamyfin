@@ -1,6 +1,7 @@
 // The real log is under test, not the silent double `test-utils/unitSetup.ts` installs.
 jest.unmock("@/utils/log");
 
+import * as Sentry from "@sentry/react-native";
 import { AxiosError } from "axios";
 import {
   MAX_SYSTEM_LOG_LINE_BYTES,
@@ -10,6 +11,7 @@ import {
 import { write } from "@/modules/system-log";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { readFromLog, writeToLog } from "./log";
+import { scrubDeep } from "./sentry";
 
 const writeMock = jest.mocked(write);
 
@@ -29,6 +31,26 @@ describe("writeToLog and the system log", () => {
     expect(line).not.toMatch(/SECRET/);
     expect(line).toBe(
       `[INFO] ${stored.message} ${JSON.stringify(stored.data)}`,
+    );
+  });
+
+  // The app's beforeBreadcrumb hook scrubs a breadcrumb in place, and Sentry
+  // hands it the message itself: a caught object used to be rewritten there.
+  test("Sentry's scrubbing changes neither a caught object nor the log lines", () => {
+    jest.mocked(Sentry.addBreadcrumb).mockImplementationOnce((breadcrumb) => {
+      scrubDeep({ ...breadcrumb });
+    });
+    const caught = { at: "https://jf.example.com/Items", server: "10.0.0.2" };
+    writeToLog("ERROR", caught as unknown as string);
+
+    expect(Sentry.addBreadcrumb).toHaveBeenCalledTimes(1);
+    expect(caught).toEqual({
+      at: "https://jf.example.com/Items",
+      server: "10.0.0.2",
+    });
+    expect(readFromLog()[0].message).toEqual(caught);
+    expect(writeMock.mock.calls[0][1]).toBe(
+      `[ERROR] ${JSON.stringify(caught)}`,
     );
   });
 

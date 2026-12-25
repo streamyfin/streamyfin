@@ -74,6 +74,28 @@ describe("redactCredentials", () => {
     },
   );
 
+  // A long token with no @ was searched again from each of its letters or
+  // parentheses, so a server's answer could freeze the app while it was being
+  // logged. These texts took seconds; one pass takes a few milliseconds.
+  test.each([
+    ["parentheses", "(:abc"],
+    ["letters", "abcde"],
+  ])("goes through a long run of %s once", (_name, piece) => {
+    const text = piece.repeat(64_000);
+    const start = performance.now();
+    expect(redactCredentials(text)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  test.each([
+    ["(user:pw@host)", "([redacted]@host)"],
+    ["(a:b(c:d@host", "([redacted]@host"],
+    ["(:abc(:abc user:pw@host", "(:abc(:abc [redacted]@host"],
+    ["'user:pw@host' user:p@w@host", "'[redacted]@host' [redacted]@host"],
+  ])("redacts every userinfo of %s", (text, redacted) => {
+    expect(redactCredentials(text)).toBe(redacted);
+  });
+
   test("redacts a schemeless address inside a JSON string", () => {
     expect(redactCredentials('{"address":"user:pw@host:8096"}')).toBe(
       '{"address":"[redacted]@host:8096"}',

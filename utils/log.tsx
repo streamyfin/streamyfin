@@ -151,13 +151,16 @@ const writeSystemLog = (entry: LogEntry) => {
 // them. The Sentry `data` stays local: it can hold raw URLs and payloads the
 // URL scrubber wouldn't reach (hosts without a scheme, tokens).
 const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
+  const entry = storeLogEntry(level, message, data);
+  writeSystemLog(entry);
+
+  // Last, and with the entry's copy of the message: the breadcrumb hook scrubs
+  // in place, and the caller may have passed an object it still uses.
   Sentry.addBreadcrumb({
     category: "app.log",
     level: SENTRY_BREADCRUMB_LEVELS[level],
-    message,
+    message: entry.message,
   });
-
-  writeSystemLog(storeLogEntry(level, message, data));
 };
 
 // Sentry capture is always explicit (logAndCaptureError), never a side
