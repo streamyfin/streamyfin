@@ -93,4 +93,79 @@ describe("useItemActionSheet", () => {
 
     expect(mockMarkAsPlayed).toHaveBeenCalledWith(false);
   });
+
+  describe("as a playlist entry", () => {
+    const presentEntry = async (
+      onRemove: (item: BaseItemDto) => void,
+      type: BaseItemKind = "Video",
+    ) => {
+      const item: BaseItemDto = { Id: "item-1", Type: type };
+      const { result } = await renderHook(() =>
+        useItemActionSheet(item, onRemove),
+      );
+      return { item, closed: result.current() };
+    };
+
+    test("offers Remove from playlist as the destructive row above Cancel", async () => {
+      await presentEntry(jest.fn());
+
+      const [config] = mockShowActionSheet.mock.calls[0];
+      expect(config.options.slice(-2)).toEqual([
+        "music.track_options.remove_from_playlist",
+        "common.cancel",
+      ]);
+      expect(config).toMatchObject({
+        destructiveButtonIndex: config.options.length - 2,
+        cancelButtonIndex: config.options.length - 1,
+      });
+    });
+
+    // A video playlist can hold music videos, which the played actions do not
+    // list: the entry can still be taken out of the playlist.
+    test("offers Remove from playlist for a music video entry", async () => {
+      const onRemove = jest.fn();
+      const { item, closed } = await presentEntry(onRemove, "MusicVideo");
+
+      expect(mockShowActionSheet).toHaveBeenCalledTimes(1);
+      const [config, onSelect] = mockShowActionSheet.mock.calls[0];
+      expect(config.options).toContain(
+        "music.track_options.remove_from_playlist",
+      );
+      await onSelect(config.options.length - 2);
+      await closed;
+      expect(onRemove).toHaveBeenCalledWith(item);
+    });
+
+    test("hands the entry to the remove callback", async () => {
+      const onRemove = jest.fn();
+      const { item, closed } = await presentEntry(onRemove);
+      const removeIndex =
+        mockShowActionSheet.mock.calls[0][0].options.length - 2;
+
+      await mockShowActionSheet.mock.calls[0][1](removeIndex);
+      await closed;
+
+      expect(onRemove).toHaveBeenCalledWith(item);
+    });
+
+    test("does not remove on Cancel", async () => {
+      const onRemove = jest.fn();
+      const { closed } = await presentEntry(onRemove);
+      const cancelIndex =
+        mockShowActionSheet.mock.calls[0][0].options.length - 1;
+
+      await mockShowActionSheet.mock.calls[0][1](cancelIndex);
+      await closed;
+
+      expect(onRemove).not.toHaveBeenCalled();
+    });
+
+    test("offers no such row without the callback", async () => {
+      await present("Video");
+
+      expect(mockShowActionSheet.mock.calls[0][0].options).not.toContain(
+        "music.track_options.remove_from_playlist",
+      );
+    });
+  });
 });

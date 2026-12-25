@@ -8,6 +8,10 @@ import {
 import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import {
+  PLAY_ITEM_WAIT_LIMIT,
+  PLAY_STARTING_DELAY,
+} from "@/constants/Playback";
 import { loadOnReceiver } from "@/modules/mpv-player/src/cast";
 import {
   NO_REMOTE_PLAYBACK,
@@ -19,6 +23,7 @@ import {
   createNativePlayerDoubleState,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
+import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
@@ -228,6 +233,419 @@ beforeEach(() => {
   getDefaultStore().set(effectiveSettingsAtom as never, mockSettings as never);
   mockPlayer = createNativePlayerDoubleState();
   mockPlayer.remoteUpdateAnswer = false;
+  // A send the TV did not take stays in the store as one on its way, which the next spec's remote would wait for.
+  getDefaultStore().set(remotePlayAtom, null);
+});
+
+// The refetch of the item put a server round trip between the tap and the player; a complete item goes over as it is.
+test("Play here hands a complete item to the player as complete", async () => {
+  mockTarget = mockNoTarget;
+  await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), {
+    item,
+    itemIsComplete: true,
+  });
+});
+
+// The page is online, so its item is the server's: the download plays with the item it was saved with.
+test("playing the downloaded copy does not hand it the server's item as complete", async () => {
+  mockTarget = mockNoTarget;
+  mockDownloaded = { item };
+  await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
+  );
+  await act(async () =>
+    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+  );
+  const buttons = jest.mocked(Alert.alert).mock.calls[0][2];
+  await act(async () => buttons?.[0].onPress?.());
+  expect(mockPlayMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ offline: true }),
+    { item },
+  );
+});
+
+describe("Play before the complete item arrived", () => {
+  const complete = { ...(item as object), Overview: "complete" };
+  let resolveLoad: (value: typeof complete | null) => void;
+  let rejectLoad: (error: Error) => void;
+  const loadCompleteItem = jest.fn(
+    () =>
+      new Promise<typeof complete | null>((resolve, reject) => {
+        resolveLoad = resolve;
+        rejectLoad = reject;
+      }),
+  );
+  const press = () =>
+    act(async () =>
+      fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+    );
+  const renderWaiting = () =>
+    render(
+      <PlayButton
+        item={item}
+        selectedOptions={selectedOptions}
+        loadCompleteItem={loadCompleteItem}
+      />,
+    );
+  beforeEach(() => {
+    mockTarget = mockNoTarget;
+    loadCompleteItem.mockClear();
+  });
+
+  test("waits, then plays with the complete item", async () => {
+    await renderWaiting();
+    await press();
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    await act(async () => resolveLoad(complete));
+    expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), {
+      item: complete,
+      itemIsComplete: true,
+    });
+  });
+
+  test("plays without the item when the wait fails, so the player fetches it", async () => {
+    await renderWaiting();
+    await press();
+    await act(async () => rejectLoad(new Error("offline")));
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), { item });
+  });
+
+  test("a newer play choice while waiting keeps its place: nothing plays afterwards", async () => {
+    await renderWaiting();
+    await press();
+    choosePlay();
+    await act(async () => resolveLoad(complete));
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  test("leaving the page while waiting plays nothing once the item arrives", async () => {
+    const { unmount } = await renderWaiting();
+    await press();
+    await act(async () => unmount());
+    await act(async () => {
+      resolveLoad(complete);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  test("stops waiting after a while and leaves the item to the player", async () => {
+    jest.useFakeTimers();
+    try {
+      await renderWaiting();
+      await press();
+      await act(async () => {
+        jest.advanceTimersByTime(PLAY_ITEM_WAIT_LIMIT - 1);
+      });
+      expect(mockPlayMedia).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), { item });
+      await act(async () => resolveLoad(complete));
+      expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // The season carousel and the next episode button swap the page's item under the same button.
+  test("another episode picked while waiting drops the press and can be played", async () => {
+    const { rerender } = await renderWaiting();
+    await press();
+    const next = { ...(item as object), Id: "item-2" } as never;
+    await rerender(
+      <PlayButton
+        item={next}
+        selectedOptions={selectedOptions}
+        itemIsComplete
+      />,
+    );
+    await press();
+    await act(async () => resolveLoad(complete));
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ itemId: "item-2" }),
+      { item: next, itemIsComplete: true },
+    );
+  });
+
+  test("a second tap while waiting does not play twice", async () => {
+    await renderWaiting();
+    await press();
+    await press();
+    await act(async () => resolveLoad(complete));
+    expect(loadCompleteItem).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  // The remote player fetches no item, and the TV gets the item's id: there is nothing to wait for.
+  test("with a TV connected the remote player opens without the wait", async () => {
+    mockTarget = connectedTo(mockSalon);
+    await renderWaiting();
+    await press();
+    expect(loadCompleteItem).not.toHaveBeenCalled();
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+    expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A press took 1 to 8 s to show anything: the speed test, the server's PlaybackInfo and the player's present run with
+// no sign. The button holds a busy state, after a short delay, until the player is on screen or the press is over.
+describe("Play button while its press is starting", () => {
+  let finishPlay: (value?: unknown) => void;
+  const pendingPlay = () =>
+    mockPlayMedia.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPlay = resolve;
+        }) as never,
+    );
+  const button = () => screen.getByLabelText("accessibility.play_button");
+  const press = () => act(async () => fireEvent.press(button()));
+  const wait = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  const isBusy = () => !!button().props.accessibilityState?.busy;
+  const renderButton = (props = {}) =>
+    render(
+      <PlayButton
+        item={item}
+        selectedOptions={selectedOptions}
+        itemIsComplete
+        {...props}
+      />,
+    );
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockTarget = mockNoTarget;
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  test("shows busy after the delay and not before", async () => {
+    pendingPlay();
+    await renderButton();
+    expect(isBusy()).toBe(false);
+    await press();
+    await wait(PLAY_STARTING_DELAY - 1);
+    expect(isBusy()).toBe(false);
+    await wait(1);
+    expect(isBusy()).toBe(true);
+    // The label and the play icon stay, with the band over them.
+    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(screen.getByTestId("play-button-starting-sweep")).toBeTruthy();
+  });
+
+  test("a start faster than the delay never shows it", async () => {
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY * 2);
+    expect(isBusy()).toBe(false);
+    expect(screen.queryByTestId("play-button-starting-sweep")).toBeNull();
+  });
+
+  test("clears once the play resolved", async () => {
+    pendingPlay();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    await act(async () => finishPlay(true));
+    expect(isBusy()).toBe(false);
+    expect(screen.queryByTestId("play-button-starting-sweep")).toBeNull();
+  });
+
+  /** Holds the press at its first step towards the TV, closing the phone's picture in picture window. */
+  const holdBeforeRemote = () => {
+    let release: () => void = () => undefined;
+    mockClosePictureInPicture.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    return () => act(async () => release());
+  };
+  /** Holds the TV's answer to the load. */
+  const holdLoad = () => {
+    let answer: (result: object) => void = () => undefined;
+    (loadOnReceiver as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    return (result: object) => act(async () => answer(result));
+  };
+
+  // A rejected play is left to the player's own error report, as before: a spec cannot await it, so the failure
+  // here is the one the button says itself, an Alert: the remote player did not open.
+  test("clears once the remote player could not open and said so", async () => {
+    mockTarget = connectedTo(mockSalon);
+    mockPlayer.remoteRefusal = new Error("A player is already presented");
+    const release = holdBeforeRemote();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await release();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(loadOnReceiver).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(false);
+  });
+
+  // The remote player is up by then and says it, with Play here: the button only stops being busy.
+  test("clears once the TV did not start the load", async () => {
+    mockTarget = connectedTo(mockSalon);
+    const answer = holdLoad();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await answer({ outcome: "timedOut" });
+    expect(mockPlayer.remoteFailures).toEqual([
+      { message: "player.remote_did_not_start", canPlayHere: true },
+    ]);
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(false);
+  });
+
+  test("a second tap while starting plays nothing more", async () => {
+    pendingPlay();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    await press();
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  test("a second tap before the busy state shows plays nothing more either", async () => {
+    pendingPlay();
+    await renderButton();
+    await press();
+    await press();
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  test("a newer play choice clears it once the superseded play settles", async () => {
+    let resolveLoad: (value: null) => void = () => undefined;
+    const loadCompleteItem = jest.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+    await renderButton({ itemIsComplete: false, loadCompleteItem });
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await act(async () => {
+      choosePlay();
+    });
+    await act(async () => resolveLoad(null));
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(false);
+  });
+
+  test("the wait for the complete item shows the same state, with no spinner", async () => {
+    let resolveLoad: (value: null) => void = () => undefined;
+    const loadCompleteItem = jest.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+    await renderButton({ itemIsComplete: false, loadCompleteItem });
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(JSON.stringify(screen.toJSON())).not.toContain("ActivityIndicator");
+    // It lasts through the play that follows the wait.
+    pendingPlay();
+    await act(async () => resolveLoad(null));
+    expect(isBusy()).toBe(true);
+    await act(async () => finishPlay(true));
+    expect(isBusy()).toBe(false);
+  });
+
+  // The remote player opens at once, over the page: back on it, a press would load the item on the TV again.
+  test("a play on the TV holds it until the TV answers", async () => {
+    mockTarget = connectedTo(mockSalon);
+    const answer = holdLoad();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+    expect(isBusy()).toBe(true);
+    await press();
+    expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+    await answer({ outcome: "loaded" });
+    expect(isBusy()).toBe(false);
+  });
+
+  // Nothing loads, but the server is asked for the item the TV plays before its remote opens.
+  test("opening the remote of what the TV plays holds it until it is up", async () => {
+    mockTarget = connectedTo(mockSalon);
+    tvPlaysItem();
+    const release = holdBeforeRemote();
+    await renderButton();
+    await press();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await press();
+    await release();
+    expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+    expect(loadOnReceiver).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(false);
+  });
+
+  test("clears once the remote of what the TV plays was refused", async () => {
+    mockTarget = connectedTo(mockSalon);
+    tvPlaysItem();
+    mockPlayer.remoteRefusal = new Error("A player is already presented");
+    const release = holdBeforeRemote();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(isBusy()).toBe(true);
+    await release();
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(isBusy()).toBe(false);
+  });
+
+  // A stuck TV keeps the send going for up to 30 s: Play here is the way out of it.
+  test("Play here takes over a send still on its way", async () => {
+    mockTarget = connectedTo(mockSalon);
+    const answer = holdLoad();
+    await renderButton();
+    await press();
+    await wait(PLAY_STARTING_DELAY);
+    expect(button().props.accessibilityState?.disabled).toBe(false);
+    await act(async () => fireEvent(button(), "longPress"));
+    const [, choose] = mockShowActionSheet.mock.calls[0];
+    pendingPlay();
+    await act(async () => choose(0));
+    expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+    // The send that ends late does not end the play that took over.
+    await answer({ outcome: "loaded" });
+    expect(isBusy()).toBe(true);
+    await act(async () => finishPlay(true));
+    expect(isBusy()).toBe(false);
+  });
 });
 
 // Every build: our remote player opens over the item and the TV loads through the session's engine.
