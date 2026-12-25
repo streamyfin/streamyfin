@@ -1,0 +1,95 @@
+import { BITRATES } from "@/constants/Playback";
+import { getRequest, listRecords } from "../store/store";
+import type { DownloadRecord, DownloadRecordState } from "../store/types";
+import type { JobStatus } from "../types";
+import { isInQueue } from "./nativeQueue";
+import { getTransfer } from "./transferStore";
+
+/** A card knows neither a wait nor a pause: both read as a title in line. */
+const CARD_STATUS: Record<DownloadRecordState, JobStatus["status"]> = {
+  queued: "queued",
+  running: "downloading",
+  waiting: "queued",
+  paused: "queued",
+  failed: "error",
+  done: "completed",
+};
+
+function askedBitrate({ wantedBy }: DownloadRecord): JobStatus["maxBitrate"] {
+  const value = wantedBy.flatMap((id) => getRequest(id) ?? [])[0]?.quality
+    ?.bitrate;
+  return (
+    BITRATES.find((bitrate) => bitrate.value === value) ?? {
+      key: String(value),
+      value,
+    }
+  );
+}
+
+/** A record as the cards read it. Undefined for one that does not say what it downloads. */
+export function toJobStatus(record: DownloadRecord): JobStatus | undefined {
+  const { itemId, media, state } = record;
+  if (!media) return undefined;
+  const transfer = getTransfer(record.id);
+  return {
+    id: itemId,
+    itemId,
+    inputUrl: transfer?.url ?? "",
+    deviceId: transfer?.deviceId ?? "",
+    item: media.item,
+    mediaSource: media.mediaSource,
+    maxBitrate: transfer?.maxBitrate ?? askedBitrate(record),
+    status: CARD_STATUS[state],
+    progress: 0,
+    bytesDownloaded: 0,
+    // Its own times are of no use here: a stall is counted from this one until the first byte.
+    timestamp: new Date(),
+    trickPlayData: media.trickPlayData,
+    introSegments: media.introSegments,
+    creditSegments: media.creditSegments,
+    recapSegments: media.recapSegments,
+    commercialSegments: media.commercialSegments,
+    previewSegments: media.previewSegments,
+    audioStreamIndex: media.userData?.audioStreamIndex,
+    subtitleStreamIndex: media.userData?.subtitleStreamIndex,
+  };
+}
+
+/** One that shows how its download ended, for the moment before it leaves the screen. */
+const isOver = ({ status }: JobStatus): boolean =>
+  status === "error" || status === "completed";
+
+function refreshed(card: JobStatus, status: JobStatus["status"]): JobStatus {
+  if (card.status === status) return card;
+  const startTime =
+    status === "downloading" ? (card.startTime ?? new Date()) : card.startTime;
+  return { ...card, status, startTime };
+}
+
+/**
+ * The cards of the titles on their way, from the ones on screen: those keep their place and what
+ * was measured of their transfer, which the store does not have. The same list when nothing changed.
+ */
+export function listJobs(onScreen: JobStatus[]): JobStatus[] {
+  const onTheirWay = new Map(
+    listRecords()
+      .filter((record) => isInQueue(record) || record.state === "paused")
+      .map((record) => [record.itemId, record]),
+  );
+  const jobs = onScreen.flatMap((card) => {
+    const record = onTheirWay.get(card.id);
+    if (!record) return isOver(card) ? [card] : [];
+    onTheirWay.delete(card.id);
+    // Asked for again before the card of its last try left.
+    if (isOver(card)) return toJobStatus(record) ?? [];
+    return refreshed(card, CARD_STATUS[record.state]);
+  });
+  for (const record of onTheirWay.values()) {
+    const job = toJobStatus(record);
+    if (job) jobs.push(job);
+  }
+  const isSame =
+    jobs.length === onScreen.length &&
+    jobs.every((job, index) => job === onScreen[index]);
+  return isSame ? onScreen : jobs;
+}

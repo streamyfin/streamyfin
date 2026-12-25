@@ -7,7 +7,7 @@ import { getRequest } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { isTranscoded } from "./handOver";
 
-/** What the door needs of the session, which it cannot read outside React. */
+/** What the door needs of the session. `currentDoorContext` reads it as it is now. */
 export interface DoorContext {
   api: Api | null;
   userId?: string;
