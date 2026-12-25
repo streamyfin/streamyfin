@@ -25,7 +25,7 @@ export const Badge: React.FC<Props> = ({
       <Text
         className={`
           text-xs
-          ${variant === "purple" && "text-white"}
+          ${variant === "purple" && "text-foreground"}
       `}
       >
         {text}
@@ -62,7 +62,7 @@ export const Badge: React.FC<Props> = ({
               paddingHorizontal: 16,
               flexDirection: "row",
               alignItems: "center",
-              backgroundColor: "rgba(0,0,0,0.3)",
+              backgroundColor: Colors.black30,
             },
             props.style,
           ]}
@@ -94,7 +94,8 @@ export const Badge: React.FC<Props> = ({
           alignSelf: "flex-start",
           flexDirection: "row",
           alignItems: "center",
-          backgroundColor: variant === "purple" ? Colors.primary : "#262626",
+          backgroundColor:
+            variant === "purple" ? Colors.primary : Colors.surfaceRaised,
         },
         props.style,
       ]}
@@ -103,7 +104,7 @@ export const Badge: React.FC<Props> = ({
       <Text
         style={{
           fontSize: 12,
-          color: "#fff",
+          color: Colors.foreground,
         }}
       >
         {text}

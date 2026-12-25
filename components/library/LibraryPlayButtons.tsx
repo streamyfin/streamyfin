@@ -4,9 +4,7 @@ import {
   HeaderButtonGroup,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
-
-/** Tint of a header icon whose button cannot be pressed right now. */
-const DISABLED_TINT = "#737373";
+import { Colors } from "@/constants/Colors";
 
 interface Props {
   onPlayAll: () => void;
@@ -25,7 +23,7 @@ export const LibraryPlayButtons: React.FC<Props> = ({
   children,
 }) => {
   const { t } = useTranslation();
-  const tintColor = disabled ? DISABLED_TINT : "white";
+  const tintColor = disabled ? Colors.foregroundDisabled : Colors.foreground;
 
   return (
     <HeaderButtonGroup>

@@ -21,6 +21,7 @@ module.exports = {
         surface: {
           DEFAULT: "#171717",
           raised: "#262626",
+          high: "#404040",
           translucent: "rgba(23, 23, 23, 0.9)",
         },
         outline: "#404040",

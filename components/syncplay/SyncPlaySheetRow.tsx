@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 
 /**
  * The option group of the app's sheets: the lighter panel the music track
@@ -18,7 +19,7 @@ export function SyncPlaySheetGroup({ children }: { children: ReactNode }) {
   // ones that are there.
   const rows = Children.toArray(children);
   return (
-    <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
+    <View className='flex-col rounded-xl overflow-hidden bg-surface-raised'>
       {rows.map((row, index) => (
         <Fragment key={isValidElement(row) ? row.key : index}>
           {index > 0 && <View style={styles.separator} />}
@@ -48,7 +49,7 @@ export function SyncPlaySheetRow({
   title,
   value,
   children,
-  color = "white",
+  color = Colors.foreground,
   disabled = false,
   onPress,
 }: RowProps) {
@@ -92,6 +93,6 @@ export function SyncPlaySheetRow({
 const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#404040",
+    backgroundColor: Colors.outline,
   },
 });

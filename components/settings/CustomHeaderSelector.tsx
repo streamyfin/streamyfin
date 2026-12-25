@@ -82,7 +82,9 @@ export function CustomHeaderSelector({
         </Text>
       ) : null}
       {description ? (
-        <Text className='text-xs text-neutral-500 mb-3'>{description}</Text>
+        <Text className='text-xs text-foreground-disabled mb-3'>
+          {description}
+        </Text>
       ) : null}
 
       {/* As a style: a release build drops the gap-2 class, and the three
@@ -110,12 +112,12 @@ export function CustomHeaderSelector({
       </View>
 
       {config.source === "jellyfin" ? (
-        <View className='bg-neutral-900 rounded-xl p-3'>
-          <Text className='text-xs text-neutral-500 mb-2'>
+        <View className='bg-surface rounded-xl p-3'>
+          <Text className='text-xs text-foreground-disabled mb-2'>
             {t("custom_headers.using_jellyfin_headers")}
           </Text>
           {jellyfinHeaderNames.length === 0 ? (
-            <Text className='text-xs text-neutral-400 italic'>
+            <Text className='text-xs text-foreground-muted italic'>
               {t("custom_headers.no_jellyfin_headers")}
             </Text>
           ) : (
@@ -142,8 +144,8 @@ export function CustomHeaderSelector({
       ) : null}
 
       {config.source === "none" ? (
-        <View className='bg-neutral-900 rounded-xl p-3'>
-          <Text className='text-xs text-neutral-500'>
+        <View className='bg-surface rounded-xl p-3'>
+          <Text className='text-xs text-foreground-disabled'>
             {t("custom_headers.integration_none")}
           </Text>
         </View>
@@ -175,14 +177,14 @@ function SourceButton({
         selected
           ? "bg-purple-600"
           : disabled
-            ? "bg-neutral-800 opacity-50"
-            : "bg-neutral-800"
+            ? "bg-surface-raised opacity-50"
+            : "bg-surface-raised"
       }`}
     >
       <Ionicons
         name={icon}
         size={16}
-        color={selected ? "white" : disabled ? "#666" : "#999"}
+        color={selected ? Colors.foreground : disabled ? "#666" : "#999"}
       />
       <Text
         // As a style: a release build drops text-[10px], which made the
@@ -190,10 +192,10 @@ function SourceButton({
         style={{ fontSize: 10 }}
         className={`mt-0.5 ${
           selected
-            ? "text-white"
+            ? "text-foreground"
             : disabled
-              ? "text-neutral-500"
-              : "text-neutral-400"
+              ? "text-foreground-disabled"
+              : "text-foreground-muted"
         }`}
       >
         {label}

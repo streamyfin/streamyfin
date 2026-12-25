@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
+import { Colors } from "@/constants/Colors";
 import {
   type SeerrStatusTone,
   seerrStatusBadge,
@@ -18,10 +19,11 @@ interface Props {
 // background over the request "+" through className.
 const TONE_CLASSES: Record<SeerrStatusTone, string> = {
   processing: "bg-indigo-500 border-indigo-400 ring-indigo-400 text-indigo-100",
-  available: "bg-purple-600 border-green-400 ring-green-400 text-green-100",
+  available:
+    "bg-primary border-success-light ring-success-light text-green-100",
   pending: "bg-yellow-500 border-yellow-400 ring-yellow-400 text-yellow-100",
-  blocklisted: "bg-red-500 border-white-400 ring-white-400 text-white",
-  partial: "bg-green-500 border-green-400 ring-green-400 text-green-100",
+  blocklisted: "bg-danger border-white-400 ring-white-400 text-foreground",
+  partial: "bg-success border-success-light ring-success-light text-green-100",
   request: "bg-green-600",
 };
 
@@ -46,7 +48,7 @@ const SeerrStatusIcon: React.FC<Props & ViewProps> = ({
           <MaterialCommunityIcons
             name={badge.icon}
             size={small ? 14 : 18}
-            color='white'
+            color={Colors.foreground}
           />
         </View>
       </TouchableOpacity>

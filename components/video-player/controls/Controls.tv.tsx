@@ -40,6 +40,7 @@ import {
   TVFocusableProgressBar,
   useProgressFillStyle,
 } from "@/components/tv/TVFocusableProgressBar";
+import { Colors } from "@/constants/Colors";
 import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -1733,20 +1734,20 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   subtitleText: {
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.white60,
   },
   titleText: {
-    color: "#fff",
+    color: Colors.foreground,
     fontWeight: "bold",
   },
   liveBadge: {
-    backgroundColor: "#EF4444",
+    backgroundColor: Colors.danger,
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 6,
   },
   liveBadgeText: {
-    color: "#FFF",
+    color: Colors.foreground,
     fontWeight: "bold",
   },
   controlButtonsRow: {
@@ -1781,7 +1782,7 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     height: TV_SEEKBAR_HEIGHT,
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: Colors.white20,
     borderRadius: 8,
     overflow: "hidden",
   },
@@ -1792,7 +1793,7 @@ const styles = StyleSheet.create({
     height: "100%",
     width: "100%",
     transformOrigin: "0% 50%",
-    backgroundColor: "rgba(255,255,255,0.3)",
+    backgroundColor: Colors.white30,
     borderRadius: 8,
   },
   progressFill: {
@@ -1802,7 +1803,7 @@ const styles = StyleSheet.create({
     height: "100%",
     width: "100%",
     transformOrigin: "0% 50%",
-    backgroundColor: "#fff",
+    backgroundColor: Colors.white,
     borderRadius: 8,
   },
   // Minimal seek bar styles
@@ -1820,7 +1821,7 @@ const styles = StyleSheet.create({
   },
   minimalProgressGlow: {
     // Same glow effect and scale as focused TVFocusableProgressBar
-    shadowColor: "#fff",
+    shadowColor: Colors.white,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.5,
     shadowRadius: 12,
@@ -1846,7 +1847,7 @@ const styles = StyleSheet.create({
     width: 2,
     height: TV_SEEKBAR_HEIGHT + 5,
     bottom: 0,
-    backgroundColor: "rgba(255, 255, 255, 0.6)",
+    backgroundColor: Colors.white60,
     borderRadius: 1,
     transform: [{ translateX: -1 }],
   },

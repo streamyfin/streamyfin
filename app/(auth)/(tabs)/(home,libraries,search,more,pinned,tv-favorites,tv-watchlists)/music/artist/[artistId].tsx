@@ -19,6 +19,7 @@ import { MusicAlbumCard } from "@/components/music/MusicAlbumCard";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { Colors } from "@/constants/Colors";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -146,7 +147,9 @@ export default function ArtistDetailScreen() {
   if (!artist) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.artist_not_found")}</Text>
+        <Text className='text-foreground-disabled'>
+          {t("music.artist_not_found")}
+        </Text>
       </View>
     );
   }
@@ -192,7 +195,7 @@ export default function ArtistDetailScreen() {
               borderRadius: artworkSize / 2,
               overflow: "hidden",
               backgroundColor: "#1a1a1a",
-              shadowColor: "#000",
+              shadowColor: Colors.black,
               shadowOffset: { width: 0, height: 8 },
               shadowOpacity: 0.3,
               shadowRadius: 12,
@@ -207,17 +210,17 @@ export default function ArtistDetailScreen() {
                 cachePolicy='memory-disk'
               />
             ) : (
-              <View className='flex-1 items-center justify-center bg-neutral-800'>
+              <View className='flex-1 items-center justify-center bg-surface-raised'>
                 <Ionicons name='person' size={60} color='#666' />
               </View>
             )}
           </View>
 
           {/* Artist info */}
-          <Text className='text-white text-2xl font-bold mt-4 text-center'>
+          <Text className='text-foreground text-2xl font-bold mt-4 text-center'>
             {artist.Name}
           </Text>
-          <Text className='text-neutral-500 text-sm mt-1'>
+          <Text className='text-foreground-disabled text-sm mt-1'>
             {albums?.length || 0} {t("music.tabs.albums").toLowerCase()}
           </Text>
 
@@ -227,8 +230,8 @@ export default function ArtistDetailScreen() {
               onPress={handlePlayAllTracks}
               className='flex flex-row items-center bg-purple-600 px-6 py-3 rounded-full mt-4'
             >
-              <Ionicons name='play' size={20} color='white' />
-              <Text className='text-white font-medium ml-2'>
+              <Ionicons name='play' size={20} color={Colors.foreground} />
+              <Text className='text-foreground font-medium ml-2'>
                 {t("music.play_top_tracks")}
               </Text>
             </TouchableOpacity>

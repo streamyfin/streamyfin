@@ -380,7 +380,7 @@ const RequestModal = forwardRef<
         enableDismissOnClose
         onDismiss={handleDismiss}
         handleIndicatorStyle={{
-          backgroundColor: "white",
+          backgroundColor: Colors.white,
         }}
         backgroundStyle={{
           backgroundColor: SheetColors.background,
@@ -475,7 +475,7 @@ const RequestModal = forwardRef<
             {isSeries && (
               <>
                 {!partial && (
-                  <Text className='text-sm text-neutral-400'>
+                  <Text className='text-sm text-foreground-muted'>
                     {t("seerr.whole_series_only")}
                   </Text>
                 )}
@@ -499,7 +499,7 @@ const RequestModal = forwardRef<
                     <PlatformDropdown
                       groups={qualityProfileOptions}
                       trigger={
-                        <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
+                        <View className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'>
                           <Text numberOfLines={1}>
                             {defaultServiceDetails.profiles.find(
                               (p) =>
@@ -523,7 +523,7 @@ const RequestModal = forwardRef<
                     <PlatformDropdown
                       groups={rootFolderOptions}
                       trigger={
-                        <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
+                        <View className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'>
                           <Text numberOfLines={1}>
                             {selectedFolder
                               ? rootFolderLabel(selectedFolder)
@@ -544,7 +544,7 @@ const RequestModal = forwardRef<
                     <PlatformDropdown
                       groups={tagsOptions}
                       trigger={
-                        <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
+                        <View className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'>
                           <Text numberOfLines={1}>
                             {requestTagsLabel(
                               defaultServiceDetails.tags,
@@ -567,7 +567,7 @@ const RequestModal = forwardRef<
                       <PlatformDropdown
                         groups={usersOptions}
                         trigger={
-                          <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
+                          <View className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'>
                             <Text numberOfLines={1}>
                               {users.find(
                                 (u) =>

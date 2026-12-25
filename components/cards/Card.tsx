@@ -157,7 +157,7 @@ const CardComponent: React.FC<CardProps> = ({
           {Boolean(card.detail) && (
             <Text
               numberOfLines={1}
-              style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}
+              style={{ fontSize: 11, color: Colors.white50 }}
             >
               {card.detail}
             </Text>

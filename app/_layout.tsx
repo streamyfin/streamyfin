@@ -1,4 +1,5 @@
 // Must stay above every other import: it runs the storage migrations.
+import { Colors } from "@/constants/Colors";
 import "@/utils/bootstrap";
 import "@/augmentations";
 import { ActionSheetProvider } from "@expo/react-native-action-sheet";
@@ -326,12 +327,12 @@ const persistOptions = {
 
 const toastOptions = {
   style: {
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
     borderColor: "#363639",
     borderWidth: 1,
   },
   titleStyle: {
-    color: "white",
+    color: Colors.foreground,
   },
 };
 

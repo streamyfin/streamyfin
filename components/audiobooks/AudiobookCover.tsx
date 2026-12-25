@@ -98,7 +98,7 @@ export const AudiobookCover: React.FC<Props> = ({
       />
       {finished ? (
         <View style={styles.finishedBadge}>
-          <Ionicons name='checkmark' size={12} color='white' />
+          <Ionicons name='checkmark' size={12} color={Colors.foreground} />
         </View>
       ) : progress !== undefined && progress > 0 ? (
         <View style={styles.progressTrack}>

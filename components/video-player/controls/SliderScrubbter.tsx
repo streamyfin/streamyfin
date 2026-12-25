@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import { Slider } from "react-native-awesome-slider";
 import { type SharedValue } from "react-native-reanimated";
 import { Image } from "@/components/common/ServerImage";
+import { Colors } from "@/constants/Colors";
 import { useTrickplay } from "@/hooks/useTrickplay";
 import { formatTimeString, msToTicks, ticksToSeconds } from "@/utils/time";
 
@@ -50,11 +51,11 @@ const SliderScrubber: React.FC<SliderScrubberProps> = ({
     <View className={"flex flex-col w-full shrink"}>
       <Slider
         theme={{
-          maximumTrackTintColor: "rgba(255,255,255,0.2)",
-          minimumTrackTintColor: "#fff",
-          cacheTrackTintColor: "rgba(255,255,255,0.3)",
-          bubbleBackgroundColor: "#fff",
-          bubbleTextColor: "#000",
+          maximumTrackTintColor: Colors.white20,
+          minimumTrackTintColor: Colors.white,
+          cacheTrackTintColor: Colors.white30,
+          bubbleBackgroundColor: Colors.white,
+          bubbleTextColor: Colors.black,
           heartbeatColor: "#999",
         }}
         cache={cacheProgress}
@@ -84,7 +85,7 @@ const SliderScrubber: React.FC<SliderScrubberProps> = ({
                 marginTop: -tileHeight / 4 - 60,
                 zIndex: 10,
               }}
-              className=' bg-neutral-800 overflow-hidden'
+              className=' bg-surface-raised overflow-hidden'
             >
               <Image
                 cachePolicy={"memory-disk"}
@@ -106,8 +107,8 @@ const SliderScrubber: React.FC<SliderScrubberProps> = ({
                   position: "absolute",
                   bottom: 5,
                   left: 5,
-                  color: "white",
-                  backgroundColor: "rgba(0, 0, 0, 0.5)",
+                  color: Colors.foreground,
+                  backgroundColor: Colors.black50,
                   padding: 5,
                   borderRadius: 5,
                 }}
@@ -126,10 +127,10 @@ const SliderScrubber: React.FC<SliderScrubberProps> = ({
         maximumValue={max}
       />
       <View className='flex flex-row items-center justify-between mt-0.5'>
-        <Text className='text-[12px] text-neutral-400'>
+        <Text className='text-[12px] text-foreground-muted'>
           {formatTimeString(currentTime, "ms")}
         </Text>
-        <Text className='text-[12px] text-neutral-400'>
+        <Text className='text-[12px] text-foreground-muted'>
           -{formatTimeString(remainingTime, "ms")}
         </Text>
       </View>

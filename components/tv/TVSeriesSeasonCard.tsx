@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
@@ -63,7 +64,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
         <Animated.View
           style={{
             transform: [{ scale }],
-            shadowColor: "#ffffff",
+            shadowColor: Colors.white,
             shadowOffset: { width: 0, height: 0 },
             shadowOpacity: focused ? 0.3 : 0,
             shadowRadius: focused ? 12 : 0,
@@ -75,9 +76,9 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
               aspectRatio: 10 / 15,
               borderRadius: scaleSize(24),
               overflow: "hidden",
-              backgroundColor: "rgba(255,255,255,0.1)",
+              backgroundColor: Colors.white10,
               borderWidth: scaleSize(2),
-              borderColor: focused ? "#FFFFFF" : "transparent",
+              borderColor: focused ? Colors.white : "transparent",
             }}
           >
             {imageUrl ? (
@@ -110,7 +111,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
           style={{
             fontSize: typography.callout,
             fontWeight: "500",
-            color: "#FFFFFF",
+            color: Colors.foreground,
           }}
           numberOfLines={2}
         >

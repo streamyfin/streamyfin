@@ -28,6 +28,8 @@ export const Colors = {
   surface: "#171717",
   /** Rows, inputs and anything sitting on a surface. */
   surfaceRaised: "#262626",
+  /** A fill on a raised surface: a chip, an avatar, a selected segment. */
+  surfaceHigh: "#404040",
   /** Separators and outlines. */
   outline: "#404040",
 

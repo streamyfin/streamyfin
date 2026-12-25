@@ -12,6 +12,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { NO_KEYBOARD_TOOLBAR } from "@/constants/Keyboard";
 
 interface PinInputProps
@@ -202,7 +203,7 @@ const styles = StyleSheet.create({
   },
   digit: {
     fontSize: 24,
-    color: "white",
+    color: Colors.foreground,
     fontWeight: "500",
   },
   cursor: {

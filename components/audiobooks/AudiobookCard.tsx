@@ -57,11 +57,14 @@ export const AudiobookCard: React.FC<Props> = ({
         progress={progress}
         finished={finished}
       />
-      <Text numberOfLines={2} className='text-white text-sm font-medium mt-2'>
+      <Text
+        numberOfLines={2}
+        className='text-foreground text-sm font-medium mt-2'
+      >
         {book.title}
       </Text>
       {authorLine(book) && (
-        <Text numberOfLines={1} className='text-neutral-400 text-xs'>
+        <Text numberOfLines={1} className='text-foreground-muted text-xs'>
           {authorLine(book)}
         </Text>
       )}

@@ -30,7 +30,7 @@ export const ListGroup: React.FC<PropsWithChildren<Props>> = ({
       ) : null}
       <View
         style={[]}
-        className='flex flex-col rounded-xl overflow-hidden pl-0 bg-neutral-900'
+        className='flex flex-col rounded-xl overflow-hidden pl-0 bg-surface'
       >
         {Children.map(childrenArray, (child, index) => {
           if (isValidElement<{ style?: ViewStyle }>(child)) {

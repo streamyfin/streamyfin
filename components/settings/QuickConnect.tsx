@@ -24,6 +24,7 @@ import {
 } from "react-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
+import { Colors } from "@/constants/Colors";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -150,7 +151,7 @@ export const QuickConnect: React.FC = () => {
 
   const userPickerTrigger = useMemo(
     () => (
-      <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
+      <View className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'>
         <Text numberOfLines={1} className='flex-1 mr-2'>
           {targetUser?.Name}
         </Text>
@@ -305,10 +306,10 @@ export const QuickConnect: React.FC = () => {
         ref={bottomSheetModalRef}
         snapPoints={snapPoints}
         handleIndicatorStyle={{
-          backgroundColor: "white",
+          backgroundColor: Colors.white,
         }}
         backgroundStyle={{
-          backgroundColor: "#171717",
+          backgroundColor: Colors.surface,
         }}
         backdropComponent={renderBackdrop}
         keyboardBehavior={isAndroid ? "fillParent" : "interactive"}
@@ -348,8 +349,8 @@ export const QuickConnect: React.FC = () => {
                     />
                   </View>
                 )}
-                <View className='p-4 border border-neutral-800 rounded-xl bg-neutral-900 w-full space-y-4'>
-                  <Text className='text-neutral-400 text-center'>
+                <View className='p-4 border border-surface-raised rounded-xl bg-surface w-full space-y-4'>
+                  <Text className='text-foreground-muted text-center'>
                     {t(
                       "home.settings.quick_connect.enter_the_quick_connect_code",
                     )}
@@ -366,7 +367,7 @@ export const QuickConnect: React.FC = () => {
                   />
                   {error && (
                     <Text
-                      className='text-red-500 text-center'
+                      className='text-danger text-center'
                       accessibilityLiveRegion='polite'
                     >
                       {error}
@@ -376,8 +377,12 @@ export const QuickConnect: React.FC = () => {
                     onPress={pasteCode}
                     className='flex-row items-center justify-center self-center'
                   >
-                    <Feather name='clipboard' size={15} color='#a3a3a3' />
-                    <Text className='text-neutral-400 ml-2'>
+                    <Feather
+                      name='clipboard'
+                      size={15}
+                      color={Colors.foregroundMuted}
+                    />
+                    <Text className='text-foreground-muted ml-2'>
                       {t("home.settings.quick_connect.paste_code")}
                     </Text>
                   </Pressable>

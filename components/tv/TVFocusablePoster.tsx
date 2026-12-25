@@ -30,7 +30,7 @@ export const TVFocusablePoster: React.FC<TVFocusablePosterProps> = ({
   onPress,
   onLongPress,
   hasTVPreferredFocus = false,
-  glowColor = "white",
+  glowColor = Colors.white,
   scaleAmount = 1.05,
   style,
   onFocus: onFocusProp,

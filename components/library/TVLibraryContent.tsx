@@ -32,6 +32,7 @@ import { TVFocusablePoster } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -281,7 +282,7 @@ export function TVLibraryContent({
                 numberOfLines={1}
                 style={{
                   fontSize: typography.callout,
-                  color: "#FFFFFF",
+                  color: Colors.foreground,
                   textAlign: "center",
                 }}
               >
@@ -768,7 +769,12 @@ export function TVLibraryContent({
                 paddingTop: 100,
               }}
             >
-              <Text style={{ fontSize: typography.body, color: "#737373" }}>
+              <Text
+                style={{
+                  fontSize: typography.body,
+                  color: Colors.foregroundDisabled,
+                }}
+              >
                 {t("library.no_results")}
               </Text>
             </View>
@@ -806,7 +812,9 @@ export function TVLibraryNotFound() {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
   return (
-    <Text style={{ fontSize: typography.body, color: "#737373" }}>
+    <Text
+      style={{ fontSize: typography.body, color: Colors.foregroundDisabled }}
+    >
       {t("not_found.title")}
     </Text>
   );

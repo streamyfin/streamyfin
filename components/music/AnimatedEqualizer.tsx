@@ -68,7 +68,7 @@ const Bar: React.FC<{
 };
 
 export const AnimatedEqualizer: React.FC<Props> = ({
-  color = Colors.primaryLightRGB,
+  color = Colors.accent,
   barWidth = 3,
   barCount = 3,
   height = 12,

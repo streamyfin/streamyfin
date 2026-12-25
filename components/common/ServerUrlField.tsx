@@ -166,7 +166,7 @@ export function ServerUrlField({
         onSubmitEditing={handleSubmit}
         placeholder={placeholder}
         editable={editable}
-        extraClassName='border border-neutral-800'
+        extraClassName='border border-surface-raised'
         keyboardType='url'
         autoCapitalize='none'
         autoCorrect={false}

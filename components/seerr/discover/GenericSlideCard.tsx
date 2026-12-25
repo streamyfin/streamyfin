@@ -13,7 +13,7 @@ import { Colors } from "@/constants/Colors";
 
 export const textShadowStyle = StyleSheet.create({
   shadow: {
-    shadowColor: "#000",
+    shadowColor: Colors.black,
     shadowOffset: {
       width: 1,
       height: 1,

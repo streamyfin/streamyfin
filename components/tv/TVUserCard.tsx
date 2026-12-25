@@ -3,6 +3,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import type { AccountSecurityType } from "@/utils/secureCredentials";
@@ -58,21 +59,21 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
       if (isCurrent) {
         return focused ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.04)";
       }
-      return focused ? "#fff" : "rgba(255,255,255,0.08)";
+      return focused ? Colors.white : "rgba(255,255,255,0.08)";
     };
 
     const getTextColor = () => {
       if (isCurrent) {
         return "rgba(255,255,255,0.4)";
       }
-      return focused ? "#000" : "#fff";
+      return focused ? Colors.black : Colors.foreground;
     };
 
     const getSecondaryColor = () => {
       if (isCurrent) {
         return "rgba(255,255,255,0.25)";
       }
-      return focused ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)";
+      return focused ? Colors.black50 : Colors.white50;
     };
 
     return (
@@ -105,7 +106,7 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
               backgroundColor: isCurrent
                 ? "rgba(255,255,255,0.08)"
                 : focused
-                  ? "rgba(0,0,0,0.1)"
+                  ? Colors.black10
                   : "rgba(255,255,255,0.15)",
               borderRadius: scaleSize(22),
               alignItems: "center",
@@ -143,7 +144,7 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
                 <Text
                   style={{
                     fontSize: typography.callout - 4,
-                    color: "rgba(255,255,255,0.3)",
+                    color: Colors.white30,
                     fontStyle: "italic",
                   }}
                 >

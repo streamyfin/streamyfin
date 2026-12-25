@@ -12,7 +12,7 @@ test("draws a large white spinner on TV", async () => {
   await render(<Loader testID='spinner' />);
 
   const spinner = screen.getByTestId("spinner");
-  expect(spinner.props.color).toBe("white");
+  expect(spinner.props.color).toBe(Colors.foreground);
   expect(spinner.props.size).toBe("large");
 });
 

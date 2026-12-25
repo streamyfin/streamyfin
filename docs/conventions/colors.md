@@ -15,6 +15,15 @@ import { Colors } from "@/constants/Colors";
 in both files. `constants/Colors.test.ts` fails when they differ. Restart Metro with
 `--clear` after editing `tailwind.config.js`, or the old classes stay in its cache.
 
+Never build a class name at runtime. Tailwind generates only the classes it can read
+whole in the source, so `bg-${token}` renders nothing, with no error. Choose between
+whole names, or use a style:
+
+```typescript
+<View className={selected ? "bg-surface-high" : "bg-surface"} />
+<View style={{ backgroundColor: color }} />
+```
+
 ## Purple
 
 Purple says something: a state, or a thing to press. Everything else is white or grey.
@@ -47,7 +56,6 @@ and that is `primary`.
 A see-through tint of either, like `primarySubtle` behind a tag, is fine. A third purple
 is not: `constants/purple.test.ts` fails on one in `app/` or `components/`. It can't know
 every purple, so review for the rest.
-
 ## Which token
 
 | Token | Tailwind | Use it for |
@@ -60,6 +68,7 @@ every purple, so review for the rest.
 | `foregroundDisabled` | `text-foreground-disabled` | Disabled and placeholder text, empty state icons |
 | `surface` | `bg-surface` | Sheets, cards and panels |
 | `surfaceRaised` | `bg-surface-raised` | Rows, inputs and anything sitting on a surface |
+| `surfaceHigh` | `bg-surface-high` | A fill on a raised surface: a chip, an avatar, a selected segment |
 | `outline` | `border-outline` | Separators and outlines |
 | `white` | `bg-white` | White fills such as a focused TV button, their borders and glows |
 | `black` | `bg-black` | Page background, text on white, shadows |

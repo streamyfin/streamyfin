@@ -109,7 +109,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
       onPress={() => handleDeleteAccount(account)}
       className='bg-red-600 justify-center items-center px-5'
     >
-      <Ionicons name='trash' size={20} color='white' />
+      <Ionicons name='trash' size={20} color={Colors.foreground} />
     </TouchableOpacity>
   );
 
@@ -121,8 +121,8 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
       onDismiss={handleDismissed}
       snapPoints={snapPoints}
       onChange={handleSheetChanges}
-      handleIndicatorStyle={{ backgroundColor: "white" }}
-      backgroundStyle={{ backgroundColor: "#171717" }}
+      handleIndicatorStyle={{ backgroundColor: Colors.white }}
+      backgroundStyle={{ backgroundColor: Colors.surface }}
       backdropComponent={renderBackdrop}
     >
       <BottomSheetView
@@ -139,13 +139,13 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
             <Text className='font-bold text-2xl text-neutral-100'>
               {t("server.select_account")}
             </Text>
-            <Text className='text-neutral-400 mt-1'>
+            <Text className='text-foreground-muted mt-1'>
               {server.name || server.address}
             </Text>
           </View>
 
           {/* Account List */}
-          <View className='bg-neutral-800 rounded-xl overflow-hidden mb-4'>
+          <View className='bg-surface-raised rounded-xl overflow-hidden mb-4'>
             {server.accounts.map((account, index) => (
               <ReanimatedSwipeable
                 key={account.userId}
@@ -157,15 +157,19 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
                     setOpen(false);
                     onAccountSelect(account);
                   }}
-                  className={`flex-row items-center p-4 bg-neutral-800 ${
+                  className={`flex-row items-center p-4 bg-surface-raised ${
                     index < server.accounts.length - 1
-                      ? "border-b border-neutral-700"
+                      ? "border-b border-outline"
                       : ""
                   }`}
                 >
                   {/* Avatar */}
-                  <View className='w-10 h-10 bg-neutral-700 rounded-full items-center justify-center mr-3'>
-                    <Ionicons name='person' size={20} color='white' />
+                  <View className='w-10 h-10 bg-surface-high rounded-full items-center justify-center mr-3'>
+                    <Ionicons
+                      name='person'
+                      size={20}
+                      color={Colors.foreground}
+                    />
                   </View>
 
                   {/* Account Info */}
@@ -173,7 +177,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
                     <Text className='text-neutral-100 font-medium'>
                       {account.username}
                     </Text>
-                    <Text className='text-neutral-500 text-sm'>
+                    <Text className='text-foreground-disabled text-sm'>
                       {account.securityType === "none"
                         ? t("save_account.no_protection")
                         : account.securityType === "pin"
@@ -194,7 +198,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
           </View>
 
           {/* Hint */}
-          <Text className='text-xs text-neutral-500 mb-4 ml-1'>
+          <Text className='text-xs text-foreground-disabled mb-4 ml-1'>
             {t("server.swipe_to_remove")}
           </Text>
 
@@ -207,8 +211,8 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
             color='purple'
           >
             <View className='flex-row items-center justify-center'>
-              <Ionicons name='add' size={20} color='white' />
-              <Text className='text-white font-semibold ml-2'>
+              <Ionicons name='add' size={20} color={Colors.foreground} />
+              <Text className='text-foreground font-semibold ml-2'>
                 {t("server.add_account")}
               </Text>
             </View>

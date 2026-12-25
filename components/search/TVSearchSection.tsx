@@ -5,6 +5,7 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { TVFocusablePoster } from "@/components/tv/TVFocusablePoster";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import {
   TVHorizontalListBatching,
@@ -113,7 +114,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                       flex: 1,
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: "#262626",
+                      backgroundColor: Colors.surfaceRaised,
                     }}
                   >
                     {/* biome-ignore lint/plugin: emoji glyph, not text */}
@@ -127,7 +128,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                 numberOfLines={2}
                 style={{
                   fontSize: typography.callout,
-                  color: "#FFFFFF",
+                  color: Colors.foreground,
                   textAlign: "center",
                 }}
               >
@@ -180,7 +181,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                       flex: 1,
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: "#262626",
+                      backgroundColor: Colors.surfaceRaised,
                     }}
                   >
                     {/* biome-ignore lint/plugin: emoji glyph, not text */}
@@ -192,7 +193,10 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
             <View style={{ marginTop: 12, flexDirection: "column" }}>
               <Text
                 numberOfLines={2}
-                style={{ fontSize: typography.callout, color: "#FFFFFF" }}
+                style={{
+                  fontSize: typography.callout,
+                  color: Colors.foreground,
+                }}
               >
                 {item.Name}
               </Text>
@@ -280,7 +284,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
         style={{
           fontSize: typography.heading,
           fontWeight: "700",
-          color: "#FFFFFF",
+          color: Colors.foreground,
           marginBottom: 20,
           marginLeft: edgePadding,
           letterSpacing: 0.5,

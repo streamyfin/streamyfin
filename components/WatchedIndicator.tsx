@@ -60,7 +60,7 @@ export const UnplayedCountBadge: React.FC<{ item: BaseItemDto }> = React.memo(
             style={{
               fontSize: scaleSize(15),
               fontWeight: "700",
-              color: "black",
+              color: Colors.black,
             }}
           >
             {label}
@@ -71,7 +71,9 @@ export const UnplayedCountBadge: React.FC<{ item: BaseItemDto }> = React.memo(
 
     return (
       <View style={[mobileBadgeBase, { minWidth: 20, paddingHorizontal: 5 }]}>
-        <Text style={{ fontSize: 12, fontWeight: "700", color: "white" }}>
+        <Text
+          style={{ fontSize: 12, fontWeight: "700", color: Colors.foreground }}
+        >
           {label}
         </Text>
       </View>
@@ -89,7 +91,11 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
     if (isPlayed && (isMovieOrEpisode || isAggregate)) {
       return (
         <View style={[tvBadgeBase, { width: scaleSize(28) }]}>
-          <Ionicons name='checkmark' size={scaleSize(18)} color='black' />
+          <Ionicons
+            name='checkmark'
+            size={scaleSize(18)}
+            color={Colors.black}
+          />
         </View>
       );
     }
@@ -108,7 +114,7 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
       {/* Fully watched Series/BoxSet → small purple checkmark */}
       {isAggregate && isPlayed && (
         <View style={[mobileBadgeBase, { width: 20 }]}>
-          <Ionicons name='checkmark' size={13} color='white' />
+          <Ionicons name='checkmark' size={13} color={Colors.foreground} />
         </View>
       )}
 

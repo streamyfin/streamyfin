@@ -6,7 +6,7 @@ import { ScrollView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVDiscover } from "@/components/seerr/discover/TVDiscover";
 import { TVSearchField } from "@/components/tv/TVSearchField";
-import { TV_SKELETON } from "@/constants/Colors";
+import { Colors, TV_SKELETON } from "@/constants/Colors";
 import { getTVContentTop, useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -344,7 +344,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
               style={{
                 fontSize: typography.heading,
                 fontWeight: "bold",
-                color: "#FFFFFF",
+                color: Colors.foreground,
                 marginBottom: 8,
               }}
             >
@@ -353,7 +353,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
             <Text
               style={{
                 fontSize: typography.body,
-                color: "rgba(255,255,255,0.6)",
+                color: Colors.white60,
               }}
             >
               "{debouncedSearch}"

@@ -25,6 +25,7 @@ import {
   PlatformDropdown,
 } from "@/components/PlatformDropdown";
 import { PLAYBACK_SPEEDS } from "@/components/PlaybackSpeedSelector";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
@@ -139,8 +140,8 @@ const SubtitleScaleControl = ({
               onValueChange={updateSubtitleScale}
               containerStyle={{ borderRadius: 100 }}
               theme={{
-                minimumTrackTintColor: "#fff",
-                maximumTrackTintColor: "rgba(255,255,255,0.2)",
+                minimumTrackTintColor: Colors.white,
+                maximumTrackTintColor: Colors.white20,
                 disableMinTrackTintColor: "rgba(255,255,255,0.35)",
               }}
             />
@@ -466,7 +467,11 @@ const DropdownView = ({
   const trigger = useMemo(
     () => (
       <View className='aspect-square flex flex-col rounded-xl items-center justify-center p-2'>
-        <Ionicons name='ellipsis-horizontal' size={24} color={"white"} />
+        <Ionicons
+          name='ellipsis-horizontal'
+          size={24}
+          color={Colors.foreground}
+        />
       </View>
     ),
     [],
@@ -493,8 +498,8 @@ const DropdownView = ({
           enablePanDownToClose
           stackBehavior='push'
           backdropComponent={renderSubtitleScaleBackdrop}
-          backgroundStyle={{ backgroundColor: "#171717" }}
-          handleIndicatorStyle={{ backgroundColor: "white" }}
+          backgroundStyle={{ backgroundColor: Colors.surface }}
+          handleIndicatorStyle={{ backgroundColor: Colors.white }}
         >
           <SubtitleScaleControl />
         </BottomSheetModal>

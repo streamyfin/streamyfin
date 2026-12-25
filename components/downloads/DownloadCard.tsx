@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useDownload } from "@/providers/DownloadProvider";
@@ -127,7 +128,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
   return (
     <TouchableOpacity
       onPress={() => router.push(`/(auth)/items/page?id=${process.item.Id}`)}
-      className='relative bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden'
+      className='relative bg-surface border border-surface-raised rounded-2xl overflow-hidden'
       {...props}
     >
       {process.status === "downloading" && (
@@ -146,7 +147,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
       <View className='absolute bottom-2 right-2 flex flex-row items-center z-10'>
         <TouchableOpacity
           onPress={() => handleDelete(process.id)}
-          className='p-2 bg-neutral-800 rounded-full'
+          className='p-2 bg-surface-raised rounded-full'
         >
           <Ionicons name='close' size={20} color='red' />
         </TouchableOpacity>
@@ -177,7 +178,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
 
             {isTranscoding && (
               <View className='bg-purple-600/20 px-2 py-0.5 rounded-md mt-1 self-start'>
-                <Text className='text-xs text-purple-400'>
+                <Text className='text-xs text-accent'>
                   {t("home.downloads.transcoding")}
                 </Text>
               </View>
@@ -186,7 +187,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
             {/* Row 1: Progress + Downloaded/Total */}
             <View className='flex flex-row items-center gap-x-2 mt-1.5'>
               {sanitizedProgress === 0 ? (
-                <ActivityIndicator size={"small"} color={"white"} />
+                <ActivityIndicator size={"small"} color={Colors.foreground} />
               ) : (
                 <Text className='text-xs font-semibold'>
                   {sanitizedProgress.toFixed(0)}%
@@ -217,7 +218,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
                 </Text>
               )}
               {activeEta && (
-                <Text className='text-xs text-green-400'>
+                <Text className='text-xs text-success-light'>
                   {t("home.downloads.eta", { eta: activeEta })}
                 </Text>
               )}

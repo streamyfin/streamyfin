@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVUserCard } from "@/components/tv/TVUserCard";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { tvAccountSelectModalAtom } from "@/utils/atoms/tvAccountSelectModal";
@@ -56,10 +57,10 @@ const TVAccountSelectAction: React.FC<{
           flexDirection: "row",
           backgroundColor: focused
             ? isDestructive
-              ? "#ef4444"
-              : "#fff"
+              ? Colors.danger
+              : Colors.white
             : isDestructive
-              ? "rgba(239, 68, 68, 0.2)"
+              ? Colors.dangerSubtle
               : "rgba(255,255,255,0.08)",
           borderRadius: 14,
           alignItems: "center",
@@ -75,11 +76,11 @@ const TVAccountSelectAction: React.FC<{
           color={
             focused
               ? isDestructive
-                ? "#fff"
-                : "#000"
+                ? Colors.foreground
+                : Colors.black
               : isDestructive
-                ? "#ef4444"
-                : "#fff"
+                ? Colors.danger
+                : Colors.foreground
           }
         />
         <Text
@@ -87,11 +88,11 @@ const TVAccountSelectAction: React.FC<{
             fontSize: typography.callout,
             color: focused
               ? isDestructive
-                ? "#fff"
-                : "#000"
+                ? Colors.foreground
+                : Colors.black
               : isDestructive
-                ? "#ef4444"
-                : "#fff",
+                ? Colors.danger
+                : Colors.foreground,
             fontWeight: "600",
           }}
           numberOfLines={1}
@@ -148,7 +149,7 @@ export default function TVAccountSelectModalPage() {
     <Animated.View
       style={{
         flex: 1,
-        backgroundColor: "rgba(0, 0, 0, 0.5)",
+        backgroundColor: Colors.black50,
         justifyContent: "flex-end",
         opacity: overlayOpacity,
       }}
@@ -185,7 +186,7 @@ export default function TVAccountSelectModalPage() {
               style={{
                 fontSize: typography.heading,
                 fontWeight: "600",
-                color: "#FFFFFF",
+                color: Colors.foreground,
                 marginBottom: 4,
                 paddingHorizontal: 48,
               }}
@@ -198,7 +199,7 @@ export default function TVAccountSelectModalPage() {
               style={{
                 fontSize: typography.callout,
                 fontWeight: "500",
-                color: "rgba(255,255,255,0.6)",
+                color: Colors.white60,
                 marginBottom: 16,
                 paddingHorizontal: 48,
               }}

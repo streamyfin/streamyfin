@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { AudiobookLibraryIdContext } from "@/components/audiobooks/AudiobookLibraryContext";
 import { ChipTabBar } from "@/components/common/ChipTabBar";
 import { TopTabPage } from "@/components/common/TopTabPage";
+import { Colors } from "@/constants/Colors";
 
 // Opens on Listen now. Expo Router 58 dropped initialRouteName; without an
 // anchor the tabs open on the first route by name.
@@ -18,7 +19,7 @@ const Layout = () => {
       <Stack.Screen
         options={{
           title: t("audiobooks.title"),
-          headerStyle: { backgroundColor: "black" },
+          headerStyle: { backgroundColor: Colors.black },
           headerShadowVisible: false,
         }}
       />

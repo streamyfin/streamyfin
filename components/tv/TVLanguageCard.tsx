@@ -8,6 +8,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
@@ -43,9 +44,9 @@ export const TVLanguageCard = React.forwardRef<
           animatedStyle,
           {
             backgroundColor: focused
-              ? "#fff"
+              ? Colors.white
               : selected
-                ? "rgba(255,255,255,0.2)"
+                ? Colors.white20
                 : "rgba(255,255,255,0.08)",
           },
         ]}
@@ -53,7 +54,7 @@ export const TVLanguageCard = React.forwardRef<
         <Text
           style={[
             styles.languageCardText,
-            { color: focused ? "#000" : "#fff" },
+            { color: focused ? Colors.black : Colors.foreground },
             (focused || selected) && { fontWeight: "600" },
           ]}
           numberOfLines={1}
@@ -63,7 +64,7 @@ export const TVLanguageCard = React.forwardRef<
         <Text
           style={[
             styles.languageCardCode,
-            { color: focused ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.5)" },
+            { color: focused ? Colors.black60 : Colors.white50 },
           ]}
         >
           {code.toUpperCase()}
@@ -73,7 +74,7 @@ export const TVLanguageCard = React.forwardRef<
             <Ionicons
               name='checkmark'
               size={scaleSize(16)}
-              color='rgba(255,255,255,0.8)'
+              color={Colors.white80}
             />
           </View>
         )}

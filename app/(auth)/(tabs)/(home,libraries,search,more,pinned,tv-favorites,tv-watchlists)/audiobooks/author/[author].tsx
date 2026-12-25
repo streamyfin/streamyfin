@@ -97,7 +97,7 @@ export default function AudiobookAuthorScreen() {
         paddingBottom: bottomInset + 100,
       }}
       ListEmptyComponent={
-        <Text className='text-neutral-500 text-center mt-10 px-6'>
+        <Text className='text-foreground-disabled text-center mt-10 px-6'>
           {isError
             ? t("audiobooks.failed_to_load_library")
             : t("audiobooks.no_books")}

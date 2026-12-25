@@ -161,7 +161,7 @@ const TVPosterCardContentComponent: React.FC<
   resolvedWidth,
   resolvedCalloutFontSize,
   style,
-  glowColor = "white",
+  glowColor = Colors.white,
   scaleAmount = 1.05,
   imageUrlGetter,
   preferEpisodeImage = false,
@@ -249,7 +249,7 @@ const TVPosterCardContentComponent: React.FC<
       const duration = item.RunTimeTicks
         ? runtimeTicksToMinutes(item.RunTimeTicks)
         : null;
-      const textColor = displayShowName ? "#9CA3AF" : "#FFFFFF";
+      const textColor = displayShowName ? "#9CA3AF" : Colors.foreground;
       // When the show name is the title, the episode name takes the slot the
       // duration usually occupies. Gate on what is actually rendered, so an
       // item without RunTimeTicks does not silently drop its episode name.
@@ -400,7 +400,7 @@ const TVPosterCardContentComponent: React.FC<
         position: "absolute",
         top: scaleSize(12),
         left: scaleSize(12),
-        backgroundColor: "#FFFFFF",
+        backgroundColor: Colors.white,
         borderRadius: scaleSize(8),
         flexDirection: "row",
         alignItems: "center",
@@ -410,10 +410,10 @@ const TVPosterCardContentComponent: React.FC<
         zIndex: 10,
       }}
     >
-      <Ionicons name='play' size={scaleSize(16)} color='#000000' />
+      <Ionicons name='play' size={scaleSize(16)} color={Colors.black} />
       <Text
         style={{
-          color: "#000000",
+          color: Colors.black,
           fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}
@@ -440,7 +440,7 @@ const TVPosterCardContentComponent: React.FC<
     >
       <Text
         style={{
-          color: "#FFFFFF",
+          color: Colors.foreground,
           fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}
@@ -463,7 +463,11 @@ const TVPosterCardContentComponent: React.FC<
         justifyContent: "center",
       }}
     >
-      <Ionicons name='play-circle' size={scaleSize(56)} color='white' />
+      <Ionicons
+        name='play-circle'
+        size={scaleSize(56)}
+        color={Colors.foreground}
+      />
     </View>
   ) : null;
 
@@ -479,7 +483,7 @@ const TVPosterCardContentComponent: React.FC<
             borderRadius: scaleSize(24),
             backgroundColor: "#1a1a1a",
             borderWidth: scaleSize(2),
-            borderColor: focused ? "#FFFFFF" : "transparent",
+            borderColor: focused ? Colors.white : "transparent",
           }}
         >
           {overlay}
@@ -500,7 +504,7 @@ const TVPosterCardContentComponent: React.FC<
           overflow: "hidden",
           backgroundColor: "#1a1a1a",
           borderWidth: scaleSize(2),
-          borderColor: focused ? "#FFFFFF" : "transparent",
+          borderColor: focused ? Colors.white : "transparent",
         }}
       >
         <TVPosterArtwork
@@ -532,7 +536,7 @@ const TVPosterCardContentComponent: React.FC<
           numberOfLines={displayShowName ? 1 : 2}
           style={{
             fontSize: resolvedCalloutFontSize,
-            color: "#FFFFFF",
+            color: Colors.foreground,
             marginTop: scaleSize(4),
             fontWeight: "500",
           }}
@@ -549,7 +553,7 @@ const TVPosterCardContentComponent: React.FC<
           numberOfLines={2}
           style={{
             fontSize: resolvedCalloutFontSize,
-            color: "#FFFFFF",
+            color: Colors.foreground,
             textAlign: "center",
           }}
         >
@@ -564,7 +568,7 @@ const TVPosterCardContentComponent: React.FC<
         numberOfLines={titleLines}
         style={{
           fontSize: resolvedCalloutFontSize,
-          color: "#FFFFFF",
+          color: Colors.foreground,
           marginTop: scaleSize(4),
           fontWeight: "500",
         }}

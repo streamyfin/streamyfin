@@ -33,7 +33,7 @@ export const NotificationPermissionBanner: React.FC = () => {
       <Text className='font-semibold'>
         {t("home.settings.notifications.blocked.title")}
       </Text>
-      <Text className='mt-1 text-xs text-neutral-400'>
+      <Text className='mt-1 text-xs text-foreground-muted'>
         {t("home.settings.notifications.blocked.body")}
       </Text>
       <TouchableOpacity

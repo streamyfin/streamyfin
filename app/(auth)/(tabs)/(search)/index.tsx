@@ -51,6 +51,7 @@ import {
   SeerrIndexPage,
   SeerrSearchSort,
 } from "@/components/seerr/SeerrIndexPage";
+import { Colors } from "@/constants/Colors";
 import { SEARCH_RESULT_LIMIT } from "@/constants/Search";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -344,10 +345,10 @@ export default function SearchPage() {
         hideWhenScrolling: false,
         autoFocus: false,
         // Android: color of the user-typed text (was dark and unreadable on the dark header)
-        textColor: "#fff",
+        textColor: Colors.foreground,
         // Android: placeholder and icon color
-        hintTextColor: "#fff",
-        headerIconColor: "#fff",
+        hintTextColor: Colors.foreground,
+        headerIconColor: Colors.foreground,
       },
     });
   }, [navigation, t]);
@@ -932,7 +933,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-xl'>👤</Text>
                         </View>
                       )}
@@ -973,7 +974,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-4xl'>🎵</Text>
                         </View>
                       )}
@@ -1017,7 +1018,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-4xl'>🎵</Text>
                         </View>
                       )}
@@ -1061,7 +1062,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-4xl'>🎶</Text>
                         </View>
                       )}

@@ -9,6 +9,7 @@ import {
   TVFocusGuideView,
 } from "react-native";
 import { TVSyncPlaySheet } from "@/components/syncplay/TVSyncPlaySheet";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { tvSyncPlayModalAtom } from "@/utils/atoms/tvSyncPlayModal";
@@ -73,7 +74,7 @@ export default function TVSyncPlayModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    backgroundColor: Colors.black50,
     justifyContent: "flex-end",
   },
   blur: {

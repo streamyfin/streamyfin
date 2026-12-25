@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv";
-import { TV_PANEL_BACKING } from "@/constants/Colors";
+import { Colors, TV_PANEL_BACKING } from "@/constants/Colors";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "flex-end",
   },
-  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
+  backdrop: { backgroundColor: Colors.black50 },
   sheetContainer: {
     width: "100%",
   },
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   contentOver: { backgroundColor: TV_PANEL_BACKING },
   title: {
     fontWeight: "500",
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.white60,
     marginBottom: scaleSize(16),
     paddingHorizontal: scaleSize(48),
     textTransform: "uppercase",

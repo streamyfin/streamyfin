@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useAllSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { HeaderIcon } from "./common/HeaderIcon";
@@ -73,7 +74,7 @@ export const PlayInRemoteSessionButton: React.FC<Props> = ({
                 {t("home.sessions.select_session")}
               </Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name='close' size={24} color='white' />
+                <Ionicons name='close' size={24} color={Colors.foreground} />
               </TouchableOpacity>
             </View>
 

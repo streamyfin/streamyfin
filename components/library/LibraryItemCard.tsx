@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { type TouchableOpacityProps, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useTabBarLibrarySheet } from "@/hooks/useTabBarLibrarySheet";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -126,7 +127,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
             {library.Name}
           </Text>
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs text-neutral-500 text-start ml-auto'>
+            <Text className='font-bold text-xs text-foreground-disabled text-start ml-auto'>
               {itemsCount} {itemTypeName}
             </Text>
           )}
@@ -142,7 +143,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
         onLongPress={showSheet}
         className='w-full'
       >
-        <View className='flex justify-center rounded-xl w-full relative border border-neutral-900 h-20 '>
+        <View className='flex justify-center rounded-xl w-full relative border border-surface h-20 '>
           <View
             style={{
               width: "100%",
@@ -171,7 +172,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                backgroundColor: "rgba(0, 0, 0, 0.3)", // Adjust the alpha value (0.3) to control darkness
+                backgroundColor: Colors.black30, // Adjust the alpha value (0.3) to control darkness
               }}
             />
           </View>
@@ -193,13 +194,13 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
 
   return (
     <TouchableItemRouter item={library} onLongPress={showSheet} {...props}>
-      <View className='flex flex-row items-center justify-between rounded-xl w-full relative border bg-neutral-900 border-neutral-900 h-20'>
+      <View className='flex flex-row items-center justify-between rounded-xl w-full relative border bg-surface border-surface h-20'>
         <View className='flex flex-col'>
           <Text className='font-bold text-lg text-start px-4'>
             {library.Name}
           </Text>
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs text-neutral-500 text-start px-4'>
+            <Text className='font-bold text-xs text-foreground-disabled text-start px-4'>
               {itemsCount} {itemTypeName}
             </Text>
           )}

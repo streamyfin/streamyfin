@@ -5,6 +5,7 @@ import React from "react";
 import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -44,7 +45,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             {
               alignItems: "center",
               width: scaleSize(160),
-              shadowColor: "#fff",
+              shadowColor: Colors.white,
               shadowOffset: { width: 0, height: 0 },
               shadowOpacity: focused ? 0.5 : 0,
               shadowRadius: focused ? scaleSize(16) : 0,
@@ -57,10 +58,10 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
               height: photoSize,
               borderRadius: scaleSize(70),
               overflow: "hidden",
-              backgroundColor: "rgba(255,255,255,0.1)",
+              backgroundColor: Colors.white10,
               marginBottom: scaleSize(14),
               borderWidth: scaleSize(2),
-              borderColor: focused ? "#FFFFFF" : "transparent",
+              borderColor: focused ? Colors.white : "transparent",
             }}
           >
             {imageUrl ? (
@@ -90,7 +91,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             style={{
               fontSize: typography.callout,
               fontWeight: "500",
-              color: focused ? "#fff" : "rgba(255,255,255,0.9)",
+              color: focused ? Colors.foreground : "rgba(255,255,255,0.9)",
               textAlign: "center",
               marginBottom: scaleSize(4),
             }}
@@ -103,9 +104,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             <Text
               style={{
                 fontSize: typography.callout,
-                color: focused
-                  ? "rgba(255,255,255,0.8)"
-                  : "rgba(255,255,255,0.5)",
+                color: focused ? Colors.white80 : Colors.white50,
                 textAlign: "center",
                 fontWeight: "500",
               }}

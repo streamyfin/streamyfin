@@ -2,6 +2,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import type React from "react";
 import { View } from "react-native";
 import {
+  Colors,
   SeerrMediaBadgeColors,
   SeerrStatusBadgeColors,
 } from "@/constants/Colors";
@@ -57,10 +58,10 @@ export const TVSeerrBadges: React.FC<{
             <MaterialCommunityIcons
               name='movie-open'
               size={size * 0.55}
-              color='white'
+              color={Colors.foreground}
             />
           ) : (
-            <Feather name='tv' size={size * 0.55} color='white' />
+            <Feather name='tv' size={size * 0.55} color={Colors.foreground} />
           )}
         </View>
       )}
@@ -78,7 +79,7 @@ export const TVSeerrBadges: React.FC<{
           <MaterialCommunityIcons
             name={badge.icon}
             size={size * 0.62}
-            color='white'
+            color={Colors.foreground}
           />
         </View>
       )}

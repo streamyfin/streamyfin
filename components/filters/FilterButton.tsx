@@ -3,6 +3,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { FilterSheetContent } from "./FilterSheetContent";
 
@@ -91,8 +92,8 @@ export const FilterButton = <T,>({
           px-3 py-1.5 rounded-full flex flex-row items-center space-x-1
           ${
             values.length > 0
-              ? "bg-purple-600  border border-purple-600"
-              : "bg-neutral-900 border border-neutral-900"
+              ? "bg-primary  border border-primary"
+              : "bg-surface border border-surface"
           }
           ${filters?.length === 0 ? "opacity-50" : ""}
         `}
@@ -109,14 +110,14 @@ export const FilterButton = <T,>({
           <Ionicons
             name='filter'
             size={14}
-            color='white'
+            color={Colors.foreground}
             style={{ opacity: 0.5 }}
           />
         ) : (
           <FontAwesome
             name='sort'
             size={14}
-            color='white'
+            color={Colors.foreground}
             style={{ opacity: 0.5 }}
           />
         )}

@@ -58,7 +58,7 @@ export function ServerUrlStatusText({
     return (
       <View style={style} className='flex-row items-center'>
         <ActivityIndicator size='small' color='#9ca3af' />
-        <Text className='text-xs text-neutral-400 ml-2'>
+        <Text className='text-xs text-foreground-muted ml-2'>
           {serverUrlStatusMessage(state, t)}
         </Text>
       </View>
@@ -67,14 +67,14 @@ export function ServerUrlStatusText({
 
   if (state.status === "ok") {
     return (
-      <Text style={style} className='text-xs text-green-500'>
+      <Text style={style} className='text-xs text-success'>
         {serverUrlStatusMessage(state, t)}
       </Text>
     );
   }
 
   return (
-    <Text style={style} className='text-xs text-red-500'>
+    <Text style={style} className='text-xs text-danger'>
       {serverUrlStatusMessage(state, t)}
     </Text>
   );

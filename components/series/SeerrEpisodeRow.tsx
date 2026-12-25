@@ -4,7 +4,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
-import { SheetColors } from "@/constants/Colors";
+import { Colors, SheetColors } from "@/constants/Colors";
 import type { SeasonWithEpisodes } from "@/utils/seerr/types";
 
 type Episode = NonNullable<SeasonWithEpisodes["episodes"]>[number];
@@ -45,7 +45,7 @@ export const SeerrEpisodeRow: React.FC<{
             <Ionicons
               name='image-outline'
               size={22}
-              color='white'
+              color={Colors.foreground}
               style={{ opacity: 0.4 }}
             />
           )}

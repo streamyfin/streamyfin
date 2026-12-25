@@ -17,6 +17,7 @@ import {
   watchlistItemTypes,
   watchlistSortOptions,
 } from "@/components/watchlists/watchlistOptions";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -72,7 +73,7 @@ export default function CreateWatchlistScreen() {
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className='flex-1'
-      style={{ backgroundColor: "#171717" }}
+      style={{ backgroundColor: Colors.surface }}
     >
       <ScrollView
         className='flex-1'
@@ -83,7 +84,7 @@ export default function CreateWatchlistScreen() {
       >
         {/* Name */}
         <View className='px-4 py-4'>
-          <Text className='text-sm font-medium text-neutral-400 mb-2'>
+          <Text className='text-sm font-medium text-foreground-muted mb-2'>
             {t("watchlists.name_label")} *
           </Text>
           <TextInput
@@ -91,14 +92,14 @@ export default function CreateWatchlistScreen() {
             onChangeText={setName}
             placeholder={t("watchlists.name_placeholder")}
             placeholderTextColor='#6b7280'
-            className='bg-neutral-800 text-white px-4 py-3 rounded-lg text-base'
+            className='bg-surface-raised text-foreground px-4 py-3 rounded-lg text-base'
             autoFocus
           />
         </View>
 
         {/* Description */}
         <View className='px-4 py-4'>
-          <Text className='text-sm font-medium text-neutral-400 mb-2'>
+          <Text className='text-sm font-medium text-foreground-muted mb-2'>
             {t("watchlists.description_label")}
           </Text>
           <TextInput
@@ -106,7 +107,7 @@ export default function CreateWatchlistScreen() {
             onChangeText={setDescription}
             placeholder={t("watchlists.description_placeholder")}
             placeholderTextColor='#6b7280'
-            className='bg-neutral-800 text-white px-4 py-3 rounded-lg text-base'
+            className='bg-surface-raised text-foreground px-4 py-3 rounded-lg text-base'
             multiline
             numberOfLines={3}
             textAlignVertical='top'
@@ -117,10 +118,10 @@ export default function CreateWatchlistScreen() {
         {/* Public Toggle */}
         <View className='px-4 py-4 flex-row items-center justify-between'>
           <View className='flex-1 mr-4'>
-            <Text className='text-base font-medium text-white'>
+            <Text className='text-base font-medium text-foreground'>
               {t("watchlists.is_public_label")}
             </Text>
-            <Text className='text-sm text-neutral-400 mt-1'>
+            <Text className='text-sm text-foreground-muted mt-1'>
               {t("watchlists.is_public_description")}
             </Text>
           </View>
@@ -129,7 +130,7 @@ export default function CreateWatchlistScreen() {
 
         {/* Content Type */}
         <View className='px-4 py-4'>
-          <Text className='text-sm font-medium text-neutral-400 mb-2'>
+          <Text className='text-sm font-medium text-foreground-muted mb-2'>
             {t("watchlists.allowed_type_label")}
           </Text>
           <View className='flex-row flex-wrap gap-2'>
@@ -137,12 +138,12 @@ export default function CreateWatchlistScreen() {
               <TouchableOpacity
                 key={type.value ?? "all"}
                 onPress={() => setAllowedItemType(type.value)}
-                className={`px-4 py-2 rounded-lg ${allowedItemType === type.value ? "bg-purple-600" : "bg-neutral-800"}`}
+                className={`px-4 py-2 rounded-lg ${allowedItemType === type.value ? "bg-purple-600" : "bg-surface-raised"}`}
               >
                 <Text
                   className={
                     allowedItemType === type.value
-                      ? "text-white font-medium"
+                      ? "text-foreground font-medium"
                       : "text-neutral-300"
                   }
                 >
@@ -155,7 +156,7 @@ export default function CreateWatchlistScreen() {
 
         {/* Sort Order */}
         <View className='px-4 py-4'>
-          <Text className='text-sm font-medium text-neutral-400 mb-2'>
+          <Text className='text-sm font-medium text-foreground-muted mb-2'>
             {t("watchlists.sort_order_label")}
           </Text>
           <View className='flex-row flex-wrap gap-2'>
@@ -163,12 +164,12 @@ export default function CreateWatchlistScreen() {
               <TouchableOpacity
                 key={sort.value}
                 onPress={() => setDefaultSortOrder(sort.value)}
-                className={`px-4 py-2 rounded-lg ${defaultSortOrder === sort.value ? "bg-purple-600" : "bg-neutral-800"}`}
+                className={`px-4 py-2 rounded-lg ${defaultSortOrder === sort.value ? "bg-purple-600" : "bg-surface-raised"}`}
               >
                 <Text
                   className={
                     defaultSortOrder === sort.value
-                      ? "text-white font-medium"
+                      ? "text-foreground font-medium"
                       : "text-neutral-300"
                   }
                 >
@@ -187,11 +188,11 @@ export default function CreateWatchlistScreen() {
             className={`py-3 ${!name.trim() ? "opacity-50" : ""}`}
           >
             {createWatchlist.isPending ? (
-              <ActivityIndicator color='white' />
+              <ActivityIndicator color={Colors.foreground} />
             ) : (
               <View className='flex-row items-center'>
-                <Ionicons name='add' size={20} color='white' />
-                <Text className='text-white font-semibold text-base'>
+                <Ionicons name='add' size={20} color={Colors.foreground} />
+                <Text className='text-foreground font-semibold text-base'>
                   {t("watchlists.create_button")}
                 </Text>
               </View>

@@ -42,7 +42,7 @@ interface Props {
   onDragActiveChange?: (active: boolean) => void;
 }
 
-const ACCENT = Colors.primaryLightRGB;
+const ACCENT = Colors.accent;
 /**
  * A drag starts on the handle at once: the rest of a row stays free to
  * scroll the sheet around the list and to be pressed.
@@ -172,7 +172,7 @@ export const DraggableQueueList: React.FC<Props> = ({
               disabled={disabled}
               className='flex-1 flex-row items-center py-3 pr-4'
             >
-              <View className='rounded overflow-hidden bg-neutral-800 mr-3 w-10 h-[60px]'>
+              <View className='rounded overflow-hidden bg-surface-raised mr-3 w-10 h-[60px]'>
                 {item.imageUrl ? (
                   // drax keys rows by their place: a row given another item keeps its poster until the new one loads.
                   <ArtworkImage
@@ -191,12 +191,15 @@ export const DraggableQueueList: React.FC<Props> = ({
               <View className='flex-1 mr-2'>
                 <Text
                   numberOfLines={1}
-                  className={`text-base ${isCurrent ? "text-purple-400 font-semibold" : "text-white"}`}
+                  className={`text-base ${isCurrent ? "text-accent font-semibold" : "text-foreground"}`}
                 >
                   {item.title}
                 </Text>
                 {!!item.subtitle && (
-                  <Text numberOfLines={1} className='text-neutral-500 text-sm'>
+                  <Text
+                    numberOfLines={1}
+                    className='text-foreground-disabled text-sm'
+                  >
                     {item.subtitle}
                   </Text>
                 )}

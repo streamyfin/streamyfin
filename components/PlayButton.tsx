@@ -810,7 +810,7 @@ export const PlayButton: React.FC<Props> = ({
         </View>
       </TouchableOpacity>
       {downloadHere && (
-        <Text className='text-xs text-neutral-400 text-center mt-1'>
+        <Text className='text-xs text-foreground-muted text-center mt-1'>
           {t("player.download_plays_here")}
         </Text>
       )}

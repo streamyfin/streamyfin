@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useHaptic } from "@/hooks/useHaptic";
 import { scaleSize } from "@/utils/scaleSize";
 import { Loader } from "./Loader";
@@ -27,16 +28,16 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-transparent border-2 border-purple-400"
+          ? "bg-transparent border-2 border-accent"
           : "bg-transparent border-2 border-purple-600";
       case "red":
         return focused
-          ? "bg-transparent border-2 border-red-400"
+          ? "bg-transparent border-2 border-danger-light"
           : "bg-transparent border-2 border-red-600";
       case "black":
         return focused
-          ? "bg-transparent border-2 border-neutral-700"
-          : "bg-transparent border-2 border-neutral-900";
+          ? "bg-transparent border-2 border-outline"
+          : "bg-transparent border-2 border-surface";
       case "white":
         return focused
           ? "bg-transparent border-2 border-gray-100"
@@ -52,12 +53,12 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-purple-600 border-2 border-white"
-          : "bg-purple-600 border border-purple-600";
+          ? "bg-primary border-2 border-white"
+          : "bg-primary border border-primary";
       case "red":
         return "bg-red-600";
       case "black":
-        return "bg-neutral-900";
+        return "bg-surface";
       case "white":
         return focused
           ? "bg-gray-100 border-2 border-gray-300"
@@ -115,7 +116,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   const lightHapticFeedback = useHaptic("light");
 
   const textColorClass =
-    color === "white" && variant === "solid" ? "text-black" : "text-white";
+    color === "white" && variant === "solid" ? "text-black" : "text-foreground";
 
   return Platform.isTV ? (
     <Pressable
@@ -133,7 +134,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
       <Animated.View
         style={{
           transform: [{ scale }],
-          shadowColor: "#ffffff",
+          shadowColor: Colors.white,
           shadowOffset: { width: 0, height: 0 },
           shadowOpacity: focused ? 0.5 : 0,
           shadowRadius: focused ? scaleSize(10) : 0,

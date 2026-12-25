@@ -5,6 +5,7 @@ import { useAtom } from "jotai";
 import { type FC, useMemo } from "react";
 import { View, type ViewProps } from "react-native";
 import { Image } from "@/components/common/ServerImage";
+import { Colors } from "@/constants/Colors";
 import { BACKGROUND_IMAGE_TRANSITION } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImage } from "@/utils/getItemImage";
@@ -52,12 +53,12 @@ export const ItemImage: FC<Props> = ({
     return (
       <View
         {...(props as ViewProps)}
-        className='flex flex-col items-center justify-center border border-neutral-800 bg-neutral-900'
+        className='flex flex-col items-center justify-center border border-surface-raised bg-surface'
       >
         <Ionicons
           name='image-outline'
           size={24}
-          color='white'
+          color={Colors.foreground}
           style={{ opacity: 0.4 }}
         />
       </View>

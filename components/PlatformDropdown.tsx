@@ -124,7 +124,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
         disabled={option.disabled}
         className={`px-4 py-3 flex flex-row items-center justify-between ${option.disabled ? "opacity-50" : ""}`}
       >
-        <Text className='flex-1 text-white'>{option.label}</Text>
+        <Text className='flex-1 text-foreground'>{option.label}</Text>
         {isToggle ? (
           <ToggleSwitch value={option.value} />
         ) : isAction ? null : (option as RadioOption).selected ? (
@@ -138,7 +138,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
           style={{
             height: StyleSheet.hairlineWidth,
           }}
-          className='bg-neutral-700 mx-4'
+          className='bg-surface-high mx-4'
         />
       )}
     </>
@@ -157,7 +157,7 @@ const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
         borderRadius: 12,
         overflow: "hidden",
       }}
-      className='bg-neutral-800 rounded-xl overflow-hidden'
+      className='bg-surface-raised rounded-xl overflow-hidden'
     >
       {group.options.map((option, index) => (
         <OptionItem
@@ -458,7 +458,9 @@ const PlatformDropdownComponent = ({
           : { text: accessibilityValue ?? "" }
       }
     >
-      {trigger || <Text className='text-white'>{t("common.open_menu")}</Text>}
+      {trigger || (
+        <Text className='text-foreground'>{t("common.open_menu")}</Text>
+      )}
     </TouchableOpacity>
   );
 };

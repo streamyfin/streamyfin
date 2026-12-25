@@ -227,7 +227,7 @@ export const CompanionLoginScreen: React.FC = () => {
     return (
       <View className='flex-1 bg-black'>
         <View className='flex-1 items-center justify-center p-8'>
-          <Text className='mb-3 text-center text-3xl font-bold text-white'>
+          <Text className='mb-3 text-center text-3xl font-bold text-foreground'>
             {t("companion_login.error_permission_denied")}
           </Text>
 
@@ -236,7 +236,7 @@ export const CompanionLoginScreen: React.FC = () => {
               onPress={() => Linking.openSettings()}
               className='mt-4 rounded-lg bg-purple-600 px-6 py-3'
             >
-              <Text className='text-base font-semibold text-white'>
+              <Text className='text-base font-semibold text-foreground'>
                 {t("companion_login.open_settings")}
               </Text>
             </TouchableOpacity>
@@ -268,7 +268,7 @@ export const CompanionLoginScreen: React.FC = () => {
     return (
       <View className='flex-1 bg-black'>
         <View className='flex-1 items-center justify-center p-8'>
-          <Text className='mb-3 text-center text-3xl font-bold text-white'>
+          <Text className='mb-3 text-center text-3xl font-bold text-foreground'>
             {t("companion_login.success_title")}
           </Text>
 
@@ -292,7 +292,7 @@ export const CompanionLoginScreen: React.FC = () => {
     return (
       <View className='flex-1 bg-black'>
         <View className='flex-1 items-center justify-center p-8'>
-          <Text className='mb-3 text-center text-3xl font-bold text-white'>
+          <Text className='mb-3 text-center text-3xl font-bold text-foreground'>
             {t("companion_login.error_title")}
           </Text>
 
@@ -326,7 +326,7 @@ export const CompanionLoginScreen: React.FC = () => {
     return (
       <View className='flex-1 bg-black'>
         <View className='flex-1 items-center justify-center p-8'>
-          <Text className='text-xl text-white'>
+          <Text className='text-xl text-foreground'>
             {t("companion_login.authorizing")}
           </Text>
         </View>
@@ -354,7 +354,7 @@ export const CompanionLoginScreen: React.FC = () => {
           }}
           keyboardShouldPersistTaps='handled'
         >
-          <Text className='mb-2 text-center text-2xl font-bold text-white'>
+          <Text className='mb-2 text-center text-2xl font-bold text-foreground'>
             {t("companion_login.login_as", { username: user?.Name ?? "" })}
           </Text>
 
@@ -380,7 +380,7 @@ export const CompanionLoginScreen: React.FC = () => {
                 autoFocus
               />
             ) : (
-              <Text className='text-center text-4xl font-bold tracking-[6px] text-white'>
+              <Text className='text-center text-4xl font-bold tracking-[6px] text-foreground'>
                 {code}
               </Text>
             )}
@@ -449,7 +449,7 @@ export const CompanionLoginScreen: React.FC = () => {
       <View className='items-center'>
         <View className='h-[250px] w-[250px] rounded-2xl border-2 border-white/80' />
 
-        <Text className='mt-6 text-center text-base text-white'>
+        <Text className='mt-6 text-center text-base text-foreground'>
           {t("companion_login.align_qr")}
         </Text>
 

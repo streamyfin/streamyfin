@@ -113,7 +113,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
             style={{
               width: scaleSize(56),
               height: scaleSize(56),
-              backgroundColor: Colors.outline,
+              backgroundColor: Colors.surfaceHigh,
               borderRadius: scaleSize(28),
               alignItems: "center",
               justifyContent: "center",

@@ -16,6 +16,7 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { Colors } from "@/constants/Colors";
 import { useCoverPage } from "@/hooks/useCoverPage";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import {
@@ -162,7 +163,9 @@ export default function AlbumDetailScreen() {
   if (!album) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.album_not_found")}</Text>
+        <Text className='text-foreground-disabled'>
+          {t("music.album_not_found")}
+        </Text>
       </View>
     );
   }

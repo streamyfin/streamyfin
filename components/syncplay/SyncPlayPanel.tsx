@@ -19,7 +19,7 @@ interface Props {
   onQueueDragChange?: (dragging: boolean) => void;
 }
 
-const PLAYING = Colors.primaryLightRGB;
+const PLAYING = Colors.accent;
 const SECONDARY = "#9899A1";
 
 /**
@@ -57,7 +57,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
       {error && (
         <SyncPlaySheetGroup>
           <View testID='syncplay-error' className='px-4 py-3'>
-            <Text className='text-red-400 font-semibold'>
+            <Text className='text-danger-light font-semibold'>
               {t("syncplay.error")}
             </Text>
             <Text className='text-[#9899A1] mt-0.5'>{error}</Text>
@@ -90,18 +90,18 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
           className='flex-row items-center py-2.5'
           style={{ gap: 12 }}
         >
-          <View className='w-12 h-12 rounded bg-neutral-800 items-center justify-center'>
-            <Ionicons name='people' size={22} color={SECONDARY} />
+          <View className='w-12 h-12 rounded bg-surface-raised items-center justify-center'>
+            <Ionicons name='people' size={22} color={"#9899A1"} />
           </View>
           <View className='flex-1'>
-            <Text numberOfLines={1} className='text-white text-base'>
+            <Text numberOfLines={1} className='text-foreground text-base'>
               {entry.GroupName}
             </Text>
             <Text
               numberOfLines={1}
               className='text-sm'
               style={{
-                color: entry.State === "Playing" ? PLAYING : SECONDARY,
+                color: entry.State === "Playing" ? Colors.accent : "#9899A1",
               }}
             >
               {memberLine(entry, entry.State)}
@@ -115,7 +115,9 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
             className='h-11 px-5 rounded-full border-2 border-purple-600 items-center justify-center'
             style={{ opacity: !available || busy ? 0.5 : 1 }}
           >
-            <Text className='text-white font-bold'>{t("syncplay.join")}</Text>
+            <Text className='text-foreground font-bold'>
+              {t("syncplay.join")}
+            </Text>
           </TouchableOpacity>
         </View>
       ))}
@@ -126,21 +128,23 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
     return (
       <View testID='syncplay-panel' style={{ gap: 14 }}>
         <View className='flex-row items-center' style={{ gap: 12 }}>
-          <View className='w-12 h-12 rounded-[10px] bg-neutral-800 items-center justify-center'>
-            <Ionicons name='people' size={24} color={PLAYING} />
+          <View className='w-12 h-12 rounded-[10px] bg-surface-raised items-center justify-center'>
+            <Ionicons name='people' size={24} color={Colors.accent} />
           </View>
           <View className='flex-1'>
             <Text
               testID='syncplay-current-group'
               numberOfLines={1}
-              className='text-white font-semibold text-lg'
+              className='text-foreground font-semibold text-lg'
             >
               {group.GroupName}
             </Text>
             <Text
               numberOfLines={1}
               className='text-sm'
-              style={{ color: groupState === "Playing" ? PLAYING : SECONDARY }}
+              style={{
+                color: groupState === "Playing" ? Colors.accent : "#9899A1",
+              }}
             >
               {memberLine(group, groupState)}
             </Text>
@@ -183,7 +187,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
             testID='syncplay-leave'
             icon='log-out-outline'
             title={t("syncplay.leave")}
-            color='#f87171'
+            color={Colors.dangerLight}
             disabled={!connected || busy}
             onPress={() => void sync.leaveGroup().catch(() => {})}
           />
@@ -215,10 +219,10 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
           className='flex-row items-center py-2.5'
           style={{ gap: 12 }}
         >
-          <View className='w-12 h-12 rounded bg-neutral-800 items-center justify-center'>
-            <Ionicons name='chevron-back' size={22} color='white' />
+          <View className='w-12 h-12 rounded bg-surface-raised items-center justify-center'>
+            <Ionicons name='chevron-back' size={22} color={Colors.foreground} />
           </View>
-          <Text className='text-white font-semibold text-base flex-1'>
+          <Text className='text-foreground font-semibold text-base flex-1'>
             {t("syncplay.back_to_group", { name: group.GroupName })}
           </Text>
         </TouchableOpacity>
@@ -233,10 +237,10 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
             style={{ gap: 12, opacity: !available || busy ? 0.5 : 1 }}
           >
             <View className='w-12 h-12 rounded bg-purple-600 items-center justify-center'>
-              <Ionicons name='add' size={26} color='white' />
+              <Ionicons name='add' size={26} color={Colors.foreground} />
             </View>
             <View className='flex-1'>
-              <Text className='text-white font-semibold text-base'>
+              <Text className='text-foreground font-semibold text-base'>
                 {t("syncplay.new_group")}
               </Text>
               <Text

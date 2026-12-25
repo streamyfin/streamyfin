@@ -276,7 +276,7 @@ export const SeerrSettings = () => {
                 className='mt-4'
                 title={t("home.settings.plugins.seerr.auto_login_title")}
                 description={
-                  <Text className='text-xs text-neutral-500'>
+                  <Text className='text-xs text-foreground-disabled'>
                     {t("home.settings.plugins.seerr.auto_login_description")}
                   </Text>
                 }
@@ -311,7 +311,7 @@ export const SeerrSettings = () => {
             </View>
           </>
         ) : (
-          <View className='flex flex-col rounded-xl overflow-hidden p-4 bg-neutral-900'>
+          <View className='flex flex-col rounded-xl overflow-hidden p-4 bg-surface'>
             <View style={{ opacity: urlLocked ? 0.5 : 1 }}>
               <View className='mb-2'>
                 <ServerUrlField
@@ -363,7 +363,7 @@ export const SeerrSettings = () => {
                         {t("home.settings.plugins.seerr.password")}
                       </Text>
                       <Input
-                        className='border border-neutral-800'
+                        className='border border-surface-raised'
                         focusable={true}
                         placeholder={t(
                           "home.settings.plugins.seerr.password_placeholder",
@@ -393,7 +393,7 @@ export const SeerrSettings = () => {
                         {t("home.settings.plugins.seerr.api_key_hint")}
                       </Text>
                       <Input
-                        className='border border-neutral-800'
+                        className='border border-surface-raised'
                         placeholder={t(
                           "home.settings.plugins.seerr.api_key_placeholder",
                         )}

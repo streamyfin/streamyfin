@@ -5,6 +5,7 @@ import { Animated, Pressable, StyleSheet, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
@@ -54,8 +55,10 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
         style={[
           styles.container,
           {
-            backgroundColor: focused ? "#FFFFFF" : "rgba(255, 255, 255, 0.08)",
-            borderColor: focused ? "#FFFFFF" : "rgba(255, 255, 255, 0.1)",
+            backgroundColor: focused
+              ? Colors.white
+              : "rgba(255, 255, 255, 0.08)",
+            borderColor: focused ? Colors.white : Colors.white10,
           },
           animatedStyle,
           focused && styles.focusedShadow,
@@ -85,7 +88,7 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
                   styles.numberText,
                   {
                     fontSize: typography.title,
-                    color: focused ? "#000000" : "#FFFFFF",
+                    color: focused ? Colors.black : Colors.foreground,
                   },
                 ]}
               >
@@ -102,7 +105,7 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
             styles.channelName,
             {
               fontSize: typography.callout,
-              color: focused ? "#000000" : "#FFFFFF",
+              color: focused ? Colors.black : Colors.foreground,
             },
           ]}
         >
@@ -117,9 +120,7 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
               styles.channelNumber,
               {
                 fontSize: typography.callout,
-                color: focused
-                  ? "rgba(0, 0, 0, 0.6)"
-                  : "rgba(255, 255, 255, 0.5)",
+                color: focused ? Colors.black60 : Colors.white50,
               },
             ]}
           >
@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   focusedShadow: {
-    shadowColor: "#FFFFFF",
+    shadowColor: Colors.white,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.4,
     shadowRadius: 12,

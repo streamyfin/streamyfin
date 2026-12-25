@@ -9,6 +9,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
@@ -74,7 +75,7 @@ export const TVSettingsOptionButton = React.forwardRef<
             {
               backgroundColor: focused
                 ? "rgba(255, 255, 255, 0.15)"
-                : "rgba(255, 255, 255, 0.05)",
+                : Colors.white05,
               borderRadius: scaleSize(12),
               paddingVertical: scaleSize(16),
               paddingHorizontal: scaleSize(24),
@@ -87,14 +88,16 @@ export const TVSettingsOptionButton = React.forwardRef<
           ]}
         >
           <View>
-            <Text style={{ fontSize: typography.body, color: "#FFFFFF" }}>
+            <Text
+              style={{ fontSize: typography.body, color: Colors.foreground }}
+            >
               {label}
             </Text>
             {disabledByAdmin && (
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: "#EF4444",
+                  color: Colors.danger,
                   marginTop: scaleSize(2),
                 }}
               >

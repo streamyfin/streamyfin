@@ -4,6 +4,7 @@ import {
   Text,
   type TextProps,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 
 export type ThemedTextProps = TextProps & {
   lightColor?: ColorValue;
@@ -19,7 +20,7 @@ export function ThemedText({
   return (
     <Text
       style={[
-        { color: "white" },
+        { color: Colors.foreground },
         type === "default" ? styles.default : undefined,
         type === "title" ? styles.title : undefined,
         type === "defaultSemiBold" ? styles.defaultSemiBold : undefined,
