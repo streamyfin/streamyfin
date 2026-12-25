@@ -362,14 +362,19 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             ? getDefaultPlaySettings(item, settings!).subtitleIndex
             : selectedOptions?.subtitleIndex;
 
-        await startBackgroundDownload(
-          url,
-          item,
-          mediaSource,
-          selectedOptions?.bitrate || defaultBitrate,
-          downloadAudioIndex,
-          downloadSubtitleIndex,
-        );
+        try {
+          await startBackgroundDownload(
+            url,
+            item,
+            mediaSource,
+            selectedOptions?.bitrate || defaultBitrate,
+            downloadAudioIndex,
+            downloadSubtitleIndex,
+          );
+        } catch (error) {
+          // The user has been told already. The next item may well start.
+          console.warn("[DownloadItem] a download did not start", error);
+        }
       }
     },
     [

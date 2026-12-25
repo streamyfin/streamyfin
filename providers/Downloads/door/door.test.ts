@@ -3,7 +3,9 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { Directory, File } from "expo-file-system";
 import { DOWNLOAD_QUEUE_PAUSED_KEY } from "@/constants/Downloads";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
@@ -361,6 +363,53 @@ describe("asking for a title", () => {
       lastError: { code: "other" },
     });
     expect(getTransfer(ID)).toBeUndefined();
+  });
+
+  test("hands the film over without the files that failed, and keeps the others", async () => {
+    mockAssets.mockImplementation(
+      jest.requireActual("../additionalDownloads").downloadAdditionalAssets,
+    );
+    const createFolder = jest
+      .spyOn(Directory.prototype, "create")
+      .mockImplementation(() => {
+        throw new Error("No space left on device");
+      });
+    const subtitle = (Index: number, DeliveryUrl: string) => ({
+      Type: "Subtitle" as const,
+      DeliveryMethod: "External" as const,
+      Codec: "srt",
+      Index,
+      DeliveryUrl,
+    });
+    const sheets = { Interval: 10_000, TileWidth: 10, TileHeight: 10 };
+    const asked = input({
+      mediaSource: {
+        ...original,
+        MediaStreams: [subtitle(2, "/subs/2.srt"), subtitle(3, "/subs/3.srt")],
+      },
+    });
+    asked.item = {
+      ...asked.item,
+      RunTimeTicks: 60 * JELLYFIN_TICKS_PER_SECOND,
+      Trickplay: { src: { "320": { ...sheets, Width: 320, Height: 180 } } },
+    };
+    const download = jest
+      .spyOn(File, "downloadFileAsync")
+      .mockRejectedValueOnce(new Error("HTTP 500"));
+    try {
+      expect(await requestDownload(asked, context)).toEqual({
+        outcome: "started",
+      });
+      expect(createFolder).toHaveBeenCalled();
+    } finally {
+      createFolder.mockRestore();
+      download.mockRestore();
+    }
+    expect(enqueued()).toHaveLength(1);
+    expect(getRecord(ID)?.files.map(({ role }) => role)).toEqual([
+      "media",
+      "subtitle",
+    ]);
   });
 
   test("leaves nothing behind when the storage refuses it", async () => {

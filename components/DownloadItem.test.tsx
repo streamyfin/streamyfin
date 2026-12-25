@@ -980,6 +980,19 @@ describe("DownloadItems, sending one episode of a season", () => {
     );
   });
 
+  // The hook has told the user and reported it by then. Its throw went out of the loop, so the
+  // episodes after that one never started, and out of the timer nobody catches.
+  test("starts the episodes after one that could not start", async () => {
+    mockStartBackgroundDownload.mockRejectedValueOnce(new Error("disk full"));
+    await renderSeasonDownload([episode(1), episode(2)]);
+
+    await confirmDownload();
+
+    expect(
+      mockStartBackgroundDownload.mock.calls.map(([, item]) => item.Id),
+    ).toEqual(["episode-1", "episode-2"]);
+  });
+
   // Not a regression of the above, and green before it was fixed: "unwatched
   // only" narrows what is sent, not what is pending. The sheet offers no
   // source or tracks then, and each episode resolves its own. Pinned so a
