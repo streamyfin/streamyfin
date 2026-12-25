@@ -135,8 +135,9 @@ export function deleteAllAssociatedFiles(item: DownloadedItem): void {
 
 /**
  * The same for every version of a title at once: a file they share goes too, which each of them
- * alone would leave to the other. One that cannot be deleted does not stop the rest, and throws
- * at the end.
+ * alone would leave to the other. A video that cannot be deleted does not stop the rest, and
+ * throws at the end. A subtitle or a trickplay folder is only logged: thrown, it would keep a
+ * title in the list without its video.
  */
 export function deleteFilesOfVersions(versions: DownloadedItem[]): void {
   const usedElsewhere = namesUsedByOthers({ finished: versions });

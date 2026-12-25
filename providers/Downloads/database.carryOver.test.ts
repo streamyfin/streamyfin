@@ -592,6 +592,92 @@ describe("a carry-over the storage refuses", () => {
     });
   });
 
+  // The entry listed is not the one the storage keeps, but both name the one video there is.
+  it.each([
+    ["the title", () => removeDownloadedItem("movie")],
+    ["everything", () => clearAllDownloadedItems()],
+  ])(
+    "keeps a video that came back when its entry is refused, for %s",
+    (_, removeIt) => {
+      fakeFiles.clear();
+      const write = storage.set;
+      let isFull = false;
+      const set = jest
+        .spyOn(storage, "set")
+        .mockImplementation((key, value) => {
+          if (isFull || key.includes("clip-source")) throw new Error("full");
+          write.call(storage, key, value);
+        });
+      getAllDownloadedItems();
+      const stored = listRecords().find(({ itemId }) => itemId === "movie");
+      expect(stored?.state).toBe("failed");
+
+      isFull = true;
+      fakeFiles.add(movie.videoFilePath);
+      relaunch();
+      const refusal = jest
+        .spyOn(storage, "remove")
+        .mockImplementation((key) => !key.includes("movie-source"));
+      removeIt().forEach(deleteAllAssociatedFiles);
+      expect(getDownloadedItemById("movie")?.videoFilePath).toBe(
+        movie.videoFilePath,
+      );
+      expect(fakeFiles.remaining()).toContain(movie.videoFilePath);
+      set.mockRestore();
+      refusal.mockRestore();
+    },
+  );
+
+  // The entry left out has a subtitle of its own, but its video is the one the title still plays.
+  it.each([
+    ["the title", () => removeDownloadedItem("twice")],
+    ["everything", () => clearAllDownloadedItems()],
+  ])(
+    "keeps the video two entries share when the title is refused, for %s",
+    (_, removeIt) => {
+      const [first, second] = [5, 6].map((number) =>
+        download(episodeItem("twice", 1, number), "twice.mp4", {
+          mediaSource: {
+            Id: "twice-source",
+            MediaStreams: [
+              {
+                Type: "Subtitle",
+                Index: number,
+                DeliveryUrl: `${DOCUMENTS}/twice_subtitle_${number}.srt`,
+              },
+            ],
+          },
+        }),
+      );
+      storage.set(
+        LEGACY_DOWNLOADS_KEY,
+        JSON.stringify({
+          series: {
+            series: { seasons: { 1: { episodes: { 5: first, 6: second } } } },
+          },
+          other: { clip: other },
+        }),
+      );
+      fakeFiles.add(first.videoFilePath);
+      const write = storage.set;
+      const set = jest
+        .spyOn(storage, "set")
+        .mockImplementation((key, value) => {
+          if (key.includes("clip-source")) throw new Error("full");
+          write.call(storage, key, value);
+        });
+      const refusal = jest
+        .spyOn(storage, "remove")
+        .mockImplementation((key) => !key.includes("twice-source"));
+      expect(listedIds()).toContain("twice");
+      removeIt().forEach(deleteAllAssociatedFiles);
+      expect(listedIds()).toContain("twice");
+      expect(fakeFiles.remaining()).toContain(first.videoFilePath);
+      set.mockRestore();
+      refusal.mockRestore();
+    },
+  );
+
   // The files of a version that was replaced are deleted, so there is nothing of it to list.
   it("does not list a replaced version when that could not be noted", () => {
     const write = storage.set;

@@ -1427,6 +1427,56 @@ describe("deleting on a phone with no room left", () => {
     },
   );
 
+  // Downloaded again after the server gave the episode another number and one more subtitle.
+  it.each([
+    ["the title", "deleteFile", "twice"],
+    ["all the episodes", "deleteFileByType", "Episode"],
+    ["everything", "deleteAllFiles", ""],
+  ] as const)(
+    "deletes the subtitle only the entry left out has, with %s",
+    async (_, action, argument) => {
+      const subtitle = `${DOCUMENTS}/twice_subtitle_3.srt`;
+      const numbered = (
+        IndexNumber: number,
+        MediaStreams: MediaSourceInfo["MediaStreams"],
+      ): DownloadedItem => ({
+        ...film("twice"),
+        item: { Id: "twice", Name: "Twice", Type: "Episode", IndexNumber },
+        mediaSource: { Id: "twice-source", MediaStreams },
+      });
+      const entries = {
+        6: numbered(6, []),
+        7: numbered(7, [
+          {
+            Type: "Subtitle",
+            Index: 3,
+            Codec: "srt",
+            IsExternal: true,
+            DeliveryMethod: "External",
+            DeliveryUrl: subtitle,
+          },
+        ]),
+      };
+      storage.set(
+        LEGACY_DOWNLOADS_KEY,
+        JSON.stringify({
+          series: { show: { seasons: { 1: { episodes: entries } } } },
+        }),
+      );
+      fakeFiles.clear();
+      fakeFiles.add(entries[6].videoFilePath, subtitle);
+      jest.spyOn(storage, "set").mockImplementation(() => {
+        throw new Error("disk full");
+      });
+      const { operations } = await renderOperations();
+      expect(getAllDownloadedItems()).toHaveLength(1);
+
+      await operations[action](argument);
+      expect(getAllDownloadedItems()).toEqual([]);
+      expect(fakeFiles.remaining()).toEqual([]);
+    },
+  );
+
   it("deletes them too when the title before them finishes the carry-over", async () => {
     const copy = { ...film("kept"), videoFileName: "copy.mp4" };
     copy.videoFilePath = `${DOCUMENTS}/copy.mp4`;
@@ -1452,5 +1502,29 @@ describe("deleting on a phone with no room left", () => {
     expect(storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
     room.mockRestore();
     expect(idsAfterRestart()).toEqual(["kept"]);
+  });
+
+  it("finishes it too when only one version of a title could be deleted", async () => {
+    const locked = {
+      ...film("gone"),
+      mediaSource: { Id: "gone-4k" },
+      videoFilePath: `${DOCUMENTS}/gone.4k.mp4`,
+      videoFileName: "gone.4k.mp4",
+    };
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({ movies: { gone: film("gone"), locked } }),
+    );
+    fakeFiles.add(locked.videoFilePath);
+    fakeFiles.lock(locked.videoFilePath);
+    makeRoomFor(() => true);
+    const { operations } = await renderOperations();
+
+    await expect(operations.deleteFileByType("Movie")).rejects.toThrow();
+    expect(storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+    expect(
+      getAllDownloadedItems().map(({ videoFilePath }) => videoFilePath),
+    ).toContain(locked.videoFilePath);
+    expect(fakeFiles.remaining()).toContain(locked.videoFilePath);
   });
 });

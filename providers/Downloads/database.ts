@@ -144,13 +144,19 @@ function withNotCarriedOver(
   }
   // The carry-over replaces a record without its file by the entry that has it.
   const kept = carried.filter(({ id }) => late.get(id)?.state !== "done");
-  const items = [...kept, ...late.values()].flatMap(downloadedItemOf);
-  const names = new Set(items.map(({ videoFileName }) => videoFileName));
+  const shown = [...kept, ...late.values()];
+  const paths = new Set(
+    shown.flatMap(({ files }) => files.map(({ relativePath }) => relativePath)),
+  );
+  // Any file counts: an entry on a listed video can still have a subtitle of its own.
   const unlisted = entries
-    .filter(({ record }) => record.state === "done")
-    .flatMap(({ record }) => downloadedItemOf(record))
-    .filter(({ videoFileName }) => !names.has(videoFileName));
-  return { items, unlisted };
+    .filter(
+      ({ record: { state, files } }) =>
+        state === "done" &&
+        files.some(({ relativePath }) => !paths.has(relativePath)),
+    )
+    .flatMap(({ record }) => downloadedItemOf(record));
+  return { items: shown.flatMap(downloadedItemOf), unlisted };
 }
 
 /**
@@ -195,7 +201,7 @@ function inListOrder(items: DownloadedItem[]): DownloadedItem[] {
 interface Listed {
   version: number;
   items: DownloadedItem[];
-  /** Other entries of the titles above, each with a video that no title in the list has. */
+  /** Other entries of the titles above, each with a file that no title in the list has. */
   unlisted: DownloadedItem[];
   byId: Map<string, DownloadedItem>;
 }
@@ -301,10 +307,9 @@ export function removeDownloadedItem(id: string): DownloadedItem[] {
   const isVersion = ({ item }: DownloadedItem) => item.Id === id;
   const refused = forgetAll(listRecords().filter((old) => old.itemId === id));
   if (!isComplete) settleBeforeCarryOver(id);
-  return [
-    ...items.filter((old) => isVersion(old) && !refused.has(old)),
-    ...unlisted.filter(isVersion),
-  ];
+  return [...items, ...unlisted].filter(
+    (old) => isVersion(old) && !isKept(old, refused),
+  );
 }
 
 /** Drops the requests for this very title. One for more than it, a season or a rule, stays. */
@@ -322,23 +327,33 @@ function forget(record: DownloadRecord): void {
   deleteRecord(record.id);
 }
 
-/**
- * Forgets the finished downloads among these, and returns those the storage kept, as the list has
- * them. An entry of the previous database listed in place of one without its file is not among
- * them: the record that stays does not hold its file.
- */
-function forgetAll(records: DownloadRecord[]): Set<DownloadedItem> {
-  const refused = new Set<DownloadedItem>();
+/** Forgets the finished downloads among these, and returns those the storage kept. */
+function forgetAll(records: DownloadRecord[]): DownloadedItem[] {
+  const refused: DownloadedItem[] = [];
   for (const record of records) {
     if (!record.media) continue;
     try {
       forget(record);
     } catch (error) {
-      for (const kept of downloadedItemOf(record)) refused.add(kept);
+      refused.push(...downloadedItemOf(record));
       writeErrorLog("Could not remove a download", error);
     }
   }
   return refused;
+}
+
+/**
+ * Whether the storage kept the video of this download. By version and file, not by object: the
+ * list can have an entry of the previous database in place of the record that stays, on the same
+ * video. On another one, that record does not lead to it, and the file has to go.
+ */
+function isKept(download: DownloadedItem, refused: DownloadedItem[]): boolean {
+  return refused.some(
+    ({ item, mediaSource, videoFileName }) =>
+      item.Id === download.item.Id &&
+      mediaSource?.Id === download.mediaSource?.Id &&
+      videoFileName === download.videoFileName,
+  );
 }
 
 /** Saves what changed in a download, such as its watch progress. One deleted since stays so. */
@@ -391,7 +406,9 @@ export function clearAllDownloadedItems(): DownloadedItem[] {
 
   // By record: a title can have two versions, and only one of them be refused.
   const refused = forgetAll(listRecords());
-  const removed = [...items.filter((old) => !refused.has(old)), ...unlisted];
+  const removed = [...items, ...unlisted].filter(
+    (old) => !isKept(old, refused),
+  );
   if (!isMarked) settleBeforeCarryOver(...removed.map(({ item }) => item.Id));
   listed = null;
   return removed;

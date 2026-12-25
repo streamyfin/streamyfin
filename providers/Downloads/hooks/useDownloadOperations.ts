@@ -501,6 +501,8 @@ export function useDownloadOperations({
           );
         }
       }
+      // A title that fails is not taken off the list, which is what tries the carry-over again.
+      ensureCarriedOver();
 
       onDataChange?.();
       // What could not be deleted is still in the list. The screen reports the error.
