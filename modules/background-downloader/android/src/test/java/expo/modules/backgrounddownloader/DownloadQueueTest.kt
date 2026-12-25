@@ -749,6 +749,38 @@ class DownloadQueueTest {
     assertTrue(transfers.single().request.resume)
   }
 
+  /** Killed while the network had its time to explain the last cut. */
+  private fun reopenedAfterLastCut(network: NetworkAccess): DownloadQueue {
+    val queue = open(network)
+    host.time += 10_000
+    queue.advance()
+    assertEquals(emptyList<String>(), listener.take())
+    assertFalse(host.status.needsAwake)
+    return queue
+  }
+
+  @Test
+  fun `a last cut is explained by a process that starts without a network`() {
+    open().enqueue(title("a", limit = 0))
+    fail(CUT)
+
+    val queue = reopenedAfterLastCut(NetworkAccess.NONE)
+    assertEquals(listOf("a -1 waiting"), queue.states())
+    queue.onNetwork(NetworkAccess.UNMETERED)
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  @Test
+  fun `a last cut does not end a download whose address is lost`() {
+    open().enqueue(title("a", limit = 0))
+    fail(CUT)
+    box.loseKey()
+
+    val queue = reopenedAfterLastCut(NetworkAccess.UNMETERED)
+    queue.enqueue(title("a"))
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
   @Test
   fun `a queue that cannot be saved still runs, and is saved later`() {
     val blocker = File("${file.path}.tmp").also { it.mkdirs() }
