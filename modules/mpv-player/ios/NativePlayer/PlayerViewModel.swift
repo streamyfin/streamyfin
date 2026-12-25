@@ -857,7 +857,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		let clamped = max(0, duration > 0 ? min(target, duration) : target)
 		pendingSeekReport = true
 		pendingSeekTarget = clamped
-		if trackOnly { position = clamped; displayPosition = clamped }
+		if trackOnly {
+			position = clamped
+			displayPosition = clamped
+		} else if isBuffering, !isScrubbing {
+			// No tick shows a group's target before the first frame. `position` stays:
+			// the group's Unpause compares it to redo a seek mpv dropped.
+			displayPosition = clamped
+		}
 		engine?.seekTo(position: clamped, exact: exact)
 		// Move JS's tracked position with the seek right away rather than on
 		// the next time-pos tick: at teardown JS takes the later of its tracked
