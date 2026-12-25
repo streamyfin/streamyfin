@@ -16,6 +16,7 @@ import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { deleteSeerrPassword } from "@/utils/seerrPassword";
 import { type ResetScope, resetPlan } from "@/utils/settings/reset";
+import { sameValue } from "@/utils/settings/rowModel";
 import type { SettingKey } from "@/utils/settings/types";
 
 /** What writes the settings that do not go through updateSettings alone. */
@@ -77,13 +78,14 @@ export const useResetSettings = () => {
     }
     // Refused: the values come back, so that the next reset sends them again.
     // Not over what was picked since, nor over another session's, the same
-    // user's included: it read its own from the server.
+    // user's included: it read its own from the server. A screen opened since
+    // may have written the same value in another form.
     const now = store.get(settingsAtom);
     if (store.get(apiAtom)?.accessToken === session) {
       updateSettings(
         Object.fromEntries(
           sent
-            .filter((key) => now?.[key] === plan.profile[key])
+            .filter((key) => sameValue(now?.[key], plan.profile[key]))
             .map((key) => [key, before?.[key]]),
         ),
       );
