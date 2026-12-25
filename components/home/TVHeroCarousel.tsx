@@ -628,7 +628,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           <Text
             style={{
               fontSize: typography.body,
-              color: "rgba(255,255,255,0.9)",
+              color: Colors.white80,
               marginBottom: scaleSize(12),
             }}
             numberOfLines={1}

@@ -142,7 +142,7 @@ const SubtitleScaleControl = ({
               theme={{
                 minimumTrackTintColor: Colors.white,
                 maximumTrackTintColor: Colors.white20,
-                disableMinTrackTintColor: "rgba(255,255,255,0.35)",
+                disableMinTrackTintColor: Colors.white30,
               }}
             />
           </View>

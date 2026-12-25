@@ -50,7 +50,7 @@ export const TVThemeMusicIndicator: React.FC<TVThemeMusicIndicatorProps> = ({
       <Animated.View
         style={{
           transform: [{ scale }],
-          backgroundColor: focused ? "rgba(255,255,255,0.25)" : Colors.white10,
+          backgroundColor: focused ? Colors.white30 : Colors.white10,
           borderRadius: scaleSize(12),
           padding: scaleSize(12),
           alignItems: "center",

@@ -45,7 +45,7 @@ export const TVFilterButton: React.FC<TVFilterButtonProps> = ({
             backgroundColor: focused
               ? Colors.white
               : hasActiveFilter
-                ? "rgba(255, 255, 255, 0.25)"
+                ? Colors.white30
                 : Colors.white10,
             borderRadius: scaleSize(10),
             paddingVertical: scaleSize(10),
@@ -54,7 +54,7 @@ export const TVFilterButton: React.FC<TVFilterButtonProps> = ({
             alignItems: "center",
             gap: scaleSize(8),
             borderWidth: hasActiveFilter && !focused ? scaleSize(1) : 0,
-            borderColor: "rgba(255, 255, 255, 0.4)",
+            borderColor: Colors.white50,
           }}
         >
           {label ? (

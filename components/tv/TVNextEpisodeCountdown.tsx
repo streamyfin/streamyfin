@@ -259,7 +259,7 @@ const createStyles = (typography: ReturnType<typeof useScaledTVTypography>) =>
     },
     seriesName: {
       fontSize: typography.callout,
-      color: "rgba(255,255,255,0.7)",
+      color: Colors.white80,
       marginBottom: scaleSize(2),
     },
     episodeInfo: {

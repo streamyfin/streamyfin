@@ -87,7 +87,7 @@ const ForgotPINLink: React.FC<{
           paddingHorizontal: scaleSize(16),
           paddingVertical: scaleSize(10),
           borderRadius: scaleSize(8),
-          backgroundColor: focused ? "rgba(255,255,255,0.15)" : "transparent",
+          backgroundColor: focused ? Colors.white20 : "transparent",
         }}
       >
         <Text
@@ -387,7 +387,7 @@ const styles = StyleSheet.create({
     height: scaleSize(20),
     borderRadius: scaleSize(10),
     borderWidth: scaleSize(2),
-    borderColor: "rgba(255,255,255,0.4)",
+    borderColor: Colors.white50,
     backgroundColor: "transparent",
   },
   pinDotFilled: {

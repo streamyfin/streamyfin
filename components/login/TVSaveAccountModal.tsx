@@ -96,7 +96,7 @@ const TVSaveButton: React.FC<{
               ? Colors.white
               : disabled
                 ? Colors.surfaceHigh
-                : "rgba(255,255,255,0.15)",
+                : Colors.white20,
             paddingHorizontal: scaleSize(24),
             paddingVertical: scaleSize(14),
             borderRadius: scaleSize(10),
@@ -149,7 +149,7 @@ const TVBackButton: React.FC<{
         style={[
           animatedStyle,
           {
-            backgroundColor: focused ? Colors.white : "rgba(255,255,255,0.15)",
+            backgroundColor: focused ? Colors.white : Colors.white20,
             paddingHorizontal: scaleSize(20),
             paddingVertical: scaleSize(12),
             borderRadius: scaleSize(10),

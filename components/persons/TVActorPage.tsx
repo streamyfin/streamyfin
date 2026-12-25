@@ -431,11 +431,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
                   alignItems: "center",
                 }}
               >
-                <Ionicons
-                  name='person'
-                  size={80}
-                  color='rgba(255,255,255,0.4)'
-                />
+                <Ionicons name='person' size={80} color={Colors.white50} />
               </View>
             )}
           </View>

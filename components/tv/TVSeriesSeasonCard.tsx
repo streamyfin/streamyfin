@@ -98,7 +98,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
                 <Ionicons
                   name='film'
                   size={scaleSize(56)}
-                  color='rgba(255,255,255,0.4)'
+                  color={Colors.white50}
                 />
               </View>
             )}

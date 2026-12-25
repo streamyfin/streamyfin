@@ -90,7 +90,7 @@ export const AudiobookCover: React.FC<Props> = ({
       )}
       <LinearGradient
         pointerEvents='none'
-        colors={[Colors.black50, "rgba(255,255,255,0.08)", "transparent"]}
+        colors={[Colors.black50, Colors.white10, "transparent"]}
         locations={[0, 0.6, 1]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}

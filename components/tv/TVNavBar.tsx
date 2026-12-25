@@ -45,17 +45,13 @@ const TVNavBarTabItem: React.FC<{
       duration: 120,
     });
 
-  const bg = focused
-    ? "rgba(255, 255, 255, 0.95)"
-    : isActive
-      ? "rgba(255, 255, 255, 0.15)"
-      : "transparent";
+  const bg = focused ? Colors.white : isActive ? Colors.white20 : "transparent";
 
   const textColor = focused
     ? Colors.black
     : isActive
       ? Colors.foreground
-      : "rgba(255, 255, 255, 0.7)";
+      : Colors.white80;
 
   return (
     <Pressable

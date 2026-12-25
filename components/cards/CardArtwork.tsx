@@ -52,7 +52,7 @@ export const CardArtwork: React.FC<Props> = ({
         borderRadius: cornerRadius,
         overflow: "hidden",
         borderWidth: 0.5,
-        borderColor: "rgba(255,255,255,0.12)",
+        borderColor: Colors.white10,
         // A reused cell drops the previous artwork, and the new one fades in
         // over this rather than over the screen behind the card.
         backgroundColor: Colors.surface,
@@ -82,7 +82,7 @@ export const CardArtwork: React.FC<Props> = ({
             right: 0,
             bottom: 0,
             height: 3,
-            backgroundColor: "rgba(255,255,255,0.25)",
+            backgroundColor: Colors.white20,
           }}
         >
           <View

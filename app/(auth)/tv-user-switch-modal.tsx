@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.4)",
+    color: Colors.white50,
     marginBottom: 16,
     paddingHorizontal: 48,
   },

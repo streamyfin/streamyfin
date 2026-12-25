@@ -81,14 +81,14 @@ const TVSeerrPersonPoster: React.FC<TVSeerrPersonPosterProps> = ({
                 alignItems: "center",
               }}
             >
-              <Ionicons name='person' size={56} color='rgba(255,255,255,0.4)' />
+              <Ionicons name='person' size={56} color={Colors.white50} />
             </View>
           )}
         </View>
         <Text
           style={{
             fontSize: typography.callout,
-            color: focused ? Colors.foreground : "rgba(255,255,255,0.9)",
+            color: focused ? Colors.foreground : Colors.white80,
             fontWeight: "600",
             marginTop: 12,
             textAlign: "center",

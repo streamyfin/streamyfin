@@ -62,7 +62,7 @@ const TVSubmitButton: React.FC<{
               ? Colors.white
               : isDisabled
                 ? Colors.surfaceHigh
-                : "rgba(255,255,255,0.15)",
+                : Colors.white20,
             paddingHorizontal: scaleSize(24),
             paddingVertical: scaleSize(14),
             borderRadius: scaleSize(10),

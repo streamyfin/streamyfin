@@ -45,9 +45,7 @@ export const TVRequestOptionRow: React.FC<TVRequestOptionRowProps> = ({
             alignItems: "center",
             paddingVertical: 14,
             paddingHorizontal: 16,
-            backgroundColor: focused
-              ? "rgba(255,255,255,0.15)"
-              : Colors.white05,
+            backgroundColor: focused ? Colors.white20 : Colors.white05,
             borderRadius: 10,
             borderWidth: 1,
             borderColor: focused ? Colors.white30 : Colors.white10,
@@ -66,7 +64,7 @@ export const TVRequestOptionRow: React.FC<TVRequestOptionRowProps> = ({
           <Text
             style={{
               fontSize: typography.body,
-              color: focused ? Colors.foreground : "rgba(255,255,255,0.9)",
+              color: focused ? Colors.foreground : Colors.white80,
               fontWeight: "500",
             }}
             numberOfLines={1}

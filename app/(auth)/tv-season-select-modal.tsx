@@ -81,9 +81,9 @@ const TVSeasonToggleCard: React.FC<{
               ? Colors.white
               : selected
                 ? Colors.white20
-                : "rgba(255,255,255,0.08)",
+                : Colors.white10,
             borderWidth: focused ? 0 : 1,
-            borderColor: selected ? "rgba(255,255,255,0.4)" : Colors.white10,
+            borderColor: selected ? Colors.white50 : Colors.white10,
             opacity: blocked ? SEERR_BLOCKED_OPACITY : 1,
           },
         ]}

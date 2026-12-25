@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   },
   progressTrackFocused: {
     // Brighter track when focused
-    backgroundColor: "rgba(255,255,255,0.35)",
+    backgroundColor: Colors.white30,
   },
   cacheProgress: {
     position: "absolute",

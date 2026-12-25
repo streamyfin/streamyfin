@@ -45,9 +45,7 @@ export const TVSettingsToggle: React.FC<TVSettingsToggleProps> = ({
         style={[
           animatedStyle,
           {
-            backgroundColor: focused
-              ? "rgba(255, 255, 255, 0.15)"
-              : Colors.white05,
+            backgroundColor: focused ? Colors.white20 : Colors.white05,
             borderRadius: scaleSize(12),
             paddingVertical: scaleSize(16),
             paddingHorizontal: scaleSize(24),

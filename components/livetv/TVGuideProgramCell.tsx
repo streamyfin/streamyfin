@@ -64,8 +64,8 @@ export const TVGuideProgramCell: React.FC<TVGuideProgramCellProps> = ({
             backgroundColor: focused
               ? Colors.white
               : isCurrentlyAiring
-                ? "rgba(255, 255, 255, 0.15)"
-                : "rgba(255, 255, 255, 0.08)",
+                ? Colors.white20
+                : Colors.white10,
             borderColor: focused ? Colors.white : Colors.white10,
           },
           focused && styles.focusedShadow,

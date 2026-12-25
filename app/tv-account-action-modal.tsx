@@ -63,7 +63,7 @@ const TVAccountActionCard: React.FC<{
               : Colors.white
             : isDestructive
               ? Colors.dangerSubtle
-              : "rgba(255,255,255,0.08)",
+              : Colors.white10,
           borderRadius: 14,
           justifyContent: "center",
           alignItems: "center",

@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     height: scaleSize(20),
     borderRadius: scaleSize(10),
     borderWidth: scaleSize(2),
-    borderColor: "rgba(255,255,255,0.4)",
+    borderColor: Colors.white50,
     backgroundColor: "transparent",
   },
   pinDotFilled: {

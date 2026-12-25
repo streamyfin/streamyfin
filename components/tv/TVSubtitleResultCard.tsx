@@ -47,7 +47,7 @@ export const TVSubtitleResultCard = React.forwardRef<
           styles.resultCard,
           animatedStyle,
           {
-            backgroundColor: focused ? Colors.white : "rgba(255,255,255,0.08)",
+            backgroundColor: focused ? Colors.white : Colors.white10,
             borderColor: focused ? Colors.white80 : Colors.white10,
           },
         ]}
@@ -64,7 +64,7 @@ export const TVSubtitleResultCard = React.forwardRef<
           <Text
             style={[
               styles.providerText,
-              { color: focused ? Colors.black60 : "rgba(255,255,255,0.7)" },
+              { color: focused ? Colors.black60 : Colors.white80 },
             ]}
           >
             {result.providerName}

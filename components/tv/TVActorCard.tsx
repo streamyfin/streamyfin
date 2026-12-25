@@ -81,7 +81,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
                 <Ionicons
                   name='person'
                   size={scaleSize(56)}
-                  color='rgba(255,255,255,0.4)'
+                  color={Colors.white50}
                 />
               </View>
             )}
@@ -91,7 +91,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             style={{
               fontSize: typography.callout,
               fontWeight: "500",
-              color: focused ? Colors.foreground : "rgba(255,255,255,0.9)",
+              color: focused ? Colors.foreground : Colors.white80,
               textAlign: "center",
               marginBottom: scaleSize(4),
             }}

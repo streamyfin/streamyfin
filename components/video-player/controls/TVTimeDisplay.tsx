@@ -71,7 +71,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   timeText: {
-    color: "rgba(255,255,255,0.7)",
+    color: Colors.white80,
   },
   timeRight: {
     flexDirection: "column",

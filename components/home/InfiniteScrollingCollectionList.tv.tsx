@@ -88,11 +88,11 @@ const TVSeeAllCard: React.FC<{
             width,
             aspectRatio,
             borderRadius: scaleSize(24),
-            backgroundColor: "rgba(255, 255, 255, 0.08)",
+            backgroundColor: Colors.white10,
             justifyContent: "center",
             alignItems: "center",
             borderWidth: 1,
-            borderColor: "rgba(255, 255, 255, 0.15)",
+            borderColor: Colors.white20,
           }}
         >
           <Ionicons

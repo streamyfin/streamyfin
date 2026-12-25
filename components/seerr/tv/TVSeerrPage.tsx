@@ -139,14 +139,14 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
                 alignItems: "center",
               }}
             >
-              <Ionicons name='person' size={48} color='rgba(255,255,255,0.4)' />
+              <Ionicons name='person' size={48} color={Colors.white50} />
             </View>
           )}
         </View>
         <Text
           style={{
             fontSize: typography.callout,
-            color: focused ? Colors.foreground : "rgba(255,255,255,0.9)",
+            color: focused ? Colors.foreground : Colors.white80,
             fontWeight: "600",
             textAlign: "center",
           }}
@@ -158,7 +158,7 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
           <Text
             style={{
               fontSize: typography.callout,
-              color: focused ? "rgba(255,255,255,0.7)" : Colors.white50,
+              color: focused ? Colors.white80 : Colors.white50,
               textAlign: "center",
               marginTop: 4,
             }}
@@ -619,7 +619,7 @@ export const TVSeerrPage: React.FC = () => {
             <Text
               style={{
                 fontSize: typography.body,
-                color: "rgba(255,255,255,0.7)",
+                color: Colors.white80,
                 marginBottom: 16,
               }}
             >

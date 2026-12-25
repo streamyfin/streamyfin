@@ -45,15 +45,15 @@ const TVToggleChip: React.FC<TVToggleChipProps> = ({
             backgroundColor: focused
               ? Colors.white
               : item.selected
-                ? "rgba(255,255,255,0.25)"
+                ? Colors.white30
                 : Colors.white10,
             borderRadius: 20,
             borderWidth: 1,
             borderColor: focused
               ? Colors.white
               : item.selected
-                ? "rgba(255,255,255,0.4)"
-                : "rgba(255,255,255,0.15)",
+                ? Colors.white50
+                : Colors.white20,
           },
         ]}
       >

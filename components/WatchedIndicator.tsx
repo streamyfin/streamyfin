@@ -16,7 +16,7 @@ const tvBadgeBase: ViewStyle = {
   right: scaleSize(8),
   height: scaleSize(28),
   borderRadius: scaleSize(14),
-  backgroundColor: "rgba(255,255,255,0.92)",
+  backgroundColor: Colors.white,
   alignItems: "center",
   justifyContent: "center",
 };

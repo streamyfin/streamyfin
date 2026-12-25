@@ -48,9 +48,7 @@ export const TVAddIcon = React.forwardRef<ViewInstance, TVAddIconProps>(
               width: scaleSize(140),
               height: scaleSize(140),
               borderRadius: scaleSize(70),
-              backgroundColor: focused
-                ? "rgba(255,255,255,0.15)"
-                : Colors.white05,
+              backgroundColor: focused ? Colors.white20 : Colors.white05,
               marginBottom: scaleSize(14),
               borderWidth: scaleSize(2),
               borderColor: focused ? Colors.white : Colors.white30,
@@ -70,7 +68,7 @@ export const TVAddIcon = React.forwardRef<ViewInstance, TVAddIconProps>(
             style={{
               fontSize: typography.body,
               fontWeight: "600",
-              color: focused ? Colors.foreground : "rgba(255,255,255,0.7)",
+              color: focused ? Colors.foreground : Colors.white80,
               textAlign: "center",
             }}
             numberOfLines={2}

@@ -34,7 +34,7 @@ export const TVCancelButton: React.FC<TVCancelButtonProps> = ({
         style={[
           animatedStyle,
           {
-            backgroundColor: focused ? Colors.white : "rgba(255,255,255,0.15)",
+            backgroundColor: focused ? Colors.white : Colors.white20,
             paddingHorizontal: scaleSize(20),
             paddingVertical: scaleSize(12),
             borderRadius: scaleSize(10),

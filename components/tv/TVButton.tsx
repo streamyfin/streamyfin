@@ -36,27 +36,21 @@ const getButtonStyles = (
           ? SeerrIssueColors.focused
           : SeerrIssueColors.background,
         borderWidth: scaleSize(2),
-        borderColor: focused
-          ? "rgba(255, 255, 255, 0.9)"
-          : SeerrIssueColors.border,
+        borderColor: focused ? Colors.white : SeerrIssueColors.border,
       };
     case "glass":
       return {
         // Constant border width, color swaps only — toggling width would
         // relayout the row on every focus move.
-        backgroundColor: focused ? "rgba(255, 255, 255, 0.25)" : Colors.white10,
+        backgroundColor: focused ? Colors.white30 : Colors.white10,
         borderWidth: scaleSize(2),
-        borderColor: focused
-          ? "rgba(255, 255, 255, 0.9)"
-          : "rgba(255, 255, 255, 0)",
+        borderColor: focused ? Colors.white : "transparent",
       };
     case "secondary":
       return {
-        backgroundColor: focused ? Colors.white30 : "rgba(255, 255, 255, 0.15)",
+        backgroundColor: focused ? Colors.white30 : Colors.white20,
         borderWidth: scaleSize(2),
-        borderColor: focused
-          ? "rgba(255, 255, 255, 0.9)"
-          : "rgba(255, 255, 255, 0)",
+        borderColor: focused ? Colors.white : "transparent",
       };
     default:
       // The fill itself must signal focus: a white-on-white border ring is
@@ -64,7 +58,7 @@ const getButtonStyles = (
       // render the iOS glow, so dim the resting fill and go fully opaque +
       // glow when focused.
       return {
-        backgroundColor: focused ? Colors.white : "rgba(255, 255, 255, 0.7)",
+        backgroundColor: focused ? Colors.white : Colors.white60,
         borderWidth: 0,
         borderColor: "transparent",
       };

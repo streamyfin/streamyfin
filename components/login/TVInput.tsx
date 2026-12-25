@@ -64,9 +64,7 @@ export const TVInput: React.FC<TVInputProps> = ({
         style={{
           transform: [{ scale }],
           borderRadius: scaleSize(12),
-          backgroundColor: isFocused
-            ? "rgba(255,255,255,0.15)"
-            : "rgba(255,255,255,0.08)",
+          backgroundColor: isFocused ? Colors.white20 : Colors.white10,
           borderWidth: 2,
           borderColor: isFocused ? Colors.white : "transparent",
         }}
@@ -74,7 +72,7 @@ export const TVInput: React.FC<TVInputProps> = ({
         <TextInput
           ref={inputRef}
           placeholder={displayPlaceholder}
-          placeholderTextColor='rgba(255,255,255,0.35)'
+          placeholderTextColor={Colors.white50}
           allowFontScaling={false}
           style={[
             {

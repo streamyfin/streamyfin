@@ -74,7 +74,7 @@ const TVTrackCard = React.forwardRef<
               ? Colors.white
               : selected
                 ? Colors.white20
-                : "rgba(255,255,255,0.08)",
+                : Colors.white10,
           },
         ]}
       >
@@ -150,7 +150,7 @@ const LanguageCard = React.forwardRef<
               ? Colors.white
               : selected
                 ? Colors.white20
-                : "rgba(255,255,255,0.08)",
+                : Colors.white10,
           },
         ]}
       >
@@ -223,7 +223,7 @@ const SubtitleResultCard = React.forwardRef<
           styles.resultCard,
           animatedStyle,
           {
-            backgroundColor: focused ? Colors.white : "rgba(255,255,255,0.08)",
+            backgroundColor: focused ? Colors.white : Colors.white10,
             borderColor: focused ? Colors.white80 : Colors.white10,
             opacity: dimmed ? 0.4 : 1,
           },
@@ -242,7 +242,7 @@ const SubtitleResultCard = React.forwardRef<
             style={[
               styles.providerText,
               {
-                color: focused ? Colors.black60 : "rgba(255,255,255,0.7)",
+                color: focused ? Colors.black60 : Colors.white80,
                 fontSize: scaleSize(11),
               },
             ]}
@@ -416,7 +416,7 @@ const TVStepperButton: React.FC<{
               ? Colors.white
               : disabled
                 ? Colors.white05
-                : "rgba(255,255,255,0.12)",
+                : Colors.white10,
             opacity: disabled ? 0.4 : 1,
           },
         ]}
@@ -428,7 +428,7 @@ const TVStepperButton: React.FC<{
             focused
               ? Colors.black
               : disabled
-                ? "rgba(255,255,255,0.4)"
+                ? Colors.white50
                 : Colors.foreground
           }
         />
@@ -518,7 +518,7 @@ const TVAlignmentCard: React.FC<{
               ? Colors.white
               : selected
                 ? Colors.white20
-                : "rgba(255,255,255,0.08)",
+                : Colors.white10,
           },
         ]}
       >
@@ -977,7 +977,7 @@ export default function TVSubtitleModal() {
                         <Ionicons
                           name='document-text-outline'
                           size={scaleSize(32)}
-                          color='rgba(255,255,255,0.4)'
+                          color={Colors.white50}
                         />
                         <Text
                           style={[
@@ -1024,7 +1024,7 @@ export default function TVSubtitleModal() {
                     <Ionicons
                       name='information-circle-outline'
                       size={scaleSize(16)}
-                      color='rgba(255,255,255,0.4)'
+                      color={Colors.white50}
                     />
                     <Text
                       style={[

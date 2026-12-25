@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { Slider } from "react-native-awesome-slider";
 import { useSharedValue } from "react-native-reanimated";
+import { Colors } from "@/constants/Colors";
 import {
   addSystemVolumeListener,
   getSystemVolumeAsync,
@@ -103,7 +104,7 @@ const AudioSlider: React.FC<AudioSliderProps> = ({ setVisibility }) => {
         }}
         theme={{
           minimumTrackTintColor: "#FDFDFD",
-          maximumTrackTintColor: "#5A5A5A",
+          maximumTrackTintColor: Colors.white20,
         }}
       />
       <Ionicons

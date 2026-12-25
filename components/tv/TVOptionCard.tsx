@@ -57,8 +57,8 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
               backgroundColor: focused
                 ? Colors.white
                 : selected
-                  ? "rgba(255,255,255,0.15)"
-                  : "rgba(255,255,255,0.08)",
+                  ? Colors.white20
+                  : Colors.white10,
               borderRadius: scaleSize(14),
               borderWidth: focused ? 0 : selected ? scaleSize(2) : 0,
               borderColor: Colors.white60,

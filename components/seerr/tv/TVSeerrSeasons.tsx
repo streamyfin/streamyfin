@@ -169,9 +169,7 @@ export const TVSeerrSeasons: React.FC<{
                   width: scaleSize(SEERR_TV_SEASON_CARD_WIDTH),
                   padding: scaleSize(18),
                   borderRadius: scaleSize(16),
-                  backgroundColor: selected
-                    ? "rgba(255,255,255,0.22)"
-                    : "rgba(255,255,255,0.08)",
+                  backgroundColor: selected ? Colors.white20 : Colors.white10,
                   borderWidth: 1,
                   borderColor: selected ? Colors.white50 : Colors.white10,
                   flexDirection: "row",

@@ -62,7 +62,7 @@ const CardComponent: React.FC<CardProps> = ({
         height: 3,
         borderRadius: 2,
         marginTop: 5,
-        backgroundColor: "rgba(255,255,255,0.25)",
+        backgroundColor: Colors.white20,
       }}
     >
       <View
@@ -126,7 +126,7 @@ const CardComponent: React.FC<CardProps> = ({
               {Boolean(card.subtitle) && (
                 <Text
                   numberOfLines={1}
-                  style={{ fontSize: 11, color: "rgba(255,255,255,0.7)" }}
+                  style={{ fontSize: 11, color: Colors.white80 }}
                 >
                   {card.subtitle}
                 </Text>
@@ -149,7 +149,7 @@ const CardComponent: React.FC<CardProps> = ({
           {Boolean(card.subtitle) && (
             <Text
               numberOfLines={1}
-              style={{ fontSize: 11, color: "rgba(255,255,255,0.7)" }}
+              style={{ fontSize: 11, color: Colors.white80 }}
             >
               {card.subtitle}
             </Text>

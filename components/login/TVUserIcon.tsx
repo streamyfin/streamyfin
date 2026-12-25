@@ -113,7 +113,7 @@ export const TVUserIcon = React.forwardRef<ViewInstance, TVUserIconProps>(
                 <Ionicons
                   name='person'
                   size={scaleSize(56)}
-                  color={focused ? Colors.white60 : "rgba(255,255,255,0.4)"}
+                  color={focused ? Colors.white60 : Colors.white50}
                 />
               )}
             </View>
@@ -128,9 +128,7 @@ export const TVUserIcon = React.forwardRef<ViewInstance, TVUserIconProps>(
                   width: scaleSize(32),
                   height: scaleSize(32),
                   borderRadius: scaleSize(16),
-                  backgroundColor: focused
-                    ? Colors.white
-                    : "rgba(255,255,255,0.9)",
+                  backgroundColor: focused ? Colors.white : Colors.white80,
                   justifyContent: "center",
                   alignItems: "center",
                   shadowColor: Colors.black,
@@ -152,7 +150,7 @@ export const TVUserIcon = React.forwardRef<ViewInstance, TVUserIconProps>(
             style={{
               fontSize: typography.body,
               fontWeight: "600",
-              color: focused ? Colors.foreground : "rgba(255,255,255,0.9)",
+              color: focused ? Colors.foreground : Colors.white80,
               textAlign: "center",
             }}
             numberOfLines={2}

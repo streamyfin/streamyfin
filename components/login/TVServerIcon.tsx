@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -189,7 +190,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
             style={{
               fontSize: typography.body,
               fontWeight: "600",
-              color: focused ? "#fff" : "rgba(255,255,255,0.9)",
+              color: focused ? Colors.foreground : Colors.white80,
               textAlign: "center",
               marginBottom: scaleSize(4),
             }}
@@ -202,9 +203,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
             <Text
               style={{
                 fontSize: typography.callout,
-                color: focused
-                  ? "rgba(255,255,255,0.8)"
-                  : "rgba(255,255,255,0.5)",
+                color: focused ? Colors.white80 : Colors.white50,
                 textAlign: "center",
               }}
               numberOfLines={3}

@@ -57,21 +57,21 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
 
     const getBackgroundColor = () => {
       if (isCurrent) {
-        return focused ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.04)";
+        return focused ? Colors.white20 : Colors.white05;
       }
-      return focused ? Colors.white : "rgba(255,255,255,0.08)";
+      return focused ? Colors.white : Colors.white10;
     };
 
     const getTextColor = () => {
       if (isCurrent) {
-        return "rgba(255,255,255,0.4)";
+        return Colors.white50;
       }
       return focused ? Colors.black : Colors.foreground;
     };
 
     const getSecondaryColor = () => {
       if (isCurrent) {
-        return "rgba(255,255,255,0.25)";
+        return Colors.white30;
       }
       return focused ? Colors.black50 : Colors.white50;
     };
@@ -104,10 +104,10 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
               width: scaleSize(44),
               height: scaleSize(44),
               backgroundColor: isCurrent
-                ? "rgba(255,255,255,0.08)"
+                ? Colors.white10
                 : focused
                   ? Colors.black10
-                  : "rgba(255,255,255,0.15)",
+                  : Colors.white20,
               borderRadius: scaleSize(22),
               alignItems: "center",
               justifyContent: "center",

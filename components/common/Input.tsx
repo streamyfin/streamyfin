@@ -122,9 +122,7 @@ export function Input(props: InputProps) {
               style={[
                 containerStyle,
                 {
-                  backgroundColor: isFocused
-                    ? "rgba(255, 255, 255, 0.12)"
-                    : "rgba(255, 255, 255, 0.08)",
+                  backgroundColor: isFocused ? Colors.white20 : Colors.white10,
                 },
               ]}
             >
