@@ -34,13 +34,10 @@ import {
   tvTabGroups,
 } from "@/utils/tvTabs";
 
-// Music components are not available on tvOS (TrackPlayer not supported)
+// The TV has no music player, so no mini player either.
 const MiniPlayerBar = Platform.isTV
   ? () => null
   : require("@/components/music/MiniPlayerBar").MiniPlayerBar;
-const MusicPlaybackEngine = Platform.isTV
-  ? () => null
-  : require("@/components/music/MusicPlaybackEngine").MusicPlaybackEngine;
 
 // Catches a crash in this layout or a nested one before it reaches the root
 // boundary. The fallback replaces the whole navigator, tab bar included, and
@@ -245,7 +242,6 @@ function NativeTabsLayout() {
         </NativeTabs.Trigger>
       </NativeTabs>
       <MiniPlayerBar />
-      <MusicPlaybackEngine />
     </View>
   );
 }

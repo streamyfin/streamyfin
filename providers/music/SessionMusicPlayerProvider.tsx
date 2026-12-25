@@ -26,14 +26,11 @@ import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
 import { logAndCaptureError } from "@/utils/log";
 
 /**
- * The music player's contract on the audio session (development gate). The
- * session plays, keeps the queue and reports; this maps its snapshot to what
+ * The music player's contract on the audio session. The session plays, keeps the queue and reports; this maps its snapshot to what
  * the screens already read, and their calls to the session. With a Cast
  * target connected, the session plays on the TV (`watchAudioOutput`), and an
  * output that cannot edit the queue leaves its order as it is.
  */
-
-const noop = () => {};
 
 const NO_ENTRIES: SessionEntry[] = [];
 
@@ -279,8 +276,6 @@ export const SessionMusicPlayerProvider: React.FC<{
       mediaSource: media?.mediaSource ?? null,
       isTranscoding: media?.isTranscoding ?? false,
       trackMediaInfoMap,
-      // No native player to set up: the engine starts with the first load.
-      isPlayerReady: true,
       playTrack,
       playQueue,
       playAlbum: (albumId, index) =>
@@ -288,7 +283,6 @@ export const SessionMusicPlayerProvider: React.FC<{
       playPlaylist: (playlistId, index) =>
         void playChildren(playlistId, "SortName", index),
       pause: () => void audioSession.pause(),
-      // Through the music's own calls: a book on the old player stops first.
       resume: () => void musicContent.play(),
       togglePlayPause: () => void musicContent.toggle(),
       next: () => void musicContent.next(),
@@ -317,14 +311,6 @@ export const SessionMusicPlayerProvider: React.FC<{
       toggleShuffle: () => {
         if (queueEdit) musicContent.setShuffled(!snapshot.shuffled);
       },
-      // The old engine's hooks: the session reports and follows the engine itself.
-      setProgress: noop,
-      setDuration: noop,
-      setIsPlaying: noop,
-      reportProgress: () => false,
-      onTrackEnd: noop,
-      syncFromTrackPlayer: noop,
-      triggerLookahead: musicContent.triggerLookahead,
       sleepTimer: snapshot.features.sleepTimer ? sleepTimer : null,
       setSleepTimer: (timer) => void musicContent.setSleepTimer(timer),
     }),

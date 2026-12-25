@@ -4,20 +4,18 @@ import { sortLibraryResults } from "@/components/search/searchSort";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { rankByName } from "./jellyfin/search";
-import { nativeInsertIndexFor } from "./music/nativeQueue";
 import { generateTrickplayUrl, getTrickplayInfo } from "./trickplay";
 import { buildTVDiscoveryPayload } from "./tvDiscovery/payload";
 import { groupByAirDay } from "./upcomingEpisodes";
 
 // The synchronous work behind a session of browsing: a search screen sorting
 // and ranking its results, the upcoming page grouping a few hundred episodes
-// by air day, the music queue's incremental native insert, the scrubber's
-// trickplay math, and the TV home's discovery payload.
+// by air day, the scrubber's trickplay math, and the TV home's discovery
+// payload.
 
 const SEARCH_RESULTS = 2_000;
 const PEOPLE = 800;
 const UPCOMING = 600;
-const QUEUE = 300;
 
 const item = (index: number): BaseItemDto => ({
   Id: `item-${index}`,
@@ -47,11 +45,6 @@ const upcoming = Array.from({ length: UPCOMING }, (_, i) => ({
   ParentPrimaryImageTag: `ptag-${i % 30}`,
   // Dense air days expose the cost of copying the group on every insert.
   PremiereDate: i % 2 === 0 ? "2026-10-01T00:00:00Z" : "2026-10-02T00:00:00Z",
-}));
-const appQueue = Array.from({ length: QUEUE }, (_, i) => ({
-  Id: `track-${i}`,
-  Type: "Audio" as const,
-  Name: `Track ${i}`,
 }));
 
 const film: BaseItemDto = {
@@ -112,24 +105,6 @@ test("upcoming episodes grouped by air day", async () => {
   await measureFunction(
     () => {
       for (let i = 0; i < 4; i++) groupByAirDay(upcoming);
-    },
-    { beforeEach: () => globalThis.gc?.() },
-  );
-});
-
-test("incremental native queue insertion", async () => {
-  // The background load asks once per track as the native queue fills, a
-  // growing native queue beside the whole app queue.
-  const loaded = appQueue.slice(0, QUEUE / 2).map(({ Id }) => ({ id: Id }));
-  expect(nativeInsertIndexFor(appQueue, 0, loaded)).toBe(1);
-  expect(nativeInsertIndexFor(appQueue, QUEUE - 2, loaded)).toBeUndefined();
-  await measureFunction(
-    () => {
-      for (let pass = 0; pass < 3; pass++) {
-        for (let i = 0; i < QUEUE; i++) {
-          nativeInsertIndexFor(appQueue, i, loaded);
-        }
-      }
     },
     { beforeEach: () => globalThis.gc?.() },
   );

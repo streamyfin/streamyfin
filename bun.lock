@@ -75,7 +75,6 @@
         "react-native-svg": "15.16.1",
         "react-native-tab-view": "4.3.5",
         "react-native-text-ticker": "1.16.0",
-        "react-native-track-player": "github:lovegaoshi/react-native-track-player#d371784",
         "react-native-udp": "^4.1.7",
         "react-native-worklets": "0.13.1",
         "sonner-native": "0.27.0",
@@ -118,7 +117,6 @@
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
-    "react-native-track-player@github:lovegaoshi/react-native-track-player#d371784": "patches/react-native-track-player@4.1.1.patch",
   },
   "overrides": {
     "uuid": "11.1.1",
@@ -1863,8 +1861,6 @@
     "react-native-tab-view": ["react-native-tab-view@4.3.5", "", { "dependencies": { "use-latest-callback": "^0.2.4" }, "peerDependencies": { "react": ">= 18.2.0", "react-native": "*", "react-native-pager-view": ">= 6.0.0" } }, "sha512-u/3L3pqu3AoPgI4gkgLNBC1khFVgdG6S07gbnUzCwwGgImQfKS7gs22AL/ma9ACqIIzR8+ShxYz38uY/yMzzzQ=="],
 
     "react-native-text-ticker": ["react-native-text-ticker@1.16.0", "", {}, "sha512-UHZcIrXzNQ3CnGSA6d5foR9weqSCEk5w+eJGnUf5OQkKbuq/xtt1ZaNVnsgcG5+3f9EnRrNCt52/a46LXVKGGw=="],
-
-    "react-native-track-player": ["react-native-track-player@github:lovegaoshi/react-native-track-player#d371784", { "peerDependencies": { "react": "*", "react-native": "*", "react-native-windows": "*", "shaka-player": "^4.7.9" }, "optionalPeers": ["react-native-windows", "shaka-player"], "hasInstallScript": true }, "lovegaoshi-react-native-track-player-d371784", "sha512-SJ0COnlZg3FciHkanhaBf0LtawYiNwWzJ5UYEBhKEeK+7JpisP2qNNgXre8bPxVGj57Q0DvGLTp5uevjBuZOkw=="],
 
     "react-native-udp": ["react-native-udp@4.1.7", "", { "dependencies": { "buffer": "^5.6.0", "events": "^3.1.0" } }, "sha512-NUE3zewu61NCdSsLlj+l0ad6qojcVEZPT4hVG/x6DU9U4iCzwtfZSASh9vm7teAcVzLkdD+cO3411LHshAi/wA=="],
 

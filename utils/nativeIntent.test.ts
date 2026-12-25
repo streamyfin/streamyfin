@@ -1,7 +1,7 @@
 import { redirectSystemPath } from "./nativeIntent";
 
-// The music notification on Android opens the app with this link
-// (react-native-track-player's MusicService), and Expo Router used to send it
+// The music notification on Android opened the app with this link while
+// react-native-track-player played music (its MusicService), and Expo Router sent it
 // to the library route with "notification.click" as the library id: Sentry
 // REACT-NATIVE-EM and EN. How the app's own routes take it is pinned in
 // utils/appLinking.test.ts.

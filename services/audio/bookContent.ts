@@ -9,7 +9,7 @@ import {
 } from "@/constants/Audiobooks";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
   type Audiobook,
   type AudiobookChapter,
@@ -142,7 +142,8 @@ export const createBookContent = ({
   // Bumped by every gesture, so a play waiting on the server gives way to a later pause.
   let intent = 0;
 
-  const settings = () => store.get(settingsAtom);
+  // With the admin's locks and the defaults, as the in-app controls read them.
+  const settings = () => store.get(effectiveSettingsAtom);
   const isBook = () => session.getSnapshot().kind === "book";
   const isPlaying = () => {
     const snapshot = session.getSnapshot();

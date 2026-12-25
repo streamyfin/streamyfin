@@ -72,9 +72,6 @@ jest.mock("@/components/tv/TVNavBar", () => {
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
 }));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
-}));
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );

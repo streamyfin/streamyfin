@@ -19,9 +19,6 @@ jest.mock("@/utils/atoms/settings", () => ({
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
 }));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
-}));
 
 // The native tab bar is not in Jest: a stand-in that keeps the props each
 // trigger was given.

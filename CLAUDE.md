@@ -100,7 +100,6 @@ Playback and native player:
 - `external-display-needs-scene-accessory` | iOS 27 SDK builds get the external display's scene only for a scene accessory the player registers, else iOS mirrors; iOS 26 and earlier use the Info.plist role, and Expo's SceneGeometry, asked without a view, can land on that scene (precompiled, a patch never reaches the app): ask ApplicationScene. On iOS 27 leaving the app disconnects the scene too, locking does not; as in the Apple TV app, no picture in picture while the display shows the video, and a display lost while the app is not in front pauses
 - `display-layer-interrupted-needs-flush` | iOS fails the player's AVSampleBufferDisplayLayer in the background, picture in picture included (Operation Interrupted, requiresFlushToResumeDecoding); it shows no frame until flushed. Resetting mpv's decoder cleared it only when the frame format changed, so the picture froze, sound on, until a seek
 - `download-subtitle-labels-follow-the-planned-stream` | PlaybackInfo labels subtitles for the stream it plans, even with no transcode on offer; the download profile states mpv's real capabilities, and an original file played or downloaded with no transcode on offer is labelled as direct play would. Image subtitles stay in the stream or are burned in, as in Jellyfin Media Player and Swiftfin: a PGS file cut out of the source comes only after the server extracts every track, and the app's MPVKit has no `sup` demuxer
-- `track-player-queue-is-not-the-app-queue` | the native music queue only holds the tracks loaded so far, so a state queue index does not address it; on iOS `add` past the end rejects with the same message as `skip`
 
 Cast:
 - `cast-discovery-needs-no-mounted-button` | Android Cast discovery is a MediaRouter callback in the target port with CALLBACK_FLAG_REQUEST_DISCOVERY and CALLBACK_FLAG_PERFORM_ACTIVE_SCAN, run while a hub owner asks (app, sheet, probe); no hidden MediaRouteButton, which the library needed
@@ -163,8 +162,8 @@ Build and tooling:
 
 Streamyfin is a cross platform Jellyfin client built with Expo and React Native. It runs
 on iOS, Android, Apple TV and Android TV, with offline downloads, Chromecast and
-Seerr integration. Music and audiobooks play through `react-native-track-player` on
-phones; `services/audioOwner.ts` decides which of the two holds it.
+Seerr integration. Music and audiobooks play through the audio session in
+`services/audio/` on phones, over the native player's audio engine; the TV has none.
 
 ## Commands
 
@@ -224,7 +223,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 | `utils/` | Utilities, including the Jotai atoms in `utils/atoms/` |
 | `constants/` | Shared and tunable values, see the constants convention |
 | `modules/` | Local native modules |
-| `services/` | Long lived services (playback) |
+| `services/` | Long lived services: the audio session in `services/audio/` |
 | `packages/` | Local shims resolved by Metro |
 | `targets/` | Extra native targets (top shelf, download activity) |
 | `plugins/` | Expo config plugins |
@@ -301,6 +300,14 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   `@/providers/OfflineModeProvider`.
 - `useOfflineMode()` reports whether the current context is offline.
 - `useAppRouter` injects `offline=true` when navigating inside an offline context.
+
+**Audio**
+- Music and audiobooks share one session outside React, `services/audio/AudioSession.ts`:
+  it owns the queue, the reports to the server and the session restored at launch.
+- It plays on an output, the phone's mpv engine (`services/audio/phoneOutput.ts`) or a
+  Cast receiver (`services/audio/castOutput.ts`); `services/audio/outputSwitch.ts` moves it.
+- `services/audio/musicContent.ts` and `services/audio/bookContent.ts` keep each kind's
+  rules; `providers/music/` and `providers/audiobooks/` only map the session to the screens.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.

@@ -4,13 +4,14 @@ import {
   AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS,
   AUDIOBOOK_RESUME_CHECK_TIMEOUT_MS,
   AUDIOBOOK_SLEEP_FADE_MS,
+  DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
 } from "@/constants/Audiobooks";
 import { downloadTrack } from "@/providers/AudioStorage";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { resolveTrackSource } from "@/utils/audio/trackSource";
 import type { Audiobook } from "@/utils/audiobooks/books";
@@ -162,6 +163,7 @@ beforeEach(() => {
   store.set(apiAtom, api);
   store.set(userAtom, { Id: "user-a" });
   store.set(settingsAtom, {});
+  store.set(pluginSettingsAtom, undefined);
   jest.mocked(downloadTrack).mockClear();
   jest.mocked(getAudioStreamUrl).mockResolvedValue(null);
 });
@@ -395,6 +397,22 @@ describe("the lock screen's controls", () => {
       skipBackSeconds: 15,
       skipForwardSeconds: 45,
       askPlayAfterPausedMs: 60_000,
+    });
+  });
+
+  it("take a skip the admin locked, and the default of a skip never set", async () => {
+    store.set(settingsAtom, { audiobookSkipBackSeconds: 15 } as never);
+    store.set(pluginSettingsAtom, {
+      audiobookSkipBackSeconds: { locked: true, value: 10 },
+    } as never);
+    const context = started(setup());
+
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+
+    expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+      skipBackSeconds: 10,
+      skipForwardSeconds: DEFAULT_AUDIOBOOK_SKIP_FORWARD_SECONDS,
     });
   });
 });

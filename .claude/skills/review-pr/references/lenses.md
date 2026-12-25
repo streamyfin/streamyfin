@@ -100,9 +100,11 @@ Fires on: `components/video-player/`, `hooks/usePlaybackManager.ts`,
 - Trace resume, the first progress tick, an immediate exit, a seek, the next-item
   swap, the Live TV `LiveStreamId` single-close and stop. Compare the start,
   progress and stop reports against what the Jellyfin server records.
-- Music and TrackPlayer: the app queue index is not the native TrackPlayer queue
-  index (`editNativeQueue`); headless Android playback continues through
-  `services/PlaybackService.ts`; TrackPlayer is disabled on TV.
+- Music and audiobooks: the audio session (`services/audio/AudioSession.ts`)
+  owns the queue, the reports and the restore; the engine only holds the track
+  that plays and the next one. Reports take their position from the output
+  event that caused them, never from a JS timer. The audio player is not
+  offered on TV.
 - Native player threading: an Android Expo `AsyncFunction` runs off the main
   thread unless `.runOnQueue(Queues.MAIN)`; tvOS `mpv_terminate_destroy` off the
   main thread; synchronous stop flags (`stateQueue.sync`).
@@ -112,16 +114,15 @@ Read: `native-player-ignores-js-controls`, `mpv-view-first-progress-tick-is-zero
 `exoplayer-loadcontrol-time-not-bytes`, `engine-agnostic-native-chrome`,
 `mpv-tvos-player-exit-freeze`, `mpv-avfoundation-composite-osd-ordering`,
 `mpv-surface-loss-drops-video-track-and-seeks`, `thread-safe-state-for-stop-flags`,
-`amlogic-dts-decoder-silent`, `amlogic-fra-fires-before-real-framerate`,
-`track-player-queue-is-not-the-app-queue`
+`amlogic-dts-decoder-silent`, `amlogic-fra-fires-before-real-framerate`
 
 Sections: Playback and native player, Background and lifecycle, TV platform
 
 ## Cast
 
 Fires on: `components/cast/`, `components/JellyfinCastStopReporter.tsx`,
-`components/JellyfinCastSwitchCarry.tsx`, `hooks/useMusicCast.ts`,
-`hooks/useMusicCastRemote.ts`, `utils/cast/`, `constants/Cast.ts`,
+`components/JellyfinCastSwitchCarry.tsx`, `services/audio/castOutput.ts`,
+`services/audio/outputSwitch.ts`, `utils/cast/`, `constants/Cast.ts`,
 `modules/mpv-player/src/cast/`, `plugins/withCast.ts`, Cast Swift and Kotlin
 sources.
 
