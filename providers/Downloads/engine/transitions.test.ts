@@ -473,6 +473,27 @@ describe("what counts as failures in a row", () => {
     ).toMatchObject({ state: "waiting", attempts: 1 });
   });
 
+  it("keeps the try counted when the clock went back since the cut", () => {
+    const blamed = nextRecord(running, cut, conversion);
+    const before = context({ transcoded: true, network: "none", now: NOW - 1 });
+
+    expect(settleNetwork(blamed, before).attempts).toBe(1);
+  });
+
+  it("gives the try back once when the network goes during a pause", () => {
+    const paused = nextRecord(
+      nextRecord(running, cut, conversion),
+      { type: "paused", keptBytes: 0 },
+      conversion,
+    );
+    const offline = { ...conversion, network: "none" } as const;
+
+    const settled = settleNetwork(paused, offline);
+    expect(settled).toMatchObject({ state: "paused", attempts: 0 });
+    expect(settled.waitReason).toBeUndefined();
+    expect(settleNetwork(settled, offline)).toBe(settled);
+  });
+
   it.each([401, 503])(
     "keeps the try counted when the server answered HTTP %s since the cut",
     (status) => {
