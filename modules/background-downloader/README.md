@@ -218,7 +218,7 @@ interface ActiveDownload {
   come. iOS does not say that it holds a transfer back, so a title is `queued` until its first byte
   (`DownloadEntry.activityState`)
 - The pure files have checks that run on a Mac without a simulator: `scripts/ios/test-download-*.sh`,
-  `test-transfer-failure.sh` and `test-resume-data-store.sh`
+  `test-transfer-failure.sh`, `test-resume-data-store.sh` and `test-serial-tasks.sh`
 
 ### Android Background Downloads
 
@@ -236,7 +236,9 @@ interface ActiveDownload {
   `destinationPath`. When the system kills the process and starts the service or the job again, the queue
   goes on without the app. After a reboot, before Android 14, it waits until the app is opened
 - A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
-  reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final
+  reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final.
+  After a full disk, a conversion that got larger than its estimate waits for the app: nothing tells
+  how much room it needs
 - The bytes go to `<destination>.part`, and `<destination>.part.validator` says which file of the
   server they are from. An original resumes from the byte it stopped at once the server has proved
   that the file is still the same (`ResumeValidation.kt`). A conversion starts over
