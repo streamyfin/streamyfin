@@ -83,7 +83,7 @@ function leave(): void {
  *
  * @param onSettled gets what ended meanwhile, after each opening, also when nothing did. Called twice
  * when titles are handed over to native: before, so that nothing on screen waits for the server, and
- * after, with what failed then.
+ * after, with what failed then. Also called, with nothing, as soon as an account leaves.
  * @returns what stops it.
  */
 export function watchOpenings(
@@ -99,7 +99,11 @@ export function watchOpenings(
     if (current === session) return;
     session = current;
     const userId = current && store.get(userAtom)?.Id;
-    if (account && account !== userId) leave();
+    if (account && account !== userId) {
+      leave();
+      // Its cards go now: the next opening can wait minutes for one still asking its server.
+      onSettled({ finished: [], failed: [] });
+    }
     account = userId;
     if (current) open(onSettled);
   };

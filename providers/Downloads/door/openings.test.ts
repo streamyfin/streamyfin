@@ -245,7 +245,8 @@ describe("an opening of the app", () => {
     // Carried over by the sign-out, for its account to go on with.
     expect(getRecord(ID)?.state).toBe("queued");
     expect(enqueued()).toEqual([]);
-    expect(onSettled).not.toHaveBeenCalled();
+    // Only for the cards of the account that left to go.
+    expect(onSettled.mock.calls).toEqual([[{ finished: [], failed: [] }]]);
   });
 
   test("asks for the network first: it can have changed while the app was away", async () => {
@@ -316,6 +317,27 @@ describe("the app is opened", () => {
     store.set(userAtom, { Id: "user-2" });
     await settle();
     expect(asked).toHaveBeenCalledTimes(3);
+  });
+
+  // The next opening can wait minutes for one still asking its server: the cards of the account
+  // that left stayed until then, for the next one to cancel.
+  test("and the cards are told to go as soon as the account leaves", async () => {
+    const onSettled = jest.fn();
+    stop = watchOpenings(onSettled);
+    await settle();
+    onSettled.mockClear();
+    let answer = () => {};
+    jest.mocked(NetInfo.fetch).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        answer = () => reject(new Error("no answer"));
+      }),
+    );
+    leaveAndReturn();
+    await settle();
+
+    store.set(userAtom, { Id: "user-2" });
+    expect(onSettled.mock.calls).toEqual([[{ finished: [], failed: [] }]]);
+    answer();
   });
 
   test("never on TV", async () => {
