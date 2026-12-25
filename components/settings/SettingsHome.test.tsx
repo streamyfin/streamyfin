@@ -34,6 +34,11 @@ jest.mock("@/hooks/useMyNotifications", () => ({
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: false }),
 }));
+// The search has its own spec (SettingsSearch.test.tsx).
+jest.mock("@/components/settings/SettingsSearch", () => ({
+  SettingsSearchField: () => null,
+  SettingsSearchResults: () => null,
+}));
 // Quick Connect has its own spec (QuickConnect.test.tsx); here it is a row.
 jest.mock("@/components/settings/QuickConnect", () => ({
   QuickConnect: () => {

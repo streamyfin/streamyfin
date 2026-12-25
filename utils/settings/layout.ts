@@ -23,6 +23,7 @@ export type KeylessRowId =
   | "current-server"
   | "custom-headers"
   | "local-network"
+  | "seerr-headers"
   | "streamystats-docs"
   | "streamystats-disable"
   | "streamystats-headers"
@@ -49,6 +50,10 @@ export type KeylessRowId =
 export interface KeylessRow {
   readonly titleKey: string;
   readonly descriptionKey?: string;
+  /** Words people look for it by that its texts do not have, comma separated. */
+  readonly searchKey?: string;
+  /** Whose it is, a proper name, when its group has no title to say it. */
+  readonly of?: string;
   /** `link` opens a screen, `action` does something, `custom` is drawn by hand. */
   readonly kind: "link" | "action" | "custom";
   readonly platforms: ShownOn;
@@ -96,6 +101,8 @@ const tvOnly = (why: string): ShownOn => ({
   androidtv: true,
 });
 
+const NO_TV_INTRO = "A TV has no intro";
+
 export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "last-measure": {
     titleKey: "home.settings.quality.last_measure",
@@ -125,8 +132,16 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   },
   "local-network": {
     titleKey: "home.settings.network.local_network",
+    searchKey: "home.settings.search.words.local_network",
     kind: "link",
     platforms: phoneOnly("A TV does not move between networks"),
+  },
+  "seerr-headers": {
+    titleKey: "custom_headers.title",
+    of: "Seerr",
+    descriptionKey: "custom_headers.integration_description",
+    kind: "custom",
+    platforms: tvOnly("A phone draws them in Seerr's sign-in"),
   },
   "streamystats-docs": {
     titleKey: "home.settings.plugins.streamystats.read_more_about_streamystats",
@@ -140,6 +155,7 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   },
   "streamystats-headers": {
     titleKey: "custom_headers.title",
+    of: "Streamystats",
     descriptionKey: "custom_headers.integration_description",
     kind: "custom",
     platforms: EVERYWHERE,
@@ -151,6 +167,7 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   },
   "marlin-headers": {
     titleKey: "custom_headers.title",
+    of: "Marlin",
     descriptionKey: "custom_headers.integration_description",
     kind: "custom",
     platforms: EVERYWHERE,
@@ -195,7 +212,6 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "clear-cache": {
     titleKey: "home.settings.storage.clear_all_cache",
     kind: "action",
-    // It keeps a list of the TV's own storage keys; a phone keeps more of its own.
     platforms: tvOnly(
       "A phone clears its images, its music cache and its downloads, each on its own",
     ),
@@ -213,12 +229,12 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   intro: {
     titleKey: "home.settings.intro.show_intro",
     kind: "action",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(NO_TV_INTRO),
   },
   "reset-intro": {
     titleKey: "home.settings.intro.reset_intro",
     kind: "action",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(NO_TV_INTRO),
   },
   "user-info": {
     titleKey: "home.settings.user_info.user_info_title",
@@ -239,11 +255,13 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   },
   "pair-tv": {
     titleKey: "companion_login.title",
+    searchKey: "home.settings.search.words.pair_tv",
     kind: "link",
     platforms: phoneOnly("Only a phone pairs a TV"),
   },
   "log-out": {
     titleKey: "home.settings.log_out_button",
+    searchKey: "home.settings.search.words.log_out",
     kind: "action",
     platforms: EVERYWHERE,
   },
@@ -537,7 +555,12 @@ export const SETTINGS_LAYOUT: {
             {
               id: "seerr",
               name: "Seerr",
-              rows: ["seerrServerUrl", "seerrApiKey", "autoLoginSeerr"],
+              rows: [
+                "seerrServerUrl",
+                "seerrApiKey",
+                "autoLoginSeerr",
+                "seerr-headers",
+              ],
             },
             {
               id: "streamystats",
@@ -710,6 +733,7 @@ export const settingsTextKeys = (): string[] => {
     if (isInternal(entry)) continue;
     add(entry.titleKey);
     add(entry.descriptionKey);
+    add(entry.searchKey);
     addControl(entry.control);
     for (const variant of Object.values(entry.variants ?? {})) {
       add(variant?.titleKey);
@@ -728,6 +752,7 @@ export const settingsTextKeys = (): string[] => {
   for (const row of Object.values(KEYLESS_ROWS)) {
     add(row.titleKey);
     add(row.descriptionKey);
+    add(row.searchKey);
   }
   return [...keys].sort();
 };

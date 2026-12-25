@@ -3,7 +3,7 @@ import {
   PlatformDropdown,
 } from "@/components/PlatformDropdown";
 import type { RowLook } from "./look";
-import { type ResolvedOption, sameChoice } from "./options";
+import { type ResolvedOption, sameChoice, toggled } from "./options";
 import { RowFrame } from "./RowFrame";
 import { MenuTrigger } from "./SelectRow";
 
@@ -19,22 +19,15 @@ export const MultiSelectRow = ({
   readonly options: readonly ResolvedOption[];
   readonly value: readonly unknown[];
   readonly valueLabel: string;
-  readonly onChange: (next: unknown[]) => void;
+  readonly onChange: (next: readonly unknown[]) => void;
 }) => {
-  const toggle = (item: unknown) =>
-    onChange(
-      value.some((chosen) => sameChoice(chosen, item))
-        ? value.filter((chosen) => !sameChoice(chosen, item))
-        : [...value, item],
-    );
-
   const groups: OptionGroup[] = [
     {
       options: options.map((option) => ({
         type: "toggle" as const,
         label: option.label,
         value: value.some((chosen) => sameChoice(chosen, option.value)),
-        onToggle: () => toggle(option.value),
+        onToggle: () => onChange(toggled(value, option.value)),
       })),
     },
   ];

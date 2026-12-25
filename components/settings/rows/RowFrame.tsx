@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import {
   type AccessibilityProps,
   Pressable,
@@ -24,6 +24,11 @@ import {
 export const RowText = ({ style, ...props }: TextProps) => (
   <RNText style={[styles.white, style]} {...props} />
 );
+
+const TITLE_SIZE = 16;
+/** A line of the system's fonts, for its size: about 1.2 on both platforms. */
+const LINE_HEIGHT = 1.2;
+const DOT_SIZE = 6;
 
 const LOCK_GREY = "#8D8D9B";
 
@@ -58,6 +63,56 @@ export interface RowNotice {
   readonly locked: boolean;
 }
 
+/** Where a row drawn away from its page lives, a result of the search, and the way there. */
+export interface RowPlace {
+  readonly name: string;
+  readonly openLabel: string;
+  readonly open: () => void;
+}
+
+/**
+ * Given to a row of the search: its title then opens its page, and the rest of
+ * the row sets it, as on its page.
+ */
+export const RowPlaceContext = createContext<RowPlace | null>(null);
+
+/**
+ * Given to a row whose setting the user changed: what the dot before its title
+ * says to a screen reader. Null on the others.
+ */
+export const RowChangedContext = createContext<string | null>(null);
+
+/**
+ * The dot of a changed setting, in the margin before its title, so that no
+ * text moves when it comes or goes.
+ */
+export const ChangedDot = ({
+  label,
+  fontSize,
+  style,
+}: {
+  readonly label: string;
+  /** Of the title it stands before: the dot stays on its first line. */
+  readonly fontSize: number;
+  readonly style?: ViewProps["style"];
+}) => {
+  const { fontScale } = useWindowDimensions();
+  return (
+    <View
+      testID='setting-changed'
+      accessible
+      accessibilityLabel={label}
+      style={[
+        styles.dot,
+        { top: (fontSize * fontScale * LINE_HEIGHT - DOT_SIZE) / 2 },
+        style,
+      ]}
+    />
+  );
+};
+
+const OPEN_PAGE_ACTION = "open-page";
+
 interface RowFrameProps
   extends AccessibilityProps,
     Pick<ViewProps, "onAccessibilityAction"> {
@@ -84,7 +139,8 @@ interface RowFrameProps
 /**
  * One row of a settings group: the title, its description and notice on the
  * left, the control on the right, or under the title once the system text is
- * large. A row that acts as a whole is one element to screen readers.
+ * large. A row that acts as a whole is one element to screen readers, so among
+ * the results of the search it offers its page as an action.
  */
 export const RowFrame = ({
   testID,
@@ -99,14 +155,48 @@ export const RowFrame = ({
   disabled,
   titleStyle,
   leading,
-  ...accessibility
+  ...given
 }: RowFrameProps) => {
   const { fontScale } = useWindowDimensions();
+  const place = useContext(RowPlaceContext);
+  const changed = useContext(RowChangedContext);
+  const oneElement = onPress !== undefined || given.accessible === true;
+  // One element hides its dot, and says it after its hint.
+  const said =
+    changed && oneElement
+      ? {
+          ...given,
+          accessibilityHint: [given.accessibilityHint, changed]
+            .filter(Boolean)
+            .join(", "),
+        }
+      : given;
+  const accessibility: typeof given =
+    place && oneElement
+      ? {
+          ...said,
+          accessibilityActions: [
+            ...(given.accessibilityActions ?? []),
+            { name: OPEN_PAGE_ACTION, label: place.openLabel },
+          ],
+          onAccessibilityAction: (event) =>
+            event.nativeEvent.actionName === OPEN_PAGE_ACTION
+              ? place.open()
+              : given.onAccessibilityAction?.(event),
+        }
+      : said;
   const stacked =
     stackAccessory || fontScale >= SETTINGS_ROW_STACKS_FROM_FONT_SCALE;
 
-  const text = (
-    <View style={stacked && !leading ? styles.textStacked : styles.text}>
+  const words = (
+    <>
+      {changed ? (
+        <ChangedDot
+          label={changed}
+          fontSize={TITLE_SIZE}
+          style={styles.rowDot}
+        />
+      ) : null}
       <RowText style={[styles.title, titleStyle, dimmed && styles.dimmed]}>
         {title}
       </RowText>
@@ -115,9 +205,35 @@ export const RowFrame = ({
           {description}
         </RowText>
       ) : null}
+      {place ? <RowText style={styles.place}>{place.name}</RowText> : null}
       {/* Full strength even on a greyed row: it says why. */}
       {notice ? <LockNotice {...notice} /> : null}
-    </View>
+    </>
+  );
+  const textStyle = stacked && !leading ? styles.textStacked : styles.text;
+  const text = place ? (
+    <Pressable
+      testID={`${testID}-open`}
+      onPress={place.open}
+      style={textStyle}
+      accessible={!oneElement}
+      accessibilityRole='link'
+      // One element, which hides its texts: it says them all.
+      accessibilityLabel={[
+        title,
+        description,
+        place.name,
+        notice?.text,
+        changed,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      accessibilityHint={place.openLabel}
+    >
+      {words}
+    </Pressable>
+  ) : (
+    <View style={textStyle}>{words}</View>
   );
   const body = (
     <View style={[styles.row, stacked && styles.stacked]}>
@@ -184,8 +300,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     flexGrow: 1,
   },
-  title: { fontSize: 16 },
+  title: { fontSize: TITLE_SIZE },
+  dot: {
+    position: "absolute",
+    width: DOT_SIZE,
+    height: DOT_SIZE,
+    borderRadius: DOT_SIZE / 2,
+    backgroundColor: "#C9A3FF",
+  },
+  // In the row's own margin, of 16.
+  rowDot: { left: -11 },
   description: { fontSize: 12, marginTop: 2, color: "#9899A1" },
+  place: { fontSize: 12, marginTop: 2, color: "#C9A3FF" },
   notice: {
     flexDirection: "row",
     alignItems: "center",
