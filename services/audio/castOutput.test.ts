@@ -1,0 +1,899 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Api } from "@jellyfin/sdk";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  RECEIVER_MAX_QUEUE_ITEMS,
+  RECEIVER_NEXT_ITEM_WAIT_MS,
+} from "@/constants/Cast";
+import {
+  type CastDoubleState,
+  castDoubleTarget,
+  createCastDoubleState,
+  emitCastEvent,
+  emitRemoteTarget,
+  setCastSession,
+} from "@/test-utils/cast";
+import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import type { ReceiverLoadOutcome } from "@/utils/cast/jellyfinReceiver";
+import { createAudioSession } from "./AudioSession";
+import { type CastAccount, createCastOutput } from "./castOutput";
+import type { AudioOutput, OutputEvent, SessionEntry } from "./output";
+
+let mockCast: CastDoubleState = createCastDoubleState();
+jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
+  __esModule: true,
+  CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
+}));
+jest.mock("@/utils/log", () => ({
+  logAndCaptureError: jest.fn(),
+  writeErrorLog: jest.fn(),
+  writeInfoLog: jest.fn(),
+}));
+jest.mock("@/providers/AudioStorage", () => ({ getLocalPath: () => null }));
+
+const castNative = () =>
+  jest.requireMock("@/modules/mpv-player/src/cast/CastModule").CastNative as {
+    pause: jest.Mock;
+    play: jest.Mock;
+    seek: jest.Mock;
+    stop: jest.Mock;
+    sendMessage: jest.Mock;
+    showPlayServicesErrorDialog: jest.Mock;
+  };
+
+const TICKS = 10_000_000;
+const track = (id: string, seconds = 150): BaseItemDto => ({
+  Id: id,
+  Name: id,
+  RunTimeTicks: seconds * TICKS,
+});
+
+const apiA = { basePath: "https://a.example", accessToken: "token-a" } as Api;
+const apiB = { basePath: "https://b.example", accessToken: "token-b" } as Api;
+let castAccount: CastAccount | null;
+
+let sessions = 0;
+let loads: {
+  items: (string | undefined)[];
+  startIndex: number;
+  startPositionTicks?: number;
+}[];
+let loadAnswer: ReceiverLoadOutcome;
+let notStarted: ReceiverLoadOutcome[];
+
+beforeEach(() => {
+  sessions += 1;
+  mockCast = createCastDoubleState();
+  setCastSession(mockCast, `session-${sessions}`);
+  mockCast.remoteTarget = castDoubleTarget("connected");
+  for (const mock of Object.values(castNative())) {
+    if (typeof mock?.mockClear === "function") mock.mockClear();
+  }
+  castAccount = { api: apiA, userId: "user-a" };
+  loads = [];
+  loadAnswer = { status: "loaded" };
+  notStarted = [];
+});
+
+// One native subscription per event is shared by every listener: an output
+// left listening would keep it on this test's double, deaf to the next one's.
+let made: AudioOutput[] = [];
+afterEach(async () => {
+  for (const output of made) await output.stop();
+  made = [];
+  jest.useRealTimers();
+});
+
+const flush = async () => {
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+};
+
+const makeOutput = (maxItems?: number) => {
+  const output = createCastOutput({
+    session: () => castAccount,
+    maxItems,
+    load: async (_client, _session, request) => {
+      loads.push({
+        items: request.items.map((item) => item.Id),
+        startIndex: request.startIndex ?? 0,
+        startPositionTicks: request.startPositionTicks,
+      });
+      return loadAnswer;
+    },
+    onNotStarted: (outcome) => notStarted.push(outcome),
+  });
+  made.push(output);
+  return output;
+};
+
+const recordEvents = (output: AudioOutput) => {
+  const events: OutputEvent[] = [];
+  output.subscribe((event) => events.push(event));
+  return events;
+};
+
+let keyCount = 0;
+const entries = (...ids: string[]): SessionEntry[] =>
+  ids.map((id) => ({ key: `e${keyCount++}-${id}`, item: track(id) }));
+
+/** The receiver reporting an item under one of its play sessions. */
+const receiverStatus = async (
+  itemId: string,
+  playSessionId: string,
+  playerState = "playing",
+  streamPosition = 0,
+  idleReason?: string,
+  customData: Record<string, unknown> = {},
+) => {
+  const status = {
+    playerState,
+    idleReason,
+    currentItemId: 1,
+    streamPosition,
+    playbackRate: 1,
+    volume: 1,
+    isMuted: false,
+    mediaInfo: { customData: { itemId, playSessionId, ...customData } },
+    customData: null,
+  } as never;
+  mockCast.mediaStatus = status;
+  emitCastEvent(mockCast, "onMediaStatusChanged", { status });
+  await flush();
+};
+
+const rawStatus = async (status: unknown) => {
+  mockCast.mediaStatus = status as never;
+  emitCastEvent(mockCast, "onMediaStatusChanged", { status: status as never });
+  await flush();
+};
+
+const sentCommands = () =>
+  mockCast.sent.map(
+    (entry) =>
+      JSON.parse(entry.message) as {
+        command: string;
+        options: Record<string, unknown>;
+        accessToken: string;
+      },
+  );
+
+const startOn = async (
+  output: AudioOutput,
+  queue: SessionEntry[],
+  index = 0,
+  startSeconds = 0,
+) => {
+  await output.start({
+    previous: queue.slice(0, index),
+    current: queue[index],
+    upcoming: queue.slice(index + 1),
+    startSeconds,
+    play: true,
+    rate: 1,
+  });
+  await flush();
+};
+
+const ids = (list: SessionEntry[]) => list.map((entry) => entry.item.Id);
+
+const lastState = (events: OutputEvent[]) =>
+  [...events].reverse().find((event) => event.type === "state") as
+    | Extract<OutputEvent, { type: "state" }>
+    | undefined;
+
+const vectors = (file: string): { cases: any[] } =>
+  JSON.parse(
+    readFileSync(
+      join(__dirname, "../../e2e/fixtures/receiver-protocol", file),
+      "utf8",
+    ),
+  );
+
+describe("start sends the window of the queue around the current entry", () => {
+  const cases = vectors("queue-window.json").cases.filter(
+    (vector) =>
+      vector.input.selectedIndex >= 0 &&
+      vector.input.selectedIndex < vector.input.queue.length,
+  );
+  test.each(cases.map((vector) => [vector.name, vector]))(
+    "%s",
+    async (_name, vector) => {
+      const output = makeOutput(vector.input.maxItems);
+      await startOn(
+        output,
+        entries(...vector.input.queue),
+        vector.input.selectedIndex,
+      );
+      expect(loads).toEqual([
+        {
+          items: vector.expected.items,
+          startIndex: vector.expected.startIndex,
+          startPositionTicks: 0,
+        },
+      ]);
+    },
+  );
+});
+
+describe("the position comes from the media status and its custom data", () => {
+  // Media without the receiver's data is another sender's: it gives the queue back (tested below).
+  const cases = vectors("media-position.json").cases.filter(
+    (vector) => vector.input.customData !== null,
+  );
+  test.each(cases.map((vector) => [vector.name, vector]))(
+    "%s",
+    async (_name, vector) => {
+      const output = makeOutput();
+      const events = recordEvents(output);
+      const { itemId, playSessionId, ...rest } = vector.input.customData;
+      await startOn(output, entries(itemId));
+      await receiverStatus(
+        itemId,
+        playSessionId,
+        "playing",
+        vector.input.currentTime,
+        undefined,
+        rest,
+      );
+      expect(lastState(events)?.positionSeconds).toBeCloseTo(
+        vector.expected,
+        3,
+      );
+    },
+  );
+});
+
+test("the TV moving to its next item is an advanced event for the next entry key", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b", "c");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 148);
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+  expect(events.some((event) => event.type === "ended")).toBe(false);
+  expect(lastState(events)?.playWhenReady).toBe(true);
+
+  await receiverStatus("b", "ps-2", "playing", 0);
+  expect(events.filter((event) => event.type === "advanced")).toEqual([
+    {
+      type: "advanced",
+      fromKey: queue[0].key,
+      fromPositionSeconds: 148,
+      toKey: queue[1].key,
+    },
+  ]);
+});
+
+test("the same track twice in a row advances by one entry", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries("music", [track("a"), track("a"), track("b")], {
+    index: 0,
+  });
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 148);
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+  await receiverStatus("a", "ps-2", "playing", 1);
+  expect(session.getSnapshot().index).toBe(1);
+  await receiverStatus("a", "ps-2", "playing", 30);
+  expect(session.getSnapshot().index).toBe(1);
+});
+
+// A removal can reach the TV after the track it followed ended (the queue
+// edits make that a tap away): the TV goes on to the entry removed, and the
+// session, with nothing left to play, stops on that very report.
+test("a session that stops on the TV's move to an entry it removed stops the TV, with no error", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 148);
+  session.removeAt(1);
+  await flush();
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+
+  await receiverStatus("b", "ps-2", "playing", 1);
+  await flush();
+
+  expect(castNative().stop).toHaveBeenCalledTimes(1);
+  expect(session.getSnapshot().state).not.toBe("playing");
+  // Let go, the output reads no more of the TV.
+  await receiverStatus("b", "ps-2", "playing", 5);
+  expect(castNative().stop).toHaveBeenCalledTimes(1);
+});
+
+// The bench's loop: the TV went on to another entry than the session's next,
+// the session started its own next, and the output took the TV's entry back
+// over it, then chased the TV one entry at a time to the end.
+test("a TV that went on to another entry than the next is brought back once", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries(
+    "music",
+    ["a", "b", "c", "d"].map((id) => track(id)),
+    { index: 0 },
+  );
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 148);
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+
+  await receiverStatus("c", "ps-2", "playing", 1);
+  await flush();
+
+  expect(ids(session.getSnapshot().entries)[session.getSnapshot().index]).toBe(
+    "b",
+  );
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["PreviousTrack"]);
+  await receiverStatus("b", "ps-3", "playing", 1);
+  await receiverStatus("b", "ps-3", "playing", 5);
+  expect(session.getSnapshot().index).toBe(1);
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["PreviousTrack"]);
+  expect(loads).toHaveLength(1);
+});
+
+test("follows a track queued twice to the copy the receiver plays", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries(
+    "music",
+    ["a", "b", "a", "c"].map((id) => track(id)),
+    { index: 0 },
+  );
+  await flush();
+  const indexes: number[] = [];
+  for (const [id, ps] of [
+    ["a", "ps-1"],
+    ["b", "ps-2"],
+    ["a", "ps-3"],
+    ["c", "ps-4"],
+  ]) {
+    await receiverStatus(id, ps, "playing", 1);
+    indexes.push(session.getSnapshot().index);
+  }
+  expect(indexes).toEqual([0, 1, 2, 3]);
+});
+
+test("the session sends no report while the TV plays", async () => {
+  const output = makeOutput();
+  const sent: PlaybackReport[] = [];
+  const session = createAudioSession({
+    output,
+    send: async (_api, report) => {
+      sent.push(report);
+    },
+  });
+  session.configure({ api: apiA, userId: "user-a" });
+  await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 10);
+  await receiverStatus("a", "ps-1", "paused", 12);
+  await receiverStatus("a", "ps-1", "playing", 12);
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+  await receiverStatus("b", "ps-2", "playing", 0);
+  await flush();
+  expect(sent).toEqual([]);
+});
+
+test("features are empty until the receiver says otherwise", () => {
+  expect(makeOutput().features()).toEqual({
+    rate: null,
+    queueEdit: false,
+    sleepTimer: false,
+  });
+  expect(makeOutput().reportsItself).toBe(true);
+  expect(makeOutput().id).toBe("cast");
+});
+
+// A film still plays while the queue loads: a pause then would pause the film.
+test("controls wait for the receiver to report the queue", async () => {
+  const output = makeOutput();
+  await receiverStatus("film", "ps-film", "playing", 100);
+  await startOn(output, entries("a", "b"));
+  await output.pause();
+  expect(castNative().pause).not.toHaveBeenCalled();
+
+  await receiverStatus("a", "ps-1");
+  await output.pause();
+  expect(castNative().pause).toHaveBeenCalledTimes(1);
+});
+
+test("commands name the Cast session they drive", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b", "c");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 30);
+  castNative().sendMessage.mockClear();
+  await startOn(output, queue, 1);
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["NextTrack"]);
+  expect(castNative().sendMessage.mock.calls[0][2]).toBe(mockCast.session?.id);
+  expect(loads).toHaveLength(1);
+
+  await receiverStatus("b", "ps-2", "playing", 30);
+  await startOn(output, queue, 0);
+  expect(sentCommands().map((sent) => sent.command)).toEqual([
+    "NextTrack",
+    "PreviousTrack",
+  ]);
+});
+
+test("starts wait while the receiver moves on", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b", "c");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 148);
+  await receiverStatus("a", "ps-1", "idle", 0, "finished");
+  // Next to the track the receiver fetches already: nothing to send.
+  await startOn(output, queue, 1);
+  expect(sentCommands()).toEqual([]);
+  expect(castNative().seek).not.toHaveBeenCalled();
+  await receiverStatus("b", "ps-2", "playing", 0);
+  expect(sentCommands()).toEqual([]);
+  expect(loads).toHaveLength(1);
+});
+
+test("a stream the receiver reloads keeps playing", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  await startOn(output, entries("a", "b"));
+  await receiverStatus("a", "ps-1", "playing", 30);
+  await receiverStatus("a", "ps-1", "idle", 0, "interrupted");
+  expect(lastState(events)?.playWhenReady).toBe(true);
+  expect(events.some((event) => event.type === "advanced")).toBe(false);
+});
+
+test("a receiver idle past the wait is stopped, from its first idle report", async () => {
+  jest.useFakeTimers();
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 30);
+  jest.advanceTimersByTime(1_000);
+  await receiverStatus("a", "ps-1", "idle", 0, "interrupted");
+  jest.advanceTimersByTime(RECEIVER_NEXT_ITEM_WAIT_MS - 1_000);
+  // Sent again (a volume change, say): the wait does not start over.
+  await receiverStatus("a", "ps-1", "idle", 0, "interrupted");
+  jest.advanceTimersByTime(1_000);
+  await flush();
+  const state = lastState(events);
+  expect(state?.key).toBe(queue[0].key);
+  expect(state?.playWhenReady).toBe(false);
+  expect(state?.positionSeconds).toBeCloseTo(31, 0);
+});
+
+test("a session lost between two tracks gives back the next entry at 0", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b", "c");
+  await startOn(output, queue, 1);
+  await receiverStatus("b", "ps-1", "playing", 148);
+  await receiverStatus("b", "ps-1", "idle", 0, "finished");
+  emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+  await flush();
+  expect(events.filter((event) => event.type === "lost")).toEqual([
+    { type: "lost", key: queue[2].key, positionSeconds: 0, playing: true },
+  ]);
+});
+
+test("the last track finished ends the queue at once", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  await startOn(output, queue, 1);
+  await receiverStatus("b", "ps-1", "playing", 148);
+  await receiverStatus("b", "ps-1", "idle", 0, "finished");
+  expect(events.filter((event) => event.type === "ended")).toEqual([
+    { type: "ended", key: queue[1].key, positionSeconds: 150 },
+  ]);
+});
+
+test("with repeat, the last track finished goes on", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  // Repeat all: the session's upcoming list goes round to the first entry.
+  await output.start({
+    previous: [queue[0]],
+    current: queue[1],
+    upcoming: [queue[0], queue[1]],
+    startSeconds: 0,
+    play: true,
+    rate: 1,
+  });
+  await flush();
+  expect(sentCommands().map((sent) => sent.options.RepeatMode)).toEqual([
+    "RepeatAll",
+  ]);
+  await receiverStatus("b", "ps-1", "playing", 148);
+  await receiverStatus("b", "ps-1", "idle", 0, "finished");
+  expect(events.some((event) => event.type === "ended")).toBe(false);
+  await receiverStatus("a", "ps-2", "playing", 0);
+  expect(events.filter((event) => event.type === "advanced")).toEqual([
+    expect.objectContaining({ fromKey: queue[1].key, toKey: queue[0].key }),
+  ]);
+});
+
+test("the repeat the receiver plays follows the session's upcoming list", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  await output.setUpcoming([queue[0]]);
+  await flush();
+  await output.setUpcoming([queue[1]]);
+  await flush();
+  expect(
+    sentCommands()
+      .filter((sent) => sent.command === "SetRepeatMode")
+      .map((sent) => sent.options.RepeatMode),
+  ).toEqual(["RepeatOne", "RepeatNone"]);
+});
+
+test("a stop from the TV's remote is a pause where it stopped, and play loads it again there", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("b", "ps-0", "playing", 0);
+  await receiverStatus("b", "ps-0", "playing", 30);
+  await receiverStatus("b", "ps-0", "idle", 0, "cancelled");
+  const state = lastState(events);
+  expect(state?.key).toBe(queue[1].key);
+  expect(state?.playWhenReady).toBe(false);
+  expect(state?.positionSeconds).toBeCloseTo(30, 0);
+
+  await output.play();
+  expect(loads.at(-1)).toEqual({
+    items: ["a", "b"],
+    startIndex: 1,
+    startPositionTicks: 30 * TICKS,
+  });
+});
+
+describe("an idle status without its media, as on iOS, is about the entry last reported", () => {
+  const idleWithoutMedia = (idleReason: string) =>
+    rawStatus({
+      playerState: "idle",
+      idleReason,
+      currentItemId: 1,
+      streamPosition: 0,
+      playbackRate: 1,
+      volume: 1,
+      isMuted: false,
+      mediaInfo: null,
+      customData: null,
+    });
+
+  test.each(["finished", "interrupted"])("%s keeps playing", async (reason) => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue, 1);
+    await receiverStatus("b", "ps-1", "playing", 148);
+    await idleWithoutMedia(reason);
+    expect(lastState(events)).toEqual(
+      expect.objectContaining({ key: queue[1].key, playWhenReady: true }),
+    );
+  });
+
+  test("finished on the last track ends the queue", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b");
+    await startOn(output, queue, 1);
+    await receiverStatus("b", "ps-1", "playing", 148);
+    await idleWithoutMedia("finished");
+    expect(events.some((event) => event.type === "ended")).toBe(true);
+  });
+
+  test("cancelled stops where it was", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b");
+    await startOn(output, queue, 1);
+    await receiverStatus("b", "ps-1", "playing", 30);
+    await idleWithoutMedia("cancelled");
+    expect(lastState(events)).toEqual(
+      expect.objectContaining({ key: queue[1].key, playWhenReady: false }),
+    );
+    expect(lastState(events)?.positionSeconds).toBeCloseTo(30, 0);
+  });
+});
+
+test.each([
+  ["a film cast from its page", { itemId: "film", playSessionId: "ps-film" }],
+  ["media another sender loaded", null],
+])(
+  "%s gives the queue back, paused where it was",
+  async (_name, customData) => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b");
+    await startOn(output, queue);
+    await receiverStatus("b", "ps-1", "playing", 30);
+    await rawStatus({
+      playerState: "playing",
+      currentItemId: 7,
+      streamPosition: 4,
+      playbackRate: 1,
+      volume: 1,
+      isMuted: false,
+      mediaInfo: { customData },
+      customData: null,
+    });
+    const lost = events.filter((event) => event.type === "lost");
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toEqual(
+      expect.objectContaining({ key: queue[1].key, playing: false }),
+    );
+    expect(
+      (lost[0] as { positionSeconds: number }).positionSeconds,
+    ).toBeCloseTo(30, 0);
+    // The film is not the queue's: a stop leaves it alone.
+    await output.stop();
+    expect(castNative().stop).not.toHaveBeenCalled();
+  },
+);
+
+test("a pick still loading gives back the place the receiver reported", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b", "c", "d");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  loadAnswer = { status: "timed_out" };
+  const loading = output.start({
+    previous: queue.slice(0, 3),
+    current: queue[3],
+    upcoming: [],
+    startSeconds: 0,
+    play: true,
+    rate: 1,
+  });
+  emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, state: "none" });
+  await loading;
+  await flush();
+  expect(events.filter((event) => event.type === "lost")[0]).toEqual(
+    expect.objectContaining({ key: queue[0].key }),
+  );
+});
+
+test("a load the receiver refuses gives the queue back to the phone with its message", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  loadAnswer = { status: "timed_out" };
+  const queue = entries("a", "b");
+  await startOn(output, queue, 0, 42);
+  expect(notStarted).toEqual([{ status: "timed_out" }]);
+  expect(events.filter((event) => event.type === "lost")).toEqual([
+    { type: "lost", key: queue[0].key, positionSeconds: 42, playing: false },
+  ]);
+});
+
+test("a load that went stale shows nothing and sends nothing more", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  loadAnswer = { status: "superseded" };
+  await startOn(output, entries("a", "b"));
+  expect(notStarted).toEqual([]);
+  expect(events.filter((event) => event.type === "lost")).toEqual([]);
+});
+
+test("a start with Play Services out of date shows their dialog and gives the queue back", async () => {
+  mockCast.playServicesState = "updateRequired";
+  const output = makeOutput();
+  const events = recordEvents(output);
+  await startOn(output, entries("a"));
+  expect(loads).toEqual([]);
+  expect(mockCast.dialogs).toHaveLength(1);
+  expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+});
+
+test("a command still waiting when the account switched sends nothing", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b", "c");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  let release = () => {};
+  mockCast.holdAdd = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = [
+    output.start({
+      previous: [queue[0]],
+      current: queue[1],
+      upcoming: [queue[2]],
+      startSeconds: 0,
+      play: true,
+      rate: 1,
+    }),
+    output.setUpcoming([queue[1], queue[2], ...entries("n")]),
+  ];
+  castAccount = { api: apiB, userId: "user-b" };
+  release();
+  await Promise.all(pending);
+  await flush();
+  expect(sentCommands()).toEqual([]);
+});
+
+test("a track added as the same server changes address still reaches the TV", async () => {
+  castAccount = { api: apiA, userId: "user-a", serverId: "server-1" };
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  let release = () => {};
+  mockCast.holdAdd = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = output.setUpcoming([queue[1], ...entries("n")]);
+  castAccount = { api: apiB, userId: "user-a", serverId: "server-1" };
+  release();
+  await pending;
+  await flush();
+  expect(sentCommands().map((sent) => sent.command)).toEqual(["PlayLast"]);
+});
+
+test("the TV plays on, asked nothing, when the same server changes address", async () => {
+  const output = makeOutput();
+  const session = createAudioSession({ output, send: async () => {} });
+  const account = { api: apiA, userId: "user-a", serverId: "server-1" };
+  session.configure(account);
+  await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+  await flush();
+  await receiverStatus("a", "ps-1", "playing", 10);
+
+  session.configure({ ...account, api: apiB });
+  await flush();
+
+  expect(loads).toHaveLength(1);
+  expect(sentCommands()).toEqual([]);
+  expect(session.getSnapshot().entries).toHaveLength(2);
+});
+
+test("tracks appended reach the receiver once, for the queue it plays", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  const [added] = entries("n");
+  await output.setUpcoming([queue[1], added]);
+  await output.setUpcoming([queue[1], added]);
+  await flush();
+  const queued = sentCommands().filter((sent) => sent.command === "PlayLast");
+  expect(queued).toHaveLength(1);
+  expect(
+    (queued[0].options.items as { Id: string }[]).map((item) => item.Id),
+  ).toEqual(["n"]);
+});
+
+test("a TV lost while it plays is a lost event at the position, said playing", async () => {
+  jest.useFakeTimers();
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 20);
+  jest.advanceTimersByTime(5_000);
+  emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, state: "none" });
+  await flush();
+  const lost = events.filter((event) => event.type === "lost");
+  expect(lost).toHaveLength(1);
+  expect(lost[0]).toEqual(
+    expect.objectContaining({ key: queue[0].key, playing: true }),
+  );
+  expect((lost[0] as { positionSeconds: number }).positionSeconds).toBeCloseTo(
+    25,
+    0,
+  );
+});
+
+// The receiver's NextTrack plays the same item again under its repeat one.
+test("with repeat one on the TV, a pick of the next entry loads it", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  await output.setUpcoming([queue[0]]);
+  await startOn(output, queue, 1);
+  expect(
+    sentCommands()
+      .map((sent) => sent.command)
+      .filter((name) => name !== "SetRepeatMode"),
+  ).toEqual([]);
+  expect(loads).toHaveLength(2);
+});
+
+test("a book is given back to the phone as it was asked to play", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const [chapter] = entries("book");
+  await output.start({
+    kind: "book",
+    current: chapter,
+    upcoming: [],
+    startSeconds: 12,
+    play: true,
+    rate: 1,
+  });
+  expect(loads).toEqual([]);
+  expect(events).toEqual([
+    { type: "lost", key: chapter.key, positionSeconds: 12, playing: true },
+  ]);
+});
+
+test("a book started while the TV plays the queue stops the TV", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 10);
+  const [chapter] = entries("book");
+  await output.start({
+    kind: "book",
+    current: chapter,
+    upcoming: [],
+    startSeconds: 0,
+    play: true,
+    rate: 1,
+  });
+  expect(castNative().stop).toHaveBeenCalledTimes(1);
+});
+
+test("the next TV refusing the queue gives back the position it was asked for", async () => {
+  jest.useFakeTimers();
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 60);
+  emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, state: "none" });
+  await flush();
+  jest.advanceTimersByTime(10_000);
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  loadAnswer = { status: "timed_out" };
+  await startOn(output, queue, 0, 60);
+  const lost = events.filter((event) => event.type === "lost");
+  expect(lost).toHaveLength(2);
+  expect(lost[1]).toEqual(
+    expect.objectContaining({ key: queue[0].key, positionSeconds: 60 }),
+  );
+});
+
+test("a play while another pick loads does not load the stopped track again", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b", "c");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 30);
+  await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+  await startOn(output, queue, 2);
+  await output.play();
+  expect(loads).toHaveLength(2);
+});
+
+test("a TV lost while a load starts gives back the position it was asked for", async () => {
+  const output = makeOutput();
+  const events = recordEvents(output);
+  const queue = entries("a", "b");
+  const starting = output.start({
+    previous: [],
+    current: queue[0],
+    upcoming: [queue[1]],
+    startSeconds: 42,
+    play: true,
+    rate: 1,
+  });
+  emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, state: "none" });
+  await starting;
+  expect(events.filter((event) => event.type === "lost")).toEqual([
+    { type: "lost", key: queue[0].key, positionSeconds: 42, playing: true },
+  ]);
+});
+
+test("the TV takes as many upcoming entries as it can hold", () => {
+  expect(makeOutput().upcomingLimit).toBe(RECEIVER_MAX_QUEUE_ITEMS);
+});

@@ -32,6 +32,7 @@ export const fakeAudioOutput = (
     reportsItself?: boolean;
     autoResolve?: boolean;
     features?: OutputFeatures;
+    upcomingLimit?: number;
   } = {},
 ): FakeAudioOutput => {
   const listeners = new Set<(event: OutputEvent) => void>();
@@ -63,6 +64,7 @@ export const fakeAudioOutput = (
   return {
     id: options.id ?? "phone",
     reportsItself: options.reportsItself ?? false,
+    upcomingLimit: options.upcomingLimit,
     calls,
     callNames: () => calls.map((call) => call.name),
     argsOf: (name) =>

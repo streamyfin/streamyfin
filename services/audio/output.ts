@@ -72,10 +72,23 @@ export type OutputEvent =
       slot: "current" | "next";
       message: string;
     }
-  /** The output went away on its own (a TV that disconnected). */
-  | { type: "lost"; key: string | null; positionSeconds: number };
+  /**
+   * The output went away on its own (a TV that disconnected, or that another
+   * sender took): the session stays on `key`, at the position. `playing` says
+   * whether it still played, so a Change to another TV carries it there.
+   */
+  | {
+      type: "lost";
+      key: string | null;
+      positionSeconds: number;
+      playing?: boolean;
+    };
 
 export interface OutputStart {
+  /** What the queue holds: an output that cannot play books yet gives them back. */
+  kind?: "music" | "book";
+  /** The entries before the current one, in order: a TV holds a window of the queue around it. */
+  previous?: SessionEntry[];
   current: SessionEntry;
   upcoming: SessionEntry[];
   startSeconds: number;
@@ -100,6 +113,13 @@ export interface AudioOutput {
   readonly id: "phone" | "cast";
   /** True when the output reports to the server itself (the TV). */
   readonly reportsItself: boolean;
+  /**
+   * An output that holds the queue itself (the TV) takes up to this many
+   * upcoming entries, and hears of every change among them. Without it, the
+   * session's own limit, and only a change of the next entry (the phone arms
+   * that one alone).
+   */
+  readonly upcomingLimit?: number;
   features(): OutputFeatures;
   start(request: OutputStart): Promise<void>;
   /** What follows the current entry, in order; an output arms what it can of it. */
