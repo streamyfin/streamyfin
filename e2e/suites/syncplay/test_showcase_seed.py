@@ -107,5 +107,50 @@ class ShowcaseLibrariesTest(unittest.TestCase):
         self.assertIn('"showcase"', (showcase_seed.ROOT / "setup.py").read_text())
 
 
+class ShowcaseStateTest(unittest.TestCase):
+    def setUp(self):
+        self.items = [
+            {"Id": name, "Name": name, "Type": kind, "RunTimeTicks": 1000}
+            for spec in showcase_seed.LIBRARIES for name, kind in spec["expected"]
+        ]
+        self.live_tv = {"GuideDays": None, "TunerHosts": [], "ListingProviders": []}
+        self.posts = {}
+        for patch in (
+            mock.patch.object(setup, "api", side_effect=self.api),
+            mock.patch.object(setup, "backend", return_value=backend.DockerBackend()),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def api(self, path, method="GET", data=None, token=None):
+        route = urlsplit(path).path
+        if method == "POST":
+            self.posts[route] = data
+            return None
+        if route == "/Library/VirtualFolders":
+            return [{"Name": spec["name"], "ItemId": spec["name"]} for spec in showcase_seed.LIBRARIES]
+        if route == "/System/Configuration/livetv":
+            return self.live_tv
+        return {"Items": self.items}
+
+    def state(self, name):
+        return self.posts.get(f"/UserItems/{name}/UserData")
+
+    def test_every_item_gets_its_whole_state_back(self):
+        showcase_seed.watch_state("token", "user")
+        self.assertEqual(self.state("Six Quiet Doors"), {"PlaybackPositionTicks": 0, "Played": False, "IsFavorite": False})
+        self.assertEqual(self.state("Borrowed Weather"), {"PlaybackPositionTicks": 750, "Played": False, "IsFavorite": False})
+        self.assertEqual(self.state("Paper Satellites"), {"PlaybackPositionTicks": 0, "Played": True, "IsFavorite": False})
+
+    def test_live_tv_is_registered_once_and_in_one_write(self):
+        showcase_seed.ensure_live_tv("token")
+        self.assertEqual(list(self.posts), ["/System/Configuration/livetv"])
+        self.live_tv = self.posts.pop("/System/Configuration/livetv")
+        self.assertEqual((len(self.live_tv["TunerHosts"]), len(self.live_tv["ListingProviders"])), (1, 1))
+        self.assertEqual(self.live_tv["GuideDays"], showcase_seed.GUIDE_DAYS)
+        showcase_seed.ensure_live_tv("token")
+        self.assertEqual(self.posts, {})
+
+
 if __name__ == "__main__":
     unittest.main()

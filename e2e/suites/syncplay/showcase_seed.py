@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import uuid
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -114,7 +115,8 @@ def ffmpeg(target, *arguments):
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
     with catalog_seed.staged_output(target) as staged:
-        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *map(str, arguments), str(staged)], check=True)
+        # Several run at once: each one that reads the terminal would leave it without echo.
+        subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *map(str, arguments), str(staged)], check=True)
     return True
 
 
@@ -284,15 +286,23 @@ def ensure_libraries(token):
 
 
 def ensure_live_tv(token):
+    """Register the channels and the guide in one write.
+
+    The endpoint of each one starts a guide refresh and cancels the running one. A refresh that
+    is cancelled while it copies the guide leaves an empty copy, which Jellyfin reads for an hour.
+    """
     host_path = setup.backend().host_path
     config = setup.api("/System/Configuration/livetv", token=token)
     channels, listings = host_path(f"{MOUNT}/livetv/channels.m3u"), host_path(f"{MOUNT}/livetv/guide.xml")
-    if not any(tuner.get("Url") == channels for tuner in config.get("TunerHosts") or []):
-        setup.api("/LiveTv/TunerHosts", "POST", {"Type": "m3u", "Url": channels, "FriendlyName": "Showcase"}, token)
-    if not any(provider.get("Path") == listings for provider in config.get("ListingProviders") or []):
-        setup.api("/LiveTv/ListingProviders?validateListings=false&validateLogin=false", "POST", {
-            "Type": "xmltv", "Path": listings, "EnableAllTuners": True,
-        }, token)
+    tuners, providers = config.get("TunerHosts") or [], config.get("ListingProviders") or []
+    if not any(tuner.get("Url") == channels for tuner in tuners):
+        tuners = [*tuners, {"Id": uuid.uuid4().hex, "Type": "m3u", "Url": channels, "FriendlyName": "Showcase"}]
+    if not any(provider.get("Path") == listings for provider in providers):
+        providers = [*providers, {"Id": uuid.uuid4().hex, "Type": "xmltv", "Path": listings, "EnableAllTuners": True}]
+    # Jellyfin loads seven days of a guide unless told otherwise.
+    wanted = {**config, "GuideDays": GUIDE_DAYS, "TunerHosts": tuners, "ListingProviders": providers}
+    if wanted != config:
+        setup.api("/System/Configuration/livetv", "POST", wanted, token)
 
 
 def refresh_guide(token):
@@ -324,17 +334,12 @@ def missing(token, user):
 
 
 def watch_state(token, user):
-    """Set again on every run, because playing an item changes it."""
+    """Set every field again on every run, because playing an item changes it."""
     for (name, _), item in showcase_items(token, user).items():
-        data = {}
-        if name in PROGRESS:
-            data["PlaybackPositionTicks"] = int(item["RunTimeTicks"] * PROGRESS[name])
-        if name in PLAYED:
-            data["Played"] = True
-        if name in FAVORITES:
-            data["IsFavorite"] = True
-        if data:
-            setup.api(f"/UserItems/{item['Id']}/UserData?userId={user}", "POST", data, token)
+        setup.api(f"/UserItems/{item['Id']}/UserData?userId={user}", "POST", {
+            "PlaybackPositionTicks": int(item["RunTimeTicks"] * PROGRESS[name]) if name in PROGRESS else 0,
+            "Played": name in PLAYED, "IsFavorite": name in FAVORITES,
+        }, token)
 
 
 def biography(token, user):
