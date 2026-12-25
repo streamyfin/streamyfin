@@ -13,6 +13,12 @@ export const tvLibrarySheetPlacement = (os: string): TVLibrarySheetPlacement =>
 /** The option that stands for "nothing picked" in a filter's list. */
 export const ALL_OPTION = "__all__";
 
+/** What a TV filter list starts with, see selectedFirst: "all", then the picks. */
+export const leadsFilterList = (option: {
+  value: string;
+  selected: boolean;
+}): boolean => option.value === ALL_OPTION || option.selected;
+
 /**
  * What a filter is set to, in a few words: nothing, the one pick by name, or
  * how many.
