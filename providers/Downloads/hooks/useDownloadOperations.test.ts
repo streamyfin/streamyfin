@@ -3,7 +3,13 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import { DOWNLOAD_SPEED_MIN_ELAPSED_MS } from "@/constants/Downloads";
+import {
+  DOWNLOAD_RECORD_KEY_PREFIX,
+  DOWNLOAD_SPEED_MIN_ELAPSED_MS,
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  LEGACY_DOWNLOADS_KEY,
+} from "@/constants/Downloads";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import {
   DISK_AVAILABLE,
   DISK_TOTAL,
@@ -46,10 +52,12 @@ jest.mock("@/utils/customHeaders", () =>
 
 import { File } from "expo-file-system";
 import { toast } from "sonner-native";
+import { storage } from "@/utils/mmkv";
 import { isCancelledTransfer } from "../cancelledTransfers";
 import {
   addDownloadedItem,
   clearAllDownloadedItems,
+  getAllDownloadedItems,
   getDownloadedItemById,
 } from "../database";
 import {
@@ -58,7 +66,8 @@ import {
   removePendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
-import type { JobStatus } from "../types";
+import { resetStoreCache } from "../store/store";
+import type { DownloadedItem, JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadOperations } from "./useDownloadOperations";
 import {
@@ -100,7 +109,10 @@ const mediaSource: MediaSourceInfo = {
 const url = "https://jellyfin.example/Items/item-1/Download";
 const maxBitrate = { key: "Max", value: undefined };
 
-const renderOperations = async (initial: JobStatus[] = []) => {
+const renderOperations = async (
+  initial: JobStatus[] = [],
+  onDataChange?: () => void,
+) => {
   let processes = initial;
   const removeProcess = jest.fn((id: string) => {
     processes = processes.filter((p) => p.id !== id);
@@ -115,8 +127,13 @@ const renderOperations = async (initial: JobStatus[] = []) => {
       processes: initial,
       setProcesses,
       removeProcess,
-      api: { basePath: "https://jellyfin.example" },
+      api: {
+        basePath: "https://jellyfin.example",
+        accessToken: "token",
+        deviceInfo: { id: "device-1" },
+      },
       authHeader: "token",
+      onDataChange,
     }),
   );
   return {
@@ -151,6 +168,7 @@ beforeEach(() => {
   // The database caches what it parsed, so emptying the store alone would not reset it.
   clearAllDownloadedItems();
   fakeFiles.clear();
+  setJellyfinHeaders();
   resetAllSpeedData();
   jest.clearAllMocks();
   mockDownloader.enqueueDownload.mockResolvedValue(7);
@@ -565,6 +583,59 @@ describe("startBackgroundDownload", () => {
     );
   });
 
+  // Cloudflare keeps an .mp4 in its cache by default, and cut a conversion of more than 512 MB on
+  // the way. It leaves alone a request that carries Authorization.
+  describe("sends native the headers of the video request", () => {
+    const converted = "/Videos/item-1/stream.mp4?VideoBitrate=8000000";
+    const authorization = {
+      Authorization: 'MediaBrowser DeviceId="device-1", Token="token"',
+    };
+    const headersSentFor = async (videoUrl: string) => {
+      const { operations } = await renderOperations();
+      await act(() =>
+        operations.startBackgroundDownload(
+          videoUrl,
+          item,
+          mediaSource,
+          maxBitrate,
+        ),
+      );
+      return mockDownloader.enqueueDownload.mock.calls[0][3];
+    };
+
+    it.each([converted, `https://jellyfin.example${converted}`])(
+      "with Authorization, for %s",
+      async (videoUrl) => {
+        expect(await headersSentFor(videoUrl)).toEqual(authorization);
+      },
+    );
+
+    it("with Authorization next to the user's proxy headers", async () => {
+      setJellyfinHeaders({ "X-Proxy-Auth": "proxy" });
+
+      expect(await headersSentFor(converted)).toEqual({
+        "X-Proxy-Auth": "proxy",
+        ...authorization,
+      });
+    });
+
+    it("without any for another host", async () => {
+      setJellyfinHeaders({ "X-Proxy-Auth": "proxy" });
+
+      expect(
+        await headersSentFor(`https://other.example${converted}`),
+      ).toBeUndefined();
+    });
+
+    it("without writing the header in the pending record", async () => {
+      await headersSentFor(converted);
+
+      expect(JSON.stringify(getPendingDownload("item-1"))).not.toContain(
+        "Authorization",
+      );
+    });
+  });
+
   // A download that fails right away put its failure under the toast that said it started, and
   // the two overlapped: the failure takes that toast's place, by its id.
   // Native can report a failure before enqueueDownload's answer comes back: the error handler
@@ -930,5 +1001,144 @@ describe("appSizeUsage", () => {
     } finally {
       Reflect.deleteProperty(File.prototype, "size");
     }
+  });
+});
+
+describe("deleteAllFiles", () => {
+  const film = (Id: string, fileName = `${Id}.mp4`): DownloadedItem => ({
+    item: { Id, Name: Id, Type: "Movie" },
+    mediaSource: { Id: `${Id}-source` },
+    videoFilePath: `${DOCUMENTS}/${fileName}`,
+    videoFileName: fileName,
+    videoFileSize: 100,
+    userData: {
+      subtitleStreamIndex: -1,
+      audioStreamIndex: 1,
+      isTranscoded: false,
+    },
+  });
+  const pathOf = (id: string) => `${DOCUMENTS}/${id}.mp4`;
+  const FILMS = ["first", "second", "third"];
+  const listedIds = () => getAllDownloadedItems().map(({ item }) => item.Id);
+
+  /** The storage refuses to remove the entry of this title. */
+  const refuseRemoving = (id: string) => {
+    const remove = storage.remove;
+    return jest
+      .spyOn(storage, "remove")
+      .mockImplementation((key) =>
+        key.startsWith(DOWNLOAD_RECORD_KEY_PREFIX) && key.includes(id)
+          ? false
+          : remove.call(storage, key),
+      );
+  };
+  /** Downloads of the previous database, which the store has not taken in. */
+  const seedPrevious = (...ids: string[]) =>
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({
+        movies: Object.fromEntries(ids.map((id) => [id, film(id)])),
+        series: {},
+        other: {},
+      }),
+    );
+
+  beforeEach(() => {
+    // Emptied again: the reset above marks the previous database as carried over.
+    clearMmkv();
+    resetStoreCache();
+    fakeFiles.add(...FILMS.map(pathOf));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("removes every title and its files", async () => {
+    for (const id of FILMS) addDownloadedItem(film(id));
+    const onDataChange = jest.fn();
+    const { operations } = await renderOperations([], onDataChange);
+
+    await operations.deleteAllFiles();
+
+    expect(listedIds()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(onDataChange).toHaveBeenCalled();
+  });
+
+  // The titles removed before the refusal used to leave the list with their files still on the
+  // disk, and nothing in the app could delete those any more.
+  it("keeps only the title the storage refuses to remove, and finishes it the next time", async () => {
+    for (const id of FILMS) addDownloadedItem(film(id));
+    const onDataChange = jest.fn();
+    const { operations } = await renderOperations([], onDataChange);
+
+    const refusal = refuseRemoving("second");
+    await expect(operations.deleteAllFiles()).rejects.toThrow();
+    expect(listedIds()).toEqual(["second"]);
+    expect(fakeFiles.remaining()).toEqual([pathOf("second")]);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(onDataChange).toHaveBeenCalled();
+    refusal.mockRestore();
+
+    await operations.deleteAllFiles();
+    expect(listedIds()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  it("deletes the file two titles share, unless one of them stays", async () => {
+    for (const id of ["first", "second"])
+      addDownloadedItem(film(id, "third.mp4"));
+    const { operations } = await renderOperations();
+
+    const refusal = refuseRemoving("second");
+    await expect(operations.deleteAllFiles()).rejects.toThrow();
+    expect(fakeFiles.remaining()).toContain(pathOf("third"));
+    refusal.mockRestore();
+
+    addDownloadedItem(film("first", "third.mp4"));
+    await operations.deleteAllFiles();
+    expect(fakeFiles.remaining()).not.toContain(pathOf("third"));
+  });
+
+  // The phone someone empties because it is full is the one that refuses every write.
+  it("deletes what a full phone kept out of the store", async () => {
+    seedPrevious(...FILMS);
+    const full = jest.spyOn(storage, "set").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const { operations } = await renderOperations();
+
+    await operations.deleteAllFiles();
+    expect(listedIds()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
+    full.mockRestore();
+
+    // The room made lets the carry-over finish, without what was just deleted.
+    resetStoreCache();
+    expect(listedIds()).toEqual([]);
+    expect(storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+  });
+
+  it("keeps a refused title when the carry-over had only reached that one", async () => {
+    seedPrevious(...FILMS);
+    const write = storage.set;
+    const full = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const isReached = key.includes("first") || !key.includes("-source");
+      if (!isReached || key === DOWNLOAD_VIDEO_CARRIED_KEY)
+        throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    const refusal = refuseRemoving("first");
+    const { operations } = await renderOperations();
+
+    await expect(operations.deleteAllFiles()).rejects.toThrow();
+    expect(listedIds()).toEqual(["first"]);
+    expect(fakeFiles.remaining()).toEqual([pathOf("first")]);
+    refusal.mockRestore();
+    full.mockRestore();
+
+    await operations.deleteAllFiles();
+    resetStoreCache();
+    expect(listedIds()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
   });
 });

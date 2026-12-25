@@ -13,6 +13,8 @@ interface Props {
   onShuffle: () => void;
   /** Nothing to queue, or a queue is already being fetched. */
   disabled: boolean;
+  /** More header buttons, kept in the same group so the spacing stays even. */
+  children?: React.ReactNode;
 }
 
 /** Play All and Shuffle for the header of a library page. */
@@ -20,6 +22,7 @@ export const LibraryPlayButtons: React.FC<Props> = ({
   onPlayAll,
   onShuffle,
   disabled,
+  children,
 }) => {
   const { t } = useTranslation();
   const tintColor = disabled ? DISABLED_TINT : "white";
@@ -42,6 +45,7 @@ export const LibraryPlayButtons: React.FC<Props> = ({
       >
         <HeaderIcon name='shuffle' tintColor={tintColor} />
       </HeaderButton>
+      {children}
     </HeaderButtonGroup>
   );
 };
