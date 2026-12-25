@@ -1942,6 +1942,39 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(transport.leaveGroup).toHaveBeenCalledTimes(1);
     });
 
+    test("keeps the member whose picture comes after a late clock", async () => {
+      await controller.leaveGroup();
+      transport.getTime.mockRejectedValue(new Error("offline"));
+      await join();
+      queue();
+      await settle();
+      await tick(20_000);
+      await opened();
+      transport.getTime.mockImplementation(async () => ({
+        RequestReceptionTime: iso(),
+        ResponseTransmissionTime: iso(),
+      }));
+      await tick(20_000);
+      expect(transport.ready).not.toHaveBeenCalled();
+      state.isBuffering = false;
+      controller.notifyBuffering(false);
+      await settle();
+      expect(transport.ready).toHaveBeenCalledTimes(1);
+      await tick(60_000);
+      expect(controller.getSnapshot().group).not.toBeNull();
+    });
+
+    // The group's title changed while away, then the member opens it alone.
+    test("starts no wait for a member who stopped watching", async () => {
+      await controller.stopWatching();
+      queue(0, "movie-2", "playlist-2");
+      await settle();
+      state.itemId = "movie-2";
+      await opened();
+      await tick(60_000);
+      expect(controller.getSnapshot().group).not.toBeNull();
+    });
+
     test("does not pass the wait on to the next title", async () => {
       await tick(20_000);
       await opened();

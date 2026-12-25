@@ -1324,10 +1324,18 @@ export class SyncPlayController {
   /**
    * The decoder opened its file and its first frame is still to come. The
    * member is loading, not stuck, so the wait starts over: once, or a stream
-   * that keeps being opened again would hold the group for good.
+   * that keeps being opened again would hold the group for good. Nothing is
+   * sent, so an unmeasured clock does not matter.
    */
   notifyOpened = () => {
-    if (!this.readyPending || this.readyExtended || !this.readinessRequest())
+    const item = this.currentItem();
+    if (
+      !this.readyPending ||
+      this.readyExtended ||
+      this.away ||
+      !item ||
+      this.player?.getState().itemId !== item.ItemId
+    )
       return;
     this.startReadyTimeout();
     this.readyExtended = true;
