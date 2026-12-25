@@ -511,7 +511,7 @@ public class BackgroundDownloaderModule: Module {
 
   private func announceStartLocked(_ id: UUID) {
     guard let entry = queue[id], let taskId = entry.taskId else { return }
-    startLiveActivity(taskId: taskId, metadata: entry.metadata)
+    startLiveActivity(taskId: taskId, of: entry)
     startContinuedProcessingLocked(metadata: entry.metadata)
     send("onDownloadStarted", about: entry, ["url": entry.url])
   }
@@ -895,13 +895,18 @@ public class BackgroundDownloaderModule: Module {
   // confines its own state to its own queue; calls from here never block.
 
   /// Called after every change to the queue: persists it (so it survives process death) and tells
-  /// the Live Activity and the keeper. The controller keeps its own copy of the count because its
-  /// updates come from the delegate callbacks.
+  /// the Live Activity, what a waiting title waits for included, and the keeper. The controller
+  /// keeps its own copy of the count because its updates come from the delegate callbacks.
   private func queueDidChangeLocked() {
     if isQueueRead { taskStore.save(queue) }
     #if os(iOS)
       if #available(iOS 16.2, *) {
         DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
+        if let held = queue.heldTitle, let taskId = held.taskId, let metadata = held.metadata {
+          DownloadLiveActivityController.shared.hold(
+            taskId: taskId, metadata: metadata, state: held.activityState,
+            bytes: held.activityBytes, total: held.activityTotal)
+        }
       }
     #endif
     #if os(iOS) && compiler(>=6.2)
@@ -916,10 +921,12 @@ public class BackgroundDownloaderModule: Module {
   /// that UI for background execution and it cannot be suppressed — but the card is the element
   /// that survives everything: when the keeper expires (stop tap, stalled progress), the card is
   /// already live and degrades to the timer projection instead of leaving the lock screen empty.
-  private func startLiveActivity(taskId: Int, metadata: DownloadActivityMetadata?) {
+  private func startLiveActivity(taskId: Int, of entry: DownloadEntry) {
     #if os(iOS)
-      guard #available(iOS 16.2, *), let metadata else { return }
-      DownloadLiveActivityController.shared.start(taskId: taskId, metadata: metadata)
+      guard #available(iOS 16.2, *), let metadata = entry.metadata else { return }
+      DownloadLiveActivityController.shared.start(
+        taskId: taskId, metadata: metadata, state: entry.activityState, bytes: entry.activityBytes,
+        total: entry.activityTotal)
     #endif
   }
 
@@ -934,17 +941,19 @@ public class BackgroundDownloaderModule: Module {
     #endif
   }
 
+  /// Called once the title has left the queue, like `cancelLiveActivity`: it is not the next one.
   private func finishLiveActivity(taskId: Int, state: DownloadActivityState) {
     #if os(iOS)
       guard #available(iOS 16.2, *) else { return }
-      DownloadLiveActivityController.shared.finish(taskId: taskId, state: state)
+      DownloadLiveActivityController.shared.finish(
+        taskId: taskId, state: state, hasNext: queue.hasNext)
     #endif
   }
 
   private func cancelLiveActivity(taskId: Int) {
     #if os(iOS)
       guard #available(iOS 16.2, *) else { return }
-      DownloadLiveActivityController.shared.cancel(taskId: taskId)
+      DownloadLiveActivityController.shared.cancel(taskId: taskId, hasNext: queue.hasNext)
     #endif
   }
 

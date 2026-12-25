@@ -213,6 +213,10 @@ interface ActiveDownload {
   `forgetPausedDownload(destinationPath)`, since no queue holds it any more
 - Custom proxy headers are never written with the queue: after a relaunch such a title waits, as
   `queued`, for the app to enqueue it again with them. `Authorization` is made again from the address
+- The Live Activity says what a title waits for: its turn, the server or room on the device. While a
+  title waits its bar stays where it is, and the activity stays open as long as a title is still to
+  come. iOS does not say that it holds a transfer back, so a title is `queued` until its first byte
+  (`DownloadEntry.activityState`)
 - The pure files have checks that run on a Mac without a simulator: `scripts/ios/test-download-*.sh`,
   `test-transfer-failure.sh` and `test-resume-data-store.sh`
 
@@ -297,5 +301,6 @@ npx expo prebuild -p android
 
 - iOS cancels the running transfers when the user force-quits the app. A managed download starts again at the next launch
 - The OS manages download priority and may pause downloads to save battery
-- Android shows a system notification for ongoing downloads
+- Android shows a system notification for ongoing downloads. With `metadata`, it has the title and what
+  the download does or waits for, in the words of `metadata.labels`
 - Downloads over cellular are allowed by default on both platforms

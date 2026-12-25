@@ -9,7 +9,38 @@ public enum DownloadActivityState: String, Codable, Hashable {
   case downloading
   case completed
   case failed
+  /// In line, or handed to iOS and without a byte yet.
   case queued
+  case waitingServer = "waiting_server"
+  case noSpace = "no_space"
+}
+
+/// What a state looks like, for the widget. Out of the guard too, so that it has a check that runs
+/// without a simulator (`scripts/ios/test-download-activity-state.sh`).
+extension DownloadActivityState {
+  var isWaiting: Bool {
+    switch self {
+    case .queued, .waitingServer, .noSpace: return true
+    case .downloading, .completed, .failed: return false
+    }
+  }
+
+  /// The interval of a bar that iOS moves by itself, app suspended or not. Nil for a bar that stays
+  /// where it is: only a download that gets its bytes may move without us.
+  func movingBar(from start: Date?, to end: Date?) -> ClosedRange<Date>? {
+    guard self == .downloading, let start, let end, end > start else { return nil }
+    return start...end
+  }
+
+  func barProgress(_ measured: Double) -> Double {
+    self == .completed ? 1 : min(max(measured, 0), 1)
+  }
+
+  /// An activity keeps the labels it was opened with: one from an earlier version of the app has
+  /// none for what a download waits for.
+  func label(in labels: [String: String]) -> String {
+    labels[rawValue] ?? (isWaiting ? labels[Self.queued.rawValue] : nil) ?? ""
+  }
 }
 
 #if os(iOS)
@@ -97,7 +128,7 @@ public enum DownloadActivityState: String, Codable, Hashable {
     }
 
     public func label(for state: DownloadActivityState) -> String {
-      labels[state.rawValue] ?? ""
+      state.label(in: labels)
     }
   }
 

@@ -53,6 +53,8 @@
       var activityId: String
       var taskId: Int
       var metadata: DownloadActivityMetadata
+      /// The last one shown.
+      var state: DownloadActivityState
       var lastPushedAt: Date
       var lastSampleAt: Date
       var lastBytes: Int64
@@ -66,9 +68,9 @@
     /// The activities asked to end. ActivityKit takes a moment to do it.
     private var endingIds: Set<String> = []
     private var isEnabled = true
-    /// Pushed in by the module whenever its queue changes, instead of being read out of the
-    /// module's collections on every progress callback — that read was an unsynchronized
-    /// cross-thread access to state owned by another queue.
+    /// The "+N" beside the title. Pushed in by the module whenever its queue changes, instead of
+    /// being read out of the module's collections on every progress callback — that read was an
+    /// unsynchronized cross-thread access to state owned by another queue.
     private var queuedCount = 0
 
     private var activitiesAvailable: Bool {
@@ -95,81 +97,109 @@
 
     // MARK: - Lifecycle
 
-    func start(taskId: Int, metadata: DownloadActivityMetadata) {
+    /// Shows a title that starts. Opens an activity when there is none to take over.
+    func start(
+      taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
+      total: Int64
+    ) {
       queue.async {
-        guard self.isEnabled else { return }
-        guard self.tracker?.taskId != taskId else { return }
+        self.showLocked(
+          taskId: taskId, metadata: metadata, state: state, bytes: bytes, total: total,
+          mayOpen: true)
+      }
+    }
 
-        let now = Date()
-        let state = self.contentState(
-          for: metadata,
-          progress: 0,
-          bytesDownloaded: 0,
-          totalBytes: 0,
-          speed: 0,
-          state: .downloading
+    /// Shows what a title waits for, in the activity that is there. A wait never opens one.
+    func hold(
+      taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
+      total: Int64
+    ) {
+      queue.async {
+        self.showLocked(
+          taskId: taskId, metadata: metadata, state: state, bytes: bytes, total: total,
+          mayOpen: false)
+      }
+    }
+
+    private func showLocked(
+      taskId: Int, metadata: DownloadActivityMetadata, state: DownloadActivityState, bytes: Int64,
+      total: Int64, mayOpen: Bool
+    ) {
+      guard isEnabled else { return }
+
+      let now = Date()
+      // No projection: iOS would move the bar by itself, with nothing coming in.
+      let content = contentState(
+        for: metadata,
+        progress: Self.fraction(bytes, of: total),
+        bytesDownloaded: bytes,
+        totalBytes: total,
+        speed: 0,
+        state: state
+      )
+      // What a wait says does not get old.
+      let staleDate = state.isWaiting ? nil : now.addingTimeInterval(Self.staleInterval)
+
+      if var tracker, tracker.taskId == taskId {
+        // One that downloads is up to update(), which knows its speed.
+        guard state.isWaiting, state != tracker.state else { return }
+        tracker.state = state
+        tracker.lastBytes = bytes
+        self.tracker = tracker
+        push(activityId: tracker.activityId, state: content, staleDate: staleDate)
+        return
+      }
+
+      func track(_ activityId: String) {
+        tracker = Tracker(
+          activityId: activityId,
+          taskId: taskId,
+          metadata: metadata,
+          state: state,
+          lastPushedAt: now,
+          lastSampleAt: now,
+          lastBytes: bytes,
+          emaSpeed: 0
         )
+      }
 
-        // Rebind a live activity if there is one — ours, or any orphan of our type. This is the
-        // only path that works from the background, which is where queued downloads start.
-        let activities = Activity<DownloadActivityAttributes>.activities
-        self.endingIds.formIntersection(activities.map(\.id))
-        let reusableId = DownloadActivityReuse.pick(
-          from: activities.map { .init(id: $0.id, isLive: Self.isLive($0)) },
-          current: self.tracker?.activityId,
-          ending: self.endingIds
+      // Rebind a live activity if there is one — ours, or any orphan of our type. This is the
+      // only path that works from the background, which is where queued downloads start.
+      let activities = Activity<DownloadActivityAttributes>.activities
+      endingIds.formIntersection(activities.map(\.id))
+      let reusableId = DownloadActivityReuse.pick(
+        from: activities.map { .init(id: $0.id, isLive: Self.isLive($0)) },
+        current: tracker?.activityId,
+        ending: endingIds
+      )
+      if let activityId = reusableId {
+        track(activityId)
+        push(activityId: activityId, state: content, staleDate: staleDate)
+        liveActivityLog.notice("Rebound existing activity to task \(taskId)")
+        return
+      }
+
+      guard mayOpen else { return }
+      guard activitiesAvailable else {
+        liveActivityLog.notice("Activities unavailable; not starting one for task \(taskId)")
+        return
+      }
+
+      do {
+        let activity = try Activity.request(
+          attributes: DownloadActivityAttributes(labels: metadata.labels),
+          content: ActivityContent(state: content, staleDate: staleDate),
+          pushType: nil
         )
-        if let activityId = reusableId {
-          self.tracker = Tracker(
-            activityId: activityId,
-            taskId: taskId,
-            metadata: metadata,
-            lastPushedAt: now,
-            lastSampleAt: now,
-            lastBytes: 0,
-            emaSpeed: 0
-          )
-          self.push(
-            activityId: activityId,
-            state: state,
-            staleDate: now.addingTimeInterval(Self.staleInterval)
-          )
-          liveActivityLog.notice("Rebound existing activity to task \(taskId)")
-          return
-        }
-
-        guard self.activitiesAvailable else {
-          liveActivityLog.notice("Activities unavailable; not starting one for task \(taskId)")
-          return
-        }
-
-        do {
-          let activity = try Activity.request(
-            attributes: DownloadActivityAttributes(labels: metadata.labels),
-            content: ActivityContent(
-              state: state,
-              staleDate: now.addingTimeInterval(Self.staleInterval)
-            ),
-            pushType: nil
-          )
-          self.tracker = Tracker(
-            activityId: activity.id,
-            taskId: taskId,
-            metadata: metadata,
-            lastPushedAt: now,
-            lastSampleAt: now,
-            lastBytes: 0,
-            emaSpeed: 0
-          )
-          liveActivityLog.notice("Requested new activity for task \(taskId)")
-        } catch {
-          // Most commonly ActivityKit refusing a request from the background with no existing
-          // activity to rebind (e.g. the queue was armed while the Lock Screen showed nothing).
-          self.tracker = nil
-          liveActivityLog.error(
-            "Failed to start activity for task \(taskId): \(error.localizedDescription, privacy: .public)"
-          )
-        }
+        track(activity.id)
+        liveActivityLog.notice("Requested new activity for task \(taskId)")
+      } catch {
+        // Most commonly ActivityKit refusing a request from the background with no existing
+        // activity to rebind (e.g. the queue was armed while the Lock Screen showed nothing).
+        tracker = nil
+        liveActivityLog.error(
+          "Failed to start activity for task \(taskId): \(error.localizedDescription, privacy: .public)"
+        )
       }
     }
 
@@ -178,6 +208,14 @@
         guard self.isEnabled, var tracker = self.tracker, tracker.taskId == taskId else { return }
 
         let now = Date()
+        // The first bytes after a wait: shown at once, and the wait does not count in the speed.
+        let isFirst = tracker.state != .downloading
+        if isFirst {
+          tracker.state = .downloading
+          tracker.lastSampleAt = now
+          tracker.lastBytes = bytesWritten
+          tracker.emaSpeed = 0
+        }
         let sampleInterval = now.timeIntervalSince(tracker.lastSampleAt)
 
         // Speed is computed here rather than reusing the JS calculator in
@@ -196,14 +234,12 @@
 
         let effectiveTotal =
           totalBytes > 0 ? totalBytes : tracker.metadata.estimatedTotalBytes
-        let progress =
-          effectiveTotal > 0
-          ? min(max(Double(bytesWritten) / Double(effectiveTotal), 0), 1)
-          : 0
+        let progress = Self.fraction(bytesWritten, of: effectiveTotal)
 
         self.tracker = tracker
 
-        guard now.timeIntervalSince(tracker.lastPushedAt) >= Self.minUpdateInterval else { return }
+        guard isFirst || now.timeIntervalSince(tracker.lastPushedAt) >= Self.minUpdateInterval
+        else { return }
         tracker.lastPushedAt = now
         self.tracker = tracker
 
@@ -256,9 +292,10 @@
       }
     }
 
-    func finish(taskId: Int, state finalState: DownloadActivityState) {
+    /// - Parameter hasNext: whether another title takes over the activity, now or after a wait.
+    func finish(taskId: Int, state finalState: DownloadActivityState, hasNext: Bool) {
       queue.async {
-        guard let tracker = self.tracker, tracker.taskId == taskId else { return }
+        guard var tracker = self.tracker, tracker.taskId == taskId else { return }
 
         let content = self.contentState(
           for: tracker.metadata,
@@ -269,12 +306,14 @@
           state: finalState
         )
 
-        if self.queuedCount > 0 {
-          // More downloads are queued and the app may be backgrounded, where a replacement
+        if hasNext {
+          tracker.state = finalState
+          self.tracker = tracker
+          // More downloads are to come and the app may be backgrounded, where a replacement
           // activity could not be requested. Keep this one alive showing the result; the next
           // download's start() rebinds it moments later.
           liveActivityLog.notice(
-            "Task \(taskId) finished (\(finalState.rawValue, privacy: .public)); keeping activity for \(self.queuedCount) queued download(s)"
+            "Task \(taskId) finished (\(finalState.rawValue, privacy: .public)); keeping activity for the next one"
           )
           self.push(
             activityId: tracker.activityId,
@@ -327,11 +366,11 @@
       }
     }
 
-    func cancel(taskId: Int) {
+    func cancel(taskId: Int, hasNext: Bool) {
       queue.async {
         guard let tracker = self.tracker, tracker.taskId == taskId else { return }
-        // With downloads still queued the activity is kept for rebinding, same as finish().
-        guard self.queuedCount == 0 else { return }
+        // Kept for the next title, same as finish().
+        guard !hasNext else { return }
         self.tracker = nil
         self.end(activityId: tracker.activityId, state: nil, dismissalPolicy: .immediate)
       }
@@ -371,6 +410,7 @@
               activityId: activity.id,
               taskId: match.key,
               metadata: match.value,
+              state: activity.content.state.state,
               // Backdated so the first post-relaunch progress tick pushes immediately instead of
               // waiting out the update throttle.
               lastPushedAt: .distantPast,
@@ -391,6 +431,10 @@
     }
 
     // MARK: - ActivityKit plumbing
+
+    private static func fraction(_ bytes: Int64, of total: Int64) -> Double {
+      total > 0 ? min(max(Double(bytes) / Double(total), 0), 1) : 0
+    }
 
     private static func isLive(_ activity: Activity<DownloadActivityAttributes>) -> Bool {
       switch activity.activityState {
@@ -442,7 +486,7 @@
     private func push(
       activityId: String,
       state: DownloadActivityAttributes.ContentState,
-      staleDate: Date
+      staleDate: Date?
     ) {
       guard
         let activity = Activity<DownloadActivityAttributes>.activities.first(where: {

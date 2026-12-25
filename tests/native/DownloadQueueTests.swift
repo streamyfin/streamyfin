@@ -62,6 +62,9 @@ enum DownloadQueueTests {
         interruptedAgainAndAgain()
         pauses()
         pausesByFile()
+        lockScreen()
+        lockScreenOfAWaitingQueue()
+        lockScreenAtTheEnd()
         try storage()
         print("DownloadQueue checks passed")
     }
@@ -484,6 +487,120 @@ enum DownloadQueueTests {
 
         precondition(queue.pausing(where: { $0.destinationPath == "/d/b" }) == nil)
         precondition(queue.pausing(where: { $0.destinationPath == "/d/a" }) == a && queue[a]!.state == .pausing)
+    }
+
+    /// What the Live Activity says of a title, and whether its bar moves by itself.
+    static func shown(_ queue: DownloadQueue, _ id: UUID) -> DownloadActivityState {
+        queue[id]!.activityState
+    }
+
+    static func lockScreen() {
+        // Asked for. iOS may hold it for minutes, and the first byte is all that tells.
+        var queue = filled(title("a", estimated: 1000))
+        let a = begin(&queue)
+        precondition(shown(queue, a) == .queued)
+        _ = queue.progressed(a, received: 400, expected: 2000)
+        precondition(shown(queue, a) == .downloading && queue[a]!.activityBytes == 400)
+        precondition(queue[a]!.activityTotal == 2000, "the server's size wins over the estimate")
+        precondition(queue.heldTitle == nil)
+
+        // The server is off: the bar stops at what is kept, whoever has the next try.
+        _ = queue.fail(a, .unreachable, keptBytes: 300, now: start)
+        precondition(shown(queue, a) == .waitingServer && queue[a]!.activityBytes == 300)
+        precondition(queue.heldTitle?.id == a && queue[a]!.activityTotal == 2000)
+        begin(&queue)
+        precondition(shown(queue, a) == .waitingServer && queue.heldTitle?.id == a)
+        // Its hour has passed and the app was there to start it: the server may still be off.
+        _ = queue.fail(a, .cut, keptBytes: 300, now: start)
+        begin(&queue, at: start + 1000)
+        precondition(state(queue, a) == .running && shown(queue, a) == .waitingServer)
+        _ = queue.progressed(a, received: 301, expected: 2000)
+        precondition(shown(queue, a) == .downloading)
+
+        // The disk is full, then it has room.
+        _ = queue.fail(a, .noSpace, keptBytes: 301, now: start)
+        precondition(shown(queue, a) == .noSpace && queue.heldTitle?.id == a)
+        begin(&queue, free: 10 * gigabyte)
+        precondition(state(queue, a) == .waiting && shown(queue, a) == .queued)
+        _ = queue.progressed(a, received: 302, expected: 2000)
+        precondition(shown(queue, a) == .downloading)
+
+        // iOS stopped it: nobody waits for a server.
+        _ = queue.interrupt(a, keptBytes: 302, now: start)
+        begin(&queue)
+        precondition(shown(queue, a) == .queued)
+        _ = queue.fail(a, .unreachable, keptBytes: 302, now: start)
+        _ = queue.interrupt(begin(&queue), keptBytes: 302, now: start)
+        precondition(shown(queue, a) == .queued)
+
+        // A conversion has nothing to go on from, and no size but the estimate.
+        queue = filled(title("a", options: conversion, estimated: 1000))
+        let converted = begin(&queue)
+        _ = queue.progressed(converted, received: 400, expected: -1)
+        precondition(queue[converted]!.activityTotal == 1000)
+        _ = queue.fail(converted, .cut, keptBytes: 400, now: start)
+        precondition(queue[converted]!.activityBytes == 0)
+
+        // The wait outlives the process, and so does a queue saved before it was noted.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let saved = try! encoder.encode(queue)
+        let restored = try! JSONDecoder().decode(DownloadQueue.self, from: saved)
+        precondition(shown(restored, converted) == .waitingServer)
+        let older = String(decoding: saved, as: UTF8.self)
+            .replacingOccurrences(of: ",\"waitsForServer\":true", with: "")
+        precondition(!older.contains("waitsForServer"))
+        let former = try! JSONDecoder().decode(DownloadQueue.self, from: Data(older.utf8))
+        precondition(shown(former, converted) == .queued)
+    }
+
+    static func lockScreenOfAWaitingQueue() {
+        // One that runs is what there is to show, not the one that waits behind it.
+        var queue = filled(title("a"), title("b"))
+        for _ in 1...6 { _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start) }
+        let a = queue.entries[0].id
+        precondition(queue.heldTitle?.id == a)
+        let b = begin(&queue)
+        precondition(queue.heldTitle == nil && b != a)
+        queue.remove(b)
+        precondition(queue.heldTitle?.id == a)
+
+        // Nothing starts it without the app: nothing to say on a locked phone.
+        queue = filled(title("a", needsAppHeaders: true, headers: ["X": "1"]))
+        _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start)
+        precondition(queue.heldTitle != nil && queue.hasNext)
+        queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        precondition(queue.heldTitle == nil && !queue.hasNext)
+    }
+
+    static func lockScreenAtTheEnd() {
+        // The activity outlives a title for the next one, in line or in a long wait: iOS lets no
+        // other start with the app closed. With nothing left it has to close.
+        var queue = filled(title("a"), title("b"))
+        let a = begin(&queue)
+        queue.remove(a)
+        precondition(queue.hasNext, "b is in line")
+        let b = begin(&queue)
+        queue.remove(b)
+        precondition(!queue.hasNext, "nothing is left")
+
+        queue = filled(title("a"), title("b"))
+        for _ in 1...6 { _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start) }
+        let away = queue.entries[0].id
+        queue.remove(begin(&queue))
+        precondition(queue.hasNext && queue.heldTitle?.id == away, "a still waits")
+        queue.remove(away)
+        precondition(!queue.hasNext && queue.heldTitle == nil, "a was cancelled")
+
+        // The only title there is does not follow itself: running, or given up.
+        queue = filled(title("a"))
+        let alone = begin(&queue)
+        precondition(!queue.hasNext)
+        _ = queue.fail(alone, .http(404), keptBytes: 0, now: start)
+        precondition(!queue.hasNext)
+        queue = filled(title("a"), title("b"))
+        queue.removeAll()
+        precondition(!queue.hasNext && queue.heldTitle == nil)
     }
 
     static func storage() throws {

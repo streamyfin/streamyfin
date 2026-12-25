@@ -30,7 +30,10 @@ struct DownloadActivityWidget: Widget {
             Text(context.state.title)
               .font(.headline)
               .lineLimit(1)
-            Text(subtitleText(for: context))
+            // The only place for it here, and what a download waits for matters more than its year.
+            Text(
+              context.state.state.isWaiting ? stateText(for: context) : subtitleText(for: context)
+            )
               .font(.caption)
               .foregroundStyle(.secondary)
               .lineLimit(1)
@@ -72,10 +75,12 @@ private struct LockScreenView: View {
             .font(.headline)
             .lineLimit(1)
           Spacer(minLength: 8)
-          Text(context.attributes.label(for: context.state.state))
+          Text(stateText(for: context))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(context.state.state == .failed ? .red : .secondary)
             .lineLimit(1)
+            // A long title is cut before what the download waits for.
+            .layoutPriority(1)
         }
 
         Text(subtitleText(for: context))
@@ -112,8 +117,10 @@ private struct ProgressBar: View {
   var body: some View {
     // The timer-driven bar is one of the two primitives iOS animates while the app is suspended —
     // it keeps advancing toward the projected completion with no process running. Without a
-    // projection (no speed sample yet, or a terminal state) fall back to the measured bar.
-    if let interval = projectionInterval(for: context) {
+    // projection (no speed sample yet, a wait, or a terminal state) fall back to the measured bar.
+    if let interval = context.state.state.movingBar(
+      from: context.state.progressBarStartDate, to: context.state.projectedEndDate)
+    {
       ProgressView(timerInterval: interval, countsDown: false) {
         EmptyView()
       } currentValueLabel: {
@@ -122,7 +129,7 @@ private struct ProgressBar: View {
       .progressViewStyle(.linear)
       .tint(progressTint(for: context))
     } else {
-      ProgressView(value: displayProgress(for: context))
+      ProgressView(value: context.state.state.barProgress(context.state.progress))
         .progressViewStyle(.linear)
         .tint(progressTint(for: context))
     }
@@ -133,7 +140,7 @@ private struct PercentLabel: View {
   let context: ActivityViewContext<DownloadActivityAttributes>
 
   var body: some View {
-    if context.state.state == .downloading {
+    if isUnfinished(context) {
       HStack(spacing: 3) {
         if isProgressStale(context) {
           Image(systemName: "clock.arrow.circlepath")
@@ -232,42 +239,28 @@ private func progressTint(for context: ActivityViewContext<DownloadActivityAttri
   return isProgressStale(context) ? brandTint.opacity(0.4) : brandTint
 }
 
-/// Interval driving the self-advancing bar and countdown, when the last update carried a
-/// completion projection. Once the end passes, the pair parks at full / 0:00 — the stale
-/// treatment is what keeps that from looking confident.
-private func projectionInterval(
-  for context: ActivityViewContext<DownloadActivityAttributes>
-) -> ClosedRange<Date>? {
-  guard context.state.state == .downloading,
-    let start = context.state.progressBarStartDate,
-    let end = context.state.projectedEndDate,
-    end > start
-  else { return nil }
-  return start...end
-}
-
 private func leadingSymbol(for context: ActivityViewContext<DownloadActivityAttributes>) -> String {
   isProgressStale(context)
     ? "clock.arrow.circlepath"
     : compactSymbol(for: context.state.state)
 }
 
-private func displayProgress(for context: ActivityViewContext<DownloadActivityAttributes>) -> Double
-{
-  switch context.state.state {
-  case .completed: return 1
-  case .queued: return 0
-  default: return min(max(context.state.progress, 0), 1)
-  }
+private func stateText(for context: ActivityViewContext<DownloadActivityAttributes>) -> String {
+  context.attributes.label(for: context.state.state)
+}
+
+/// A download that runs, or waits for something: how far it is means something in both.
+private func isUnfinished(_ context: ActivityViewContext<DownloadActivityAttributes>) -> Bool {
+  context.state.state == .downloading || context.state.state.isWaiting
 }
 
 private func percentText(for context: ActivityViewContext<DownloadActivityAttributes>) -> String {
-  "\(Int((displayProgress(for: context) * 100).rounded()))%"
+  "\(Int((context.state.state.barProgress(context.state.progress) * 100).rounded()))%"
 }
 
 private func subtitleText(for context: ActivityViewContext<DownloadActivityAttributes>) -> String {
   let subtitle = context.state.subtitle
-  guard context.state.queuedCount > 0, context.state.state == .downloading else { return subtitle }
+  guard context.state.queuedCount > 0, isUnfinished(context) else { return subtitle }
   let queued = "+\(context.state.queuedCount)"
   return subtitle.isEmpty ? queued : "\(subtitle) · \(queued)"
 }
@@ -296,7 +289,7 @@ private func compactSymbol(for state: DownloadActivityState) -> String {
   switch state {
   case .completed: return "checkmark.circle.fill"
   case .failed: return "exclamationmark.triangle.fill"
-  case .queued: return "clock"
+  case .queued, .waitingServer, .noSpace: return "clock"
   case .downloading: return "arrow.down.circle.fill"
   }
 }

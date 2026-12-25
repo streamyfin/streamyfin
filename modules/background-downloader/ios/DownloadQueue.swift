@@ -76,6 +76,9 @@ struct DownloadEntry: Codable {
   fileprivate(set) var retryAt: Date?
   /// The free space to wait for, after the disk was full, and not before `retryAt`.
   fileprivate(set) var roomNeeded: Int64?
+  /// The server did not answer, or cut the transfer, and nothing has come in since. Optional, to
+  /// read a queue saved before this was noted.
+  fileprivate var waitsForServer: Bool?
   fileprivate(set) var restarted = false
   /// Times iOS stopped the title since a byte last came in.
   fileprivate var interruptions = 0
@@ -85,7 +88,7 @@ struct DownloadEntry: Codable {
   private enum CodingKeys: String, CodingKey {
     case id, url, destinationPath, metadata, options, needsAppHeaders, createdAt, state, taskId,
       attempt, unnamedTaskId, keptBytes, reachedBytes, attempts, tries, retryAt, roomNeeded,
-      restarted, interruptions, receivedBytes, expectedBytes
+      waitsForServer, restarted, interruptions, receivedBytes, expectedBytes
   }
 
   init(
@@ -110,6 +113,21 @@ struct DownloadEntry: Codable {
     case .waiting: return hasTransfer || isReady ? "waiting" : "queued"
     case .queued: return "queued"
     }
+  }
+
+  /// What the Live Activity says of the title.
+  var activityState: DownloadActivityState {
+    if roomNeeded != nil { return .noSpace }
+    if waitsForServer == true { return .waitingServer }
+    // iOS can hold a transfer for minutes, and does not say so: only a byte proves that it runs.
+    // The one place that decides it.
+    return state == .running && receivedBytes > 0 ? .downloading : .queued
+  }
+  /// Where its bar stands: what is kept, during a wait.
+  var activityBytes: Int64 { activityState == .downloading ? receivedBytes : keptBytes }
+  /// 0 when nothing tells the size.
+  var activityTotal: Int64 {
+    expectedBytes > 0 ? expectedBytes : metadata?.estimatedTotalBytes ?? 0
   }
 
   var hasTransfer: Bool { attempt != nil || unnamedTaskId != nil }
@@ -164,6 +182,26 @@ struct DownloadQueue: Codable {
   /// The titles that start by themselves after this one.
   var queuedCount: Int { entries.filter { $0.state == .queued && $0.isReady }.count }
 
+  /// The title that waits while nothing runs, for the Live Activity to say what for.
+  var heldTitle: DownloadEntry? {
+    guard !entries.contains(where: { $0.state == .running || $0.state == .pausing })
+    else { return nil }
+    let waiting = entries.filter { $0.state == .waiting }
+    return waiting.first(where: \.hasTransfer) ?? waiting.first(where: \.isReady)
+  }
+
+  /// Whether a title that does not run yet will by itself. The Live Activity is kept for it: with
+  /// the app closed, iOS does not let another one start.
+  var hasNext: Bool {
+    entries.contains { entry in
+      switch entry.state {
+      case .running, .pausing: return false
+      case .queued: return entry.isReady
+      case .waiting: return entry.hasTransfer || entry.isReady
+      }
+    }
+  }
+
   /// Nothing is moving, and nothing will without the app, room on the disk or a server that has
   /// been away for a while.
   var isIdle: Bool {
@@ -203,6 +241,7 @@ struct DownloadQueue: Codable {
       if entries[known].isOutdated(by: entry) {
         // What it had kept went to the transfer, and belongs to the former request.
         entries[known].forgetTransfer()
+        entries[known].waitsForServer = nil
         entries[known].state = .queued
         entries[known].keptBytes = 0
         entries[known].reachedBytes = 0
@@ -350,6 +389,7 @@ struct DownloadQueue: Codable {
       entry.receivedBytes = received
       entry.expectedBytes = expected
       entry.interruptions = 0
+      entry.waitsForServer = nil
       guard entry.state == .waiting else { return }
       entry.state = .running
       entry.retryAt = nil
@@ -371,6 +411,7 @@ struct DownloadQueue: Codable {
     update(id) { entry in
       entry.forgetTransfer()
       entry.note(keptBytes: keptBytes)
+      entry.waitsForServer = nil
       entry.interruptions += 1
       if entry.interruptions == 1 { entry.state = .queued } else { entry.wait(from: now) }
     }
@@ -392,6 +433,7 @@ struct DownloadQueue: Codable {
     update(id) { entry in
       entry.forgetTransfer()
       entry.note(keptBytes: kept)
+      entry.waitsForServer = nil
     }
 
     let rule = FailureRule(failure)
@@ -400,6 +442,7 @@ struct DownloadQueue: Codable {
       if rule == .count, self[id]!.attempts >= options.retryLimit { break }
       update(id) { entry in
         entry.wait(from: now)
+        entry.waitsForServer = true
         if rule == .count { entry.attempts += 1 }
       }
       return .retrying(self[id]!)
