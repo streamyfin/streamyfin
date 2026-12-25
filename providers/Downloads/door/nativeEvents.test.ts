@@ -13,10 +13,10 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import { storage } from "@/utils/mmkv";
 import { canRetry } from "../engine/transitions";
 import type { TransferFailure } from "../engine/types";
-import { savePendingDownload } from "../pendingDownloads";
 import { getRecord, listRecords, resetStoreCache } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { cancelDownload } from "./door";

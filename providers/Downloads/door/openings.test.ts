@@ -12,6 +12,7 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import {
   appStateRemovalCount,
   emitAppState,
@@ -22,7 +23,6 @@ import { AudioTranscodeMode, settingsAtom } from "@/utils/atoms/settings";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
-import { savePendingDownload } from "../pendingDownloads";
 import { getRecord, resetStoreCache } from "../store/store";
 import { currentDoorContext, watchOpenings } from "./openings";
 import type { Settled } from "./reconcile";

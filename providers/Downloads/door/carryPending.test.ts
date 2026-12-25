@@ -17,14 +17,11 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { removeDownloadedItem } from "../database";
-import {
-  getPendingDownload,
-  type PendingDownload,
-  savePendingDownload,
-} from "../pendingDownloads";
+import { getPendingDownload, type PendingDownload } from "../pendingDownloads";
 import { FILE_MISSING_ERROR } from "../store/downloadedItem";
 import {
   getRecord,

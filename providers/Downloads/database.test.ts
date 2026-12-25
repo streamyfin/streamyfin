@@ -10,6 +10,7 @@ import type { DownloadedItem } from "./types";
 // The database caches what it parsed in module state, so every test loads it, and the store
 // it reads, from a fresh module registry.
 let database: typeof import("./database");
+let addDownloadedItem: typeof import("@/test-utils/downloadedItems").addDownloadedItem;
 let storage: typeof import("@/utils/mmkv").storage;
 
 const oldDocuments =
@@ -40,6 +41,7 @@ const downloadedBefore = (documents: string): DownloadedItem =>
 beforeEach(() => {
   jest.resetModules();
   database = require("./database");
+  ({ addDownloadedItem } = require("@/test-utils/downloadedItems"));
   storage = require("@/utils/mmkv").storage;
 });
 
@@ -122,7 +124,7 @@ it("plays from the current container while the storage refuses the carry-over", 
 // A download started before the update and finished after it is added with the paths it was
 // started with.
 it("stores a download added with old container paths under the current one", () => {
-  database.addDownloadedItem(downloadedBefore(oldDocuments));
+  addDownloadedItem(downloadedBefore(oldDocuments));
   const item = database.getDownloadedItemById("movie-1");
   expect(item?.videoFilePath).toBe(`${mockDocuments}some_movie_1999.mp4`);
   expect(item?.trickPlayData?.path).toBe(
@@ -203,7 +205,7 @@ it("adds an episode to a stored database that lacks its series", () => {
     },
   } as unknown as DownloadedItem;
 
-  database.addDownloadedItem(episode);
+  addDownloadedItem(episode);
   expect(database.getDownloadedItemById("episode-1")).toBeDefined();
   expect(database.removeDownloadedItem("movie-1")).toBeDefined();
 });
@@ -267,8 +269,8 @@ it("does not keep an update the full disk refused for the next save to write", (
     }) as unknown as DownloadedItem;
   const position = (id: string) =>
     database.getDownloadedItemById(id)?.item.UserData?.PlaybackPositionTicks;
-  database.addDownloadedItem(watchedTo("movie-1", 10));
-  database.addDownloadedItem(watchedTo("movie-2", 10));
+  addDownloadedItem(watchedTo("movie-1", 10));
+  addDownloadedItem(watchedTo("movie-2", 10));
   const disk = fillDisk();
   expect(() =>
     database.updateDownloadedItem("movie-1", watchedTo("movie-1", 20)),
@@ -350,7 +352,7 @@ describe("an original-file download whose embedded subtitles were labelled burne
 
   // A download started before the update and finished after it is added, not read back.
   it("reads a download that finishes after the update the same way", () => {
-    database.addDownloadedItem(
+    addDownloadedItem(
       download({ subtitleStreamIndex: 3, isTranscoded: false }),
     );
     expect(deliveryMethods()).toEqual(["Embed", "Encode", "Embed"]);
@@ -367,7 +369,7 @@ describe("an original-file download whose embedded subtitles were labelled burne
   it("keeps the subtitle files of a transcode that came with a length", () => {
     const item = download({ subtitleStreamIndex: 3, isTranscoded: false });
     item.mediaSource.TranscodingUrl = "/videos/movie-1/stream.mp4";
-    database.addDownloadedItem(item);
+    addDownloadedItem(item);
     expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
     expect(textSubtitleFile()).toBe(keptFile);
   });

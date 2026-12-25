@@ -1,7 +1,7 @@
+import { addDownloadedItem } from "@/test-utils/downloadedItems";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import {
-  addDownloadedItem,
   clearAllDownloadedItems,
   getAllDownloadedItems,
   removeDownloadedItem,

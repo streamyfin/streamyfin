@@ -27,8 +27,9 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import { storage } from "@/utils/mmkv";
-import { type PendingDownload, savePendingDownload } from "../pendingDownloads";
+import type { PendingDownload } from "../pendingDownloads";
 import {
   deleteRequest,
   getRecord,

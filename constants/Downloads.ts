@@ -79,6 +79,8 @@ export const DOWNLOAD_STORE_INDEX_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}index`;
 // The single JSON every finished download was kept in before the store. It is read to carry them
 // over, and never written: it stays as the backup.
 export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
+// The downloads that version had in flight. They are only read and removed since.
+export const LEGACY_PENDING_DOWNLOADS_KEY = "downloads.pending.v1.json";
 // Set once the finished videos of that JSON are all in the store. One key per source: the pending
 // downloads and the audio index are carried over on their own, each when the store starts to serve
 // them.

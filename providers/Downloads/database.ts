@@ -26,7 +26,7 @@ import {
   putRequest,
   storeVersion,
 } from "./store/store";
-import type { DownloadRecord, DownloadRequest } from "./store/types";
+import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem } from "./types";
 
 let settled: Set<string> | null = null;
@@ -205,24 +205,11 @@ function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
 }
 
 /**
- * Adds a finished download and returns those it replaces, whose files are for the caller to
- * delete. One the storage refused to remove is among them but stays listed: its files stay too.
+ * Lists a download whose transfer has ended and returns those it replaces, whose files are for the
+ * caller to delete. One the storage refused to remove is among them but stays listed: its files
+ * stay too. Throws when the storage refuses the new one, with nothing replaced.
  */
-export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
-  const itemId = download.item.Id;
-  if (!itemId) return [];
-  const { record, request } = toRecord(download, itemId, Date.now());
-  return addFinishedRecord(record, request);
-}
-
-/**
- * The same for a record that was in the store while its transfer ran: who wants it and when it was
- * asked for stay. Throws when the storage refuses it, with nothing replaced.
- */
-export function addFinishedRecord(
-  record: DownloadRecord,
-  request?: DownloadRequest,
-): DownloadedItem[] {
+export function addFinishedRecord(record: DownloadRecord): DownloadedItem[] {
   const isComplete = ensureCarriedOver();
   // Another version still on its way takes this one's place when it finishes, not before.
   const replaced = listRecords().filter(
@@ -230,7 +217,6 @@ export function addFinishedRecord(
       old.id === record.id || (isFinished(old) && isReplacedBy(old, record)),
   );
   const outdated = [...replaced];
-  if (request) putRequest(request);
   putRecord(record);
   if (!isComplete) {
     // The previous database can still hold the episode this one replaces, carried over or not.

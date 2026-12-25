@@ -6,7 +6,7 @@ import {
 } from "@/constants/Downloads";
 import { storage } from "@/utils/mmkv";
 import { getAllDownloadedItems, getDownloadedItemById } from "./database";
-import { getPendingDownloads, type PendingDownload } from "./pendingDownloads";
+import { getPendingDownloads } from "./pendingDownloads";
 import { isFinished } from "./store/downloadedItem";
 import { listRecords } from "./store/store";
 import type { DownloadRecord } from "./store/types";
@@ -193,6 +193,10 @@ function deleteVideoAndPartials(name: string): void {
 /**
  * Deletes everything a record has on disk, finished or not. Never throws: what is left of a
  * removal has to go on. Files another download uses are left alone.
+ *
+ * One that never finished has files too: its subtitles and trickplay sheets are written before
+ * native gets the video, and Android stages that in `<name>.part`, which native cannot remove when
+ * the process is killed on the way.
  */
 export function deleteRecordFiles(record: DownloadRecord): void {
   try {
@@ -225,38 +229,6 @@ export function deleteRecordVideo(record: DownloadRecord): void {
     if (video && !usedElsewhere.has(video)) deleteVideoAndPartials(video);
   } catch (error) {
     console.error("[DELETE] Failed to delete the video of a download:", error);
-  }
-}
-
-/** What the cleanup needs of a pending record. A start knows it before it saves one. */
-type AbandonedDownload = Pick<
-  PendingDownload,
-  "itemId" | "mediaSource" | "videoFileName"
->;
-
-/**
- * Delete what an abandoned download left on disk.
- *
- * Subtitles and trickplay sheets are written before the video is handed to native, so a download
- * that is cancelled or fails has already put them in Documents. The video itself is staged
- * elsewhere until it is complete: iOS keeps it in a system temp file, Android in
- * `<name>.part`, which native removes on cancel and on error but cannot remove when the process
- * is killed mid-transfer.
- *
- * Best effort, never throws: this runs on failure paths where a throw would skip the error
- * handling that follows it. Files another download uses are left alone.
- */
-export function deletePendingDownloadFiles(download: AbandonedDownload): void {
-  try {
-    const names = ownedNames(download);
-    const usedElsewhere = namesUsedByOthers({ pending: download.itemId });
-
-    if (names.video && !usedElsewhere.has(names.video)) {
-      deleteVideoAndPartials(names.video);
-    }
-    deleteSidecars(names, usedElsewhere);
-  } catch (error) {
-    console.error("[DELETE] Failed to clean up an abandoned download:", error);
   }
 }
 

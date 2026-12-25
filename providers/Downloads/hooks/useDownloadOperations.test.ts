@@ -12,6 +12,7 @@ import {
 } from "@/constants/Downloads";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { given } from "@/test-utils/downloadDoor";
+import { addDownloadedItem } from "@/test-utils/downloadedItems";
 import {
   addFinished,
   findOnItsWay,
@@ -68,7 +69,6 @@ import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { isCancelledTransfer } from "../cancelledTransfers";
 import {
-  addDownloadedItem,
   clearAllDownloadedItems,
   getAllDownloadedItems,
   getDownloadedItemById,

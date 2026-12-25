@@ -4,24 +4,17 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { File, Paths } from "expo-file-system";
 import type { Bitrate } from "@/components/BitrateSelector";
+import { LEGACY_PENDING_DOWNLOADS_KEY } from "@/constants/Downloads";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { addDownloadedItem } from "./database";
 import type { DownloadRecord } from "./store/types";
-import type { DownloadedItem, MediaTimeSegment, TrickPlayData } from "./types";
+import type { MediaTimeSegment, TrickPlayData } from "./types";
 import { isPlainFileName } from "./utils";
 
 /**
- * Persisted record of an in-flight download, written at enqueue time and removed on completion.
- *
- * This is what lets a download survive the death of the JS runtime. The native layer keeps
- * transferring after the app is killed and moves the file into place on relaunch, but the
- * downloads database entry used to be assembled from in-memory React state — so a download that
- * finished while JS was dead produced a file on disk the app never learned about. Everything the
- * final `DownloadedItem` needs is known at enqueue time except the file size, which is read from
- * the file itself; persisting it here makes completion bookkeeping possible at any later point,
- * including a cold start (see `useDownloadReconciliation`).
+ * What a version before the store kept of a download in flight. It is only read, to carry the
+ * download over into the store (`door/carryPending.ts`), and removed once the title is over.
  */
 export interface PendingDownload {
   /** Jellyfin item id; the record key, and how native events are correlated back. */
@@ -58,14 +51,12 @@ export interface PendingDownload {
   activityMetadata?: DownloadActivityMetadata;
 }
 
-const PENDING_DOWNLOADS_KEY = "downloads.pending.v1.json";
-
 // readAll runs on every accessor call, so report corruption only once per
 // session instead of flooding the log and Sentry.
 let reportedCorruptStore = false;
 
 function readAll(): Record<string, PendingDownload> {
-  const raw = storage.getString(PENDING_DOWNLOADS_KEY);
+  const raw = storage.getString(LEGACY_PENDING_DOWNLOADS_KEY);
   if (!raw) return {};
   try {
     return JSON.parse(raw) as Record<string, PendingDownload>;
@@ -81,7 +72,7 @@ function readAll(): Record<string, PendingDownload> {
 }
 
 function writeAll(records: Record<string, PendingDownload>): void {
-  storage.set(PENDING_DOWNLOADS_KEY, JSON.stringify(records));
+  storage.set(LEGACY_PENDING_DOWNLOADS_KEY, JSON.stringify(records));
 }
 
 export function getPendingDownloads(): PendingDownload[] {
@@ -94,24 +85,7 @@ export function getPendingDownload(
   return readAll()[itemId];
 }
 
-export function savePendingDownload(record: PendingDownload): void {
-  const records = readAll();
-  records[record.itemId] = record;
-  writeAll(records);
-}
-
-export function updatePendingDownload(
-  itemId: string,
-  patch: Partial<PendingDownload>,
-): void {
-  const records = readAll();
-  const existing = records[itemId];
-  if (!existing) return;
-  records[itemId] = { ...existing, ...patch };
-  writeAll(records);
-}
-
-export function removePendingDownload(itemId: string): void {
+function removePendingDownload(itemId: string): void {
   const records = readAll();
   if (!(itemId in records)) return;
   delete records[itemId];
@@ -144,55 +118,4 @@ export function pendingDownloadFileUri(record: PendingDownload): string {
     throw new Error("Pending download has an unsafe video file name");
   }
   return new File(Paths.document, record.videoFileName).uri;
-}
-
-/**
- * Whether a native transfer to `filePath` is the one `record` waits for. The item id alone does
- * not tell: one version of an item can be cancelled and another started before native has let go
- * of the first. Only the name counts, since an update can move the iOS container.
- */
-export function isTransferOf(
-  record: PendingDownload,
-  filePath: string,
-): boolean {
-  return filePath.split("/").pop() === record.videoFileName;
-}
-
-/**
- * Turns a pending record into a permanent downloads-database entry and removes the record.
- *
- * `isTranscoded` can be passed when the live progress events already told us (no Content-Length);
- * after a relaunch that signal is gone and the presence of a TranscodingUrl is the fallback.
- *
- * Returns the downloads it took the place of in the database. Their files are still on disk:
- * `finishDownload` removes them.
- */
-export function finalizePendingDownload(
-  record: PendingDownload,
-  videoFileSize: number,
-  isTranscoded?: boolean,
-): DownloadedItem[] {
-  const downloadedItem: DownloadedItem = {
-    item: record.item,
-    mediaSource: record.mediaSource,
-    videoFilePath: pendingDownloadFileUri(record),
-    videoFileSize,
-    videoFileName: record.videoFileName,
-    trickPlayData: record.trickPlayData,
-    introSegments: record.introSegments,
-    creditSegments: record.creditSegments,
-    recapSegments: record.recapSegments,
-    commercialSegments: record.commercialSegments,
-    previewSegments: record.previewSegments,
-    userData: {
-      audioStreamIndex: record.audioStreamIndex ?? 0,
-      subtitleStreamIndex: record.subtitleStreamIndex ?? -1,
-      isTranscoded: isTranscoded ?? !!record.mediaSource.TranscodingUrl,
-    },
-  };
-
-  const replaced = addDownloadedItem(downloadedItem);
-  removePendingDownload(record.itemId);
-
-  return replaced;
 }

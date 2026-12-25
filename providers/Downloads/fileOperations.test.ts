@@ -1,5 +1,8 @@
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
+import { clearMmkv } from "@/test-utils/mmkv";
 import type { PendingDownload } from "./pendingDownloads";
+import { putRecord, resetStoreCache } from "./store/store";
+import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem } from "./types";
 
 // Downloads and pending records the cleanup must leave alone.
@@ -19,7 +22,7 @@ jest.mock("./pendingDownloads", () => ({
 
 import {
   deleteAllAssociatedFiles,
-  deletePendingDownloadFiles,
+  deleteRecordFiles,
   deleteUnclaimedVideo,
 } from "./fileOperations";
 
@@ -75,6 +78,39 @@ function makeRecord(overrides: Partial<PendingDownload> = {}): PendingDownload {
   } as PendingDownload;
 }
 
+/** The same download as the store has it while its transfer runs. */
+function onItsWay(overrides?: Partial<PendingDownload>): DownloadRecord {
+  const { itemId, item, mediaSource, videoFileName } = makeRecord(overrides);
+  return {
+    id: `${itemId}.src`,
+    itemId,
+    mediaSourceId: "src",
+    state: "running",
+    files: [
+      {
+        role: "media",
+        location: "internal",
+        relativePath: videoFileName,
+        extension: "mp4",
+        sizeBytes: 0,
+      },
+    ],
+    attempts: 0,
+    wantedBy: [`episode:${itemId}`],
+    media: {
+      item,
+      mediaSource,
+      userData: {
+        audioStreamIndex: 0,
+        subtitleStreamIndex: -1,
+        isTranscoded: false,
+      },
+    },
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
 function makeDownloaded(
   overrides: Partial<DownloadedItem> = {},
 ): DownloadedItem {
@@ -96,6 +132,8 @@ function makeDownloaded(
 }
 
 beforeEach(() => {
+  clearMmkv();
+  resetStoreCache();
   fakeFiles.clear();
   mockDownloaded = [];
   mockPending = [];
@@ -106,13 +144,16 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-describe("deletePendingDownloadFiles", () => {
+describe("deleteRecordFiles", () => {
   // Cancelling a download dropped the pending record but left everything the enqueue step had
   // already written.
   it("removes the subtitles and the trickplay folder of a cancelled download", () => {
     fakeFiles.add(...SIDECARS);
+    const record = onItsWay();
+    // Still in the store: the record goes after its files.
+    putRecord(record);
 
-    deletePendingDownloadFiles(makeRecord());
+    deleteRecordFiles(record);
 
     expect(fakeFiles.remaining()).toEqual([]);
   });
@@ -122,7 +163,7 @@ describe("deletePendingDownloadFiles", () => {
   it("removes the staging file a killed Android transfer left behind", () => {
     fakeFiles.add(`${VIDEO}.part`);
 
-    deletePendingDownloadFiles(makeRecord());
+    deleteRecordFiles(onItsWay());
 
     expect(fakeFiles.deleted()).toEqual([`${VIDEO}.part`]);
   });
@@ -130,7 +171,7 @@ describe("deletePendingDownloadFiles", () => {
   it("removes a video that landed at its final path", () => {
     fakeFiles.add(VIDEO);
 
-    deletePendingDownloadFiles(makeRecord());
+    deleteRecordFiles(onItsWay());
 
     expect(fakeFiles.deleted()).toEqual([VIDEO]);
   });
@@ -141,8 +182,8 @@ describe("deletePendingDownloadFiles", () => {
   it("removes the partial file of a subtitle whose download failed", () => {
     fakeFiles.add(SUBTITLE_2);
 
-    deletePendingDownloadFiles(
-      makeRecord({
+    deleteRecordFiles(
+      onItsWay({
         mediaSource: {
           MediaStreams: [
             {
@@ -162,17 +203,14 @@ describe("deletePendingDownloadFiles", () => {
 
   it("cleans up after a start that failed before the record was saved", () => {
     fakeFiles.add(...SIDECARS);
-    const { itemId, mediaSource, videoFileName } = makeRecord();
 
-    deletePendingDownloadFiles({ itemId, mediaSource, videoFileName });
+    deleteRecordFiles(onItsWay());
 
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
   it("does nothing when nothing was written", () => {
-    deletePendingDownloadFiles(
-      makeRecord({ mediaSource: {}, trickPlayData: undefined }),
-    );
+    deleteRecordFiles(onItsWay({ mediaSource: {}, trickPlayData: undefined }));
 
     expect(fakeFiles.deleted()).toEqual([]);
   });
@@ -184,7 +222,7 @@ describe("deletePendingDownloadFiles", () => {
       fakeFiles.add(SUBTITLE_2, TRICKPLAY);
       fakeFiles.lock(SUBTITLE_2);
 
-      expect(() => deletePendingDownloadFiles(makeRecord())).not.toThrow();
+      expect(() => deleteRecordFiles(onItsWay())).not.toThrow();
       expect(fakeFiles.deleted()).toEqual([TRICKPLAY]);
     });
 
@@ -193,7 +231,7 @@ describe("deletePendingDownloadFiles", () => {
       fakeFiles.add(...SIDECARS);
       mockDatabaseError = new SyntaxError("Unexpected end of JSON input");
 
-      expect(() => deletePendingDownloadFiles(makeRecord())).not.toThrow();
+      expect(() => deleteRecordFiles(onItsWay())).not.toThrow();
       expect(fakeFiles.deleted()).toEqual([]);
     });
   });
@@ -213,8 +251,8 @@ describe("deletePendingDownloadFiles", () => {
         `${DOCUMENTS}/..`,
       );
 
-      deletePendingDownloadFiles(
-        makeRecord({
+      deleteRecordFiles(
+        onItsWay({
           mediaSource: {
             MediaStreams: [
               {
@@ -241,8 +279,8 @@ describe("deletePendingDownloadFiles", () => {
         `${DOCUMENTS}/show_s01e01_subtitle_2.srt/../../../Library/x`,
       );
 
-      deletePendingDownloadFiles(
-        makeRecord({
+      deleteRecordFiles(
+        onItsWay({
           mediaSource: {
             MediaStreams: [
               {
@@ -276,7 +314,7 @@ describe("deletePendingDownloadFiles", () => {
         `${DOCUMENTS}/sub/dir_trickplay`,
       );
 
-      deletePendingDownloadFiles(makeRecord({ videoFileName }));
+      deleteRecordFiles(onItsWay({ videoFileName }));
 
       expect(fakeFiles.deleted()).toEqual([]);
     });
@@ -293,7 +331,7 @@ describe("deletePendingDownloadFiles", () => {
       fakeFiles.add(...everyFile);
       mockDownloaded = [makeDownloaded({ item: sameNames })];
 
-      deletePendingDownloadFiles(makeRecord());
+      deleteRecordFiles(onItsWay());
 
       expect(fakeFiles.deleted()).toEqual([]);
     });
@@ -305,7 +343,7 @@ describe("deletePendingDownloadFiles", () => {
         makeDownloaded({ item: sameNames, videoFileName: undefined }),
       ];
 
-      deletePendingDownloadFiles(makeRecord());
+      deleteRecordFiles(onItsWay());
 
       expect(fakeFiles.deleted()).toEqual([]);
     });
@@ -314,7 +352,7 @@ describe("deletePendingDownloadFiles", () => {
       fakeFiles.add(...everyFile);
       mockPending = [makeRecord({ itemId: "item-2", item: sameNames })];
 
-      deletePendingDownloadFiles(makeRecord());
+      deleteRecordFiles(onItsWay());
 
       expect(fakeFiles.deleted()).toEqual([]);
     });
@@ -323,7 +361,7 @@ describe("deletePendingDownloadFiles", () => {
       fakeFiles.add(...everyFile);
       mockDownloaded = [makeDownloaded()];
 
-      deletePendingDownloadFiles(makeRecord());
+      deleteRecordFiles(onItsWay());
 
       expect(fakeFiles.deleted()).toEqual([]);
     });
@@ -332,7 +370,7 @@ describe("deletePendingDownloadFiles", () => {
       fakeFiles.add(...SIDECARS);
       mockPending = [makeRecord()];
 
-      deletePendingDownloadFiles(makeRecord());
+      deleteRecordFiles(onItsWay());
 
       expect(fakeFiles.remaining()).toEqual([]);
     });

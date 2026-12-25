@@ -1,4 +1,3 @@
-import { addDownloadedItem } from "@/providers/Downloads/database";
 import { isOnItsWay } from "@/providers/Downloads/door/processes";
 import {
   getTransfer,
@@ -17,6 +16,7 @@ import {
   putRequest,
 } from "@/providers/Downloads/store/store";
 import type { DownloadedItem } from "@/providers/Downloads/types";
+import { addDownloadedItem } from "./downloadedItems";
 
 /** A download in one piece, for the specs of the hooks. The store keeps it in three. */
 export type AskedDownload = PendingDownload;
