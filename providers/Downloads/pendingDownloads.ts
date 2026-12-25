@@ -14,7 +14,8 @@ import { isPlainFileName } from "./utils";
 
 /**
  * What a version before the store kept of a download in flight. It is only read, to carry the
- * download over into the store (`door/carryPending.ts`), and removed once the title is over.
+ * download over into the store (`door/carryPending.ts`). A finished title stays in it, so that going
+ * back to that version finds its file; one the user gives up leaves it.
  */
 export interface PendingDownload {
   /** Jellyfin item id; the record key, and how native events are correlated back. */
