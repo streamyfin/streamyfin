@@ -66,7 +66,7 @@ export const TVSettingsRow: React.FC<TVSettingsRowProps> = ({
             <Ionicons
               name='chevron-forward'
               size={scaleSize(20)}
-              color='#6B7280'
+              color={Colors.foregroundDisabled}
             />
           )}
         </View>

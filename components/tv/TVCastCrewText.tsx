@@ -46,7 +46,7 @@ export const TVCastCrewText: React.FC<TVCastCrewTextProps> = React.memo(
 
     const labelStyle = {
       fontSize: typography.callout,
-      color: "#6B7280",
+      color: Colors.foregroundMuted,
       textTransform: "uppercase",
       letterSpacing: 1,
       marginBottom: scaleSize(4),

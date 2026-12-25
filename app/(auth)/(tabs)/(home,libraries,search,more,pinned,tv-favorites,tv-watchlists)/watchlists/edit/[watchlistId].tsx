@@ -145,7 +145,7 @@ export default function EditWatchlistScreen() {
             value={name}
             onChangeText={setName}
             placeholder={t("watchlists.name_placeholder")}
-            placeholderTextColor='#6b7280'
+            placeholderTextColor={Colors.foregroundDisabled}
             className='bg-surface-raised text-foreground px-4 py-3 rounded-lg text-base'
           />
         </View>
@@ -159,7 +159,7 @@ export default function EditWatchlistScreen() {
             value={description}
             onChangeText={setDescription}
             placeholder={t("watchlists.description_placeholder")}
-            placeholderTextColor='#6b7280'
+            placeholderTextColor={Colors.foregroundDisabled}
             className='bg-surface-raised text-foreground px-4 py-3 rounded-lg text-base'
             multiline
             numberOfLines={3}

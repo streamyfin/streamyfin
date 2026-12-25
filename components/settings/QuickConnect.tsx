@@ -155,7 +155,11 @@ export const QuickConnect: React.FC = () => {
         <Text numberOfLines={1} className='flex-1 mr-2'>
           {targetUser?.Name}
         </Text>
-        <Ionicons name='chevron-expand-sharp' size={18} color='#5A5960' />
+        <Ionicons
+          name='chevron-expand-sharp'
+          size={18}
+          color={Colors.foregroundDisabled}
+        />
       </View>
     ),
     [targetUser?.Name],

@@ -116,7 +116,7 @@ export const TVSettingsOptionButton = React.forwardRef<
             <Ionicons
               name='chevron-forward'
               size={scaleSize(20)}
-              color='#6B7280'
+              color={Colors.foregroundDisabled}
             />
           </View>
         </Animated.View>

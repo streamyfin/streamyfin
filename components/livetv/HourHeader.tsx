@@ -35,7 +35,7 @@ const HourCell = ({ hour }: { hour: Date }) => (
     style={{ width: LIVE_TV_GUIDE_HOUR_WIDTH }}
     className='flex items-center justify-center bg-surface-raised'
   >
-    <Text className='text-xs text-gray-600'>
+    <Text className='text-xs text-foreground-muted'>
       {hour.toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",

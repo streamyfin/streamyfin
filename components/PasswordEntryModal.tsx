@@ -138,7 +138,7 @@ export const PasswordEntryModal: React.FC<PasswordEntryModalProps> = ({
                 setError(null);
               }}
               placeholder={t("login.password_placeholder")}
-              placeholderTextColor='#6B7280'
+              placeholderTextColor={Colors.foregroundDisabled}
               secureTextEntry
               autoFocus
               autoCapitalize='none'

@@ -58,7 +58,7 @@ export const TVOptionButton = React.forwardRef<
             <Text
               style={{
                 fontSize: typography.callout,
-                color: "#444",
+                color: Colors.black80,
                 flexShrink: 0,
               }}
             >

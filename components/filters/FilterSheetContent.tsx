@@ -109,7 +109,7 @@ const SearchField = ({
           paddingLeft: 38,
           paddingRight: 12,
           backgroundColor: Colors.surfaceRaised,
-          color: "white",
+          color: Colors.foreground,
           fontSize: 16,
         }}
       />
@@ -275,7 +275,7 @@ export const FilterSheetContent = <T,>({
                 style={{
                   fontSize: 13,
                   fontWeight: "500",
-                  color: Colors.primaryLightRGB,
+                  color: Colors.accent,
                 }}
               >
                 {t("library.filters.selected_count", { count: values.length })}

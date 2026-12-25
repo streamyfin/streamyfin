@@ -21,7 +21,7 @@ export const Colors = {
   foreground: "#FFFFFF",
   /** Secondary text, section headers, inactive icons. */
   foregroundMuted: "#a3a3a3",
-  /** Disabled and placeholder text, empty state icons. */
+  /** Disabled and placeholder text, chevrons, controls that are off, empty state icons. */
   foregroundDisabled: "#737373",
 
   /** Sheets, cards and panels. */
@@ -179,7 +179,6 @@ export const SheetColors = {
   background: "#171717",
   group: "#212121",
   separator: "#303030",
-  idle: "#5a5a5a",
 } as const;
 
 /** The background of a page drawn under a parallax header (ParallaxPage). */

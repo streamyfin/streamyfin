@@ -42,8 +42,8 @@ const getColorClasses = (
         return "bg-transparent border-2 border-white";
       case "transparent":
         return focused
-          ? "bg-transparent border-2 border-gray-400"
-          : "bg-transparent border-2 border-gray-600";
+          ? "bg-transparent border-2 border-white/50"
+          : "bg-transparent border-2 border-outline";
       default:
         return "";
     }

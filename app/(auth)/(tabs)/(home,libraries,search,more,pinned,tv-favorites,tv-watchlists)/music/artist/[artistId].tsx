@@ -211,7 +211,11 @@ export default function ArtistDetailScreen() {
               />
             ) : (
               <View className='flex-1 items-center justify-center bg-surface-raised'>
-                <Ionicons name='person' size={60} color='#666' />
+                <Ionicons
+                  name='person'
+                  size={60}
+                  color={Colors.foregroundDisabled}
+                />
               </View>
             )}
           </View>

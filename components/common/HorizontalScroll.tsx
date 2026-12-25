@@ -84,7 +84,7 @@ export const HorizontalScroll = <T,>(
         keyExtractor={keyExtractor}
         ListEmptyComponent={() => (
           <View className='flex-1 justify-center items-center'>
-            <Text className='text-center text-gray-500'>
+            <Text className='text-center text-foreground-muted'>
               {noItemsText || "No data available"}
             </Text>
           </View>

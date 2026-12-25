@@ -91,7 +91,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
           ref={inputRef}
           value={value}
           placeholder={placeholder}
-          placeholderTextColor='#6B7280'
+          placeholderTextColor={Colors.foregroundDisabled}
           onChangeText={onChangeText}
           onBlur={handleInputBlur}
           secureTextEntry={secureTextEntry}
@@ -105,7 +105,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
             paddingVertical: scaleSize(12),
             paddingHorizontal: scaleSize(16),
             borderWidth: focused ? scaleSize(2) : scaleSize(1),
-            borderColor: focused ? Colors.white : "#4B5563",
+            borderColor: focused ? Colors.white : Colors.white20,
           }}
         />
       </Animated.View>

@@ -73,13 +73,13 @@ export function Input(props: InputProps) {
         <Ionicons
           name='search'
           size={iconSize}
-          color={isFocused ? Colors.foregroundMuted : "#666"}
+          color={isFocused ? Colors.foregroundMuted : Colors.foregroundDisabled}
           style={{ marginRight: iconMarginRight }}
         />
         <TextInput
           ref={inputRef}
           allowFontScaling={false}
-          placeholderTextColor='#666'
+          placeholderTextColor={Colors.foregroundDisabled}
           style={[
             {
               flex: 1,

@@ -65,7 +65,7 @@ every purple, so review for the rest.
 | `accent` | `text-accent` | Lighter brand color for text, icons and switches on a dark surface |
 | `foreground` | `text-foreground` | Text and icons |
 | `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, inactive icons |
-| `foregroundDisabled` | `text-foreground-disabled` | Disabled and placeholder text, empty state icons |
+| `foregroundDisabled` | `text-foreground-disabled` | Disabled and placeholder text, chevrons, controls that are off, empty state icons |
 | `surface` | `bg-surface` | Sheets, cards and panels |
 | `surfaceRaised` | `bg-surface-raised` | Rows, inputs and anything sitting on a surface |
 | `surfaceHigh` | `bg-surface-high` | A fill on a raised surface: a chip, an avatar, a selected segment |

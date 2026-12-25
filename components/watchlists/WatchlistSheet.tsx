@@ -109,7 +109,11 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
             color={Colors.foregroundMuted}
           />
         ) : (
-          <Ionicons name='ban-outline' size={22} color='#525252' />
+          <Ionicons
+            name='ban-outline'
+            size={22}
+            color={Colors.foregroundDisabled}
+          />
         )}
       </View>
     </TouchableOpacity>
@@ -232,7 +236,11 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       {/* Watchlist List */}
       {sortedWatchlists.length === 0 ? (
         <View className='py-8 items-center'>
-          <Ionicons name='list-outline' size={48} color='#4b5563' />
+          <Ionicons
+            name='list-outline'
+            size={48}
+            color={Colors.foregroundDisabled}
+          />
           <Text className='text-foreground-muted text-center mt-4'>
             {t("watchlists.empty_title")}
           </Text>

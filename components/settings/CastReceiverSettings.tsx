@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
+import { Colors } from "@/constants/Colors";
 import type { CastReceiverChannel } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { useSettings } from "@/utils/atoms/settings";
@@ -24,7 +25,11 @@ const CHANNELS = Object.keys(CHANNEL_LABEL_KEYS) as CastReceiverChannel[];
 const Trigger: React.FC<{ label: string }> = ({ label }) => (
   <View className='flex flex-row items-center justify-between pl-3 py-1.5 '>
     <Text className='mr-1 text-foreground-muted'>{label}</Text>
-    <Ionicons name='chevron-expand-sharp' size={18} color='#5A5960' />
+    <Ionicons
+      name='chevron-expand-sharp'
+      size={18}
+      color={Colors.foregroundDisabled}
+    />
   </View>
 );
 

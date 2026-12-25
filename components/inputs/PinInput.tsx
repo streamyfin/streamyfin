@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary,
   },
   filledCell: {
-    borderColor: "#4B5563",
+    borderColor: Colors.white20,
   },
   digit: {
     fontSize: 24,

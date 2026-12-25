@@ -41,7 +41,7 @@ export const TVTechnicalDetails: React.FC<TVTechnicalDetailsProps> = React.memo(
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: "#6B7280",
+                  color: Colors.foregroundMuted,
                   textTransform: "uppercase",
                   letterSpacing: 1,
                   marginBottom: scaleSize(4),
@@ -62,7 +62,7 @@ export const TVTechnicalDetails: React.FC<TVTechnicalDetailsProps> = React.memo(
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: "#6B7280",
+                  color: Colors.foregroundMuted,
                   textTransform: "uppercase",
                   letterSpacing: 1,
                   marginBottom: scaleSize(4),

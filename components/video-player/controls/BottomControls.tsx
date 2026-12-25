@@ -217,7 +217,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
                 minimumTrackTintColor: Colors.white,
                 cacheTrackTintColor: Colors.white30,
                 bubbleBackgroundColor: Colors.white,
-                bubbleTextColor: "#666",
+                bubbleTextColor: Colors.black60,
                 heartbeatColor: Colors.foregroundMuted,
               }}
               renderThumb={() => null}

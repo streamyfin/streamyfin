@@ -78,7 +78,7 @@ export const TVSettingsToggle: React.FC<TVSettingsToggleProps> = ({
             width: scaleSize(56),
             height: scaleSize(32),
             borderRadius: scaleSize(16),
-            backgroundColor: value ? Colors.white : "#4B5563",
+            backgroundColor: value ? Colors.white : Colors.white20,
             justifyContent: "center",
             paddingHorizontal: scaleSize(2),
           }}

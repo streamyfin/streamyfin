@@ -201,11 +201,13 @@ const PageButtons: React.FC<PageButtonsProps> = ({
         <Ionicons
           name='chevron-back'
           size={24}
-          color={currentPage === 1 ? "gray" : Colors.foreground}
+          color={
+            currentPage === 1 ? Colors.foregroundDisabled : Colors.foreground
+          }
         />
         <Text
           className={`ml-1 ${
-            currentPage === 1 ? "text-gray-500" : "text-foreground"
+            currentPage === 1 ? "text-foreground-disabled" : "text-foreground"
           }`}
         >
           {t("live_tv.previous")}
@@ -218,14 +220,14 @@ const PageButtons: React.FC<PageButtonsProps> = ({
         className='flex flex-row items-center'
       >
         <Text
-          className={`mr-1 ${isNextDisabled ? "text-gray-500" : "text-foreground"}`}
+          className={`mr-1 ${isNextDisabled ? "text-foreground-disabled" : "text-foreground"}`}
         >
           {t("live_tv.next")}
         </Text>
         <Ionicons
           name='chevron-forward'
           size={24}
-          color={isNextDisabled ? "gray" : Colors.foreground}
+          color={isNextDisabled ? Colors.foregroundDisabled : Colors.foreground}
         />
       </TouchableOpacity>
     </View>

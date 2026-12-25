@@ -100,7 +100,9 @@ const TVSeasonToggleCard: React.FC<{
             <View
               style={[
                 styles.statusBadge,
-                { backgroundColor: STATUS_COLORS[status] ?? "#6b7280" },
+                {
+                  backgroundColor: STATUS_COLORS[status] ?? Colors.surfaceHigh,
+                },
               ]}
             >
               <MaterialCommunityIcons

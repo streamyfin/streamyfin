@@ -188,7 +188,7 @@ function SourceButton({
           selected
             ? Colors.foreground
             : disabled
-              ? "#666"
+              ? Colors.foregroundDisabled
               : Colors.foregroundMuted
         }
       />

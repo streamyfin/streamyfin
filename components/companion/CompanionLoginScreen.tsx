@@ -398,7 +398,7 @@ export const CompanionLoginScreen: React.FC = () => {
           {ExpoCamera && (
             <View className='mt-3 items-center'>
               <TouchableOpacity onPress={handleScanAgain} className='py-2'>
-                <Text className='text-sm text-gray-500 underline'>
+                <Text className='text-sm text-foreground-muted underline'>
                   {t("companion_login.scan_again")}
                 </Text>
               </TouchableOpacity>

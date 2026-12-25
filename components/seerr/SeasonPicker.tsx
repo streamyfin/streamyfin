@@ -147,7 +147,10 @@ export const SeasonPicker: React.FC<Props> = ({
                       }
                     : chosen
                       ? { backgroundColor: Colors.primary }
-                      : { borderWidth: 2, borderColor: SheetColors.idle }),
+                      : {
+                          borderWidth: 2,
+                          borderColor: Colors.foregroundDisabled,
+                        }),
                 }}
               >
                 {locked ? (

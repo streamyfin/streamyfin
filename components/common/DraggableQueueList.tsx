@@ -76,7 +76,11 @@ const QueueHandle: React.FC = () => {
         onTouchStart={measureRoot}
         className='flex-1 justify-center pl-4 pr-2'
       >
-        <Ionicons name='reorder-three' size={20} color='#666' />
+        <Ionicons
+          name='reorder-three'
+          size={20}
+          color={Colors.foregroundDisabled}
+        />
       </View>
     </DraxHandle>
   );
@@ -183,7 +187,11 @@ export const DraggableQueueList: React.FC<Props> = ({
                   />
                 ) : (
                   <View className='flex-1 items-center justify-center'>
-                    <Ionicons name={icon} size={16} color='#666' />
+                    <Ionicons
+                      name={icon}
+                      size={16}
+                      color={Colors.foregroundDisabled}
+                    />
                   </View>
                 )}
               </View>
@@ -214,7 +222,7 @@ export const DraggableQueueList: React.FC<Props> = ({
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 className='p-2'
               >
-                <Ionicons name='close' size={20} color='#666' />
+                <Ionicons name='close' size={20} color={Colors.foregroundDisabled} />
               </TouchableOpacity>
             </TouchableOpacity>
           </View>

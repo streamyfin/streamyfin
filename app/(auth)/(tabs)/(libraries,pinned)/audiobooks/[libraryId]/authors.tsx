@@ -7,6 +7,7 @@ import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -69,7 +70,11 @@ export default function AudiobookAuthorsScreen() {
                 {t("audiobooks.book_count", { count: entry.books.length })}
               </Text>
             </View>
-            <Ionicons name='chevron-forward' size={18} color='#525252' />
+            <Ionicons
+              name='chevron-forward'
+              size={18}
+              color={Colors.foregroundDisabled}
+            />
           </TouchableOpacity>
         )}
       />
