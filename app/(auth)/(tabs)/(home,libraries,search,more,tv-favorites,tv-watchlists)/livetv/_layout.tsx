@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 // anchor the tabs open on the first route by name, Channels.
 export const unstable_settings = { anchor: "programs" };
 
+// Spec: components/livetv/liveTvTabs.test.tsx, since a file here would be a route.
 const Layout = () => {
   const { t } = useTranslation();
   // On TV, skip the Material Top Tab Navigator and render children directly
@@ -39,10 +40,22 @@ const Layout = () => {
           tabBarScrollEnabled: true,
         }}
       >
-        <TopTabs.Screen name='programs' />
-        <TopTabs.Screen name='guide' />
-        <TopTabs.Screen name='channels' />
-        <TopTabs.Screen name='recordings' />
+        <TopTabs.Screen
+          name='programs'
+          options={{ title: t("live_tv.tabs.programs") }}
+        />
+        <TopTabs.Screen
+          name='guide'
+          options={{ title: t("live_tv.tabs.guide") }}
+        />
+        <TopTabs.Screen
+          name='channels'
+          options={{ title: t("live_tv.tabs.channels") }}
+        />
+        <TopTabs.Screen
+          name='recordings'
+          options={{ title: t("live_tv.tabs.recordings") }}
+        />
       </TopTabs>
     </>
   );

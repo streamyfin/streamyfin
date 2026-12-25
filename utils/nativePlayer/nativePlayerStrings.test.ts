@@ -56,3 +56,26 @@ test("no Android playback button is named by a text of its own", () => {
     kotlin.match(/ic_media_\w+[\s)]*,\s*(?:if \(.*?\) )?"[A-Z].*/g) ?? [],
   ).toEqual([]);
 });
+
+// FPS and HDR read the same in every language, and "A" is the size of the letters beside the text size.
+test.each([
+  [
+    "Kotlin",
+    KOTLIN,
+    ".kt",
+    /(?:\btext = |\bText\(|Row\()"(\w*[A-Za-z]\w*[^"]*)"/g,
+  ],
+  ["Swift", SWIFT, ".swift", /\bText\("([A-Za-z][^"]*)"/g],
+])(
+  "no text of the %s player is written in the code",
+  (_name, directory, extension, literal) => {
+    const code = sources(directory, extension);
+
+    expect(code).toMatch(/viewModel\.str(?:ings\.get)?\(/);
+    expect(
+      askedFor(code, literal).filter(
+        (text) => !["FPS", "HDR", "A"].includes(text),
+      ),
+    ).toEqual([]);
+  },
+);

@@ -351,7 +351,7 @@ private fun TvSubtitleResultRow(
 
                 if (result.aiTranslated) {
                     Text(
-                        text = "AI",
+                        text = strings.get("aiTranslated", "AI"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = content.copy(alpha = 0.7f)

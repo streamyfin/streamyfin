@@ -151,7 +151,7 @@ fun TechnicalInfoOverlay(
                 techInfo["decoderName"]?.let { TechInfoRow(viewModel.strings.get("techDecoder", "Decoder"), it.toString()) }
                 techInfo["decoderType"]?.let { TechInfoRow(viewModel.strings.get("techDecoderType", "Decode"), it.toString()) }
                 techInfo["hdrFormat"]?.let { TechInfoRow("HDR", it.toString()) }
-                techInfo["voDriver"]?.let { TechInfoRow("VO Driver", it.toString()) }
+                techInfo["voDriver"]?.let { TechInfoRow(viewModel.strings.get("techVoDriver", "VO driver"), it.toString()) }
                 techInfo["cacheSeconds"]?.let { TechInfoRow(viewModel.strings.get("techBuffer", "Buffer"), String.format("%.1f s", it)) }
                 techInfo["droppedFrames"]?.let { TechInfoRow(viewModel.strings.get("techDroppedFrames", "Dropped Frames"), it.toString()) }
                 techInfo["primaries"]?.let { TechInfoRow(viewModel.strings.get("techPrimaries", "Primaries"), it.toString()) }

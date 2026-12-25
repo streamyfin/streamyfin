@@ -287,6 +287,7 @@ export type NativePlayerStrings = Partial<
     | "scrubPreview"
     | "downloadSubtitle"
     | "hearingImpaired"
+    | "aiTranslated"
     | "techPlayMethod"
     | "techTranscodeReasons"
     | "techVideoCodec"
@@ -300,7 +301,8 @@ export type NativePlayerStrings = Partial<
     | "techBuffer"
     | "techDroppedFrames"
     | "techPrimaries"
-    | "techGamma",
+    | "techGamma"
+    | "techVoDriver",
     string
   >
 >;

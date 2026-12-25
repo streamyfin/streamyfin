@@ -372,7 +372,7 @@ const SubtitleResultCard = React.forwardRef<
               ]}
             >
               <Text style={[styles.flagText, { fontSize: scaleSize(10) }]}>
-                AI
+                {t("player.ai_translated")}
               </Text>
             </View>
           )}

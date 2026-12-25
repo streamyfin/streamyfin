@@ -631,6 +631,10 @@ export const PlayButton: React.FC<Props> = ({
       : destination.where === "waitForTarget"
         ? t("player.connecting_to", { name: destination.name })
         : null;
+  const resumeTicks = item?.UserData?.PlaybackPositionTicks || 0;
+  const timeToPlay = runtimeTicksToMinutes(
+    (item?.RunTimeTicks || 0) - resumeTicks,
+  );
   const downloadHere =
     destination.where === "here" && destination.reason === "download";
 
@@ -779,15 +783,10 @@ export const PlayButton: React.FC<Props> = ({
               numberOfLines={1}
               style={[animatedTextStyle, { fontWeight: "bold", flexShrink: 1 }]}
             >
-              {targetLabel ?? (
-                <>
-                  {runtimeTicksToMinutes(
-                    (item?.RunTimeTicks || 0) -
-                      (item?.UserData?.PlaybackPositionTicks || 0),
-                  )}
-                  {(item?.UserData?.PlaybackPositionTicks || 0) > 0 && " left"}
-                </>
-              )}
+              {targetLabel ??
+                (resumeTicks > 0
+                  ? t("home.sessions.time_left", { time: timeToPlay })
+                  : timeToPlay)}
             </Animated.Text>
             <Animated.Text style={animatedTextStyle}>
               <Ionicons name='play-circle' size={24} />

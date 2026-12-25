@@ -1007,6 +1007,7 @@
     "aspect_ratio": "Aspect ratio",
     "aspect_ratio_original": "Original",
     "hash_match": "Hash match",
+    "ai_translated": "AI",
     "still_watching": "Are you still watching?",
     "error": "Error",
     "failed_to_get_stream_url": "Failed to get the stream URL",

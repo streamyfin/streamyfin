@@ -218,6 +218,8 @@ export const buildNativePlayerStrings = (
   scrubPreview: t("accessibility.scrub_preview"),
   downloadSubtitle: t("accessibility.download_subtitle"),
   hearingImpaired: t("accessibility.hearing_impaired"),
+  // The badge of a machine translated subtitle.
+  aiTranslated: t("player.ai_translated"),
   // The lines of the technical info panel.
   techPlayMethod: t("player.technical_info.play_method"),
   techTranscodeReasons: t("player.technical_info.transcode_reasons"),
@@ -233,6 +235,7 @@ export const buildNativePlayerStrings = (
   techDroppedFrames: t("player.technical_info.dropped_frames_label"),
   techPrimaries: t("player.technical_info.primaries"),
   techGamma: t("player.technical_info.gamma"),
+  techVoDriver: t("home.settings.vo_driver.vo_mode"),
 });
 
 const mapOrientationLock = (
