@@ -266,7 +266,8 @@ jest.mock(
   JS side of the module runs for real on top of it.
 - `fakeAudioOutput()` (`test-utils/fakeAudioOutput.ts`): an output of the audio session
   that records its calls and lets the spec play the output's part with `emit(event)`. It
-  announces each entry it is asked to play as resolved, with a play session id of its own.
+  announces the current entry and the first upcoming one as resolved, each with a play
+  session id of its own; `autoResolve: false` leaves that to the spec.
 
 ### Writing your own mock
 
