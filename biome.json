@@ -39,7 +39,7 @@
           "options": {
             "paths": {
               "@gorhom/bottom-sheet": {
-                "importNames": ["BottomSheetModal"],
+                "importNames": ["BottomSheetModal", "*"],
                 "message": "Use BottomSheetModal from @/components/common/BottomSheetModal. The library's own hides the sheet's content from VoiceOver on iOS."
               }
             }
