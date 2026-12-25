@@ -169,7 +169,8 @@ interface MusicPlayerContextType extends MusicPlayerState {
   /**
    * For a play that has to ask the server for its queue first. Claimed at the
    * press, it returns whether that press is still the latest one: `playTrack`,
-   * `playQueue` and a later claim all supersede it.
+   * `playQueue`, a later claim, a stop and the end of the session all
+   * supersede it.
    */
   claimPlay: () => () => boolean;
   pause: () => void;
@@ -1926,12 +1927,26 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   );
 
   // Its own count, not the start sequence or the cast picks: those also move
-  // when a session ends or the phone lets go, which supersedes no press.
+  // when the phone hands its queue to a receiver, which supersedes no press.
+  // The generation moves on a stop, another account and an audiobook, which do.
   const playClaimRef = useRef(0);
   const claimPlay = useCallback(() => {
     const claim = ++playClaimRef.current;
-    return () => claim === playClaimRef.current;
+    const generation = sessionGenerationRef.current;
+    return () =>
+      claim === playClaimRef.current &&
+      generation === sessionGenerationRef.current;
   }, []);
+
+  // Stop on the lock screen or a headset reaches the player through
+  // PlaybackService, not through `stop`.
+  useEffect(() => {
+    if (!TrackPlayer || !TPEvent) return;
+    const subscription = TrackPlayer.addEventListener(TPEvent.RemoteStop, () =>
+      claimPlay(),
+    );
+    return () => subscription.remove();
+  }, [claimPlay]);
 
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
@@ -3234,9 +3249,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [remotePlaying, pauseRemote, resumeRemote],
   );
   const stopRemote = useCallback(async () => {
+    // `stop` drops a waiting play too, but only once the receiver answered.
+    claimPlay();
     await stopOnReceiver();
     await stop();
-  }, [stopOnReceiver, stop]);
+  }, [stopOnReceiver, stop, claimPlay]);
   // The mode shows once the receiver has it: a command held back or lost
   // would leave the player showing one the receiver does not play in.
   const setRepeatModeRemote = useCallback(
