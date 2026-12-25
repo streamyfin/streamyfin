@@ -1,4 +1,3 @@
-import type { BottomSheetModal } from "@gorhom/bottom-sheet";
 import React, {
   createContext,
   type ReactNode,
@@ -9,8 +8,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-
 import { BackHandler, Platform } from "react-native";
+import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
 
 interface ModalOptions {
   enableDynamicSizing?: boolean;

@@ -32,7 +32,18 @@
         "useImportType": "off",
         "noNonNullAssertion": "off",
         "noParameterAssign": "off",
-        "useLiteralEnumMembers": "off"
+        "useLiteralEnumMembers": "off",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@gorhom/bottom-sheet": {
+                "importNames": ["BottomSheetModal"],
+                "message": "Use BottomSheetModal from @/components/common/BottomSheetModal. The library's own hides the sheet's content from VoiceOver on iOS."
+              }
+            }
+          }
+        }
       },
       "complexity": {
         "noForEach": "off"

@@ -2,7 +2,6 @@ import { Feather, Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type { UserDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -24,6 +23,7 @@ import {
   View,
   type ViewProps,
 } from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useServerVersion } from "@/hooks/useServerVersion";
