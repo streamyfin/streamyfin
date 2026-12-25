@@ -24,6 +24,7 @@ import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
 import { runtimeTicksToMinutes } from "@/utils/time";
+import { TVFocusBorder } from "./TVFocusBorder";
 
 export interface TVPosterCardProps {
   item: BaseItemDto;
@@ -478,14 +479,13 @@ const TVPosterCardContentComponent: React.FC<
             aspectRatio,
             borderRadius: scaleSize(24),
             backgroundColor: "#1a1a1a",
-            borderWidth: scaleSize(2),
-            borderColor: focused ? "#FFFFFF" : "transparent",
           }}
         >
           {overlay}
           {/* Here most of all: without artwork the badge is what says what
               the card is. */}
           {LiveBadge}
+          <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
         </View>
       );
     }
@@ -499,8 +499,6 @@ const TVPosterCardContentComponent: React.FC<
           borderRadius: scaleSize(24),
           overflow: "hidden",
           backgroundColor: "#1a1a1a",
-          borderWidth: scaleSize(2),
-          borderColor: focused ? "#FFFFFF" : "transparent",
         }}
       >
         <TVPosterArtwork
@@ -514,6 +512,7 @@ const TVPosterCardContentComponent: React.FC<
         {overlay}
         {showWatchedIndicator && <WatchedIndicator item={item} />}
         {showProgress && <ProgressBar item={item} />}
+        <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
       </View>
     );
   };
