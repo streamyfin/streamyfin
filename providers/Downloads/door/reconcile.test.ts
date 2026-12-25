@@ -36,9 +36,15 @@ import {
   resetStoreCache,
 } from "../store/store";
 import { cancelDownload } from "./door";
+import { applyCompleted } from "./nativeEvents";
 import { giveToNative } from "./nativeQueue";
 import { reconcile } from "./reconcile";
-import { deleteTransfer, getTransfer, putTransfer } from "./transferStore";
+import {
+  deleteTransfer,
+  getTransfer,
+  putTransfer,
+  resetTransferTasks,
+} from "./transferStore";
 
 jest.mock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
@@ -414,6 +420,48 @@ describe("a paused title", () => {
 
     expect(enqueued()).toEqual([]);
     expect(getRecord(ID)?.state).toBe("paused");
+  });
+});
+
+// Android numbers its tasks from 1 again in each process.
+describe("before the first comparison of a new process", () => {
+  const showUrl = urlOf("show");
+  /** The film ran as 201 when the process died. Now the show has that number. */
+  const relaunch = () => {
+    given("running", { taskId: 201 });
+    given("queued", { itemId: "show" });
+    resetStoreCache();
+    resetTransferTasks();
+    nativeDownloads.setActive([
+      listed("running", 201, {
+        itemId: "show",
+        url: showUrl,
+        destinationPath: "/documents/show.src.mkv",
+      }),
+      listed("running", 202),
+    ]);
+  };
+
+  test("a cancel does not stop the title that has its old number", async () => {
+    relaunch();
+    cancelDownload(ID);
+    expect(nativeDownloads.callsTo("cancelDownload")).toEqual([]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.callsTo("cancelDownload")).toEqual([
+      ["cancelDownload", 202],
+    ]);
+    expect(getRecord("show.src")?.state).toBe("running");
+    expect(getTransfer("show.src")?.taskId).toBe(201);
+  });
+
+  test("a video that ends under a new number is not taken for a leftover", () => {
+    relaunch();
+    arrived();
+    applyCompleted({ itemId: "film", taskId: 203, filePath: FILE, url: "" });
+    expect(getRecord(ID)?.state).toBe("done");
+    expect(new File(VIDEO).exists).toBe(true);
   });
 });
 

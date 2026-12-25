@@ -6,6 +6,7 @@ import {
   getTransfer,
   listTransferIds,
   putTransfer,
+  resetTransferTasks,
   type Transfer,
 } from "./transferStore";
 
@@ -41,6 +42,28 @@ describe("what a transfer needs, next to its record", () => {
       `${DOWNLOAD_TRANSFER_KEY_PREFIX}episode.source`,
     ]);
     expect(storage.getString(OTHER_KEY)).toBe("a record");
+  });
+
+  test("forgets its task with the process, and nothing else", () => {
+    putTransfer("film.source", transfer({ taskId: 4, hasContentLength: true }));
+    expect(
+      storage.getString(`${DOWNLOAD_TRANSFER_KEY_PREFIX}film.source`),
+    ).not.toContain("taskId");
+    resetTransferTasks();
+    expect(getTransfer("film.source")).toEqual(
+      transfer({ hasContentLength: true }),
+    );
+  });
+
+  test("does not take the task of the transfer it replaces", () => {
+    putTransfer("film.source", transfer({ taskId: 4 }));
+    putTransfer("film.source", transfer());
+    expect(getTransfer("film.source")?.taskId).toBeUndefined();
+
+    putTransfer("film.source", transfer({ taskId: 4 }));
+    deleteTransfer("film.source");
+    putTransfer("film.source", transfer());
+    expect(getTransfer("film.source")?.taskId).toBeUndefined();
   });
 
   test("is listed by record", () => {

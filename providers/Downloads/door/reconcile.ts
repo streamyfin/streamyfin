@@ -68,7 +68,7 @@ async function attempt(step: () => unknown): Promise<void> {
   }
 }
 
-/** Android numbers its tasks again in each process: a cancel by an old one stops another title. */
+/** Notes the task native has a title under, for a cancel to stop it. A new process knows none. */
 function noteTask(record: DownloadRecord, taskId = -1): void {
   const transfer = getTransfer(record.id);
   const known = taskId === -1 ? undefined : taskId;
