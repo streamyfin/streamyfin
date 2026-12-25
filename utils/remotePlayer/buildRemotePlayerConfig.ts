@@ -116,8 +116,13 @@ export const remoteArtworkMax = () => {
  * the user's `useEpisodeImagesForNextUp` setting picks: its own, or its series' (the default); anything else shows
  * its poster, the local player's artwork. The one place the remote screen's image is chosen.
  */
-const remoteMetadata = (item: BaseItemDto, api: Api, settings: Settings) => {
-  const metadata = buildMetadata(item, api);
+const remoteMetadata = (
+  item: BaseItemDto,
+  mediaSource: MediaSourceInfo | null,
+  api: Api,
+  settings: Settings,
+) => {
+  const metadata = buildMetadata(item, api, mediaSource);
   const artworkMax = remoteArtworkMax();
   if (item.Type !== "Episode") {
     const artworkAspectRatio =
@@ -177,7 +182,7 @@ export const buildRemotePlayerConfig = (params: {
 }): RemotePlayerPresentConfig => {
   const { item, mediaSource, settings, api, t } = params;
   return {
-    metadata: remoteMetadata(item, api, settings),
+    metadata: remoteMetadata(item, mediaSource, api, settings),
     targetName: params.targetName,
     chapters:
       item.Chapters?.map((chapter) => ({
