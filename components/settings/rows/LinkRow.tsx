@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { ComponentProps } from "react";
 import { StyleSheet, View } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
 import { VALUE_AND_CHEVRON } from "./look";
@@ -11,12 +12,15 @@ export const LinkRow = ({
   description,
   value,
   href,
+  icon,
 }: {
   readonly id: string;
   readonly title: string;
   readonly description?: string;
   readonly value?: string;
   readonly href: Parameters<ReturnType<typeof useRouter>["push"]>[0];
+  /** A thin icon before the title: the pages of the settings home. */
+  readonly icon?: ComponentProps<typeof Ionicons>["name"];
 }) => {
   const router = useRouter();
   return (
@@ -31,6 +35,9 @@ export const LinkRow = ({
       accessibilityLabel={title}
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityHint={description}
+      leading={
+        icon ? <Ionicons name={icon} size={20} color={ICON_COLOR} /> : undefined
+      }
       accessory={
         <View style={VALUE_AND_CHEVRON}>
           {value ? <RowText style={styles.value}>{value}</RowText> : null}
@@ -40,6 +47,9 @@ export const LinkRow = ({
     />
   );
 };
+
+// The settings home's icons, in the light purple of the maquette (D1 A).
+const ICON_COLOR = "#C9A3FF";
 
 const styles = StyleSheet.create({
   value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },

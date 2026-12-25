@@ -19,6 +19,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
 | `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
 | `components/settings/PersonalizationPages.tsx`, `ConnectionPages.tsx`, `AdvancedPages.tsx` | The other pages, by section: the choices and the pieces each hands its page |
+| `components/settings/SettingsHome.tsx`, `SettingsHero.tsx` | The phone's settings home: the profile, then the pages of the layout by section |
+| `components/settings/AccountPage.tsx` | The account behind the profile; the token is copied, never drawn or logged |
+| `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id |
 
 ## Adding a setting
 

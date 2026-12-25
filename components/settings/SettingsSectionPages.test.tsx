@@ -130,7 +130,7 @@ const connections =
 const advanced = require("./AdvancedPages") as typeof import("./AdvancedPages");
 
 const { default: IntegrationsRoute } =
-  require("@/app/(auth)/(tabs)/(more)/settings/integrations/page") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/page");
+  require("@/app/(auth)/(tabs)/(more)/settings/integrations/index") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/index");
 const { default: WatchlistsPage } =
   require("@/app/(auth)/(tabs)/(more)/watchlists/index") as typeof import("@/app/(auth)/(tabs)/(more)/watchlists/index");
 
@@ -533,7 +533,7 @@ describe("the logs page", () => {
 
     await fireEvent.press(screen.getByTestId("setting-logs"));
 
-    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer/page");
+    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer");
   });
 });
 
@@ -603,7 +603,7 @@ describe("the integrations page", () => {
     "plugins/kefinTweaks/page.tsx",
   ])("takes the place of the Plugins screen %s", (screenFile) => {
     expect(existsSync(join(SETTINGS_SCREENS, screenFile))).toBe(false);
-    expect(existsSync(join(SETTINGS_SCREENS, "integrations/page.tsx"))).toBe(
+    expect(existsSync(join(SETTINGS_SCREENS, "integrations/index.tsx"))).toBe(
       true,
     );
   });
@@ -637,7 +637,7 @@ describe("the integrations page", () => {
       await render(<WatchlistsPage />, { wrapper: QueryWrapper });
       await fireEvent.press(screen.getByText(en.watchlists.go_to_settings));
       const [{ pathname, params }] = appRouter.push.mock.calls[0];
-      expect(pathname).toBe("/settings/integrations/page");
+      expect(pathname).toBe("/settings/integrations");
 
       await openRoute(params);
 
