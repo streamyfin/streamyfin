@@ -212,6 +212,18 @@ export function useMediaPreferences(): MediaPreferences {
   // settings in their loading state forever.
   const isReady = !!user && isServerInfoAvailable && areCulturesAvailable;
 
+  /** The cached profile, unless another account or session signed in since. */
+  const cachedProfileOf = useCallback(
+    (userId: string | undefined) => {
+      const cached = queryClient.getQueryData<UserDto>(PROFILE_KEY);
+      return cached?.Id === userId &&
+        store.get(apiAtom)?.accessToken === api?.accessToken
+        ? cached
+        : undefined;
+    },
+    [api, queryClient, store],
+  );
+
   /**
    * Apply a partial configuration on top of the server's own copy, so
    * preferences this client did not touch are never overwritten.
@@ -245,10 +257,21 @@ export function useMediaPreferences(): MediaPreferences {
       };
       writes.push(write);
       const send = async (): Promise<WriteOutcome> => {
+        // The cached profile may miss what another device changed, which this
+        // write would undo: a read under way is waited for. Not a paused one,
+        // which waits for the network itself; and one that fails leaves the
+        // profile already known.
+        const { fetchStatus } = queryClient.getQueryState(PROFILE_KEY) ?? {};
+        if (fetchStatus === "fetching") {
+          await queryClient
+            .fetchQuery({ queryKey: PROFILE_KEY, queryFn: readProfile })
+            .catch(() => undefined);
+        }
+        const latest = cachedProfileOf(profile.Id) ?? profile;
         try {
           await getUserApi(api).updateUserConfiguration({
             userConfiguration: {
-              ...profile.Configuration,
+              ...latest.Configuration,
               ...write.changes,
             } as UserConfiguration,
           });
@@ -269,13 +292,8 @@ export function useMediaPreferences(): MediaPreferences {
       // first. The cache may also hold another account by now, and this screen
       // be closed: the session is read from the store.
       const answered = writes.splice(0, writes.indexOf(write) + 1);
-      const cached = queryClient.getQueryData<UserDto>(PROFILE_KEY);
-      if (
-        answered.length > 0 &&
-        cached &&
-        cached.Id === profile.Id &&
-        store.get(apiAtom)?.accessToken === api.accessToken
-      ) {
+      const cached = cachedProfileOf(profile.Id);
+      if (answered.length > 0 && cached) {
         // A read under way may bring the profile from before this write.
         void queryClient.cancelQueries({ queryKey: PROFILE_KEY });
         // Set here, as nothing reads the profile again with no screen open.
@@ -296,7 +314,7 @@ export function useMediaPreferences(): MediaPreferences {
       }
       return "saved";
     },
-    [api, queryClient, readProfile, store],
+    [api, cachedProfileOf, queryClient, readProfile],
   );
 
   const playDefaultAudioTrackLocked =

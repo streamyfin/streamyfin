@@ -80,6 +80,17 @@ const landed = (page: Page) =>
     expect(client.isFetching()).toBe(0);
     expect(page.result.current.user).toBe(client.getQueryData(["authUser"]));
   });
+// Holds the reads the server serves from now on, until the function it returns.
+const holdReads = () => {
+  let land = () => {};
+  landing = new Promise((resolve) => {
+    land = resolve;
+  });
+  return () => {
+    landing = undefined;
+    land();
+  };
+};
 const reopen = async () => {
   const page = await open();
   await landed(page);
@@ -210,25 +221,22 @@ describe("a setting of the Jellyfin profile", () => {
   });
 
   // The read asked for by the screen that opens leaves before the change.
-  it.each([
-    ["before the write is answered", "read first"],
-    ["after the write is answered", "write first"],
-  ])("keeps a change when an older read lands %s", async (_, order) => {
+  it("keeps a change when an older read lands before its write is answered", async () => {
     const first = await open();
     await first.unmount();
-    profile = { ...profile, RememberAudioSelections: false };
-    let land = () => {};
-    landing = new Promise((resolve) => {
-      land = resolve;
-    });
+    const land = holdReads();
     const page = await open();
-    await change(page, { rememberSubtitleSelections: false });
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
+        rememberSubtitleSelections: false,
+      });
+    });
+    expect(shown().RememberSubtitleSelections).toBe(false);
 
-    const steps = [async () => land(), async () => answer[0](204)];
-    for (const step of order === "read first" ? steps : steps.reverse()) {
-      await act(step);
-      expect(shown().RememberSubtitleSelections).toBe(false);
-    }
+    await act(async () => land());
+    await waitFor(() => expect(answer).toHaveLength(1));
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await act(async () => answer[0](204));
     await landed(page);
     expect(shown().RememberSubtitleSelections).toBe(false);
     await page.unmount();
@@ -630,16 +638,118 @@ describe("a setting of the Jellyfin profile", () => {
     await act(async () => answer[0](204));
     profile = held;
 
-    // The next write goes out before the profile is read again.
-    let land = () => {};
-    landing = new Promise((resolve) => {
-      land = resolve;
-    });
+    // The next write goes out with no other read of the profile.
+    mock.onGet(/\/Users\/Me$/).networkError();
     const third = await open();
     await change(third, { rememberAudioSelections: false });
     expect(sent()[1]).toEqual({ ...held, RememberAudioSelections: false });
-    await act(async () => land());
     await third.unmount();
+  });
+
+  // Jellyfin replaces the whole profile: composed from the cached one, a write
+  // put back what another device had just changed.
+  describe("while the profile is being read again", () => {
+    const openOverOldProfile = async () => {
+      profile = { ...profile, SubtitleMode: "Default" };
+      const first = await reopen();
+      await first.unmount();
+      profile = { ...profile, SubtitleMode: "Always" };
+      const land = holdReads();
+      const page = await open();
+      await act(async () => {
+        void page.result.current.updateMediaSettings({
+          rememberSubtitleSelections: false,
+        });
+      });
+      return { land, page };
+    };
+
+    it("shows a change at once and sends it over what the server holds", async () => {
+      const { land, page } = await openOverOldProfile();
+      expect(shown().RememberSubtitleSelections).toBe(false);
+      await act(async () => land());
+      await waitFor(() => expect(sent()).toHaveLength(1));
+
+      expect(sent()[0]).toEqual({
+        RememberSubtitleSelections: false,
+        RememberAudioSelections: true,
+        SubtitleMode: "Always",
+      });
+      await page.unmount();
+    });
+
+    it("sends several changes in the order they were made", async () => {
+      const { land, page } = await openOverOldProfile();
+      await act(async () => {
+        void page.result.current.updateMediaSettings({
+          rememberSubtitleSelections: true,
+        });
+      });
+      await act(async () => land());
+      await waitFor(() => expect(sent()).toHaveLength(2));
+
+      expect(sent().map((write) => write.RememberSubtitleSelections)).toEqual([
+        false,
+        true,
+      ]);
+      await page.unmount();
+    });
+
+    it("sends it over the known profile when that read fails", async () => {
+      const first = await reopen();
+      await first.unmount();
+      let fail = () => {};
+      mock.onGet(/\/Users\/Me$/).reply(
+        () =>
+          new Promise((resolve) => {
+            fail = () => resolve([500]);
+          }),
+      );
+      const page = await open();
+      await act(async () => {
+        void page.result.current.updateMediaSettings({
+          rememberSubtitleSelections: false,
+        });
+      });
+      await act(async () => fail());
+
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]).toEqual({
+        ...profile,
+        RememberSubtitleSelections: false,
+      });
+      await page.unmount();
+    });
+
+    it("keeps the change on a screen opened before it could leave", async () => {
+      const { land, page } = await openOverOldProfile();
+      await page.unmount();
+      const second = await open();
+      expect(shown().RememberSubtitleSelections).toBe(false);
+      await act(async () => land());
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(shown().RememberSubtitleSelections).toBe(false);
+      await second.unmount();
+    });
+
+    it("never sends the profile of the account signed in meanwhile", async () => {
+      const { land, page } = await openOverOldProfile();
+      await page.unmount();
+      client.clear();
+      connectTo("https://restored.example.com", "OTHER_TOKEN");
+      profile = { ...profile, SubtitleMode: "None" };
+      landing = undefined;
+      const other = await reopen();
+      await act(async () => {
+        land();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(sent().filter((write) => write.SubtitleMode === "None")).toEqual(
+        [],
+      );
+      await other.unmount();
+    });
   });
 
   // Jellyfin 12 with both the original language and the default track: the
