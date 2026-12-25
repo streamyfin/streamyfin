@@ -33,6 +33,8 @@ type Options = {
   onLongPressId?: (id: string) => void;
   /** Long press opens the played/favorite sheet (items mode). Default: off. */
   enableActionSheet?: boolean;
+  /** Adds "Remove from playlist" to the action sheet (items mode). */
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**
@@ -53,6 +55,7 @@ export function useItemCardBehavior({
   onLongPressItem,
   onLongPressId,
   enableActionSheet = false,
+  onRemoveFromPlaylist,
 }: Options) {
   const api = useAtomValue(apiAtom);
   const router = useRouter();
@@ -158,6 +161,7 @@ export function useItemCardBehavior({
         key={actionSheetItem.Id}
         item={actionSheetItem}
         onClose={closeActionSheet}
+        onRemoveFromPlaylist={onRemoveFromPlaylist}
       />
     ) : null,
   };

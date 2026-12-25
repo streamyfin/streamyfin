@@ -183,4 +183,43 @@ describe("usePlaybackManager and the offline progress queue", () => {
 
     expect(getOfflineProgress("carol")).toEqual({});
   });
+
+  // Re-opened under 5%, nothing is saved: the stamp of the playback before the
+  // mark must not replace the mark's own, or the sync drops it.
+  it("leaves the mark of a re-opened download in the queue when the report fails", async () => {
+    await (await manager()).reportPlaybackProgress(progressAt(0.4));
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    mockIsConnected = false;
+    await (await manager()).markItemPlayed("episode-1");
+    const queued = getOfflineProgress("alice");
+    mockIsConnected = true;
+    mockReport.mockRejectedValue(new Error("502"));
+
+    await (await manager()).reportPlaybackProgress(progressAt(0.01));
+
+    expect(getOfflineProgress("alice")).toEqual(queued);
+  });
+
+  // The sync drops a queued stamp the record no longer carries.
+  it.each([
+    ["played", "markItemPlayed", mockMarkPlayed, "markItemUnplayed"],
+    ["unplayed", "markItemUnplayed", mockMarkUnplayed, "markItemPlayed"],
+  ] as const)(
+    "leaves a newer mark in the queue when the server fails to take the %s one",
+    async (_, mark, request, newerMark) => {
+      request.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        mockIsConnected = false;
+        await (await manager())[newerMark]("episode-1");
+        throw new Error("503");
+      });
+
+      await expect((await manager())[mark]("episode-1")).rejects.toThrow("503");
+
+      expect(getOfflineProgress("alice")).toEqual({
+        "episode-1": (mockRecord!.item.UserData as { LastPlayedDate: string })
+          .LastPlayedDate,
+      });
+    },
+  );
 });

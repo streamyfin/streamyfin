@@ -118,6 +118,11 @@ export interface OutputStart {
   current: SessionEntry;
   upcoming: SessionEntry[];
   startSeconds: number;
+  /**
+   * What the app set for the current entry (a book's chapter and cover), asked
+   * as the entry is loaded: it is set before then, and can change meanwhile.
+   */
+  nowPlaying?: () => NowPlayingInfo | undefined;
   play: boolean;
   rate: number;
   /**
@@ -133,6 +138,7 @@ export interface NowPlayingInfo {
   artist?: string;
   album?: string;
   artworkUrl?: string;
+  artworkHeaders?: Record<string, string>;
 }
 
 export interface AudioOutput {
