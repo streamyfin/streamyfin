@@ -1,12 +1,24 @@
-import type { Api } from "@jellyfin/sdk";
-import type {
-  BaseItemDto,
-  MediaSourceInfo,
-} from "@jellyfin/sdk/lib/generated-client/models";
+import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { Directory, File } from "expo-file-system";
 import { DOWNLOAD_QUEUE_PAUSED_KEY } from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
+import {
+  context,
+  conversion,
+  enqueued,
+  FILE,
+  film,
+  given,
+  ID,
+  kept,
+  original,
+  REQUEST,
+  request,
+  SERVER,
+  transfer,
+  urlOf,
+} from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
@@ -20,13 +32,7 @@ import {
   putRequest,
   resetStoreCache,
 } from "../store/store";
-import type {
-  DownloadRecord,
-  DownloadRecordState,
-  DownloadRequest,
-} from "../store/types";
 import { detachRequest } from "../store/wants";
-import type { DoorContext } from "./context";
 import {
   cancelDownload,
   finishRemovals,
@@ -37,7 +43,7 @@ import {
   resumeDownloads,
   retryDownload,
 } from "./door";
-import { getTransfer, putTransfer, type Transfer } from "./transferStore";
+import { getTransfer } from "./transferStore";
 
 jest.mock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
@@ -64,30 +70,6 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getDownloadStreamUrl: (...args: unknown[]) => mockStreamUrl(...args),
 }));
 
-const SERVER = "https://jellyfin.example.com";
-const context: DoorContext = {
-  api: {
-    basePath: SERVER,
-    accessToken: "token",
-    clientInfo: { name: "Streamyfin", version: "1" },
-    deviceInfo: { id: "device-1", name: "Phone" },
-  } as Api,
-  userId: "user-1",
-  network: "unmetered",
-  t: ((key: string) => key) as DoorContext["t"],
-};
-
-const film: BaseItemDto = { Id: "film", Name: "A film", Type: "Movie" };
-const original: MediaSourceInfo = { Id: "src", Path: "/media/A film.mkv" };
-const conversion: MediaSourceInfo = {
-  ...original,
-  TranscodingUrl: "/videos/film/stream.mp4",
-};
-const ID = "film.src";
-const REQUEST = "movie:film:src";
-const FILE = "/documents/film.src.mkv";
-const urlOf = (itemId: string) => `${SERVER}/Items/${itemId}/Download`;
-
 const input = (
   overrides: Partial<RequestDownloadInput> = {},
 ): RequestDownloadInput => ({
@@ -101,87 +83,6 @@ const input = (
   saveSeriesImage: async () => {},
   ...overrides,
 });
-
-const transfer = (itemId = "film", taskId?: number): Transfer => ({
-  url: urlOf(itemId),
-  deviceId: "device-1",
-  maxBitrate: { key: "Max", value: undefined },
-  taskId,
-});
-
-const request = (
-  itemId = "film",
-  overrides: Partial<DownloadRequest> = {},
-): DownloadRequest => ({
-  id: `movie:${itemId}:src`,
-  kind: "movie",
-  itemId,
-  mediaSourceId: "src",
-  origin: "manual",
-  allowMetered: true,
-  createdAt: 1,
-  ...overrides,
-});
-
-/** A title in the store in this state, with its request and its transfer. */
-function given(
-  state: DownloadRecordState,
-  {
-    itemId = "film",
-    source = original,
-    taskId,
-    ...overrides
-  }: Partial<DownloadRecord> & {
-    source?: MediaSourceInfo;
-    taskId?: number;
-  } = {},
-): DownloadRecord {
-  const record: DownloadRecord = {
-    id: `${itemId}.src`,
-    itemId,
-    mediaSourceId: "src",
-    state,
-    files: [
-      {
-        role: "media",
-        location: "internal",
-        relativePath: `${itemId}.src.mkv`,
-        extension: "mkv",
-        sizeBytes: 0,
-      },
-    ],
-    attempts: 0,
-    wantedBy: [`movie:${itemId}:src`],
-    media: {
-      item: { ...film, Id: itemId },
-      mediaSource: source,
-      userData: {
-        audioStreamIndex: 1,
-        subtitleStreamIndex: 3,
-        isTranscoded: !!source.TranscodingUrl,
-      },
-    },
-    createdAt: 1,
-    updatedAt: 1,
-    ...overrides,
-  };
-  putRequest(request(itemId));
-  putRecord(record);
-  if (state !== "done" && state !== "failed") {
-    putTransfer(record.id, transfer(itemId, taskId));
-  }
-  return record;
-}
-
-const enqueued = () =>
-  nativeDownloads
-    .callsTo("enqueueDownload")
-    .map(([, url, path, , , options]) => ({
-      url,
-      path,
-      keptBytes: (options as { keptBytes: number }).keptBytes,
-    }));
-const kept = (id = ID) => getRecord(id)?.resume?.keptBytes;
 
 beforeEach(() => {
   clearMmkv();
@@ -509,6 +410,22 @@ describe("cancelling a title", () => {
 });
 
 describe("pausing the queue", () => {
+  test("holds for a title native refuses at that moment", async () => {
+    given("failed", { lastError: { code: "cut", at: 1 } });
+    mockStreamUrl.mockResolvedValue({
+      url: urlOf("film"),
+      mediaSource: original,
+    });
+    nativeDownloads.answerEnqueue(async () => {
+      await pauseDownloads();
+      throw new Error("refused");
+    });
+
+    await retryDownload(ID, context);
+
+    expect(getRecord(ID)?.state).toBe("paused");
+  });
+
   test("takes the last title out first, and the running one at the end", async () => {
     given("running", { itemId: "a", taskId: 1 });
     given("queued", { itemId: "b" });

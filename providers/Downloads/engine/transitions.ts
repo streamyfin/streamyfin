@@ -22,7 +22,8 @@ export interface RecordContext {
 
 type FailedEvent = Extract<EngineEvent, { type: "failed" }>;
 
-const failureCode = (failure: TransferFailure): string =>
+/** What `lastError` says of a failure. */
+export const failureCode = (failure: TransferFailure): string =>
   failure.kind === "http" ? `http_${failure.status}` : failure.kind;
 
 /** A file the server no longer has can only be deleted. */

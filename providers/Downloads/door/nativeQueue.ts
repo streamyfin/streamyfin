@@ -3,7 +3,7 @@ import BackgroundDownloader from "@/modules/background-downloader";
 import { writeErrorLog } from "@/utils/log";
 import { cancelTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
-import { nextRecord } from "../engine/transitions";
+import { failureCode, nextRecord } from "../engine/transitions";
 import type { NetworkAccess, TransferFailure } from "../engine/types";
 import { deleteRecordFiles } from "../fileOperations";
 import { getRecord, getRequest, putRecord } from "../store/store";
@@ -49,31 +49,41 @@ export function stopInNative(record: DownloadRecord): void {
   else forgetKeptBytes(record);
 }
 
-/** Notes a failure nothing gets over by itself. Its address goes: a new try builds another. */
-function fail(
+/**
+ * Notes a failure native does not try again, and drops the address: whatever comes next asks for
+ * another. Failed, but for a first refusal, which puts the record back in line to be given to
+ * native with that new address.
+ */
+export function noteFailure(
   record: DownloadRecord,
   failure: TransferFailure,
   network: NetworkAccess,
-): void {
+  keptBytes = engineResume(record).keptBytes,
+): DownloadRecord {
   const context = recordContext(record, network);
-  // Only a running record can fail, and native refused this one before it ran.
-  const running = nextRecord(
-    record,
-    { type: "started" },
-    { ...context, network: "unmetered" },
+  // Only a running record can fail, and this one may have failed before its start was heard.
+  const running = nextRecord(record, { type: "started" }, context);
+  const settled = nextRecord(
+    running,
+    { type: "failed", failure, keptBytes },
+    context,
   );
-  putRecord(
-    nextRecord(
-      running,
-      {
-        type: "failed",
-        failure,
-        keptBytes: engineResume(record).keptBytes,
-      },
-      context,
-    ),
-  );
+  const next: DownloadRecord =
+    // The same object is a record the failure is not for: one paused meanwhile stays paused.
+    settled === record ||
+    settled.state === "failed" ||
+    engineResume(settled).freshAddress
+      ? settled
+      : {
+          // The engine would go on, but native has the last word and starts it no more.
+          ...settled,
+          state: "failed",
+          waitReason: undefined,
+          lastError: { code: failureCode(failure), at: context.now },
+        };
+  putRecord(next);
   deleteTransfer(record.id);
+  return next;
 }
 
 const ownRequest = (record: DownloadRecord): DownloadRequest | undefined =>
@@ -150,8 +160,10 @@ export async function giveToNative(
     writeErrorLog("A download waits for its address", error);
     const record = getRecord(id);
     if (!record) return { outcome: "cancelled" };
-    if (isAxiosError(error) && error.response?.status === 404) {
-      fail(record, { kind: "http", status: 404 }, context.network);
+    const status = isAxiosError(error) ? error.response?.status : undefined;
+    // Not a 401: that is the session, and the title goes on once signed in again.
+    if (status === 403 || status === 404) {
+      noteFailure(record, { kind: "http", status }, context.network);
       return { outcome: "failed", error };
     }
     return { outcome: "started" };
@@ -171,7 +183,7 @@ export async function giveToNative(
     if (!current || getTransfer(id)?.url !== transfer.url) {
       return { outcome: "cancelled" };
     }
-    fail(current, { kind: "other" }, context.network);
+    noteFailure(current, { kind: "other" }, context.network);
     return { outcome: "failed", error };
   }
 
