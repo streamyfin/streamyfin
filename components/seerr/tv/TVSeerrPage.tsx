@@ -32,7 +32,7 @@ import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrSeasons } from "@/components/seerr/tv/TVSeerrSeasons";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
-import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
+import { SEERR_BACKDROP_SIZE, SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
@@ -289,7 +289,9 @@ export const TVSeerrPage: React.FC = () => {
 
   // Handlers
   // None acts while the details reload: the buttons stay up for the focus,
-  // but still tell of what was there before.
+  // but still tell of what was there before. Dimmed rather than disabled, which
+  // would send the focus away.
+  const heldBack = isFetching ? { opacity: SEERR_BLOCKED_OPACITY } : undefined;
   const handleApproveRequest = useCallback(async () => {
     if (!pendingRequest?.id || isFetching) return;
     try {
@@ -717,6 +719,7 @@ export const TVSeerrPage: React.FC = () => {
                   hasTVPreferredFocus={!hasJellyfinMedia}
                   refSetter={!hasJellyfinMedia ? setPlayButtonRef : undefined}
                   scaleAmount={1.01}
+                  style={heldBack}
                 >
                   <View style={{ marginRight: 8 }}>
                     <SeerrRequestIcon size={24} color='#FFFFFF' />
@@ -789,7 +792,11 @@ export const TVSeerrPage: React.FC = () => {
                 </View>
 
                 <View style={{ flexDirection: "row", gap: 16 }}>
-                  <TVButton onPress={handleApproveRequest} variant='secondary'>
+                  <TVButton
+                    onPress={handleApproveRequest}
+                    variant='secondary'
+                    style={heldBack}
+                  >
                     <Ionicons
                       name='checkmark'
                       size={22}
@@ -807,7 +814,11 @@ export const TVSeerrPage: React.FC = () => {
                     </Text>
                   </TVButton>
 
-                  <TVButton onPress={handleDeclineRequest} variant='secondary'>
+                  <TVButton
+                    onPress={handleDeclineRequest}
+                    variant='secondary'
+                    style={heldBack}
+                  >
                     <Ionicons
                       name='close'
                       size={22}
@@ -860,6 +871,7 @@ export const TVSeerrPage: React.FC = () => {
           <TVSeerrSeasons
             details={details as TvDetails}
             offersRequest={offersRequest}
+            reloading={isFetching}
             onRequestSeason={handleRequestSeason}
             firstCardRef={setFirstSeasonCardRef}
           />

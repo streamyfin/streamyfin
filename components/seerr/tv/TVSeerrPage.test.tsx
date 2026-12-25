@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { CanceledError } from "axios";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type React from "react";
+import { StyleSheet, type ViewStyle } from "react-native";
 import { toast } from "sonner-native";
+import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import { pendingIdleCallbacks } from "@/test-utils/idleCallback";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -88,17 +90,19 @@ jest.mock("@/components/tv", () => ({
     children,
     onPress,
     disabled,
+    style,
   }: {
     children: React.ReactNode;
     onPress: () => void;
     disabled?: boolean;
+    style?: ViewStyle;
   }) => {
     jest.requireActual("react").useEffect(() => {
       mockButtonMounts++;
     }, []);
     const { Pressable: MockPressable } = jest.requireActual("react-native");
     return (
-      <MockPressable onPress={onPress} disabled={disabled}>
+      <MockPressable onPress={onPress} disabled={disabled} style={style}>
         {children}
       </MockPressable>
     );
@@ -112,8 +116,9 @@ jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({
     animatedStyle: {},
   }),
 }));
+const mockSeasons = jest.fn((_props: { reloading: boolean }) => null);
 jest.mock("@/components/seerr/tv/TVSeerrSeasons", () => ({
-  TVSeerrSeasons: () => null,
+  TVSeerrSeasons: (props: { reloading: boolean }) => mockSeasons(props),
 }));
 jest.mock("@/components/GenreTags", () => ({ GenreTags: () => null }));
 jest.mock("@/components/Ratings", () => ({
@@ -382,6 +387,48 @@ describe("TVSeerrPage pending request", () => {
     await fireEvent.press(screen.getByText(button));
     await flush();
   };
+
+  // They stay up and take the focus, but a press does nothing until the answer.
+  test("dims what a reload holds back, and only that", async () => {
+    mockSeerrApi.approveRequest.mockResolvedValue({});
+    const dimmed = () =>
+      [
+        "common.play",
+        "seerr.request_more",
+        "seerr.report_issue_button",
+        "seerr.approve",
+        "seerr.decline",
+      ].filter(
+        (label) =>
+          StyleSheet.flatten(screen.queryByText(label)?.parent?.props.style)
+            ?.opacity === SEERR_BLOCKED_OPACITY,
+      );
+    await renderPage(createStore());
+    await flush();
+    expect(dimmed()).toEqual([]);
+
+    let answer = (_details: unknown) => {};
+    mockSeerrApi.tvDetails.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await fireEvent.press(screen.getByText("seerr.approve"));
+    await flush();
+    expect(dimmed()).toEqual([
+      "seerr.request_more",
+      "seerr.approve",
+      "seerr.decline",
+    ]);
+    expect(screen.getByText("seerr.request_more")).toBeEnabled();
+    expect(mockSeasons.mock.lastCall?.[0].reloading).toBe(true);
+
+    // Approved: Approve and Decline have left.
+    await act(async () => answer(DETAILS));
+    await flush();
+    expect(dimmed()).toEqual([]);
+    expect(mockSeasons.mock.lastCall?.[0].reloading).toBe(false);
+  });
 
   test.each([
     ["an approval", "seerr.approve", "approveRequest"],
