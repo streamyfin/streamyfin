@@ -40,16 +40,21 @@ import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
-import { fetchUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import {
   apiAtom,
   cacheVersionAtom,
   userAtom,
 } from "@/providers/JellyfinProvider";
 import { type HomeSection, useSettings } from "@/utils/atoms/settings";
-import { fetchCustomHomeSection } from "@/utils/customHomeSection";
+import {
+  fetchCustomHomeSection,
+  firstSentParentId,
+  homeSectionPageSize,
+} from "@/utils/customHomeSection";
+import { isJellyfinId } from "@/utils/jellyfin/itemId";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
+import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
 
 const HORIZONTAL_PADDING = scaleSize(60);
 // Generous gap between sections for Apple TV+ aesthetic
@@ -75,14 +80,18 @@ type HeroSource = "resume" | "nextUp" | "both";
 
 /**
  * Follows fetchCustomHomeSection's precedence (items → nextUp → latest →
- * custom) so a section that resolves through an earlier source is never
- * hidden as a hero duplicate.
+ * upcoming → custom) so a section that resolves through an earlier source is never
+ * hidden as a hero duplicate. Neither is a section of one library: the hero
+ * takes from all of them, and may hold none of that one's.
  */
 const heroDuplicateSource = (
   section: HomeSection,
 ): "resume" | "nextUp" | undefined => {
   if (section.items) {
-    if (!section.items.filters?.includes(ItemFilter.IsResumable)) {
+    if (
+      !section.items.filters?.includes(ItemFilter.IsResumable) ||
+      isJellyfinId(section.items.parentId)
+    ) {
       return undefined;
     }
     // Server plugin configs routinely omit includeItemTypes on their custom
@@ -98,11 +107,16 @@ const heroDuplicateSource = (
     return undefined;
   }
   if (section.nextUp) {
-    return section.nextUp.enableRewatching || section.nextUp.enableResumable
+    return section.nextUp.enableRewatching ||
+      section.nextUp.enableResumable ||
+      isJellyfinId(section.nextUp.parentId)
       ? undefined
       : "nextUp";
   }
-  if (section.latest) {
+  if (section.latest || section.upcoming) {
+    return undefined;
+  }
+  if (section.custom && isJellyfinId(firstSentParentId(section.custom))) {
     return undefined;
   }
   const endpoint = section.custom?.endpoint?.toLowerCase();
@@ -524,7 +538,7 @@ export const Home = () => {
     const ss: Section[] = [];
     settings.home.sections.forEach((section, index) => {
       const id = section.title || `section-${index}`;
-      const pageSize = 10;
+      const pageSize = homeSectionPageSize(section);
       ss.push({
         title: t(`${id}`),
         queryKey: ["home", "custom", String(index), section.title ?? null],
