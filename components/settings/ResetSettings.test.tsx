@@ -379,19 +379,35 @@ describe("a reset the server refuses", () => {
     );
   });
 
-  it("writes nothing over the account signed in since", async () => {
-    await refuse();
-    const user = store.get(userAtom);
-    mock.onPost(/\/Configuration/).reply(() => {
-      store.set(userAtom, { Id: "user-2" });
-      return [500];
-    });
-    await fireEvent.press(link());
-    const after = stored().subtitleMode;
-    await act(async () => store.set(userAtom, user));
+  it.each([
+    ["another account", "user-2"],
+    // Its settings were read from the server again.
+    ["the same user", "user-1"],
+  ])(
+    "writes nothing over the session of %s signed in since",
+    async (_who, id) => {
+      await refuse();
+      const user = store.get(userAtom);
+      const api = store.get(apiAtom);
+      mock.onPost(/\/Configuration/).reply(() => {
+        store.set(
+          apiAtom,
+          Object.create(api, { accessToken: { value: "NEW_TOKEN" } }),
+        );
+        store.set(userAtom, { Id: id });
+        return [500];
+      });
+      await fireEvent.press(link());
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      const after = stored().subtitleMode;
+      await act(async () => {
+        store.set(apiAtom, api);
+        store.set(userAtom, user);
+      });
 
-    expect(after).toBe("Default");
-  });
+      expect(after).toBe("Default");
+    },
+  );
 });
 
 describe("Seerr, in the integrations' reset", () => {
