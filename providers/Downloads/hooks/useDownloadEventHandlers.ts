@@ -72,28 +72,40 @@ export function useDownloadEventHandlers({
   const cards = useRef(processes);
   cards.current = processes;
 
+  const findCard = useCallback(
+    (itemId: string) => cards.current.find(({ id }) => id === itemId),
+    [],
+  );
+
+  // Takes a card that shows how its download ended off the screen, after a short delay.
+  const removeCardLater = useCallback(
+    (itemId: string, ended: JobStatus | undefined, delayMs: number) => {
+      setTimeout(() => {
+        // The item can have been started again since: that card is another download's.
+        const card = findCard(itemId);
+        if (card && card.timestamp !== ended?.timestamp) return;
+        removeProcess(itemId);
+      }, delayMs);
+    },
+    [findCard, removeProcess],
+  );
+
   // Tells that a download failed, whether native said so or its finished file did.
   const failDownload = useCallback(
     async (record: DownloadRecord, reason: DownloadFailureReason) => {
       const { itemId, media } = record;
-      const findCard = () => cards.current.find((card) => card.id === itemId);
-      const failedCard = findCard();
+      const failedCard = findCard(itemId);
       updateProcess(itemId, { status: "error" });
       clearSpeedData(itemId);
 
       if (media) await notifyDownloadFailure(itemId, media.item, reason, t);
-
-      // Remove process after short delay
-      setTimeout(() => {
-        // The item can have been started again since: that card is another download's.
-        const card = findCard();
-        if (card && card.timestamp !== failedCard?.timestamp) {
-          return;
-        }
-        removeProcess(itemId);
-      }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+      removeCardLater(
+        itemId,
+        failedCard,
+        FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS,
+      );
     },
-    [updateProcess, removeProcess, t],
+    [updateProcess, findCard, removeCardLater, t],
   );
 
   // Handle downloads that start, or wait for their next try
@@ -236,10 +248,10 @@ export function useDownloadEventHandlers({
         }
 
         console.log(`[COMPLETE] Video download complete: ${media.item.Name}`);
+        const finishedCard = findCard(itemId);
         updateProcess(itemId, { status: "completed", progress: 100 });
         clearSpeedData(itemId);
-        // Remove process after short delay
-        setTimeout(() => removeProcess(itemId), 2000);
+        removeCardLater(itemId, finishedCard, 2000);
 
         const { title, body } = getNotificationContent(media.item, t);
         await sendDownloadNotification(title, body);
@@ -249,7 +261,15 @@ export function useDownloadEventHandlers({
     );
 
     return () => completeSub.remove();
-  }, [updateProcess, removeProcess, failDownload, onSuccess, onDataChange, t]);
+  }, [
+    updateProcess,
+    findCard,
+    removeCardLater,
+    failDownload,
+    onSuccess,
+    onDataChange,
+    t,
+  ]);
 
   // Handle download error events
   useEffect(() => {

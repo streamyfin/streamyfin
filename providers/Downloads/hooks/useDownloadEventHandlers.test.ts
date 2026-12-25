@@ -564,6 +564,40 @@ describe("a download that ends well", () => {
     jest.useRealTimers();
     expect(removeProcess).toHaveBeenCalledWith("item-1");
   });
+
+  // Another version of the item can be asked for before the card of the finished one is gone.
+  it("leaves the card of a new start alone", async () => {
+    jest.useFakeTimers();
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 1024);
+    putOnItsWay(record);
+    const removeProcess = jest.fn();
+    const card = (): JobStatus => ({
+      ...record,
+      id: record.itemId,
+      progress: 0,
+      status: "downloading",
+      timestamp: new Date(),
+    });
+    const { rerender } = await renderHook(
+      ({ processes }: { processes: JobStatus[] }) =>
+        useDownloadEventHandlers({
+          processes,
+          setProcesses: jest.fn(),
+          updateProcess: jest.fn(),
+          removeProcess,
+        }),
+      { initialProps: { processes: [card()] } },
+    );
+
+    await mockListeners.complete?.(completed);
+    jest.advanceTimersByTime(500);
+    await rerender({ processes: [card()] });
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(removeProcess).not.toHaveBeenCalled();
+  });
 });
 
 describe("the card of a download", () => {
