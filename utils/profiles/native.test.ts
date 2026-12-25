@@ -256,6 +256,20 @@ describe("generateDeviceProfile", () => {
       expect(plays(codec, options, { VideoFramerate: 59.94 })).toBe(false);
     });
 
+    // Jellyfin compares the average rate of the file, unrounded: a phone's
+    // recording at 30 can read 30.02.
+    test.each([
+      [24, [23.976, 24, 24.02], [24.5, 25, 29.97]],
+      [30, [29.97, 30, 30.02], [30.5, 50, 59.94]],
+      [60, [59.94, 60, 60.02], [60.5, 119.88, 120]],
+    ])("a decoder that stops at %d fps in 8K", (max, played, converted) => {
+      const options = { ...player, ...device({ hevc: max }) };
+      const playsAt = (VideoFramerate: number) =>
+        plays("hevc", options, { VideoFramerate });
+      expect(played.filter(playsAt)).toEqual(played);
+      expect(converted.filter(playsAt)).toEqual([]);
+    });
+
     // Hardware rarely decodes it, a server's GPU included: a conversion there is
     // an error, where the player's software decodes the file.
     test("h264 plays as it is, whatever the device decodes", () => {

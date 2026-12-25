@@ -11,6 +11,7 @@ import type {
 import { Platform } from "react-native";
 import {
   CONVERTED_8K_SIZE,
+  FRAME_RATE_MARGIN,
   MAX_4K_HEIGHT,
   MAX_4K_HEVC_LEVEL,
   MAX_4K_WIDTH,
@@ -273,16 +274,23 @@ const atMost = (
   IsRequired: false,
 });
 
-const moreThan = (
+const atLeast = (
   Property: ProfileCondition["Property"],
   value: number,
   IsRequired = true,
 ): ProfileCondition => ({
   Condition: "GreaterThanEqual",
   Property,
-  Value: String(value + 1),
+  Value: String(value),
   IsRequired,
 });
+
+/** For whole numbers, as Jellyfin has no strict comparison. */
+const moreThan = (
+  Property: ProfileCondition["Property"],
+  value: number,
+  IsRequired = true,
+): ProfileCondition => atLeast(Property, value + 1, IsRequired);
 
 /**
  * The size an 8K picture is converted to. On a conversion, Jellyfin applies it
@@ -309,7 +317,9 @@ const limit8k = (
   Codec: codec,
   ApplyConditions: [
     moreThan("Width", MAX_4K_WIDTH),
-    ...(maxFrameRate > 0 ? [moreThan("VideoFramerate", maxFrameRate)] : []),
+    ...(maxFrameRate > 0
+      ? [atLeast("VideoFramerate", maxFrameRate + FRAME_RATE_MARGIN)]
+      : []),
     ...levels,
   ],
   Conditions: HELD_TO_4K,
