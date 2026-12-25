@@ -84,6 +84,30 @@ missing. This is opt-in and does not change the CI smoke flow.
 Use `syncplay-host` or `syncplay-guest` with password `SyncPlay-local-2026` in
 Maestro. The default port is 18096.
 
+### Showcase libraries
+
+The catalog has many bare items. For work on a screen that needs more, such as artwork,
+people, chapters or live TV, `e2e:seed` also adds the showcase libraries:
+
+| Library | Holds |
+| --- | --- |
+| `Showcase Movies` | `The Long Gradient`, three minutes with chapters, two audio and two subtitle tracks, and four ten-second films |
+| `Showcase Shows` | `Harbor Lights`, two seasons of three episodes |
+| `Showcase Music` | An album of four tracks, four minutes each |
+| `Showcase Audiobooks` | A book in five parts with a cover, and a book in one file without a cover |
+| Live TV | Six channels and a guide for 14 days. The channels list, but do not play |
+
+The movies and the series have a poster, a backdrop, ratings, genres and a cast, and one
+actor has a biography. `syncplay-host` has items in progress, watched items and favorites.
+
+Every title, name, picture and sound is generated locally, so screenshots of these
+libraries can be published, unlike the artwork `e2e:enrich` downloads. Nothing is fetched
+from the internet. Files live in `.state/showcase/`.
+
+Rerun `e2e:seed` to renew the guide, which starts on the day of the run, and to reset the
+watch state. On a Docker server that was set up before these libraries existed, rerun
+`bun run e2e:setup` first: it adds the `/showcase` mount.
+
 ### Several checkouts side by side
 
 `setup.py` records this checkout's backend, compose project, container name and port in
