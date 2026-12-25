@@ -90,8 +90,11 @@ export function recordsToStart(
       const isDue = wait <= 0 || wait > DOWNLOAD_RETRY_INTERVAL_MS;
       const keepsItsTurn =
         engineResume(record).tries <= DOWNLOAD_RETRY_DELAYS_MS.length;
-      if (keepsItsTurn) (isDue ? due : held).push(record);
-      else if (isDue) overdue.push(record);
+      if (!keepsItsTurn) {
+        if (isDue) overdue.push(record);
+      } else if (isDue) due.push(record);
+      // Its next try could not run on this network, so there is no turn to keep.
+      else if (!missingNetwork(requestsFor(record), network)) held.push(record);
     }
   }
 
