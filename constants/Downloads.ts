@@ -84,6 +84,15 @@ export const DOWNLOAD_VIDEO_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.v
 // The ids of the titles deleted or downloaded again before those videos were all carried over.
 // Only there while a phone without room refuses the carry-over.
 export const DOWNLOAD_VIDEO_SETTLED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}settled.video`;
+// What native needs to download a title and its record does not say, one key per record
+// (providers/Downloads/door/transferStore.ts). It holds the address, and so the user's token: it
+// goes as soon as the title is finished, failed for good or removed.
+export const DOWNLOAD_TRANSFER_KEY_PREFIX = `${DOWNLOAD_STORE_KEY_PREFIX}transfer.`;
+// Set while the user has paused the queue, so that a pause outlives the app.
+export const DOWNLOAD_QUEUE_PAUSED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}paused`;
+// Set once the downloads that waited in the previous version are all in the store, next to
+// DOWNLOAD_VIDEO_CARRIED_KEY for the finished ones.
+export const DOWNLOAD_PENDING_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.pending`;
 
 // How many downloads run at once in each lane (providers/Downloads/engine/lanes.ts), so that a
 // long film does not hold back the music. One video at a time is what the native queue has always

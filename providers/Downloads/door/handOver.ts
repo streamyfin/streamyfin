@@ -1,0 +1,78 @@
+import BackgroundDownloader, {
+  type DownloadActivityMetadata,
+  managedDownload,
+} from "@/modules/background-downloader";
+import { writeErrorLog } from "@/utils/log";
+import { engineResume } from "../engine/resume";
+import { resolveFileUri } from "../store/files";
+import type { DownloadRecord } from "../store/types";
+import { isPlainFileName, uriToFilePath } from "../utils";
+import { getTransfer, putTransfer, type Transfer } from "./transferStore";
+
+/** Whether the server converts the file. Such a transfer has no byte to resume from. */
+export const isTranscoded = ({ media }: DownloadRecord): boolean =>
+  !!media?.mediaSource.TranscodingUrl;
+
+/**
+ * Where native writes the video of a record, which is also what it knows the download by. Throws
+ * for a name that is not a plain one: this path is written to, and later deleted.
+ */
+export function destinationPathOf({ files }: DownloadRecord): string {
+  const video = files.find(({ role }) => role === "media");
+  if (!video || !isPlainFileName(video.relativePath)) {
+    throw new Error("The download has no safe video file name");
+  }
+  return uriToFilePath(resolveFileUri(video));
+}
+
+/** Its item id is what native echoes in every event, so there is always one to send. */
+const minimalMetadata = ({
+  itemId,
+  media,
+}: DownloadRecord): DownloadActivityMetadata => ({
+  itemId,
+  title: media?.item.Name ?? "",
+  subtitle: "",
+  labels: {},
+});
+
+function keepTask(recordId: string, url: string, taskId: number): void {
+  const current = getTransfer(recordId);
+  // Cancelled, or asked for again, while native was answering.
+  if (current?.url !== url) return;
+  const known = taskId === -1 ? undefined : taskId;
+  if (current.taskId === known) return;
+  try {
+    putTransfer(recordId, { ...current, taskId: known });
+  } catch (error) {
+    // Native has the download by now, and its list says the task at the next opening.
+    writeErrorLog("Could not note the task of a download", error);
+  }
+}
+
+/**
+ * Gives a title to the native queue, which goes on without the app. The only place that does: one
+ * already there keeps its place and takes the new address and headers.
+ *
+ * @returns its task, or -1 for one that waits its turn.
+ */
+export async function handOver(
+  record: DownloadRecord,
+  transfer: Transfer,
+  headers: Record<string, string> | undefined,
+): Promise<number> {
+  const transcoded = isTranscoded(record);
+  const taskId = await BackgroundDownloader.enqueueDownload(
+    transfer.url,
+    destinationPathOf(record),
+    transfer.activityMetadata ?? minimalMetadata(record),
+    headers,
+    managedDownload({
+      transcoded,
+      keptBytes: transcoded ? 0 : engineResume(record).keptBytes,
+      allowMetered: true,
+    }),
+  );
+  keepTask(record.id, transfer.url, taskId);
+  return taskId;
+}
