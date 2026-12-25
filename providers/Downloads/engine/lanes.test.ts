@@ -174,6 +174,29 @@ it("keeps the turn of a download that waits for space", () => {
   expect(starts([full, record("next", "movie")])).toEqual([]);
 });
 
+it("lets a download allowed on mobile data pass a Wi-Fi one between two tries", () => {
+  const cut = record("cut", "movie", waitingForServer(NOW + 1));
+  const anyway = record("anyway", "movie", {}, [
+    request("movie", { allowMetered: true }),
+  ]);
+
+  expect(starts([cut, anyway], { network: "metered" })).toEqual(["anyway"]);
+  expect(starts([cut, anyway])).toEqual([]);
+});
+
+// The disk is as full for the next one, which would spend mobile data to find out.
+it("keeps the turn of a Wi-Fi download that waits for space on mobile data", () => {
+  const full = record("full", "movie", {
+    state: "waiting",
+    waitReason: "space",
+  });
+  const anyway = record("anyway", "movie", {}, [
+    request("movie", { allowMetered: true }),
+  ]);
+
+  expect(starts([full, anyway], { network: "metered" })).toEqual([]);
+});
+
 it("starts a due try before a download asked for earlier", () => {
   const earlier = record("earlier", "movie");
   const due = record("due", "movie", waitingForServer(NOW));

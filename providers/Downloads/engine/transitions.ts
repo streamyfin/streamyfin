@@ -83,11 +83,16 @@ function afterFailure(
   { failure, keptBytes }: FailedEvent,
   context: RecordContext,
 ): DownloadRecord {
-  const record: DownloadRecord = {
-    ...withKeptBytes(running, keptBytes, context),
-    lastError: { code: failureCode(failure), at: context.now },
-  };
   const { freshAddress, cutAt } = engineResume(running);
+  // Any answer from the server, even an error, proves that the network was there.
+  const unexplained = failure.kind === "cut" || failure.kind === "unreachable";
+  const record = withResume(
+    {
+      ...withKeptBytes(running, keptBytes, context),
+      lastError: { code: failureCode(failure), at: context.now },
+    },
+    { cutAt: unexplained ? cutAt : undefined },
+  );
   const { restarted } = engineResume(record);
   const failed: DownloadRecord = { ...record, state: "failed" };
 
@@ -102,13 +107,10 @@ function afterFailure(
       if (counted && record.attempts >= retryLimit(context.transcoded)) {
         return failed;
       }
-      // Any answer from the server, even an error, proves that the network was there.
-      const lastCutAt = failure.kind === "cut" ? context.now : cutAt;
-      const unexplained =
-        failure.kind === "cut" || failure.kind === "unreachable";
-      return withResume(retryLater(record, counted, context.now), {
-        cutAt: unexplained ? lastCutAt : undefined,
-      });
+      const waiting = retryLater(record, counted, context.now);
+      return failure.kind === "cut"
+        ? withResume(waiting, { cutAt: context.now })
+        : waiting;
     }
     case "space":
       return { ...record, state: "waiting", waitReason: "space" };
@@ -229,17 +231,19 @@ export function settleNetwork(
     waitReason: missing,
     updatedAt: now,
   };
-  if (state === "queued" || waitsForNetwork) return waiting;
+  if (waitsForNetwork) return waiting;
 
   // The transfer broke, and then the system said the network was gone: that cut was no fault of
   // the server, and it must not cost a conversion its only new try.
   const isRecent = (at: number) => now - at <= DOWNLOAD_NETWORK_LOSS_GRACE_MS;
   const waitsAgain = { retryAt: undefined, cutAt: undefined, tries: 0 };
-  if (state === "waiting" && waitReason === "server") {
-    const { cutAt } = engineResume(record);
-    const givenBack = cutAt !== undefined && isRecent(cutAt) ? 1 : 0;
+  const { cutAt } = engineResume(record);
+  const blamesNetwork = cutAt !== undefined && isRecent(cutAt);
+  // Queued again: the new try was already running when the network went.
+  if (state === "queued" && !blamesNetwork) return waiting;
+  if (state === "queued" || (state === "waiting" && waitReason === "server")) {
     return withResume(
-      { ...waiting, attempts: Math.max(0, attempts - givenBack) },
+      { ...waiting, attempts: Math.max(0, attempts - (blamesNetwork ? 1 : 0)) },
       waitsAgain,
     );
   }
