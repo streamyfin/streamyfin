@@ -9,6 +9,7 @@ import { storage } from "@/utils/mmkv";
 import { downloadAdditionalAssets } from "../additionalDownloads";
 import { canRetry, nextRecord, settleNetwork } from "../engine/transitions";
 import { deleteRecordFiles } from "../fileOperations";
+import { removePendingDownloadOf } from "../pendingDownloads";
 import { isFinished, toRecord } from "../store/downloadedItem";
 import { extensionFor, recordId, resolveFileUri } from "../store/files";
 import {
@@ -291,6 +292,7 @@ function dropRecord(record: DownloadRecord): void {
   stopInNative(record);
   deleteRecordFiles(record);
   deleteTransfer(record.id);
+  removePendingDownloadOf(record);
   deleteRecord(record.id);
 }
 

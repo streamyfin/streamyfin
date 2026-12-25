@@ -5,6 +5,7 @@ import {
 } from "@/constants/Downloads";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import { removePendingDownloadOf } from "./pendingDownloads";
 import {
   isFinished,
   mediaOf,
@@ -276,6 +277,7 @@ function dropOwnRequests(record: DownloadRecord, except: string[] = []): void {
 /** The requests go first: one left behind would ask for the title again. */
 function forget(record: DownloadRecord): void {
   dropOwnRequests(record);
+  removePendingDownloadOf(record);
   deleteRecord(record.id);
 }
 

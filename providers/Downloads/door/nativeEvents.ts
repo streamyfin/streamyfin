@@ -1,5 +1,4 @@
 import { File } from "expo-file-system";
-import { DOWNLOAD_PENDING_CARRIED_KEY } from "@/constants/Downloads";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
@@ -7,16 +6,15 @@ import type {
   DownloadStartedEvent,
 } from "@/modules/background-downloader";
 import { writeErrorLog, writeToLog } from "@/utils/log";
-import { storage } from "@/utils/mmkv";
 import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
 import { failureCode, nextRecord } from "../engine/transitions";
 import { deleteUnclaimedVideo } from "../fileOperations";
-import { getPendingDownload } from "../pendingDownloads";
 import { isFinished } from "../store/downloadedItem";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { filePathToUri } from "../utils";
+import { isLeftToCarryOver } from "./carryPending";
 import { type DoorContext, recordContext } from "./context";
 import { finishTransfer } from "./finishTransfer";
 import { isTransferOf } from "./handOver";
@@ -71,11 +69,6 @@ function saved<T>(write: () => T): T | undefined {
     return undefined;
   }
 }
-
-/** Whether the previous version of the app asked for it, and the store does not have it yet. */
-export const isLeftToCarryOver = (itemId: string): boolean =>
-  !storage.getBoolean(DOWNLOAD_PENDING_CARRIED_KEY) &&
-  getPendingDownload(itemId) !== undefined;
 
 /** The transfer runs, for the first time or after a wait. Its task can be a new one. */
 export function applyStarted(

@@ -8,6 +8,7 @@ import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { addDownloadedItem } from "./database";
+import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem, MediaTimeSegment, TrickPlayData } from "./types";
 import { isPlainFileName } from "./utils";
 
@@ -115,6 +116,20 @@ export function removePendingDownload(itemId: string): void {
   if (!(itemId in records)) return;
   delete records[itemId];
   writeAll(records);
+}
+
+/**
+ * Forgets what a record was carried over from, for a title the user gives up: the previous version
+ * would download it again. Told by the file, as another version of the item can have waited there.
+ */
+export function removePendingDownloadOf({
+  itemId,
+  files,
+}: DownloadRecord): void {
+  const video = files.find(({ role }) => role === "media")?.relativePath;
+  if (video && getPendingDownload(itemId)?.videoFileName === video) {
+    removePendingDownload(itemId);
+  }
 }
 
 /**

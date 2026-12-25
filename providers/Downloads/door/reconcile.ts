@@ -13,11 +13,11 @@ import { deleteUnclaimedVideo } from "../fileOperations";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { filePathToUri } from "../utils";
+import { isLeftToCarryOver } from "./carryPending";
 import { type DoorContext, recordContext } from "./context";
 import { finishRemovals, isQueuePaused } from "./door";
 import { finishTransfer } from "./finishTransfer";
 import { destinationPathOf, isTransferOf } from "./handOver";
-import { isLeftToCarryOver } from "./nativeEvents";
 import {
   giveToNative,
   isInQueue,
