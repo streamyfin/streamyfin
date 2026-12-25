@@ -128,6 +128,10 @@ function MyComponent() {
 
 - No screen lists a failed or paused download. "Delete all" and "delete by type" take them along
 - A card shows a title that waits for the network, the server or room on the device as in line
+- A title waiting on one server fails once the user signs in to another. Its own server refuses the
+  old token, and the new address is asked of the connected server, which answers 404. There is one
+  notification per title, and asking for it again on its own server starts from the beginning.
+  Nothing of one server is sent to the other (`door/otherServer.test.ts`)
 
 ## Tests
 
