@@ -424,14 +424,66 @@ describe("what counts as failures in a row", () => {
     ).toBe(0);
   });
 
-  it("keeps the try counted when the server answered since the cut", () => {
-    let record = nextRecord(running, cut, conversion);
-    record = repeat(record, http(503), 1, conversion);
+  it.each<[string, EngineEvent]>([
+    ["stopped", { type: "interrupted", keptBytes: 0 }],
+    ["cut too", cut],
+  ])(
+    "gives the try back once when the new try was running as the network went, and was %s",
+    (_, stop) => {
+      const at = (now: number, network: RecordContext["network"]) =>
+        context({ transcoded: true, network, now });
+      const blamed = nextRecord(running, cut, conversion);
+      const retried = nextRecord(
+        blamed,
+        { type: "started" },
+        at(NOW + 1_000, "unmetered"),
+      );
+      const gone = at(NOW + 2_000, "none");
+      expect(settleNetwork(retried, gone)).toBe(retried);
+
+      const offline = nextRecord(retried, stop, gone);
+      expect(offline).toMatchObject({
+        state: "waiting",
+        waitReason: "network",
+        attempts: 0,
+      });
+
+      // The next cut is the server's, and the first one cannot pay for it.
+      const back = settleNetwork(offline, at(NOW + 3_000, "unmetered"));
+      const again = repeat(back, http(500), 1, at(NOW + 3_000, "unmetered"));
+      expect(again).toMatchObject({ state: "waiting", attempts: 1 });
+      expect(settleNetwork(again, at(NOW + 4_000, "none")).attempts).toBe(1);
+    },
+  );
+
+  it("keeps the try counted when the network goes long after the cut", () => {
+    const retried = nextRecord(
+      nextRecord(running, cut, conversion),
+      { type: "started" },
+      conversion,
+    );
+    const later = context({
+      transcoded: true,
+      network: "none",
+      now: NOW + DOWNLOAD_NETWORK_LOSS_GRACE_MS + 1,
+    });
 
     expect(
-      settleNetwork(record, { ...conversion, network: "none" }).attempts,
-    ).toBe(1);
+      nextRecord(retried, { type: "interrupted", keptBytes: 0 }, later),
+    ).toMatchObject({ state: "waiting", attempts: 1 });
   });
+
+  it.each([401, 503])(
+    "keeps the try counted when the server answered HTTP %s since the cut",
+    (status) => {
+      let record = nextRecord(running, cut, conversion);
+      record = repeat(record, http(status), 1, conversion);
+
+      expect(
+        settleNetwork(record, { ...conversion, network: "none" }).attempts,
+      ).toBe(1);
+    },
+  );
 
   it("takes a failure back when the last cut turns out to be the network", () => {
     const stopped = repeat(queued, cut, 2, conversion);
