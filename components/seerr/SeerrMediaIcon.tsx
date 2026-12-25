@@ -9,7 +9,7 @@ const SeerrMediaIcon: React.FC<
     /** Drawn smaller, over a poster, so the poster shows. */
     small?: boolean;
   } & ViewProps
-> = ({ mediaType, small = false, className, style, ...props }) => {
+> = ({ mediaType, small = false, style, ...props }) => {
   const colors =
     mediaType === MediaType.MOVIE
       ? SeerrMediaBadgeColors.movie
@@ -17,7 +17,7 @@ const SeerrMediaIcon: React.FC<
   return (
     mediaType && (
       <View
-        className={`${className} border rounded-full p-1`}
+        className='border rounded-full p-1'
         style={[
           { backgroundColor: colors.background, borderColor: colors.border },
           style,

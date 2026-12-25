@@ -51,7 +51,7 @@ const Fact: React.FC<{ title: string; fact?: string | null } & ViewProps> = ({
 
 const DetailFacts: React.FC<
   { details?: MovieDetails | TvDetails } & ViewProps
-> = ({ details, className, ...props }) => {
+> = ({ details, ...props }) => {
   const { seerrRegion: region, seerrLocale: locale } = useSeerr();
   const { t } = useTranslation();
   const tag = seerrLocaleTag(locale, region);
@@ -126,7 +126,7 @@ const DetailFacts: React.FC<
       <View className='px-4'>
         <Text className='text-lg font-bold mb-2'>{t("seerr.details")}</Text>
         <View
-          className={`${className} flex flex-col justify-center divide-y-2 divide-surface-raised`}
+          className='flex flex-col justify-center divide-y-2 divide-surface-raised'
           {...props}
         >
           <Fact title={t("seerr.status")} fact={details?.status} />

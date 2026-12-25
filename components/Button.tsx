@@ -72,6 +72,7 @@ const getColorClasses = (
 export interface ButtonProps
   extends React.ComponentProps<typeof TouchableOpacity> {
   onPress?: () => void;
+  /** For callers only: NativeWind hands these classes over as `style`. */
   className?: string;
   textClassName?: string;
   disabled?: boolean;
@@ -86,7 +87,6 @@ export interface ButtonProps
 
 export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   onPress,
-  className = "",
   textClassName = "",
   disabled = false,
   loading = false,
@@ -146,7 +146,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
             alignItems: "center",
             justifyContent: "center",
           }}
-          className={`${colorClasses} ${className}`}
+          className={colorClasses}
         >
           <Text
             style={{
@@ -166,7 +166,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
         p-3 rounded-xl items-center justify-center
         ${(loading || disabled) && "opacity-50"}
         ${colorClasses}
-        ${className}
       `}
       onPress={() => {
         if (!loading && !disabled && onPress) {

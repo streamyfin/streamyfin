@@ -20,15 +20,14 @@ interface Props extends ViewProps {
   item?: BaseItemDto | null;
 }
 
-export const Ratings: React.FC<Props> = ({ item, className, ...props }) => {
+export const Ratings: React.FC<Props> = ({ item, ...props }) => {
   if (!item) return null;
   return (
-    // The caller's className is appended, not spread over the top: spreading
-    // props last replaces this one outright, which cost the row its layout and
-    // let the badges ride up over whatever sat above them.
+    // NativeWind hands the caller's className over as a style in the props, so
+    // the row keeps its own classes and the caller's come on top.
     <View
       {...props}
-      className={`flex flex-row flex-wrap items-center mt-2 gap-2 ${className ?? ""}`}
+      className='flex flex-row flex-wrap items-center mt-2 gap-2'
     >
       {item.OfficialRating && (
         <Badge text={item.OfficialRating} variant='gray' />

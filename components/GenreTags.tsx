@@ -100,7 +100,7 @@ export const Tags: React.FC<
 
   return (
     <View
-      className={`flex flex-row flex-wrap ${props.className}`}
+      className='flex flex-row flex-wrap'
       style={{ gap: Platform.isTV ? 12 : 4 }}
       {...props}
     >
