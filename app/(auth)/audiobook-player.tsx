@@ -347,7 +347,11 @@ const PlayerView: React.FC<
       </View>
 
       <View className='flex-row items-center justify-around mb-10'>
-        <AudiobookSpeedMenu rate={rate} onSelect={player.setRate} />
+        <AudiobookSpeedMenu
+          rate={rate}
+          onSelect={player.setRate}
+          range={player.rateRange}
+        />
         <AudiobookSleepMenu
           timer={player.sleepTimer}
           onSelect={player.setSleepTimer}

@@ -220,11 +220,15 @@ export const createPhoneOutput = (deps: {
         const track = await resolveFor(request.current, "current", isCurrent);
         if (!track || !isCurrent()) return;
         // A load clears the engine's next slot: the next is armed after it.
-        await audioLoad(track, {
-          startSeconds: request.startSeconds,
-          play: playOnLoad,
-          rate: request.rate,
-        });
+        // It also drops what the lock screen was told, so the track carries it.
+        await audioLoad(
+          { ...track, ...request.nowPlaying?.() },
+          {
+            startSeconds: request.startSeconds,
+            play: playOnLoad,
+            rate: request.rate,
+          },
+        );
         if (!isCurrent()) return;
       } finally {
         if (isCurrent()) startLoading = false;

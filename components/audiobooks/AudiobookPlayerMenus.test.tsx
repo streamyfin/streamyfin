@@ -62,6 +62,23 @@ describe("the book player's menus", () => {
 
 // #2488: music reuses the book's sleep menu, its end is the track's.
 describe("the sleep menu on the music player", () => {
+  test("offers only the speeds the output can play", async () => {
+    await render(
+      <AudiobookSpeedMenu
+        rate={1}
+        onSelect={noop}
+        range={{ min: 0.75, max: 2 }}
+      />,
+    );
+
+    const labels = mockMenu.groups?.[0].options.map((option) => option.label);
+    expect(labels?.length).toBeGreaterThan(0);
+    expect(labels).not.toContain("0.5×");
+    expect(labels).not.toContain("2.5×");
+    expect(labels).not.toContain("3.0×");
+    expect(labels).toContain("2.0×");
+  });
+
   test("offers the end of the track in place of the end of the chapter", async () => {
     await render(
       <AudiobookSleepMenu
