@@ -72,6 +72,20 @@ function isCurrent(record: PendingDownload): boolean {
 }
 
 /**
+ * The transfer of `record`. Native lists what runs before what is queued: when both are there for
+ * one file, the queued transfer is the newer start.
+ */
+const nativeTransferOf = (
+  record: PendingDownload,
+  active: ActiveDownload[],
+): ActiveDownload | undefined =>
+  active.findLast(
+    ({ itemId, destinationPath }) =>
+      itemId === record.itemId &&
+      (!destinationPath || isTransferOf(record, destinationPath)),
+  );
+
+/**
  * Hands a record back to the native queue, with the headers it has to be sent
  * with. Returns whether the record survived — a failed re-enqueue drops it.
  */
@@ -132,16 +146,13 @@ async function catchUp({
     logAndCaptureError("Querying native downloads failed", error);
     return;
   }
-  const nativeByItemId = new Map(
-    active.map((download) => [download.itemId, download]),
-  );
 
   const ended = new Set<string>();
   const cutShort: PendingDownload[] = [];
   const running = new Map<string, JobStatus>();
   // Read again: an event may have settled one during the query.
   for (const record of getPendingDownloads()) {
-    const nativeTask = nativeByItemId.get(record.itemId);
+    const nativeTask = nativeTransferOf(record, active);
     if (nativeTask) {
       const status = nativeTask.state === "queued" ? "queued" : "downloading";
       if (status === "downloading") {
@@ -272,13 +283,7 @@ export function useDownloadReconciliation({
         // Settled or replaced while an earlier step waited: its files may be another download's.
         if (!isCurrent(record)) continue;
 
-        // Native lists what runs before what is queued. When both are there for one file, the queued
-        // transfer is the newer start.
-        const nativeTask = active.findLast(
-          ({ itemId, destinationPath }) =>
-            itemId === record.itemId &&
-            (!destinationPath || isTransferOf(record, destinationPath)),
-        );
+        const nativeTask = nativeTransferOf(record, active);
 
         if (nativeTask?.state === "queued") {
           // One that ran when the process died is back in the queue without its task. Task ids
@@ -306,10 +311,7 @@ export function useDownloadReconciliation({
           console.log(
             `[RECONCILE] Re-arming queued download: ${record.item.Name}`,
           );
-          // Android refreshes the one it has. Cancelled first, it would lose its partial file.
-          if (Platform.OS !== "android") {
-            BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
-          }
+          // Native refreshes the one it has. Cancelled first, it would lose its bytes and its place.
           if (await reEnqueue(record, headers)) {
             restored.push(jobFromRecord(record, "queued"));
           }

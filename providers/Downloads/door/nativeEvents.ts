@@ -73,7 +73,7 @@ function saved<T>(write: () => T): T | undefined {
 }
 
 /** Whether the previous version of the app asked for it, and the store does not have it yet. */
-const isLeftToCarryOver = (itemId: string): boolean =>
+export const isLeftToCarryOver = (itemId: string): boolean =>
   !storage.getBoolean(DOWNLOAD_PENDING_CARRIED_KEY) &&
   getPendingDownload(itemId) !== undefined;
 

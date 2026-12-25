@@ -54,6 +54,20 @@ function keepTask(recordId: string, url: string, taskId: number): void {
   }
 }
 
+export interface HandOverOptions {
+  /** Native has the title already, and only gets its request again. */
+  isInNative?: boolean;
+}
+
+/**
+ * What native may resume from. iOS keeps the smaller of this and its own count, and deletes the
+ * bytes for a 0. It is right about a title it has: the record can have missed its last events.
+ */
+function bytesToKeep(record: DownloadRecord, isInNative: boolean): number {
+  if (isTranscoded(record)) return 0;
+  return isInNative ? Number.MAX_SAFE_INTEGER : engineResume(record).keptBytes;
+}
+
 /**
  * Gives a title to the native queue, which goes on without the app. The only place that does: one
  * already there keeps its place and takes the new address and headers.
@@ -64,16 +78,16 @@ export async function handOver(
   record: DownloadRecord,
   transfer: Transfer,
   headers: Record<string, string> | undefined,
+  { isInNative = false }: HandOverOptions = {},
 ): Promise<number> {
-  const transcoded = isTranscoded(record);
   const taskId = await BackgroundDownloader.enqueueDownload(
     transfer.url,
     destinationPathOf(record),
     transfer.activityMetadata ?? minimalMetadata(record),
     headers,
     managedDownload({
-      transcoded,
-      keptBytes: transcoded ? 0 : engineResume(record).keptBytes,
+      transcoded: isTranscoded(record),
+      keptBytes: bytesToKeep(record, isInNative),
       allowMetered: true,
     }),
   );

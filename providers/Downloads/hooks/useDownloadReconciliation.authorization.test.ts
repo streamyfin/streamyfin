@@ -121,9 +121,9 @@ describe("the headers of a download handed back to native", () => {
     expect(sentHeaders.get(url)).toBeUndefined();
   });
 
-  // Only proxy headers are worth taking a download out of the native queue for.
-  it("do not take a download without proxy headers out of the native queue", () => {
-    expect(takenOutOfQueue).toEqual([urlOf("proxied-queued")]);
+  // Only proxy headers are worth asking native again for, and it keeps the place of the download.
+  it("take no download out of the native queue", () => {
+    expect(takenOutOfQueue).toEqual([]);
     expect(sentHeaders.has(urlOf("queued"))).toBe(false);
   });
 });

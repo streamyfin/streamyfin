@@ -10,7 +10,12 @@ import { getRecord, getRequest, putRecord } from "../store/store";
 import type { DownloadRecord, DownloadRequest } from "../store/types";
 import { resolveTransferUrl, transferHeaders } from "./address";
 import { type DoorContext, recordContext } from "./context";
-import { destinationPathOf, handOver, isTranscoded } from "./handOver";
+import {
+  destinationPathOf,
+  type HandOverOptions,
+  handOver,
+  isTranscoded,
+} from "./handOver";
 import { newTransfer } from "./newTransfer";
 import {
   deleteTransfer,
@@ -134,6 +139,9 @@ async function renewTransfer(
   );
   const record = getRecord(id);
   if (!record) return undefined;
+  // Another hand over built one meanwhile. With two, each would stop the transfer of the other.
+  const known = getTransfer(id);
+  if (known) return known;
   const next = sentAs(record, mediaSource.TranscodingUrl ?? undefined);
   if (isTranscoded(next) !== isTranscoded(record)) forgetKeptBytes(record);
   putTransfer(id, transfer);
@@ -150,6 +158,7 @@ async function renewTransfer(
 export async function giveToNative(
   id: string,
   context: DoorContext,
+  options?: HandOverOptions,
 ): Promise<HandOverOutcome> {
   let transfer: Transfer | undefined;
   let headers: Record<string, string> | undefined;
@@ -176,7 +185,7 @@ export async function giveToNative(
 
   let taskId: number;
   try {
-    taskId = await handOver(record, transfer, headers);
+    taskId = await handOver(record, transfer, headers, options);
   } catch (error) {
     writeErrorLog("Native refused a download", error);
     const current = getRecord(id);

@@ -1,0 +1,679 @@
+import { File } from "expo-file-system";
+import { Platform } from "react-native";
+import {
+  DOWNLOAD_PENDING_CARRIED_KEY,
+  DOWNLOAD_QUEUE_PAUSED_KEY,
+} from "@/constants/Downloads";
+import type {
+  ActiveDownload,
+  FailedDownload,
+} from "@/modules/background-downloader";
+import {
+  nativeDownloaderModule,
+  nativeDownloads,
+} from "@/test-utils/backgroundDownloader";
+import {
+  context,
+  conversion,
+  enqueued,
+  FILE,
+  given,
+  ID,
+  kept,
+  original,
+  REQUEST,
+  transfer,
+  urlOf,
+} from "@/test-utils/downloadDoor";
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { storage } from "@/utils/mmkv";
+import { type PendingDownload, savePendingDownload } from "../pendingDownloads";
+import {
+  deleteRequest,
+  getRecord,
+  putRecord,
+  resetStoreCache,
+} from "../store/store";
+import { cancelDownload } from "./door";
+import { giveToNative } from "./nativeQueue";
+import { reconcile } from "./reconcile";
+import { deleteTransfer, getTransfer, putTransfer } from "./transferStore";
+
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
+// The barrel loads every native module of the app. Only this one is there.
+jest.mock("@/modules", () => ({
+  get BackgroundDownloader() {
+    return jest.requireActual("@/modules/background-downloader").default;
+  },
+}));
+let mockProxyHeaders: Record<string, string> | undefined;
+jest.mock("@/utils/customHeaders", () => ({
+  ...jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+  getHeadersForUrl: () => mockProxyHeaders,
+}));
+const mockStreamUrl = jest.fn();
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getDownloadStreamUrl: (...args: unknown[]) => mockStreamUrl(...args),
+}));
+
+const native: ReturnType<typeof nativeDownloaderModule>["default"] =
+  jest.requireMock(
+    "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  ).default;
+
+const NEW_URL = `${urlOf("film")}?api_key=token&again=1`;
+const VIDEO = `${DOCUMENTS}/film.src.mkv`;
+
+const listed = (
+  state: ActiveDownload["state"],
+  taskId = -1,
+  overrides: Partial<ActiveDownload> = {},
+): ActiveDownload => ({
+  taskId,
+  state,
+  url: urlOf("film"),
+  itemId: "film",
+  destinationPath: FILE,
+  ...overrides,
+});
+const failure = (
+  status: number,
+  failedAt = 10,
+  keptBytes = 0,
+): FailedDownload => ({
+  itemId: "film",
+  destinationPath: FILE,
+  failure: { kind: "http", status },
+  keptBytes,
+  failedAt,
+});
+const arrived = (uri = VIDEO, bytes = 1024) => {
+  fakeFiles.add(uri);
+  fakeFiles.setSize(uri, bytes);
+};
+const pausedInNative = () =>
+  nativeDownloads.callsTo("pauseDownloadTo").map(([, path]) => path);
+
+beforeEach(() => {
+  clearMmkv();
+  resetStoreCache();
+  fakeFiles.clear();
+  nativeDownloads.clear();
+  mockProxyHeaders = undefined;
+  mockStreamUrl.mockReset();
+  mockStreamUrl.mockResolvedValue({ url: NEW_URL, mediaSource: original });
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe("a title native has", () => {
+  test.each(["queued", "running", "waiting"] as const)(
+    "is on its way when it runs, whatever it was: %s",
+    async (state) => {
+      given(state, { taskId: 3 });
+      nativeDownloads.setActive([listed("running", 7)]);
+
+      await reconcile(context);
+
+      expect(getRecord(ID)?.state).toBe("running");
+      expect(getTransfer(ID)?.taskId).toBe(7);
+      expect(nativeDownloads.calls()).toEqual([]);
+    },
+  );
+
+  test.each(["queued", "running", "waiting"] as const)(
+    "is in line again without the task of the last process: %s",
+    async (state) => {
+      given(state, {
+        taskId: 3,
+        waitReason: state === "waiting" ? "server" : undefined,
+        resume: {
+          keptBytes: 40,
+          reachedBytes: 40,
+          tries: 1,
+          retryAt: state === "waiting" ? 5 : undefined,
+        },
+      });
+      nativeDownloads.setActive([listed("queued")]);
+
+      await reconcile(context);
+
+      expect(getRecord(ID)?.state).toBe("queued");
+      expect(getRecord(ID)?.waitReason).toBeUndefined();
+      expect(getRecord(ID)?.resume?.retryAt).toBeUndefined();
+      expect(kept()).toBe(40);
+      expect(getTransfer(ID)).toMatchObject({ url: urlOf("film") });
+      expect(getTransfer(ID)?.taskId).toBeUndefined();
+      expect(nativeDownloads.calls()).toEqual([]);
+    },
+  );
+
+  test("waits for its server, and can be cancelled without a task", async () => {
+    given("running", { taskId: 3 });
+    nativeDownloads.setActive([listed("waiting")]);
+
+    await reconcile(context);
+    expect(getRecord(ID)).toMatchObject({
+      state: "waiting",
+      waitReason: "server",
+    });
+
+    cancelDownload(ID);
+    expect(nativeDownloads.calls()).toEqual([
+      ["cancelQueuedDownload", urlOf("film")],
+    ]);
+  });
+
+  test("still waits for room when that is what it waited for", async () => {
+    given("waiting", { waitReason: "space" });
+    nativeDownloads.setActive([listed("waiting", 7)]);
+
+    await reconcile(context);
+
+    expect(getRecord(ID)?.waitReason).toBe("space");
+  });
+
+  test("waits for the network when there is none", async () => {
+    given("queued");
+    nativeDownloads.setActive([listed("queued")]);
+
+    await reconcile({ ...context, network: "none" });
+
+    expect(getRecord(ID)).toMatchObject({
+      state: "waiting",
+      waitReason: "network",
+    });
+  });
+
+  test("is not written again when nothing changed", async () => {
+    const record = given("running", { taskId: 7 });
+    nativeDownloads.setActive([listed("running", 7)]);
+
+    await reconcile(context);
+
+    expect(getRecord(ID)).toBe(record);
+  });
+
+  test("goes by the later transfer of its file", async () => {
+    given("queued");
+    nativeDownloads.setActive([listed("running", 7), listed("queued")]);
+
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("is known by its item when native does not say its file", async () => {
+    given("queued");
+    nativeDownloads.setActive([
+      listed("running", 7, { destinationPath: undefined }),
+    ]);
+
+    await reconcile(context);
+
+    expect(getTransfer(ID)?.taskId).toBe(7);
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("is given again when native cannot read its address back", async () => {
+    given("queued");
+    nativeDownloads.setActive([listed("queued", -1, { url: "" })]);
+
+    await reconcile(context);
+
+    expect(enqueued()).toMatchObject([{ url: urlOf("film"), path: FILE }]);
+    expect(mockStreamUrl).not.toHaveBeenCalled();
+  });
+
+  test("gets a new address when neither side has one", async () => {
+    given("queued");
+    deleteTransfer(ID);
+    nativeDownloads.setActive([listed("queued", -1, { url: "" })]);
+
+    await reconcile(context);
+
+    expect(enqueued()).toMatchObject([{ url: NEW_URL, path: FILE }]);
+  });
+});
+
+describe("a title in line behind a proxy", () => {
+  beforeEach(() => {
+    mockProxyHeaders = { "X-Proxy-Auth": "token" };
+  });
+
+  // Native keeps the smaller of the two counts, and the record can have missed the last one.
+  test("gets its headers on iOS, in its place and with all it has", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    given("queued", { resume: { keptBytes: 0, reachedBytes: 0, tries: 0 } });
+    nativeDownloads.setActive([listed("queued")]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls().map(([name]) => name)).toEqual([
+      "enqueueDownload",
+    ]);
+    expect(nativeDownloads.calls()[0]?.[4]).toMatchObject({
+      "X-Proxy-Auth": "token",
+    });
+    expect(enqueued()[0]?.keptBytes).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  test("is left alone on Android, which keeps them", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    given("queued");
+    nativeDownloads.setActive([listed("queued")]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("is left alone on iOS once it runs", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    given("queued");
+    nativeDownloads.setActive([listed("running", 7)]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+});
+
+describe("a title native does not have", () => {
+  test.each(["queued", "running", "waiting"] as const)(
+    "goes back with the bytes it kept, and is not cancelled first: %s",
+    async (state) => {
+      given(state, {
+        taskId: 3,
+        resume: { keptBytes: 40, reachedBytes: 40, tries: 1 },
+      });
+
+      await reconcile(context);
+
+      expect(nativeDownloads.calls().map(([name]) => name)).toEqual([
+        "enqueueDownload",
+      ]);
+      expect(enqueued()).toEqual([
+        { url: urlOf("film"), path: FILE, keptBytes: 40 },
+      ]);
+      expect(getRecord(ID)?.state).toBe("queued");
+      expect(getTransfer(ID)?.taskId).toBeUndefined();
+    },
+  );
+
+  test("goes back in the order the titles were asked for", async () => {
+    given("queued", { itemId: "one" });
+    given("running", { itemId: "two" });
+
+    await reconcile(context);
+
+    expect(enqueued().map(({ url }) => url)).toEqual([
+      urlOf("one"),
+      urlOf("two"),
+    ]);
+  });
+
+  test("is over when its whole video is on the disk", async () => {
+    given("running", { taskId: 3 });
+    arrived();
+
+    const settled = await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("done");
+    expect(settled?.finished.map(({ id }) => id)).toEqual([ID]);
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("is over as well when its last bytes came in during a pause", async () => {
+    given("paused");
+    arrived();
+
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("done");
+  });
+
+  test("failed when that video is cut short", async () => {
+    given("running", { source: { ...original, Size: 100_000_000 } });
+    putTransfer(ID, { ...transfer(), hasContentLength: false });
+    arrived();
+
+    const settled = await reconcile(context);
+
+    expect(getRecord(ID)).toMatchObject({
+      state: "failed",
+      lastError: { code: "incomplete" },
+    });
+    expect(settled?.failed.map(({ id }) => id)).toEqual([ID]);
+    expect(enqueued()).toEqual([]);
+    expect(new File(VIDEO).exists).toBe(false);
+  });
+
+  test("keeps its video, and is not asked for again, when the end cannot be saved", async () => {
+    given("running");
+    arrived();
+    const { freeSpace } = fillDisk();
+
+    await reconcile(context);
+    expect(enqueued()).toEqual([]);
+    expect(new File(VIDEO).exists).toBe(true);
+
+    freeSpace();
+    await reconcile(context);
+    expect(getRecord(ID)?.state).toBe("done");
+  });
+
+  test("does not hold the next ones back when it cannot be handed over", async () => {
+    given("queued", { itemId: "one" });
+    given("queued", { itemId: "two" });
+    nativeDownloads.answerEnqueue((url) => {
+      if (url === urlOf("one")) throw new Error("refused");
+      return -1;
+    });
+
+    const settled = await reconcile(context);
+
+    expect(enqueued()).toHaveLength(2);
+    expect(settled?.failed.map(({ itemId }) => itemId)).toEqual(["one"]);
+  });
+});
+
+describe("a paused title", () => {
+  test("is not handed over", async () => {
+    given("paused");
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([]);
+    expect(getRecord(ID)?.state).toBe("paused");
+  });
+
+  test("is stopped when native has it all the same", async () => {
+    given("paused");
+    nativeDownloads.setActive([listed("running", 7)]);
+    nativeDownloads.answerPause(() => 60);
+
+    await reconcile(context);
+
+    expect(pausedInNative()).toEqual([FILE]);
+    expect(kept()).toBe(60);
+  });
+
+  test("is what a title in line becomes when the pause was cut short", async () => {
+    given("queued");
+    storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+
+    await reconcile(context);
+
+    expect(enqueued()).toEqual([]);
+    expect(getRecord(ID)?.state).toBe("paused");
+  });
+});
+
+describe("a transfer nothing wants", () => {
+  test("is stopped by its task", async () => {
+    nativeDownloads.setActive([
+      listed("running", 101, {
+        itemId: "gone",
+        destinationPath: "/d/gone.mkv",
+      }),
+    ]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([["cancelDownload", 101]]);
+  });
+
+  // By its file: its address can be the one of a title that is wanted, or be unreadable.
+  test("is taken out of the line by its file, and leaves nothing", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    const partial = `${DOCUMENTS}/gone.mkv.part`;
+    fakeFiles.add(partial);
+    nativeDownloads.setActive([
+      listed("queued", -1, {
+        url: "",
+        itemId: "gone",
+        destinationPath: "/documents/gone.mkv",
+      }),
+    ]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([
+      ["pauseDownloadTo", "/documents/gone.mkv"],
+      ["forgetPausedDownload", "/documents/gone.mkv"],
+    ]);
+    expect(new File(partial).exists).toBe(false);
+  });
+
+  test("is the older version of a title that is wanted", async () => {
+    given("queued");
+    nativeDownloads.setActive([
+      listed("running", 102, { destinationPath: "/documents/film.old.mkv" }),
+    ]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.callsTo("cancelDownload")).toEqual([
+      ["cancelDownload", 102],
+    ]);
+    expect(enqueued()).toHaveLength(1);
+    expect(getTransfer(ID)?.taskId).toBeUndefined();
+  });
+
+  test("is not a music download", async () => {
+    nativeDownloads.setActive([
+      listed("running", 103, { itemId: undefined, destinationPath: "/d/a" }),
+    ]);
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("is not one the previous version of the app left to carry over", async () => {
+    savePendingDownload({
+      itemId: "older",
+      videoFileName: "older.mp4",
+    } as PendingDownload);
+    const active = [
+      listed("running", 104, {
+        itemId: "older",
+        destinationPath: "/documents/older.mp4",
+      }),
+    ];
+    nativeDownloads.setActive(active);
+
+    await reconcile(context);
+    expect(nativeDownloads.calls()).toEqual([]);
+
+    storage.set(DOWNLOAD_PENDING_CARRIED_KEY, true);
+    await reconcile(context);
+    expect(nativeDownloads.calls()).toEqual([["cancelDownload", 104]]);
+  });
+});
+
+test("a removal cut short is finished, with the task native has now", async () => {
+  given("running", { taskId: 3 });
+  deleteRequest(REQUEST);
+  nativeDownloads.setActive([listed("running", 105)]);
+
+  await reconcile(context);
+
+  expect(nativeDownloads.calls()).toEqual([["cancelDownload", 105]]);
+  expect(getRecord(ID)).toBeUndefined();
+});
+
+describe("a failure nobody heard", () => {
+  test("shows, with the bytes it kept, and the title is not handed over", async () => {
+    given("queued");
+    nativeDownloads.setFailed([failure(500, 10, 60)]);
+
+    const settled = await reconcile(context);
+
+    expect(getRecord(ID)).toMatchObject({
+      state: "failed",
+      lastError: { code: "http_500" },
+    });
+    expect(kept()).toBe(60);
+    expect(settled?.failed.map(({ id }) => id)).toEqual([ID]);
+    expect(enqueued()).toEqual([]);
+  });
+
+  test("shows as well when it came at a later opening", async () => {
+    given("running", { taskId: 7 });
+    nativeDownloads.setActive([listed("running", 7)]);
+    await reconcile(context);
+
+    nativeDownloads.setActive([]);
+    nativeDownloads.setFailed([failure(500)]);
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("failed");
+  });
+
+  test("gives one more try, with a new address, after a first refusal", async () => {
+    given("running", { taskId: 3 });
+    nativeDownloads.setFailed([failure(403)]);
+
+    const settled = await reconcile(context);
+
+    expect(enqueued()).toMatchObject([{ url: NEW_URL }]);
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(settled?.failed).toEqual([]);
+  });
+
+  test("is not counted twice when its event was heard", async () => {
+    given("queued", {
+      lastError: { code: "http_403", at: 20 },
+      resume: {
+        keptBytes: 0,
+        reachedBytes: 0,
+        tries: 0,
+        freshAddress: "needed",
+      },
+    });
+    nativeDownloads.setFailed([failure(403, 10)]);
+
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("queued");
+  });
+
+  test("of another version is not the title's", async () => {
+    given("queued");
+    nativeDownloads.setActive([listed("queued")]);
+    nativeDownloads.setFailed([
+      { ...failure(500), destinationPath: "/documents/film.old.mkv" },
+    ]);
+
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("queued");
+  });
+});
+
+describe("what happens while native answers", () => {
+  test.each(["getActiveDownloads", "takeFailedDownloads"] as const)(
+    "%s fails: nothing is settled before the next opening",
+    async (query) => {
+      const record = given("running", { taskId: 7 });
+      jest.spyOn(native, query).mockRejectedValueOnce(new Error("busy"));
+
+      expect(await reconcile(context)).toBeUndefined();
+      expect(getRecord(ID)).toBe(record);
+      expect(nativeDownloads.calls()).toEqual([]);
+
+      await reconcile(context);
+      expect(enqueued()).toHaveLength(1);
+    },
+  );
+
+  test("keeps the failures for the next opening when the list cannot be read", async () => {
+    given("running", { taskId: 7 });
+    nativeDownloads.setFailed([failure(500)]);
+    jest
+      .spyOn(native, "getActiveDownloads")
+      .mockRejectedValueOnce(new Error("busy"));
+
+    await reconcile(context);
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("failed");
+  });
+
+  test("a title that changed meanwhile is left as it is", async () => {
+    given("queued");
+    jest
+      .spyOn(native, "getActiveDownloads")
+      .mockImplementationOnce(async () => {
+        putRecord({ ...getRecord(ID)!, state: "running" });
+        return [];
+      });
+
+    await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("running");
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("a title asked for meanwhile is neither handed over again nor stopped", async () => {
+    jest
+      .spyOn(native, "getActiveDownloads")
+      .mockImplementationOnce(async () => {
+        given("queued");
+        return [listed("queued")];
+      });
+
+    await reconcile(context);
+
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("a title cancelled while the one before was handed over is not", async () => {
+    given("queued", { itemId: "one" });
+    given("queued");
+    nativeDownloads.answerEnqueue((url) => {
+      if (url === urlOf("one")) cancelDownload(ID);
+      return -1;
+    });
+
+    await reconcile(context);
+
+    expect(enqueued().map(({ url }) => url)).toEqual([urlOf("one")]);
+  });
+
+  test("two openings in a row settle once", async () => {
+    given("queued", { source: conversion });
+
+    await Promise.all([reconcile(context), reconcile(context)]);
+
+    expect(enqueued()).toHaveLength(1);
+  });
+});
+
+test("a title already being given a new address does not get a second one", async () => {
+  given("queued");
+  deleteTransfer(ID);
+  let answers = 0;
+  // Slow enough for the comparison to ask as well.
+  mockStreamUrl.mockImplementation(async () => {
+    const url = `${NEW_URL}${++answers}`;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { url, mediaSource: original };
+  });
+  await Promise.all([giveToNative(ID, context), reconcile(context)]);
+
+  expect(answers).toBe(2);
+  expect(new Set(enqueued().map(({ url }) => url)).size).toBe(1);
+  expect(nativeDownloads.callsTo("cancelDownload")).toEqual([]);
+  expect(nativeDownloads.callsTo("cancelQueuedDownload")).toEqual([]);
+  expect(getTransfer(ID)?.url).toBe(enqueued()[0]?.url);
+});

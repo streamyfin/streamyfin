@@ -114,13 +114,12 @@ describe("a download that native still has in its queue", () => {
     expect(mockCancelQueued).not.toHaveBeenCalled();
   });
 
-  // iOS adds a second one instead of refreshing the first.
-  test("is taken out of the iOS queue before it goes back with its headers", async () => {
+  test("takes its headers on iOS without leaving its place", async () => {
     stubReactNative({ OS: "ios" });
     mockHeaders = HEADERS;
     await relaunch();
 
-    expect(mockCancelQueued).toHaveBeenCalledWith(URL);
+    expect(mockCancelQueued).not.toHaveBeenCalled();
     expect(mockEnqueue).toHaveBeenCalledTimes(1);
   });
 
@@ -239,6 +238,30 @@ describe("the screens come back in the same JS", () => {
 
     expect(processes).toMatchObject([{ id: "item-1", progress: 42 }]);
     expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  test("a version asked for again does not take the transfer of the older one", async () => {
+    await openTwice(() => {
+      savePendingDownload({
+        ...record,
+        videoFileName: "item-1.newer.mp4",
+        status: "queued",
+        taskId: undefined,
+      });
+      mockActive = [
+        {
+          taskId: 1,
+          url: URL,
+          itemId: "item-1",
+          state: "running",
+          destinationPath: `/documents/${record.videoFileName}`,
+        },
+      ];
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
+    expect(getPendingDownload("item-1")?.taskId).toBeUndefined();
   });
 
   // The app saves a download before it hands it over: native may be about to know it.
