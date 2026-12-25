@@ -43,7 +43,12 @@ async function settleDownloads(
     // Tried again at the next opening. Native keeps their transfers until then.
     writeErrorLog("Could not carry over the waiting downloads", error);
   }
-  noteAccounts(context);
+  try {
+    noteAccounts(context);
+  } catch (error) {
+    // A full phone. The comparison goes on: it finishes the removals that make room.
+    writeErrorLog("Could not note whose the downloads are", error);
+  }
   const settled = await reconcile(context, onSettled);
   // Native could not be asked: nothing ended, but the titles carried over are there to show.
   onSettled(settled ?? { finished: [], failed: [] });

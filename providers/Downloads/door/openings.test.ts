@@ -8,6 +8,7 @@ import {
   given,
   ID,
   original,
+  request,
   urlOf,
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
@@ -23,7 +24,7 @@ import { AudioTranscodeMode, settingsAtom } from "@/utils/atoms/settings";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
-import { getRecord, resetStoreCache } from "../store/store";
+import { getRecord, putRequest, resetStoreCache } from "../store/store";
 import { currentDoorContext, watchOpenings } from "./openings";
 import type { Settled } from "./reconcile";
 import { deleteTransfer } from "./transferStore";
@@ -208,6 +209,17 @@ describe("an opening of the app", () => {
         failed: [expect.objectContaining({ itemId: "refused" })],
       },
     ]);
+  });
+
+  // On a full phone every opening ended there, before the removals that make room.
+  test("compares with native when it cannot note who asked", async () => {
+    given("running", { taskId: 7 });
+    putRequest(request("film", { serverUrl: undefined }));
+    const { freeSpace } = fillDisk();
+    const settled = watch();
+    await settle();
+    freeSpace();
+    expect(settled).not.toEqual([]);
   });
 
   test("ends all the same when native could not be asked, with nothing to tell", async () => {
