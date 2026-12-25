@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import BackgroundDownloader, {
   type DownloadActivityMetadata,
   managedDownload,
@@ -6,7 +7,7 @@ import { writeErrorLog } from "@/utils/log";
 import { engineResume } from "../engine/resume";
 import { resolveFileUri } from "../store/files";
 import type { DownloadRecord } from "../store/types";
-import { isPlainFileName, uriToFilePath } from "../utils";
+import { filePathToUri, isPlainFileName, uriToFilePath } from "../utils";
 import { getTransfer, putTransfer, type Transfer } from "./transferStore";
 
 /** Whether the server converts the file. Such a transfer has no byte to resume from. */
@@ -23,6 +24,16 @@ export function destinationPathOf({ files }: DownloadRecord): string {
     throw new Error("The download has no safe video file name");
   }
   return uriToFilePath(resolveFileUri(video));
+}
+
+/** The video of a record, once there is one under its own name. */
+export function videoOf(record: DownloadRecord): File | undefined {
+  try {
+    const file = new File(filePathToUri(destinationPathOf(record)));
+    return file.exists && file.size ? file : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether native writes this record to `path`. Only the name counts: iOS can move the container. */

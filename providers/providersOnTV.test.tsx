@@ -12,8 +12,9 @@ jest.mock("@/components/IntroSheet", () => {
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
-jest.mock("@/modules", () => ({
-  BackgroundDownloader: { addStartedListener: jest.fn() },
+jest.mock("@/modules/background-downloader", () => ({
+  __esModule: true,
+  default: { addStartedListener: jest.fn() },
 }));
 
 // The Wi-Fi and intro providers decide which modules to load at import time.
@@ -72,8 +73,8 @@ test("TV ignores requests to show a global sheet", async () => {
 });
 
 test("TV exposes empty downloads without registering native listeners", async () => {
-  const { BackgroundDownloader } =
-    require("@/modules") as typeof import("@/modules");
+  const { default: BackgroundDownloader } =
+    require("@/modules/background-downloader") as typeof import("@/modules/background-downloader");
   const { DownloadProvider, useDownload } =
     require("./DownloadProvider") as typeof import("./DownloadProvider");
   const { result } = await renderHook(useDownload, {

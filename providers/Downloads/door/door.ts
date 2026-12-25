@@ -323,6 +323,36 @@ export function cancelDownload(id: string): void {
   if (left && !isWanted(left)) dropRecord(left);
 }
 
+/** The same by item, which is all a card knows. It also stops one that is still being prepared. */
+export function cancelItem(itemId: string): void {
+  const start = starts.get(itemId);
+  if (start) cancelStarts((other) => other === start);
+  for (const record of listRecords()) {
+    // A finished one whose file is gone reads as failed, and stays in the list.
+    if (record.itemId === itemId && !isFinished(record)) {
+      cancelDownload(record.id);
+    }
+  }
+}
+
+/**
+ * Gives up the titles that failed or are paused, with the bytes they kept: no screen lists them,
+ * so they go with the finished ones.
+ */
+export function cancelStopped(
+  isConcerned: (record: DownloadRecord) => boolean = () => true,
+): void {
+  for (const record of listRecords()) {
+    const isStopped = record.state === "failed" || record.state === "paused";
+    if (!isStopped || isFinished(record) || !isConcerned(record)) continue;
+    try {
+      cancelDownload(record.id);
+    } catch (error) {
+      writeErrorLog("Could not remove a download that had stopped", error);
+    }
+  }
+}
+
 /** Finishes the removals the app was closed in the middle of. */
 export function finishRemovals(): void {
   for (const record of listUnwantedRecords()) {

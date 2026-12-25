@@ -23,6 +23,7 @@ import { cancelDownload } from "./door";
 import {
   applyCompleted,
   applyError,
+  applyLength,
   applyRetrying,
   applyStarted,
 } from "./nativeEvents";
@@ -35,12 +36,6 @@ jest.mock(
       .requireActual("@/test-utils/backgroundDownloader")
       .nativeDownloaderModule(),
 );
-// The barrel loads every native module of the app. Only this one is there.
-jest.mock("@/modules", () => ({
-  get BackgroundDownloader() {
-    return jest.requireActual("@/modules/background-downloader").default;
-  },
-}));
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
 );
@@ -161,6 +156,34 @@ describe("a transfer that starts", () => {
       applyStarted({ taskId: 7, url: urlOf("song") }, context),
     ).toBeUndefined();
     expect(nativeDownloads.calls()).toEqual([]);
+  });
+});
+
+describe("the length of a response", () => {
+  const progress = (taskId: number, totalBytes: number) => ({
+    itemId: "film",
+    taskId,
+    bytesWritten: 10,
+    totalBytes,
+    progress: 0,
+  });
+
+  test.each([
+    [1024, true],
+    [-1, false],
+    [Number.POSITIVE_INFINITY, false],
+  ])("is noted from the transfer: %d", (totalBytes, hasContentLength) => {
+    given("running", { taskId: 7 });
+    expect(applyLength(progress(7, totalBytes))).toBe(true);
+    expect(getTransfer(ID)).toMatchObject({ taskId: 7, hasContentLength });
+  });
+
+  test("is not taken from another transfer, nor from one not known yet", () => {
+    given("running", { taskId: 8 });
+    expect(applyLength(progress(7, 1024))).toBe(false);
+    given("running");
+    expect(applyLength(progress(7, 1024))).toBe(false);
+    expect(getTransfer(ID)?.hasContentLength).toBeUndefined();
   });
 });
 
@@ -426,7 +449,8 @@ describe("a transfer the server refuses", () => {
 
       const next = await applyError(failed(http(status), 40), context);
 
-      expect(next?.state).toBe("queued");
+      // Native has started it already.
+      expect(next?.state).toBe("running");
       expect(enqueued()).toEqual([
         { url: NEW_URL, path: "/documents/film.src.mkv", keptBytes: 40 },
       ]);

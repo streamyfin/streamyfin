@@ -35,6 +35,8 @@ import {
 import { detachRequest } from "../store/wants";
 import {
   cancelDownload,
+  cancelItem,
+  cancelStopped,
   finishRemovals,
   pauseDownloads,
   type RequestDownloadInput,
@@ -52,12 +54,6 @@ jest.mock(
       .requireActual("@/test-utils/backgroundDownloader")
       .nativeDownloaderModule(),
 );
-// The barrel loads every native module of the app. Only this one is there.
-jest.mock("@/modules", () => ({
-  get BackgroundDownloader() {
-    return jest.requireActual("@/modules/background-downloader").default;
-  },
-}));
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
 );
@@ -437,6 +433,44 @@ describe("cancelling a title", () => {
       expect(listRecords()).toEqual([]);
     },
   );
+});
+
+describe("cancelling by item", () => {
+  test("stops the one on its way, not the finished version next to it", () => {
+    putRequest(request("film", { id: "movie:film:hd", mediaSourceId: "hd" }));
+    given("done", {
+      id: "film.hd",
+      mediaSourceId: "hd",
+      wantedBy: ["movie:film:hd"],
+    });
+    given("running", { taskId: 71 });
+    cancelItem("film");
+    expect(listRecords().map(({ id }) => id)).toEqual(["film.hd"]);
+    expect(nativeDownloads.calls()).toEqual([["cancelDownload", 71]]);
+  });
+
+  test("keeps a finished title whose file is gone", () => {
+    given("failed", { lastError: { code: "file_missing", at: 1 } });
+    cancelItem("film");
+    cancelStopped();
+    expect(listRecords()).toHaveLength(1);
+  });
+
+  test("stops one still being prepared", async () => {
+    let finish = () => {};
+    mockAssets.mockImplementation(
+      ({ mediaSource }) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ updatedMediaSource: mediaSource });
+        }),
+    );
+    const asked = requestDownload(input(), context);
+    cancelItem("film");
+    finish();
+    expect(await asked).toEqual({ outcome: "cancelled" });
+    expect(listRecords()).toEqual([]);
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
 });
 
 describe("pausing the queue", () => {

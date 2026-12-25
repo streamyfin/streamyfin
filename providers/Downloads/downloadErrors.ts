@@ -1,4 +1,5 @@
 import { isGatewayStatus } from "@/utils/errors";
+import type { DownloadRecord } from "./store/types";
 
 /**
  * What to do with a native download error:
@@ -113,3 +114,24 @@ export const downloadFailureReason = (
 export const cutShortReason = (transcoded: boolean): DownloadFailureReason => ({
   kind: transcoded ? "conversion" : "connection",
 });
+
+/** The same for a record that failed while nobody listened: native's sentence is gone by then. */
+export function recordFailureReason(
+  record: DownloadRecord,
+): DownloadFailureReason {
+  const transcoded = !!record.media?.mediaSource.TranscodingUrl;
+  const code = record.lastError?.code ?? "";
+  const status = /^http_(\d+)$/.exec(code)?.[1];
+  if (status) return downloadFailureReason(`HTTP error: ${status}`, transcoded);
+  switch (code) {
+    case "incomplete":
+      return cutShortReason(transcoded);
+    case "no_space":
+      return { kind: "no_space" };
+    case "cut":
+    case "unreachable":
+      return { kind: "connection" };
+    default:
+      return { kind: "other" };
+  }
+}

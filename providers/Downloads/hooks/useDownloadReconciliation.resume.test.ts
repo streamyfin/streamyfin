@@ -1,27 +1,41 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook, waitFor } from "@testing-library/react-native";
 import { toast } from "sonner-native";
-import type { ActiveDownload } from "@/modules";
+import type {
+  ActiveDownload,
+  FailedDownload,
+} from "@/modules/background-downloader";
+import {
+  type AskedDownload,
+  findOnItsWay,
+  putOnItsWay,
+} from "@/test-utils/downloadsOnTheirWay";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { store } from "@/utils/store";
 import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
-import {
-  getPendingDownload,
-  type PendingDownload,
-  savePendingDownload,
-} from "../pendingDownloads";
+import { resetStoreCache } from "../store/store";
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
+import { useDownloadReconciliation } from "./useDownloadReconciliation";
 
 const mockCancelQueued = jest.fn();
 const mockEnqueue = jest.fn(async (..._args: unknown[]) => -1);
 let mockActive: ActiveDownload[] = [];
+let mockFailed: FailedDownload[] = [];
 let mockQueries = 0;
-jest.mock("@/modules", () => ({
-  BackgroundDownloader: {
+jest.mock("@/modules/background-downloader", () => ({
+  __esModule: true,
+  managedDownload: (options: unknown) => options,
+  default: {
     cancelQueuedDownload: (url: string) => mockCancelQueued(url),
     enqueueDownload: (...args: unknown[]) => mockEnqueue(...args),
+    takeFailedDownloads: async () => mockFailed,
+    cancelDownload: () => {},
+    forgetPausedDownload: () => {},
     getActiveDownloads: async () => {
       mockQueries += 1;
       return mockActive;
@@ -39,6 +53,7 @@ jest.mock("react-i18next", () => ({
 
 let mockHeaders: Record<string, string> | undefined;
 jest.mock("@/utils/customHeaders", () => ({
+  ...jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
   getHeadersForUrl: () => mockHeaders,
 }));
 
@@ -48,7 +63,7 @@ const HEADERS = { "X-Proxy": "secret" };
 
 // It was running when the process died, so native has it back in its queue, with what it had
 // downloaded, and the task it had is gone.
-const record: PendingDownload = {
+const record: AskedDownload = {
   itemId: "item-1",
   status: "downloading",
   taskId: 1,
@@ -58,59 +73,37 @@ const record: PendingDownload = {
   item: { Id: "item-1", Name: "Film", Type: "Movie" } as BaseItemDto,
   mediaSource: { Id: "item-1" },
   deviceId: "device",
-} as PendingDownload;
-
-/**
- * A new launch of the app. The hook knows the first screens of a JS runtime, so each launch loads
- * it anew, with the React, the records and the disk of this file.
- */
-function launch() {
-  const shared = {
-    react: jest.requireActual("react"),
-    reactNative: jest.requireActual("react-native"),
-    fileSystem: jest.requireActual("expo-file-system"),
-    toast: { toast },
-    pendingDownloads: jest.requireActual("../pendingDownloads"),
-  };
-  let loaded!: typeof import("./useDownloadReconciliation");
-  jest.isolateModules(() => {
-    jest.doMock("react", () => shared.react);
-    jest.doMock("react-native", () => shared.reactNative);
-    jest.doMock("expo-file-system", () => shared.fileSystem);
-    jest.doMock("sonner-native", () => shared.toast);
-    jest.doMock("../pendingDownloads", () => shared.pendingDownloads);
-    loaded = require("./useDownloadReconciliation");
-  });
-  return loaded.useDownloadReconciliation;
-}
+} as AskedDownload;
 
 async function relaunch() {
   const setProcesses = jest.fn();
-  const useDownloadReconciliation = launch();
   await renderHook(() => useDownloadReconciliation({ setProcesses }));
   await waitFor(() => expect(setProcesses).toHaveBeenCalled());
 }
 
 beforeEach(() => {
   clearMmkv();
+  resetStoreCache();
   clearAllDownloadedItems();
   fakeFiles.clear();
   mockCancelQueued.mockClear();
   mockEnqueue.mockClear();
   mockHeaders = undefined;
+  mockFailed = [];
+  store.set(apiAtom, makeApi());
+  store.set(userAtom, { Id: "user-1" });
   mockActive = [{ taskId: -1, url: URL, itemId: "item-1", state: "queued" }];
-  savePendingDownload(record);
+  putOnItsWay(record);
 });
 
 describe("a download that native still has in its queue", () => {
   // Android deletes the partial file of a download that is cancelled.
-  test("takes its headers on Android without losing what it has", async () => {
+  test("is left alone on Android, which keeps its headers with it", async () => {
     stubReactNative({ OS: "android" });
     mockHeaders = HEADERS;
     await relaunch();
 
-    expect(mockEnqueue.mock.calls[0]?.[0]).toBe(URL);
-    expect(mockEnqueue.mock.calls[0]?.[3]).toEqual(HEADERS);
+    expect(mockEnqueue).not.toHaveBeenCalled();
     expect(mockCancelQueued).not.toHaveBeenCalled();
   });
 
@@ -121,6 +114,8 @@ describe("a download that native still has in its queue", () => {
 
     expect(mockCancelQueued).not.toHaveBeenCalled();
     expect(mockEnqueue).toHaveBeenCalledTimes(1);
+    expect(mockEnqueue.mock.calls[0]?.[0]).toBe(URL);
+    expect(mockEnqueue.mock.calls[0]?.[3]).toEqual(HEADERS);
   });
 
   // Task ids start over with the process: a cancel would stop another download.
@@ -128,8 +123,8 @@ describe("a download that native still has in its queue", () => {
     stubReactNative({ OS: "android" });
     await relaunch();
 
-    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
-    expect(getPendingDownload("item-1")?.taskId).toBeUndefined();
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
+    expect(findOnItsWay("item-1")?.taskId).toBeUndefined();
   });
 
   // Native could not read its address back, and waits for the app to give it again.
@@ -139,7 +134,7 @@ describe("a download that native still has in its queue", () => {
     await relaunch();
 
     expect(mockEnqueue.mock.calls[0]?.[0]).toBe(URL);
-    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
   });
 });
 
@@ -154,7 +149,6 @@ describe("the screens come back in the same JS", () => {
   async function openTwice(whileAway: () => void) {
     const onDataChange = jest.fn();
     const props = { setProcesses, onDataChange };
-    const useDownloadReconciliation = launch();
     const first = await renderHook(() => useDownloadReconciliation(props));
     await waitFor(() => expect(processes).toHaveLength(1));
     await first.unmount();
@@ -179,7 +173,7 @@ describe("the screens come back in the same JS", () => {
 
     await waitFor(() => expect(processes).toEqual([]));
     expect(getDownloadedItemById("item-1")).toBeDefined();
-    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(findOnItsWay("item-1")).toBeUndefined();
     expect(onDataChange).toHaveBeenCalled();
   });
 
@@ -187,7 +181,7 @@ describe("the screens come back in the same JS", () => {
   test("a download that was cut short meanwhile is not in the library, and says so", async () => {
     await openTwice(() => {
       mockActive = [];
-      savePendingDownload({
+      putOnItsWay({
         ...record,
         mediaSource: { Id: "item-1", Size: 100_000_000 },
         hasContentLength: false,
@@ -198,7 +192,7 @@ describe("the screens come back in the same JS", () => {
 
     await waitFor(() => expect(processes).toEqual([]));
     expect(getDownloadedItemById("item-1")).toBeUndefined();
-    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(findOnItsWay("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).not.toContain(FILM);
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
@@ -210,7 +204,6 @@ describe("the screens come back in the same JS", () => {
 
   // The screens never left, so their listeners heard everything.
   test("a language change is not the screens coming back", async () => {
-    const useDownloadReconciliation = launch();
     const props = { setProcesses };
     const screens = await renderHook(() => useDownloadReconciliation(props));
     await waitFor(() => expect(processes).toHaveLength(1));
@@ -221,13 +214,38 @@ describe("the screens come back in the same JS", () => {
     expect(mockQueries).toBe(0);
   });
 
-  test("a download that failed meanwhile does not stay on screen", async () => {
+  test("a download that failed meanwhile does not stay on screen, and says so", async () => {
+    await openTwice(() => {
+      mockActive = [];
+      mockFailed = [
+        {
+          itemId: "item-1",
+          destinationPath: `/documents/${record.videoFileName}`,
+          failure: { kind: "http", status: 404 },
+          keptBytes: 0,
+          failedAt: Date.now(),
+        },
+      ];
+    });
+
+    await waitFor(() => expect(processes).toEqual([]));
+    expect(findOnItsWay("item-1")).toBeUndefined();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ id: getDownloadToastId("item-1") }),
+      ),
+    );
+  });
+
+  // Swiped away on iOS, or its queue unreadable: it used to be given up without a word.
+  test("a download native lost meanwhile is asked for again", async () => {
     await openTwice(() => {
       mockActive = [];
     });
 
-    await waitFor(() => expect(processes).toEqual([]));
-    expect(getPendingDownload("item-1")).toBeUndefined();
+    await waitFor(() => expect(mockEnqueue).toHaveBeenCalledTimes(1));
+    expect(processes).toMatchObject([{ id: "item-1", status: "queued" }]);
   });
 
   test("a download that still runs keeps its progress and is not asked for again", async () => {
@@ -242,7 +260,7 @@ describe("the screens come back in the same JS", () => {
 
   test("a version asked for again does not take the transfer of the older one", async () => {
     await openTwice(() => {
-      savePendingDownload({
+      putOnItsWay({
         ...record,
         videoFileName: "item-1.newer.mp4",
         status: "queued",
@@ -260,19 +278,24 @@ describe("the screens come back in the same JS", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
-    expect(getPendingDownload("item-1")?.taskId).toBeUndefined();
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
+    expect(findOnItsWay("item-1")?.taskId).toBeUndefined();
   });
 
-  // The app saves a download before it hands it over: native may be about to know it.
-  test("a download that native does not know yet is left to the one who asked", async () => {
+  // The app saves a download before it hands it over: native may be about to know it, and takes a
+  // second one to the same file for the first.
+  test("a download that native does not know yet stays in line", async () => {
     await openTwice(() => {
       mockActive = [];
-      savePendingDownload({ ...record, status: "queued", taskId: undefined });
+      putOnItsWay({ ...record, status: "queued", taskId: undefined });
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(mockEnqueue).not.toHaveBeenCalled();
-    expect(getPendingDownload("item-1")).toMatchObject({ status: "queued" });
+    expect(mockEnqueue.mock.calls.map(([, path]) => path)).toEqual([
+      `/documents/${record.videoFileName}`,
+    ]);
+    expect(mockCancelQueued).not.toHaveBeenCalled();
+    expect(processes).toMatchObject([{ id: "item-1", status: "queued" }]);
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
   });
 });

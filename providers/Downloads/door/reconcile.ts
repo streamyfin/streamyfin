@@ -1,4 +1,3 @@
-import { File } from "expo-file-system";
 import { Platform } from "react-native";
 import BackgroundDownloader, {
   type ActiveDownload,
@@ -12,12 +11,11 @@ import { nextRecord } from "../engine/transitions";
 import { deleteUnclaimedVideo } from "../fileOperations";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
-import { filePathToUri } from "../utils";
 import { isLeftToCarryOver } from "./carryPending";
 import { type DoorContext, recordContext } from "./context";
 import { finishRemovals, isQueuePaused } from "./door";
 import { finishTransfer } from "./finishTransfer";
-import { destinationPathOf, isTransferOf } from "./handOver";
+import { isTransferOf, videoOf } from "./handOver";
 import {
   giveToNative,
   isInQueue,
@@ -117,15 +115,6 @@ function lacksRequest(
     state === "queued" &&
     !!getHeadersForUrl(transfer.url, { jellyfinBaseUrl: api?.basePath })
   );
-}
-
-function videoOf(record: DownloadRecord): File | undefined {
-  try {
-    const file = new File(filePathToUri(destinationPathOf(record)));
-    return file.exists && file.size ? file : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Puts one record in the state it really is in. Synchronous: nothing changes under it. */

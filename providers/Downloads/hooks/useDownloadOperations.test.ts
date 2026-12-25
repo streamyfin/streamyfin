@@ -1,3 +1,4 @@
+import type { Api } from "@jellyfin/sdk";
 import type {
   BaseItemDto,
   MediaSourceInfo,
@@ -10,6 +11,13 @@ import {
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
+import { given } from "@/test-utils/downloadDoor";
+import {
+  addFinished,
+  findOnItsWay,
+  forgetOnItsWay,
+  putOnItsWay,
+} from "@/test-utils/downloadsOnTheirWay";
 import {
   DISK_AVAILABLE,
   DISK_TOTAL,
@@ -23,9 +31,12 @@ const mockDownloader = {
   enqueueDownload: jest.fn(),
   cancelDownload: jest.fn(),
   cancelQueuedDownload: jest.fn(),
+  forgetPausedDownload: jest.fn(),
 };
-jest.mock("@/modules", () => ({
-  get BackgroundDownloader() {
+jest.mock("@/modules/background-downloader", () => ({
+  __esModule: true,
+  managedDownload: (options: unknown) => options,
+  get default() {
     return mockDownloader;
   },
 }));
@@ -52,7 +63,9 @@ jest.mock("@/utils/customHeaders", () =>
 
 import { File } from "expo-file-system";
 import { toast } from "sonner-native";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { storage } from "@/utils/mmkv";
+import { store } from "@/utils/store";
 import { isCancelledTransfer } from "../cancelledTransfers";
 import {
   addDownloadedItem,
@@ -61,12 +74,12 @@ import {
   getDownloadedItemById,
 } from "../database";
 import {
-  finalizePendingDownload,
-  getPendingDownload,
-  removePendingDownload,
-  savePendingDownload,
-} from "../pendingDownloads";
-import { resetStoreCache } from "../store/store";
+  getRecord,
+  listRecords,
+  listRequests,
+  putRecord,
+  resetStoreCache,
+} from "../store/store";
 import type { DownloadedItem, JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadOperations } from "./useDownloadOperations";
@@ -109,6 +122,12 @@ const mediaSource: MediaSourceInfo = {
 const url = "https://jellyfin.example/Items/item-1/Download";
 const maxBitrate = { key: "Max", value: undefined };
 
+const api = {
+  basePath: "https://jellyfin.example",
+  accessToken: "token",
+  deviceInfo: { id: "device-1" },
+} as Api;
+
 const renderOperations = async (
   initial: JobStatus[] = [],
   onDataChange?: () => void,
@@ -124,14 +143,9 @@ const renderOperations = async (
   );
   const { result } = await renderHook(() =>
     useDownloadOperations({
-      processes: initial,
       setProcesses,
       removeProcess,
-      api: {
-        basePath: "https://jellyfin.example",
-        accessToken: "token",
-        deviceInfo: { id: "device-1" },
-      },
+      api,
       authHeader: "token",
       onDataChange,
     }),
@@ -153,29 +167,40 @@ const hold = <T>() => {
   return { promise, release };
 };
 
+interface AssetsInput {
+  videoFileName: string;
+  mediaSource: MediaSourceInfo;
+}
+
 /** What downloadAdditionalAssets does before the video is handed to native. */
-const writeSidecars = (videoFileName = "item-1.source-1.mp4") => {
+const writeSidecars = (
+  videoFileName = "item-1.source-1.mp4",
+  source = mediaSource,
+) => {
   const sidecars = sidecarsOf(videoFileName.replace(/\.mp4$/, ""));
   fakeFiles.add(...sidecars);
   return {
-    updatedMediaSource: mediaSource,
+    updatedMediaSource: source,
     trickPlayData: { path: `${sidecars[1]}/`, size: 1 },
   };
 };
 
 beforeEach(() => {
   clearMmkv();
+  resetStoreCache();
   // The database caches what it parsed, so emptying the store alone would not reset it.
   clearAllDownloadedItems();
   fakeFiles.clear();
+  store.set(apiAtom, api);
+  store.set(userAtom, { Id: "user-1" });
   setJellyfinHeaders();
   resetAllSpeedData();
   jest.clearAllMocks();
   mockDownloader.enqueueDownload.mockResolvedValue(7);
   mockBuildDownloadActivityMetadata.mockResolvedValue(undefined);
   mockDownloadAdditionalAssets.mockImplementation(
-    async ({ videoFileName }: { videoFileName: string }) =>
-      writeSidecars(videoFileName),
+    async ({ videoFileName, mediaSource: source }: AssetsInput) =>
+      writeSidecars(videoFileName, source),
   );
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -197,7 +222,7 @@ describe("cancelDownload", () => {
     await act(() => operations.cancelDownload("item-1"));
 
     expect(mockDownloader.cancelDownload).toHaveBeenCalledWith(7);
-    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(findOnItsWay("item-1")).toBeUndefined();
     expect(removeProcess).toHaveBeenCalledWith("item-1");
     expect(fakeFiles.remaining()).toEqual([]);
   });
@@ -269,7 +294,7 @@ describe("cancelDownload", () => {
     it("enqueues nothing and removes what the start had written", async () => {
       const staging = hold<undefined>();
       mockBuildDownloadActivityMetadata.mockReturnValue(staging.promise);
-      const { operations, setProcesses } = await renderOperations();
+      const { operations } = await renderOperations();
 
       const started = operations.startBackgroundDownload(
         url,
@@ -277,13 +302,15 @@ describe("cancelDownload", () => {
         mediaSource,
         maxBitrate,
       );
-      await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockBuildDownloadActivityMetadata).toHaveBeenCalled(),
+      );
       await act(() => operations.cancelDownload("item-1"));
       staging.release(undefined);
       await act(() => started);
 
       expect(mockDownloader.enqueueDownload).not.toHaveBeenCalled();
-      expect(getPendingDownload("item-1")).toBeUndefined();
+      expect(findOnItsWay("item-1")).toBeUndefined();
       expect(fakeFiles.remaining()).toEqual([]);
       expect(toast.success).not.toHaveBeenCalled();
     });
@@ -312,7 +339,7 @@ describe("cancelDownload", () => {
       expect(mockDownloader.cancelDownload).toHaveBeenCalledWith(8);
       // A completion of it that still arrives is told apart from the next start's by this.
       expect(isCancelledTransfer(8)).toBe(true);
-      expect(getPendingDownload("item-1")).toBeUndefined();
+      expect(findOnItsWay("item-1")).toBeUndefined();
       expect(fakeFiles.remaining()).toEqual([]);
       expect(toast.success).not.toHaveBeenCalled();
     });
@@ -338,7 +365,7 @@ describe("cancelDownload", () => {
       await act(() => started);
 
       expect(mockDownloader.cancelQueuedDownload).toHaveBeenCalledWith(url);
-      expect(getPendingDownload("item-1")).toBeUndefined();
+      expect(findOnItsWay("item-1")).toBeUndefined();
     });
 
     // The cancelled start only notices once its staging step returns. Its cleanup used to run
@@ -349,7 +376,7 @@ describe("cancelDownload", () => {
       mockBuildDownloadActivityMetadata
         .mockReturnValueOnce(cancelledStaging.promise)
         .mockReturnValueOnce(nextStaging.promise);
-      const { operations, setProcesses } = await renderOperations();
+      const { operations } = await renderOperations();
 
       const cancelled = operations.startBackgroundDownload(
         url,
@@ -357,9 +384,10 @@ describe("cancelDownload", () => {
         mediaSource,
         maxBitrate,
       );
-      await waitFor(() => expect(setProcesses).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(mockBuildDownloadActivityMetadata).toHaveBeenCalledTimes(1),
+      );
       await act(() => operations.cancelDownload("item-1"));
-      expect(fakeFiles.remaining()).toEqual([]);
 
       const next = operations.startBackgroundDownload(
         url,
@@ -367,14 +395,16 @@ describe("cancelDownload", () => {
         mediaSource,
         maxBitrate,
       );
-      await waitFor(() => expect(setProcesses).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(mockBuildDownloadActivityMetadata).toHaveBeenCalledTimes(2),
+      );
       cancelledStaging.release(undefined);
       await act(() => cancelled);
       nextStaging.release(undefined);
       await act(() => next);
 
       expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
-      expect(getPendingDownload("item-1")).toMatchObject({ taskId: 7 });
+      expect(findOnItsWay("item-1")).toMatchObject({ taskId: 7 });
       expect(fakeFiles.remaining()).toEqual(SIDECARS);
     });
 
@@ -382,9 +412,9 @@ describe("cancelDownload", () => {
     it("removes what it wrote after the cancel when another version was started since", async () => {
       const assets = hold<undefined>();
       mockDownloadAdditionalAssets.mockImplementationOnce(
-        async ({ videoFileName }: { videoFileName: string }) => {
+        async ({ videoFileName, mediaSource: source }: AssetsInput) => {
           await assets.promise;
-          return writeSidecars(videoFileName);
+          return writeSidecars(videoFileName, source);
         },
       );
       const { operations } = await renderOperations();
@@ -410,9 +440,7 @@ describe("cancelDownload", () => {
       assets.release(undefined);
       await act(() => cancelled);
 
-      expect(getPendingDownload("item-1")?.videoFileName).toBe(
-        "item-1.source-2.mp4",
-      );
+      expect(findOnItsWay("item-1")?.videoFileName).toBe("item-1.source-2.mp4");
       expect(fakeFiles.remaining()).toEqual(sidecarsOf("item-1.source-2"));
     });
 
@@ -446,14 +474,16 @@ describe("cancelDownload", () => {
     it("does not hold the cancel against the next download of the item", async () => {
       const staging = hold<undefined>();
       mockBuildDownloadActivityMetadata.mockReturnValueOnce(staging.promise);
-      const { operations, setProcesses } = await renderOperations();
+      const { operations } = await renderOperations();
       const started = operations.startBackgroundDownload(
         url,
         item,
         mediaSource,
         maxBitrate,
       );
-      await waitFor(() => expect(setProcesses).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockBuildDownloadActivityMetadata).toHaveBeenCalled(),
+      );
       await act(() => operations.cancelDownload("item-1"));
       staging.release(undefined);
       await act(() => started);
@@ -463,15 +493,17 @@ describe("cancelDownload", () => {
       );
 
       expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
-      expect(getPendingDownload("item-1")).toMatchObject({ taskId: 7 });
+      expect(findOnItsWay("item-1")).toMatchObject({ taskId: 7 });
       expect(fakeFiles.remaining()).toEqual(SIDECARS);
     });
   });
 });
 
 describe("startBackgroundDownload", () => {
+  let getProcesses: () => JobStatus[];
   const start = async () => {
-    const { operations } = await renderOperations();
+    const { operations, ...rendered } = await renderOperations();
+    getProcesses = rendered.getProcesses;
     let failure: unknown;
     await act(async () => {
       try {
@@ -490,7 +522,7 @@ describe("startBackgroundDownload", () => {
 
   // A release build's console goes to logcat, where a log copied into an issue would hand out the
   // session's token with the download URL.
-  it("logs the download URL without its ApiKey", async () => {
+  it("logs nothing of the ApiKey in the download URL", async () => {
     const { operations } = await renderOperations();
 
     await act(async () => {
@@ -502,18 +534,28 @@ describe("startBackgroundDownload", () => {
       );
     });
 
-    const logged = jest.mocked(console.log).mock.calls.flat().join(" ");
-    expect(logged).toContain("https://jellyfin.example/Items/item-1/Download");
+    expect(mockDownloader.enqueueDownload.mock.calls[0][0]).toContain(
+      "SECRET_TOKEN",
+    );
+    const logged = [console.log, console.warn, console.error]
+      .flatMap((print) => jest.mocked(print).mock.calls.flat())
+      .join(" ");
     expect(logged).not.toContain("SECRET_TOKEN");
   });
 
-  it("removes what it wrote when native refuses the download", async () => {
+  it("keeps what it wrote for another try when native refuses the download", async () => {
     mockDownloader.enqueueDownload.mockRejectedValue(new Error("no session"));
 
     expect(await start()).toEqual(new Error("no session"));
 
-    expect(getPendingDownload("item-1")).toBeUndefined();
-    expect(fakeFiles.remaining()).toEqual([]);
+    expect(findOnItsWay("item-1")).toBeUndefined();
+    expect(getRecord("item-1.source-1")?.state).toBe("failed");
+    expect(getProcesses()).toEqual([]);
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.downloads.toasts.failed_to_start_download",
+      { description: "no session" },
+    );
+    expect(fakeFiles.remaining()).toEqual(SIDECARS);
   });
 
   // The pending record is only saved once every sidecar is in place, so a failure before that
@@ -578,7 +620,7 @@ describe("startBackgroundDownload", () => {
     expect(mockDownloader.enqueueDownload.mock.calls[0][1]).toBe(
       "/documents/___escape.source-1.mp4",
     );
-    expect(getPendingDownload("../escape")?.videoFileName).toBe(
+    expect(findOnItsWay("../escape")?.videoFileName).toBe(
       "___escape.source-1.mp4",
     );
   });
@@ -630,7 +672,7 @@ describe("startBackgroundDownload", () => {
     it("without writing the header in the pending record", async () => {
       await headersSentFor(converted);
 
-      expect(JSON.stringify(getPendingDownload("item-1"))).not.toContain(
+      expect(JSON.stringify(findOnItsWay("item-1"))).not.toContain(
         "Authorization",
       );
     });
@@ -643,7 +685,7 @@ describe("startBackgroundDownload", () => {
   // toast would take over.
   it("does not say a download started once it has failed", async () => {
     mockDownloader.enqueueDownload.mockImplementationOnce(async () => {
-      removePendingDownload("item-1");
+      forgetOnItsWay("item-1");
       return 7;
     });
     const { operations } = await renderOperations();
@@ -670,7 +712,7 @@ describe("startBackgroundDownload", () => {
 
   it("leaves a download of the same item that is already in flight alone", async () => {
     fakeFiles.add(...SIDECARS);
-    savePendingDownload({
+    putOnItsWay({
       itemId: "item-1",
       status: "downloading",
       enqueuedAt: "2026-10-04T12:00:00.000Z",
@@ -704,7 +746,7 @@ describe("startBackgroundDownload", () => {
       status: "queued",
     });
     expect(getProcesses()[0].startTime).toBeUndefined();
-    expect(getPendingDownload("item-1")?.status).toBe("queued");
+    expect(findOnItsWay("item-1")?.status).toBe("queued");
   });
 
   it("transitions a download from queued to downloading once native starts it", async () => {
@@ -844,9 +886,7 @@ describe("two downloads whose titles read the same", () => {
       `/documents/${second.Id}.source-1.mp4`,
     ]);
     expect(
-      [first, second].map(
-        ({ Id }) => getPendingDownload(Id ?? "")?.videoFileName,
-      ),
+      [first, second].map(({ Id }) => findOnItsWay(Id ?? "")?.videoFileName),
     ).toEqual([`${first.Id}.source-1.mp4`, `${second.Id}.source-1.mp4`]);
     expect(fakeFiles.remaining()).toEqual([
       ...sidecarsOf(`${first.Id}.source-1`),
@@ -862,9 +902,7 @@ describe("two downloads whose titles read the same", () => {
       operations.startBackgroundDownload(url, film, {}, maxBitrate),
     );
 
-    expect(getPendingDownload("film-1")?.videoFileName).toBe(
-      "film-1.film-1.mp4",
-    );
+    expect(findOnItsWay("film-1")?.videoFileName).toBe("film-1.film-1.mp4");
   });
 
   it.each(pairs)(
@@ -897,9 +935,20 @@ describe("two downloads whose titles read the same", () => {
       );
       const newerVideo = `${DOCUMENTS}/${newer.Id}.source-1.mp4`;
       fakeFiles.add(newerVideo);
-      const pending = getPendingDownload(newer.Id ?? "");
-      if (!pending) throw new Error("the download left no record");
-      finalizePendingDownload(pending, 1);
+      addFinished(
+        {
+          itemId: newer.Id ?? "",
+          status: "downloading",
+          enqueuedAt: "2026-10-04T12:00:00.000Z",
+          inputUrl: url,
+          videoFileName: `${newer.Id}.source-1.mp4`,
+          item: newer,
+          mediaSource,
+          maxBitrate,
+          deviceId: "device-1",
+        },
+        1,
+      );
 
       await act(() => operations.deleteFile(older.Id ?? ""));
 
@@ -932,7 +981,7 @@ describe("two downloads whose titles read the same", () => {
   // The app was updated while this one was in flight.
   it("finish under the name an older version recorded, and delete whole", async () => {
     fakeFiles.add(...olderFiles("daily_s00e00"));
-    finalizePendingDownload(
+    addFinished(
       {
         itemId: "monday",
         status: "downloading",
@@ -981,7 +1030,7 @@ describe("appSizeUsage", () => {
       get: size,
     });
     try {
-      savePendingDownload({
+      putOnItsWay({
         itemId: "item-1",
         status: "downloading",
         enqueuedAt: "2026-10-04T12:00:00.000Z",
@@ -1064,6 +1113,37 @@ describe("deleteAllFiles", () => {
     expect(onDataChange).toHaveBeenCalled();
   });
 
+  // Nothing lists these on screen, and they keep their bytes for another try.
+  it.each(["failed", "paused"] as const)(
+    "takes the %s downloads along, with what they kept",
+    async (state) => {
+      addDownloadedItem(film("first"));
+      const kept = `${DOCUMENTS}/stopped.src.mkv.part`;
+      given(state, { itemId: "stopped" });
+      given("running", { itemId: "live" });
+      fakeFiles.add(kept);
+      const { operations } = await renderOperations();
+
+      await operations.deleteAllFiles();
+
+      expect(listRecords().map(({ itemId }) => itemId)).toEqual(["live"]);
+      expect(listRequests().map(({ itemId }) => itemId)).toEqual(["live"]);
+      expect(fakeFiles.remaining()).not.toContain(kept);
+      expect(mockDownloader.forgetPausedDownload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("deletes the file a failed download shares with a finished one", async () => {
+    addDownloadedItem(film("first", "stopped.src.mkv"));
+    given("failed", { itemId: "stopped" });
+    fakeFiles.add(`${DOCUMENTS}/stopped.src.mkv`);
+    const { operations } = await renderOperations();
+
+    await operations.deleteAllFiles();
+
+    expect(fakeFiles.remaining()).not.toContain(`${DOCUMENTS}/stopped.src.mkv`);
+  });
+
   // The titles removed before the refusal used to leave the list with their files still on the
   // disk, and nothing in the app could delete those any more.
   it("keeps only the title the storage refuses to remove, and finishes it the next time", async () => {
@@ -1140,5 +1220,36 @@ describe("deleteAllFiles", () => {
     resetStoreCache();
     expect(listedIds()).toEqual([]);
     expect(fakeFiles.remaining()).toEqual([]);
+  });
+});
+
+describe("deleteFileByType", () => {
+  it("takes the failed downloads of that type along, and no other", async () => {
+    addDownloadedItem({
+      item: { Id: "done", Name: "Done", Type: "Movie" },
+      mediaSource: { Id: "src" },
+      videoFilePath: `${DOCUMENTS}/done.src.mp4`,
+      videoFileSize: 1,
+      userData: {
+        subtitleStreamIndex: -1,
+        audioStreamIndex: 0,
+        isTranscoded: false,
+      },
+    });
+    given("failed", { itemId: "movie" });
+    const { media } = given("failed", { itemId: "episode" });
+    putRecord({
+      ...getRecord("episode.src")!,
+      media: { ...media!, item: { ...media!.item, Type: "Episode" } },
+    });
+    const { operations } = await renderOperations();
+
+    await operations.deleteFileByType("Movie");
+
+    expect(listRecords().map(({ itemId }) => itemId)).toEqual(["episode"]);
+    // The failed one was on no screen, so it is not counted.
+    expect(toast.success).toHaveBeenCalledWith(
+      "home.downloads.toasts.files_deleted_by_type",
+    );
   });
 });

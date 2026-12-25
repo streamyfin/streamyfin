@@ -46,12 +46,6 @@ jest.mock(
       .requireActual("@/test-utils/backgroundDownloader")
       .nativeDownloaderModule(),
 );
-// The barrel loads every native module of the app. Only this one is there.
-jest.mock("@/modules", () => ({
-  get BackgroundDownloader() {
-    return jest.requireActual("@/modules/background-downloader").default;
-  },
-}));
 jest.mock("@/utils/customHeaders", () => ({
   ...jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
   getHeadersForUrl: () => undefined,

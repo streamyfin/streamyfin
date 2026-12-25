@@ -55,6 +55,10 @@ export function toJobStatus(record: DownloadRecord): JobStatus | undefined {
   };
 }
 
+/** Whether the title is still to come: in line, running, waiting or paused. */
+export const isOnItsWay = (record: DownloadRecord): boolean =>
+  isInQueue(record) || record.state === "paused";
+
 /** One that shows how its download ended, for the moment before it leaves the screen. */
 const isOver = ({ status }: JobStatus): boolean =>
   status === "error" || status === "completed";
@@ -73,7 +77,7 @@ function refreshed(card: JobStatus, status: JobStatus["status"]): JobStatus {
 export function listJobs(onScreen: JobStatus[]): JobStatus[] {
   const onTheirWay = new Map(
     listRecords()
-      .filter((record) => isInQueue(record) || record.state === "paused")
+      .filter(isOnItsWay)
       .map((record) => [record.itemId, record]),
   );
   const jobs = onScreen.flatMap((card) => {

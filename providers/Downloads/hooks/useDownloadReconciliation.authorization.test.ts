@@ -1,12 +1,19 @@
 import { renderHook, waitFor } from "@testing-library/react-native";
+import {
+  type AskedDownload,
+  putOnItsWay,
+} from "@/test-utils/downloadsOnTheirWay";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 
 const mockGetActiveDownloads = jest.fn();
 const mockEnqueueDownload = jest.fn();
 const mockCancelQueuedDownload = jest.fn();
-jest.mock("@/modules", () => ({
-  BackgroundDownloader: {
+jest.mock("@/modules/background-downloader", () => ({
+  __esModule: true,
+  managedDownload: (options: unknown) => options,
+  default: {
+    takeFailedDownloads: async () => [],
     getActiveDownloads: () => mockGetActiveDownloads(),
     enqueueDownload: (...args: unknown[]) => mockEnqueueDownload(...args),
     cancelQueuedDownload: (url: string) => mockCancelQueuedDownload(url),
@@ -19,9 +26,9 @@ jest.mock("@/utils/customHeaders", () => ({
     url.includes("/proxied") ? mockProxyHeaders : undefined,
 }));
 
-import { apiAtom } from "@/utils/atoms/api";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { store } from "@/utils/store";
-import { type PendingDownload, savePendingDownload } from "../pendingDownloads";
+import { resetStoreCache } from "../store/store";
 import { useDownloadReconciliation } from "./useDownloadReconciliation";
 
 const SERVER = "https://jellyfin.example.com";
@@ -35,10 +42,7 @@ const urlOf = (itemId: string, server = SERVER, token = "SECRET_TOKEN") =>
 const ELSEWHERE = urlOf("elsewhere", "https://other.example");
 const OTHER_ACCOUNT = urlOf("other-account", SERVER, "OTHER_TOKEN");
 
-const waiting = (
-  itemId: string,
-  inputUrl = urlOf(itemId),
-): PendingDownload => ({
+const waiting = (itemId: string, inputUrl = urlOf(itemId)): AskedDownload => ({
   itemId,
   status: "queued",
   enqueuedAt: "2026-12-23T12:00:00.000Z",
@@ -58,15 +62,17 @@ describe("the headers of a download handed back to native", () => {
 
   beforeAll(async () => {
     clearMmkv();
+    resetStoreCache();
     jest.spyOn(console, "log").mockImplementation(() => {});
     store.set(apiAtom, makeApi());
+    store.set(userAtom, { Id: "user-1" });
 
-    savePendingDownload(waiting("lost"));
-    savePendingDownload(waiting("proxied-lost"));
-    savePendingDownload(waiting("elsewhere", ELSEWHERE));
-    savePendingDownload(waiting("other-account", OTHER_ACCOUNT));
-    savePendingDownload(waiting("queued"));
-    savePendingDownload(waiting("proxied-queued"));
+    putOnItsWay(waiting("lost"));
+    putOnItsWay(waiting("proxied-lost"));
+    putOnItsWay(waiting("elsewhere", ELSEWHERE));
+    putOnItsWay(waiting("other-account", OTHER_ACCOUNT));
+    putOnItsWay(waiting("queued"));
+    putOnItsWay(waiting("proxied-queued"));
 
     mockGetActiveDownloads.mockResolvedValue(
       ["queued", "proxied-queued"].map((itemId) => ({
@@ -93,6 +99,7 @@ describe("the headers of a download handed back to native", () => {
 
   afterAll(() => {
     store.set(apiAtom, null);
+    store.set(userAtom, null);
     jest.restoreAllMocks();
   });
 

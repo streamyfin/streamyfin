@@ -1,6 +1,6 @@
 import { isAxiosError } from "axios";
 import BackgroundDownloader from "@/modules/background-downloader";
-import { writeErrorLog } from "@/utils/log";
+import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { cancelTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
 import { failureCode, nextRecord } from "../engine/transitions";
@@ -89,6 +89,21 @@ export function noteFailure(
   putRecord(next);
   deleteTransfer(record.id);
   return next;
+}
+
+/** Native took the title and started it at once. Its event says so too, but later. */
+function noteRunning(record: DownloadRecord, network: NetworkAccess): void {
+  const next = nextRecord(
+    record,
+    { type: "started" },
+    recordContext(record, network),
+  );
+  if (next === record) return;
+  try {
+    putRecord(next);
+  } catch (error) {
+    writeErrorLog("Could not note that a download started", error);
+  }
 }
 
 const ownRequest = (record: DownloadRecord): DownloadRequest | undefined =>
@@ -187,7 +202,9 @@ export async function giveToNative(
   try {
     taskId = await handOver(record, transfer, headers, options);
   } catch (error) {
-    writeErrorLog("Native refused a download", error);
+    logAndCaptureError("Native refused a download", error, {
+      itemType: record.media?.item.Type,
+    });
     const current = getRecord(id);
     if (!current || getTransfer(id)?.url !== transfer.url) {
       return { outcome: "cancelled" };
@@ -205,6 +222,9 @@ export async function giveToNative(
   ) {
     cancelInNative(transfer.url, taskId === -1 ? undefined : taskId);
     return { outcome: "cancelled" };
+  } else if (taskId !== -1 && !options?.isInNative) {
+    // One native had already can have a task and still wait for its next try.
+    noteRunning(current, context.network);
   }
   return { outcome: "started" };
 }

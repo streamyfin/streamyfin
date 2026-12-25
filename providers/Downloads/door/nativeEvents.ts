@@ -2,6 +2,7 @@ import { File } from "expo-file-system";
 import type {
   DownloadCompleteEvent,
   DownloadErrorEvent,
+  DownloadProgressEvent,
   DownloadRetryingEvent,
   DownloadStartedEvent,
 } from "@/modules/background-downloader";
@@ -17,7 +18,7 @@ import { filePathToUri } from "../utils";
 import { isLeftToCarryOver } from "./carryPending";
 import { type DoorContext, recordContext } from "./context";
 import { finishTransfer } from "./finishTransfer";
-import { isTransferOf } from "./handOver";
+import { destinationPathOf, isTransferOf } from "./handOver";
 import { giveToNative, isInQueue, noteFailure } from "./nativeQueue";
 import { getTransfer, putTransfer } from "./transferStore";
 
@@ -100,6 +101,25 @@ export function applyStarted(
 }
 
 /**
+ * Notes whether the response says how long it is, which is how a file cut short is told once it
+ * ends. False while the transfer is not known to be the one the record waits for.
+ */
+export function applyLength({
+  itemId,
+  taskId,
+  totalBytes,
+}: DownloadProgressEvent): boolean {
+  const record = recordOf({ itemId, taskId });
+  const transfer = record && getTransfer(record.id);
+  if (!record || transfer?.taskId !== taskId) return false;
+  const hasContentLength = totalBytes > 0 && Number.isFinite(totalBytes);
+  if (transfer.hasContentLength !== hasContentLength) {
+    saved(() => putTransfer(record.id, { ...transfer, hasContentLength }));
+  }
+  return true;
+}
+
+/**
  * The transfer stopped and native starts it again by itself, so this never shows a failure: where
  * the engine's own rules would give up, the title waits for its server.
  */
@@ -175,5 +195,9 @@ export function applyCompleted(
     deleteUnclaimedVideo(event.filePath);
     return undefined;
   }
-  return finishTransfer(record, new File(filePathToUri(event.filePath)));
+  // Under its own path: the one native tells can be of a container iOS has moved since.
+  return finishTransfer(
+    record,
+    new File(filePathToUri(destinationPathOf(record))),
+  );
 }

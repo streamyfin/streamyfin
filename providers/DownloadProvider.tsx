@@ -106,14 +106,14 @@ function useDownloadProvider() {
   // Set up download event handlers
   useDownloadEventHandlers({
     processes,
+    setProcesses,
     updateProcess,
     removeProcess,
     onSuccess: successHapticFeedback,
     onDataChange: triggerRefresh,
   });
 
-  // Settle downloads left over from a previous app session (finished while JS was dead,
-  // still transferring natively, or queued and lost with the process).
+  // Settle the downloads at launch and each time the app comes back: native goes on without it.
   useDownloadReconciliation({
     setProcesses,
     onDataChange: triggerRefresh,
@@ -129,7 +129,6 @@ function useDownloadProvider() {
     deleteFileByType,
     appSizeUsage,
   } = useDownloadOperations({
-    processes,
     setProcesses,
     removeProcess,
     api,
