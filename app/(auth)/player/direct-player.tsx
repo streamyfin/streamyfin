@@ -1328,10 +1328,6 @@ export default function DirectPlayerPage() {
     };
   }, [item, api]);
 
-  // Its media source still says the size the file had on the server.
-  const downloadIsConverted =
-    offline && downloadedItem?.userData?.isTranscoded === true;
-
   /** Build video source config for MPV */
   const videoSource = useMemo<MpvVideoSource | undefined>(() => {
     if (!stream?.url) return undefined;
@@ -1380,11 +1376,7 @@ export default function DirectPlayerPage() {
       voDriver: settings.mpvVoDriver,
       hwdec:
         Platform.OS === "android" && !Platform.isTV
-          ? mpvHwdecFor(
-              settings.mpvHwdecMode,
-              mediaSource,
-              isTranscoding || downloadIsConverted,
-            )
+          ? mpvHwdecFor(settings.mpvHwdecMode, mediaSource)
           : undefined,
     };
 
@@ -1450,7 +1442,6 @@ export default function DirectPlayerPage() {
     settings.mpvDemuxerMaxBackBytes,
     settings.mpvVoDriver,
     settings.mpvHwdecMode,
-    downloadIsConverted,
   ]);
 
   // Commands a server sends back to back each make a step: covered by

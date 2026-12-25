@@ -26,25 +26,25 @@ export const resolveMpvHwdec = (
 };
 
 /**
- * Whether a converted stream or download has its picture reduced. Jellyfin puts
- * the profile's size limit in the address when it converts the picture, and
- * leaves it out when it copies it and converts the sound alone. With no address
- * to read, the picture counts as reduced.
+ * Whether the server reduces the picture. Jellyfin puts the profile's size limit
+ * in the address when it converts the picture, and leaves it out when it copies
+ * it and converts the sound alone. A download keeps the address it came from,
+ * and an original file has none.
  */
-const isReduced = ({ TranscodingUrl }: MediaSourceInfo) =>
-  !TranscodingUrl ||
-  new URLSearchParams(TranscodingUrl.split("?")[1]).has("MaxWidth");
+const isReduced = (mediaSource: MediaSourceInfo | null | undefined) =>
+  new URLSearchParams(mediaSource?.TranscodingUrl?.split("?")[1] ?? "").has(
+    "MaxWidth",
+  );
 
 /** `resolveMpvHwdec` for the video of a media source. */
 export const mpvHwdecFor = (
   mode: MpvHwdecMode | undefined,
   mediaSource: MediaSourceInfo | null | undefined,
-  transcoding: boolean,
 ): MpvHwdec => {
   const video = mediaSource?.MediaStreams?.find((s) => s.Type === "Video");
   return resolveMpvHwdec(mode, {
     width: video?.Width,
     height: video?.Height,
-    heldTo4k: transcoding && !!mediaSource && isReduced(mediaSource),
+    heldTo4k: isReduced(mediaSource),
   });
 };

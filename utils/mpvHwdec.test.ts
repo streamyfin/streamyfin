@@ -31,9 +31,9 @@ describe("how an Android phone hands frames to the screen", () => {
         { Type: "Video", Width: 7680, Height: 4320 },
       ],
     } as MediaSourceInfo;
-    expect(mpvHwdecFor("auto", source, false)).toBe("direct");
-    expect(mpvHwdecFor("auto", { MediaStreams: [] }, false)).toBe("copy");
-    expect(mpvHwdecFor("auto", null, false)).toBe("copy");
+    expect(mpvHwdecFor("auto", source)).toBe("direct");
+    expect(mpvHwdecFor("auto", { MediaStreams: [] })).toBe("copy");
+    expect(mpvHwdecFor("auto", null)).toBe("copy");
   });
 
   // Addresses as 10.11, 12.4 and 13 answer them for an 8K file.
@@ -58,14 +58,6 @@ describe("how an Android phone hands frames to the screen", () => {
       TranscodingUrl: `/videos/1/master.m3u8?MediaSourceId=1&${query}`,
       MediaStreams: [{ Type: "Video", Width: 7680, Height: 4320 }],
     } as MediaSourceInfo;
-    expect(mpvHwdecFor("auto", source, true)).toBe(expected);
-  });
-
-  // A converted download says so, not always how.
-  test("copies a converted picture whose address is not known", () => {
-    const source = {
-      MediaStreams: [{ Type: "Video", Width: 7680, Height: 4320 }],
-    } as MediaSourceInfo;
-    expect(mpvHwdecFor("auto", source, true)).toBe("copy");
+    expect(mpvHwdecFor("auto", source)).toBe(expected);
   });
 });

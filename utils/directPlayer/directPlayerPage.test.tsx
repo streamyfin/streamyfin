@@ -2735,6 +2735,57 @@ describe("direct player stop report", () => {
   });
 });
 
+// isTranscoded only says that the answer had no Content-Length.
+describe("a downloaded 8K file on an Android phone, under Automatic", () => {
+  const settings = mockSettings as { mpvHwdecMode?: string };
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    stubReactNative({ OS: "android" });
+    settings.mpvHwdecMode = "auto";
+    mockParams.offline = "true";
+  });
+  afterEach(() => {
+    stubReactNative();
+    delete settings.mpvHwdecMode;
+    mockParams.offline = "false";
+    mockDownloads = {};
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ["direct", "the original", undefined],
+    [
+      "copy",
+      "converted to 4K",
+      "/videos/item-1/stream.mp4?MaxWidth=3840&MaxHeight=3840",
+    ],
+  ])("goes %s when it is %s", async (expected, _, TranscodingUrl) => {
+    mockDownloads = {
+      "item-1": {
+        item: { Id: "item-1", Type: "Episode", RunTimeTicks: RUNTIME_TICKS },
+        mediaSource: {
+          Id: "source-1",
+          TranscodingUrl,
+          MediaStreams: [
+            { Type: "Video", Index: 0, Width: 7680, Height: 4320 },
+            { Type: "Audio", Index: 1 },
+          ],
+        },
+        videoFilePath: "file:///downloads/item-1.mkv",
+        userData: {
+          audioStreamIndex: 1,
+          subtitleStreamIndex: -1,
+          isTranscoded: true,
+        },
+      },
+    };
+    await render(<DirectPlayerPage />);
+    await waitFor(() => expect(screen.getByTestId("mpv-view")).toBeTruthy());
+
+    expect(mockPlayerProps?.source?.hwdec).toBe(expected);
+  });
+});
+
 describe("direct player subtitles", () => {
   beforeEach(() => {
     jest.spyOn(console, "log").mockImplementation(() => {});

@@ -90,7 +90,7 @@ const hwdec = async (
       downloaded
         ? ({
             item,
-            mediaSource,
+            mediaSource: source,
             videoFilePath: "file:///downloads/movie.mp4",
             userData: { ...downloaded, audioStreamIndex: 0 },
           } as unknown as DownloadedItem)
@@ -122,11 +122,6 @@ describe("how an Android phone hands an 8K file to the screen", () => {
         "/videos/item-1/master.m3u8?MediaSourceId=ms-1&MaxWidth=3840&MaxHeight=3840",
     };
     expect(await hwdec({ mpvHwdecMode: "auto" }, converted)).toBe("copy");
-    expect(
-      await hwdec({ mpvHwdecMode: "auto" }, mediaSource, {
-        isTranscoded: true,
-      }),
-    ).toBe("copy");
   });
 
   test("goes direct under Automatic when only its sound is converted", async () => {
@@ -138,11 +133,35 @@ describe("how an Android phone hands an 8K file to the screen", () => {
     expect(await hwdec({ mpvHwdecMode: "auto" }, copied)).toBe("direct");
   });
 
-  test("goes direct under Automatic for a download kept as it was", async () => {
-    expect(
-      await hwdec({ mpvHwdecMode: "auto" }, mediaSource, {
-        isTranscoded: false,
-      }),
-    ).toBe("direct");
-  });
+  // isTranscoded only says that the answer had no Content-Length: a proxy can
+  // take it off an original file, or add one to a converted file.
+  describe.each([true, false])(
+    "a download, isTranscoded %s",
+    (isTranscoded) => {
+      const downloaded = (query?: string) =>
+        hwdec(
+          { mpvHwdecMode: "auto" },
+          {
+            ...mediaSource,
+            TranscodingUrl:
+              query && `/videos/item-1/stream.mp4?MediaSourceId=ms-1&${query}`,
+          },
+          { isTranscoded },
+        );
+
+      test("goes direct when it is the original file", async () => {
+        expect(await downloaded()).toBe("direct");
+      });
+
+      test("is copied when its picture was converted", async () => {
+        expect(await downloaded("MaxWidth=3840&MaxHeight=3840")).toBe("copy");
+      });
+
+      test("goes direct when only its sound was converted", async () => {
+        expect(
+          await downloaded("TranscodeReasons=AudioCodecNotSupported"),
+        ).toBe("direct");
+      });
+    },
+  );
 });
