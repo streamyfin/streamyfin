@@ -30,6 +30,9 @@ let inFlight = 0;
 let maxInFlight = 0;
 /** Paths the file system throws on, whatever is asked of them. */
 const broken = new Set<string>();
+/** Paths whose next download is cut halfway, which on Android leaves what came under that name. */
+const cut = new Set<string>();
+const leftovers = new Set<string>();
 
 class mockFakeDirectory {
   uri: string;
@@ -47,7 +50,10 @@ class mockFakeFile {
   uri: string;
   get exists() {
     if (broken.has(this.uri)) throw new Error("EIO");
-    return false;
+    return leftovers.has(this.uri);
+  }
+  delete() {
+    leftovers.delete(this.uri);
   }
   size = 0;
   constructor(...parts: (string | mockFakeDirectory | mockFakeFile)[]) {
@@ -64,6 +70,10 @@ class mockFakeFile {
     maxInFlight = Math.max(maxInFlight, inFlight);
     await new Promise((resolve) => setTimeout(resolve, 1));
     inFlight--;
+    if (cut.delete(destination.uri)) {
+      leftovers.add(destination.uri);
+      throw new Error("unexpected end of stream");
+    }
     downloads.push({ url, destination: destination.uri, options });
     return destination;
   };
@@ -123,6 +133,8 @@ beforeEach(() => {
   inFlight = 0;
   maxInFlight = 0;
   broken.clear();
+  cut.clear();
+  leftovers.clear();
   store.set(apiAtom, api);
 });
 
@@ -393,6 +405,21 @@ describe("downloadAdditionalAssets", () => {
         "/Videos/item-1/subs/2/Stream.srt",
         "file:///documents/item-1.source-1_subtitle_3.srt",
       ]);
+    });
+
+    // Asked for again, a failed title keeps the files next to it that are there.
+    test.each([
+      ["subtitle", "file:///documents/item-1.source-1_subtitle_2.srt"],
+      ["sheet", `${FOLDER}1.jpg`],
+    ])("fetches a %s cut halfway again the next time", async (_file, uri) => {
+      cut.add(uri);
+      await fetchAssets();
+      expect(leftovers).toEqual(new Set());
+      downloads.length = 0;
+
+      await fetchAssets();
+
+      expect(downloads.map(({ destination }) => destination)).toContain(uri);
     });
   });
 });

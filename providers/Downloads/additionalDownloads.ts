@@ -17,6 +17,27 @@ import type { TrickPlayData } from "./types";
 import { subtitleFileName, trickplayDirName } from "./utils";
 
 /**
+ * Downloads a file whole, or leaves nothing: Android writes straight under the final name, and a
+ * title asked for again takes the file that is there for a whole one.
+ */
+async function downloadWhole(
+  url: string,
+  destination: File,
+  headers: Record<string, string> | undefined,
+): Promise<void> {
+  try {
+    await File.downloadFileAsync(
+      url,
+      destination,
+      optionsWithOptionalHeaders({}, headers),
+    );
+  } catch (error) {
+    if (destination.exists) destination.delete();
+    throw error;
+  }
+}
+
+/**
  * Downloads trickplay images for an item
  * @returns TrickPlayData with path and size, or undefined if not available
  */
@@ -52,13 +73,10 @@ export async function downloadTrickplayImages(
 
       const destination = new File(trickplayDir, `${index}.jpg`);
       if (!destination.exists) {
-        await File.downloadFileAsync(
+        await downloadWhole(
           url,
           destination,
-          optionsWithOptionalHeaders(
-            {},
-            getJellyfinHeadersForUrl(url, api.basePath),
-          ),
+          getJellyfinHeadersForUrl(url, api.basePath),
         );
       }
       totalSize += destination.size;
@@ -119,11 +137,7 @@ export async function downloadSubtitles(
         const headers = subtitle.IsExternalUrl
           ? proxyHeaders
           : { ...proxyHeaders, ...getAuthHeaders(api) };
-        await File.downloadFileAsync(
-          url,
-          destination,
-          optionsWithOptionalHeaders({}, headers),
-        );
+        await downloadWhole(url, destination, headers);
       }
       subtitle.DeliveryUrl = destination.uri;
     } catch (error) {
