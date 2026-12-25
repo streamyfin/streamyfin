@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.playback
 
+import expo.modules.mpvplayer.cast.ReceiverChannelHub
 import expo.modules.mpvplayer.cast.engine.CastEngineConstants
 import expo.modules.mpvplayer.cast.engine.CastLoadResult
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
@@ -54,19 +55,26 @@ private class RecordingRemoteEngine(val inner: FakeRemoteEngine) : RemoteEngine 
 
     override fun useServer(server: ReceiverServer) { calls += "useServer"; servers += server; inner.useServer(server) }
 
-    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) {
+    /** The Cast session each load was meant for. */
+    val sessionIds = mutableListOf<String?>()
+
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?, onResult: (CastLoadResult) -> Unit) {
         calls += "load"
         servers += server
-        inner.load(server, request, onResult)
+        sessionIds += sessionId
+        inner.load(server, request, sessionId, onResult)
     }
 
     /** The subtitle index each reload carried, null for the one the TV plays. */
     val reloadSubtitles = mutableListOf<Int?>()
-    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) {
+    /** The audio index each reload carried, null for the one the TV plays. */
+    val reloadAudios = mutableListOf<Int?>()
+    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) {
         calls += "reload"
         servers += server
         reloadSubtitles += subtitleStreamIndex
-        inner.reloadCurrentItem(server, subtitleStreamIndex, onResult)
+        reloadAudios += audioStreamIndex
+        inner.reloadCurrentItem(server, subtitleStreamIndex, audioStreamIndex, onResult)
     }
     override fun setAudioTrack(trackId: Int) { calls += "setAudioTrack $trackId"; inner.setAudioTrack(trackId) }
     override fun setSubtitleTrack(trackId: Int) { calls += "setSubtitleTrack $trackId"; inner.setSubtitleTrack(trackId) }
@@ -158,6 +166,32 @@ class RemotePlaybackTest {
         val heard = screen.positions.size
         tick(5)
         assertEquals(heard, screen.positions.size)
+    }
+
+    // A failure of the TV once the screen closed still reaches JS, which says it: nothing else would.
+    @Test
+    fun anErrorWithNoScreenGoesToTheErrorListeners() {
+        connected()
+        val heard = mutableListOf<String>()
+        val remove = playback.addErrorListener { heard += it }
+        playback.onError("The receiver stopped on a playback error")
+        remove()
+        playback.onError("Another one")
+        assertEquals(listOf("The receiver stopped on a playback error"), heard)
+    }
+
+    // The screen attached says it itself: JS hearing it too would say it twice.
+    @Test
+    fun anErrorWithAScreenGoesToTheScreenAlone() {
+        connected()
+        val heard = mutableListOf<String>()
+        playback.addErrorListener { heard += it }
+        playback.attachScreen(screen)
+        playback.onError("Could not play there")
+        playback.detachScreen(screen)
+        playback.onError("The receiver stopped on a playback error")
+        assertEquals(listOf("Could not play there"), screen.errors)
+        assertEquals(listOf("The receiver stopped on a playback error"), heard)
     }
 
     @Test
@@ -257,6 +291,23 @@ class RemotePlaybackTest {
         assertSame(real, RemotePlayback.factoryFor(fake = false, real = { real }, fakeEngine = { fake })(SERVER))
     }
 
+    // Review 34: the session JS checked goes down to the engine, which sends nothing for another one.
+    @Test
+    fun aLoadHandsTheEngineTheSessionItIsMeantFor() {
+        connected()
+        playback.load(CAPPED, REQUEST, sessionId = "session-1") {}
+        assertEquals(listOf<String?>("session-1"), made.single().sessionIds)
+    }
+
+    // JS reads that refusal by the code its own sends get for it (CAST_OTHER_SESSION_ERROR_CODE).
+    @Test
+    fun aLoadRefusedForAnotherSessionReachesJsWithTheOtherSessionCode() {
+        assertEquals(
+            mapOf("outcome" to "notSent", "error" to "ERR_CAST_OTHER_SESSION"),
+            RemotePlayback.resultForJs(CastLoadResult.NotSent(ReceiverChannelHub.OTHER_SESSION_ERROR)),
+        )
+    }
+
     // JS loads through the holder, on the engine of the session: the answer is the engine's.
     @Test
     fun aLoadGoesThroughTheEngineAndAnswersItsOutcome() {
@@ -329,7 +380,9 @@ class RemotePlaybackTest {
         connected()
         playback.reload(SERVER)
         playback.reload(SERVER, subtitleStreamIndex = 9)
-        assertEquals(listOf(null, 9), made.single().reloadSubtitles)
+        playback.reload(SERVER, subtitleStreamIndex = 0, audioStreamIndex = 3)
+        assertEquals(listOf(null, 9, 0), made.single().reloadSubtitles)
+        assertEquals(listOf(null, null, 3), made.single().reloadAudios)
     }
 
     // What JS reads of a load: the outcome under the names of RemoteLoadResult, the failure's code, the text of a

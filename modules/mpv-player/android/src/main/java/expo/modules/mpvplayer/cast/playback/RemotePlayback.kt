@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.playback
 
+import expo.modules.mpvplayer.cast.ReceiverChannelHub
 import expo.modules.mpvplayer.cast.engine.CastLoadResult
 import expo.modules.mpvplayer.cast.receiver.ReceiverLoadOutcome
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
@@ -31,6 +32,7 @@ class RemotePlayback(
     private var suspended = false
     private var screen: TransportEngine.Delegate? = null
     private val listeners = mutableListOf<(RemotePlaybackSnapshot) -> Unit>()
+    private val errorListeners = mutableListOf<(String) -> Unit>()
 
     // What the engine last said, for a screen that attaches later.
     private var paused = true
@@ -68,16 +70,32 @@ class RemotePlayback(
         reconcile()
     }
 
-    /** Plays [request] on the TV through the session's engine, under [server]; never sent without one. */
-    fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) {
+    /**
+     * Plays [request] on the TV through the session's engine, under [server]; never sent without one, nor once the
+     * engine is another session's than [sessionId].
+     */
+    fun load(
+        server: ReceiverServer,
+        request: ReceiverPlayRequest,
+        sessionId: String? = null,
+        onResult: (CastLoadResult) -> Unit,
+    ) {
         val engine = engine ?: return onResult(CastLoadResult.NotSent(NO_ENGINE_ERROR))
-        engine.load(server, request, onResult)
+        engine.load(server, request, sessionId, onResult)
     }
 
-    /** The TV's item again where it is, under [server], with [subtitleStreamIndex] when named; nothing without an engine. */
-    fun reload(server: ReceiverServer, subtitleStreamIndex: Int? = null, onResult: (CastLoadResult) -> Unit = {}) {
+    /**
+     * The TV's item again where it is, under [server], with [subtitleStreamIndex] and, with it, [audioStreamIndex] when
+     * named; nothing without an engine.
+     */
+    fun reload(
+        server: ReceiverServer,
+        subtitleStreamIndex: Int? = null,
+        audioStreamIndex: Int? = null,
+        onResult: (CastLoadResult) -> Unit = {},
+    ) {
         val engine = engine ?: return onResult(CastLoadResult.NotSent(NO_ENGINE_ERROR))
-        engine.reloadCurrentItem(server, subtitleStreamIndex, onResult)
+        engine.reloadCurrentItem(server, subtitleStreamIndex, audioStreamIndex, onResult)
     }
 
     /** The audio track the remote player's menu chose, by Jellyfin index; nothing without an engine. */
@@ -117,6 +135,12 @@ class RemotePlayback(
     fun addListener(listener: (RemotePlaybackSnapshot) -> Unit): () -> Unit {
         listeners += listener
         return { listeners.remove(listener) }
+    }
+
+    /** The TV's failures while no screen is attached: the module says them to JS, as nothing else would. */
+    fun addErrorListener(listener: (String) -> Unit): () -> Unit {
+        errorListeners += listener
+        return { errorListeners.remove(listener) }
     }
 
     // A session that is connected and a server make an engine; a suspended session keeps the one it had but
@@ -169,6 +193,8 @@ class RemotePlayback(
             title = engine?.mediaTitle,
             imageUrl = engine?.mediaImageUrl,
             playMethod = engine?.playMethod,
+            stopRequested = engine?.stopRequested == true,
+            afterFailedLoad = engine?.afterFailedLoad == true,
         )
         if (next.itemId == null) readyToSeek = false
         if (next == state) return
@@ -211,7 +237,9 @@ class RemotePlayback(
     }
 
     override fun onError(message: String) {
-        screen?.onError(message)
+        // The screen attached says it; once it closed, only JS can.
+        val screen = screen ?: return errorListeners.toList().forEach { it(message) }
+        screen.onError(message)
     }
 
     override fun onVideoDimensionsChanged(width: Int, height: Int) {
@@ -232,9 +260,19 @@ class RemotePlayback(
 
         const val NO_ENGINE_ERROR = "No remote engine: no Cast session, or no server from JS"
 
-        /** A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code. */
+        /**
+         * A load's answer as JS reads it (RemoteLoadResult in Cast.types.ts): a failure names its code, and a load
+         * meant for another session the code JS's own sends get for it.
+         */
         fun resultForJs(result: CastLoadResult): Map<String, Any> = when (result) {
-            is CastLoadResult.NotSent -> mapOf("outcome" to "notSent", "error" to result.error)
+            is CastLoadResult.NotSent -> mapOf(
+                "outcome" to "notSent",
+                "error" to if (result.error == ReceiverChannelHub.OTHER_SESSION_ERROR) {
+                    ReceiverChannelHub.OTHER_SESSION_CODE
+                } else {
+                    result.error
+                },
+            )
             is CastLoadResult.Settled -> when (val outcome = result.outcome) {
                 ReceiverLoadOutcome.Loaded -> mapOf("outcome" to "loaded")
                 ReceiverLoadOutcome.Superseded -> mapOf("outcome" to "superseded")

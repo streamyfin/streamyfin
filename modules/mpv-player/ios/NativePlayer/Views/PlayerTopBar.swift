@@ -61,7 +61,7 @@ struct PlayerTopBar: View {
 				CastBarButton(viewModel: viewModel, size: buttonSize)
 			}
 
-			if viewModel.capabilities.pictureInPicture && !foldsPictureInPicture {
+			if viewModel.showsPictureInPictureButton && !foldsPictureInPicture {
 				barButton(systemName: viewModel.isPipActive ? "pip.exit" : "pip.enter") {
 					viewModel.togglePictureInPicture()
 				}
