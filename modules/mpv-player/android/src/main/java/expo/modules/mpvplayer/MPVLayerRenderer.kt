@@ -180,6 +180,14 @@ class MPVLayerRenderer(
     /** Whether the last play or pause sent to mpv was a pause; [isPausedState] follows mpv's events, later. */
     val lastRequestPaused: Boolean
         get() = startupPause.lastRequestPaused == true
+    internal val startFallback = MpvStartFallback(
+        schedule = { task, delayMs -> mainHandler.postDelayed(task, delayMs) },
+        unschedule = mainHandler::removeCallbacks,
+        seekToKeyframe = { seconds ->
+            Log.i(TAG, "No image yet from the exact start at $seconds: starting on the keyframe before it")
+            mpv?.command(mpvSeekTo(seconds, exact = false))
+        },
+    )
     // Event thread: position updates dropped while a load waited for its file.
     private var skippedReplacedFileUpdates = 0
     // libmpv can announce one EOF through both the property and END_FILE.
@@ -352,10 +360,8 @@ class MPVLayerRenderer(
                 }
             }
             
-            // Seeking optimization - faster seeking at the cost of less precision
-            // Use keyframe seeking by default (much faster for network streams)
-            mpv?.setOptionString("hr-seek", "no")
-            // Drop frames during seeking for faster response
+            applyMpvSeekPrecision(mpv::setOptionString) { Log.w(TAG, it) }
+            // Drop the frames before an exact seek's target, for a faster response
             mpv?.setOptionString("hr-seek-framedrop", "yes")
             
             // Subtitle settings. Keep libass anchored to the viewport's fit
@@ -443,6 +449,7 @@ class MPVLayerRenderer(
 
     override fun stop() {
         invalidateSeekReports()
+        startFallback.cancel()
         startupPause.clear()
         // Released by the teardown below, once mpv no longer renders into it.
         val sink = offscreenSink
@@ -753,6 +760,7 @@ class MPVLayerRenderer(
         // delegate a resumed file was at 0:00, which was then reported to the
         // server and cleared the item's resume point.
         cachedPosition = if (startPosition != null && startPosition > 0) startPosition else 0.0
+        startFallback.arm(startPosition.takeUnless { config.isLive })
 
         // Set initial audio track if specified
         val initialAudioId = config.initialAudioId
@@ -880,15 +888,14 @@ class MPVLayerRenderer(
     }
 
     private fun seekToInternal(seconds: Double, exact: Boolean) {
+        startFallback.cancel()
         val clamped = maxOf(0.0, seconds)
         cachedPosition = clamped
-        mpv?.command(arrayOf("seek", clamped.toString(), if (exact) "absolute+exact" else "absolute"))
+        mpv?.command(mpvSeekTo(clamped, exact))
     }
 
     override fun seekToExact(seconds: Double) {
         seekReportRequestId = null
-        // Override hr-seek=no for SyncPlay. Repeated drift corrections to a
-        // keyframe before the target can otherwise keep playback from EOF.
         seekToInternal(seconds, exact = true)
     }
 
@@ -906,9 +913,10 @@ class MPVLayerRenderer(
     
     override fun seekBy(seconds: Double) {
         seekReportRequestId = null
+        startFallback.cancel()
         val newPosition = maxOf(0.0, cachedPosition + seconds)
         cachedPosition = newPosition
-        mpv?.command(arrayOf("seek", seconds.toString(), "relative"))
+        mpv?.command(mpvSeekBy(seconds))
     }
     
     override fun setSpeed(speed: Double) {
@@ -1341,6 +1349,9 @@ class MPVLayerRenderer(
                 }
             }
             "paused-for-cache" -> {
+                // Not waiting for the cache is no image yet: a seek still decodes to its target,
+                // and its restart ends the loading.
+                if (!value && _isSeeking) return
                 if (value != _isLoading) {
                     _isLoading = value
                     mainHandler.post { delegate?.onLoadingChanged(value) }
@@ -1447,16 +1458,16 @@ class MPVLayerRenderer(
                     isReadyToSeek = true
                     mainHandler.post { delegate?.onReadyToSeek() }
                 }
-                
-                if (_isLoading) {
-                    _isLoading = false
-                    mainHandler.post { delegate?.onLoadingChanged(false) }
-                }
+                // The loading goes on: an open file has no image yet. Auto quality counts a load that
+                // ended and came back as a stall. The first restart ends it.
             }
             MPVLib.MPV_EVENT_SEEK -> {
                 // Seek started - show loading indicator and enable immediate progress updates
                 _isSeeking = true
                 activeSeekReportRequestId = seekReportRequestId
+                // A seek of the film being replaced is not the new one's start. Under the lock
+                // begin() takes, so a load cannot arm its own start between the check and the call.
+                loadGenerations.ifCurrent { startFallback.onSeekStarted() }
                 if (!_isLoading) {
                     _isLoading = true
                     mainHandler.post { delegate?.onLoadingChanged(true) }
@@ -1464,6 +1475,7 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
                 // Video playback has started/restarted (including after seek)
+                loadGenerations.ifCurrent { startFallback.cancel() }
                 val generation = seekReportGeneration
                 val requestId = if (_isSeeking) activeSeekReportRequestId else null
                 val currentRequestId = seekReportRequestId
@@ -1525,7 +1537,16 @@ class MPVLayerRenderer(
     private fun notifyPlaybackEnd() {
         if (didNotifyPlaybackEnd) return
         didNotifyPlaybackEnd = true
-        mainHandler.post { delegate?.onPlaybackEnded() }
+        // The next episode is asked for as this one ends, so its load() can land before this end
+        // reaches the main thread: counted for the next episode, it would skip it or close the player.
+        val generation = loadGenerations.current
+        mainHandler.post {
+            if (generation != null && loadGenerations.isLatest(generation)) {
+                delegate?.onPlaybackEnded()
+            } else {
+                Log.i(TAG, "Ignored the end of the file being replaced")
+            }
+        }
     }
 }
 

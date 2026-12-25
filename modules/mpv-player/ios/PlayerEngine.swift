@@ -16,6 +16,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
+	/// What destroy() closed: the next controller waits until its window is gone.
+	private let closingPictureInPicture = ClosingPictureInPicture()
 	private let nowPlayingManager = MPVNowPlayingManager.shared
 	private let audioSession = PlayerAudioSession.shared
 
@@ -209,6 +211,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	private func activateAudioSession(completion: (() -> Void)? = nil) {
 		guard !isShutDown else { return }
 		guard backgroundPlayback else {
+			#if os(tvOS)
+			audioSession.leaveToMpv()
+			#endif
 			completion?()
 			return
 		}
@@ -318,6 +323,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 			nowPlayingManager.setLive(config.isLive)
 		}
 		pipController?.setLive(config.isLive)
+		closingPictureInPicture.forgetStart()
 		loadGeneration &+= 1
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
@@ -410,7 +416,20 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Release the system's single inline auto-PiP slot now; deinit is deferred
 		// and would otherwise keep it claimed, blocking PiP for the next video.
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.stopPictureInPicture()
+		closingPictureInPicture.forgetStart()
+		#if os(iOS)
+		if let pipController {
+			closingPictureInPicture.close(pipController) { [weak self] startWaited in
+				if startWaited {
+					self?.startPictureInPicture()
+				} else {
+					self?.reconcilePictureInPictureState()
+				}
+			}
+		}
+		#else
+		pipController?.close()
+		#endif
 		pipController = nil
 		renderer?.stop()
 
@@ -456,7 +475,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		guard !isShutDown else { return }
 		isShutDown = true
 		setPictureInPictureAutoStartEnabled(false)
-		pipController?.stopPictureInPicture()
+		pipController?.close()
 		pipController = nil
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
@@ -587,7 +606,13 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 				type: "Warn")
 			return
 		}
+		// This start replaces one still waiting, and waits in its turn if the window is still closing.
+		closingPictureInPicture.forgetStart()
 		reconcilePictureInPictureState(allowManualStart: true)
+		if closingPictureInPicture.isStartWaiting {
+			Logger.shared.log("PiP: start waits for the closing window", type: "Info")
+			return
+		}
 		#endif
 		Logger.shared.log(
 			"PiP: engine asked to start (duration=\(getDuration()) playing=\(!isPaused()))",
@@ -604,6 +629,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	}
 
 	func stopPictureInPicture() {
+		closingPictureInPicture.forgetStart()
 		pipController?.stopPictureInPicture()
 	}
 
@@ -642,6 +668,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		}
 
 		if pipController == nil {
+			guard closingPictureInPicture.allowsNextController(manualStart: allowManualStart) else { return }
 			let controller = PiPController(
 				sampleBufferDisplayLayer: displayLayer,
 				delegate: self
@@ -866,10 +893,11 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 
 	func renderer(_: MPVLayerRenderer, didSelectAudioOutput audioOutput: String) {
 		print("[MPV] Audio output ready (\(audioOutput)), syncing Now Playing")
-		// mpv reconfigures the shared AVAudioSession when its audio unit spins up,
-		// overriding what play() set. Until ours is re-applied the system doesn't
-		// treat us as the Now Playing app and drops every info update, and mpv's
-		// movie mode takes the volume away on wired headphones.
+		// mpv leaves the session play() set alone, but sets up its own, mixable and
+		// in the movie mode, when its audio unit spins up and does not find it.
+		// Until ours is re-applied the system doesn't treat us as the Now Playing
+		// app and drops every info update, and on iOS the movie mode takes the
+		// volume away on wired headphones.
 		// Only while play is asked: the event also comes for a filter change, and a
 		// paused video must not stop another app. play() asks for it again.
 		guard intendedPlayState else { return }
@@ -896,9 +924,11 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		}
 	}
 
-	func rendererDidReachEnd(_: MPVLayerRenderer) {
+	func rendererDidReachEnd(_: MPVLayerRenderer, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// The next episode is asked for as this one ends, so its loadVideo()
+			// can land first: the end would then count for the next episode.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engineDidReachEnd(self)
 		}
 	}

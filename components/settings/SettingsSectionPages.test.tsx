@@ -1,0 +1,1179 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { disabled } from "@expo/ui/swift-ui/modifiers";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
+import { Image as ExpoImage } from "expo-image";
+import i18n from "i18next";
+import { getDefaultStore } from "jotai";
+import type React from "react";
+import { initReactI18next } from "react-i18next";
+import { Text } from "react-native";
+import "@/augmentations/number";
+import { toast } from "sonner-native";
+import { APP_LANGUAGES } from "@/i18n";
+import { fakeFiles } from "@/test-utils/fileSystem";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { appRouter } from "@/test-utils/stubModules";
+import en from "@/translations/en.json";
+import type { Settings } from "@/utils/atoms/settings";
+import { storage } from "@/utils/mmkv";
+import { rowsOf } from "@/utils/settings/layout";
+import type { PageId } from "@/utils/settings/types";
+import { SETTINGS_KEY } from "@/utils/storedSettings";
+
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
+jest.mock(
+  "@/utils/atoms/api",
+  () => jest.requireActual("@/test-utils/jellyfinProvider").apiAtomsModule,
+);
+jest.mock(
+  "@/providers/JellyfinProvider",
+  () =>
+    jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
+);
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
+const mockParams: { current: Record<string, unknown> } = { current: {} };
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useLocalSearchParams: () => mockParams.current,
+}));
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({
+    showModal: () => undefined,
+    hideModal: () => undefined,
+    isVisible: false,
+  }),
+}));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ available: false }),
+}));
+
+// What the pieces kept as they are reach: the disk, the music cache, the intro.
+const mockDeleteAllFiles = jest.fn(async () => undefined);
+jest.mock("@/providers/DownloadProvider", () => ({
+  useDownload: () => ({
+    deleteAllFiles: mockDeleteAllFiles,
+    appSizeUsage: async () => ({ appSize: 1, total: 4, remaining: 2 }),
+  }),
+}));
+const mockClearMusicCache = jest.fn(async () => undefined);
+const mockClearSongs = jest.fn(async () => undefined);
+jest.mock("@/providers/AudioStorage", () => ({
+  clearCache: () => mockClearMusicCache(),
+  clearPermanentDownloads: () => mockClearSongs(),
+  getStorageStats: async () => ({ cacheSize: 0, permanentSize: 0 }),
+}));
+jest.mock("@/hooks/useConfirmDelete", () => ({
+  useConfirmDelete:
+    () =>
+    ({ onConfirm }: { onConfirm: () => Promise<void> }) =>
+      onConfirm(),
+}));
+const mockShowIntro = jest.fn();
+jest.mock("@/providers/IntroSheetProvider", () => ({
+  useIntroSheet: () => ({ showIntro: mockShowIntro }),
+}));
+jest.mock("@/utils/version", () => ({
+  getVersionInfo: () => ({ display: "0.55.2" }),
+}));
+// The network an address is resolved over: an https address answers, nothing else does.
+const mockProbe = jest.fn(async (url: string) => ({
+  status: url.startsWith("https://")
+    ? ("ok" as const)
+    : ("unreachable" as const),
+}));
+jest.mock("@/utils/serverUrl/probes/reachability", () => ({
+  reachabilityProbe: (url: string) => mockProbe(url),
+}));
+// Pieces with specs of their own.
+jest.mock("@/components/settings/CustomHeadersSettings", () => ({
+  CustomHeadersSettings: () => {
+    const { Text } = jest.requireActual("react-native");
+    return <Text>custom headers</Text>;
+  },
+}));
+jest.mock("@/components/settings/LocalNetworkSettings", () => ({
+  LocalNetworkSettings: () => {
+    const { Text } = jest.requireActual("react-native");
+    return <Text>local network</Text>;
+  },
+}));
+
+stubReactNative({ OS: "ios", isTV: false });
+const { defaultValues, pluginSettingsAtom, settingsAtom } =
+  require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
+const { apiAtom, userAtom } =
+  require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
+const personalization =
+  require("./PersonalizationPages") as typeof import("./PersonalizationPages");
+const connections =
+  require("./ConnectionPages") as typeof import("./ConnectionPages");
+const advanced = require("./AdvancedPages") as typeof import("./AdvancedPages");
+
+const { default: IntegrationsRoute } =
+  require("@/app/(auth)/(tabs)/(more)/settings/integrations/page") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/page");
+const { default: WatchlistsPage } =
+  require("@/app/(auth)/(tabs)/(more)/watchlists/index") as typeof import("@/app/(auth)/(tabs)/(more)/watchlists/index");
+
+const PAGES: Partial<Record<PageId, React.ComponentType>> = {
+  home: personalization.HomeSettingsPage,
+  interface: personalization.InterfaceSettingsPage,
+  downloads: personalization.DownloadsSettingsPage,
+  network: connections.NetworkSettingsPage,
+  integrations: connections.IntegrationsSettingsPage,
+  storage: advanced.StorageSettingsPage,
+  logs: advanced.LogsSettingsPage,
+  about: advanced.AboutSettingsPage,
+};
+const store = getDefaultStore();
+const api = () =>
+  (store.get(apiAtom) as unknown as { mock: import("axios-mock-adapter") })
+    .mock;
+
+beforeAll(() =>
+  i18n.use(initReactI18next).init({
+    lng: "en",
+    resources: { en: { translation: en } },
+    interpolation: { escapeValue: false },
+  }),
+);
+
+beforeEach(() => {
+  clearMmkv();
+  mockParams.current = {};
+  jest.clearAllMocks();
+  store.set(settingsAtom, { ...defaultValues });
+  store.set(pluginSettingsAtom, undefined);
+  api().reset();
+  api()
+    .onGet(/\/UserViews/)
+    .reply(200, {
+      Items: [
+        { Id: "lib-movies", Name: "Movies" },
+        { Id: "lib-shows", Name: "Shows" },
+      ],
+    });
+});
+
+afterEach(() => {
+  store.set(settingsAtom, null);
+  store.set(pluginSettingsAtom, undefined);
+});
+
+const renderPage = async (page: PageId) => {
+  const Page = PAGES[page] as React.ComponentType;
+  await render(<Page />, { wrapper: QueryWrapper });
+  // The libraries and the disk answer after the first render.
+  await act(async () => {});
+};
+const stored = (): Partial<Settings> =>
+  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const storeSettings = (update: Partial<Settings>) =>
+  store.set(settingsAtom, { ...defaultValues, ...update });
+const rowOf = (id: string) => within(screen.getByTestId(`setting-row-${id}`));
+const choicesIn = (id: string) =>
+  rowOf(id)
+    .getAllByRole("menuitem")
+    .map((item) => item.props.accessibilityLabel ?? item.props.children);
+const chooseIn = async (id: string, label: string) =>
+  fireEvent.press(
+    rowOf(id)
+      .getAllByRole("menuitem")
+      .find(
+        (item) =>
+          (item.props.accessibilityLabel ?? item.props.children) === label,
+      ) as never,
+  );
+
+// Seerr's sign-in draws its three settings itself, once a test of the server passed.
+const DRAWN_BY_THEIR_GROUP = new Set([
+  "seerrServerUrl",
+  "seerrApiKey",
+  "autoLoginSeerr",
+]);
+
+describe("the pages drawn from the layout", () => {
+  it.each(Object.keys(PAGES) as PageId[])(
+    "the %s page shows every row the layout places on an iPhone",
+    async (page) => {
+      await renderPage(page);
+
+      const placed = rowsOf(page, "ios").filter(
+        (row) => !DRAWN_BY_THEIR_GROUP.has(row),
+      );
+      const shown = placed.filter(
+        (row) => screen.queryByTestId(`setting-row-${row}`) !== null,
+      );
+      expect(shown).toEqual(placed);
+    },
+  );
+});
+
+describe("the home page", () => {
+  it("says what the hero carousel shows (discussion #1774)", async () => {
+    await renderPage("home");
+
+    expect(
+      rowOf("showHeroCarousel").getByText(
+        en.home.settings.appearance.show_hero_carousel_hint,
+      ),
+    ).toBeTruthy();
+    expect(en.home.settings.appearance.show_hero_carousel_hint).toMatch(
+      /Continue watching, Next up and Recently added/,
+    );
+  });
+
+  it.each<[boolean, boolean]>([
+    [false, true],
+    [true, false],
+  ])(
+    "with the carousel on: %s, greys its two filters: %s",
+    async (carousel, greyed) => {
+      storeSettings({ showHeroCarousel: carousel });
+      await renderPage("home");
+
+      for (const [key, choice] of [
+        ["hiddenHomeHeroSections", en.home.next_up],
+        ["hiddenHomeHeroMediaTypes", en.common.movies],
+      ] as const) {
+        await chooseIn(key, choice);
+        expect([
+          key,
+          rowOf(key).queryByText(
+            en.home.settings.disabled_reasons.hero_carousel_off,
+          ) !== null,
+          stored()[key] === undefined,
+        ]).toEqual([key, greyed, greyed]);
+      }
+    },
+  );
+});
+
+describe("the interface page", () => {
+  it("offers the system language, then APP_LANGUAGES as they are", async () => {
+    await renderPage("interface");
+
+    expect(choicesIn("preferedLanguage")).toEqual([
+      en.home.settings.languages.system,
+      ...APP_LANGUAGES.map((language) => language.label),
+    ]);
+  });
+
+  it.each<[string, string, string | undefined]>([
+    ["a language", "Deutsch", "de"],
+    ["the system's", en.home.settings.languages.system, undefined],
+  ])("writes %s", async (_what, label, value) => {
+    storeSettings({ preferedLanguage: "fr" });
+    await renderPage("interface");
+
+    await chooseIn("preferedLanguage", label);
+
+    expect(stored().preferedLanguage).toBe(value);
+  });
+
+  it("hides libraries from a menu of the user's libraries, with no page of its own", async () => {
+    await renderPage("interface");
+
+    // The libraries come from the server.
+    await waitFor(() =>
+      expect(choicesIn("hiddenLibraries")).toEqual(["Movies", "Shows"]),
+    );
+    await chooseIn("hiddenLibraries", "Shows");
+    expect(stored().hiddenLibraries).toEqual(["lib-shows"]);
+    expect(
+      existsSync(
+        join(
+          __dirname,
+          "../../app/(auth)/(tabs)/(more)/settings/appearance/hide-libraries",
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  describe("before the server gave the libraries", () => {
+    /** Whether the row's menu is the one SwiftUI greys and keeps shut. */
+    const librariesClosed = () => {
+      const menu = rowOf("hiddenLibraries").getByTestId("swiftui-menu");
+      return JSON.stringify(menu.props.menuModifiers).includes(
+        JSON.stringify(disabled(true)),
+      );
+    };
+
+    // It opened on an empty menu.
+    it("keeps their row closed, then opens it", async () => {
+      let answer = (_reply: [number, unknown]) => {};
+      api()
+        .onGet(/\/UserViews/)
+        .reply(() => new Promise((resolve) => (answer = resolve)));
+      await renderPage("interface");
+      expect(librariesClosed()).toBe(true);
+
+      await act(async () =>
+        answer([200, { Items: [{ Id: "lib-movies", Name: "Movies" }] }]),
+      );
+
+      await waitFor(() => expect(librariesClosed()).toBe(false));
+      expect(choicesIn("hiddenLibraries")).toEqual(["Movies"]);
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "the server fails",
+        () =>
+          api()
+            .onGet(/\/UserViews/)
+            .reply(500),
+      ],
+      [
+        "the network is gone",
+        () =>
+          api()
+            .onGet(/\/UserViews/)
+            .networkError(),
+      ],
+    ])("does not hold the row when %s", async (_what, answer) => {
+      answer();
+      await renderPage("interface");
+
+      await waitFor(() => expect(librariesClosed()).toBe(false));
+    });
+
+    it("does not hold the row while a failed read is tried again", async () => {
+      // Without the default answer, which would come before the failure.
+      api().reset();
+      api()
+        .onGet(/\/UserViews/)
+        .replyOnce(500)
+        .onGet(/\/UserViews/)
+        .reply(() => new Promise(() => {}));
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: {
+            gcTime: Number.POSITIVE_INFINITY,
+            retry: 1,
+            retryDelay: 0,
+          },
+        },
+      });
+      await render(<personalization.InterfaceSettingsPage />, {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+
+      await waitFor(() => expect(api().history.get).toHaveLength(2));
+      expect(librariesClosed()).toBe(false);
+      client.clear();
+    });
+  });
+});
+
+describe("the downloads page", () => {
+  it("is the Live Activity, which only an iPhone has", () => {
+    expect(rowsOf("downloads", "ios")).toEqual(["showDownloadLiveActivity"]);
+    expect(rowsOf("downloads", "android")).toEqual([]);
+  });
+});
+
+describe("the network page", () => {
+  it("names the server the app reaches, beside its headers and local network", async () => {
+    storage.set("serverUrl", "https://remote.example");
+    await renderPage("network");
+
+    expect(
+      rowOf("current-server").getByText("https://remote.example"),
+    ).toBeTruthy();
+    expect(screen.getByText("custom headers")).toBeTruthy();
+    expect(screen.getByText("local network")).toBeTruthy();
+  });
+});
+
+describe("the storage page", () => {
+  it.each<[string, string, jest.Mock]>([
+    [
+      "downloaded-files",
+      en.home.settings.storage.delete_all_downloaded_files,
+      mockDeleteAllFiles,
+    ],
+    [
+      "music-cache",
+      en.home.settings.storage.clear_music_cache,
+      mockClearMusicCache,
+    ],
+    [
+      "music-cache",
+      en.home.settings.storage.delete_all_downloaded_songs,
+      mockClearSongs,
+    ],
+  ])("in its %s row, %s does it", async (row, label, done) => {
+    await renderPage("storage");
+
+    await fireEvent.press(rowOf(row).getByLabelText(label));
+    await act(async () => {});
+
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves clearing every cache to the TV, and gives a phone its own", () => {
+    expect(rowsOf("storage", "ios")).not.toContain("clear-cache");
+    expect(rowsOf("storage", "tvos")).toContain("clear-cache");
+    expect(rowsOf("storage", "ios")).toContain("image-cache");
+    expect(rowsOf("storage", "tvos")).not.toContain("image-cache");
+  });
+});
+
+describe("clearing a phone's cache", () => {
+  const IMAGE = "https://jf.example.com/Items/1/Images/Primary?tag=a";
+  // What useImageColorsReturn keeps for an image it took its colours from.
+  const COLOURS = [`${IMAGE}-primary`, `${IMAGE}-text`];
+  const KEPT: [string, string][] = [
+    ["the settings", SETTINGS_KEY],
+    ["the server", "serverUrl"],
+    ["the session", "token"],
+    ["the account", "user"],
+    ["the other accounts", "previousServers"],
+    ["the downloads", "downloads.v2.json"],
+    ["what the app shows offline", "REACT_QUERY_OFFLINE_CACHE"],
+    ["the music queue", "music_player_queue"],
+    ["an integration's headers", "custom_headers_config_seerr"],
+    ["the intro, seen", "hasShownIntro"],
+  ];
+  const DOWNLOAD = "file:///documents/movie.mp4";
+
+  const clearCache = async () => {
+    for (const [, key] of KEPT) storage.set(key, "kept");
+    for (const key of COLOURS) storage.set(key, "#123456");
+    fakeFiles.clear();
+    fakeFiles.add(DOWNLOAD);
+    await renderPage("storage");
+    await fireEvent.press(screen.getByTestId("setting-image-cache"));
+    await act(async () => {});
+  };
+
+  let disk: jest.SpyInstance;
+  let memory: jest.SpyInstance;
+  beforeEach(() => {
+    disk = jest.spyOn(ExpoImage, "clearDiskCache").mockResolvedValue(true);
+    memory = jest.spyOn(ExpoImage, "clearMemoryCache").mockResolvedValue(true);
+  });
+  afterEach(() => {
+    disk.mockRestore();
+    memory.mockRestore();
+  });
+
+  it("clears the images, on disk and in memory, and the colours taken from them", async () => {
+    await clearCache();
+
+    expect([disk.mock.calls.length, memory.mock.calls.length]).toEqual([1, 1]);
+    expect(COLOURS.filter((key) => storage.contains(key))).toEqual([]);
+    expect(jest.mocked(toast.success)).toHaveBeenCalledWith(
+      en.home.settings.storage.cache_cleared,
+    );
+  });
+
+  it.each(KEPT)("keeps %s", async (_what, key) => {
+    await clearCache();
+
+    expect(storage.getString(key)).toBe("kept");
+  });
+
+  it("deletes no downloaded file, and leaves the music cache alone", async () => {
+    await clearCache();
+
+    expect(fakeFiles.deleted()).toEqual([]);
+    expect(mockDeleteAllFiles).not.toHaveBeenCalled();
+    expect(mockClearMusicCache).not.toHaveBeenCalled();
+    expect(mockClearSongs).not.toHaveBeenCalled();
+  });
+
+  it("says so when the images could not be cleared", async () => {
+    disk.mockRejectedValue(new Error("disk"));
+    await clearCache();
+
+    expect(jest.mocked(toast.error)).toHaveBeenCalledWith(
+      en.home.settings.storage.clear_all_cache_error_desc,
+    );
+  });
+});
+
+describe("the logs page", () => {
+  it("never takes crash reports from the plugin's free default", async () => {
+    store.set(pluginSettingsAtom, {
+      sentryEnabled: { locked: false, value: false },
+    } as never);
+    await renderPage("logs");
+
+    expect(
+      screen.getByTestId("setting-sentryEnabled").props.accessibilityState,
+    ).toMatchObject({ checked: true });
+    expect(stored().sentryEnabled).toBeUndefined();
+  });
+
+  it("opens the logs", async () => {
+    await renderPage("logs");
+
+    await fireEvent.press(screen.getByTestId("setting-logs"));
+
+    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer/page");
+  });
+});
+
+describe("the about page", () => {
+  it("shows the app's version", async () => {
+    await renderPage("about");
+
+    expect(rowOf("app-version").getByText("0.55.2")).toBeTruthy();
+  });
+
+  it.each<[string, () => void]>([
+    ["intro", () => expect(mockShowIntro).toHaveBeenCalledTimes(1)],
+    [
+      "reset-intro",
+      () => expect(storage.getBoolean("hasShownIntro")).toBe(false),
+    ],
+  ])("runs its %s row", async (row, check) => {
+    storage.set("hasShownIntro", true);
+    await renderPage("about");
+
+    await fireEvent.press(screen.getByTestId(`setting-${row}`));
+
+    check();
+  });
+});
+
+describe("the integrations page", () => {
+  const SETTINGS_SCREENS = join(
+    __dirname,
+    "../../app/(auth)/(tabs)/(more)/settings",
+  );
+  const STATS = "https://stats.example.com";
+  const lock = (values: Partial<Settings>) => {
+    storeSettings(values);
+    store.set(
+      pluginSettingsAtom,
+      Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [
+          key,
+          { locked: true, value },
+        ]),
+      ) as never,
+    );
+  };
+  const typeInto = async (key: string, text: string) => {
+    const field = screen.getByTestId(`setting-${key}`);
+    await fireEvent(field, "focus");
+    await fireEvent.changeText(field, text);
+    await fireEvent(field, "endEditing");
+    await act(async () => {});
+  };
+  const ENGINES = ["Jellyfin", "Marlin", "Streamystats"] as const;
+  const BOTH = { streamyStatsServerUrl: STATS, marlinServerUrl: STATS };
+  // The engine the menu's trigger shows, its choices left aside.
+  const engineShown = () =>
+    ENGINES.filter((engine) =>
+      rowOf("searchEngine")
+        .getAllByText(engine)
+        .some((node) => node.props.accessibilityRole !== "menuitem"),
+    );
+
+  it.each([
+    "plugins/page.tsx",
+    "plugins/seerr/page.tsx",
+    "plugins/streamystats/page.tsx",
+    "plugins/marlin-search/page.tsx",
+    "plugins/kefinTweaks/page.tsx",
+  ])("takes the place of the Plugins screen %s", (screenFile) => {
+    expect(existsSync(join(SETTINGS_SCREENS, screenFile))).toBe(false);
+    expect(existsSync(join(SETTINGS_SCREENS, "integrations/page.tsx"))).toBe(
+      true,
+    );
+  });
+
+  describe("opened on a group", () => {
+    // Every card, a header's one included: it has no title to say whose it is.
+    const cards = () =>
+      screen
+        .getAllByTestId(/^(settings-group-|setting-row-.*-headers$)/)
+        .map((card) =>
+          card.props.testID.replace(/^(settings-group|setting-row)-/, ""),
+        );
+    const USUAL = [
+      "seerr",
+      "streamystats",
+      "streamystats-headers",
+      "search",
+      "marlin-headers",
+      "kefintweaks",
+      "wikidata",
+      "plugin",
+    ];
+    const openRoute = async (params: Record<string, unknown>) => {
+      mockParams.current = params;
+      await render(<IntegrationsRoute />, { wrapper: QueryWrapper });
+      await act(async () => {});
+    };
+
+    // It opened on Seerr: on an iPhone SE the tab bar hid Streamystats.
+    it("starts at Streamystats from the lists' link", async () => {
+      await render(<WatchlistsPage />, { wrapper: QueryWrapper });
+      await fireEvent.press(screen.getByText(en.watchlists.go_to_settings));
+      const [{ pathname, params }] = appRouter.push.mock.calls[0];
+      expect(pathname).toBe("/settings/integrations/page");
+
+      await openRoute(params);
+
+      expect(cards()).toEqual([
+        "streamystats",
+        "streamystats-headers",
+        "seerr",
+        "search",
+        "marlin-headers",
+        "kefintweaks",
+        "wikidata",
+        "plugin",
+      ]);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ["from the settings, with no group", {}],
+      ["on a group it does not know", { group: "gone" }],
+      ["on an empty group", { group: "" }],
+      ["on a group given twice", { group: ["streamystats", "search"] }],
+      ["on its first group", { group: "seerr" }],
+    ])("keeps its usual order %s", async (_how, params) => {
+      await openRoute(params);
+
+      expect(cards()).toEqual(USUAL);
+    });
+  });
+
+  it("draws Seerr's sign-in in its group", async () => {
+    await renderPage("integrations");
+
+    expect(
+      within(screen.getByTestId("settings-group-seerr")).getByText(
+        en.home.settings.plugins.seerr.server_url,
+      ),
+    ).toBeTruthy();
+  });
+
+  // With no Seerr address either, the password shows until Jellyfin says
+  // whether it has Quick Connect. It took the focus, which scrolled the page
+  // down to it, and then went away.
+  it("gives no field the focus while Quick Connect has not answered", async () => {
+    api()
+      .onGet(/QuickConnect\/Enabled/)
+      .reply(() => new Promise(() => {}));
+    await renderPage("integrations");
+
+    expect(
+      screen.getByText(en.home.settings.plugins.seerr.password),
+    ).toBeTruthy();
+    expect(
+      screen.container.queryAll((node) => node.props.autoFocus === true),
+    ).toEqual([]);
+  });
+
+  it.each(ENGINES)(
+    "names %s, the engine the searches go to",
+    async (engine) => {
+      storeSettings({ searchEngine: engine, ...BOTH });
+      await renderPage("integrations");
+
+      expect(engineShown()).toEqual([engine]);
+    },
+  );
+
+  // The Marlin and Streamystats pages each had a switch that wrote these.
+  it.each<[Settings["searchEngine"], Settings["searchEngine"]]>([
+    ["Jellyfin", "Marlin"],
+    ["Jellyfin", "Streamystats"],
+    ["Marlin", "Jellyfin"],
+    ["Streamystats", "Jellyfin"],
+  ])("sends the searches from %s to %s in one menu", async (from, to) => {
+    storeSettings({ searchEngine: from, ...BOTH });
+    await renderPage("integrations");
+
+    await chooseIn("searchEngine", to);
+
+    expect(stored().searchEngine).toBe(to);
+  });
+
+  describe.each([
+    ["Streamystats", "streamyStatsServerUrl", "Marlin", "marlinServerUrl"],
+    ["Marlin", "marlinServerUrl", "Streamystats", "streamyStatsServerUrl"],
+  ] as const)("%s among the search engines", (engine, url, other, otherUrl) => {
+    const greyed = () =>
+      rowOf("searchEngine")
+        .getAllByRole("menuitem")
+        .filter((item) => item.props.accessibilityState?.disabled)
+        .map((item) => item.props.children);
+
+    // Chosen without an address, every search came back empty.
+    it("cannot be chosen without its address, the other's in place", async () => {
+      storeSettings({ [otherUrl]: STATS });
+      await renderPage("integrations");
+      expect(greyed()).toEqual([engine]);
+
+      await chooseIn("searchEngine", engine);
+      expect(stored().searchEngine).toBeUndefined();
+
+      await chooseIn("searchEngine", other);
+      expect(stored().searchEngine).toBe(other);
+    });
+
+    it("can be chosen as soon as its address is in place", async () => {
+      await renderPage("integrations");
+      expect(greyed()).toContain(engine);
+      await typeInto(url, "stats.example.com");
+      await waitFor(() => expect(greyed()).toEqual([other]));
+
+      await chooseIn("searchEngine", engine);
+
+      expect(stored().searchEngine).toBe(engine);
+    });
+
+    it("still reads in the row when it was chosen before, without an address", async () => {
+      storeSettings({ searchEngine: engine, [otherUrl]: STATS });
+      await renderPage("integrations");
+
+      expect(engineShown()).toEqual([engine]);
+      expect(greyed()).toEqual([engine]);
+    });
+
+    it.each([
+      [engine, "goes back to Jellyfin", "Jellyfin"],
+      [other, "stays", other],
+    ])(
+      "with the address emptied, %s %s",
+      async (chosen, _outcome, expected) => {
+        storeSettings({ searchEngine: chosen, ...BOTH });
+        await renderPage("integrations");
+
+        await typeInto(url, "");
+
+        expect(stored()).toMatchObject({ [url]: "", searchEngine: expected });
+      },
+    );
+
+    it("stays the engine an administrator locked, with the address emptied", async () => {
+      lock({ searchEngine: engine });
+      storeSettings({ searchEngine: engine, [url]: STATS });
+      await renderPage("integrations");
+
+      await typeInto(url, "");
+
+      expect(stored()).toMatchObject({ [url]: "", searchEngine: engine });
+      expect(engineShown()).toEqual([engine]);
+    });
+
+    it("stays the engine when an administrator locked its address", async () => {
+      lock({ [url]: STATS });
+      storeSettings({ searchEngine: engine, [otherUrl]: STATS });
+      await renderPage("integrations");
+
+      await typeInto(url, "");
+
+      expect(greyed()).toEqual([]);
+      expect(engineShown()).toEqual([engine]);
+    });
+  });
+
+  it.each<[string, keyof Settings]>([
+    ["the Streamystats address", "streamyStatsServerUrl"],
+    ["the Marlin address", "marlinServerUrl"],
+  ])("opens no keyboard on %s an administrator set", async (_what, key) => {
+    lock({ [key]: STATS });
+    await renderPage("integrations");
+
+    const field = screen.getByTestId(`setting-${key}`);
+    expect([field.props.value, field.props.editable]).toEqual([STATS, false]);
+  });
+
+  it("opens no keyboard on the Seerr address an administrator set", async () => {
+    lock({ seerrServerUrl: "https://seerr.example.com" });
+    await renderPage("integrations");
+
+    expect(
+      screen.getByDisplayValue("https://seerr.example.com").props.editable,
+    ).toBe(false);
+  });
+
+  it("asks for no Seerr key an administrator set", async () => {
+    // Their key goes to their address and no other, so it stands in there only.
+    lock({
+      seerrServerUrl: "https://seerr.example.com",
+      seerrApiKey: "admin-key",
+    });
+    await renderPage("integrations");
+
+    expect(
+      screen.queryByPlaceholderText(
+        en.home.settings.plugins.seerr.api_key_placeholder,
+      ),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        i18n.t("home.settings.plugins.seerr.api_key_from_admin", {
+          username: "",
+        }),
+        { exact: false },
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each<[keyof Settings, string, string]>([
+    [
+      "streamyStatsServerUrl",
+      "stats.example.com/",
+      "https://stats.example.com",
+    ],
+    [
+      "streamyStatsServerUrl",
+      "http://down.example.com/",
+      "http://down.example.com",
+    ],
+    ["marlinServerUrl", "marlin.example.com", "https://marlin.example.com"],
+    ["marlinServerUrl", "http://down.example.com/", "http://down.example.com"],
+  ])(
+    "writes %s typed as %s as the address that answers, %s",
+    async (key, typed, written) => {
+      await renderPage("integrations");
+
+      await typeInto(key, typed);
+
+      await waitFor(() => expect(stored()[key]).toBe(written));
+    },
+  );
+
+  it("types the addresses on the keyboard made for them", async () => {
+    await renderPage("integrations");
+
+    expect(
+      ["streamyStatsServerUrl", "marlinServerUrl"].map(
+        (key) => screen.getByTestId(`setting-${key}`).props.keyboardType,
+      ),
+    ).toEqual(["url", "url"]);
+  });
+
+  it("says at which address the server answered", async () => {
+    await renderPage("integrations");
+
+    await typeInto("streamyStatsServerUrl", "stats.example.com");
+
+    expect(
+      await screen.findByText(i18n.t("server_url.resolved", { url: STATS })),
+    ).toBeTruthy();
+  });
+
+  describe("while an address is being resolved", () => {
+    const KEY = "streamyStatsServerUrl";
+    const OLD = "https://old.example.com";
+    const field = () => screen.getByTestId(`setting-${KEY}`);
+    // The probes left waiting, by the host they ask.
+    const waiting = new Map<string, () => void>();
+    const answer = (host: string) =>
+      act(async () => {
+        for (const [url, reply] of waiting) if (url.includes(host)) reply();
+      });
+
+    beforeEach(() => {
+      waiting.clear();
+      storeSettings({ [KEY]: OLD });
+      mockProbe.mockImplementation(
+        (url) =>
+          new Promise((resolve) =>
+            waiting.set(url, () =>
+              resolve({
+                status: url.startsWith("https://") ? "ok" : "unreachable",
+              }),
+            ),
+          ),
+      );
+    });
+    afterEach(async () => {
+      // No probe may outlive its test: each holds a timer.
+      await answer("");
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
+    it("shows the address typed, and writes nothing yet", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+
+      expect(field().props.value).toBe("stats.example.com");
+      expect(stored()[KEY]).toBeUndefined();
+
+      await answer("stats.example.com");
+      expect(field().props.value).toBe(STATS);
+    });
+
+    // The Search tab stays mounted under the settings, and its queries do not
+    // name the address: asked again too early, they read the old one for good.
+    it("keeps the address when the page is left before the answer, and asks again with it", async () => {
+      const { useSettings } =
+        require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
+      const SearchTab = () => {
+        const { settings } = useSettings();
+        const { data } = useQuery({
+          queryKey: ["search", "movies"],
+          queryFn: async () => `asked ${settings[KEY]}`,
+        });
+        return <Text>{data}</Text>;
+      };
+      const Page = connections.IntegrationsSettingsPage;
+      await render(
+        <>
+          <SearchTab />
+          <Page />
+        </>,
+        { wrapper: QueryWrapper },
+      );
+      await screen.findByText(`asked ${OLD}`);
+      await typeInto(KEY, "stats.example.com");
+      await screen.rerender(<SearchTab />);
+
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe(STATS);
+      expect(await screen.findByText(`asked ${STATS}`)).toBeTruthy();
+    });
+
+    it("leaves Streamystats off when it is turned off meanwhile", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+      expect(field().props.value).toBe("");
+
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe("");
+      expect(field().props.value).toBe("");
+      expect(
+        screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
+      ).toBeNull();
+    });
+
+    it("leaves Streamystats off when it is turned off, then the page left", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+      await screen.unmount();
+      await answer("stats.example.com");
+
+      expect(stored()[KEY]).toBe("");
+    });
+
+    describe.each(["streamyStatsServerUrl", "marlinServerUrl"] as const)(
+      "%s, its page left",
+      (key) => {
+        const SIGNED_IN = { ServerId: "server-1", Id: "user-1" };
+        afterEach(() => store.set(userAtom, SIGNED_IN));
+        const leaveWhileResolving = async () => {
+          await act(async () => store.set(userAtom, SIGNED_IN));
+          await renderPage("integrations");
+          await typeInto(key, "stats.example.com");
+          await screen.unmount();
+        };
+
+        // The settings are shared by the accounts: written now, the address
+        // would be sent the next account's token.
+        it.each([
+          ["another user", { ServerId: "server-1", Id: "user-2" }],
+          [
+            "the same user id on another server",
+            { ServerId: "server-2", Id: "user-1" },
+          ],
+          ["nobody", null],
+        ])("is dropped with %s signed in at the answer", async (_who, user) => {
+          await leaveWhileResolving();
+          await act(async () => store.set(userAtom, user));
+          await answer("stats.example.com");
+
+          expect(stored()[key]).toBeUndefined();
+        });
+
+        it("is written with the same account, its profile read again", async () => {
+          await leaveWhileResolving();
+          await act(async () =>
+            store.set(userAtom, { ...SIGNED_IN, Name: "Ada" }),
+          );
+          await answer("stats.example.com");
+
+          expect(stored()[key]).toBe(STATS);
+        });
+      },
+    );
+
+    it("shows the address in force on a page opened again", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      await screen.unmount();
+      await renderPage("integrations");
+      expect(field().props.value).toBe(OLD);
+
+      await answer("stats.example.com");
+      expect(field().props.value).toBe(STATS);
+    });
+
+    it.each([
+      ["first", ["first.example.com", "second.example.com"]],
+      ["last", ["second.example.com", "first.example.com"]],
+    ])(
+      "writes the address saved on the page opened again, the older one answering %s",
+      async (_when, order) => {
+        await renderPage("integrations");
+        await typeInto(KEY, "first.example.com");
+        await screen.unmount();
+        await renderPage("integrations");
+        await typeInto(KEY, "second.example.com");
+
+        for (const host of order) await answer(host);
+
+        expect(stored()[KEY]).toBe("https://second.example.com");
+        expect(field().props.value).toBe("https://second.example.com");
+      },
+    );
+  });
+
+  it.each<[string, () => Promise<void>, string]>([
+    [
+      "a Streamystats row",
+      () =>
+        fireEvent.press(
+          screen.getByTestId("setting-streamyStatsMovieRecommendations"),
+        ),
+      "streamystats",
+    ],
+    ["the search engine", () => chooseIn("searchEngine", "Marlin"), "search"],
+  ])("asks again what %s changes", async (_what, change, family) => {
+    storeSettings(BOTH);
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+    });
+    client.setQueryData([family, "answer"], 1);
+    await render(<connections.IntegrationsSettingsPage />, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(async () => {});
+
+    await change();
+    await act(async () => {});
+
+    expect(client.getQueryState([family, "answer"])?.isInvalidated).toBe(true);
+    client.clear();
+  });
+
+  it("turns Streamystats off: no address, Jellyfin search, its rows and the watchlists tab back", async () => {
+    storeSettings({
+      streamyStatsServerUrl: STATS,
+      searchEngine: "Streamystats",
+      streamyStatsMovieRecommendations: true,
+      streamyStatsSeriesRecommendations: true,
+      streamyStatsPromotedWatchlists: true,
+      hideWatchlistsTab: true,
+    });
+    await renderPage("integrations");
+
+    await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+
+    expect(stored()).toMatchObject({
+      streamyStatsServerUrl: "",
+      searchEngine: "Jellyfin",
+      streamyStatsMovieRecommendations: false,
+      streamyStatsSeriesRecommendations: false,
+      streamyStatsPromotedWatchlists: false,
+      hideWatchlistsTab: false,
+    });
+  });
+
+  it.each<[string, boolean]>([
+    ["without an address", false],
+    ["with the address an administrator set", true],
+  ])("cannot turn Streamystats off %s", async (_what, locked) => {
+    if (locked) lock({ streamyStatsServerUrl: STATS });
+    await renderPage("integrations");
+
+    await fireEvent.press(screen.getByTestId("setting-streamystats-disable"));
+
+    expect(stored().searchEngine).toBeUndefined();
+  });
+
+  it.each([
+    ["streamystats-docs", "https://github.com/fredrikburmester/streamystats"],
+    ["marlin-docs", "https://github.com/fredrikburmester/marlin-search"],
+  ])("opens %s at %s", async (row, url) => {
+    const { Linking } = require("react-native");
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    await renderPage("integrations");
+
+    await fireEvent.press(screen.getByTestId(`setting-${row}`));
+
+    expect(open).toHaveBeenCalledWith(url);
+    open.mockRestore();
+  });
+
+  it.each<[string, () => Promise<unknown>, () => void]>([
+    [
+      "the plugin answers",
+      async () => ({}),
+      () =>
+        expect(jest.mocked(toast.success)).toHaveBeenCalledWith(
+          en.home.settings.plugins.streamystats.toasts.refreshed,
+        ),
+    ],
+    [
+      "the plugin fails",
+      async () => {
+        throw new Error("HTTP 503");
+      },
+      () =>
+        expect(jest.mocked(toast.error)).toHaveBeenCalledWith(
+          en.home.settings.plugins.streamystats.toasts.refresh_failed,
+        ),
+    ],
+  ])(
+    "refreshes the plugin's settings; when %s it says so",
+    async (_what, answer, check) => {
+      const real = store.get(apiAtom);
+      store.set(
+        apiAtom,
+        Object.assign(Object.create(real as object), {
+          getStreamyfinPluginSettings: answer,
+        }),
+      );
+      await renderPage("integrations");
+
+      await fireEvent.press(
+        screen.getByTestId("setting-refresh-plugin-settings"),
+      );
+      await act(async () => {});
+
+      check();
+      store.set(apiAtom, real);
+    },
+  );
+});
