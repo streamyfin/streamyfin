@@ -2,9 +2,9 @@
 """Seed the showcase libraries on the throwaway SyncPlay server.
 
 seed.py adds many bare items. This adds a few complete ones, for work on screens that need
-artwork, people, chapters, tracks, audiobooks, live TV or watch progress. Every title, name,
-picture and sound is generated here, so screenshots of it can be published. Jellyfin may still
-look up the people and authors online.
+artwork, people, chapters, tracks, audiobooks, live TV or watch progress. Titles, artwork,
+audio and video are generated here, so screenshots of them can be published. Jellyfin may
+still look up the people and authors online and download their photos.
 """
 
 from concurrent.futures import ThreadPoolExecutor
