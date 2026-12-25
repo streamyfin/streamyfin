@@ -862,16 +862,18 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		}
 	}
 
-	func renderer(_: MPVLayerRenderer, didChangeLoading isLoading: Bool) {
+	func renderer(_: MPVLayerRenderer, didChangeLoading isLoading: Bool, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// The replaced file's: a loadVideo() can land between the two hops.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engine(self, didChangeLoading: isLoading)
 		}
 	}
 
-	func renderer(_: MPVLayerRenderer, didBecomeReadyToSeek ready: Bool) {
+	func renderer(_: MPVLayerRenderer, didBecomeReadyToSeek ready: Bool, loadGeneration: UInt) {
 		DispatchQueue.main.async { [weak self] in
-			guard let self else { return }
+			// As above: the replaced file's readiness would let a seek mpv drops through.
+			guard let self, loadGeneration == self.loadGeneration else { return }
 			self.delegate?.engine(self, didBecomeReadyToSeek: ready)
 		}
 	}
