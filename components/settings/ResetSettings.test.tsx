@@ -799,7 +799,7 @@ describe("the reset of every setting", () => {
   // writes "no language" its own way: undefined where the reset wrote null.
   it.each([
     ["brings the languages back", undefined, "fre"],
-    ["keeps the language picked", "eng", "eng"],
+    ["keeps the language picked there", "English", "eng"],
   ])(
     "%s when the server refuses after another screen opened",
     async (_what, picked, subtitles) => {
@@ -807,6 +807,10 @@ describe("the reset of every setting", () => {
         Id: "user-1",
         Configuration: { ...PROFILE, SubtitleLanguagePreference: "fre" },
       });
+      mock.onGet(/\/Localization\/Cultures/).reply(200, [
+        { ThreeLetterISOLanguageName: "fre", DisplayName: "French" },
+        { ThreeLetterISOLanguageName: "eng", DisplayName: "English" },
+      ]);
       let refuse = () => {};
       const answered = new Promise<void>((resolve) => {
         refuse = resolve;
@@ -846,12 +850,12 @@ describe("the reset of every setting", () => {
       await act(async () => openAudio());
       await waitFor(() => expect(languages()).toEqual([undefined, undefined]));
       if (picked) {
-        await act(async () =>
-          store.set(settingsAtom, (now) => ({
-            ...now,
-            defaultSubtitleLanguage: { ThreeLetterISOLanguageName: picked },
-          })),
+        await fireEvent.press(
+          within(
+            screen.getByTestId("setting-row-defaultSubtitleLanguage"),
+          ).getByRole("menuitem", { name: picked }),
         );
+        await waitFor(() => expect(profileWrites()).toHaveLength(2));
       }
       await act(async () => refuse());
 
