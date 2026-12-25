@@ -65,3 +65,11 @@ export const DOWNLOAD_ETA_EMA_RESET_RATIO = 2;
 // pixels at 2x and 576 at 3x by its log, however small it is drawn. 150 stays under that once
 // rounded up to the next IMAGE_SIZE_STEP_PX, and is sharp at the 90 points it is drawn at.
 export const DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT = 150;
+
+// Storage keys of the downloads store (providers/Downloads/store). Each record and each request
+// has a key of its own, the prefix followed by its id, so a change writes that one entry instead
+// of every download.
+export const DOWNLOAD_RECORD_KEY_PREFIX = "downloads.v3.record.";
+export const DOWNLOAD_REQUEST_KEY_PREFIX = "downloads.v3.request.";
+// The ids in the store, in the order they were added.
+export const DOWNLOAD_STORE_INDEX_KEY = "downloads.v3.index";
