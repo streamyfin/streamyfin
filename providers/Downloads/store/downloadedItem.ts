@@ -13,6 +13,14 @@ import { requestId } from "./wants";
 
 export const FILE_MISSING_ERROR = "file_missing";
 
+/**
+ * Whether a record is a download the user has, or had until its file went missing, and not one
+ * still on its way: that one has its `media` too, from the moment it is asked for.
+ */
+export const isFinished = ({ state, lastError }: DownloadRecord): boolean =>
+  state === "done" ||
+  (state === "failed" && lastError?.code === FILE_MISSING_ERROR);
+
 type DownloadMedia = NonNullable<DownloadRecord["media"]>;
 
 /** Nothing in an older entry is certain but its item, whatever the type says. */

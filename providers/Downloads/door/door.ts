@@ -1,0 +1,409 @@
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
+import type { Bitrate } from "@/components/BitrateSelector";
+import { DOWNLOAD_QUEUE_PAUSED_KEY } from "@/constants/Downloads";
+import { logAndCaptureError, writeErrorLog } from "@/utils/log";
+import { storage } from "@/utils/mmkv";
+import { downloadAdditionalAssets } from "../additionalDownloads";
+import { canRetry, nextRecord, settleNetwork } from "../engine/transitions";
+import { deleteRecordFiles } from "../fileOperations";
+import { isFinished, toRecord } from "../store/downloadedItem";
+import { extensionFor, recordId, resolveFileUri } from "../store/files";
+import {
+  deleteRecord,
+  deleteRequest,
+  getRecord,
+  getRequest,
+  isRequestSaved,
+  listRecords,
+  putRecord,
+  putRequest,
+} from "../store/store";
+import type { DownloadRecord, DownloadRequest } from "../store/types";
+import {
+  attachRequest,
+  detachRequest,
+  isWanted,
+  listUnwantedRecords,
+} from "../store/wants";
+import type { DownloadedItem } from "../types";
+import { mediaFileName } from "../utils";
+import { type DoorContext, recordContext } from "./context";
+import { isTranscoded } from "./handOver";
+import {
+  forgetKeptBytes,
+  giveToNative,
+  type HandOverOutcome,
+  isInQueue,
+  pauseInNative,
+  stopInNative,
+} from "./nativeQueue";
+import { newTransfer } from "./newTransfer";
+import { deleteTransfer, putTransfer } from "./transferStore";
+
+export interface RequestDownloadInput {
+  url: string;
+  item: BaseItemDto;
+  mediaSource: MediaSourceInfo;
+  maxBitrate: Bitrate;
+  audioStreamIndex?: number;
+  subtitleStreamIndex?: number;
+  saveImage: (itemId: string, url?: string) => Promise<void>;
+  saveSeriesImage: (item: BaseItemDto) => Promise<void>;
+}
+
+export type RequestOutcome =
+  | HandOverOutcome
+  /** `already`: here, or on its way. `paused`: it starts with the rest of the queue. */
+  | { outcome: "already" | "paused" };
+
+/**
+ * The titles asked for whose record is not saved yet, by item id: their subtitles and trickplay
+ * sheets are being written. It keeps a second start of the same item out, and it is what a cancel
+ * marks, as there is no record for it to remove.
+ */
+interface Start {
+  recordId: string;
+  requestId: string;
+  cancelled: boolean;
+}
+const starts = new Map<string, Start>();
+
+function cancelStarts(matches: (start: Start) => boolean): void {
+  for (const [itemId, start] of starts) {
+    if (!matches(start)) continue;
+    start.cancelled = true;
+    // Out right away: the item can be asked for again before the start notices.
+    starts.delete(itemId);
+  }
+}
+
+/** Whether the user paused the queue. It holds until they resume it, the app closed or not. */
+export const isQueuePaused = (): boolean =>
+  storage.getBoolean(DOWNLOAD_QUEUE_PAUSED_KEY) === true;
+
+/** The failed download to go on from: only two originals of one version are the same bytes. */
+function resumableFrom(
+  record: DownloadRecord | undefined,
+  mediaSource: MediaSourceInfo,
+): DownloadRecord | undefined {
+  if (
+    !record ||
+    isFinished(record) ||
+    !canRetry(record) ||
+    isTranscoded(record) ||
+    mediaSource.TranscodingUrl
+  ) {
+    return undefined;
+  }
+  return record;
+}
+
+interface Wanted {
+  record: DownloadRecord;
+  request: DownloadRequest;
+}
+
+function wantedFrom(
+  { item, mediaSource, maxBitrate, ...input }: RequestDownloadInput,
+  itemId: string,
+  videoFileName: string,
+  { userId, api }: DoorContext,
+  assets: Partial<DownloadedItem> = {},
+): Wanted {
+  const { record, request } = toRecord(
+    {
+      item,
+      mediaSource,
+      ...assets,
+      videoFilePath: resolveFileUri({
+        location: "internal",
+        relativePath: videoFileName,
+      }),
+      videoFileSize: 0,
+      userData: {
+        audioStreamIndex: input.audioStreamIndex ?? 0,
+        subtitleStreamIndex: input.subtitleStreamIndex ?? -1,
+        isTranscoded: !!mediaSource.TranscodingUrl,
+      },
+    },
+    itemId,
+    Date.now(),
+  );
+  return {
+    // `toRecord` is made for a finished download, and reads its state off the disk.
+    record: { ...record, state: "queued", lastError: undefined },
+    request: {
+      ...request,
+      serverId: item.ServerId ?? undefined,
+      userId: api ? userId : undefined,
+      quality: {
+        bitrate: maxBitrate.value,
+        original: !mediaSource.TranscodingUrl,
+      },
+    },
+  };
+}
+
+/**
+ * Asks for a title. One already here, or on its way, only gains a request. Never throws: the
+ * reason it could not start is in the answer.
+ *
+ * The files that go with the video are written first. Then the request, what native needs, and the
+ * record last, so that a record always has the two others; native only hears of it after that.
+ */
+export async function requestDownload(
+  input: RequestDownloadInput,
+  context: DoorContext,
+): Promise<RequestOutcome> {
+  const { item, mediaSource } = input;
+  const itemId = item.Id;
+  if (!itemId) return { outcome: "failed", error: new Error("No item id") };
+  if (starts.has(itemId)) return { outcome: "already" };
+
+  const id = recordId(itemId, mediaSource.Id ?? itemId);
+  let videoFileName = mediaFileName(
+    itemId,
+    mediaSource.Id ?? itemId,
+    extensionFor(mediaSource, !!mediaSource.TranscodingUrl),
+  );
+  let draft: Wanted | undefined;
+  let start: Start | undefined;
+  let isSaved = false;
+  try {
+    draft = wantedFrom(input, itemId, videoFileName, context);
+    const known = getRecord(id);
+    if (known && known.state !== "failed") {
+      attachRequest(draft.request, [id]);
+      return { outcome: "already" };
+    }
+    // Native mostly names a title by its item alone, so one version at a time is on its way.
+    const others = listRecords().filter(
+      (other) =>
+        other.itemId === itemId && other.id !== id && !isFinished(other),
+    );
+    if (others.some(({ state }) => state !== "failed")) {
+      return { outcome: "already" };
+    }
+    for (const other of others) cancelDownload(other.id);
+
+    const resumed = resumableFrom(known, mediaSource);
+    // An older download is named .mp4 whatever it holds, and native knows its bytes by that name.
+    videoFileName =
+      resumed?.files.find(({ role }) => role === "media")?.relativePath ??
+      videoFileName;
+    if (known && !resumed) {
+      forgetKeptBytes(known);
+      deleteRecordFiles(known);
+    }
+
+    start = { recordId: id, requestId: draft.request.id, cancelled: false };
+    starts.set(itemId, start);
+    const { updatedMediaSource, ...assets } = await downloadAdditionalAssets({
+      item,
+      mediaSource,
+      videoFileName,
+      api: context.api!,
+      saveImageFn: input.saveImage,
+      saveSeriesImageFn: input.saveSeriesImage,
+    });
+    const transfer = await newTransfer(
+      {
+        url: input.url,
+        item,
+        mediaSource,
+        bitrate: input.maxBitrate.value,
+        audioStreamIndex: input.audioStreamIndex,
+        subtitleStreamIndex: input.subtitleStreamIndex,
+      },
+      context,
+    );
+    const { record, request } = wantedFrom(
+      { ...input, mediaSource: updatedMediaSource },
+      itemId,
+      videoFileName,
+      context,
+      assets,
+    );
+    draft = { record, request };
+    if (start.cancelled) {
+      dropStart(start, draft.record);
+      return { outcome: "cancelled" };
+    }
+
+    const isPaused = isQueuePaused();
+    const isNewRequest = !isRequestSaved(request.id);
+    try {
+      putRequest(request);
+      putTransfer(id, transfer);
+      putRecord(
+        settleNetwork(
+          {
+            ...record,
+            state: isPaused ? "paused" : "queued",
+            wantedBy: [
+              ...new Set([...(known?.wantedBy ?? []), ...record.wantedBy]),
+            ],
+            resume:
+              resumed &&
+              nextRecord(
+                resumed,
+                { type: "retried" },
+                recordContext(resumed, "unmetered"),
+              ).resume,
+            createdAt: known?.createdAt ?? record.createdAt,
+          },
+          recordContext(record, context.network),
+        ),
+      );
+    } catch (error) {
+      deleteTransfer(id);
+      if (isNewRequest) deleteRequest(request.id);
+      throw error;
+    }
+    isSaved = true;
+    starts.delete(itemId);
+    return isPaused ? { outcome: "paused" } : await giveToNative(id, context);
+  } catch (error) {
+    if (start?.cancelled) return { outcome: "cancelled" };
+    logAndCaptureError("Failed to start download", error, {
+      itemType: item.Type,
+    });
+    if (start && draft && !isSaved) dropStart(start, draft.record);
+    return { outcome: "failed", error };
+  } finally {
+    if (start && starts.get(itemId) === start) starts.delete(itemId);
+  }
+}
+
+/** Deletes what a start wrote, unless a record or a newer start of the item has the same files. */
+function dropStart(start: Start, record: DownloadRecord): void {
+  const newer = starts.get(record.itemId);
+  if (getRecord(record.id)) return;
+  if (newer && newer !== start && newer.recordId === record.id) return;
+  deleteRecordFiles(record);
+}
+
+/** Removes a record nothing wants. In this order, so that a removal cut short is found again. */
+function dropRecord(record: DownloadRecord): void {
+  stopInNative(record);
+  deleteRecordFiles(record);
+  deleteTransfer(record.id);
+  deleteRecord(record.id);
+}
+
+/** Drops a request, and every title that nothing else wants: its transfer and its files. */
+export function removeDownload(requestId: string): void {
+  cancelStarts((start) => start.requestId === requestId);
+  for (const record of detachRequest(requestId)) dropRecord(record);
+}
+
+/**
+ * Gives up a title that is not finished. Only the requests for this very title go: one that a
+ * season or a playlist wants as well stays on its way.
+ */
+export function cancelDownload(id: string): void {
+  cancelStarts((start) => start.recordId === id);
+  const record = getRecord(id);
+  if (!record || record.state === "done") return;
+  for (const requestId of record.wantedBy) {
+    if (getRequest(requestId)?.itemId === record.itemId) {
+      removeDownload(requestId);
+    }
+  }
+  // Named only by requests that are gone already.
+  const left = getRecord(id);
+  if (left && !isWanted(left)) dropRecord(left);
+}
+
+/** Finishes the removals the app was closed in the middle of. */
+export function finishRemovals(): void {
+  for (const record of listUnwantedRecords()) {
+    try {
+      dropRecord(record);
+    } catch (error) {
+      writeErrorLog("Could not finish removing a download", error);
+    }
+  }
+}
+
+let lastTurn: Promise<void> = Promise.resolve();
+
+/** One at a time: a resume that overtook its pause would leave titles paused for good. */
+function inTurn(work: () => Promise<void>): Promise<void> {
+  const turn = lastTurn.then(work);
+  lastTurn = turn.catch(() => {});
+  return turn;
+}
+
+/** Stops the whole queue and keeps the bytes of every original. */
+export function pauseDownloads(): Promise<void> {
+  return inTurn(async () => {
+    storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+    const queue = listRecords().filter(isInQueue);
+    // From the last to the first, and the running one at the end: native starts the next title as
+    // soon as the running one leaves.
+    const isRunning = ({ state }: DownloadRecord) => state === "running";
+    const order = [
+      ...queue.filter((record) => !isRunning(record)).reverse(),
+      ...queue.filter(isRunning),
+    ];
+    for (const { id } of order) {
+      try {
+        await pauseInNative(id);
+      } catch (error) {
+        writeErrorLog("Could not note a paused download", error);
+      }
+    }
+  });
+}
+
+/** Gives the paused titles back to native, in the order they were asked for. */
+export function resumeDownloads(context: DoorContext): Promise<void> {
+  return inTurn(async () => {
+    storage.remove(DOWNLOAD_QUEUE_PAUSED_KEY);
+    for (const { id } of listRecords()) {
+      const record = getRecord(id);
+      if (record?.state !== "paused") continue;
+      try {
+        putRecord(
+          nextRecord(
+            record,
+            { type: "resumed" },
+            recordContext(record, context.network),
+          ),
+        );
+        await giveToNative(id, context);
+      } catch (error) {
+        writeErrorLog("Could not resume a download", error);
+      }
+    }
+  });
+}
+
+/**
+ * Puts a failed title back in line, from the bytes it kept. Its address went with the failure, so
+ * a new one is asked for.
+ *
+ * @returns false when there is nothing to try again, as for a file the server no longer has.
+ */
+export async function retryDownload(
+  id: string,
+  context: DoorContext,
+): Promise<boolean> {
+  const record = getRecord(id);
+  if (!record || !canRetry(record)) return false;
+  const engineContext = recordContext(record, context.network);
+  const queued = nextRecord(record, { type: "retried" }, engineContext);
+  if (isQueuePaused()) {
+    putRecord(
+      nextRecord(queued, { type: "paused", keptBytes: 0 }, engineContext),
+    );
+    return true;
+  }
+  putRecord(queued);
+  await giveToNative(id, context);
+  return true;
+}

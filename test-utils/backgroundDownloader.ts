@@ -11,6 +11,8 @@ let calls: Call[] = [];
 let active: ActiveDownload[] = [];
 let failed: FailedDownload[] = [];
 let answer: (url: string) => number | Promise<number> = () => -1;
+let pausedBytes: (path: string) => number | null | Promise<number | null> =
+  () => null;
 const listeners = new Map<string, Set<Listener>>();
 
 /** What a spec sets up and reads back of {@link nativeDownloaderModule}. */
@@ -21,6 +23,10 @@ export const nativeDownloads = {
   /** The task the next downloads get: -1, the default, for one that waits its turn. */
   answerEnqueue: (next: typeof answer) => {
     answer = next;
+  },
+  /** The bytes a pause keeps of a file: null, the default, for one the queue does not have. */
+  answerPause: (next: typeof pausedBytes) => {
+    pausedBytes = next;
   },
   setActive: (downloads: ActiveDownload[]) => {
     active = downloads;
@@ -36,6 +42,7 @@ export const nativeDownloads = {
     active = [];
     failed = [];
     answer = () => -1;
+    pausedBytes = () => null;
     listeners.clear();
   },
 };
@@ -70,6 +77,10 @@ export const nativeDownloaderModule = (): {
     pauseDownload: async (taskId) => {
       note("pauseDownload")(taskId);
       return null;
+    },
+    pauseDownloadTo: async (destinationPath) => {
+      note("pauseDownloadTo")(destinationPath);
+      return pausedBytes(destinationPath);
     },
     takeFailedDownloads: async () => {
       const taken = failed;

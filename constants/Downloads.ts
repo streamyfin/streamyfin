@@ -25,6 +25,8 @@ export const DOWNLOAD_TRICKPLAY_DIR_SUFFIX = "_trickplay";
 // Android stages the transfer in `<destination>.part` and renames it once it is complete
 // (PartialFile.kt). The native side owns the value; this mirrors it.
 export const DOWNLOAD_PART_FILE_SUFFIX = ".part";
+// Next to it, which file of the server those bytes are from. Same owner.
+export const DOWNLOAD_PART_VALIDATOR_SUFFIX = ".part.validator";
 
 // A failed download's toast says why and what to do in two or three lines, more than the four
 // seconds the Toaster gives a toast leave time to read.

@@ -6,6 +6,7 @@ import {
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
+  isFinished,
   mediaOf,
   placeOf,
   recordIdOf,
@@ -120,8 +121,8 @@ const built = new WeakMap<DownloadRecord, DownloadedItem>();
 function downloadedItemOf(record: DownloadRecord): DownloadedItem[] {
   const known = built.get(record);
   if (known) return [known];
-  const item = toDownloadedItem(record);
-  // A record the engine has not finished has nothing to show here yet.
+  // One still on its way has nothing to play yet.
+  const item = isFinished(record) ? toDownloadedItem(record) : undefined;
   if (!item) return [];
   built.set(record, item);
   return [item];
@@ -212,7 +213,11 @@ export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
   const isComplete = ensureCarriedOver();
 
   const { record, request } = toRecord(download, itemId, Date.now());
-  const replaced = listRecords().filter((old) => isReplacedBy(old, record));
+  // Another version still on its way takes this one's place when it finishes, not before.
+  const replaced = listRecords().filter(
+    (old) =>
+      old.id === record.id || (isFinished(old) && isReplacedBy(old, record)),
+  );
   const outdated = [...replaced];
   putRequest(request);
   putRecord(record);
@@ -243,7 +248,7 @@ export function removeDownloadedItem(id: string): DownloadedItem | undefined {
   // Read first: a title the carry-over could not reach is only in this list.
   const removed = getDownloadedItemById(id);
   for (const record of listRecords()) {
-    if (record.itemId === id && record.media) forget(record);
+    if (record.itemId === id && isFinished(record)) forget(record);
   }
   if (!isComplete) settleBeforeCarryOver(id);
   return removed;
@@ -307,7 +312,7 @@ export function clearAllDownloadedItems(): DownloadedItem[] {
 
   const kept = new Set<string>();
   for (const record of listRecords()) {
-    if (!record.media) continue;
+    if (!isFinished(record)) continue;
     try {
       forget(record);
     } catch (error) {

@@ -259,6 +259,9 @@ jest.mock(
   reports the reorder a frame later. `dropRowOutside(index)` drops a row off the list,
   `sortableResets()` counts the resets of its rows, and `moveDraxRoot()` with
   `draxRootOffset()` stand for the provider's place on screen.
+- `nativeDownloaderModule()`: for the native half of `modules/background-downloader`, under the
+  module's real JS. `nativeDownloads` sets what native answers, emits its events and gives the
+  calls it received, in order (`providers/Downloads/door/door.test.ts`).
 - `castDoubleModule()`: for the native Cast module behind
   `@/modules/mpv-player/src/cast/CastModule`, driven by a `createCastDoubleState()` state:
   availability, devices, session, media status, channels and what was sent on them.

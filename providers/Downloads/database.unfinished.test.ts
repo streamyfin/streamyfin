@@ -1,0 +1,94 @@
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
+import { clearMmkv } from "@/test-utils/mmkv";
+import {
+  addDownloadedItem,
+  clearAllDownloadedItems,
+  getAllDownloadedItems,
+  removeDownloadedItem,
+} from "./database";
+import { FILE_MISSING_ERROR } from "./store/downloadedItem";
+import { getRecord, putRecord, resetStoreCache } from "./store/store";
+import type { DownloadRecord } from "./store/types";
+import type { DownloadedItem } from "./types";
+
+const media: DownloadRecord["media"] = {
+  item: { Id: "film", Name: "A film", Type: "Movie" },
+  mediaSource: { Id: "4k" },
+  userData: {
+    audioStreamIndex: 1,
+    subtitleStreamIndex: -1,
+    isTranscoded: false,
+  },
+};
+
+const record = (overrides: Partial<DownloadRecord> = {}): DownloadRecord => ({
+  id: "film.4k",
+  itemId: "film",
+  mediaSourceId: "4k",
+  state: "running",
+  files: [],
+  attempts: 0,
+  wantedBy: ["movie:film:4k"],
+  media,
+  createdAt: 1,
+  updatedAt: 1,
+  ...overrides,
+});
+
+const finished: DownloadedItem = {
+  ...media,
+  mediaSource: { Id: "hd" },
+  videoFilePath: `${DOCUMENTS}/film.hd.mkv`,
+  videoFileName: "film.hd.mkv",
+  videoFileSize: 10,
+};
+
+beforeEach(() => {
+  clearMmkv();
+  resetStoreCache();
+  fakeFiles.clear();
+  fakeFiles.add(finished.videoFilePath);
+});
+
+// The door fills in `media` as soon as a title is asked for, long before there is a file to play.
+describe("a title still on its way", () => {
+  test.each(["queued", "running", "waiting", "paused", "failed"] as const)(
+    "is not listed as downloaded while %s",
+    (state) => {
+      putRecord(record({ state }));
+      expect(getAllDownloadedItems()).toEqual([]);
+    },
+  );
+
+  test("stays when another version of it is deleted", () => {
+    addDownloadedItem(finished);
+    putRecord(record());
+    expect(removeDownloadedItem("film")?.videoFileName).toBe("film.hd.mkv");
+    expect(getRecord("film.hd")).toBeUndefined();
+    expect(getRecord("film.4k")).toEqual(record());
+  });
+
+  test("is not dropped by another version that finishes first", () => {
+    putRecord(record());
+    expect(addDownloadedItem(finished)).toEqual([]);
+    expect(getRecord("film.4k")).toEqual(record());
+  });
+
+  test("is left to its transfer when every download is deleted", () => {
+    addDownloadedItem(finished);
+    putRecord(record());
+    expect(clearAllDownloadedItems()).toHaveLength(1);
+    expect(getRecord("film.4k")).toEqual(record());
+  });
+});
+
+// Carried over from the previous version without its file: only the list lets the user delete it.
+test("a finished download whose file is gone stays listed", () => {
+  putRecord(
+    record({
+      state: "failed",
+      lastError: { code: FILE_MISSING_ERROR, at: 1 },
+    }),
+  );
+  expect(getAllDownloadedItems()).toHaveLength(1);
+});

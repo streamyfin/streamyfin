@@ -1,7 +1,15 @@
 import { Directory, File, Paths } from "expo-file-system";
-import { DOWNLOAD_PART_FILE_SUFFIX } from "@/constants/Downloads";
+import {
+  DOWNLOAD_PART_FILE_SUFFIX,
+  DOWNLOAD_PART_VALIDATOR_SUFFIX,
+  DOWNLOAD_PENDING_CARRIED_KEY,
+} from "@/constants/Downloads";
+import { storage } from "@/utils/mmkv";
 import { getAllDownloadedItems, getDownloadedItemById } from "./database";
 import { getPendingDownloads, type PendingDownload } from "./pendingDownloads";
+import { isFinished } from "./store/downloadedItem";
+import { listRecords } from "./store/store";
+import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem } from "./types";
 import {
   filePathToUri,
@@ -42,15 +50,22 @@ function ownedNames(owner: FileOwner): OwnedNames {
   };
 }
 
+const ownerOf = ({ media, files }: DownloadRecord): FileOwner => ({
+  mediaSource: media?.mediaSource ?? {},
+  videoFileName: files.find(({ role }) => role === "media")?.relativePath,
+});
+
 /**
  * Names in use by every download other than the one being cleaned up, which is left out by its
- * item id: `pending` when it is a pending record, `finished` when it is a finished download.
+ * item id: `pending` when it is a pending record, `finished` when it is a finished download. One
+ * still on its way is left out by the id of its `record`.
  * Two downloads made by an older version can share files: it named them after the title, which is
  * the same for movies of one title and year or for episodes without a number.
  */
 function namesUsedByOthers(self: {
   pending?: string;
   finished?: string | null;
+  record?: string;
 }): Set<string> {
   const used = new Set<string>();
   const add = (owner: FileOwner) => {
@@ -63,8 +78,14 @@ function namesUsedByOthers(self: {
     if (self.finished && download.item.Id === self.finished) continue;
     add(download);
   }
-  for (const pending of getPendingDownloads()) {
-    if (pending.itemId !== self.pending) add(pending);
+  for (const record of listRecords()) {
+    if (!isFinished(record) && record.id !== self.record) add(ownerOf(record));
+  }
+  // Once they are all in the store, what the previous version left is only its backup.
+  if (!storage.getBoolean(DOWNLOAD_PENDING_CARRIED_KEY)) {
+    for (const pending of getPendingDownloads()) {
+      if (pending.itemId !== self.pending) add(pending);
+    }
   }
   return used;
 }
@@ -158,6 +179,38 @@ export function deleteReplacedDownload(replaced: DownloadedItem): void {
   }
 }
 
+/** Removes a video under its own name and what Android staged it in. Sidecars go on their own. */
+function deleteVideoAndPartials(name: string): void {
+  removeFromDocuments(File, name, "Video file");
+  for (const suffix of [
+    DOWNLOAD_PART_FILE_SUFFIX,
+    DOWNLOAD_PART_VALIDATOR_SUFFIX,
+  ]) {
+    removeFromDocuments(File, `${name}${suffix}`, "Partial video file");
+  }
+}
+
+/**
+ * Deletes everything a record has on disk, finished or not. Never throws: what is left of a
+ * removal has to go on. Files another download uses are left alone.
+ */
+export function deleteRecordFiles(record: DownloadRecord): void {
+  try {
+    const names = ownedNames(ownerOf(record));
+    const usedElsewhere = namesUsedByOthers({
+      record: record.id,
+      pending: record.itemId,
+      finished: isFinished(record) ? record.itemId : undefined,
+    });
+    if (names.video && !usedElsewhere.has(names.video)) {
+      deleteVideoAndPartials(names.video);
+    }
+    deleteSidecars(names, usedElsewhere);
+  } catch (error) {
+    console.error("[DELETE] Failed to delete the files of a download:", error);
+  }
+}
+
 /** What the cleanup needs of a pending record. A start knows it before it saves one. */
 type AbandonedDownload = Pick<
   PendingDownload,
@@ -182,12 +235,7 @@ export function deletePendingDownloadFiles(download: AbandonedDownload): void {
     const usedElsewhere = namesUsedByOthers({ pending: download.itemId });
 
     if (names.video && !usedElsewhere.has(names.video)) {
-      removeFromDocuments(File, names.video, "Video file");
-      removeFromDocuments(
-        File,
-        `${names.video}${DOWNLOAD_PART_FILE_SUFFIX}`,
-        "Partial video file",
-      );
+      deleteVideoAndPartials(names.video);
     }
     deleteSidecars(names, usedElsewhere);
   } catch (error) {

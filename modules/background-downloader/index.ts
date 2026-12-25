@@ -73,6 +73,13 @@ export interface BackgroundDownloader {
    */
   pauseDownload(taskId: number): Promise<number | null>;
   /**
+   * {@link pauseDownload} for a download known by its file, which also finds one that has no task
+   * yet: still in line, or put back in it by a relaunch.
+   *
+   * @returns the bytes kept, 0 for nothing, or `null` when the queue has no such file.
+   */
+  pauseDownloadTo(destinationPath: string): Promise<number | null>;
+  /**
    * The managed downloads that failed for good, with or without the app there to hear it. Each is
    * returned once.
    */
@@ -167,6 +174,13 @@ const BackgroundDownloader: BackgroundDownloader = {
 
   async pauseDownload(taskId: number): Promise<number | null> {
     return (await BackgroundDownloaderModule.pauseDownload(taskId)) ?? null;
+  },
+
+  async pauseDownloadTo(destinationPath: string): Promise<number | null> {
+    return (
+      (await BackgroundDownloaderModule.pauseDownloadTo(destinationPath)) ??
+      null
+    );
   },
 
   async takeFailedDownloads(): Promise<FailedDownload[]> {

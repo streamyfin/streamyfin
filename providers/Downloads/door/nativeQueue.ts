@@ -1,0 +1,241 @@
+import { isAxiosError } from "axios";
+import BackgroundDownloader from "@/modules/background-downloader";
+import { writeErrorLog } from "@/utils/log";
+import { cancelTransfer } from "../cancelledTransfers";
+import { engineResume } from "../engine/resume";
+import { nextRecord } from "../engine/transitions";
+import type { NetworkAccess, TransferFailure } from "../engine/types";
+import { deleteRecordFiles } from "../fileOperations";
+import { getRecord, getRequest, putRecord } from "../store/store";
+import type { DownloadRecord, DownloadRequest } from "../store/types";
+import { resolveTransferUrl, transferHeaders } from "./address";
+import { type DoorContext, recordContext } from "./context";
+import { destinationPathOf, handOver, isTranscoded } from "./handOver";
+import { newTransfer } from "./newTransfer";
+import {
+  deleteTransfer,
+  getTransfer,
+  putTransfer,
+  type Transfer,
+} from "./transferStore";
+
+export type HandOverOutcome =
+  | { outcome: "started" | "cancelled" }
+  | { outcome: "failed"; error: unknown };
+
+/** Whether native has the record, or should: neither paused nor over. */
+export const isInQueue = ({ state }: DownloadRecord): boolean =>
+  state === "queued" || state === "running" || state === "waiting";
+
+/** Drops the bytes of a title no native queue holds. Android's are files, deleted with the rest. */
+export function forgetKeptBytes(record: DownloadRecord): void {
+  try {
+    BackgroundDownloader.forgetPausedDownload(destinationPathOf(record));
+  } catch (error) {
+    writeErrorLog("Could not forget what a download had kept", error);
+  }
+}
+
+function cancelInNative(url: string, taskId: number | undefined): void {
+  if (taskId === undefined) BackgroundDownloader.cancelQueuedDownload(url);
+  else cancelTransfer(taskId);
+}
+
+/** Stops the transfer of a record that is given up, and drops what it had kept. */
+export function stopInNative(record: DownloadRecord): void {
+  if (record.state === "done") return;
+  const transfer = isInQueue(record) ? getTransfer(record.id) : undefined;
+  if (transfer) cancelInNative(transfer.url, transfer.taskId);
+  else forgetKeptBytes(record);
+}
+
+/** Notes a failure nothing gets over by itself. Its address goes: a new try builds another. */
+function fail(
+  record: DownloadRecord,
+  failure: TransferFailure,
+  network: NetworkAccess,
+): void {
+  const context = recordContext(record, network);
+  // Only a running record can fail, and native refused this one before it ran.
+  const running = nextRecord(
+    record,
+    { type: "started" },
+    { ...context, network: "unmetered" },
+  );
+  putRecord(
+    nextRecord(
+      running,
+      {
+        type: "failed",
+        failure,
+        keptBytes: engineResume(record).keptBytes,
+      },
+      context,
+    ),
+  );
+  deleteTransfer(record.id);
+}
+
+const ownRequest = (record: DownloadRecord): DownloadRequest | undefined =>
+  record.wantedBy.flatMap((id) => getRequest(id) ?? [])[0];
+
+/** The record as the server would send it now: an original and a conversion share no byte. */
+function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
+  if (!record.media) return record;
+  const next: DownloadRecord = {
+    ...record,
+    media: {
+      ...record.media,
+      mediaSource: {
+        ...record.media.mediaSource,
+        TranscodingUrl: transcodingUrl,
+      },
+      userData: { ...record.media.userData, isTranscoded: !!transcodingUrl },
+    },
+  };
+  return isTranscoded(next) === isTranscoded(record)
+    ? next
+    : { ...next, resume: undefined };
+}
+
+/** Builds the address of a record that has none. Undefined when it was cancelled meanwhile. */
+async function renewTransfer(
+  id: string,
+  context: DoorContext,
+): Promise<Transfer | undefined> {
+  const before = getRecord(id);
+  if (!before?.media) throw new Error("Nothing says what to download");
+  const request = ownRequest(before);
+  const { url, mediaSource } = await resolveTransferUrl(
+    before,
+    request,
+    context,
+  );
+  const transfer = await newTransfer(
+    {
+      url,
+      item: before.media.item,
+      mediaSource,
+      bitrate: request?.quality?.bitrate,
+      audioStreamIndex: before.media.userData?.audioStreamIndex,
+      subtitleStreamIndex: before.media.userData?.subtitleStreamIndex,
+    },
+    context,
+  );
+  const record = getRecord(id);
+  if (!record) return undefined;
+  const next = sentAs(record, mediaSource.TranscodingUrl ?? undefined);
+  if (isTranscoded(next) !== isTranscoded(record)) forgetKeptBytes(record);
+  putTransfer(id, transfer);
+  putRecord(next);
+  return transfer;
+}
+
+/**
+ * Gives a record to native, with a new address when it has none. What happened to it while the
+ * server or native was answering wins: a cancel or a pause finds nothing to stop until then.
+ *
+ * One whose address or headers cannot be made now stays in line, for the next opening of the app.
+ */
+export async function giveToNative(
+  id: string,
+  context: DoorContext,
+): Promise<HandOverOutcome> {
+  let transfer: Transfer | undefined;
+  let headers: Record<string, string> | undefined;
+  try {
+    transfer = getTransfer(id) ?? (await renewTransfer(id, context));
+    headers = transfer && transferHeaders(transfer.url, context.api);
+  } catch (error) {
+    writeErrorLog("A download waits for its address", error);
+    const record = getRecord(id);
+    if (!record) return { outcome: "cancelled" };
+    if (isAxiosError(error) && error.response?.status === 404) {
+      fail(record, { kind: "http", status: 404 }, context.network);
+      return { outcome: "failed", error };
+    }
+    return { outcome: "started" };
+  }
+
+  const record = getRecord(id);
+  if (!record || !transfer) return { outcome: "cancelled" };
+  // Paused while its address was being built.
+  if (!isInQueue(record)) return { outcome: "started" };
+
+  let taskId: number;
+  try {
+    taskId = await handOver(record, transfer, headers);
+  } catch (error) {
+    writeErrorLog("Native refused a download", error);
+    const current = getRecord(id);
+    if (!current || getTransfer(id)?.url !== transfer.url) {
+      return { outcome: "cancelled" };
+    }
+    fail(current, { kind: "other" }, context.network);
+    return { outcome: "failed", error };
+  }
+
+  const current = getRecord(id);
+  if (current?.state === "paused") {
+    await pauseInNative(id);
+  } else if (
+    !current ||
+    (isInQueue(current) && getTransfer(id)?.url !== transfer.url)
+  ) {
+    cancelInNative(transfer.url, taskId === -1 ? undefined : taskId);
+    return { outcome: "cancelled" };
+  }
+  return { outcome: "started" };
+}
+
+/**
+ * Takes a record out of the native queue, by its file: one still in line has no task. Its bytes
+ * stay on the device and its address in the store. When native fails, it goes on as it was.
+ */
+export async function pauseInNative(id: string): Promise<void> {
+  const before = getRecord(id);
+  if (!before) return;
+  let keptBytes: number | null;
+  try {
+    keptBytes = await BackgroundDownloader.pauseDownloadTo(
+      destinationPathOf(before),
+    );
+  } catch (error) {
+    writeErrorLog("Could not pause a download", error);
+    return;
+  }
+
+  const record = getRecord(id);
+  if (!record) {
+    // Cancelled while native was stopping it, and so keeping its bytes.
+    forgetKeptBytes(before);
+    deleteRecordFiles(before);
+    return;
+  }
+  // Finished, or failed, before native could stop it.
+  if (!isInQueue(record) && record.state !== "paused") return;
+
+  // Null is a title native does not have: what the record knew is all there is to go by.
+  const bytes = isTranscoded(record)
+    ? 0
+    : (keptBytes ?? engineResume(record).keptBytes);
+  const paused = nextRecord(
+    record,
+    { type: "paused", keptBytes: bytes },
+    recordContext(record, "unmetered"),
+  );
+  const resume = engineResume(paused);
+  // The engine only takes bytes from a running record. One between two tries has some too.
+  putRecord({
+    ...paused,
+    resume: {
+      ...resume,
+      keptBytes: bytes,
+      reachedBytes: Math.max(resume.reachedBytes, bytes),
+    },
+  });
+  const transfer = getTransfer(id);
+  if (transfer?.taskId !== undefined) {
+    putTransfer(id, { ...transfer, taskId: undefined });
+  }
+}
