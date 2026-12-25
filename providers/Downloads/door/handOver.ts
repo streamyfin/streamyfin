@@ -91,16 +91,21 @@ export async function handOver(
   headers: Record<string, string> | undefined,
   { isInNative = false }: HandOverOptions = {},
 ): Promise<number> {
+  const transcoded = isTranscoded(record);
   const taskId = await BackgroundDownloader.enqueueDownload(
     transfer.url,
     destinationPathOf(record),
     transfer.activityMetadata ?? minimalMetadata(record),
     headers,
-    managedDownload({
-      transcoded: isTranscoded(record),
-      keptBytes: bytesToKeep(record, isInNative),
-      allowMetered: true,
-    }),
+    managedDownload(
+      {
+        transcoded,
+        keptBytes: bytesToKeep(record, isInNative),
+        allowMetered: true,
+      },
+      // A conversion has one new try in all, whatever broke it.
+      transcoded ? record.attempts : 0,
+    ),
   );
   keepTask(record.id, transfer.url, taskId);
   return taskId;

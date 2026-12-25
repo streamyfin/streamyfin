@@ -635,6 +635,25 @@ describe("the card of a download", () => {
     expect(mockSendDownloadNotification).not.toHaveBeenCalled();
   });
 
+  it("goes back in line without a word when its conversion ends short", async () => {
+    putOnItsWay({
+      ...record,
+      taskId: 45,
+      item: { ...item, RunTimeTicks: HOUR },
+      mediaSource: { TranscodingUrl: "/videos/item-1/stream.mp4" },
+    });
+    fakeFiles.add(VIDEO);
+    fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3 }));
+    const cards = await showCards();
+    mockListeners.started?.({ ...started, taskId: 45 });
+    mockSendDownloadNotification.mockClear();
+
+    await mockListeners.complete?.({ ...completed, taskId: 45 });
+
+    expect(cards()).toEqual([["item-1", "queued"]]);
+    expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+  });
+
   // The token can have changed since: it is asked for once more, with a new address.
   it("goes back in line without a word after a first refusal", async () => {
     putOnItsWay({ ...record, taskId: 42 });
@@ -1014,25 +1033,39 @@ describe("a completed download that is not all there", () => {
 
   // A transcode has no Content-Length and its estimate is a cap: the file's
   // own fragment timeline is what says how far the encode got.
-  it("fails a transcode whose media timeline ends far short of the runtime", async () => {
+  it("tries a transcode that ends far short of the runtime once more, then fails it", async () => {
     putOnItsWay(transcoded());
-    fakeFiles.add(VIDEO);
-    fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3 }));
-    jest.useFakeTimers();
+    const listener = await listenerFor("complete");
+    mockSendDownloadNotification.mockClear();
+    mockGetNotificationContent.mockClear();
+    const endShort = async () => {
+      fakeFiles.add(VIDEO);
+      fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3 }));
+      jest.useFakeTimers();
+      await listener(completed);
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    };
 
-    await complete(completed);
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
+    await endShort();
+
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+    expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+    expect(mockRejectLiveActivity).toHaveBeenCalledWith("item-1");
+
+    await endShort();
 
     expect(getDownloadedItemById("item-1")).toBeUndefined();
     expect(findOnItsWay("item-1")).toBeUndefined();
     expect(fakeFiles.remaining()).toEqual([]);
+    expect(mockSendDownloadNotification).toHaveBeenCalledTimes(1);
     expect(mockGetNotificationContent).toHaveBeenCalledWith(
       expect.objectContaining({ Id: "item-1" }),
       expect.any(Function),
       { kind: "conversion" },
     );
-    expect(mockRejectLiveActivity).toHaveBeenCalledWith("item-1");
   });
 
   // A CRF encode of simple content lands far below its cap - here a fraction

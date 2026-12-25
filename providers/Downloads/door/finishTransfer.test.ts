@@ -199,12 +199,51 @@ describe("a storage that refuses the end of a transfer", () => {
 describe("a transfer that ends short", () => {
   const long = { ...conversion, RunTimeTicks: HOUR_TICKS };
 
-  test("is a failure to try again from the start, without its file", () => {
-    given("running", { source: long, taskId: 7 });
+  const arrivedShort = () => {
     const file = arrived();
     fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 600 }));
+    return file;
+  };
 
-    expect(finishTransfer(getRecord(ID)!, file)?.state).toBe("failed");
+  test("goes back in line once when the server converts it, to start over", () => {
+    given("running", { source: long, taskId: 7 });
+
+    expect(finishTransfer(getRecord(ID)!, arrivedShort())?.state).toBe(
+      "queued",
+    );
+
+    const record = getRecord(ID)!;
+    expect(record).toMatchObject({
+      state: "queued",
+      attempts: 1,
+      lastError: { code: "incomplete" },
+      resume: { keptBytes: 0 },
+    });
+    // It waits for nothing: whoever settles it hands it over at once.
+    expect(record.waitReason).toBeUndefined();
+    expect(record.resume?.retryAt).toBeUndefined();
+    // The next one is another conversion, with an address of its own.
+    expect(getTransfer(ID)).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+    expect(getAllDownloadedItems()).toEqual([]);
+    expect(nativeDownloads.calls()).toEqual([["rejectLiveActivity", "film"]]);
+  });
+
+  test("stays paused when the user paused it meanwhile", () => {
+    given("paused", { source: long });
+
+    expect(finishTransfer(getRecord(ID)!, arrivedShort())?.state).toBe(
+      "paused",
+    );
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  test("is a failure the second time, to try again from the start, without its file", () => {
+    given("running", { source: long, taskId: 7, attempts: 1 });
+
+    expect(finishTransfer(getRecord(ID)!, arrivedShort())?.state).toBe(
+      "failed",
+    );
 
     const record = getRecord(ID)!;
     expect(record.lastError?.code).toBe("incomplete");
@@ -242,7 +281,7 @@ describe("a transfer that ends short", () => {
   // An older version of the app named files after the title, so two films could be on one.
   test("leaves the video to a download that is on the same file", () => {
     const { files } = given("done", { itemId: "namesake" });
-    given("running", { source: long, files });
+    given("running", { source: long, files, attempts: 1 });
     const shared = `${DOCUMENTS}/namesake.src.mkv`;
 
     finishTransfer(getRecord(ID)!, arrived(shared, 0));
@@ -251,6 +290,15 @@ describe("a transfer that ends short", () => {
     expect(fakeFiles.remaining()).toEqual([shared]);
   });
 
+  test("is finished when nothing can be read of it, as a proof is missing", () => {
+    given("running", { source: long });
+
+    expect(finishTransfer(getRecord(ID)!, arrived())?.state).toBe("done");
+
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  // An original that says nothing of its length would download gigabytes again at each try.
   test("is judged by its length only when the server gave none", () => {
     const source = { ...original, Size: 10_000 };
     given("running", { source });

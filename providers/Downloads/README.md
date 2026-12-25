@@ -117,8 +117,10 @@ function MyComponent() {
 
 3. **Over**
    - Whole: the record is done, the title is in the list, the user is notified
-   - Cut short, or given up by native: the record stays as failed, with the bytes that can still
-     serve, and the user is told why. Asking for the title again goes on from there
+   - A conversion cut short: its file goes, and the title is handed over once more by itself, as
+     another conversion. It has one new try in all, one that native made for a cut included
+   - Cut short again, or given up by native: the record stays as failed, with the bytes that can
+     still serve, and the user is told why. Asking for the title again goes on from there
 
 4. **Cancelled or deleted**
    - The transfer is stopped, then the files, the address and the record go
@@ -132,6 +134,8 @@ function MyComponent() {
   old token, and the new address is asked of the connected server, which answers 404. There is one
   notification per title, and asking for it again on its own server starts from the beginning.
   Nothing of one server is sent to the other (`door/otherServer.test.ts`)
+- A new try native makes for a cut while the app is closed is not known to the record. When that
+  conversion then ends short, it gets one more
 
 ## Tests
 

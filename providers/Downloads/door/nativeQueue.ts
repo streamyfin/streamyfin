@@ -58,12 +58,15 @@ export function stopInNative(record: DownloadRecord): void {
  * Notes a failure native does not try again, and drops the address: whatever comes next asks for
  * another. Failed, but for a first refusal, which puts the record back in line to be given to
  * native with that new address.
+ *
+ * @param isFinal False to put the record back in line as well while the engine allows it a new try.
  */
 export function noteFailure(
   record: DownloadRecord,
   failure: TransferFailure,
   network: NetworkAccess,
   keptBytes = engineResume(record).keptBytes,
+  isFinal = true,
 ): DownloadRecord {
   const context = recordContext(record, network);
   // Only a running record can fail, and this one may have failed before its start was heard.
@@ -73,19 +76,22 @@ export function noteFailure(
     { type: "failed", failure, keptBytes },
     context,
   );
-  const next: DownloadRecord =
-    // The same object is a record the failure is not for: one paused meanwhile stays paused.
-    settled === record ||
-    settled.state === "failed" ||
-    engineResume(settled).freshAddress
-      ? settled
-      : {
-          // The engine would go on, but native has the last word and starts it no more.
-          ...settled,
-          state: "failed",
-          waitReason: undefined,
-          lastError: { code: failureCode(failure), at: context.now },
-        };
+  let next = settled;
+  // The same object is a record the failure is not for: one paused meanwhile stays paused.
+  const goesOn =
+    settled !== record &&
+    settled.state !== "failed" &&
+    !engineResume(settled).freshAddress;
+  if (goesOn) {
+    next = {
+      // The engine would wait for native to start it, but native is done with it.
+      ...settled,
+      state: isFinal ? "failed" : "queued",
+      waitReason: undefined,
+      lastError: { code: failureCode(failure), at: context.now },
+      resume: { ...engineResume(settled), retryAt: undefined },
+    };
+  }
   // The server no longer has the file, so nothing can complete what is here of it.
   const isLost = next.state === "failed" && !canRetry(next);
   const noted = isLost ? { ...next, resume: undefined } : next;

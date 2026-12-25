@@ -147,7 +147,13 @@ function settle(
   const video = native ? undefined : videoOf(record);
   if (video) {
     const next = finishTransfer(record, video);
-    if (next) settled[next.state === "done" ? "finished" : "failed"].push(next);
+    if (next?.state === "done") settled.finished.push(next);
+    if (next?.state === "failed") settled.failed.push(next);
+    // A conversion that ended short, and has its new try.
+    if (next?.state === "queued") {
+      if (isQueuePaused()) remaining.pause.push(id);
+      else remaining.give.push({ id, isInNative: false });
+    }
     return;
   }
 
