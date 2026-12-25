@@ -28,6 +28,7 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `utils/settings/pages.ts` | The groups and rows a page shows on a device, for the phone and the TV |
 | `utils/settings/steps.ts` | The next value of a number and the list of its values |
 | `components/tv/settings/TVSettingsPage.tsx`, `TVSettingsPanel.tsx`, `rows/` | A TV page drawn from the same layout and row model: the rows on the right, what the one under the focus is about on the left |
+| `components/tv/settings/TVSettingsHome.tsx` | The root of the TV's Settings tab: the account, then the pages of the layout by section, what each holds on the left |
 | `components/tv/settings/TVSettingChoicePage.tsx`, `utils/atoms/tvSettingChoice.ts` | The TV's page of a setting's choices, the one in use checked and under the focus |
 | `components/tv/settings/TVVideoAudioPages.tsx` | The TV's pages of Video and audio; so far Audio and subtitles |
 | `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id; and the TV's routes |
@@ -61,15 +62,13 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 5. **The manifest.** Run `bun run settings:manifest` and commit the JSON with the change.
 6. **The plugin.** See the order below.
 
-A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so far
-that is every page but Notifications, which keeps the plugin's own screen. On the TV,
-`TVSettingsPage` does the same for Audio and subtitles alone, with two limits: a row with
-a `custom` control has no drawing there yet and stops the page, so its `platforms` give a
-reason for `tvos` and `androidtv`, and a choice that names a new `source` needs that
-source from the page, in `components/tv/settings/TVVideoAudioPages.tsx`. Until every
-screen is drawn that way, a setting on another page also needs its row by hand on the
-settings screens of the platforms it shows on: on the TV,
-`app/(auth)/(tabs)/(more)/settings.tv.tsx`.
+A page drawn by `SettingsPage` on the phone, or by `TVSettingsPage` on the TV, shows the
+row as soon as the layout places it. That is every page but the phone's Notifications,
+which keeps the plugin's own screen. A row without a setting is drawn by a component its
+page hands over in `pieces`; a TV page that misses one throws. Two more things stop a TV
+page: a row with a `custom` control, which has no drawing there yet, so its `platforms`
+give a reason for `tvos` and `androidtv`; and a choice that names a new `source` its page
+does not hand over in `sources`.
 
 ## What fails when a step is missing
 
@@ -141,9 +140,8 @@ and the plugin PR first.
 Until the plugin's generator reads this manifest, it still reads the app's TypeScript:
 `type Settings`, `defaultValues`, `normalizePluginValue` and `isFiniteNumber` in
 `utils/atoms/settings.ts`, `LEGACY_SEERR_SETTINGS` and `readIntegrationBlocks` in
-`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the two screens that
-offer it (`components/settings/AppLanguageSelector.tsx`,
-`app/(auth)/(tabs)/(more)/settings.tv.tsx`), the label keys of
+`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the screen that
+offers it (`components/settings/AppLanguageSelector.tsx`), the label keys of
 `components/home/HomeHeroCarousel.tsx` and of
 `components/settings/CastReceiverSettings.tsx`, and
 `packages/expo-screen-orientation.ts` with its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of

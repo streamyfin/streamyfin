@@ -23,6 +23,7 @@ export type KeylessRowId =
   | "current-server"
   | "custom-headers"
   | "local-network"
+  | "seerr-headers"
   | "streamystats-docs"
   | "streamystats-disable"
   | "streamystats-headers"
@@ -100,6 +101,8 @@ const tvOnly = (why: string): ShownOn => ({
   androidtv: true,
 });
 
+const NO_TV_INTRO = "A TV has no intro";
+
 export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "last-measure": {
     titleKey: "home.settings.quality.last_measure",
@@ -132,6 +135,13 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
     searchKey: "home.settings.search.words.local_network",
     kind: "link",
     platforms: phoneOnly("A TV does not move between networks"),
+  },
+  "seerr-headers": {
+    titleKey: "custom_headers.title",
+    of: "Seerr",
+    descriptionKey: "custom_headers.integration_description",
+    kind: "custom",
+    platforms: tvOnly("A phone draws them in Seerr's sign-in"),
   },
   "streamystats-docs": {
     titleKey: "home.settings.plugins.streamystats.read_more_about_streamystats",
@@ -202,7 +212,6 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "clear-cache": {
     titleKey: "home.settings.storage.clear_all_cache",
     kind: "action",
-    // It keeps a list of the TV's own storage keys; a phone keeps more of its own.
     platforms: tvOnly(
       "A phone clears its images, its music cache and its downloads, each on its own",
     ),
@@ -220,12 +229,12 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   intro: {
     titleKey: "home.settings.intro.show_intro",
     kind: "action",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(NO_TV_INTRO),
   },
   "reset-intro": {
     titleKey: "home.settings.intro.reset_intro",
     kind: "action",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(NO_TV_INTRO),
   },
   "user-info": {
     titleKey: "home.settings.user_info.user_info_title",
@@ -546,7 +555,12 @@ export const SETTINGS_LAYOUT: {
             {
               id: "seerr",
               name: "Seerr",
-              rows: ["seerrServerUrl", "seerrApiKey", "autoLoginSeerr"],
+              rows: [
+                "seerrServerUrl",
+                "seerrApiKey",
+                "autoLoginSeerr",
+                "seerr-headers",
+              ],
             },
             {
               id: "streamystats",

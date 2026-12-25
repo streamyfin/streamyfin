@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import { type ComponentType, Fragment, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
 import type { OptionSources } from "@/components/settings/rows/options";
@@ -6,12 +6,14 @@ import { cultureChoices } from "@/components/settings/sources";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { settingRowKey } from "@/utils/settings/layout";
+import { type KeylessRowId, settingRowKey } from "@/utils/settings/layout";
 import { pageOf, shownGroups, writesToProfile } from "@/utils/settings/pages";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
-import type { PageId } from "@/utils/settings/types";
+import type { PageId, SettingKey } from "@/utils/settings/types";
+import type { TVRowPlacement } from "./rows/settingRowProps";
 import { TVGroupHeader, TVPageTitle } from "./rows/TVGroupHeader";
 import { TVSettingRowView } from "./rows/TVSettingRowView";
+import type { TVTextRowProps } from "./rows/TVTextRow";
 import { TVSettingsSplit } from "./TVSettingsPanel";
 import { useTVRowsList } from "./useTVRowsList";
 
@@ -19,6 +21,19 @@ interface PageProps {
   readonly page: PageId;
   /** The choices of the selects that name a source, but the languages of the profile. */
   readonly sources?: OptionSources;
+  /** Rows whose choices are still on their way: closed until they come. */
+  readonly loading?: SettingRowEnv["loading"];
+  /**
+   * What draws each row that has no setting. A component of its own, not one
+   * made in the page's render: that one would mount again, and lose the focus.
+   */
+  readonly pieces?: Partial<
+    Record<KeylessRowId, ComponentType<TVRowPlacement>>
+  >;
+  /** The rows of the texts the page writes its own way, declared as the pieces are. */
+  readonly textRows?: Partial<
+    Record<SettingKey, ComponentType<TVTextRowProps>>
+  >;
 }
 
 type Profile = Omit<SettingRowEnv, "syncPlay"> & {
@@ -35,19 +50,33 @@ const NO_PROFILE: Profile = {
 /** The page's one Jellyfin profile writer: it seeds the profile and runs its own queries. */
 const ProfilePage = (props: PageProps) => {
   const { t } = useTranslation();
-  const { updateMediaSettings, serverVersion, cultures, isReady } =
-    useMediaPreferences();
+  const {
+    updateMediaSettings,
+    serverVersion,
+    cultures,
+    areCulturesPending,
+    isReady,
+  } = useMediaPreferences();
   const profile = useMemo<Profile>(
     () => ({
       updateMediaSettings,
       serverVersion,
-      // Their page of choices would open with no language in it.
-      loading: isReady
-        ? undefined
-        : new Set(["defaultAudioLanguage", "defaultSubtitleLanguage"]),
+      // The page of choices would open with no language in it. The audio's
+      // write also needs the server's version, the subtitles' one does not.
+      loading: new Set<SettingKey>([
+        ...(isReady ? [] : (["defaultAudioLanguage"] as const)),
+        ...(areCulturesPending ? (["defaultSubtitleLanguage"] as const) : []),
+      ]),
       sources: { cultures: cultureChoices(cultures, t) },
     }),
-    [updateMediaSettings, serverVersion, cultures, isReady, t],
+    [
+      updateMediaSettings,
+      serverVersion,
+      cultures,
+      areCulturesPending,
+      isReady,
+      t,
+    ],
   );
   return <PageBody {...props} profile={profile} />;
 };
@@ -67,14 +96,21 @@ export const TVSettingsPage = (props: PageProps) =>
 const PageBody = ({
   page,
   sources: given,
+  loading,
+  pieces,
+  textRows,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
   const rowsList = useTVRowsList();
   const { available: syncPlay } = useSyncPlay();
   const env = useMemo<SettingRowEnv>(
-    () => ({ ...profile, syncPlay }),
-    [profile, syncPlay],
+    () => ({
+      ...profile,
+      syncPlay,
+      loading: new Set([...(loading ?? []), ...(profile.loading ?? [])]),
+    }),
+    [profile, syncPlay, loading],
   );
   const sources = useMemo(
     () => ({ ...given, ...profile.sources }),
@@ -93,30 +129,43 @@ const PageBody = ({
     <TVSettingsSplit place={place}>
       <ScrollView {...rowsList}>
         <TVPageTitle text={title} />
-        {groups.map(({ group, rows }) => (
-          <Fragment key={group.id}>
-            {group.titleKey ? <TVGroupHeader text={t(group.titleKey)} /> : null}
-            {rows.map((row) => {
-              const key = settingRowKey(row);
-              if (key === null) {
-                throw new Error(`No TV page draws the "${row}" row yet.`);
-              }
-              return (
-                <TVSettingRowView
-                  key={key}
-                  settingKey={key}
-                  env={env}
-                  sources={sources}
-                  place={place}
-                  about={
-                    group.descriptionKey ? t(group.descriptionKey) : undefined
+        {groups.map(({ group, rows }) => {
+          const name = group.titleKey ? t(group.titleKey) : group.name;
+          return (
+            <Fragment key={group.id}>
+              {name ? <TVGroupHeader text={name} /> : null}
+              {rows.map((row) => {
+                const placement: TVRowPlacement = {
+                  about: group.descriptionKey
+                    ? t(group.descriptionKey)
+                    : undefined,
+                  preferred: row === first,
+                };
+                const key = settingRowKey(row);
+                if (key === null) {
+                  const Piece = pieces?.[row as KeylessRowId];
+                  if (!Piece) {
+                    throw new Error(
+                      `The ${page} page does not give its "${row}" row: pass it in its pieces.`,
+                    );
                   }
-                  preferred={row === first}
-                />
-              );
-            })}
-          </Fragment>
-        ))}
+                  return <Piece key={row} {...placement} />;
+                }
+                return (
+                  <TVSettingRowView
+                    key={key}
+                    settingKey={key}
+                    env={env}
+                    sources={sources}
+                    place={place}
+                    textRow={textRows?.[key]}
+                    {...placement}
+                  />
+                );
+              })}
+            </Fragment>
+          );
+        })}
       </ScrollView>
     </TVSettingsSplit>
   );

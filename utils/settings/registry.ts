@@ -61,6 +61,10 @@ import {
 export const PENDING_TV_PLAYER_PROOF =
   "Not yet proven that every TV player applies it";
 
+/** Why Seerr's address, key and automatic sign-in stay off the TV for now. */
+export const PENDING_TV_SEERR_SIGN_IN =
+  "No sign-in to Seerr in the TV settings yet; what the plugin sets applies";
+
 const EVERYWHERE: ShownOn = {
   ios: true,
   android: true,
@@ -1112,7 +1116,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     titleKey: "home.settings.plugins.seerr.server_url",
     searchKey: "home.settings.search.words.seerr",
     descriptionKey: "home.settings.plugins.seerr.server_url_hint",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(PENDING_TV_SEERR_SIGN_IN),
     scope: "account",
     lockable: true,
     plugin: { wireNames: ["jellyseerrServerUrl", "seerr.serverUrl"] },
@@ -1126,7 +1130,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     },
     titleKey: "home.settings.plugins.seerr.api_key",
     descriptionKey: "home.settings.plugins.seerr.api_key_hint",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(PENDING_TV_SEERR_SIGN_IN),
     secret: true,
     scope: "account",
     lockable: true,
@@ -1138,7 +1142,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     control: SWITCH,
     titleKey: "home.settings.plugins.seerr.auto_login_title",
     descriptionKey: "home.settings.plugins.seerr.auto_login_description",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(PENDING_TV_SEERR_SIGN_IN),
     scope: "account",
     lockable: true,
     plugin: { wireNames: ["autoLoginJellyseerr", "seerr.autoLogin"] },
@@ -1293,7 +1297,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     kind: "boolean",
     default: true,
     control: SWITCH,
-    titleKey: "home.settings.video_player.native_tv",
+    titleKey: "home.settings.video_player.native_apple_tv",
     descriptionKey: "home.settings.video_player.native_tv_note",
     platforms: {
       ios: "The phone picks its player with videoPlayer",

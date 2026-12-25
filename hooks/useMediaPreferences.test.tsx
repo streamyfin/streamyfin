@@ -74,12 +74,14 @@ const change = async (page: Page, update: Partial<Settings>) => {
   await waitFor(() => expect(answer).toHaveLength(writes + 1));
 };
 // Opening the page reads the profile again: waits for that read to land.
-const reopen = async () => {
-  const page = await open();
-  await waitFor(() => {
+const landed = (page: Page) =>
+  waitFor(() => {
     expect(client.isFetching()).toBe(0);
     expect(page.result.current.user).toBe(client.getQueryData(["authUser"]));
   });
+const reopen = async () => {
+  const page = await open();
+  await landed(page);
   return page;
 };
 const shown = () => {
@@ -114,8 +116,10 @@ beforeEach(() => {
   mock.onPost(/\/Configuration/).reply(
     ({ data }) =>
       new Promise((resolve) => {
+        const writer = userId;
         answer.push((status) => {
-          if (status < 300) profile = JSON.parse(data);
+          // `profile` is the current user's: another one's write is not in it.
+          if (status < 300 && writer === userId) profile = JSON.parse(data);
           resolve([status]);
         });
       }),
@@ -183,7 +187,69 @@ describe("a writer kept from an earlier render", () => {
   });
 });
 
+it("stops waiting for the languages once the server refused them", async () => {
+  mock.onGet(/\/Localization\/Cultures$/).reply(500);
+  const page = await renderHook(() => useMediaPreferences(), { wrapper });
+  await waitFor(() =>
+    expect(page.result.current.areCulturesPending).toBe(false),
+  );
+  expect(page.result.current.isReady).toBe(false);
+  await page.unmount();
+});
+
 describe("a setting of the Jellyfin profile", () => {
+  it("takes what the profile became since it was last read", async () => {
+    const first = await open();
+    await first.unmount();
+    profile = { ...profile, RememberSubtitleSelections: false };
+
+    const second = await reopen();
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await second.unmount();
+  });
+
+  // The read asked for by the screen that opens leaves before the change.
+  it.each([
+    ["before the write is answered", "read first", 204],
+    ["after the write is answered", "write first", 204],
+    ["after the write is refused", "write first", 500],
+  ])("keeps a change when an older read lands %s", async (_, order, status) => {
+    const first = await open();
+    await first.unmount();
+    profile = { ...profile, RememberAudioSelections: false };
+    let land = () => {};
+    landing = new Promise((resolve) => {
+      land = resolve;
+    });
+    const page = await open();
+    await change(page, { rememberSubtitleSelections: false });
+
+    const steps = [async () => land(), async () => answer[0](status)];
+    for (const step of order === "read first" ? steps : steps.reverse()) {
+      await act(step);
+      expect(shown().RememberSubtitleSelections).toBe(false);
+    }
+    await landed(page);
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await page.unmount();
+  });
+
+  it("takes nothing from a read that failed", async () => {
+    const first = await open();
+    await first.unmount();
+    mock.onGet(/\/Users\/Me$/).reply(500);
+    const page = await open();
+    await act(async () =>
+      store.set(settingsAtom, (now) => ({
+        ...(now as Settings),
+        rememberSubtitleSelections: false,
+      })),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await page.unmount();
+  });
+
   // On the TV the settings screen stays mounted under the page it opened.
   it("keeps a change made on a page over another screen that read the profile", async () => {
     const root = await open();
@@ -499,7 +565,7 @@ describe("a setting of the Jellyfin profile", () => {
     await other.unmount();
 
     await act(async () => answer[0](204));
-    const again = await open();
+    const again = await reopen();
     expect(shown()).toEqual({
       RememberSubtitleSelections: true,
       RememberAudioSelections: false,

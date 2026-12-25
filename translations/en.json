@@ -153,7 +153,8 @@
         "lookahead_off": "Turn on look-ahead caching to change this.",
         "no_streamystats_url": "Enter your Streamystats server URL to change this.",
         "hero_carousel_off": "Turn on Hero carousel to change this.",
-        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
+        "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it.",
+        "needs_native_player": "Only works with the native player."
       },
       "tv": {
         "all_languages": "All languages",
@@ -180,6 +181,7 @@
         "title": "Switch user",
         "account": "Account",
         "switch_user": "Switch user on this server",
+        "no_other_account": "No other account is saved on this TV for this server.",
         "current": "current"
       },
       "remote_quality": {
@@ -300,6 +302,7 @@
         "native_note": "Both options use the same MPV engine, this only changes the player controls. The native player uses native system controls and opens instantly. Switch back if you run into playback issues.",
         "exoplayer_note": "ExoPlayer does not support advanced ASS/SSA subtitle styling or horizontal subtitle alignment. Switch to MPV if you need those.",
         "mpv_note": "MPV on TV does not currently pass HDR metadata to the display, so HDR10/HDR10+ content is tone-mapped to SDR. Switch to ExoPlayer for HDR output.",
+        "native_apple_tv": "Native player",
         "native_tv": "Native player (experimental)",
         "native_tv_note": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
         "native_android_tv_note": "Use the new fully-native Android TV player with the same MPV or ExoPlayer engine you selected above. Turn it off to fall back to the previous player if you run into playback issues.",
@@ -418,9 +421,7 @@
         }
       },
       "other": {
-        "other_title": "Other",
         "video_orientation": "Video orientation",
-        "orientation": "Orientation",
         "orientations": {
           "DEFAULT": "Follow device orientation",
           "ALL": "All",
@@ -453,8 +454,6 @@
           "long": "Long",
           "veryLong": "Very long"
         },
-        "segment_skip_settings": "Segment skip settings",
-        "segment_skip_settings_description": "Configure skip behavior for intros, outros, and other segments",
         "skip_intro": "Skip intro",
         "skip_intro_description": "Action when intro segment is detected",
         "skip_outro": "Skip outro",

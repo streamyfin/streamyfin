@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Keyboard,
+  type KeyboardTypeOptions,
   Platform,
   StyleSheet,
   TextInput,
@@ -23,6 +24,7 @@ const Field = ({
   value,
   secret,
   placeholder,
+  keyboardType,
   ink,
   onChange,
   onLeave,
@@ -33,6 +35,7 @@ const Field = ({
   readonly value: string | undefined;
   readonly secret: boolean;
   readonly placeholder?: string;
+  readonly keyboardType?: KeyboardTypeOptions;
   readonly ink: TVRowInk;
   readonly onChange: (next: string) => void;
   /** Android TV: takes the focus from the field, which is about to go. */
@@ -79,6 +82,7 @@ const Field = ({
       })}
       secureTextEntry={secret}
       placeholder={placeholder}
+      keyboardType={keyboardType}
       placeholderTextColor={ink.color}
       autoCapitalize='none'
       autoCorrect={false}
@@ -90,6 +94,15 @@ const Field = ({
   );
 };
 
+export interface TVTextRowProps extends TVRowPlacement {
+  readonly look: RowLook;
+  readonly value: string | undefined;
+  readonly secret: boolean;
+  readonly placeholder?: string;
+  readonly keyboardType?: KeyboardTypeOptions;
+  readonly onChange: (next: string) => void;
+}
+
 /**
  * A text typed with the system's keyboard, which a press opens. The row shows
  * what holds, masked when it is a secret.
@@ -99,15 +112,10 @@ export const TVTextRow = ({
   value,
   secret,
   placeholder,
+  keyboardType,
   onChange,
   ...placement
-}: TVRowPlacement & {
-  readonly look: RowLook;
-  readonly value: string | undefined;
-  readonly secret: boolean;
-  readonly placeholder?: string;
-  readonly onChange: (next: string) => void;
-}) => {
+}: TVTextRowProps) => {
   const { t } = useTranslation();
   const rowRef = useRef<ViewInstance>(null);
   const [typing, setTyping] = useState(false);
@@ -145,6 +153,7 @@ export const TVTextRow = ({
                 value={value}
                 secret={secret}
                 placeholder={placeholder}
+                keyboardType={keyboardType}
                 ink={ink}
                 onChange={onChange}
                 // Android gives the focus of a field that lets go, or goes, to

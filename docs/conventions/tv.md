@@ -122,7 +122,7 @@ the press and calls `armFocusRestore` directly.
   `.claude/learned-facts/tv-nav-bar-falls-back-to-home-under-modal.md`.
 - These call sites keep their own variant, so don't add a second mechanism to them:
   `TVSeriesPage` (all but Shuffle), `TVSeerrPage`, `TVLibraryToolbar`,
-  `Controls.tv.tsx` and the Switch user row in `settings.tv.tsx`.
+  `Controls.tv.tsx` and the Switch user row in `TVAccountPage`.
 
 ## Lists and focus flicker between zones
 
@@ -168,10 +168,7 @@ Home is the one exception, once a session: `useHomeInitialFocus` lets the first 
 the initial focus, at launch, before the user touches the bar. Later Homes, on Android
 TV's presses or after a cache clear remounts it, ask for nothing. Content a page shows
 after the user acted inside it (Search's Discover cards), pushed screens and modals keep
-their preferred focus, because the user has already left the bar. When the user-switch
-route closes, `settings.tv.tsx` waits for navigation focus, and on Android TV for
-`TVSheetTiming.focusReturnDelayMs` more, before calling `requestTVFocus` on the Switch
-user row. The learned fact
+their preferred focus, because the user has already left the bar. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
 behaves this way. An opener restored after its own modal closes may take
 `hasTVPreferredFocus` in a tab root. It asks only on return from the modal, never on
