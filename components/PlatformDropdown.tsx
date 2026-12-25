@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AccessibilityRole,
+  Keyboard,
   Platform,
   StyleSheet,
   TouchableOpacity,
@@ -425,6 +426,8 @@ const PlatformDropdownComponent = ({
 
   // Android: Direct modal trigger
   const handlePress = () => {
+    // Up for a field on the same page, it would cover the sheet.
+    Keyboard.dismiss();
     showModal(
       <BottomSheetContent
         title={title}

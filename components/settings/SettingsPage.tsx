@@ -1,52 +1,44 @@
-import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
+import {
+  type ComponentType,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
+import type { ResetWriters } from "@/hooks/useResetSettings";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {
   type KeylessRowId,
   type LayoutGroup,
-  type LayoutPage,
+  type LayoutRow,
   rowsOf,
-  SETTINGS_LAYOUT,
   settingRowKey,
 } from "@/utils/settings/layout";
+import { shownGroups, writesToProfile } from "@/utils/settings/pages";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
+import { isResettable } from "@/utils/settings/reset";
 import { platformFamilyOf, resolveRow } from "@/utils/settings/rowModel";
-import type {
-  CustomControl,
-  PageId,
-  PlatformFamily,
-  SettingKey,
-} from "@/utils/settings/types";
+import type { CustomControl, PageId, SettingKey } from "@/utils/settings/types";
+import { FoundRowsContext } from "./foundRows";
+import { ResetPageLink } from "./ResetSettings";
 import type { OptionSources } from "./rows/options";
+import { ChangedDot, RowChangedContext } from "./rows/RowFrame";
+import { ResultLink, ResultRow } from "./rows/SearchResult";
 import { SettingRowView } from "./rows/SettingRowView";
-import { GroupFooter, GroupHeader, SettingsGroup } from "./rows/SettingsGroup";
+import {
+  GroupFooter,
+  GroupHeader,
+  RowSeparator,
+  SettingsGroup,
+} from "./rows/SettingsGroup";
 import type { TextRowProps } from "./rows/TextRow";
 import { cultureChoices } from "./sources";
-
-const PAGES: readonly LayoutPage[] = [
-  ...SETTINGS_LAYOUT.sections.flatMap((section) => section.pages),
-  SETTINGS_LAYOUT.account,
-];
-
-const pageOf = (id: PageId): LayoutPage => {
-  const page = PAGES.find((candidate) => candidate.id === id);
-  if (!page) throw new Error(`No settings page ${id} in the layout.`);
-  return page;
-};
-
-/** A row that writes to the Jellyfin profile, shown on this platform. */
-const writesToProfile = (page: PageId, platform: PlatformFamily): boolean =>
-  rowsOf(page, platform).some((row) => {
-    const key = settingRowKey(row);
-    if (key === null) return false;
-    const entry = SETTINGS_REGISTRY[key];
-    return !isInternal(entry) && entry.write === "media";
-  });
 
 const customOf = (row: string): CustomControl | null => {
   const key = settingRowKey(row as never);
@@ -58,7 +50,7 @@ const customOf = (row: string): CustomControl | null => {
     : (entry.drawnBy ?? null);
 };
 
-const NO_PROFILE_WRITER: SettingRowEnv["updateMediaSettings"] = () => {
+const NO_PROFILE_WRITER: ResetWriters["updateMediaSettings"] = () => {
   throw new Error("This settings page has no Jellyfin profile writer.");
 };
 
@@ -84,6 +76,8 @@ type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 
 interface PageProps {
   readonly page: PageId;
+  /** Clears Seerr the way its form does, for a page that shows it. */
+  readonly resetSeerr?: ResetWriters["resetSeerr"];
   /** The id of the group a link is about: drawn first, so it needs no scroll. */
   readonly firstGroup?: string;
   readonly sources?: OptionSources;
@@ -104,15 +98,18 @@ interface PageProps {
 
 /** What only the Jellyfin profile gives a page: its writer, the server, the languages. */
 interface Profile {
-  readonly updateMediaSettings: SettingRowEnv["updateMediaSettings"];
+  readonly updateMediaSettings: ResetWriters["updateMediaSettings"];
   readonly serverVersion: string | null;
   readonly loading?: SettingRowEnv["loading"];
   readonly sources?: OptionSources;
+  /** The profile has answered: a setting of it written now stays written. */
+  readonly ready: boolean;
 }
 
 const NO_PROFILE: Profile = {
   updateMediaSettings: NO_PROFILE_WRITER,
   serverVersion: null,
+  ready: true,
 };
 
 /**
@@ -130,6 +127,7 @@ const ProfilePage = (props: PageProps) => {
       // The writer drops a language picked before the server's list and version answered.
       loading: isReady ? undefined : new Set(["defaultAudioLanguage"]),
       sources: { cultures: cultureChoices(cultures, t) },
+      ready: isReady,
     }),
     [updateMediaSettings, serverVersion, cultures, isReady, t],
   );
@@ -184,6 +182,7 @@ const PageBody = ({
   pieces,
   groupPieces,
   textFields,
+  resetSeerr,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
@@ -204,18 +203,10 @@ const PageBody = ({
     [given, profile.sources],
   );
   const context = useRowContext(env);
+  const found = useContext(FoundRowsContext);
 
-  const shown = new Set(rowsOf(page, platform));
-  const groups = pageOf(page)
-    .groups.map((group) => ({
-      group,
-      rows: group.rows.filter((row) => {
-        if (!shown.has(row)) return false;
-        const key = settingRowKey(row);
-        return key === null || resolveRow(key, context).visible;
-      }),
-    }))
-    .filter(({ rows }) => rows.length > 0);
+  const onPage = rowsOf(page, platform).map(settingRowKey);
+  const groups = shownGroups(page, context);
 
   const pieceOf = (name: KeylessRowId | CustomControl): ReactNode => {
     const piece = pieces?.[name];
@@ -226,6 +217,70 @@ const PageBody = ({
     }
     return piece;
   };
+
+  const changedLabel = t("home.settings.reset.changed");
+  const isChanged = (row: LayoutRow): boolean => {
+    const key = settingRowKey(row);
+    return key !== null && resolveRow(key, context).changed;
+  };
+  /** The dot of a piece drawn by hand, before the title of its group. */
+  const pieceDot = (rows: readonly LayoutRow[]) =>
+    rows.some(isChanged) ? (
+      <ChangedDot
+        label={changedLabel}
+        fontSize={GROUP_TITLE_SIZE}
+        style={styles.pieceDot}
+      />
+    ) : null;
+
+  const settingRow = (key: SettingKey) => (
+    <RowChangedContext.Provider
+      key={key}
+      value={isChanged(key) ? changedLabel : null}
+    >
+      <SettingRowView
+        settingKey={key}
+        env={env}
+        sources={sources}
+        textField={textFields?.[key]}
+      />
+    </RowChangedContext.Provider>
+  );
+
+  if (found) {
+    const drawnWhole = new Set(
+      groups.flatMap(({ group, rows }) =>
+        groupPieces?.[group.id] === undefined ? [] : rows,
+      ),
+    );
+    const here = new Set(groups.flatMap(({ rows }) => rows));
+    return found
+      .filter((entry) => here.has(entry.row))
+      .map((entry, index) => {
+        const key = settingRowKey(entry.row);
+        const byHand =
+          key === null ||
+          customOf(entry.row) !== null ||
+          drawnWhole.has(entry.row);
+        return (
+          <Fragment key={entry.row}>
+            {index > 0 ? <RowSeparator /> : null}
+            {byHand ? (
+              <RowChangedContext.Provider
+                value={isChanged(entry.row) ? changedLabel : null}
+              >
+                <ResultLink
+                  entry={entry}
+                  state={key === null ? undefined : resolveRow(key, context)}
+                />
+              </RowChangedContext.Provider>
+            ) : (
+              <ResultRow entry={entry}>{settingRow(key)}</ResultRow>
+            )}
+          </Fragment>
+        );
+      });
+  }
 
   return (
     <ScrollView
@@ -247,6 +302,7 @@ const PageBody = ({
         if (groupPiece !== undefined) {
           return (
             <View key={group.id} testID={`settings-group-${group.id}`}>
+              {pieceDot(rows)}
               {title ? <GroupHeader text={title} /> : null}
               {groupPiece}
               {footer ? <GroupFooter text={footer} /> : null}
@@ -255,9 +311,18 @@ const PageBody = ({
         }
         return rows.every(drawsOwnGroup) ? (
           <Fragment key={group.id}>
-            {rows.map((row) => (
-              <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
-            ))}
+            {rows.map((row) => {
+              const piece = pieceOf(pieceNameOf(row));
+              // No box without a dot: a piece can draw nothing, and take no gap.
+              return isChanged(row) ? (
+                <View key={row}>
+                  {pieceDot([row])}
+                  {piece}
+                </View>
+              ) : (
+                <Fragment key={row}>{piece}</Fragment>
+              );
+            })}
           </Fragment>
         ) : (
           <SettingsGroup
@@ -273,19 +338,31 @@ const PageBody = ({
                   <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
                 );
               }
-              return (
-                <SettingRowView
-                  key={row}
-                  settingKey={key}
-                  env={env}
-                  sources={sources}
-                  textField={textFields?.[key]}
-                />
-              );
+              return settingRow(key);
             })}
           </SettingsGroup>
         );
       })}
+      {onPage.some((key) => key !== null && isResettable(key)) ? (
+        <ResetPageLink
+          page={page}
+          changed={onPage.some((key) => key !== null && isChanged(key))}
+          writers={{
+            syncPlay,
+            serverVersion: profile.serverVersion,
+            updateMediaSettings: profile.updateMediaSettings,
+            profileReady: profile.ready,
+            resetSeerr,
+          }}
+        />
+      ) : null}
     </ScrollView>
   );
 };
+
+/** Of a group's title, the page's own or a piece's. */
+const GROUP_TITLE_SIZE = 13;
+
+const styles = StyleSheet.create({
+  pieceDot: { left: 5 },
+});
