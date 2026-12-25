@@ -54,12 +54,26 @@ describe("createLimiter", () => {
     expect(queuedTask).not.toHaveBeenCalled();
   });
 
-  it("frees the slot when a task fails", async () => {
+  it("starts the queued task when the one running fails", async () => {
     const limit = createLimiter(1);
-    const failing = limit(() => Promise.reject(new Error("500")));
-    const next = jest.fn(() => Promise.resolve("ok"));
+    const first = deferred();
+    const failing = limit(() => first.promise);
+    const queued = limit(() => Promise.resolve("ok"));
+
+    first.reject(new Error("500"));
 
     await expect(failing).rejects.toThrow("500");
-    await expect(limit(next)).resolves.toBe("ok");
+    await expect(queued).resolves.toBe("ok");
+  });
+
+  it("frees the slot when a task throws before returning a promise", async () => {
+    const limit = createLimiter(1);
+    const failing = limit((): Promise<string> => {
+      throw new Error("500");
+    });
+    const next = limit(() => Promise.resolve("ok"));
+
+    await expect(failing).rejects.toThrow("500");
+    await expect(next).resolves.toBe("ok");
   });
 });

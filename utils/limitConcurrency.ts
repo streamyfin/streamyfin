@@ -18,7 +18,9 @@ export function createLimiter(max: number): Limited {
       const start = () => {
         signal?.removeEventListener("abort", drop);
         running++;
-        task()
+        // Through an executor, so a task that throws before returning its
+        // promise still rejects and frees its slot.
+        new Promise<T>((run) => run(task()))
           .then(resolve, reject)
           .finally(() => {
             running--;
