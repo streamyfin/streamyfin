@@ -25,6 +25,9 @@ export const useQueryFilterOptions = (parentId: string) => {
 
   return useMemo(
     () => ({
+      // An empty list means "none" once the server has answered, and nothing
+      // before that.
+      isLoaded: !!data,
       // Sorted here, not in the queryFn: the cache keeps what the server sent
       // and the lists follow a change of the app's language without a refetch.
       genres: sortNames(data?.Genres),

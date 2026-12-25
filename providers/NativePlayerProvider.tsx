@@ -1625,12 +1625,17 @@ const NativePlayerProviderInner: React.FC<{
         releaseLiveStream(session);
         return true;
       }
-      session.adaptive = adaptiveAutoFor(
-        built.seed,
-        currentSettings,
-        options.adaptive,
-        syncRef.current.enabled,
-      );
+      // Auto follows the new stream from here, not before: the old one still
+      // sends its events while its stop is reported below.
+      const showSession = () => {
+        session.adaptive = adaptiveAutoFor(
+          built.seed,
+          currentSettings,
+          options.adaptive,
+          syncRef.current.enabled,
+        );
+        setSession(session);
+      };
 
       const previous = sessionRef.current;
 
@@ -1770,7 +1775,7 @@ const NativePlayerProviderInner: React.FC<{
           if (options.byAuto && !previous.isPlaying) {
             built.config.stream.autoplay = false;
           }
-          setSession(session);
+          showSession();
           const load = loadNativePlayerStream(built.config);
           if (session.pendingPresentation) {
             // Android can acknowledge load before setup, then cancel without onDismiss.
@@ -1805,7 +1810,7 @@ const NativePlayerProviderInner: React.FC<{
           }
           screenAwayRef.current = false;
           returnForItemRef.current = null;
-          setSession(session);
+          showSession();
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
         }
@@ -2951,6 +2956,9 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onPlaybackStateChange", (payload) => {
         const session = sessionRef.current;
         if (!session || session.awaitingLoad) return;
+        // Android repeats isReadyToSeek with every state: only its first one
+        // for a load is the file opening.
+        const opened = payload.isReadyToSeek === true && !session.isReady;
         if (typeof payload.isReadyToSeek === "boolean") {
           session.isReady = payload.isReadyToSeek;
         }
@@ -2973,6 +2981,7 @@ const NativePlayerProviderInner: React.FC<{
         }
         if (payload.isReadyToSeek === true) {
           if (syncRef.current.enabled) syncRef.current.notifyReady();
+          if (opened && syncRef.current.enabled) syncRef.current.notifyOpened();
         }
         if (payload.isPlaying === undefined && payload.isPaused === undefined) {
           return;
