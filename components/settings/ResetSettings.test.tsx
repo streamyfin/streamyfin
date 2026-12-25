@@ -13,6 +13,7 @@ import type { ReactElement } from "react";
 import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
+import "@/augmentations/api";
 import "@/augmentations/number";
 import { showActionSheetWithOptions } from "@/test-utils/actionSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -76,7 +77,7 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 }));
 
 stubReactNative({ OS: "ios", isTV: false });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const { defaultValues, pluginSettingsAtom, settingsAtom, useSettings } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
@@ -183,6 +184,7 @@ beforeEach(() => {
     .onGet(/\/Localization\/Cultures/)
     .reply(200, [{ ThreeLetterISOLanguageName: "fre", DisplayName: "French" }]);
   mock.onPost(/\/Configuration/).reply(204);
+  mock.onGet(/\/Streamyfin\/v1\/config\/resolved$/).reply(404);
   mock.onAny().reply(404);
 });
 
@@ -304,13 +306,26 @@ describe("a page's reset", () => {
 // Noted as the one before, it would be applied again at the next refresh, over
 // what the user picked since.
 it("notes the default received while the server was answering", async () => {
-  const offer = (value: string) =>
-    serve({ subtitleMode: { locked: false, value } });
-  offer("Smart");
-  await show(<AudioSubtitlesSettingsPage />);
+  serve({ subtitleMode: { locked: false, value: "Smart" } });
+  let refresh: ReturnType<
+    typeof useSettings
+  >["refreshStreamyfinPluginSettings"];
+  const RefreshProbe = () => {
+    refresh = useSettings().refreshStreamyfinPluginSettings;
+    return null;
+  };
+  await show(
+    <>
+      <RefreshProbe />
+      <AudioSubtitlesSettingsPage />
+    </>,
+  );
   await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
-  mock.onPost(/\/Configuration/).reply(() => {
-    offer("None");
+  mock.onGet(/\/Streamyfin\/v1\/config\/resolved$/).reply(200, {
+    subtitleMode: { locked: false, value: "None" },
+  });
+  mock.onPost(/\/Configuration/).reply(async () => {
+    await refresh();
     return [204];
   });
 
@@ -322,6 +337,8 @@ it("notes the default received while the server was answering", async () => {
       subtitleMode: "None",
     }),
   );
+  // The refresh applied it as it noted it: the two still agree.
+  expect(stored().subtitleMode).toBe("None");
 });
 
 describe("a reset the server refuses", () => {
