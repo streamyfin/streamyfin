@@ -110,11 +110,31 @@ test("keeps a song tapped past the cap in the queue, with songs on both sides", 
   expect(mockPlayTrack.mock.calls[0][1]).toContainEqual(library[790]);
 });
 
+// A list loaded past the cap used to go to the player whole.
 test("asks for nothing when enough songs are loaded around the tapped one", async () => {
-  const { api, tap, songs } = await setup(800);
+  const { api, tap } = await setup(800);
   await tap(300);
   expect(api.mock.history.get).toHaveLength(0);
-  expect(mockPlayTrack).toHaveBeenCalledWith(library[300], songs);
+  expect(played()).toEqual({
+    track: "song-300",
+    first: "song-50",
+    length: MUSIC_PLAY_QUEUE_MAX_ITEMS,
+  });
+});
+
+test.each([
+  ["the whole list is loaded", false, 200],
+  ["the request fails", true, 500],
+  ["the list turns out to end there", true, 200],
+])("keeps to the cap near the end when %s", async (_, hasMore, status) => {
+  const { api, tap } = await setup(800, hasMore);
+  api.mock.onGet(/\/Items/).reply(status, { Items: [] });
+  await tap(790);
+  expect(played()).toEqual({
+    track: "song-790",
+    first: "song-300",
+    length: MUSIC_PLAY_QUEUE_MAX_ITEMS,
+  });
 });
 
 test.each([

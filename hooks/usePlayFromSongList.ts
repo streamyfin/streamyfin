@@ -14,6 +14,17 @@ import { writeInfoLog } from "@/utils/log";
 import type { SongListPage } from "@/utils/music/musicQueries";
 
 /**
+ * The part of a list a tapped song plays in: the whole list up to the cap, else
+ * as many songs before the tapped one as after it, or the end of the list.
+ */
+const queueAround = (songs: BaseItemDto[], first: number) => {
+  const start = Math.min(first, songs.length - MUSIC_PLAY_QUEUE_MAX_ITEMS);
+  return start > 0
+    ? songs.slice(start, start + MUSIC_PLAY_QUEUE_MAX_ITEMS)
+    : songs.slice(0, MUSIC_PLAY_QUEUE_MAX_ITEMS);
+};
+
+/**
  * Plays a tapped song on through its list, past the pages the screen has
  * loaded: asks the server for the missing songs first, in the list's own order.
  * Offline, or when the answer fails or is slow, it plays the loaded ones.
@@ -30,13 +41,11 @@ export const usePlayFromSongList = (
 
   return useCallback(
     async (track: BaseItemDto) => {
-      // The cap leaves as many songs before the tapped one as after it, once
-      // it is far enough down the list.
       const index = songs.findIndex((song) => song.Id === track.Id);
       const first = Math.max(0, index - MUSIC_PLAY_QUEUE_MAX_ITEMS / 2);
       const missing = first + MUSIC_PLAY_QUEUE_MAX_ITEMS - songs.length;
       if (!api || !hasMore || missing <= 0 || isOffline) {
-        playTrack(track, songs);
+        playTrack(track, queueAround(songs, first));
         return;
       }
 
@@ -61,12 +70,7 @@ export const usePlayFromSongList = (
         clearTimeout(timer);
       }
       if (!isLatestPlay()) return;
-      playTrack(
-        track,
-        rest.length > 0
-          ? [...songs, ...rest].slice(first, first + MUSIC_PLAY_QUEUE_MAX_ITEMS)
-          : songs,
-      );
+      playTrack(track, queueAround([...songs, ...rest], first));
     },
     [api, songs, hasMore, buildPage, isOffline, playTrack, claimPlay],
   );
