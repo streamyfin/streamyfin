@@ -7,7 +7,6 @@
     "invalid_url": "Gëff eng gëlteg Adress an"
   },
   "login": {
-    "username_required": "Benotzernumm ass erfuerderlech",
     "error_title": "Feeler",
     "login_title": "Umellen",
     "login_to_title": "Umelle bei",
@@ -18,6 +17,8 @@
     "password_placeholder": "Passwuert",
     "login_button": "Umellen",
     "quick_connect": "Quick Connect",
+    "login_with_browser": "Mat SSO / Passkey umellen",
+    "browser_not_finished": "Nach net ugemellt? Fuer am Browser weider",
     "quick_connect_instructions": "Gëff dëse Code op engem ugemellten Apparat an. Du gëss automatesch ugemellt.",
     "tap_code_to_copy": "Tipp op de Code, fir en ze kopéieren",
     "code_copied": "Code kopéiert",
@@ -25,8 +26,10 @@
     "got_it": "Verstan",
     "connection_failed": "Verbindung feelgeschloen",
     "could_not_connect_to_server": "Verbindung zum Server feelgeschloen. Wgl. URL an Netzwierkverbindung préiwen.",
+    "https_answered_http_not_tried": "Dës Adress huet iwwer https geäntwert, awer net als Jellyfin-Server. Iwwerpréif d'Adress an deng benotzerdefinéiert Headeren. Wann däi Server nëmmen http benotzt, da schreif http:// virun d'Adress: Deng benotzerdefinéiert Headere ginn dann onverschlësselt geschéckt.",
     "an_unexpected_error_occurred": "En onerwaarte Feeler ass opgetrueden.",
     "change_server": "Server wiesselen",
+    "server_changed": "Et gouf en anere Server ausgewielt, ier dës Umeldung fäerdeg war. Mell dech nach eng Kéier un.",
     "invalid_username_or_password": "Ongëltege Benotzernumm oder Passwuert",
     "user_does_not_have_permission_to_log_in": "Benotzer huet keng Berechtegung sech unzemellen",
     "server_is_taking_too_long_to_respond_try_again_later": "Server benéidegt aktuell ze laang fir z'äntwerten. Wgl. méi spéit erëm probéieren",
@@ -82,6 +85,7 @@
     "enter_pin": "PIN aginn",
     "enter_pin_for": "PIN fir {{username}} aginn",
     "enter_4_digits": "4 Zifferen aginn",
+    "digits_entered": "{{count}} vun {{total}} Zifferen aginn",
     "invalid_pin": "Ongëlteg PIN",
     "setup_pin": "PIN festleeën",
     "confirm_pin": "PIN bestätegen",
@@ -153,6 +157,23 @@
       },
       "playback_controls": {
         "title": "Ofspillung & Steierung"
+      },
+      "remote_quality": {
+        "title": "Qualitéit op aneren Apparater",
+        "description": "D'Qualitéit, mat där en Empfänger ofspillt. D'Qualitéit, déi s du op der Säit vun engem Element auswiels, gëllt nëmme fir dësen Apparat.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Selwecht wéi Chromecast",
+        "chromecast_stick_auto": "Op engem Chromecast-Stick geet Auto net méi héich wéi {{bitrate}}: De Stick bleift bei de méi schwéiere Streamen hänken, déi de Server him onkonvertéiert géif schécken.",
+        "forget": "Dësen Apparat vergiessen"
+      },
+      "cast_receiver": {
+        "title": "Cast-Empfänger",
+        "version": "Versioun",
+        "stable": "Stabil",
+        "beta": "Beta",
+        "beta_warning": "D'Beta kritt all Ännerung als éischt a ka Feeler hunn.",
+        "applies_next_launch": "Gëllt, wann s du Streamyfin déi nächst Kéier opméchs.",
+        "ends_cast_in_progress": "Eng Ännerung stoppt de Cast, dee grad leeft."
       },
       "audio_subtitles": {
         "title": "Audio & Ënnertitel"
@@ -252,7 +273,9 @@
         "mpv_note": "MPV gëtt op der Televisioun aktuell keng HDR-Medataten un den Display weider, dofir gëtt HDR10/HDR10+-Inhalt op SDR erofgerechent. Wiessel zu ExoPlayer fir eng HDR-Ausgab.",
         "native_tv": "Native Player (experimentell)",
         "native_tv_note": "Verwenn den neien, vollstänneg nativen Apple-TV-Player. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen.",
-        "native_android_tv_note": "Verwenn den neien, vollstänneg nativen Android-TV-Player mat der selwechter MPV- oder ExoPlayer-Engine, déi s du uewen ausgewielt hues. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen."
+        "native_android_tv_note": "Verwenn den neien, vollstänneg nativen Android-TV-Player mat der selwechter MPV- oder ExoPlayer-Engine, déi s du uewen ausgewielt hues. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen.",
+        "match_refresh_rate": "Bildfrequenz vum Bildschierm upassen",
+        "match_refresh_rate_note": "Stellt d'TV op eng Frequenz, déi bei d'Bildrat vum Video passt, zum Beispill 50 Hz fir 25 fps, fir datt Beweegunge flësseg sinn an net ruckelen. De Bildschierm blénkt kuerz, wann d'Frequenz wiesselt. Nëmmen Android TV."
       },
       "buffer": {
         "title": "Puffer-Astellungen",
@@ -437,6 +460,9 @@
         "caching_description": "Späichert déi nächst Titelen aus der Schlaang am Viraus. Déi eelst ginn ewechgeholl, soubal déi maximal Gréisst erreecht ass.",
         "lookahead_enabled": "Look-Ahead-Caching aktivéieren",
         "lookahead_count": "Titel virun an den Cache lueden",
+        "lookahead_songs_one": "{{count}} Lidd",
+        "lookahead_songs_other": "{{count}} Lidder",
+        "lookahead_songs": "{{count}} Lidder",
         "max_cache_size": "Maximal Cache-Gréisst"
       },
       "plugins": {
@@ -557,6 +583,23 @@
       },
       "toasts": {
         "error_deleting_files": "Feeler beim Läsche vun Daten"
+      },
+      "quality": {
+        "title": "Qualitéit",
+        "description": "Auto moosst virun engem Stream d'Verbindung mam Server a freet een un, deen dra passt. Wärend der Ofspillung geet d'Qualitéit erof, wann de Stream hänke bleift, an erëm erop, soubal d'Verbindung et erlaabt. D'Astellungen ënner dem éischte Schalter leeë fest, wéi gemooss gëtt.",
+        "never_transcode_at_max": "Bei Max ni transkodéieren",
+        "never_transcode_at_max_hint": "Spillt den Originalfichier of. Verschidde Fichiere spillen eventuell net.",
+        "share": "Undeel vun der gemoossener Vitess",
+        "remeasure_after": "Nei moossen no",
+        "in_network_min": "Minimum am Netzwierk vum Server",
+        "in_network_min_none": "Keng",
+        "adapt": "Wärend der Ofspillung upassen",
+        "last_measure": "Auto streamt mat",
+        "last_measure_none": "Nach net gemooss",
+        "last_measure_failed": "Konnt net moossen: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, déi lescht Moossung ass feelgeschloen: {{cause}}",
+        "measure_now": "Elo moossen",
+        "measuring": "Moossen…"
       },
       "security": {
         "title": "Sécherheet",
@@ -681,6 +724,7 @@
       "something_went_wrong": "Eppes ass schifgelaf",
       "could_not_get_stream_url_from_jellyfin": "Konnt keng Stream-URL vu Jellyfin erhalen",
       "eta": "Nach {{eta}}",
+      "stalled": "Waart op Daten",
       "live_activity": {
         "downloading": "Gëtt erofgelueden",
         "completed": "Erofgelueden",
@@ -699,7 +743,6 @@
         "could_not_delete_download": "Download konnt net geläscht ginn",
         "download_completed": "Download ofgeschloss",
         "download_failed": "Download feelgeschloen",
-        "download_failed_for_item": "Download fir {{item}} feelgeschloen – {{error}}",
         "download_completed_for_item": "Download fir {{item}} ofgeschloss",
         "download_started_for_item": "Download fir {{item}} gestart",
         "failed_to_start_download": "Download konnt net gestart ginn",
@@ -709,6 +752,13 @@
         "could_not_get_download_url_for_item": "Download-URL fir {{itemName}} konnt net geluede ginn",
         "no_media_source_to_download": "Dëst Element konnt net erofgeluede ginn",
         "file_deleted": "{{item}} geläscht"
+      },
+      "failure": {
+        "conversion": "De Server konnt {{item}} net fir den Download konvertéieren. Probéier et erëm oder lued et a Max-Qualitéit erof.",
+        "refused": "De Server huet refuséiert, {{item}} ze schécken (HTTP {{status}}).",
+        "no_space": "Et ass net genuch fräi Späicherplaz op dësem Apparat fir {{item}}.",
+        "connection": "D'Verbindung mam Server ass beim Eroflueden ofgebrach: {{item}}.",
+        "other": "Beim Erofluede vun {{item}} ass eppes schifgaangen. D'Detailer stinn an de Protokoller vun der App."
       }
     }
   },
@@ -724,6 +774,9 @@
     "none": "Keng",
     "track": "Spuer",
     "original_audio": "Original",
+    "track_forced": "Forcéiert",
+    "track_default": "Standard",
+    "track_external": "Extern",
     "cancel": "Ofbriechen",
     "stop": "Stopp",
     "open_menu": "Menu opmaachen",
@@ -779,7 +832,14 @@
     "tmdb_studio": "TMDB-Studio",
     "tmdb_network": "TMDB-Sender",
     "tmdb_movie_streaming_services": "TMDB Film-Streamingdéngschter",
-    "tmdb_tv_streaming_services": "TMDB Serien-Streamingdéngschter"
+    "tmdb_tv_streaming_services": "TMDB Serien-Streamingdéngschter",
+    "library_sort": {
+      "Relevance": "Relevanz",
+      "Name": "Numm",
+      "CommunityRating": "Bewäertung",
+      "ProductionYear": "Joer",
+      "DateCreated": "Datum bäigesat"
+    }
   },
   "library": {
     "no_results": "Keng Resultater",
@@ -848,8 +908,8 @@
     "noData": "Elementer, déi s du als Favoritte markéiers, ginn hei ugewisen."
   },
   "custom_links": {
-    "no_links": "Keng Linken",
-    "could_not_open_link": "Link konnt net opgemaach ginn"
+    "could_not_open_link": "Link konnt net opgemaach ginn",
+    "load_failed": "Konnt d'Linken net lueden"
   },
   "player": {
     "live": "LIVE",
@@ -867,7 +927,8 @@
       "speed": "Vitess",
       "playback_options": "Ofspilloptiounen",
       "show_technical_info": "Technesch Info uweisen",
-      "hide_technical_info": "Technesch Info verstoppen"
+      "hide_technical_info": "Technesch Info verstoppen",
+      "subtitle_burned_in": "{{subtitle}} (agebrannt)"
     },
     "technical_info": {
       "video": "Video:",
@@ -881,6 +942,13 @@
       "transcode_progress": "Transkodéiert: {{percent}}%",
       "transcode_speed": "Transkodéiervitess: {{fps}} fps",
       "transcode_hardware": "Hardwarebeschleunegung: {{type}}",
+      "play_method": "Ofspillmethod",
+      "container": "Container",
+      "video_codec": "Video-Codec",
+      "audio_codec": "Audio-Codec",
+      "stream_bitrate": "Bitrate",
+      "resolution": "Opléisung",
+      "transcode_reasons": "Grënn fir d'Transkodéierung",
       "loading": "Lued …"
     },
     "mpv_player_title": "MPV-Player",
@@ -891,14 +959,22 @@
     "error": "Feeler",
     "failed_to_get_stream_url": "Feeler beim Opruffe vun der Stream-URL",
     "unsupported_item_type": "Streamyfin kann dësen Typ Element net ofspillen",
+    "no_playable_source": "Keng ofspillbar Quell fir dëst Element",
     "an_error_occurred_while_playing_the_video": "E Feeler ass beim Ofspille vum Video opgetrueden. Protokoller an den Astellungen iwwerpréiwen.",
     "client_error": "Clientfeeler",
     "could_not_create_stream_for_chromecast": "Konnt kee Stream fir Chromecast kreéieren",
     "chromecast_playback_failed": "Chromecast konnt dëse Stream net ofspillen",
-    "chromecast_server_unreachable": "Chromecast konnt däi Jellyfin-Server net erreechen",
+    "chromecast_playback_request_failed": "D'Ofspillufro vum Chromecast un däi Jellyfin-Server ass feelgeschloen",
     "chromecast_did_not_start": "De Chromecast huet net ugefaangen ofzespillen. Kuck, datt e däi Jellyfin-Server erreeche kann.",
+    "remote_did_not_start": "De Chromecast huet net ugefaangen ofzespillen. Verbann dech nei mat him oder kuck, datt en däi Jellyfin-Server erreeche kann.",
+    "play_on": "Op {{name}} ofspillen",
+    "connecting_to": "Mat {{name}} verbannen…",
+    "play_here": "Op dësem Apparat ofspillen",
+    "download_plays_here": "Downloade spillen op dësem Apparat",
     "message_from_server": "Noriicht vum Server: {{message}}",
+    "untitled_message_from_server": "Noriicht vum Server",
     "next_episode": "Nächst Episod",
+    "previous_episode": "Vireg Episod",
     "up_next": "Als Nächst",
     "continue_watching": "Weiderkucken",
     "go_back": "Zeréck",
@@ -906,10 +982,14 @@
     "downloaded_file_message": "Erofgeludene Fichier ofspillen?",
     "downloaded_file_yes": "Jo",
     "downloaded_file_no": "Nee",
+    "play_downloaded_file": "Erofgeluedene Fichier ofspillen",
+    "stream_file": "Stream-Fichier",
     "downloaded_file_cancel": "Ofbriechen",
     "swipe_down_settings": "Fir Astellungen no ënne wëschen",
     "ends_at": "Hält op ëm {{time}}",
     "zoom_to_fill": "Ecran fëllen",
+    "picture_in_picture": "Bild-a-Bild",
+    "playing_on_external_display": "Gëtt um externe Bildschierm ofgespillt",
     "subtitle_sync": "Ënnertitel-Synchronisatioun",
     "audio_sync": "Audio-Synchronisatioun",
     "volume_boost": "Lautstäerkt-Boost",
@@ -964,13 +1044,14 @@
     "cast_and_crew": "Besetzung a Crew",
     "series": "Serien",
     "seasons": "Staffelen",
-    "season": "Staffel",
+    "episode_number": "Episod {{episode_number}}",
     "from_this_series": "Aus dëser Serie",
     "more_from_this_season": "Méi aus dëser Staffel",
     "view_series": "Serie weisen",
     "view_season": "Staffel weisen",
     "select_season": "Staffel auswielen",
     "no_episodes_for_this_season": "Keng Episode fir dës Staffel",
+    "episodes_load_failed": "Konnt d'Episoden net lueden.",
     "missing": "Feelt",
     "not_yet_aired": "Nach net iwwerdroen",
     "overview": "Iwwerbléck",
@@ -982,6 +1063,7 @@
     "more_details": "Méi Detailer",
     "media_options": "Medienoptiounen",
     "quality": "Qualitéit",
+    "quality_auto": "Auto",
     "audio": "Audio",
     "subtitles": {
       "label": "Ënnertitel",
@@ -1128,6 +1210,7 @@
     "advanced": "Erweidert",
     "request_as": "Ufroen als",
     "tags": "Tags",
+    "no_tags": "Keng Tags",
     "quality_profile": "Qualitéitsprofil",
     "root_folder": "Stammdossier",
     "season_all": "Staffelen (all)",
@@ -1207,8 +1290,52 @@
   "accessibility": {
     "play_button": "Ofspill-Knäppchen",
     "play_hint": "Tipp, fir d'Medien ofzespillen",
+    "cast_button": "Cast-Knäppchen",
+    "cast_connected": "Verbonnen",
+    "cast_not_connected": "Net verbonnen",
+    "playback_position": "Ofspillpositioun",
     "toggle_orientation": "Ecransausriichtung wiesselen",
     "toggle_orientation_hint": "Wiesselt d'Ecransausriichtung tëschent Héichformat a Quierformat"
+  },
+  "cast": {
+    "output": {
+      "title": "Spillen op",
+      "this_phone": "Dësen Telefon",
+      "this_tablet": "Dësen Tablet",
+      "this_iphone": "Dësen iPhone",
+      "this_ipad": "Dësen iPad",
+      "playing": "Gëtt ofgespillt",
+      "continue_here": "Hei weiderspillen",
+      "continue_here_failed": "Dëse Video konnt hei net weiderspillen, dofir leeft en um Empfänger weider.",
+      "continue_here_stopped": "Dëse Video gouf um Empfänger gestoppt, konnt awer hei net weiderspillen.",
+      "switch_failed_going_back": "De Wiessel op dës TV huet net geklappt, d'Ofspillung geet zréck op {{name}}.",
+      "receiver_failed_title": "Ofspillung op {{name}} gestoppt",
+      "receiver_failed": "{{title}} konnt do net ofgespillt ginn.",
+      "receiver_failed_play_here": "Du kanns et hei vun der Plaz un ofspillen, wou et gestoppt huet.",
+      "cast_caption": "Chromecast",
+      "searching": "Sicht no Apparater",
+      "no_devices": "Keng Apparater fonnt",
+      "play_services_missing": "Fir ze casten, brauchs du d'Google Play-Servicer",
+      "play_services_update": "Fir ze casten, mussen d'Google Play-Servicer aktualiséiert ginn",
+      "play_services_action": "Eroflueden",
+      "connecting": "Verbannen",
+      "connected": "Chromecast, verbonnen",
+      "reconnecting": "Erëm verbannen",
+      "change": "Änneren",
+      "mute": "Stommen",
+      "unmute": "Entstommen",
+      "volume": "Volumen",
+      "remote": "Fernbedéngung",
+      "remote_player_busy": "D'Fernbedéngung kann net opgoen, soulaang en anere Player op ass.",
+      "remote_nothing_playing": "Op {{name}} gëtt näischt ofgespillt.",
+      "disconnect": "Trennen",
+      "device_gone": "Dësen Apparat ass net méi am Netzwierk",
+      "receiver_unavailable": "De Streamyfin-Empfänger konnt op dësem Apparat net starten",
+      "network": "D'Verbindung mat dësem Apparat ass ofgebrach",
+      "failed": "D'Verbindung ass feelgeschloen",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Bei Videoen nëmmen den Toun. Fir d'Bild benotz Screen Mirroring."
+    }
   },
   "not_found": {
     "title": "Dës Säit existéiert net.",
@@ -1220,7 +1347,11 @@
     "library": "Bibliothéik",
     "custom_links": "Linken",
     "favorites": "Favoritten",
-    "settings": "Astellungen"
+    "settings": "Astellungen",
+    "more": "Méi"
+  },
+  "more": {
+    "your_media": "Deng Medien"
   },
   "music": {
     "title": "Musek",
@@ -1228,6 +1359,7 @@
     "queue_empty": "Schlaang ass eidel",
     "playing_from_queue": "Ofspillung aus der Schlaang",
     "up_next": "Als Nächst",
+    "next_track": "Nächsten Titel",
     "now_playing": "Gëtt ofgespillt",
     "missing_library_id": "Museksbibliothéiks-ID feelt.",
     "tabs": {
@@ -1242,6 +1374,7 @@
     "frequently_played": "Oft gelauschtert",
     "top_tracks": "Top-Titelen",
     "play": "Ofspillen",
+    "pause": "Pauséieren",
     "shuffle": "Mëschen",
     "play_top_tracks": "Top-Tracks ofspillen",
     "no_suggestions": "Keng Virschléi disponibel",
@@ -1283,6 +1416,7 @@
       "failed_to_remove": "Feeler beim Ewechhuelen aus der Playlist",
       "failed_to_create": "Feeler beim Kreéiere vun der Playlist",
       "delete_playlist": "Playlist läschen",
+      "playlist_options": "Playlist-Optiounen",
       "delete_confirm": "Bass du sécher, datt s du „{{name}}“ läsche wëlls? Dat kann net réckgängeg gemaach ginn.",
       "deleted": "Playlist geläscht",
       "failed_to_delete": "Feeler beim Läsche vun der Playlist"
@@ -1291,6 +1425,108 @@
       "title": "Zortéieren no",
       "alphabetical": "Alphabetesch",
       "date_created": "Kreéierungsdatum"
+    }
+  },
+  "audiobooks": {
+    "title": "Hörbicher",
+    "tabs": {
+      "listen_now": "Elo lauschteren",
+      "books": "Bicher",
+      "authors": "Auteuren"
+    },
+    "continue_listening": "Weiderlauschteren",
+    "recently_added": "Kierzlech bäigesat",
+    "downloaded": "Erofgelueden",
+    "no_books": "Keng Hörbicher an dëser Bibliothéik",
+    "no_downloaded_books": "Keng erofgelueden Hörbicher. Lued e Buch erof, fir offline ze lauschteren.",
+    "no_authors": "Keng Auteure fonnt. D'Auteure kommen aus dem Albumkënschtler-Tag vun de Fichieren.",
+    "failed_to_load_library": "Konnt d'Bibliothéik net lueden",
+    "failed_to_load": "Konnt dëst Buch net lueden",
+    "not_downloaded": "Dëst Buch ass net erofgelueden",
+    "book_not_found": "Buch net fonnt",
+    "search_placeholder": "Titel, Auteur oder Narrateur sichen",
+    "sort": {
+      "title": "Zortéieren no",
+      "by_title": "Titel",
+      "by_author": "Auteur",
+      "by_added": "Kierzlech bäigesat",
+      "by_listened": "Kierzlech gelauschtert"
+    },
+    "filter": {
+      "title": "Uweisen",
+      "all": "All Bicher",
+      "unstarted": "Net ugefaangen",
+      "started": "Ugefaangen",
+      "finished": "Fäerdeg"
+    },
+    "book_count": "{{count}} Bicher",
+    "book_count_one": "{{count}} Buch",
+    "book_count_other": "{{count}} Bicher",
+    "chapter_count": "{{count}} Kapitel",
+    "chapter_count_one": "{{count}} Kapitel",
+    "chapter_count_other": "{{count}} Kapitel",
+    "chapter_of": "{{current}} vun {{total}}",
+    "length_hours": "{{hours}} St. {{minutes}} Min.",
+    "length_minutes": "{{minutes}} Min.",
+    "time_left_hours": "Nach {{hours}} St. {{minutes}} Min.",
+    "time_left_minutes": "Nach {{minutes}} Min.",
+    "book_left_percent": "{{left}} · {{percent}}%",
+    "read_by": "Gelies vun {{names}}",
+    "play": "Ofspillen",
+    "pause": "Pauséieren",
+    "resume": "Weiderspillen",
+    "listen_again": "Erëm lauschteren",
+    "play_from_start": "Vun Ufank un ofspillen",
+    "finished": "Fäerdeg",
+    "mark_finished": "Als fäerdeg markéieren",
+    "mark_unfinished": "Als net fäerdeg markéieren",
+    "download": "Eroflueden",
+    "cancel_download": "Download ofbriechen",
+    "delete_download": "Download läschen",
+    "download_unavailable": "Verschidden Deeler kënnen nëmme mat Transkodéierung gestreamt ginn a goufen net erofgelueden",
+    "go_to_author": "Bei den Auteur goen",
+    "more": "Méi",
+    "less": "Manner",
+    "now_playing": "Gëtt ofgespillt",
+    "nothing_playing": "Kee Buch gëtt ofgespillt",
+    "up_next": "Als Nächst",
+    "queue_empty": "Keng Bicher an der Schlaang. Setz eent iwwer säi Menü bäi.",
+    "previous_chapter": "Viregt Kapitel",
+    "next_chapter": "Nächst Kapitel",
+    "skip_back_seconds": "{{seconds}} Sekonnen zréck",
+    "skip_forward_seconds": "{{seconds}} Sekonne vir",
+    "output": "Ausgab",
+    "bookmark": "Lieszeechen",
+    "bookmarks": "Lieszeechen",
+    "add_bookmark": "Hei e Lieszeechen drasetzen",
+    "bookmark_added": "Lieszeeche bei {{time}} bäigesat",
+    "no_bookmarks": "Nach keng Lieszeechen",
+    "sleep": {
+      "title": "Schlofen",
+      "off": "Aus",
+      "minutes": "{{count}} Minutten",
+      "minutes_one": "{{count}} Minutt",
+      "minutes_other": "{{count}} Minutten",
+      "end_of_chapter": "Enn vum Kapitel",
+      "chapter_short": "Kapitel"
+    },
+    "settings": {
+      "playback_title": "Ofspillung",
+      "playback_description": "D'Sprangknäppercher bestëmmen och, ëm wéi vill um Spärbildschierm a mat de Kopfhörer gespronge gëtt.",
+      "skip_back": "Zréck sprangen",
+      "skip_forward": "No vir sprangen",
+      "seconds": "{{count}} Sekonnen",
+      "seconds_one": "{{count}} Sekonn",
+      "seconds_other": "{{count}} Sekonnen",
+      "auto_rewind": "Beim Weiderspillen zréckspullen",
+      "auto_rewind_hint": "Geet no enger Paus e puer Sekonnen zréck, a méi wäit no enger laanger Paus.",
+      "storage_title": "Downloaden a Cache",
+      "storage_description": "Den nächsten Deel vun engem Buch aus méi Fichiere gëtt am Viraus an den Audio-Cache gelueden, dee mat der Musek gedeelt gëtt.",
+      "cache_next_part": "Nächsten Deel tëschespäicheren",
+      "delete_downloads": "Erofgelueden Hörbicher läschen",
+      "delete_downloads_confirm": "All erofgelueden Hörbicher vun dësem Apparat läschen?",
+      "downloads_deleted": "Erofgelueden Hörbicher geläscht",
+      "delete_downloads_failed": "Verschidden erofgelueden Hörbicher konnten net geläscht ginn"
     }
   },
   "watchlists": {
@@ -1311,7 +1547,15 @@
     "is_public_label": "Ëffentlech Mierklëscht",
     "is_public_description": "Aneren erlaben dës Mierklëscht ze gesinn",
     "allowed_type_label": "Inhaltstyp",
+    "all_types": "All Typen",
+    "movies_only": "Just Filmer",
+    "series_only": "Just Serien",
+    "episodes_only": "Just Episoden",
     "sort_order_label": "Standard-Zortéierreiefolleg",
+    "sort_custom": "Eege Reiefolleg",
+    "sort_name": "Numm",
+    "sort_date_added": "Datum bäigesat",
+    "sort_release_date": "Verëffentlechungsdatum",
     "empty_title": "Keng Mierklëschten",
     "empty_description": "Kreéier eng Mierklëscht, fir alles ze sammelen, wat s du der ukucke wëlls",
     "empty_watchlist": "Dës Mierklëscht ass eidel",
@@ -1319,12 +1563,15 @@
     "not_configured_title": "Streamystats net konfiguréiert",
     "not_configured_description": "Streamystats an den Astellunge konfiguréieren, fir Mierklëschten ze benotzen",
     "go_to_settings": "Géi an d'Astellungen",
+    "load_failed_title": "Konnt deng Mierklëschten net lueden",
+    "load_failed_description": "De Streamystats-Server konnt net erreecht ginn oder huet mat engem Feeler geäntwert. Probéier et erëm.",
     "add_to_watchlist": "Op d'Mierklëscht setzen",
     "remove_from_watchlist": "Vu Mierklëscht ewechhuelen",
     "select_watchlist": "Mierklëscht auswielen",
     "create_new": "Nei Mierklëscht kreéieren",
-    "item": "Element",
-    "items": "Elementer",
+    "item_count_one": "{{count}} Element",
+    "item_count_other": "{{count}} Elementer",
+    "item_count": "{{count}} Elementer",
     "public": "Ëffentlech",
     "private": "Privat",
     "you": "Du",
@@ -1336,7 +1583,21 @@
     "remove_item_message": "„{{name}}“ vun dëser Mierklëscht ewechhuelen?",
     "loading": "Lued Mierklëschten …",
     "no_compatible_watchlists": "Keng kompatibel Mierklëschten",
-    "create_one_first": "Kreéier eng Mierklëscht, déi dësen Inhaltstyp akzeptéiert"
+    "create_one_first": "Kreéier eng Mierklëscht, déi dësen Inhaltstyp akzeptéiert",
+    "toasts": {
+      "created": "Mierklëscht kreéiert",
+      "updated": "Mierklëscht aktualiséiert",
+      "deleted": "Mierklëscht geläscht",
+      "added_to": "Op {{name}} bäigesat",
+      "added": "Op d'Mierklëscht bäigesat",
+      "removed_from": "Aus {{name}} ewechgeholl",
+      "removed": "Aus der Mierklëscht ewechgeholl",
+      "create_failed": "Konnt d'Mierklëscht net kreéieren",
+      "update_failed": "Konnt d'Mierklëscht net späicheren",
+      "delete_failed": "Konnt d'Mierklëscht net läschen",
+      "add_failed": "Konnt et net op d'Mierklëscht bäisetzen",
+      "remove_failed": "Konnt et net aus der Mierklëscht ewechhuelen"
+    }
   },
   "playback_speed": {
     "title": "Ofspillvitess",
