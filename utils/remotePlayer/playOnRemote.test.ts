@@ -343,6 +343,27 @@ test("a refused send shows the failure", async () => {
   });
 });
 
+// The receiver negotiates with a profile of its own: the setting is this device's.
+test("never transcoding at Max changes nothing to a cast at Max", async () => {
+  const sent = async (neverTranscodeAtMax: boolean) => {
+    mockCast.loadCalls.length = 0;
+    store.set(settingsAtom, {
+      neverTranscodeAtMax,
+      remotePlaybackQuality: {
+        byKind: { cast: "Max" },
+        byTarget: {},
+        known: [],
+      },
+    });
+    await playOnRemote(deps(), play, livingRoom, fresh);
+    return [...mockCast.loadCalls];
+  };
+
+  const before = await sent(false);
+  expect(before).toHaveLength(1);
+  expect(await sent(true)).toEqual(before);
+});
+
 test("the envelope carries the bitrate cap of the remote quality setting", async () => {
   store.set(settingsAtom, {
     remotePlaybackQuality: {

@@ -9,7 +9,6 @@ import {
   getSessionApi,
   getShowApi,
 } from "@jellyfin/sdk/lib/utils/api";
-import { router } from "expo-router";
 import { useAtomValue, useStore } from "jotai";
 import type React from "react";
 import {
@@ -120,6 +119,7 @@ import {
 import {
   type BitrateRequest,
   bitrateLabel,
+  forcesOriginalFile,
   fromNativeQualityIndex,
 } from "@/utils/bitrate";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
@@ -129,12 +129,18 @@ import {
   currentPlayChoice,
   isLatestPlayChoice,
 } from "@/utils/cast/playTarget";
+import { openPlayerPage } from "@/utils/directPlayer/playerPage";
 import {
+  type AskedSeek,
+  askSeek,
   blockRemotePlayForDownload,
   canHandleRemoteCommand,
   canPlayRemotely,
+  remoteSkipOriginMs,
+  remoteSkipTargetMs,
 } from "@/utils/directPlayer/remoteCommands";
 import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
+import { episodeCode } from "@/utils/episodeLabel";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { detectBitrate, keepPlaybackRate } from "@/utils/jellyfin/bitrateTest";
 import {
@@ -152,12 +158,14 @@ import {
   getExternalSubtitleUrl,
   isImageBasedSubtitle,
   isPlayerAudioIndex,
+  listedSubtitleIndex,
   type PlayerAudioTrack,
   pickAutoSubtitleTrack,
   playerAudioRowIndex,
   resolveAudioSwitch,
   type SubtitleSelectablePlayer,
   serverAudioIndex,
+  sourceListingSubtitle,
   withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeErrorLog, writeToLog } from "@/utils/log";
@@ -175,10 +183,7 @@ import {
   fetchExternalSubtitle,
 } from "@/utils/nativePlayer/externalSubtitles";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
-import {
-  type PlayRequest,
-  toDirectPlayerQuery,
-} from "@/utils/nativePlayer/playRequest";
+import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import {
   handOffToRemote,
   mayHandOff,
@@ -308,9 +313,9 @@ interface NativeSession extends NativePlayerSessionSeed {
    * A session torn down before it committed never took the player, so a stop
    * for it would describe a playback the server never saw start and
    * overwrite the item's resume position with wherever the outgoing stream
-   * was. Not derived from awaitingLoad: on both platforms present() and
-   * load() resolve before onLoad, so every swap passes through a committed
-   * but still loading moment.
+   * was. Not derived from awaitingLoad: on Android present() and load()
+   * resolve before onLoad, so every swap passes through a committed but
+   * still loading moment. On iOS onLoad comes first.
    */
   committed: boolean;
   pendingPresentation?: Promise<void>;
@@ -401,9 +406,14 @@ interface NativePlayerContextValue {
   ) => Promise<boolean>;
   /**
    * Brings back a player whose screen closed for picture in picture, where it
-   * is: with an item, only the one it plays. False with nothing to bring back.
+   * is, if it plays this item. False with nothing to bring back.
+   * `whenLoaded`: the viewer started the item in their SyncPlay group, which
+   * may not have launched it yet: the player comes back once it plays it.
    */
-  returnToPlayer: (itemId?: string) => boolean;
+  returnToPlayer: (
+    itemId: string | undefined,
+    options?: { whenLoaded?: boolean },
+  ) => boolean;
   /** Closes a player whose screen closed for picture in picture, and only that one. */
   closePictureInPicture: () => Promise<void>;
   isActive: boolean;
@@ -515,6 +525,7 @@ const adaptiveAutoFor = (
     });
   adaptive.startStream({
     now: Date.now(),
+    playMethod: seed.playMethod,
     cap: seed.maxStreamingBitrate,
     streamBitrate: streamBitrateOf(seed.playMethod, seed.stream.mediaSource),
     mediaBitrate: seed.stream.mediaSource.Bitrate ?? undefined,
@@ -559,9 +570,7 @@ const PlayCommandRouteFallback: React.FC<{
         if (!req) return;
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
-        router.push(
-          `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
-        );
+        openPlayerPage(req);
       }),
     [subscribe],
   );
@@ -705,6 +714,16 @@ const NativePlayerProviderInner: React.FC<{
   // iOS: the player's screen is closed while its video plays in the picture in
   // picture window, over the page it covered (onPlayerScreenChange).
   const screenAwayRef = useRef(false);
+  // The item returnToPlayer still waits for, to bring that screen back, and
+  // the last play request when it was asked for.
+  const returnForItemRef = useRef<{ itemId: string; token: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!syncPlay.enabled) returnForItemRef.current = null;
+  }, [syncPlay.enabled]);
+  // The last seek a remote client asked for, which the position follows later.
+  const askedSeekRef = useRef<AskedSeek | null>(null);
   // The orientation the player holds: the setting's, or its rotate button's.
   const playerOrientationRef =
     useRef<Settings["defaultVideoOrientation"]>(undefined);
@@ -891,7 +910,10 @@ const NativePlayerProviderInner: React.FC<{
       // Live selections so server-side session/resume state reflects
       // mid-playback track changes; 0 is valid, -1 means "off".
       AudioStreamIndex: serverAudioIndex(session.currentAudioIndex),
-      SubtitleStreamIndex: session.currentSubtitleIndex,
+      SubtitleStreamIndex: listedSubtitleIndex(
+        session.stream.mediaSource.MediaStreams,
+        session.currentSubtitleIndex,
+      ),
       MediaSourceId: session.mediaSourceId,
       PositionTicks: msToTicks(session.positionMs),
       IsPaused: !session.isPlaying,
@@ -912,7 +934,7 @@ const NativePlayerProviderInner: React.FC<{
   );
 
   const reportPlaybackStart = useCallback(
-    (session: NativeSession) => {
+    (session: NativeSession, startsPaused: boolean) => {
       const currentApi = apiRef.current;
       // Gate on connectivity, not on the offline flag: a downloaded item
       // played with the server reachable still reports (direct-player.tsx).
@@ -920,8 +942,12 @@ const NativePlayerProviderInner: React.FC<{
       const playbackStartInfo = {
         ...buildProgressInfo(session),
         // The stream just resolved; describe the session that is starting
-        // (autoplay) instead of "paused at 0:00".
-        IsPaused: syncRef.current.enabled,
+        // (as it was asked to play) instead of "paused at 0:00". On iOS it can
+        // play before this report, and be paused by then: nothing would
+        // correct the server afterwards.
+        IsPaused:
+          syncRef.current.enabled ||
+          (session.hasPlaybackStarted ? !session.isPlaying : startsPaused),
         PositionTicks: session.startTicks,
       };
       const playstate = getSessionApi(currentApi);
@@ -1111,7 +1137,11 @@ const NativePlayerProviderInner: React.FC<{
             subtitleIndex: session.currentSubtitleIndex,
             audioIndex: session.currentAudioIndex,
           },
-          source: session.stream.mediaSource,
+          source: sourceListingSubtitle(
+            session.item,
+            session.stream.mediaSource,
+            session.currentSubtitleIndex,
+          ),
           offline: session.offline,
         });
         void warmUpcomingSubtitles({
@@ -1122,6 +1152,11 @@ const NativePlayerProviderInner: React.FC<{
           audioStreamIndex: nextSettings.audioIndex,
           subtitleStreamIndex: nextSettings.subtitleIndex,
           maxStreamingBitrate: session.maxStreamingBitrate,
+          forceOriginal: forcesOriginalFile(
+            session.bitrateValue,
+            currentSettings,
+            next,
+          ),
           deviceProfile: generateDeviceProfile({
             player: getActivePlayerType(currentSettings),
             audioMode: currentSettings?.audioTranscodeMode,
@@ -1154,14 +1189,12 @@ const NativePlayerProviderInner: React.FC<{
           }),
         );
       const autoplayAllowed = autoplayWanted && !stillWatchingRequired;
-      const epNumber =
-        next.ParentIndexNumber !== undefined && next.IndexNumber !== undefined
-          ? `S${next.ParentIndexNumber}E${next.IndexNumber}`
-          : undefined;
       return {
         itemId: next.Id ?? "",
         title: next.Name ?? "",
-        subtitle: [next.SeriesName, epNumber].filter(Boolean).join(" · "),
+        subtitle: [next.SeriesName, episodeCode(next)]
+          .filter(Boolean)
+          .join(" · "),
         imageUrl:
           getItemImageUrl(apiRef.current, next, "primary", {
             width: 300,
@@ -1732,6 +1765,11 @@ const NativePlayerProviderInner: React.FC<{
             Platform.OS === "android"
               ? previous.pendingPresentation
               : undefined;
+          // Auto only asks for a stream while one plays: a pause since then is
+          // the viewer's, and the new stream would play over it.
+          if (options.byAuto && !previous.isPlaying) {
+            built.config.stream.autoplay = false;
+          }
           setSession(session);
           const load = loadNativePlayerStream(built.config);
           if (session.pendingPresentation) {
@@ -1766,6 +1804,7 @@ const NativePlayerProviderInner: React.FC<{
             lockOrientation(currentSettings.defaultVideoOrientation);
           }
           screenAwayRef.current = false;
+          returnForItemRef.current = null;
           setSession(session);
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
@@ -1854,8 +1893,17 @@ const NativePlayerProviderInner: React.FC<{
       if (!aliveRef.current || sessionRef.current !== session) return true;
       session.committed = true;
       setActiveSession({ item: session.item, offline: session.offline });
-      if (options.opensPlayer && screenAwayRef.current) void showNativePlayer();
-      reportPlaybackStart(session);
+      const wanted = returnForItemRef.current;
+      const awaited = !!wanted && wanted.itemId === session.item.Id;
+      // Another video the group asked for since takes the place of that one.
+      const supplanted =
+        !!wanted &&
+        token > wanted.token &&
+        session.item.Id !== previous?.item.Id;
+      if (awaited || supplanted) returnForItemRef.current = null;
+      if ((options.opensPlayer || awaited) && screenAwayRef.current)
+        void showNativePlayer();
+      reportPlaybackStart(session, !built.config.stream.autoplay);
       void pushSegments(session);
       void pushEpisodeList(session);
       // If the session's selected subtitle was not cached at config time, fetch
@@ -1928,13 +1976,22 @@ const NativePlayerProviderInner: React.FC<{
     [beginSession],
   );
 
-  const returnToPlayer = useCallback((itemId?: string) => {
-    const session = sessionRef.current;
-    if (!session || !screenAwayRef.current) return false;
-    if (itemId !== undefined && itemId !== session.item.Id) return false;
-    void showNativePlayer();
-    return true;
-  }, []);
+  const returnToPlayer = useCallback(
+    (itemId: string | undefined, options?: { whenLoaded?: boolean }) => {
+      const session = sessionRef.current;
+      if (!session || !screenAwayRef.current) return false;
+      if (itemId !== session.item.Id) {
+        if (options?.whenLoaded)
+          returnForItemRef.current = itemId
+            ? { itemId, token: playRequestTokenRef.current }
+            : null;
+        return false;
+      }
+      void showNativePlayer();
+      return true;
+    },
+    [],
+  );
 
   const closePictureInPicture = useCallback(async () => {
     if (!sessionRef.current || !screenAwayRef.current) return;
@@ -2024,7 +2081,11 @@ const NativePlayerProviderInner: React.FC<{
             subtitleIndex: session.currentSubtitleIndex,
             audioIndex: session.currentAudioIndex,
           },
-          source: session.stream.mediaSource,
+          source: sourceListingSubtitle(
+            session.item,
+            session.stream.mediaSource,
+            session.currentSubtitleIndex,
+          ),
           offline: session.offline,
         },
       );
@@ -2389,7 +2450,7 @@ const NativePlayerProviderInner: React.FC<{
       // than "off", exactly like the JS player does.
       const currentSubtitleIndex = session.localSubtitle?.active
         ? localSubtitleIndex(0)
-        : session.currentSubtitleIndex;
+        : listedSubtitleIndex(streams, session.currentSubtitleIndex);
 
       const audioStreams = streams.filter((s) => s.Type === "Audio");
       const audioLanguage = (
@@ -2411,6 +2472,7 @@ const NativePlayerProviderInner: React.FC<{
           subtitleStreams,
           currentSubtitleIndex,
         ),
+        pickedSubtitleIndex: session.currentSubtitleIndex,
         pick: () =>
           pickAutoSubtitleTrack({
             subtitleStreams,
@@ -2426,7 +2488,9 @@ const NativePlayerProviderInner: React.FC<{
       session.autoSubtitleWasMuted = isMuted;
 
       if (action.kind === "apply" || action.kind === "revert") {
-        const index = action.kind === "apply" ? action.index : SUBTITLES_OFF;
+        // A revert can give back a pick the source does not list: the player
+        // is told what of it shows.
+        const index = listedSubtitleIndex(streams, action.index);
         await handleSubtitleSelection(
           session,
           index,
@@ -2439,16 +2503,17 @@ const NativePlayerProviderInner: React.FC<{
         // the mute transition so foregrounding can retry it.
         if (
           current === session &&
-          current.currentSubtitleIndex === currentSubtitleIndex
+          listedSubtitleIndex(streams, current.currentSubtitleIndex) ===
+            currentSubtitleIndex
         ) {
           session.autoSubtitle = autoSubtitle;
           session.autoSubtitleWasMuted = autoSubtitleWasMuted;
-        } else if (
-          action.kind === "apply" &&
-          current.currentSubtitleIndex === index &&
-          AppState.currentState === "active"
-        ) {
-          void nativePlayerShowNotice(t("player.auto_subtitles_enabled"));
+        } else if (current.currentSubtitleIndex === index) {
+          if (action.kind === "revert") {
+            current.currentSubtitleIndex = action.index;
+          } else if (AppState.currentState === "active") {
+            void nativePlayerShowNotice(t("player.auto_subtitles_enabled"));
+          }
         }
       } else if (action.kind === "notice") {
         void nativePlayerShowNotice(
@@ -2533,10 +2598,20 @@ const NativePlayerProviderInner: React.FC<{
       session: NativeSession,
       result: SubtitleSearchResult,
     ): Promise<number | undefined> => {
+      const { mediaSource } = session.stream;
+      // A forced original leaves out the subtitles it cannot draw: the item's
+      // own version still lists them, and they are not new. Any other stream
+      // lists them all, and the item can be out of date.
+      const itemSource = session.forceOriginal
+        ? session.item.MediaSources?.find((s) => s.Id === mediaSource.Id)
+        : undefined;
       const before = new Set(
-        session.stream.mediaSource.MediaStreams?.filter(
-          (s) => s.Type === "Subtitle",
-        ).map((s) => s.Index),
+        [mediaSource, itemSource].flatMap(
+          (source) =>
+            source?.MediaStreams?.filter((s) => s.Type === "Subtitle").map(
+              (s) => s.Index,
+            ) ?? [],
+        ),
       );
       for (let attempt = 0; attempt < 8; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -2932,7 +3007,15 @@ const NativePlayerProviderInner: React.FC<{
           // attached here.
           void (async () => {
             const index = session.currentSubtitleIndex;
-            const result = await applySubtitleSelection(session, index);
+            // A pick the source does not list is off: the player is told so, or
+            // ExoPlayer shows a default text track of the file by itself.
+            const result = await applySubtitleSelection(
+              session,
+              listedSubtitleIndex(
+                session.stream.mediaSource.MediaStreams,
+                index,
+              ),
+            );
             if (
               result.kind !== "notFound" ||
               sessionRef.current !== session ||
@@ -3193,6 +3276,7 @@ const NativePlayerProviderInner: React.FC<{
       addNativePlayerListener("onPlayerScreenChange", ({ isShown }) => {
         if (!sessionRef.current) return;
         screenAwayRef.current = !isShown;
+        if (isShown) returnForItemRef.current = null;
         // The page turns freely while the player is away, and the player takes
         // its own orientation back with its screen.
         if (!isShown) void unlockOrientation();
@@ -3431,9 +3515,7 @@ const NativePlayerProviderInner: React.FC<{
             // Never stack the JS route under a still-presented native player.
             if (isNativePlayerPresented()) return;
             if (!canPlayRemotely()) return;
-            router.push(
-              `/(auth)/player/direct-player?${toDirectPlayerQuery(req)}` as any,
-            );
+            openPlayerPage(req);
           }
         })();
       }),
@@ -3458,6 +3540,31 @@ const NativePlayerProviderInner: React.FC<{
       // negotiating while the Stop closes the player it found.
       if (command === "Stop") ++playRequestTokenRef.current;
       if (!session) return;
+
+      // From here on a Seek: a group moves together, a channel stays put.
+      if (command === "Rewind" || command === "FastForward") {
+        const durationMs = ticksToMs(
+          getPlayingRunTimeTicks(session.item, session.stream.mediaSource),
+        );
+        const target = remoteSkipTargetMs(
+          command,
+          remoteSkipOriginMs(
+            askedSeekRef.current,
+            session,
+            session.positionMs,
+            durationMs,
+          ),
+          durationMs,
+          settingsRef.current,
+        );
+        handle("Seek", { SeekPositionTicks: msToTicks(target) });
+        return;
+      }
+      if (command === "Seek") {
+        const ticks = Number(args?.SeekPositionTicks);
+        if (Number.isFinite(ticks))
+          askedSeekRef.current = askSeek(session, ticksToMs(ticks));
+      }
 
       if (syncRef.current.enabled) {
         const sync = syncRef.current;

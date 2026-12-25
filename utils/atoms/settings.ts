@@ -120,6 +120,7 @@ export type HomeSection = {
   items?: HomeSectionItemResolver;
   nextUp?: HomeSectionNextUpResolver;
   latest?: HomeSectionLatestResolver;
+  upcoming?: HomeSectionUpcomingResolver;
   custom?: HomeSectionCustomEndpointResolver;
 };
 
@@ -139,6 +140,11 @@ export type HomeSectionCustomEndpointResolver = {
   endpoint: string;
   headers?: any;
   query?: any;
+};
+
+export type HomeSectionUpcomingResolver = {
+  parentId?: string;
+  limit?: number;
 };
 
 export type HomeSectionNextUpResolver = {
@@ -449,6 +455,8 @@ export type Settings = {
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
   defaultBitrate?: Bitrate;
+  /** Max asks for the original file, never a transcode; not for live TV, casts or downloads. */
+  neverTranscodeAtMax: boolean;
   /** The quality a receiver plays at; the item page's and the default one stay this device's. */
   remotePlaybackQuality: RemotePlaybackQuality;
   /** The Cast receiver the app launches; null is no choice, and the build's default applies. */
@@ -675,6 +683,7 @@ export const defaultValues: Settings = {
   streamyStatsPromotedWatchlists: false,
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
+  neverTranscodeAtMax: false,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
   // No choice: the build decides, and a build that moves its default carries the user along.
   castReceiverChannel: null,
@@ -1115,6 +1124,13 @@ export const effectiveSettingsAtom = atom<Settings>((get) =>
     normalizePluginValue,
   ),
 );
+
+/**
+ * How the app reads a value the plugin sends, for the settings rows: a free
+ * default is the value a row resets to. An alias, because the plugin's
+ * generator reads the function under its own name, where it stands.
+ */
+export const readPluginValue = normalizePluginValue;
 
 /**
  * The plugin's settings under the app's names, logged with their secrets
