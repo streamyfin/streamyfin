@@ -9,7 +9,7 @@ or {
       $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
     },
     JsTemplateChunkElement() as $literal where {
-      $literal <: r"^(?:rgb|hsl)a?\(.*$"
+      $literal <: r"^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*)$"
     }
   } where {
     register_diagnostic(span=$literal, message="Never write a color literal. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="error")
@@ -27,7 +27,10 @@ or {
     JsxAttribute(name=r"^(?:[A-Za-z]*Color|fill|stroke)$", initializer=$value) as $attribute where {
       $attribute <: not r"(?s)^(?:text|subtitle)Color=.*"
     },
-    JsxSelfClosingElement(name=$element, attributes=$attributes) where {
+    or {
+      JsxOpeningElement(name=$element, attributes=$attributes),
+      JsxSelfClosingElement(name=$element, attributes=$attributes)
+    } where {
       $element <: not r"^Button$",
       $attributes <: some JsxAttribute(name=r"^color$", initializer=$value)
     }

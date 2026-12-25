@@ -115,8 +115,7 @@ and a Tailwind color outside the palette. Tailwind has no other colors either: s
 class renders nothing. Colors that are data carry a `biome-ignore lint/plugin` comment
 with the reason, or sit in a file that `biome.json` leaves out of the rule.
 
-The rule does not see `color='white'` on an element that has children: our `Button` takes
-color names, and the rule cannot tell it from an icon there.
+The rule leaves `color` on our `Button` alone, because it takes names such as `purple`.
 
 ## When nothing fits
 

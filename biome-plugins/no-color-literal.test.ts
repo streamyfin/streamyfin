@@ -11,9 +11,13 @@ const FLAGGED = [
   '{ color: "white" }',
   '{ shadowColor: focused ? "gray" : Colors.black }',
   `\`rgba(255, 255, 255, \${alpha})\``,
+  "{ backgroundColor: `#fff` }",
+  `{ backgroundColor: \`#ffffff\${alpha}\` }`,
   "<Ionicons color='#fff' />",
   "<Ionicons color='white' />",
   '<Ionicons color={disabled ? "gray" : Colors.foreground} />',
+  "<Svg color='red'><Path /></Svg>",
+  '<Svg color={disabled ? "gray" : Colors.foreground}><Path /></Svg>',
   "<Image tintColor='black' />",
   "<Path fill='red' />",
   "<View className='bg-neutral-900' />",
@@ -40,6 +44,8 @@ const ALLOWED = [
   "<View className='rounded-lg border-2 text-xs' />",
   '"#hashtag is not a color"',
   '"/watch/#123-episode"',
+  "`#hashtag is not a color`",
+  `\`#\${index}\``,
 ];
 
 // One case per line, so a diagnostic's line number names its case.
