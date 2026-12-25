@@ -1,3 +1,4 @@
+import { atom, useAtomValue, useStore } from "jotai";
 import {
   type Ref,
   useEffect,
@@ -127,11 +128,19 @@ const AllWriters = ({ ref }: { readonly ref: Ref<AllResetWriters> }) => {
   return null;
 };
 
+/**
+ * True until the server has answered for the profile. Outside the row, which
+ * the user can leave and find again meanwhile.
+ */
+const resetAllPendingAtom = atom(false);
+
 /** "Reset all settings", under the Advanced section, behind a question. */
 export const ResetAllRow = () => {
   const { t } = useTranslation();
   const confirm = useConfirmDelete();
   const reset = useResetSettings();
+  const store = useStore();
+  const pending = useAtomValue(resetAllPendingAtom);
   const [asked, setAsked] = useState(false);
   const writers = useRef<AllResetWriters>(null);
 
@@ -147,13 +156,20 @@ export const ResetAllRow = () => {
       confirmLabel: t("library.filters.reset"),
       longMessage: true,
       onConfirm: async () => {
-        if (!writers.current) return;
-        const left = reset("all", writers.current);
-        writers.current.askAgain();
-        if (await left) {
-          toast.error(t("home.settings.reset.profile_left"));
-        } else {
-          toast.success(t("home.settings.reset.all_done"));
+        // Read at the press: two questions can be open. A second reset would
+        // find nothing left to send, and call done a write still refused.
+        if (!writers.current || store.get(resetAllPendingAtom)) return;
+        store.set(resetAllPendingAtom, true);
+        try {
+          const left = reset("all", writers.current);
+          writers.current.askAgain();
+          if (await left) {
+            toast.error(t("home.settings.reset.profile_left"));
+          } else {
+            toast.success(t("home.settings.reset.all_done"));
+          }
+        } finally {
+          store.set(resetAllPendingAtom, false);
         }
       },
     });
@@ -166,6 +182,7 @@ export const ResetAllRow = () => {
         title={t("home.settings.reset.all")}
         description={t("home.settings.reset.all_description")}
         destructive
+        disabled={pending}
         onPress={ask}
       />
       {asked ? <AllWriters ref={writers} /> : null}
