@@ -1410,8 +1410,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "switch"
@@ -3117,7 +3117,7 @@
       "notDeclaredReason": null,
       "secret": false,
       "onlyLocked": null,
-      "title": "Native player (experimental)",
+      "title": "Native player",
       "description": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
       "page": "video-player",
       "group": "player",
@@ -3848,8 +3848,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "text",
@@ -3890,8 +3890,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "text",
@@ -4964,7 +4964,10 @@
           "key": "subtitleBackground",
           "equals": true
         },
-        "visibleWhen": null
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
       },
       "internal": null,
       "scope": "deviceType"
