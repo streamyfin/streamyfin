@@ -513,7 +513,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     paddingTop: 64,
-    backgroundColor: "rgba(0,0,0,0.15)",
+    backgroundColor: Colors.black10,
   },
   subtitleScaleOverlay: {
     width: "50%",

@@ -10,7 +10,7 @@ import { Colors } from "@/constants/Colors";
  */
 export const HeaderGradient = () => (
   <LinearGradient
-    colors={[Colors.black, Colors.black80, "rgba(0,0,0,0)"]}
+    colors={[Colors.black, Colors.black80, "transparent"]}
     locations={[0, 0.7, 1]}
     style={StyleSheet.absoluteFill}
     pointerEvents='none'

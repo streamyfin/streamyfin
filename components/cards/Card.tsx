@@ -95,7 +95,7 @@ const CardComponent: React.FC<CardProps> = ({
           <>
             {/* Frosted band, faded in from nothing so the text stays readable. */}
             <LinearGradient
-              colors={["transparent", "rgba(0,0,0,0.85)"]}
+              colors={["transparent", Colors.black80]}
               pointerEvents='none'
               style={{
                 position: "absolute",

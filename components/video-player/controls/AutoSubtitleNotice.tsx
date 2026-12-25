@@ -76,7 +76,7 @@ export const AutoSubtitleNotice: FC<{
           style={{
             paddingHorizontal: 16,
             paddingVertical: 10,
-            backgroundColor: "rgba(0,0,0,0.75)",
+            backgroundColor: Colors.black80,
           }}
         >
           {label}

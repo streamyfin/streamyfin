@@ -260,7 +260,7 @@ export const TVHomeBackdrop = React.memo(
         </Animated.View>
         {/* Gradient overlays for readability */}
         <LinearGradient
-          colors={[Colors.black30, "rgba(0,0,0,0.7)", "rgba(0,0,0,0.95)"]}
+          colors={[Colors.black30, Colors.black80, Colors.black]}
           locations={[0, 0.4, 1]}
           style={{
             position: "absolute",

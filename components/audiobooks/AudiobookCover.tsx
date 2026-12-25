@@ -90,7 +90,7 @@ export const AudiobookCover: React.FC<Props> = ({
       )}
       <LinearGradient
         pointerEvents='none'
-        colors={["rgba(0,0,0,0.45)", "rgba(255,255,255,0.08)", "rgba(0,0,0,0)"]}
+        colors={[Colors.black50, "rgba(255,255,255,0.08)", "transparent"]}
         locations={[0, 0.6, 1]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 4,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: Colors.black60,
   },
   progressFill: {
     height: "100%",

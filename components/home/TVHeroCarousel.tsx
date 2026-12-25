@@ -547,7 +547,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
 
         {/* Gradient overlays */}
         <LinearGradient
-          colors={["transparent", Colors.black50, "rgba(0,0,0,0.95)"]}
+          colors={["transparent", Colors.black50, Colors.black]}
           locations={[0, 0.5, 1]}
           style={{
             position: "absolute",
@@ -558,7 +558,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           }}
         />
         <LinearGradient
-          colors={["rgba(0,0,0,0.4)", "transparent"]}
+          colors={[Colors.black50, "transparent"]}
           locations={[0, 1]}
           style={{
             position: "absolute",
@@ -570,7 +570,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
         />
         {/* Horizontal gradient for left side text contrast */}
         <LinearGradient
-          colors={["rgba(0,0,0,0.9)", Colors.black60, "transparent"]}
+          colors={[Colors.black, Colors.black60, "transparent"]}
           locations={[0, 0.5, 0.85]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}

@@ -114,7 +114,7 @@ export const TrickplayBubble: FC<TrickplayBubbleProps> = ({
             paddingHorizontal: 3,
             paddingVertical: 1,
             borderRadius: 3,
-            backgroundColor: "rgba(0,0,0,0.55)",
+            backgroundColor: Colors.black60,
             maxWidth: tileWidth - 8,
           }}
         >

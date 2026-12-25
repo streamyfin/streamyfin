@@ -1709,7 +1709,7 @@ const styles = StyleSheet.create({
   },
   darkOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
+    backgroundColor: Colors.black50,
   },
   focusStealingOverlay: {
     ...StyleSheet.absoluteFill,

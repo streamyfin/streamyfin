@@ -504,7 +504,7 @@ export const TVSeerrPage: React.FC = () => {
         )}
         {/* Bottom gradient */}
         <LinearGradient
-          colors={["transparent", "rgba(0,0,0,0.7)", "rgba(0,0,0,0.95)"]}
+          colors={["transparent", Colors.black80, Colors.black]}
           locations={[0, 0.5, 1]}
           style={{
             position: "absolute",
