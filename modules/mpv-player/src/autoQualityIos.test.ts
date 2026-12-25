@@ -23,6 +23,16 @@ describe("iOS technical info under Auto", () => {
       "Views/TechnicalInfoOverlay.swift",
       /if let autoQuality = viewModel\.autoQuality \{ entries\.append\(\(viewModel\.str\("quality", "Quality"\), autoQuality\)\) \}/,
     ],
+    [
+      "its bitrate is never cut, however narrow or full the panel",
+      "Views/TechnicalInfoOverlay.swift",
+      /let isAutoQuality = value == viewModel\.autoQuality\n[\s\S]*?\.lineLimit\(isAutoQuality \? nil : 2\)\n\s*\.fixedSize\(horizontal: false, vertical: isAutoQuality\)/,
+    ],
+    [
+      "a panel taller than the screen leaves the player's controls in place",
+      "Views/TechnicalInfoOverlay.swift",
+      /\.frame\(minHeight: 0, maxHeight: \.infinity, alignment: \.top\)\n\s*\.padding\(\.top, 56\)/,
+    ],
   ])("%s", (_, file, code) => {
     expect(source(file)).toMatch(code);
   });

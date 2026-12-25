@@ -13,6 +13,8 @@ struct TechnicalInfoLayer: View {
 				}
 				Spacer()
 			}
+			// Keeps the height offered: a panel taller than the screen would push the player's controls out of it.
+			.frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
 			.padding(.top, 56)
 			.padding(.leading, 24)
 		}
@@ -111,11 +113,14 @@ struct TechnicalInfoOverlay: View {
 	}
 
 	private func line(_ key: String, _ value: String) -> some View {
-		HStack(alignment: .top, spacing: 6) {
+		// Auto's line ends with its bitrate: it takes the lines it needs, even in a panel taller than the screen.
+		let isAutoQuality = value == viewModel.autoQuality
+		return HStack(alignment: .top, spacing: 6) {
 			Text(key + ":")
 				.foregroundStyle(.white.opacity(0.6))
 			Text(value)
-				.lineLimit(2)
+				.lineLimit(isAutoQuality ? nil : 2)
+				.fixedSize(horizontal: false, vertical: isAutoQuality)
 		}
 	}
 
