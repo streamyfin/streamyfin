@@ -227,11 +227,13 @@ struct DownloadQueue: Codable {
     return entries[known].id
   }
 
-  /// Takes over a transfer an earlier version of the app started, known by its number only.
+  /// Takes over a transfer an earlier version of the app started, known by its number only. One
+  /// already taken over is left alone.
   mutating func adopt(
     url: String, destinationPath: String?, metadata: DownloadActivityMetadata?, createdAt: Date,
     sessionTaskId: Int
   ) {
+    guard id(attempt: nil, sessionTaskId: sessionTaskId) == nil else { return }
     var entry = DownloadEntry(
       url: url, destinationPath: destinationPath, metadata: metadata, options: nil,
       needsAppHeaders: false, headers: nil, createdAt: createdAt)
