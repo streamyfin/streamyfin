@@ -7,6 +7,7 @@ import { DOWNLOAD_QUEUE_PAUSED_KEY } from "@/constants/Downloads";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { downloadAdditionalAssets } from "../additionalDownloads";
+import { engineResume } from "../engine/resume";
 import { canRetry, nextRecord, settleNetwork } from "../engine/transitions";
 import { deleteRecordFiles } from "../fileOperations";
 import { removePendingDownloadOf } from "../pendingDownloads";
@@ -31,14 +32,14 @@ import {
 } from "../store/wants";
 import type { DownloadedItem } from "../types";
 import { mediaFileName } from "../utils";
-import { type DoorContext, recordContext } from "./context";
+import { type DoorContext, isOfAccount, recordContext } from "./context";
 import { isTranscoded } from "./handOver";
 import {
   forgetKeptBytes,
   giveToNative,
   type HandOverOutcome,
-  isInQueue,
   pauseInNative,
+  queueFromItsEnd,
   stopInNative,
 } from "./nativeQueue";
 import { newTransfer } from "./newTransfer";
@@ -87,7 +88,10 @@ function cancelStarts(matches: (start: Start) => boolean): void {
 export const isQueuePaused = (): boolean =>
   storage.getBoolean(DOWNLOAD_QUEUE_PAUSED_KEY) === true;
 
-/** The failed download to go on from: only two originals of one version are the same bytes. */
+/**
+ * The download to go on from, failed or left by another account: only two originals of one version
+ * are the same bytes.
+ */
 function resumableFrom(
   record: DownloadRecord | undefined,
   mediaSource: MediaSourceInfo,
@@ -95,7 +99,7 @@ function resumableFrom(
   if (
     !record ||
     isFinished(record) ||
-    !canRetry(record) ||
+    (record.state === "failed" && !canRetry(record)) ||
     isTranscoded(record) ||
     mediaSource.TranscodingUrl
   ) {
@@ -113,7 +117,7 @@ function wantedFrom(
   { item, mediaSource, maxBitrate, ...input }: RequestDownloadInput,
   itemId: string,
   videoFileName: string,
-  { userId, api }: DoorContext,
+  { userId, serverId, serverUrl, api }: DoorContext,
   assets: Partial<DownloadedItem> = {},
 ): Wanted {
   const { record, request } = toRecord(
@@ -140,7 +144,8 @@ function wantedFrom(
     record: { ...record, state: "queued", lastError: undefined },
     request: {
       ...request,
-      serverId: item.ServerId ?? undefined,
+      serverId: item.ServerId ?? serverId,
+      serverUrl,
       userId: api ? userId : undefined,
       quality: {
         bitrate: maxBitrate.value,
@@ -151,8 +156,9 @@ function wantedFrom(
 }
 
 /**
- * Asks for a title. One already here, or on its way, only gains a request. Never throws: the
- * reason it could not start is in the answer.
+ * Asks for a title. One already here, or on its way, only gains a request. One that another account
+ * left in line becomes a title of this one, and starts. Never throws: the reason it could not start
+ * is in the answer.
  *
  * The files that go with the video are written first. Then the request, what native needs, and the
  * record last, so that a record always has the two others; native only hears of it after that.
@@ -178,7 +184,9 @@ export async function requestDownload(
   try {
     draft = wantedFrom(input, itemId, videoFileName, context);
     const known = getRecord(id);
-    if (known && known.state !== "failed") {
+    const isLeftByOther = (record: DownloadRecord) =>
+      !isFinished(record) && !isOfAccount(record, context);
+    if (known && known.state !== "failed" && !isLeftByOther(known)) {
       attachRequest(draft.request, [id]);
       return { outcome: "already" };
     }
@@ -187,7 +195,9 @@ export async function requestDownload(
       (other) =>
         other.itemId === itemId && other.id !== id && !isFinished(other),
     );
-    if (others.some(({ state }) => state !== "failed")) {
+    if (
+      others.some((other) => other.state !== "failed" && !isLeftByOther(other))
+    ) {
       return { outcome: "already" };
     }
     for (const other of others) cancelDownload(other.id);
@@ -197,10 +207,9 @@ export async function requestDownload(
     videoFileName =
       resumed?.files.find(({ role }) => role === "media")?.relativePath ??
       videoFileName;
-    if (known && !resumed) {
-      forgetKeptBytes(known);
-      deleteRecordFiles(known);
-    }
+    if (known && !resumed) forgetKeptBytes(known);
+    // Also without a record: a video that a cut removal left would be taken for the new one.
+    if (!resumed) deleteRecordFiles(known ?? draft.record);
 
     start = { recordId: id, requestId: draft.request.id, cancelled: false };
     starts.set(itemId, start);
@@ -240,7 +249,8 @@ export async function requestDownload(
     const isNewRequest = !isRequestSaved(request.id);
     try {
       putRequest(request);
-      putTransfer(id, transfer);
+      // Signed out meanwhile: the title waits for its account, without its address.
+      if (!context.signal?.aborted) putTransfer(id, transfer);
       putRecord(
         settleNetwork(
           {
@@ -249,13 +259,11 @@ export async function requestDownload(
             wantedBy: [
               ...new Set([...(known?.wantedBy ?? []), ...record.wantedBy]),
             ],
-            resume:
-              resumed &&
-              nextRecord(
-                resumed,
-                { type: "retried" },
-                recordContext(resumed, "unmetered"),
-              ).resume,
+            resume: resumed && {
+              keptBytes: engineResume(resumed).keptBytes,
+              reachedBytes: engineResume(resumed).keptBytes,
+              tries: 0,
+            },
             createdAt: known?.createdAt ?? record.createdAt,
           },
           recordContext(record, context.network),
@@ -391,15 +399,7 @@ function inTurn(work: () => Promise<void>): Promise<void> {
 export function pauseDownloads(): Promise<void> {
   return inTurn(async () => {
     storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
-    const queue = listRecords().filter(isInQueue);
-    // From the last to the first, and the running one at the end: native starts the next title as
-    // soon as the running one leaves.
-    const isRunning = ({ state }: DownloadRecord) => state === "running";
-    const order = [
-      ...queue.filter((record) => !isRunning(record)).reverse(),
-      ...queue.filter(isRunning),
-    ];
-    for (const { id } of order) {
+    for (const { id } of queueFromItsEnd()) {
       try {
         await pauseInNative(id);
       } catch (error) {

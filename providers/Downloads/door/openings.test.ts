@@ -230,7 +230,9 @@ describe("an opening of the app", () => {
     const onSettled = jest.fn();
     stop = watchOpenings(onSettled);
     await settle();
-    expect(getRecord(ID)).toBeUndefined();
+    // Carried over by the sign-out, for its account to go on with.
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(enqueued()).toEqual([]);
     expect(onSettled).not.toHaveBeenCalled();
   });
 
@@ -279,6 +281,8 @@ describe("the app is opened", () => {
 
   test("once the session is known, and again for another one", async () => {
     signOut();
+    // Without it, the launch is one of somebody who signed out.
+    storage.set("token", "token");
     leavePending();
     const asked = openings();
     watch();
@@ -296,9 +300,10 @@ describe("the app is opened", () => {
     await settle();
     expect(asked).toHaveBeenCalledTimes(1);
 
+    // Once to stop the downloads of the first, once for the opening.
     store.set(userAtom, { Id: "user-2" });
     await settle();
-    expect(asked).toHaveBeenCalledTimes(2);
+    expect(asked).toHaveBeenCalledTimes(3);
   });
 
   test("never on TV", async () => {

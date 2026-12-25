@@ -1,0 +1,117 @@
+import { Platform } from "react-native";
+import { LEGACY_PENDING_DOWNLOADS_KEY } from "@/constants/Downloads";
+import BackgroundDownloader from "@/modules/background-downloader";
+import { isUrlForBaseUrl } from "@/utils/customHeaders";
+import { writeErrorLog } from "@/utils/log";
+import { storage } from "@/utils/mmkv";
+import { getServerLocalConfig } from "@/utils/secureCredentials";
+import { isFinished } from "../store/downloadedItem";
+import { listRecords, putRequest } from "../store/store";
+import type { DownloadRequest } from "../store/types";
+import { carryOverPending } from "./carryPending";
+import { type DoorContext, requestsOf } from "./context";
+import { cancelDownload } from "./door";
+import {
+  isInQueue,
+  leaveNative,
+  queueFromItsEnd,
+  stopUnwanted,
+} from "./nativeQueue";
+import { deleteTransfer, getTransfer, listTransferIds } from "./transferStore";
+
+type Account = Pick<DoorContext, "userId" | "serverId" | "serverUrl">;
+
+let account = new AbortController();
+
+/** Aborted once the account signed in now has left. */
+export const accountSignal = (): AbortSignal => account.signal;
+
+/**
+ * Stops every transfer of the account that leaves, and drops from the device what says where they
+ * come from: addresses, tokens and the proxy's headers. The titles stay in line for its return.
+ */
+export async function stopDownloads(): Promise<void> {
+  account.abort();
+  account = new AbortController();
+  try {
+    // The titles of the previous version first: its list has their addresses too, and goes with
+    // them. When they cannot all be saved it stays, for the next launch.
+    carryOverPending({ api: null });
+    noteAccounts({});
+    storage.remove(LEGACY_PENDING_DOWNLOADS_KEY);
+  } catch (error) {
+    writeErrorLog("Could not drop the list of the previous version", error);
+  }
+  // All of them before the first wait: the app can be closed at any time after a sign-out.
+  for (const id of listTransferIds()) deleteTransfer(id);
+
+  const stopped = listRecords().filter(
+    (record) => !isInQueue(record) && !isFinished(record),
+  );
+  for (const { id } of [...queueFromItsEnd(), ...stopped]) {
+    try {
+      await leaveNative(id);
+    } catch (error) {
+      writeErrorLog("Could not note a download that waits", error);
+    }
+  }
+  // What a pause could not stop, or no record names. Not `cancelAllDownloads`: the music has no
+  // item id, and would wait for good for a track stopped without a word.
+  for (const transfer of await BackgroundDownloader.getActiveDownloads()) {
+    if (transfer.itemId) await stopUnwanted(transfer);
+  }
+}
+
+/** Whether an address is on this saved server, by the one it is saved under or its local one. */
+const isOnServer = (address: string, serverUrl = ""): boolean =>
+  isUrlForBaseUrl(address, serverUrl) ||
+  isUrlForBaseUrl(address, getServerLocalConfig(serverUrl)?.localUrl ?? "");
+
+/** The request with its server, and with the account signed in when it has none and is on it. */
+function withAccount(
+  request: DownloadRequest,
+  link: string | undefined,
+  { userId, serverId, serverUrl }: Account,
+): DownloadRequest {
+  if (request.userId && request.serverUrl) return request;
+  const address = request.serverUrl ?? link?.split("?")[0];
+  const isHere = address ? isOnServer(address, serverUrl) : !request.userId;
+  return {
+    ...request,
+    serverUrl: (isHere && serverUrl) || address,
+    ...(isHere && !request.userId && { userId, serverId }),
+  };
+}
+
+/**
+ * Notes who the titles carried over from an earlier version belong to: the first account to sign
+ * in on the server of their address. That address goes when its account leaves, so what it says of
+ * the server is noted first.
+ */
+export function noteAccounts(context: Account): void {
+  for (const record of listRecords()) {
+    if (isFinished(record)) continue;
+    const link = getTransfer(record.id)?.url;
+    for (const request of requestsOf(record)) {
+      const next = withAccount(request, link, context);
+      if (next !== request) putRequest(next);
+    }
+  }
+}
+
+/** Gives up what is not finished of a server the user removes. Finished titles stay. */
+export function cancelForServer(serverUrl: string): void {
+  if (Platform.isTV) return;
+  for (const record of listRecords()) {
+    const isThere = requestsOf(record).some(
+      (request) =>
+        request.serverUrl && isOnServer(request.serverUrl, serverUrl),
+    );
+    if (!isThere || isFinished(record)) continue;
+    try {
+      cancelDownload(record.id);
+    } catch (error) {
+      writeErrorLog("Could not remove a download of a removed server", error);
+    }
+  }
+}

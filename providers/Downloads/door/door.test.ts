@@ -46,7 +46,7 @@ import {
   resumeDownloads,
   retryDownload,
 } from "./door";
-import { getTransfer } from "./transferStore";
+import { deleteTransfer, getTransfer } from "./transferStore";
 
 jest.mock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
@@ -356,6 +356,130 @@ describe("asking for a title", () => {
     ).toMatchObject({ outcome: "failed" });
     expect(fakeFiles.remaining()).toEqual([]);
     expect(listRecords()).toEqual([]);
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  // A removed server is told by it, and its titles have no address once their account has left.
+  test("notes the account and the server it is asked for on", async () => {
+    await requestDownload(input(), { ...context, serverId: "server-1" });
+    expect(getRequest(REQUEST)).toMatchObject({
+      userId: "user-1",
+      serverId: "server-1",
+      serverUrl: SERVER,
+    });
+  });
+
+  // Signed out while the subtitles were being written: the title waits for its account like the
+  // others, and its address must not come back after the door dropped them all.
+  test("keeps the title and not its address when the account leaves meanwhile", async () => {
+    const account = new AbortController();
+    mockAssets.mockImplementation(async ({ mediaSource }) => {
+      account.abort();
+      return { updatedMediaSource: mediaSource };
+    });
+    await requestDownload(input(), { ...context, signal: account.signal });
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(getRequest(REQUEST)?.userId).toBe("user-1");
+    expect(getTransfer(ID)).toBeUndefined();
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  // The name is made of the item and the version: native not having the title at the next opening,
+  // the old file would be taken for the new download.
+  test("deletes a video that no title claims before it takes its name", async () => {
+    fakeFiles.add(`${DOCUMENTS}/film.src.mkv`);
+    let left: string[] = [];
+    mockAssets.mockImplementation(async ({ mediaSource }) => {
+      left = fakeFiles.remaining();
+      return { updatedMediaSource: mediaSource };
+    });
+    await requestDownload(input(), context);
+    expect(left).toEqual([]);
+    expect(enqueued()).toHaveLength(1);
+  });
+});
+
+describe("asking for a title another account left in line", () => {
+  /** As a sign-out leaves it: no address, and the bytes it had. */
+  const leftBy = (
+    account: Partial<ReturnType<typeof request>>,
+    overrides: Parameters<typeof given>[1] = {},
+  ) => {
+    given("queued", {
+      resume: { keptBytes: 512, reachedBytes: 512, tries: 2 },
+      ...overrides,
+    });
+    putRequest(request("film", account));
+    deleteTransfer(ID);
+    fakeFiles.add(`${DOCUMENTS}/film.src.mkv.part`);
+  };
+
+  test.each([
+    ["account", { userId: "user-2" }],
+    ["server", { serverId: "server-2" }],
+  ])(
+    "starts it for this one, from the bytes kept (another %s)",
+    async (_label, other) => {
+      leftBy(other);
+      const outcome = await requestDownload(input(), {
+        ...context,
+        serverId: "server-1",
+      });
+      expect(outcome).toEqual({ outcome: "started" });
+      expect(enqueued()).toEqual([
+        { url: urlOf("film"), path: FILE, keptBytes: 512 },
+      ]);
+      expect(getRequest(REQUEST)).toMatchObject({
+        userId: "user-1",
+        serverId: "server-1",
+      });
+      expect(getRecord(ID)?.resume).toEqual({
+        keptBytes: 512,
+        reachedBytes: 512,
+        tries: 0,
+      });
+      expect(fakeFiles.deleted()).toEqual([]);
+    },
+  );
+
+  test("starts one it had paused", async () => {
+    leftBy({ userId: "user-2" });
+    putRecord({ ...getRecord(ID)!, state: "paused" });
+    await requestDownload(input(), context);
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(enqueued()).toHaveLength(1);
+  });
+
+  test("starts from nothing what is not sent as it was", async () => {
+    leftBy({ userId: "user-2" });
+    await requestDownload(input({ mediaSource: conversion }), context);
+    expect(enqueued()).toEqual([
+      expect.objectContaining({
+        path: "/documents/film.src.mp4",
+        keptBytes: 0,
+      }),
+    ]);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  // One version of a title at a time is on its way, and a finished one is there for every account.
+  test("in another version takes its place", async () => {
+    leftBy({ userId: "user-2" });
+    const outcome = await requestDownload(
+      input({ mediaSource: { ...original, Id: "hd" } }),
+      context,
+    );
+    expect(outcome).toEqual({ outcome: "started" });
+    expect(listRecords().map(({ id }) => id)).toEqual(["film.hd"]);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  test("starts nothing when it is finished: it is here for everybody", async () => {
+    given("done");
+    putRequest(request("film", { userId: "user-2" }));
+    expect(await requestDownload(input(), context)).toEqual({
+      outcome: "already",
+    });
     expect(nativeDownloads.calls()).toEqual([]);
   });
 });

@@ -5,22 +5,22 @@ import BackgroundDownloader, {
 } from "@/modules/background-downloader";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
-import { cancelTransfer } from "../cancelledTransfers";
 import { missingNetwork } from "../engine/lanes";
 import { nextRecord } from "../engine/transitions";
-import { deleteUnclaimedVideo } from "../fileOperations";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { isLeftToCarryOver } from "./carryPending";
-import { type DoorContext, recordContext } from "./context";
+import { type DoorContext, isOfAccount, recordContext } from "./context";
 import { finishRemovals, isQueuePaused } from "./door";
 import { finishTransfer } from "./finishTransfer";
 import { isTransferOf, videoOf } from "./handOver";
 import {
   giveToNative,
   isInQueue,
+  leaveNative,
   noteFailure,
   pauseInNative,
+  stopUnwanted,
 } from "./nativeQueue";
 import { getTransfer, putTransfer } from "./transferStore";
 
@@ -32,6 +32,7 @@ export interface Settled {
 
 /** What is left to do in native once every record says where it is. */
 interface Remaining {
+  leave: string[];
   pause: string[];
   give: { id: string; isInNative: boolean }[];
 }
@@ -129,10 +130,11 @@ function settle(
   const { id, lastError } = record;
   const isPaused = record.state === "paused";
   if (!isInQueue(record) && !isPaused) return;
+  const isOurs = isOfAccount(record, context);
 
   // Its event may have been heard already, and the title be on its way to its next try.
   const isNews = failure && !(lastError && lastError.at >= failure.failedAt);
-  if (isNews && !isPaused) {
+  if (isOurs && isNews && !isPaused) {
     const next = noteFailure(
       record,
       failure.failure,
@@ -151,6 +153,14 @@ function settle(
     return;
   }
 
+  if (!isOurs) {
+    // Left there by a sign-out cut short, or by a version that let it go on.
+    const isStillThere =
+      native || getTransfer(id) || record.state === "running";
+    if (isStillThere) remaining.leave.push(id);
+    return;
+  }
+
   if (isPaused || isQueuePaused()) {
     // Else the app was closed before the pause got to this one.
     if (native || !isPaused) remaining.pause.push(id);
@@ -162,24 +172,6 @@ function settle(
   if (next !== record) putRecord(next);
   if (!native || lacksRequest(record, native, context)) {
     remaining.give.push({ id, isInNative: !!native });
-  }
-}
-
-/** Stops a transfer no record accounts for: its title was given up while native was away. */
-async function stopUnwanted({
-  taskId,
-  url,
-  destinationPath,
-}: ActiveDownload): Promise<void> {
-  if (taskId !== -1) {
-    cancelTransfer(taskId);
-  } else if (destinationPath) {
-    // Not by its address, which a title that is wanted can share and Android can fail to read.
-    await BackgroundDownloader.pauseDownloadTo(destinationPath);
-    BackgroundDownloader.forgetPausedDownload(destinationPath);
-    deleteUnclaimedVideo(destinationPath);
-  } else {
-    BackgroundDownloader.cancelQueuedDownload(url);
   }
 }
 
@@ -221,7 +213,7 @@ async function compareWithNative(
   finishRemovals();
 
   let settled: Settled = { finished: [], failed: [] };
-  const remaining: Remaining = { pause: [], give: [] };
+  const remaining: Remaining = { leave: [], pause: [], give: [] };
   for (const record of before) {
     if (!isUnchanged(record)) continue;
     await attempt(() =>
@@ -238,6 +230,9 @@ async function compareWithNative(
 
   for (const transfer of unwanted) {
     await attempt(() => isUnwanted(transfer) && stopUnwanted(transfer));
+  }
+  for (const id of remaining.leave.reverse()) {
+    await attempt(() => leaveNative(id));
   }
   // From the last to the first, as the whole queue is paused.
   for (const id of remaining.pause.reverse()) {
