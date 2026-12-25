@@ -7,7 +7,6 @@
     "invalid_url": "הזינו כתובת תקינה"
   },
   "login": {
-    "username_required": "נדרש שם משתמש",
     "error_title": "שגיאה",
     "login_title": "התחבר",
     "login_to_title": "התחבר אל",
@@ -18,6 +17,8 @@
     "password_placeholder": "סיסמה",
     "login_button": "התחבר",
     "quick_connect": "התחברות מהירה",
+    "login_with_browser": "התחבר עם SSO / מפתח גישה",
+    "browser_not_finished": "עדיין לא התחברת? המשך בדפדפן",
     "quick_connect_instructions": "הקלד את הקוד הזה במכשיר שכבר מחובר. תתחבר אוטומטית.",
     "tap_code_to_copy": "הקש על הקוד להעתקה",
     "code_copied": "הקוד הועתק",
@@ -25,8 +26,10 @@
     "got_it": "קיבלתי",
     "connection_failed": "ההתחברות נכשלה",
     "could_not_connect_to_server": "לא היה ניתן להתחבר לשרת. אנא בדוק את הקישור ואת חיבור הרשת שלך.",
+    "https_answered_http_not_tried": "כתובת זו הגיבה דרך https, אך לא כשרת Jellyfin. בדוק את הכתובת ואת הכותרות המותאמות אישית. אם השרת שלך משתמש רק ב-http, הקלד http://‎ לפני הכתובת: הכותרות המותאמות אישית יישלחו אז ללא הצפנה.",
     "an_unexpected_error_occurred": "קרתה שגיאה לא צפויה",
     "change_server": "החלף שרת",
+    "server_changed": "נבחר שרת אחר לפני שההתחברות הושלמה. התחבר שוב.",
     "invalid_username_or_password": "שם משתמש או סיסמה שגויים",
     "user_does_not_have_permission_to_log_in": "לחשבון זה אין גישה להתחבר",
     "server_is_taking_too_long_to_respond_try_again_later": "השרת לוקח יותר מדי זמן כדי להגיב, נסה שוב מאוחר יותר",
@@ -82,6 +85,7 @@
     "enter_pin": "הזינו קוד PIN",
     "enter_pin_for": "הזינו קוד PIN עבור {{username}}",
     "enter_4_digits": "הזינו 4 ספרות",
+    "digits_entered": "הוזנו {{count}} מתוך {{total}} ספרות",
     "invalid_pin": "קוד PIN שגוי",
     "setup_pin": "הגדרת PIN",
     "confirm_pin": "אישור קוד PIN",
@@ -128,7 +132,7 @@
       "features_description": "ל-Streamyfin יש הרבה תכונות והוא עובד עם תוכנות נוספות. תוכל למצוא אותן בתפריט ההגדרות:",
       "seerr_feature_description": "התחברות עם שרת Seerr כך שניתן לבקש סרטים ישירות מתוך האפליקציה.",
       "downloads_feature_title": "הורדות",
-      "downloads_feature_description": "הורדת סרטים וסדרות לצפייה במצב לא-מקוון. השתמשו בדרך ברירת המחדל או התקינו את הגרסה האופטימלית של השרת כדי להוריד ברקע.",
+      "downloads_feature_description": "הורדת סרטים וסדרות לצפייה במצב לא-מקוון.",
       "chromecast_feature_description": "הקרן סרטים וסדרות למכשרי הChromecast שברשותך.",
       "centralised_settings_plugin_title": "תוסף הגדרות מרוכז",
       "centralised_settings_plugin_description": "הגדר את ההגדרות באופן מרוכז בשרת ה-Jellyfin שלך. הגדרות הקליינט של כל משתמש מסונכרנות אוטומטית.",
@@ -153,6 +157,23 @@
       },
       "playback_controls": {
         "title": "ניגון ובקרה"
+      },
+      "remote_quality": {
+        "title": "איכות ניגון מרחוק",
+        "description": "האיכות שבה המקלט מנגן. האיכות שנבחרת בדף של פריט חלה על מכשיר זה בלבד.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "כמו ב-Chromecast",
+        "chromecast_stick_auto": "ב-Chromecast מסוג סטיק HDMI, מצב אוטומטי לא עולה על {{bitrate}}: הסטיק קופא בזרמים כבדים יותר, שהשרת היה שולח אליו ללא המרה.",
+        "forget": "שכח מכשיר זה"
+      },
+      "cast_receiver": {
+        "title": "מקלט Cast",
+        "version": "גרסה",
+        "stable": "יציבה",
+        "beta": "בטא",
+        "beta_warning": "גרסת הבטא מקבלת כל שינוי ראשונה ועלולה לא לפעול כראוי.",
+        "applies_next_launch": "ייכנס לתוקף בפתיחה הבאה של Streamyfin.",
+        "ends_cast_in_progress": "שינוי ההגדרה יסיים את השידור הנוכחי."
       },
       "audio_subtitles": {
         "title": "שמע וכתוביות"
@@ -252,7 +273,9 @@
         "mpv_note": "MPV בטלוויזיה אינו מעביר כרגע נתוני מטא של HDR למסך, ולכן תוכן HDR10/HDR10+ מומר (tone-mapped) ל-SDR. עבור ל-ExoPlayer לפלט HDR.",
         "native_tv": "נגן מקורי (ניסיוני)",
         "native_tv_note": "שימוש בנגן ה-Apple TV החדש והמקורי לחלוטין. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון.",
-        "native_android_tv_note": "שימוש בנגן ה-Android TV החדש והמקורי לחלוטין, עם אותו מנוע MPV או ExoPlayer שבחרתם למעלה. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון."
+        "native_android_tv_note": "שימוש בנגן ה-Android TV החדש והמקורי לחלוטין, עם אותו מנוע MPV או ExoPlayer שבחרתם למעלה. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון.",
+        "match_refresh_rate": "התאמת קצב הרענון של המסך",
+        "match_refresh_rate_note": "מעביר את הטלוויזיה לקצב רענון שמתאים לקצב הפריימים של הסרטון, למשל 50 Hz עבור 25 fps, כדי שהתנועה תהיה חלקה וללא קפיצות. המסך מהבהב לרגע כשהקצב משתנה. ב-Android TV בלבד."
       },
       "buffer": {
         "title": "הגדרות אגירה",
@@ -355,7 +378,7 @@
           "Smart": "חכם",
           "Always": "תמיד",
           "None": "ללא",
-          "OnlyForced": "רק כפוי"
+          "OnlyForced": "כפויות בלבד"
         },
         "opensubtitles_title": "OpenSubtitles",
         "opensubtitles_hint": "הזינו את מפתח ה-API של OpenSubtitles כדי לחפש כתוביות מהמכשיר הזה כאשר בשרת ה-Jellyfin שלכם לא מוגדר ספק כתוביות.",
@@ -437,6 +460,9 @@
         "caching_description": "שומר מראש את השירים הבאים בתור. השירים הישנים ביותר מוסרים כאשר מגיעים למגבלת הנפח.",
         "lookahead_enabled": "הפעלת טעינה מראש",
         "lookahead_count": "מספר שירים לטעינה מראש",
+        "lookahead_songs_one": "שירים: {{count}}",
+        "lookahead_songs_other": "שירים: {{count}}",
+        "lookahead_songs": "שירים: {{count}}",
         "max_cache_size": "גודל מטמון מרבי"
       },
       "plugins": {
@@ -557,6 +583,23 @@
       },
       "toasts": {
         "error_deleting_files": "שגיאה במחיקת קבצים"
+      },
+      "quality": {
+        "title": "איכות",
+        "description": "מצב אוטומטי מודד את החיבור לשרת לפני הניגון ומבקש זרם שמתאים לו. במהלך הניגון האיכות יורדת כשהזרם נתקע, ועולה שוב כשהחיבור מאפשר זאת. השורות שמתחת למתג הראשון קובעות את אופן המדידה.",
+        "never_transcode_at_max": "ללא המרת קידוד באיכות Max",
+        "never_transcode_at_max_hint": "מנגן את הקובץ המקורי. ייתכן שחלק מהקבצים לא יתנגנו.",
+        "share": "חלק מהמהירות שנמדדה",
+        "remeasure_after": "מדידה חוזרת לאחר",
+        "in_network_min": "מינימום ברשת של השרת",
+        "in_network_min_none": "ללא",
+        "adapt": "התאמה במהלך הניגון",
+        "last_measure": "המהירות במצב אוטומטי",
+        "last_measure_none": "עדיין לא נמדד",
+        "last_measure_failed": "המדידה נכשלה: {{cause}}",
+        "last_measure_kept": "‏{{bitrate}}, המדידה האחרונה נכשלה: {{cause}}",
+        "measure_now": "מדידה עכשיו",
+        "measuring": "מתבצעת מדידה…"
       },
       "security": {
         "title": "אבטחה",
@@ -681,6 +724,7 @@
       "something_went_wrong": "משהו השתבש",
       "could_not_get_stream_url_from_jellyfin": "לא היה ניתן להגיע לקישור הזרם מהשרת Jellyfin",
       "eta": "זמן משוער {{eta}}",
+      "stalled": "ממתין לנתונים",
       "live_activity": {
         "downloading": "מוריד",
         "completed": "הורד",
@@ -699,8 +743,7 @@
         "could_not_delete_download": "לא היה ניתן למחוק את ההורדה",
         "download_completed": "ההורדה הושלמה",
         "download_failed": "ההורדה נכשלה",
-        "download_failed_for_item": "ההורדה נכשלה עבור {{item}} - {{error}}",
-        "download_completed_for_item": "ההורדה של {{item}} הושלמה ",
+        "download_completed_for_item": "ההורדה של {{item}} הושלמה",
         "download_started_for_item": "ההורדה של {{item}} החלה",
         "failed_to_start_download": "לא היה ניתן להתחיל את ההורדה",
         "item_already_downloading": "{{item}} כבר נמצא בהורדה",
@@ -709,6 +752,13 @@
         "could_not_get_download_url_for_item": "לא היה ניתן להשיג את קישור ההורדה של {{itemName}}",
         "no_media_source_to_download": "לא ניתן להוריד פריט זה",
         "file_deleted": "{{item}} נמחק"
+      },
+      "failure": {
+        "conversion": "השרת לא הצליח להמיר את {{item}} להורדה. נסה שוב, או הורד באיכות Max.",
+        "refused": "השרת סירב לשלוח את {{item}} (HTTP {{status}}).",
+        "no_space": "אין מספיק מקום פנוי במכשיר זה עבור {{item}}.",
+        "connection": "החיבור לשרת נותק במהלך ההורדה של {{item}}.",
+        "other": "משהו השתבש במהלך ההורדה של {{item}}. הפרטים נמצאים ביומני האפליקציה."
       }
     }
   },
@@ -724,6 +774,9 @@
     "none": "ללא",
     "track": "רצועה",
     "original_audio": "מקורי",
+    "track_forced": "כפויה",
+    "track_default": "ברירת מחדל",
+    "track_external": "חיצונית",
     "cancel": "ביטול",
     "stop": "עצור",
     "open_menu": "פתח תפריט",
@@ -779,7 +832,14 @@
     "tmdb_studio": "אולפני TMDB",
     "tmdb_network": "רשת TMDB",
     "tmdb_movie_streaming_services": "שירות סטרימינג של סרט בTMDB",
-    "tmdb_tv_streaming_services": "שירות סטרימינג של סדרה בTMDB"
+    "tmdb_tv_streaming_services": "שירות סטרימינג של סדרה בTMDB",
+    "library_sort": {
+      "Relevance": "רלוונטיות",
+      "Name": "שם",
+      "CommunityRating": "דירוג",
+      "ProductionYear": "שנה",
+      "DateCreated": "תאריך הוספה"
+    }
   },
   "library": {
     "no_results": "לא נמצאו תוצאות",
@@ -848,8 +908,8 @@
     "noData": "פריטים שתסמן כמועדפים יופיעו כאן."
   },
   "custom_links": {
-    "no_links": "אין קישורים",
-    "could_not_open_link": "לא ניתן לפתוח קישור זה"
+    "could_not_open_link": "לא ניתן לפתוח קישור זה",
+    "load_failed": "לא ניתן היה לטעון את הקישורים המותאמים אישית"
   },
   "player": {
     "live": "שידור חי",
@@ -867,7 +927,8 @@
       "speed": "מהירות",
       "playback_options": "אפשרויות הפעלה",
       "show_technical_info": "הצג מידע טכני",
-      "hide_technical_info": "הסתר מידע טכני"
+      "hide_technical_info": "הסתר מידע טכני",
+      "subtitle_burned_in": "{{subtitle}} (צרובות)"
     },
     "technical_info": {
       "video": "וידאו:",
@@ -881,6 +942,13 @@
       "transcode_progress": "הומר: {{percent}}%",
       "transcode_speed": "מהירות המרה: {{fps}} fps",
       "transcode_hardware": "האצת חומרה: {{type}}",
+      "play_method": "שיטת ניגון",
+      "container": "מכל",
+      "video_codec": "קודק וידאו",
+      "audio_codec": "קודק שמע",
+      "stream_bitrate": "קצב סיביות",
+      "resolution": "רזולוציה",
+      "transcode_reasons": "סיבות להמרת הקידוד",
       "loading": "טוען..."
     },
     "mpv_player_title": "נגן MPV",
@@ -891,14 +959,22 @@
     "error": "שגיאה",
     "failed_to_get_stream_url": "נכשל בהשגת קישור הזרם",
     "unsupported_item_type": "לא ניתן לנגן פריט מסוג זה ב-Streamyfin",
+    "no_playable_source": "אין מקור שניתן לנגן עבור פריט זה",
     "an_error_occurred_while_playing_the_video": "קרתה תקלה במהלך הניגון של הקובץ. בדוק את הלוגים בהגדרות.",
     "client_error": "שגיאת לקוח",
     "could_not_create_stream_for_chromecast": "נכשל ביצירת זרם עבור Chromecast",
     "chromecast_playback_failed": "לא ניתן היה לנגן את הזרם הזה ב-Chromecast",
-    "chromecast_server_unreachable": "ה-Chromecast לא הצליח להגיע לשרת ה-Jellyfin שלך",
+    "chromecast_playback_request_failed": "בקשת הניגון של ה-Chromecast לשרת Jellyfin שלך נכשלה",
     "chromecast_did_not_start": "ה-Chromecast לא התחיל לנגן. ודא שהוא יכול להגיע לשרת ה-Jellyfin שלך.",
+    "remote_did_not_start": "ה-Chromecast לא התחיל לנגן. התחבר אליו שוב, או ודא שיש לו גישה לשרת Jellyfin שלך.",
+    "play_on": "נגן ב-{{name}}",
+    "connecting_to": "מתחבר אל {{name}}…",
+    "play_here": "נגן במכשיר זה",
+    "download_plays_here": "הורדות מתנגנות במכשיר זה",
     "message_from_server": "הודעה מהשרת: {{message}}",
+    "untitled_message_from_server": "הודעה מהשרת",
     "next_episode": "הפרק הבא",
+    "previous_episode": "הפרק הקודם",
     "up_next": "הבא בתור",
     "continue_watching": "המשך לצפות",
     "go_back": "חזור",
@@ -906,10 +982,14 @@
     "downloaded_file_message": "לנגן את הקובץ שהורד?",
     "downloaded_file_yes": "כן",
     "downloaded_file_no": "לא",
+    "play_downloaded_file": "נגן את הקובץ שהורד",
+    "stream_file": "נגן מהשרת",
     "downloaded_file_cancel": "ביטול",
     "swipe_down_settings": "החליקו למטה כדי לפתוח את ההגדרות",
     "ends_at": "מסתיים ב-{{time}}",
     "zoom_to_fill": "זום למילוי המסך",
+    "picture_in_picture": "תמונה בתוך תמונה",
+    "playing_on_external_display": "מתנגן במסך החיצוני",
     "subtitle_sync": "סנכרון כתוביות",
     "audio_sync": "סנכרון שמע",
     "volume_boost": "הגברת עוצמת הקול",
@@ -964,13 +1044,14 @@
     "cast_and_crew": "צוות ושחקנים",
     "series": "סדרות",
     "seasons": "עונות",
-    "season": "עונה",
+    "episode_number": "פרק {{episode_number}}",
     "from_this_series": "מהסדרה הזו",
     "more_from_this_season": "עוד מהעונה הזו",
     "view_series": "הצגת הסדרה",
     "view_season": "הצגת העונה",
     "select_season": "בחירת עונה",
     "no_episodes_for_this_season": "אין פרקים בעונה זו",
+    "episodes_load_failed": "לא ניתן היה לטעון את הפרקים.",
     "missing": "חסר",
     "not_yet_aired": "טרם שודר",
     "overview": "סקירה",
@@ -982,6 +1063,7 @@
     "more_details": "פרטים נוספים",
     "media_options": "אפשרויות מדיה",
     "quality": "איכות",
+    "quality_auto": "אוטומטי",
     "audio": "שמע",
     "subtitles": {
       "label": "כתובית",
@@ -1128,6 +1210,7 @@
     "advanced": "מתקדם",
     "request_as": "בקש בתור",
     "tags": "תגים",
+    "no_tags": "אין תגים",
     "quality_profile": "פרופיל איכות",
     "root_folder": "תיקיה ראשית",
     "season_all": "עונות (הכל)",
@@ -1207,8 +1290,52 @@
   "accessibility": {
     "play_button": "כפתור הפעלה",
     "play_hint": "הקש כדי להפעיל את המדיה",
+    "cast_button": "כפתור Cast",
+    "cast_connected": "מחובר",
+    "cast_not_connected": "לא מחובר",
+    "playback_position": "מיקום הניגון",
     "toggle_orientation": "החלף כיוון מסך",
     "toggle_orientation_hint": "מחליף את כיוון המסך בין לאורך לאופקי"
+  },
+  "cast": {
+    "output": {
+      "title": "נגן במכשיר",
+      "this_phone": "טלפון זה",
+      "this_tablet": "טאבלט זה",
+      "this_iphone": "ה-iPhone הזה",
+      "this_ipad": "ה-iPad הזה",
+      "playing": "מתנגן",
+      "continue_here": "המשך כאן",
+      "continue_here_failed": "לא ניתן היה להמשיך את הסרטון כאן, ולכן הוא ממשיך להתנגן במקלט.",
+      "continue_here_stopped": "הסרטון נעצר במקלט, אך לא ניתן היה להמשיך אותו כאן.",
+      "switch_failed_going_back": "לא ניתן היה לעבור לטלוויזיה הזו, ולכן הניגון חוזר אל {{name}}.",
+      "receiver_failed_title": "הניגון נעצר ב-{{name}}",
+      "receiver_failed": "לא ניתן היה לנגן שם את {{title}}.",
+      "receiver_failed_play_here": "אפשר לנגן כאן מהנקודה שבה הניגון נעצר.",
+      "cast_caption": "Chromecast",
+      "searching": "מחפש מכשירים",
+      "no_devices": "לא נמצאו מכשירים",
+      "play_services_missing": "לשידור נדרשים שירותי Google Play",
+      "play_services_update": "לשידור נדרש עדכון של שירותי Google Play",
+      "play_services_action": "קבל",
+      "connecting": "מתחבר",
+      "connected": "Chromecast, מחובר",
+      "reconnecting": "מתחבר מחדש",
+      "change": "החלף",
+      "mute": "השתק",
+      "unmute": "בטל השתקה",
+      "volume": "עוצמת קול",
+      "remote": "שלט",
+      "remote_player_busy": "לא ניתן לפתוח את השלט כשנגן אחר פתוח.",
+      "remote_nothing_playing": "שום דבר לא מתנגן ב-{{name}}.",
+      "disconnect": "התנתק",
+      "device_gone": "מכשיר זה כבר לא נמצא ברשת",
+      "receiver_unavailable": "לא ניתן היה להפעיל את מקלט Streamyfin במכשיר זה",
+      "network": "החיבור למכשיר זה אבד",
+      "failed": "החיבור נכשל",
+      "airplay": "AirPlay…",
+      "airplay_caption": "בסרטונים מועבר צליל בלבד. לתמונה, השתמש בשיקוף מסך."
+    }
   },
   "not_found": {
     "title": "מסך זה אינו קיים.",
@@ -1220,7 +1347,11 @@
     "library": "ספריה",
     "custom_links": "קישורים מותאמים אישית",
     "favorites": "מועדפים",
-    "settings": "הגדרות"
+    "settings": "הגדרות",
+    "more": "עוד"
+  },
+  "more": {
+    "your_media": "המדיה שלך"
   },
   "music": {
     "title": "מוזיקה",
@@ -1228,6 +1359,7 @@
     "queue_empty": "התור ריק",
     "playing_from_queue": "מתנגן מהתור",
     "up_next": "הבא בתור",
+    "next_track": "הרצועה הבאה",
     "now_playing": "מתנגן כעת",
     "missing_library_id": "מזהה ספריית המוזיקה חסר.",
     "tabs": {
@@ -1242,6 +1374,7 @@
     "frequently_played": "מושמעים לעיתים קרובות",
     "top_tracks": "שירים מובילים",
     "play": "נגן",
+    "pause": "השהה",
     "shuffle": "ערבוב",
     "play_top_tracks": "נגן את השירים המובילים",
     "no_suggestions": "אין הצעות",
@@ -1283,6 +1416,7 @@
       "failed_to_remove": "ההסרה מרשימת ההשמעה נכשלה",
       "failed_to_create": "יצירת רשימת ההשמעה נכשלה",
       "delete_playlist": "מחיקת רשימת ההשמעה",
+      "playlist_options": "אפשרויות רשימת ההשמעה",
       "delete_confirm": "האם אתם בטוחים שברצונכם למחוק את “{{name}}”? לא ניתן לבטל פעולה זו.",
       "deleted": "רשימת ההשמעה נמחקה",
       "failed_to_delete": "מחיקת רשימת ההשמעה נכשלה"
@@ -1291,6 +1425,108 @@
       "title": "מיון לפי",
       "alphabetical": "לפי סדר האלפבית",
       "date_created": "תאריך יצירה"
+    }
+  },
+  "audiobooks": {
+    "title": "ספרי שמע",
+    "tabs": {
+      "listen_now": "האזנה",
+      "books": "ספרים",
+      "authors": "מחברים"
+    },
+    "continue_listening": "המשך להאזין",
+    "recently_added": "נוספו לאחרונה",
+    "downloaded": "הורדות",
+    "no_books": "אין ספרי שמע בספרייה זו",
+    "no_downloaded_books": "אין ספרי שמע שהורדו. הורד ספר כדי להאזין במצב לא מקוון.",
+    "no_authors": "לא נמצאו מחברים. המחברים נלקחים מהתגית ״אמן האלבום״ של הקבצים.",
+    "failed_to_load_library": "לא ניתן היה לטעון את הספרייה",
+    "failed_to_load": "לא ניתן היה לטעון את הספר",
+    "not_downloaded": "ספר זה לא הורד",
+    "book_not_found": "הספר לא נמצא",
+    "search_placeholder": "חיפוש כותר, מחבר או קריין",
+    "sort": {
+      "title": "מיין לפי",
+      "by_title": "כותר",
+      "by_author": "מחבר",
+      "by_added": "נוספו לאחרונה",
+      "by_listened": "הושמעו לאחרונה"
+    },
+    "filter": {
+      "title": "הצג",
+      "all": "כל הספרים",
+      "unstarted": "טרם התחילו",
+      "started": "בתהליך",
+      "finished": "הסתיימו"
+    },
+    "book_count": "ספרים: {{count}}",
+    "book_count_one": "ספרים: {{count}}",
+    "book_count_other": "ספרים: {{count}}",
+    "chapter_count": "פרקים: {{count}}",
+    "chapter_count_one": "פרקים: {{count}}",
+    "chapter_count_other": "פרקים: {{count}}",
+    "chapter_of": "{{current}} מתוך {{total}}",
+    "length_hours": "{{hours}} שע׳ {{minutes}} דק׳",
+    "length_minutes": "{{minutes}} דק׳",
+    "time_left_hours": "נותרו {{hours}} שע׳ {{minutes}} דק׳",
+    "time_left_minutes": "נותרו {{minutes}} דק׳",
+    "book_left_percent": "{{left}} · {{percent}}%",
+    "read_by": "בקריאת {{names}}",
+    "play": "נגן",
+    "pause": "השהה",
+    "resume": "המשך",
+    "listen_again": "האזן שוב",
+    "play_from_start": "נגן מההתחלה",
+    "finished": "הסתיים",
+    "mark_finished": "סמן כהסתיים",
+    "mark_unfinished": "סמן כלא הסתיים",
+    "download": "הורדה",
+    "cancel_download": "ביטול ההורדה",
+    "delete_download": "מחיקת ההורדה",
+    "download_unavailable": "חלק מהקטעים זמינים רק בהזרמה עם המרת קידוד ולא הורדו",
+    "go_to_author": "מעבר למחבר",
+    "more": "עוד",
+    "less": "פחות",
+    "now_playing": "מתנגן כעת",
+    "nothing_playing": "לא מתנגן אף ספר",
+    "up_next": "הבא בתור",
+    "queue_empty": "אין ספרים בתור. הוסף ספר מהתפריט שלו.",
+    "previous_chapter": "הפרק הקודם",
+    "next_chapter": "הפרק הבא",
+    "skip_back_seconds": "אחורה {{seconds}} שניות",
+    "skip_forward_seconds": "קדימה {{seconds}} שניות",
+    "output": "פלט",
+    "bookmark": "סימנייה",
+    "bookmarks": "סימניות",
+    "add_bookmark": "הוסף סימנייה כאן",
+    "bookmark_added": "נוספה סימנייה ב-{{time}}",
+    "no_bookmarks": "אין עדיין סימניות",
+    "sleep": {
+      "title": "שינה",
+      "off": "כבוי",
+      "minutes": "{{count}} דק׳",
+      "minutes_one": "{{count}} דק׳",
+      "minutes_other": "{{count}} דק׳",
+      "end_of_chapter": "סוף הפרק",
+      "chapter_short": "פרק"
+    },
+    "settings": {
+      "playback_title": "השמעה",
+      "playback_description": "כפתורי הדילוג קובעים גם את אורך הדילוג ממסך הנעילה ומהאוזניות.",
+      "skip_back": "דילוג אחורה",
+      "skip_forward": "דילוג קדימה",
+      "seconds": "{{count}} שנ׳",
+      "seconds_one": "{{count}} שנ׳",
+      "seconds_other": "{{count}} שנ׳",
+      "auto_rewind": "חזרה אחורה בעת המשך",
+      "auto_rewind_hint": "חוזר כמה שניות אחורה לאחר השהיה, ויותר ככל שהייתה ארוכה.",
+      "storage_title": "הורדות ומטמון",
+      "storage_description": "החלק הבא של ספר המורכב מכמה קבצים נטען מראש למטמון השמע המשותף עם המוזיקה.",
+      "cache_next_part": "טעינה מראש של החלק הבא",
+      "delete_downloads": "מחיקת ספרי השמע שהורדו",
+      "delete_downloads_confirm": "למחוק ממכשיר זה את כל ספרי השמע שהורדו?",
+      "downloads_deleted": "ספרי השמע שהורדו נמחקו",
+      "delete_downloads_failed": "לא ניתן היה למחוק חלק מספרי השמע שהורדו"
     }
   },
   "watchlists": {
@@ -1311,7 +1547,15 @@
     "is_public_label": "רשימת צפייה ציבורית",
     "is_public_description": "אפשרו לאחרים לצפות ברשימה הזו",
     "allowed_type_label": "סוג תוכן",
+    "all_types": "כל הסוגים",
+    "movies_only": "סרטים בלבד",
+    "series_only": "סדרות בלבד",
+    "episodes_only": "פרקים בלבד",
     "sort_order_label": "מיון ברירת מחדל",
+    "sort_custom": "סדר מותאם אישית",
+    "sort_name": "שם",
+    "sort_date_added": "תאריך הוספה",
+    "sort_release_date": "תאריך יציאה",
     "empty_title": "אין רשימות צפייה",
     "empty_description": "צור רשימת מעקב כדי לקבץ את מה שתרצה לצפות בו",
     "empty_watchlist": "רשימת הצפייה הזו ריקה",
@@ -1319,12 +1563,15 @@
     "not_configured_title": "Streamystats לא הוגדר",
     "not_configured_description": "הגדירו את Streamystats בהגדרות כדי להשתמש ברשימות צפייה",
     "go_to_settings": "מעבר להגדרות",
+    "load_failed_title": "לא ניתן היה לטעון את רשימות הצפייה שלך",
+    "load_failed_description": "לא ניתן היה להגיע לשרת Streamystats, או שהוא החזיר שגיאה. נסה שוב.",
     "add_to_watchlist": "הוספה לרשימת הצפייה",
     "remove_from_watchlist": "הסרה מרשימת הצפייה",
     "select_watchlist": "בחירת רשימת צפייה",
     "create_new": "יצירת רשימת צפייה חדשה",
-    "item": "פריט",
-    "items": "פריטים",
+    "item_count_one": "פריטים: {{count}}",
+    "item_count_other": "פריטים: {{count}}",
+    "item_count": "פריטים: {{count}}",
     "public": "ציבורי",
     "private": "פרטי",
     "you": "אתם",
@@ -1336,7 +1583,21 @@
     "remove_item_message": "להסיר את “{{name}}” מרשימת הצפייה הזו?",
     "loading": "טוען רשימות צפייה...",
     "no_compatible_watchlists": "אין רשימות צפייה מתאימות",
-    "create_one_first": "צרו רשימת צפייה שמקבלת סוג תוכן זה"
+    "create_one_first": "צרו רשימת צפייה שמקבלת סוג תוכן זה",
+    "toasts": {
+      "created": "רשימת הצפייה נוצרה",
+      "updated": "רשימת הצפייה עודכנה",
+      "deleted": "רשימת הצפייה נמחקה",
+      "added_to": "נוסף אל {{name}}",
+      "added": "נוסף לרשימת הצפייה",
+      "removed_from": "הוסר מ-{{name}}",
+      "removed": "הוסר מרשימת הצפייה",
+      "create_failed": "לא ניתן היה ליצור את רשימת הצפייה",
+      "update_failed": "לא ניתן היה לשמור את רשימת הצפייה",
+      "delete_failed": "לא ניתן היה למחוק את רשימת הצפייה",
+      "add_failed": "לא ניתן היה להוסיף לרשימת הצפייה",
+      "remove_failed": "לא ניתן היה להסיר מרשימת הצפייה"
+    }
   },
   "playback_speed": {
     "title": "מהירות ניגון",
