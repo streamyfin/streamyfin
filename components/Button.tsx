@@ -10,9 +10,11 @@ import {
   Easing,
   Platform,
   Pressable,
+  type StyleProp,
   Text,
   TouchableOpacity,
   View,
+  type ViewStyle,
 } from "react-native";
 import { Colors } from "@/constants/Colors";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -69,11 +71,20 @@ const getColorClasses = (
   }
 };
 
+// Each side on its own, as NativeWind writes them: they win over borderColor.
+const FOCUSED_BORDER = {
+  borderTopColor: Colors.white,
+  borderRightColor: Colors.white,
+  borderBottomColor: Colors.white,
+  borderLeftColor: Colors.white,
+};
+
 export interface ButtonProps
   extends React.ComponentProps<typeof TouchableOpacity> {
   onPress?: () => void;
   /** For callers only: NativeWind hands these classes over as `style`. */
   className?: string;
+  style?: StyleProp<ViewStyle>;
   textClassName?: string;
   disabled?: boolean;
   children?: string | ReactNode;
@@ -140,12 +151,17 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
         }}
       >
         <View
-          style={{
-            borderRadius: scaleSize(16),
-            paddingVertical: scaleSize(14),
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          style={[
+            {
+              borderRadius: scaleSize(16),
+              paddingVertical: scaleSize(14),
+              alignItems: "center",
+              justifyContent: "center",
+            },
+            props.style,
+            // Over the caller's own border, which would hide the focus.
+            focused && props.style ? FOCUSED_BORDER : undefined,
+          ]}
           className={colorClasses}
         >
           <Text
