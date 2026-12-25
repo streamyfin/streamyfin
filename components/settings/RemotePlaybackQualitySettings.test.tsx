@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import * as ListItemModule from "@/components/list/ListItem";
+import { drawnOpacity } from "@/test-utils/drawnOpacity";
 import { settingsAtom } from "@/utils/atoms/settings";
 import {
   forgetTarget,
@@ -134,32 +134,24 @@ test("a remote quality the admin locked takes no change here", async () => {
   expect(mockUpdateSettings).not.toHaveBeenCalled();
 });
 
-test("when locked, ListItem and PlatformDropdown receive disabled={true}", async () => {
+// The group greys everything in it: a row greyed again on its own came out at a quarter.
+test("locked qualities are greyed once and still read as disabled", async () => {
   mockPluginSettings = {
     remotePlaybackQuality: {
       locked: true,
       value: { ...mockQuality, byKind: { cast: "1 Mb/s" } },
     },
   };
-  const listItemSpy = jest.spyOn(ListItemModule, "ListItem");
-  try {
-    await render(<RemotePlaybackQualitySettings />);
-    expect(
-      screen.getByLabelText("home.settings.remote_quality.chromecast").props
-        .accessibilityState,
-    ).toEqual({ disabled: true });
-    expect(screen.getByLabelText("Salon").props.accessibilityState).toEqual({
+  await render(<RemotePlaybackQualitySettings />);
+  for (const name of [
+    "home.settings.remote_quality.chromecast",
+    "Salon",
+    "Bedroom",
+  ]) {
+    expect(drawnOpacity(screen.getByText(name))).toBe(0.5);
+    expect(screen.getByLabelText(name).props.accessibilityState).toEqual({
       disabled: true,
     });
-    expect(screen.getByLabelText("Bedroom").props.accessibilityState).toEqual({
-      disabled: true,
-    });
-    expect(listItemSpy.mock.calls.length).toBe(3);
-    for (const [props] of listItemSpy.mock.calls) {
-      expect(props.disabled).toBe(true);
-    }
-  } finally {
-    listItemSpy.mockRestore();
   }
 });
 

@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Innstillingar",
       "disabled_by_admin": "Slått av av administratoren",
+      "disabled_reasons": {
+        "autoplay_off": "Slå på «Spel av neste episode automatisk» for å endra dette.",
+        "hold_to_speed_off": "Slå på «Hald inne for å endra farten» for å endra dette.",
+        "subtitles_on_mute_off": "Slå på «Undertekstar når lyden er av» for å endra dette.",
+        "subtitle_background_off": "Slå på «Undertekstbakgrunn» for å endra dette.",
+        "lookahead_off": "Slå på «Lagre komande songar på førehand» for å endra dette.",
+        "no_streamystats_url": "Skriv inn URL-en til Streamystats-serveren din for å endra dette.",
+        "hero_carousel_off": "Slå på «Toppkarusell» for å endra dette.",
+        "needs_tvos_26": "Krev tvOS 26. Oppdater Apple TV-en din for å bruka det."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Logg ut",
       "switch_user": {
         "title": "Byt brukar",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategoriar"
-      },
-      "playback_controls": {
-        "title": "Avspeling og kontrollar"
       },
       "remote_quality": {
         "title": "Kvalitet ved fjernavspeling",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Skjuler knappen for fjernøkter i toppfeltet på heimesida.",
         "show_home_backdrop": "Dynamisk bakgrunn på heimesida",
         "show_hero_carousel": "Toppkarusell",
-        "show_hero_carousel_hint": "Viser den store karusellen du kan sveipa i, øvst på heimesida.",
+        "show_hero_carousel_hint": "Ei stor rad øvst på heimesida som du kan sveipa i, med innhald frå «Hald fram med å sjå», «Neste» og «Nyleg lagt til».",
         "show_series_poster_on_episode": "Vis serieplakaten på episodar",
         "theme_music": "Temamusikk",
         "display_size": "Visingsstorleik",
         "display_size_small": "Liten",
         "display_size_default": "Standard",
         "display_size_large": "Stor",
-        "display_size_extra_large": "Ekstra stor"
+        "display_size_extra_large": "Ekstra stor",
+        "hero_sections": "Skjul seksjonar i toppkarusellen",
+        "hero_media_types": "Skjul medium i toppkarusellen"
       },
       "network": {
         "title": "Nettverk",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Mediekontrollar",
         "forward_skip_length": "Lengd på framoverhopp",
-        "rewind_length": "Lengd på tilbakespoling",
-        "seconds_unit": "s"
+        "rewind_length": "Lengd på tilbakespoling"
       },
       "video_player": {
         "title": "Videospelar",
@@ -275,7 +292,8 @@
         "native_tv_note": "Bruk den nye, heilt native Apple TV-spelaren. Slå han av for å gå tilbake til den førre spelaren viss du får problem med avspelinga.",
         "native_android_tv_note": "Bruk den nye, heilt native Android TV-spelaren med den same MPV- eller ExoPlayer-motoren som du valde ovanfor. Slå han av for å gå tilbake til den førre spelaren viss du får problem med avspelinga.",
         "match_refresh_rate": "Tilpass oppdateringsfrekvensen til skjermen",
-        "match_refresh_rate_note": "Set TV-en til ein oppdateringsfrekvens som passar til biletfrekvensen i videoen, til dømes 50 Hz for 25 fps, slik at rørslene blir jamne og ikkje hakkar. Skjermen blinkar kort når frekvensen blir endra. Berre Android TV."
+        "match_refresh_rate_note": "Set TV-en til ein oppdateringsfrekvens som passar til biletfrekvensen i videoen, til dømes 50 Hz for 25 fps, slik at rørslene blir jamne og ikkje hakkar. Skjermen blinkar kort når frekvensen blir endra. Berre Android TV.",
+        "engine": "Avspelingsmotor"
       },
       "buffer": {
         "title": "Bufferinnstillingar",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Undertekstar",
-        "language_behavior_title": "Språk og åtferd",
-        "language_behavior_hint": "Vel føretrekte lyd- og undertekstspor, og korleis vala dine blir hugsa.",
         "subtitle_appearance_title": "Utsjånad på undertekstane",
         "subtitle_appearance_hint": "Tilpass skrifttype, farge, storleik, plassering og bakgrunn for undertekstane.",
         "subtitle_language": "Undertekstspråk",
@@ -354,8 +370,8 @@
         "subtitle_font": "Skrifttype for undertekstar",
         "subtitle_color": "Undertekstfarge",
         "unknown_language": "Ukjent",
+        "preview_title": "Førehandsvising av undertekstar",
         "preview_load_error": "Kunne ikkje lasta førehandsvisinga",
-        "color_accessibility_label": "Undertekstfarge: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktiver Marlin-søk",
           "url": "URL",
           "server_url_placeholder": "http(s)://domene.org:port",
           "marlin_search_hint": "Skriv inn URL-en til Marlin-serveren. URL-en bør inkludera http eller https og eventuelt portnummer.",
-          "read_more_about_marlin": "Les meir om Marlin.",
-          "save_button": "Lagre",
-          "toasts": {
-            "saved": "Lagra"
-          }
+          "read_more_about_marlin": "Les meir om Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Slå av Streamystats",
-          "enable_search": "Bruk til søk",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Skriv inn URL-en til Streamystats-serveren din. URL-en bør ha med http eller https og eventuelt porten.",
           "read_more_about_streamystats": "Les meir om Streamystats.",
-          "save": "Lagre",
-          "features_title": "Funksjonar",
           "enable_movie_recommendations": "Filmtilrådingar",
           "enable_series_recommendations": "Serietilrådingar",
           "enable_promoted_watchlists": "Framheva sjålister",
@@ -529,7 +537,6 @@
           "recommended_movies": "Tilrådde filmar",
           "recommended_series": "Tilrådde seriar",
           "toasts": {
-            "saved": "Lagra",
             "refreshed": "Innstillingane er henta på nytt frå serveren",
             "refresh_failed": "Kunne ikkje henta innstillingane frå serveren på nytt",
             "disabled": "Streamystats er slått av"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Slå på integrasjon med sjålista"
-        }
+        },
+        "search_engine": "Søkjemotor"
       },
       "storage": {
         "storage_title": "Lagring",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Slett alle nedlasta songar",
         "downloaded_songs_size": "{{size}} nedlasta",
         "downloaded_songs_deleted": "Dei nedlasta songane er sletta",
+        "clear_cache": "Tøm mellomlageret",
+        "clear_cache_description": "Plakatar, bakgrunnar og fargane som blir henta frå dei, blir lasta inn på nytt frå serveren. Nedlastingar, kontoar, innstillingar og historikk blir verande.",
+        "cache_cleared": "Mellomlageret er tømt",
         "clear_all_cache": "Tøm heile mellomlageret",
         "clear_all_cache_confirm": "Vil du tømma heile mellomlageret?",
         "clear_all_cache_confirm_desc": "Er du sikker på at du vil tømma alle mellomlagra data? Dette fjernar alle mellomlagra bilete, musikkfiler, undertekstar og svar frå serveren. Innstillingane og innlogginga di blir tekne vare på.",
@@ -691,6 +702,24 @@
           "help": "For kvar type varsel, i Android-innstillingane"
         },
         "account_footer": "Desse vala følgjer kontoen din på alle einingane."
+      },
+      "sections": {
+        "video_audio": "Video og lyd",
+        "personalization": "Tilpassing",
+        "connections": "Tilkoplingar",
+        "advanced": "Avansert"
+      },
+      "pages": {
+        "playback": "Avspeling",
+        "gestures": "Rørsler og kontrollar",
+        "segment_skip": "Hopping over segment",
+        "home": "Heim",
+        "interface": "Grensesnitt",
+        "downloads": "Nedlastingar",
+        "integrations": "Integrasjonar",
+        "storage": "Lagring og mellomlager",
+        "logs": "Loggar og diagnostikk",
+        "about": "Om"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Hoppeknappane styrer òg kor langt låseskjermen og hovudtelefonane hoppar.",
       "skip_back": "Hopp bakover",
       "skip_forward": "Hopp framover",
-      "seconds": "{{count}} sekund",
-      "seconds_one": "{{count}} sekund",
-      "seconds_other": "{{count}} sekund",
       "auto_rewind": "Spol tilbake når du held fram",
       "auto_rewind_hint": "Går nokre sekund tilbake etter ein pause, og lenger tilbake jo lengre pausen var.",
       "storage_title": "Nedlastingar og mellomlager",

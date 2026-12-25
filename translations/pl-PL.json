@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Ustawienia",
       "disabled_by_admin": "Wyłączone przez administratora",
+      "disabled_reasons": {
+        "autoplay_off": "Włącz opcję „Automatycznie odtwarzaj następny odcinek”, aby to zmienić.",
+        "hold_to_speed_off": "Włącz opcję „Przytrzymaj, aby zmienić prędkość”, aby to zmienić.",
+        "subtitles_on_mute_off": "Włącz opcję „Włącz napisy przy wyciszeniu”, aby to zmienić.",
+        "subtitle_background_off": "Włącz opcję „Tło napisów”, aby to zmienić.",
+        "lookahead_off": "Włącz opcję „Włącz inteligentne buforowanie”, aby to zmienić.",
+        "no_streamystats_url": "Wprowadź adres URL swojego serwera Streamystats, aby to zmienić.",
+        "hero_carousel_off": "Włącz opcję „Karuzela główna”, aby to zmienić.",
+        "needs_tvos_26": "Wymaga tvOS 26. Zaktualizuj Apple TV, aby z tego korzystać."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Wyloguj się",
       "switch_user": {
         "title": "Zmień użytkownika",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategorie"
-      },
-      "playback_controls": {
-        "title": "Odtwarzanie i sterowanie"
       },
       "remote_quality": {
         "title": "Jakość odtwarzania zdalnego",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Ukrywa przycisk sesji zdalnych w nagłówku ekranu głównego.",
         "show_home_backdrop": "Dynamiczne tło ekranu głównego",
         "show_hero_carousel": "Karuzela główna",
-        "show_hero_carousel_hint": "Pokazuje dużą przesuwaną karuzelę u góry ekranu głównego.",
+        "show_hero_carousel_hint": "Duży przesuwany rząd u góry ekranu głównego z pozycjami z sekcji „Kontynuuj oglądanie”, „Następne w kolejce” i „Ostatnio dodane”.",
         "show_series_poster_on_episode": "Pokazuj plakat serialu przy odcinkach",
         "theme_music": "Muzyka przewodnia",
         "display_size": "Rozmiar wyświetlania",
         "display_size_small": "Mały",
         "display_size_default": "Domyślny",
         "display_size_large": "Duży",
-        "display_size_extra_large": "Bardzo duży"
+        "display_size_extra_large": "Bardzo duży",
+        "hero_sections": "Ukryj sekcje w karuzeli głównej",
+        "hero_media_types": "Ukryj multimedia w karuzeli głównej"
       },
       "network": {
         "title": "Sieć",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Sterowanie multimediami",
         "forward_skip_length": "Długość przewijania do przodu",
-        "rewind_length": "Długość przewijania do tyłu",
-        "seconds_unit": "s"
+        "rewind_length": "Długość przewijania do tyłu"
       },
       "video_player": {
         "title": "Odtwarzacz wideo",
@@ -275,7 +292,8 @@
         "native_tv_note": "Użyj nowego, w pełni natywnego odtwarzacza Apple TV. Wyłącz go, aby wrócić do poprzedniego odtwarzacza, jeśli napotkasz problemy z odtwarzaniem.",
         "native_android_tv_note": "Użyj nowego, w pełni natywnego odtwarzacza Android TV z tym samym silnikiem MPV lub ExoPlayer, który wybrano powyżej. Wyłącz go, aby wrócić do poprzedniego odtwarzacza, jeśli napotkasz problemy z odtwarzaniem.",
         "match_refresh_rate": "Dopasuj częstotliwość odświeżania ekranu",
-        "match_refresh_rate_note": "Przełącza telewizor na częstotliwość odświeżania dopasowaną do liczby klatek filmu, na przykład 50 Hz dla 25 kl./s, dzięki czemu ruch jest płynny i nie szarpie. Przy zmianie częstotliwości ekran na chwilę miga. Tylko Android TV."
+        "match_refresh_rate_note": "Przełącza telewizor na częstotliwość odświeżania dopasowaną do liczby klatek filmu, na przykład 50 Hz dla 25 kl./s, dzięki czemu ruch jest płynny i nie szarpie. Przy zmianie częstotliwości ekran na chwilę miga. Tylko Android TV.",
+        "engine": "Silnik odtwarzania"
       },
       "buffer": {
         "title": "Ustawienia bufora",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Napisy",
-        "language_behavior_title": "Język i zachowanie",
-        "language_behavior_hint": "Wybierz preferowane ścieżki audio i napisów oraz sposób zapamiętywania wyborów.",
         "subtitle_appearance_title": "Wygląd napisów",
         "subtitle_appearance_hint": "Dostosuj czcionkę, kolor, rozmiar, położenie i tło napisów.",
         "subtitle_language": "Język napisów",
@@ -354,8 +370,8 @@
         "subtitle_font": "Czcionka napisów",
         "subtitle_color": "Kolor napisów",
         "unknown_language": "Nieznany",
+        "preview_title": "Podgląd napisów",
         "preview_load_error": "Nie udało się wczytać podglądu",
-        "color_accessibility_label": "Kolor napisów: {{color}}",
         "fonts": {
           "system": "Systemowa",
           "sans_serif": "Bezszeryfowa",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Włącz wyszukiwanie Marlin",
           "url": "Adres URL",
           "server_url_placeholder": "http(s)://domena.org:port",
           "marlin_search_hint": "Podaj adres URL serwera Marlin. Adres powinien zawierać http lub https oraz opcjonalnie port.",
-          "read_more_about_marlin": "Dowiedz się więcej o Marlin.",
-          "save_button": "Zapisz",
-          "toasts": {
-            "saved": "Zapisano"
-          }
+          "read_more_about_marlin": "Dowiedz się więcej o Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Wyłącz Streamystats",
-          "enable_search": "Używaj do wyszukiwania",
           "url": "Adres URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Wprowadź adres URL dla twojego serwera Streamystats. URL powinien zawierać http lub https i opcjonalnie port.",
           "read_more_about_streamystats": "Dowiedz się więcej o Streamystats.",
-          "save": "Zapisz",
-          "features_title": "Funkcje",
           "enable_movie_recommendations": "Rekomendacje filmów",
           "enable_series_recommendations": "Rekomendację seriali",
           "enable_promoted_watchlists": "Promowane listy oglądania",
@@ -529,7 +537,6 @@
           "recommended_movies": "Rekomendowane filmy",
           "recommended_series": "Rekomendowane seriale",
           "toasts": {
-            "saved": "Zapisano",
             "refreshed": "Ustawienia odświeżone z serwera",
             "refresh_failed": "Nie udało się odświeżyć ustawień z serwera",
             "disabled": "Streamystats wyłączone"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Aktywuj naszą integrację Listy Oglądania"
-        }
+        },
+        "search_engine": "Wyszukiwarka"
       },
       "storage": {
         "storage_title": "Pamięć",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Usuń wszystkie pobrane piosenki",
         "downloaded_songs_size": "Pobrano {{size}}",
         "downloaded_songs_deleted": "Usunięto pobrane piosenki",
+        "clear_cache": "Wyczyść pamięć podręczną",
+        "clear_cache_description": "Plakaty, tła i pobrane z nich kolory zostaną ponownie wczytane z serwera. Pobrane pliki, konta, ustawienia i historia pozostaną.",
+        "cache_cleared": "Wyczyszczono pamięć podręczną",
         "clear_all_cache": "Wyczyść całą pamięć podręczną",
         "clear_all_cache_confirm": "Wyczyścić całą pamięć podręczną?",
         "clear_all_cache_confirm_desc": "Czy na pewno chcesz wyczyścić wszystkie dane z pamięci podręcznej? Usunie to zbuforowane obrazy, pliki muzyczne, napisy i wyniki zapytań. Twoje ustawienia i sesja logowania zostaną zachowane.",
@@ -691,6 +702,24 @@
           "help": "Dla każdego rodzaju powiadomień, w ustawieniach Androida"
         },
         "account_footer": "Te wybory obowiązują dla Twojego konta na wszystkich urządzeniach."
+      },
+      "sections": {
+        "video_audio": "Wideo i dźwięk",
+        "personalization": "Personalizacja",
+        "connections": "Połączenia",
+        "advanced": "Zaawansowane"
+      },
+      "pages": {
+        "playback": "Odtwarzanie",
+        "gestures": "Gesty i sterowanie",
+        "segment_skip": "Pomijanie segmentów",
+        "home": "Strona główna",
+        "interface": "Interfejs",
+        "downloads": "Pobrane",
+        "integrations": "Integracje",
+        "storage": "Pamięć i dane podręczne",
+        "logs": "Logi i diagnostyka",
+        "about": "O aplikacji"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Przyciski przewijania określają też, o ile przewija ekran blokady i słuchawki.",
       "skip_back": "Przewijanie do tyłu",
       "skip_forward": "Przewijanie do przodu",
-      "seconds": "{{count}} s",
-      "seconds_one": "{{count}} sekunda",
-      "seconds_other": "{{count}} s",
       "auto_rewind": "Cofnij przy wznowieniu",
       "auto_rewind_hint": "Cofa o kilka sekund po pauzie, tym więcej, im dłużej trwała.",
       "storage_title": "Pobrane i pamięć podręczna",

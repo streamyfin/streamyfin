@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "men",
       "disabled_by_admin": "pIn chu'Ha'moHpu'",
+      "disabled_reasons": {
+        "autoplay_off": "Dochvam choHlu'meH «lutHom veb SIbI' yIchu'» yIchu'.",
+        "hold_to_speed_off": "Dochvam choHlu'meH «nom choHmeH yI'uch» yIchu'.",
+        "subtitles_on_mute_off": "Dochvam choHlu'meH «wab Hutlhchugh De' chu' yIchu'» yIchu'.",
+        "subtitle_background_off": "Dochvam choHlu'meH «De' chu' 'em» yIchu'.",
+        "lookahead_off": "Dochvam choHlu'meH «nIteb polmeH yIchu'» yIchu'.",
+        "no_streamystats_url": "Dochvam choHlu'meH Streamystats Ho'Do' veS URL yIghItlh.",
+        "hero_carousel_off": "Dochvam choHlu'meH «nIH HaSta jIr» yIchu'.",
+        "needs_tvos_26": "tvOS 26 poQ. Dalo'meH Apple TVlIj yIchu'moH."
+      },
+      "units": {
+        "seconds": "{{value}} lup",
+        "minutes": "{{value}} tup",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "yIQo'",
       "switch_user": {
         "title": "lo'wI' yIchoH",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Segh"
-      },
-      "playback_controls": {
-        "title": "chu' SeH je"
       },
       "remote_quality": {
         "title": "latlh De'wI' luj",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "juH nachDaq Hop poH ngoQwI' So'lu'.",
         "show_home_backdrop": "juH bIng choHtaH",
         "show_hero_carousel": "nIH HaSta jIr",
-        "show_hero_carousel_hint": "juH HaSta DungDaq HaSta jIr tIn DaSIqlaHbogh 'ang.",
+        "show_hero_carousel_hint": "juH HaSta DungDaq HaSta jIr tIn DaSIqlaHbogh. «tlhol yIHaDqa'», «wej», «num tu'» je 'ang.",
         "show_series_poster_on_episode": "lutHomDaq Hem mIllogh yI'ang",
         "theme_music": "tagh QoQ",
         "display_size": "HaSta 'ab",
         "display_size_small": "mach",
         "display_size_default": "motlh",
         "display_size_large": "tIn",
-        "display_size_extra_large": "tIn tlhoy"
+        "display_size_extra_large": "tIn tlhoy",
+        "hero_sections": "nIH HaSta jIrDaq 'ay'mey yISo'",
+        "hero_media_types": "nIH HaSta jIrDaq HaSta Dochmey yISo'"
       },
       "network": {
         "title": "rarwI'",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "tlhol SeHlaw",
         "forward_skip_length": "Du'Hom vum",
-        "rewind_length": "bavHom vum",
-        "seconds_unit": "tera' rep"
+        "rewind_length": "bavHom vum"
       },
       "video_player": {
         "title": "HaSta chu'wI'",
@@ -275,7 +292,8 @@
         "native_tv_note": "Apple TV mung chu'wI' chu' yIlo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh.",
         "native_android_tv_note": "Android TV mung chu'wI' chu' yIlo'; DungDaq DawIvpu'bogh jonta' (MPV ghap ExoPlayer ghap) lo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh.",
         "match_refresh_rate": "HaSta Se' yIrapmoH",
-        "match_refresh_rate_note": "HaSta mIllogh Do rapmeH TV Se' choH. 25 fps tu'lu'chugh, 50 Hz wIv. vaj Hab mIllogh vIHtaHvIS. Se' choHlu'DI' loQ boch HaSta. Android TV neH."
+        "match_refresh_rate_note": "HaSta mIllogh Do rapmeH TV Se' choH. 25 fps tu'lu'chugh, 50 Hz wIv. vaj Hab mIllogh vIHtaHvIS. Se' choHlu'DI' loQ boch HaSta. Android TV neH.",
+        "engine": "chu'meH jonta'"
       },
       "buffer": {
         "title": "buffer men",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "De' chu'",
-        "language_behavior_title": "Hol mIw je",
-        "language_behavior_hint": "QoQ ret De' chu' ret je DaparHa'bogh yIwIv, 'ej wIvmey qawlu'meH mIw yIwIv.",
         "subtitle_appearance_title": "De' chu' nab",
         "subtitle_appearance_hint": "De' chu' ngutlh Segh, rItlh, qIt, Daq, 'em je yIchoH.",
         "subtitle_language": "De' chu' Hol",
@@ -354,8 +370,8 @@
         "subtitle_font": "De' chu' ngutlh Segh",
         "subtitle_color": "De' chu' rItlh",
         "unknown_language": "Sovbe'",
+        "preview_title": "De' chu' chovnatlh",
         "preview_load_error": "mIllogh HevlaHbe'",
-        "color_accessibility_label": "De' chu' rItlh: {{color}}",
         "fonts": {
           "system": "mIw'a'",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Sam yIchu'",
           "url": "URL",
           "server_url_placeholder": "http(s)://domajn.org:pord",
           "marlin_search_hint": "Marlin Ho'Do' veS URL yI'el.",
-          "read_more_about_marlin": "Marlin latlh yIlaD",
-          "save_button": "yIqIp",
-          "toasts": {
-            "saved": "qIp"
-          }
+          "read_more_about_marlin": "Marlin latlh yIlaD"
         },
         "streamystats": {
           "disable_streamystats": "Streamystats yIchu'Ha'",
-          "enable_search": "SammeH yIlo'",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Streamystats Server Daq yIghItlh. http qoj https poQlu', 'ej chaq lojmIt mI'.",
           "read_more_about_streamystats": "Streamystats yIlaD.",
-          "save": "pol",
-          "features_title": "laH",
           "enable_movie_recommendations": "DIS qech",
           "enable_series_recommendations": "Hem qech",
           "enable_promoted_watchlists": "bej tetlh 'angbogh",
@@ -529,7 +537,6 @@
           "recommended_movies": "DIS qechlu'",
           "recommended_series": "Hem qechlu'",
           "toasts": {
-            "saved": "polta'",
             "refreshed": "Servervo' men chu'qa'ta'",
             "refresh_failed": "Servervo' men chu'qa'laHbe'",
             "disabled": "Streamystats chu'Ha'ta'"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "bej tetlh rar yIchu'"
-        }
+        },
+        "search_engine": "nejmeH jonta'"
       },
       "storage": {
         "storage_title": "ram",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "bom Suqta' Hoch yIQaw'",
         "downloaded_songs_size": "{{size}} Suqta'",
         "downloaded_songs_deleted": "bom Suqta' Qaw'ta'",
+        "clear_cache": "qawHaq yIQaw'",
+        "clear_cache_description": "Ho'Do' veSvo' nagh, bIng, rItlhmeychaj je Suqqa'. choHbe'lu': Doch Suqta', laH, men, qun je.",
+        "cache_cleared": "qawHaq Qaw'ta'",
         "clear_all_cache": "Hoch qawHaq yIQaw'",
         "clear_all_cache_confirm": "Hoch qawHaq DaQaw''a'?",
         "clear_all_cache_confirm_desc": "Hoch qawHaq DaQaw''a'? mIllogh, QoQ teywI', De' chu' je Qaw'lu'. menlIj 'ej 'ellIj pollu'.",
@@ -691,6 +702,24 @@
           "help": "QIn Segh Hoch, Android menDaq"
         },
         "account_footer": "De'wI' Hoch laHlIj tlha' wIvmeyvam."
+      },
+      "sections": {
+        "video_audio": "HaSta wab je",
+        "personalization": "DuHmeylIj",
+        "connections": "rarwI'mey",
+        "advanced": "Qatlh"
+      },
+      "pages": {
+        "playback": "chu'",
+        "gestures": "QavwI' SeHwI' je",
+        "segment_skip": "'ay' juSmeH",
+        "home": "juH",
+        "interface": "HaSta SeHlaw",
+        "downloads": "Qaw' Doch",
+        "integrations": "Doch rarlu'bogh",
+        "storage": "ram qawHaq je",
+        "logs": "De' qon Qagh nejmeH De' je",
+        "about": "ghunvam De'"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "So'wI' HaSta headphones je SeH juSmeH leQmey je.",
       "skip_back": "yIchegh",
       "skip_forward": "yIjuS",
-      "seconds": "{{count}} lup",
-      "seconds_one": "{{count}} lup",
-      "seconds_other": "{{count}} lup",
       "auto_rewind": "taHqa'DI' loQ chegh",
       "auto_rewind_hint": "mevpu'DI' 'op lup chegh. nI'chugh mev poH, latlh lup chegh.",
       "storage_title": "Doch Suqta' qawHaq je",

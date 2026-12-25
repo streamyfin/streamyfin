@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Beállítások",
       "disabled_by_admin": "Letiltva a rendszergazda által",
+      "disabled_reasons": {
+        "autoplay_off": "A módosításhoz kapcsold be ezt a beállítást: „Következő epizód automatikus lejátszása”.",
+        "hold_to_speed_off": "A módosításhoz kapcsold be ezt a beállítást: „Nyomva tartás a sebesség módosításához”.",
+        "subtitles_on_mute_off": "A módosításhoz kapcsold be ezt a beállítást: „Feliratok bekapcsolása némításkor”.",
+        "subtitle_background_off": "A módosításhoz kapcsold be ezt a beállítást: „Felirat háttere”.",
+        "lookahead_off": "A módosításhoz kapcsold be ezt a beállítást: „Előretöltés bekapcsolása”.",
+        "no_streamystats_url": "A módosításhoz add meg a Streamystats-szervered URL-jét.",
+        "hero_carousel_off": "A módosításhoz kapcsold be ezt a beállítást: „Kiemelt körhinta”.",
+        "needs_tvos_26": "tvOS 26 szükséges hozzá. A használatához frissítsd az Apple TV-t."
+      },
+      "units": {
+        "seconds": "{{value}} mp",
+        "minutes": "{{value}} p",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Kijelentkezés",
       "switch_user": {
         "title": "Felhasználóváltás",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategóriák"
-      },
-      "playback_controls": {
-        "title": "Lejátszás és vezérlés"
       },
       "remote_quality": {
         "title": "Távoli lejátszás minősége",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Elrejti a távoli munkamenetek gombját a főoldal fejlécében.",
         "show_home_backdrop": "Dinamikus háttér a főoldalon",
         "show_hero_carousel": "Kiemelt körhinta",
-        "show_hero_carousel_hint": "Megjeleníti a nagy, lapozható körhintát a főoldal tetején.",
+        "show_hero_carousel_hint": "Nagy, lapozható sor a főoldal tetején, a következők tartalmával: „Nézd Tovább”, „Következő” és „Legutóbb hozzáadva”.",
         "show_series_poster_on_episode": "Sorozat plakátjának megjelenítése az epizódoknál",
         "theme_music": "Főcímzene",
         "display_size": "Megjelenítési méret",
         "display_size_small": "Kicsi",
         "display_size_default": "Alapértelmezett",
         "display_size_large": "Nagy",
-        "display_size_extra_large": "Extra nagy"
+        "display_size_extra_large": "Extra nagy",
+        "hero_sections": "Szakaszok elrejtése a kiemelt körhintában",
+        "hero_media_types": "Médiatartalmak elrejtése a kiemelt körhintában"
       },
       "network": {
         "title": "Hálózat",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Médiavezérlés",
         "forward_skip_length": "Előre Ugrás Hossza",
-        "rewind_length": "Visszatekerés Hossza",
-        "seconds_unit": "mp"
+        "rewind_length": "Visszatekerés Hossza"
       },
       "video_player": {
         "title": "Videólejátszó",
@@ -275,7 +292,8 @@
         "native_tv_note": "Az új, teljesen natív Apple TV-lejátszó használata. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl.",
         "native_android_tv_note": "Az új, teljesen natív Android TV-lejátszó használata ugyanazzal a fent kiválasztott MPV vagy ExoPlayer motorral. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl.",
         "match_refresh_rate": "Képfrissítés igazítása a videóhoz",
-        "match_refresh_rate_note": "A tévét a videó képkockasebességéhez illő képfrissítési frekvenciára kapcsolja, például 25 fps esetén 50 Hz-re, így a mozgás folyamatos lesz, nem akadozik. A frekvencia váltásakor a képernyő rövid időre felvillan. Csak Android TV-n."
+        "match_refresh_rate_note": "A tévét a videó képkockasebességéhez illő képfrissítési frekvenciára kapcsolja, például 25 fps esetén 50 Hz-re, így a mozgás folyamatos lesz, nem akadozik. A frekvencia váltásakor a képernyő rövid időre felvillan. Csak Android TV-n.",
+        "engine": "Lejátszómotor"
       },
       "buffer": {
         "title": "Pufferbeállítások",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Feliratok",
-        "language_behavior_title": "Nyelv és viselkedés",
-        "language_behavior_hint": "Válaszd ki a kívánt hang- és feliratsávokat, és azt, hogy az alkalmazás hogyan jegyezze meg a választásaidat.",
         "subtitle_appearance_title": "Feliratok megjelenése",
         "subtitle_appearance_hint": "A feliratok betűtípusának, színének, méretének, helyzetének és hátterének testreszabása.",
         "subtitle_language": "Felirat Nyelve",
@@ -354,8 +370,8 @@
         "subtitle_font": "Felirat betűtípusa",
         "subtitle_color": "Felirat színe",
         "unknown_language": "Ismeretlen",
+        "preview_title": "Felirat előnézete",
         "preview_load_error": "Nem sikerült betölteni az előnézetet",
-        "color_accessibility_label": "Felirat színe: {{color}}",
         "fonts": {
           "system": "Rendszer",
           "sans_serif": "Talpatlan",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Keresés Engedélyezése",
           "url": "URL",
           "server_url_placeholder": "http(s)://tartomány.org:port",
           "marlin_search_hint": "Add meg a Marlin szerver URL-jét. Az URL-nek tartalmaznia kell a http vagy https-t, és opcionálisan a portot.",
-          "read_more_about_marlin": "Tudj Meg Többet a Marlinról",
-          "save_button": "Mentés",
-          "toasts": {
-            "saved": "Mentve"
-          }
+          "read_more_about_marlin": "Tudj Meg Többet a Marlinról"
         },
         "streamystats": {
           "disable_streamystats": "Streamystats kikapcsolása",
-          "enable_search": "Használat kereséshez",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Add meg a Streamystats-kiszolgáló URL-jét. Az URL tartalmazza a http vagy https előtagot, és szükség esetén a portot.",
           "read_more_about_streamystats": "Tudj meg többet a Streamystatsról.",
-          "save": "Mentés",
-          "features_title": "Funkciók",
           "enable_movie_recommendations": "Filmajánlások",
           "enable_series_recommendations": "Sorozatajánlások",
           "enable_promoted_watchlists": "Kiemelt megtekintési listák",
@@ -529,7 +537,6 @@
           "recommended_movies": "Ajánlott filmek",
           "recommended_series": "Ajánlott sorozatok",
           "toasts": {
-            "saved": "Mentve",
             "refreshed": "A beállítások frissítve a kiszolgálóról",
             "refresh_failed": "Nem sikerült frissíteni a beállításokat a szerverről",
             "disabled": "Streamystats kikapcsolva"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Megtekintési listák integrációjának bekapcsolása"
-        }
+        },
+        "search_engine": "Keresőmotor"
       },
       "storage": {
         "storage_title": "Tárhely",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Az összes letöltött szám törlése",
         "downloaded_songs_size": "{{size}} letöltve",
         "downloaded_songs_deleted": "A letöltött számok törölve",
+        "clear_cache": "Gyorsítótár törlése",
+        "clear_cache_description": "A poszterek, a hátterek és a belőlük kinyert színek újra betöltődnek a szerverről. A letöltések, a fiókok, a beállítások és az előzmények megmaradnak.",
+        "cache_cleared": "A gyorsítótár törölve",
         "clear_all_cache": "Teljes gyorsítótár törlése",
         "clear_all_cache_confirm": "Törlöd a teljes gyorsítótárat?",
         "clear_all_cache_confirm_desc": "Biztosan törölni szeretnéd az összes gyorsítótárazott adatot? Ezzel törlődnek a gyorsítótárazott képek, zenefájlok, feliratok és lekérdezések. A beállításaid és a bejelentkezésed megmarad.",
@@ -691,6 +702,24 @@
           "help": "Minden értesítéstípushoz, az Android beállításaiban"
         },
         "account_footer": "Ezek a beállítások a fiókodhoz tartoznak, minden eszközön."
+      },
+      "sections": {
+        "video_audio": "Videó és hang",
+        "personalization": "Személyre szabás",
+        "connections": "Kapcsolatok",
+        "advanced": "Haladó"
+      },
+      "pages": {
+        "playback": "Lejátszás",
+        "gestures": "Gesztusok és vezérlés",
+        "segment_skip": "Szakaszok átugrása",
+        "home": "Kezdőlap",
+        "interface": "Felület",
+        "downloads": "Letöltések",
+        "integrations": "Integrációk",
+        "storage": "Tárhely és gyorsítótár",
+        "logs": "Naplók és diagnosztika",
+        "about": "Névjegy"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Az ugrógombok azt is meghatározzák, mennyit ugrik a zárolási képernyő és a fejhallgató.",
       "skip_back": "Ugrás vissza",
       "skip_forward": "Ugrás előre",
-      "seconds": "{{count}} másodperc",
-      "seconds_one": "{{count}} másodperc",
-      "seconds_other": "{{count}} másodperc",
       "auto_rewind": "Visszatekerés folytatáskor",
       "auto_rewind_hint": "Szünet után néhány másodpercet visszaugrik, hosszabb szünet után többet.",
       "storage_title": "Letöltések és gyorsítótár",

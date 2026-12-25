@@ -27,12 +27,22 @@ import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  filterOwnerAtom,
+  genreFilterAtom,
+  genrePreferenceAtom,
+  tagPreferenceAtom,
+  tagsFilterAtom,
+  yearFilterAtom,
+  yearPreferenceAtom,
+} from "@/utils/atoms/filters";
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
 import { writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { scaleSize } from "@/utils/scaleSize";
 
 let mockTopInset = 0;
+let mockFocused = true;
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -53,7 +63,9 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockTopInset = 0;
+  mockFocused = true;
   mockVersion = undefined;
+  filterAnswer = ALL_FILTERS;
   storage.remove("sortByPreference");
   storage.remove("sortOrderPreference");
   jest.restoreAllMocks();
@@ -75,9 +87,9 @@ jest.mock("expo-router", () => {
       getState: () => ({ routes: [] }),
       reset: () => {},
     }),
-    // Focused once, on mount.
+    // Focused on mount, and until a test puts another screen in front.
     useFocusEffect: (effect: () => undefined | (() => void)) =>
-      useEffect(() => effect(), [effect]),
+      useEffect(() => (mockFocused ? effect() : undefined), [effect]),
   };
 });
 jest.mock("expo-router/react-navigation", () => ({
@@ -94,8 +106,9 @@ jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom(null), userAtom: atom({ Id: "user-1" }) };
 });
+const mockShowModal = jest.fn();
 jest.mock("@/providers/GlobalModalProvider", () => ({
-  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+  useGlobalModal: () => ({ showModal: mockShowModal, hideModal: () => {} }),
 }));
 // The filter chips stay real, for what they ask for. Their sheet is handed to
 // the modal, never rendered here.
@@ -220,17 +233,19 @@ const MOVIES: LibraryKind = {
 // `/Items` lists a video once, without its entry id, on every Jellyfin.
 let playlistEntries: { Id: string; PlaylistItemId: string }[] = [];
 
+const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
+// What `/Items/Filters` answers; a promise that never settles is still loading.
+let filterAnswer: object | Promise<never> = ALL_FILTERS;
+
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
   pageSize = 36,
   library: LibraryKind = MOVIES,
 ) => {
   const api = makeApi();
-  api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, {
-    Genres: ["Drama"],
-    Years: [2021],
-    Tags: ["Family"],
-  });
+  api.mock
+    .onGet(/\/Items\/Filters2?\?/)
+    .reply(async () => [200, await filterAnswer]);
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
     Id: LIBRARY_ID,
     Name: "Films",
@@ -292,6 +307,7 @@ const renderLibrary = async (
   return {
     api,
     client,
+    store,
     requested: api.mock.history.get.map((get) => get.url),
     errors,
   };
@@ -402,6 +418,128 @@ test("renders the phone filter header without mounting TV sheets", async () => {
   expect(useTVLibrarySheet).not.toHaveBeenCalled();
   expect(useTVItemActionModal).not.toHaveBeenCalled();
 });
+
+// The list applies as it closes, with the setter of the render that opened it.
+test.each([
+  ["genres", genrePreferenceAtom, ["Drama", "Comedy"]],
+  ["years", yearPreferenceAtom, ["2021", "2022"]],
+  ["tags", tagPreferenceAtom, ["Family", "Space"]],
+] as const)(
+  "asks for several %s, next to what other libraries saved meanwhile",
+  async (filter, preferenceAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { api, store } = await renderLibrary(LIBRARY_ID);
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.multiple).toBe(true);
+
+    await act(async () => store.set(preferenceAtom, { other: ["Saved"] }));
+    api.mock.resetHistory();
+    await act(async () => list.set([...picks]));
+
+    expect(store.get(preferenceAtom)).toEqual({
+      other: ["Saved"],
+      [LIBRARY_ID]: picks,
+    });
+    const asked = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname === "/Items")
+      .map(({ searchParams }) => searchParams.getAll(filter));
+    expect(asked).toEqual([picks]);
+  },
+);
+
+// The server stops listing a genre once its last item is gone, but the library
+// still filters on it: picks add up, so it has to be there to be taken back.
+test.each([
+  ["genres", genrePreferenceAtom, "Western", ["Western", "Drama"]],
+  ["years", yearPreferenceAtom, "1950", ["1950", "2021"]],
+  ["tags", tagPreferenceAtom, "Gone", ["Gone", "Family"]],
+] as const)(
+  "offers a saved pick the server no longer lists among the %s",
+  async (filter, preferenceAtom, gone, offered) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(preferenceAtom, { [LIBRARY_ID]: [gone] }));
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.initialValues()).toEqual([gone]);
+    expect([...list.data].sort()).toEqual([...offered].sort());
+  },
+);
+
+describe.each([
+  ["genres", "Genres", genrePreferenceAtom, "Western"],
+  ["years", "Years", yearPreferenceAtom, "1950"],
+  ["tags", "Tags", tagPreferenceAtom, "Gone"],
+] as const)("with no %s left on the server", (filter, field, atom, gone) => {
+  const openPhoneList = async () => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
+    mockShowModal.mockClear();
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+  };
+
+  test("still offers a saved pick on the phone", async () => {
+    filterAnswer = { ...ALL_FILTERS, [field]: [] };
+    await openPhoneList();
+
+    expect(mockShowModal.mock.lastCall?.[0].props.data).toEqual([gone]);
+  });
+
+  // A list opened now would never show what the server is about to name.
+  test("waits for the server before opening the phone list", async () => {
+    filterAnswer = new Promise(() => {});
+    await openPhoneList();
+
+    expect(mockShowModal).not.toHaveBeenCalled();
+  });
+
+  test("still offers a saved pick on TV", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    filterAnswer = { ...ALL_FILTERS, [field]: [] };
+    const { store } = await renderLibrary(LIBRARY_ID, shows(1));
+    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
+    await screen.findByText("Show 1");
+    await fireEvent.press(screen.getByText("library.filters.title_count"));
+
+    const group = mockOpenSheet.mock.lastCall?.[0].groups.find(
+      ({ key }) => key === filter,
+    );
+    expect(group?.summary).toBe(gone);
+    expect(group?.options).toContainEqual(
+      expect.objectContaining({ value: gone, selected: true }),
+    );
+  });
+});
+
+// The list is drawn over the app, so it is still open when a link or a
+// notification brings another library or a collection to the front.
+test.each([
+  ["genres", genreFilterAtom, genrePreferenceAtom, ["Drama"]],
+  ["years", yearFilterAtom, yearPreferenceAtom, ["2021"]],
+  ["tags", tagsFilterAtom, tagPreferenceAtom, ["Family"]],
+] as const)(
+  "saves the %s of a list that closes over another screen, and leaves that one alone",
+  async (filter, filterAtom, preferenceAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+
+    mockFocused = false;
+    await act(async () => {
+      store.set(filterOwnerAtom, "other");
+      store.set(filterAtom, ["Theirs"]);
+    });
+    await act(async () => list.set([...picks]));
+
+    expect(store.get(filterAtom)).toEqual(["Theirs"]);
+    expect(store.get(preferenceAtom)[LIBRARY_ID]).toEqual(picks);
+  },
+);
 
 test("mounts the playlist options sheet behind a video playlist's More button", async () => {
   stubReactNative({ OS: "ios", isTV: false });

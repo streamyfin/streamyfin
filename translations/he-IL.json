@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "הגדרות",
       "disabled_by_admin": "מושבת על ידי מנהל השרת",
+      "disabled_reasons": {
+        "autoplay_off": "כדי לשנות זאת, הפעילו את האפשרות «ניגון אוטומטי של הפרק הבא».",
+        "hold_to_speed_off": "כדי לשנות זאת, הפעילו את האפשרות «לחיצה ארוכה לשינוי המהירות».",
+        "subtitles_on_mute_off": "כדי לשנות זאת, הפעילו את האפשרות «הפעלת כתוביות כשההשמעה מושתקת».",
+        "subtitle_background_off": "כדי לשנות זאת, הפעילו את האפשרות «רקע הכתוביות».",
+        "lookahead_off": "כדי לשנות זאת, הפעילו את האפשרות «הפעלת טעינה מראש».",
+        "no_streamystats_url": "כדי לשנות זאת, הזינו את כתובת שרת ה-Streamystats שלכם.",
+        "hero_carousel_off": "כדי לשנות זאת, הפעילו את האפשרות «קרוסלה ראשית».",
+        "needs_tvos_26": "נדרשת tvOS 26. עדכנו את ה-Apple TV כדי להשתמש באפשרות הזו."
+      },
+      "units": {
+        "seconds": "{{value}} שנ׳",
+        "minutes": "{{value}} דק׳",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "התנתק",
       "switch_user": {
         "title": "החלפת משתמש",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "קטגוריות"
-      },
-      "playback_controls": {
-        "title": "ניגון ובקרה"
       },
       "remote_quality": {
         "title": "איכות ניגון מרחוק",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "מסתיר את כפתור ההפעלות המרוחקות בכותרת מסך הבית.",
         "show_home_backdrop": "רקע דינמי במסך הבית",
         "show_hero_carousel": "קרוסלה ראשית",
-        "show_hero_carousel_hint": "מציג את הקרוסלה הגדולה הניתנת להחלקה בראש מסך הבית.",
+        "show_hero_carousel_hint": "שורה גדולה הניתנת להחלקה בראש מסך הבית, עם תוכן מתוך «המשך לצפות», «הבא בתור» ו«נוספו לאחרונה».",
         "show_series_poster_on_episode": "הצגת פוסטר הסדרה בפרקים",
         "theme_music": "מוזיקת נושא",
         "display_size": "גודל תצוגה",
         "display_size_small": "קטן",
         "display_size_default": "ברירת מחדל",
         "display_size_large": "גדול",
-        "display_size_extra_large": "גדול במיוחד"
+        "display_size_extra_large": "גדול במיוחד",
+        "hero_sections": "הסתרת מקטעים בקרוסלה הראשית",
+        "hero_media_types": "הסתרת מדיה בקרוסלה הראשית"
       },
       "network": {
         "title": "רשת",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "פקדי מדיה",
         "forward_skip_length": "אורך הזזה קדימה",
-        "rewind_length": "אורך הזזה אחורה",
-        "seconds_unit": "שנ'"
+        "rewind_length": "אורך הזזה אחורה"
       },
       "video_player": {
         "title": "נגן וידאו",
@@ -275,7 +292,8 @@
         "native_tv_note": "שימוש בנגן ה-Apple TV החדש והמקורי לחלוטין. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון.",
         "native_android_tv_note": "שימוש בנגן ה-Android TV החדש והמקורי לחלוטין, עם אותו מנוע MPV או ExoPlayer שבחרתם למעלה. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון.",
         "match_refresh_rate": "התאמת קצב הרענון של המסך",
-        "match_refresh_rate_note": "מעביר את הטלוויזיה לקצב רענון שמתאים לקצב הפריימים של הסרטון, למשל 50 Hz עבור 25 fps, כדי שהתנועה תהיה חלקה וללא קפיצות. המסך מהבהב לרגע כשהקצב משתנה. ב-Android TV בלבד."
+        "match_refresh_rate_note": "מעביר את הטלוויזיה לקצב רענון שמתאים לקצב הפריימים של הסרטון, למשל 50 Hz עבור 25 fps, כדי שהתנועה תהיה חלקה וללא קפיצות. המסך מהבהב לרגע כשהקצב משתנה. ב-Android TV בלבד.",
+        "engine": "מנוע ניגון"
       },
       "buffer": {
         "title": "הגדרות אגירה",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "כתוביות",
-        "language_behavior_title": "שפה והתנהגות",
-        "language_behavior_hint": "בחרו רצועות שמע וכתוביות מועדפות ואת האופן שבו הבחירות נשמרות.",
         "subtitle_appearance_title": "מראה הכתוביות",
         "subtitle_appearance_hint": "התאימו אישית את הגופן, הצבע, הגודל, המיקום והרקע של הכתוביות.",
         "subtitle_language": "שפת כתוביות",
@@ -354,8 +370,8 @@
         "subtitle_font": "גופן הכתוביות",
         "subtitle_color": "צבע הכתוביות",
         "unknown_language": "לא ידועה",
+        "preview_title": "תצוגה מקדימה של הכתוביות",
         "preview_load_error": "טעינת התצוגה המקדימה נכשלה",
-        "color_accessibility_label": "צבע הכתוביות: {{color}}",
         "fonts": {
           "system": "מערכת",
           "sans_serif": "סנס-סריף",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "הפעל חיפוש Marlin",
           "url": "כתובת URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "הקלד את כתובת ה-URL של שרת הMarlin. הכתובת אמורה להכיל http או https ויכולה גם להכיל את הפורט.",
-          "read_more_about_marlin": "קרא עוד על Marlin.",
-          "save_button": "שמור",
-          "toasts": {
-            "saved": "נשמר"
-          }
+          "read_more_about_marlin": "קרא עוד על Marlin."
         },
         "streamystats": {
           "disable_streamystats": "השבתת Streamystats",
-          "enable_search": "שימוש לחיפוש",
           "url": "כתובת URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "הזינו את כתובת שרת ה-Streamystats שלכם. הכתובת צריכה לכלול http או https, ובמידת הצורך גם פורט.",
           "read_more_about_streamystats": "מידע נוסף על Streamystats.",
-          "save": "שמירה",
-          "features_title": "תכונות",
           "enable_movie_recommendations": "המלצות סרטים",
           "enable_series_recommendations": "המלצות סדרות",
           "enable_promoted_watchlists": "רשימות צפייה מקודמות",
@@ -529,7 +537,6 @@
           "recommended_movies": "סרטים מומלצים",
           "recommended_series": "סדרות מומלצות",
           "toasts": {
-            "saved": "נשמר",
             "refreshed": "ההגדרות רועננו מהשרת",
             "refresh_failed": "לא ניתן היה לרענן הגדרות מהשרת",
             "disabled": "Streamystats הושבת"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "הפעלת שילוב רשימות צפייה"
-        }
+        },
+        "search_engine": "מנוע חיפוש"
       },
       "storage": {
         "storage_title": "אחסון",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "מחיקת כל השירים שהורדו",
         "downloaded_songs_size": "{{size}} הורדו",
         "downloaded_songs_deleted": "השירים שהורדו נמחקו",
+        "clear_cache": "ניקוי המטמון",
+        "clear_cache_description": "הפוסטרים, הרקעים והצבעים שנלקחים מהם ייטענו מחדש מהשרת. ההורדות, החשבונות, ההגדרות וההיסטוריה יישארו.",
+        "cache_cleared": "המטמון נוקה",
         "clear_all_cache": "ניקוי כל המטמון",
         "clear_all_cache_confirm": "לנקות את כל המטמון?",
         "clear_all_cache_confirm_desc": "האם אתם בטוחים שברצונכם לנקות את כל נתוני המטמון? פעולה זו תנקה את כל התמונות, קובצי המוזיקה, הכתוביות ומטמוני השאילתות. ההגדרות וההתחברות שלכם יישמרו.",
@@ -691,6 +702,24 @@
           "help": "לכל סוג התראה, בהגדרות של Android"
         },
         "account_footer": "הבחירות האלה חלות על החשבון שלך בכל המכשירים."
+      },
+      "sections": {
+        "video_audio": "וידאו ושמע",
+        "personalization": "התאמה אישית",
+        "connections": "חיבורים",
+        "advanced": "מתקדם"
+      },
+      "pages": {
+        "playback": "השמעה",
+        "gestures": "מחוות ופקדים",
+        "segment_skip": "דילוג על קטעים",
+        "home": "בית",
+        "interface": "ממשק",
+        "downloads": "הורדות",
+        "integrations": "שילובים",
+        "storage": "אחסון ומטמון",
+        "logs": "קבצי לוג ואבחון",
+        "about": "אודות"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "כפתורי הדילוג קובעים גם את אורך הדילוג ממסך הנעילה ומהאוזניות.",
       "skip_back": "דילוג אחורה",
       "skip_forward": "דילוג קדימה",
-      "seconds": "{{count}} שנ׳",
-      "seconds_one": "{{count}} שנ׳",
-      "seconds_other": "{{count}} שנ׳",
       "auto_rewind": "חזרה אחורה בעת המשך",
       "auto_rewind_hint": "חוזר כמה שניות אחורה לאחר השהיה, ויותר ככל שהייתה ארוכה.",
       "storage_title": "הורדות ומטמון",
