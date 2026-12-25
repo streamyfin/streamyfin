@@ -406,7 +406,8 @@ export function useDownloadOperations({
       const removed = removeDownloadedItem(id);
       if (removed.length > 0) {
         const failed = deleteFilesOf(removed);
-        if (failed === 0) {
+        // A version the storage refused to remove leaves the title in the list.
+        if (failed === 0 && !getDownloadedItemById(id)) {
           toast.success(
             t("home.downloads.toasts.file_deleted", {
               item: removed[0].item.Name,

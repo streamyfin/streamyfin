@@ -6,6 +6,7 @@ import {
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import {
+  FILE_MISSING_ERROR,
   mediaOf,
   placeOf,
   recordIdOf,
@@ -116,17 +117,24 @@ function convertLegacyDownloads(): ReturnType<typeof toRecord>[] {
   });
 }
 
-/** The titles the carry-over has not reached, as the store will give them once it has. */
-function readNotCarriedOver(carried: DownloadedItem[]): DownloadedItem[] {
-  const ids = new Set(carried.map(({ item }) => item.Id));
-  return convertLegacyDownloads().flatMap(({ record }) => {
+/** What the store has, and the titles the carry-over has not reached as it will give them. */
+function withNotCarriedOver(carried: DownloadRecord[]): DownloadedItem[] {
+  const ids = new Set(
+    carried.flatMap(({ itemId, media }) => (media ? [itemId] : [])),
+  );
+  const found = new Set<string>();
+  const late = convertLegacyDownloads().flatMap(({ record }) => {
     // Another version of a title the store has is listed too, or its file would look unused and
     // go with a title that shares it. Without a file, it is one that a new download replaced.
     const isNews =
       record.state === "done" && getRecord(record.id)?.state !== "done";
     if (ids.has(record.itemId) && !isNews) return [];
+    if (isNews) found.add(record.id);
     return toDownloadedItem(record) ?? [];
   });
+  // The carry-over replaces a record without its file by the entry that has it.
+  const kept = carried.filter(({ id }) => !found.has(id));
+  return [...kept.flatMap(downloadedItemOf), ...late];
 }
 
 /**
@@ -181,9 +189,11 @@ function readListed(): Listed {
   if (listed?.version === storeVersion()) return listed;
 
   const isComplete = ensureCarriedOver();
-  const stored = listRecords().flatMap(downloadedItemOf);
+  const records = listRecords();
   const items = inListOrder(
-    isComplete ? stored : [...stored, ...readNotCarriedOver(stored)],
+    isComplete
+      ? records.flatMap(downloadedItemOf)
+      : withNotCarriedOver(records),
   );
   const byId = new Map<string, DownloadedItem>();
   for (const download of items) {
@@ -306,14 +316,21 @@ export function updateDownloadedItem(
   const isComplete = ensureCarriedOver();
   const recordId = recordIdOf(download, id);
   let record = getRecord(recordId);
-  if (!record && !isComplete) {
+  const isMissing = record?.lastError?.code === FILE_MISSING_ERROR;
+  if ((!record || isMissing) && !isComplete) {
     // One the carry-over could not reach yet plays all the same: it goes in with the change. Made
     // from the previous database, as the list no longer says which subtitles have a file.
-    const legacy = convertLegacyDownloads().find(
+    const entries = convertLegacyDownloads().filter(
       (converted) => converted.record.id === recordId,
     );
-    if (legacy) putRequest(legacy.request);
-    record = legacy?.record;
+    // Of two entries, the one that has the file is the one that plays.
+    const legacy =
+      entries.find((converted) => converted.record.state === "done") ??
+      (record ? undefined : entries[0]);
+    if (legacy) {
+      putRequest(legacy.request);
+      record = legacy.record;
+    }
   }
   if (!record) return;
   putRecord({

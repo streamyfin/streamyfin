@@ -1168,6 +1168,22 @@ describe("deleteAllFiles", () => {
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
+  it("does not announce a title as deleted while one of its versions stays", async () => {
+    const refusal = refuseRemoving("first.hd");
+    for (const source of ["hd", "4k"]) {
+      addDownloadedItem({
+        ...film("first", `first.${source}.mp4`),
+        mediaSource: { Id: source },
+      });
+    }
+    const { operations } = await renderOperations();
+
+    await expect(operations.deleteFile("first")).rejects.toThrow();
+    expect(listedIds()).toEqual(["first"]);
+    expect(toast.success).not.toHaveBeenCalled();
+    refusal.mockRestore();
+  });
+
   it("does not announce a success when a file could not be deleted", async () => {
     for (const id of FILMS) addDownloadedItem(film(id));
     fakeFiles.lock(pathOf("second"));

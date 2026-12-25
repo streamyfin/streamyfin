@@ -451,7 +451,43 @@ describe("a carry-over the storage refuses", () => {
       expect(getDownloadedItemById("twice")?.videoFilePath).toBe(
         found.videoFilePath,
       );
+      // In place of the one without a file, not next to it.
+      expect(listedIds()).toEqual(["twice"]);
       set.mockRestore();
+    });
+
+    // The carry-over stops at a title in between, which leaves room for the smaller save.
+    it("keeps the progress of the entry that has the file", () => {
+      const found = version(7, "version-a");
+      storage.set(
+        LEGACY_DOWNLOADS_KEY,
+        JSON.stringify({
+          series: {
+            series: {
+              seasons: { 1: { episodes: { 5: first, 6: episode, 7: found } } },
+            },
+          },
+        }),
+      );
+      fakeFiles.clear();
+      fakeFiles.add(episode.videoFilePath, found.videoFilePath);
+      const write = storage.set;
+      const set = jest
+        .spyOn(storage, "set")
+        .mockImplementation((key, value) => {
+          if (key.includes("episode-source")) throw new Error("full");
+          write.call(storage, key, value);
+        });
+      const listed = getDownloadedItemById("twice") as DownloadedItem;
+      expect(listed.videoFilePath).toBe(found.videoFilePath);
+      updateDownloadedItem("twice", watched(listed));
+      set.mockRestore();
+
+      // Not restart(): the files would be gone for the database it loads.
+      relaunch();
+      const saved = getDownloadedItemById("twice");
+      expect(saved?.videoFilePath).toBe(found.videoFilePath);
+      expect(saved?.item.UserData?.PlaybackPositionTicks).toBe(42);
     });
 
     it.each([
