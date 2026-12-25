@@ -124,7 +124,7 @@ const maxBitrate = { key: "Max", value: undefined };
 
 const api = {
   basePath: "https://jellyfin.example",
-  accessToken: "token",
+  accessToken: "SECRET_TOKEN",
   deviceInfo: { id: "device-1" },
 } as Api;
 
@@ -653,7 +653,7 @@ describe("startBackgroundDownload", () => {
   describe("sends native the headers of the video request", () => {
     const converted = "/Videos/item-1/stream.mp4?VideoBitrate=8000000";
     const authorization = {
-      Authorization: 'MediaBrowser DeviceId="device-1", Token="token"',
+      Authorization: 'MediaBrowser DeviceId="device-1", Token="SECRET_TOKEN"',
     };
     const headersSentFor = async (videoUrl: string) => {
       const { operations } = await renderOperations();
@@ -752,6 +752,22 @@ describe("startBackgroundDownload", () => {
       ),
     ).rejects.toThrow("Missing required params");
     expect(mockDownloadAdditionalAssets).not.toHaveBeenCalled();
+  });
+
+  // A season is asked for title by title, from the screen of the account that asked: signed out in
+  // the middle, the next titles would start for the next account, with the token of the first.
+  it("starts nothing for an account that has left since", async () => {
+    const { operations } = await renderOperations();
+    const start = () =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate);
+
+    store.set(apiAtom, null);
+    await expect(start()).rejects.toThrow("account");
+    store.set(apiAtom, { ...api, accessToken: "OTHER_TOKEN" } as Api);
+    await expect(start()).rejects.toThrow("account");
+
+    expect(mockDownloadAdditionalAssets).not.toHaveBeenCalled();
+    expect(listRecords()).toEqual([]);
   });
 
   it("names the toast that says the download started after the item", async () => {

@@ -9,6 +9,7 @@ import { missingNetwork } from "../engine/lanes";
 import { nextRecord } from "../engine/transitions";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
+import { isLinkOfAnother } from "./address";
 import { isLeftToCarryOver } from "./carryPending";
 import { type DoorContext, isOfAccount, recordContext } from "./context";
 import { finishRemovals, isQueuePaused } from "./door";
@@ -164,6 +165,14 @@ function settle(
   if (isPaused || isQueuePaused()) {
     // Else the app was closed before the pause got to this one.
     if (native || !isPaused) remaining.pause.push(id);
+    return;
+  }
+
+  const link = getTransfer(id)?.url;
+  if (native && link && isLinkOfAnother(link, context)) {
+    // Started for the account before this one: out first, then in line again with a new address.
+    remaining.leave.push(id);
+    remaining.give.push({ id, isInNative: false });
     return;
   }
 

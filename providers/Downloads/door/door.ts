@@ -32,7 +32,7 @@ import {
 } from "../store/wants";
 import type { DownloadedItem } from "../types";
 import { mediaFileName } from "../utils";
-import { withoutToken } from "./address";
+import { serverAddress, withoutToken } from "./address";
 import { type DoorContext, isOfAccount, recordContext } from "./context";
 import { isTranscoded } from "./handOver";
 import {
@@ -146,7 +146,7 @@ function wantedFrom(
     request: {
       ...request,
       serverId: item.ServerId ?? serverId,
-      serverUrl,
+      serverUrl: serverUrl && serverAddress(serverUrl),
       userId: api ? userId : undefined,
       quality: {
         bitrate: maxBitrate.value,

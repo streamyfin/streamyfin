@@ -361,7 +361,11 @@ describe("asking for a title", () => {
 
   // A removed server is told by it, and its titles have no address once their account has left.
   test("notes the account and the server it is asked for on", async () => {
-    await requestDownload(input(), { ...context, serverId: "server-1" });
+    await requestDownload(input(), {
+      ...context,
+      serverId: "server-1",
+      serverUrl: SERVER.replace("://", "://proxy:password@"),
+    });
     expect(getRequest(REQUEST)).toMatchObject({
       userId: "user-1",
       serverId: "server-1",

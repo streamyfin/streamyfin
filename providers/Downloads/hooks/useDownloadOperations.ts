@@ -64,6 +64,12 @@ export function useDownloadOperations({
         throw new Error("startBackgroundDownload ~ Missing required params");
       }
 
+      // A season goes on title by title: `url` has the token of the account that asked for it.
+      const context = currentDoorContext();
+      if (context.api?.accessToken !== api.accessToken) {
+        throw new Error("The account that asked for the download has left");
+      }
+
       const result = await requestDownload(
         {
           url,
@@ -77,7 +83,7 @@ export function useDownloadOperations({
           // The card, and its cancel button, do not wait for native.
           onSaved: () => setProcesses(listJobs),
         },
-        currentDoorContext(),
+        context,
       );
       setProcesses(listJobs);
 

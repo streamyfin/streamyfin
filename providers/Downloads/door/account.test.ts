@@ -218,6 +218,24 @@ describe("signing out", () => {
     );
   });
 
+  // A quote ends a value: taken out of the saved text as it is, it would leave a broken one, and
+  // the titles behind it with their token.
+  test("drops the token next to a quote, and goes on with the other titles", async () => {
+    const TranscodingUrl = '/videos/film/stream.mp4?ApiKey=SECRET"a"';
+    given("queued", { source: { ...conversion, TranscodingUrl } });
+    given("queued", {
+      itemId: "second",
+      source: { ...conversion, TranscodingUrl },
+    });
+    watch();
+    await settle();
+
+    signOut();
+    await settle();
+    expect(everythingStored()).not.toContain("SECRET");
+    expect(listTransferIds()).toEqual([]);
+  });
+
   // Its resume data holds the whole request: the address, the token and the proxy's headers.
   test("on iOS, also forgets the bytes that say where they come from", async () => {
     stubReactNative({ OS: "ios" });
@@ -436,8 +454,9 @@ describe("signing in", () => {
     ]);
   });
 
-  test("stops a title of another account that native still has", async () => {
-    given("running", { taskId: 7 });
+  test("stops a title of another account that native still has, and drops its token", async () => {
+    const TranscodingUrl = "/videos/film/stream.mp4?ApiKey=SECRET";
+    given("running", { taskId: 7, source: { ...conversion, TranscodingUrl } });
     askedBy("film", { userId: "user-2" });
     inNative([listed()]);
     watch();
@@ -445,6 +464,7 @@ describe("signing in", () => {
 
     expect(pausedPaths()).toEqual([FILE]);
     expect(listTransferIds()).toEqual([]);
+    expect(everythingStored()).not.toContain("SECRET");
     expect(getRecord(ID)?.state).toBe("queued");
   });
 });
@@ -495,6 +515,28 @@ describe("a title without an account", () => {
     signIn("user-2");
     await settle();
     expect(accountOf().userId).toBe("user-2");
+  });
+
+  // Else the one signed in would download with the rights of whoever asked in that version.
+  test("goes on with a new address when its own is of another account", async () => {
+    given("running", { taskId: 7 });
+    given("queued", { itemId: "second" });
+    for (const itemId of ["film", "second"]) {
+      askedBy(itemId, { userId: undefined, serverUrl: undefined });
+      putTransfer(`${itemId}.src`, {
+        ...transfer(itemId),
+        url: `${urlOf(itemId)}?api_key=OLD`,
+      });
+    }
+    inNative([listed()]);
+    watch();
+    await settle();
+
+    expect(accountOf().userId).toBe("user-1");
+    expect(pausedPaths()).toEqual([FILE]);
+    expect(enqueued().map(({ url }) => url)).toEqual([NEW_LINK, NEW_LINK]);
+    expect(kept()).toBe(40);
+    expect(everythingStored()).not.toContain("OLD");
   });
 
   test("can have been asked for on the local address of the server", async () => {
@@ -597,6 +639,18 @@ describe("removing a server from the list", () => {
     expect(getRequest(REQUEST)).toBeUndefined();
     expect(getRequest("movie:fourth:src")).toBeDefined();
     expect(listTransferIds()).toEqual(["elsewhere.src"]);
+  });
+
+  test("leaves those of another saved server under its address", () => {
+    addServerToList(`${SERVER}/second`);
+    given("queued");
+    given("queued", { itemId: "second" });
+    askedBy("second", { serverUrl: `${SERVER}/second` });
+
+    cancelForServer(SERVER);
+
+    expect(getRecord(ID)).toBeUndefined();
+    expect(getRecord("second.src")).toBeDefined();
   });
 
   test("goes on when one title cannot be removed", () => {

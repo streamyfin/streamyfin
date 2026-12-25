@@ -1,14 +1,13 @@
 import { Platform } from "react-native";
 import { LEGACY_PENDING_DOWNLOADS_KEY } from "@/constants/Downloads";
 import BackgroundDownloader from "@/modules/background-downloader";
-import { isUrlForBaseUrl } from "@/utils/customHeaders";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { getServerLocalConfig } from "@/utils/secureCredentials";
+import { getPreviousServers } from "@/utils/secureCredentials";
 import { isFinished } from "../store/downloadedItem";
 import { listRecords, putRecord, putRequest } from "../store/store";
 import type { DownloadRecord, DownloadRequest } from "../store/types";
-import { withoutToken } from "./address";
+import { isOnServer, serverAddress, withoutToken } from "./address";
 import { carryOverPending } from "./carryPending";
 import { type DoorContext, requestsOf } from "./context";
 import { cancelEach } from "./door";
@@ -50,8 +49,8 @@ export async function stopDownloads(): Promise<void> {
   );
   const leaving = [...queueFromItsEnd(), ...stopped];
   for (const record of leaving) {
-    const next = withoutToken(record);
     try {
+      const next = withoutToken(record);
       if (next !== record) putRecord(next);
     } catch (error) {
       writeErrorLog("Could not drop the token of a download", error);
@@ -72,11 +71,6 @@ export async function stopDownloads(): Promise<void> {
   }
 }
 
-/** Whether an address is on this saved server, by the one it is saved under or its local one. */
-const isOnServer = (address: string, serverUrl = ""): boolean =>
-  isUrlForBaseUrl(address, serverUrl) ||
-  isUrlForBaseUrl(address, getServerLocalConfig(serverUrl)?.localUrl ?? "");
-
 /** The request with its server, and with the account signed in when it has none and is on it. */
 function withAccount(
   request: DownloadRequest,
@@ -84,11 +78,11 @@ function withAccount(
   { userId, serverId, serverUrl }: Account,
 ): DownloadRequest {
   if (request.userId && request.serverUrl) return request;
-  const address = request.serverUrl ?? link?.split("?")[0];
+  const address = request.serverUrl ?? (link && serverAddress(link));
   const isHere = address ? isOnServer(address, serverUrl) : !request.userId;
   return {
     ...request,
-    serverUrl: (isHere && serverUrl) || address,
+    serverUrl: isHere && serverUrl ? serverAddress(serverUrl) : address,
     ...(isHere && !request.userId && { userId, serverId }),
   };
 }
@@ -112,10 +106,14 @@ export function noteAccounts(context: Account): void {
 /** Gives up what is not finished of a server the user removes. Finished titles stay. */
 export function cancelForServer(serverUrl: string): void {
   if (Platform.isTV) return;
+  // One saved under a longer address, or reached on the same local one, keeps its titles.
+  const others = getPreviousServers()
+    .filter(({ address }) => address !== serverUrl)
+    .map(({ address }) => serverAddress(address));
   const isThere = (record: DownloadRecord) =>
     requestsOf(record).some(
-      (request) =>
-        request.serverUrl && isOnServer(request.serverUrl, serverUrl),
+      ({ serverUrl: address }) =>
+        address && !others.includes(address) && isOnServer(address, serverUrl),
     );
   cancelEach(
     listRecords().filter((record) => isThere(record) && !isFinished(record)),

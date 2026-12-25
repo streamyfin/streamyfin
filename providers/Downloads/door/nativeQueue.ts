@@ -11,7 +11,12 @@ import type { NetworkAccess, TransferFailure } from "../engine/types";
 import { deleteRecordFiles, deleteUnclaimedVideo } from "../fileOperations";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
-import { resolveTransferUrl, transferHeaders } from "./address";
+import {
+  isLinkOfAnother,
+  resolveTransferUrl,
+  transferHeaders,
+  withoutToken,
+} from "./address";
 import {
   type DoorContext,
   isOfAccount,
@@ -194,6 +199,8 @@ export async function giveToNative(
   let transfer: Transfer | undefined;
   let headers: Record<string, string> | undefined;
   try {
+    const known = getTransfer(id);
+    if (known && isLinkOfAnother(known.url, context)) deleteTransfer(id);
     transfer = getTransfer(id) ?? (await renewTransfer(id, context));
     headers = transfer && transferHeaders(transfer.url, context.api);
   } catch (error) {
@@ -320,8 +327,10 @@ export function queueFromItsEnd(): DownloadRecord[] {
  */
 export async function leaveNative(id: string): Promise<void> {
   deleteTransfer(id);
-  const before = getRecord(id);
-  if (!before) return;
+  const saved = getRecord(id);
+  if (!saved) return;
+  const before = withoutToken(saved);
+  if (before !== saved) putRecord(before);
   if (isInQueue(before)) await pauseInNative(id);
   const record = getRecord(id);
   if (!record || record.state === "done") return;

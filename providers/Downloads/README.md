@@ -128,6 +128,7 @@ function MyComponent() {
 5. **Its account leaves**: signed out, refused by the server, or replaced by another
    - Every title leaves native and stays in line, without its address, its token or the proxy's
      headers. On iOS the bytes go too, as they are kept with the whole request
+   - A link with the token of another account is never used: a new address is asked for first
    - Back on the same account, each gets a new address and goes on. Another account does not see
      them, but for one line on the downloads page that counts them and can delete them. Asking for
      one of them makes it a title of that account
