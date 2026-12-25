@@ -25,6 +25,10 @@ export function destinationPathOf({ files }: DownloadRecord): string {
   return uriToFilePath(resolveFileUri(video));
 }
 
+/** Whether native writes this record to `path`. Only the name counts: iOS can move the container. */
+export const isTransferOf = (record: DownloadRecord, path: string): boolean =>
+  path.split("/").pop() === destinationPathOf(record).split("/").pop();
+
 /** Its item id is what native echoes in every event, so there is always one to send. */
 const minimalMetadata = ({
   itemId,

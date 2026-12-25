@@ -1,5 +1,7 @@
+import { File } from "expo-file-system";
 import { DOWNLOAD_PENDING_CARRIED_KEY } from "@/constants/Downloads";
 import type {
+  DownloadCompleteEvent,
   DownloadErrorEvent,
   DownloadRetryingEvent,
   DownloadStartedEvent,
@@ -9,11 +11,15 @@ import { storage } from "@/utils/mmkv";
 import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
 import { failureCode, nextRecord } from "../engine/transitions";
+import { deleteUnclaimedVideo } from "../fileOperations";
 import { getPendingDownload } from "../pendingDownloads";
 import { isFinished } from "../store/downloadedItem";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
+import { filePathToUri } from "../utils";
 import { type DoorContext, recordContext } from "./context";
+import { finishTransfer } from "./finishTransfer";
+import { isTransferOf } from "./handOver";
 import { giveToNative, isInQueue, noteFailure } from "./nativeQueue";
 import { getTransfer, putTransfer } from "./transferStore";
 
@@ -25,9 +31,9 @@ const recordOnItsWay = (itemId: string): DownloadRecord | undefined =>
 
 /**
  * The record an event is about. None for a transfer that was cancelled or replaced since: what it
- * reports is not about the one the record waits for. Nor for one paused or over.
+ * reports is not about the one the record waits for.
  */
-function recordOf({
+function unfinishedRecordOf({
   itemId,
   taskId,
 }: {
@@ -37,11 +43,20 @@ function recordOf({
   // Without an item id it is not ours: the music downloads follow their own tasks.
   if (!itemId || isCancelledTransfer(taskId)) return undefined;
   const record = recordOnItsWay(itemId);
-  if (!record || !isInQueue(record)) return undefined;
+  if (!record) return undefined;
   const known = getTransfer(record.id)?.taskId;
   // Native reports -1 for a title that has no task yet.
   const isOther = known !== undefined && taskId !== -1 && known !== taskId;
   return isOther ? undefined : record;
+}
+
+/** The same, but none for a record paused or over: nothing about its transfer matters then. */
+function recordOf(event: {
+  itemId?: string;
+  taskId: number;
+}): DownloadRecord | undefined {
+  const record = unfinishedRecordOf(event);
+  return record && isInQueue(record) ? record : undefined;
 }
 
 /**
@@ -151,4 +166,21 @@ export async function applyError(
     writeErrorLog("Could not hand over a download that was refused", error);
   }
   return getRecord(record.id);
+}
+
+/**
+ * Native put the whole video in place. That also finishes a title paused as its last bytes came in.
+ * A video no record waits for was cancelled while it ended, and is deleted.
+ */
+export function applyCompleted(
+  event: DownloadCompleteEvent,
+): DownloadRecord | undefined {
+  // A music download, which follows its own tasks.
+  if (!event.itemId) return undefined;
+  const record = unfinishedRecordOf(event);
+  if (!record || !isTransferOf(record, event.filePath)) {
+    deleteUnclaimedVideo(event.filePath);
+    return undefined;
+  }
+  return finishTransfer(record, new File(filePathToUri(event.filePath)));
 }

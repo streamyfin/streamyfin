@@ -25,7 +25,7 @@ import {
   putRequest,
   storeVersion,
 } from "./store/store";
-import type { DownloadRecord } from "./store/types";
+import type { DownloadRecord, DownloadRequest } from "./store/types";
 import type { DownloadedItem } from "./types";
 
 let settled: Set<string> | null = null;
@@ -210,16 +210,26 @@ function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
 export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
   const itemId = download.item.Id;
   if (!itemId) return [];
-  const isComplete = ensureCarriedOver();
-
   const { record, request } = toRecord(download, itemId, Date.now());
+  return addFinishedRecord(record, request);
+}
+
+/**
+ * The same for a record that was in the store while its transfer ran: who wants it and when it was
+ * asked for stay. Throws when the storage refuses it, with nothing replaced.
+ */
+export function addFinishedRecord(
+  record: DownloadRecord,
+  request?: DownloadRequest,
+): DownloadedItem[] {
+  const isComplete = ensureCarriedOver();
   // Another version still on its way takes this one's place when it finishes, not before.
   const replaced = listRecords().filter(
     (old) =>
       old.id === record.id || (isFinished(old) && isReplacedBy(old, record)),
   );
   const outdated = [...replaced];
-  putRequest(request);
+  if (request) putRequest(request);
   putRecord(record);
   if (!isComplete) {
     // The previous database can still hold the episode this one replaces, carried over or not.
@@ -227,13 +237,13 @@ export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
       .map((converted) => converted.record)
       .filter((old) => isReplacedBy(old, record));
     outdated.push(...legacy);
-    settleBeforeCarryOver(itemId, ...outdated.map((old) => old.itemId));
+    settleBeforeCarryOver(record.itemId, ...outdated.map((old) => old.itemId));
   }
   // Last, so that an app killed on the way has a title twice rather than not at all. The download
   // is stored by now, so a refusal here must not make it look failed.
   try {
     for (const old of replaced) {
-      dropOwnRequests(old, request.id);
+      dropOwnRequests(old, record.wantedBy);
       if (old.id !== record.id) deleteRecord(old.id);
     }
   } catch (error) {
@@ -255,9 +265,9 @@ export function removeDownloadedItem(id: string): DownloadedItem | undefined {
 }
 
 /** Drops the requests for this very title. One for more than it, a season or a rule, stays. */
-function dropOwnRequests(record: DownloadRecord, except?: string): void {
+function dropOwnRequests(record: DownloadRecord, except: string[] = []): void {
   for (const id of record.wantedBy) {
-    if (id !== except && getRequest(id)?.itemId === record.itemId) {
+    if (!except.includes(id) && getRequest(id)?.itemId === record.itemId) {
       deleteRequest(id);
     }
   }

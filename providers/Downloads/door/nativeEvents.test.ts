@@ -11,7 +11,7 @@ import {
   transfer,
   urlOf,
 } from "@/test-utils/downloadDoor";
-import { fakeFiles } from "@/test-utils/fileSystem";
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
 import { canRetry } from "../engine/transitions";
@@ -20,7 +20,12 @@ import { savePendingDownload } from "../pendingDownloads";
 import { getRecord, listRecords, resetStoreCache } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { cancelDownload } from "./door";
-import { applyError, applyRetrying, applyStarted } from "./nativeEvents";
+import {
+  applyCompleted,
+  applyError,
+  applyRetrying,
+  applyStarted,
+} from "./nativeEvents";
 import { getTransfer } from "./transferStore";
 
 jest.mock(
@@ -509,5 +514,88 @@ describe("a transfer the server refuses", () => {
 
     expect(listRecords()).toEqual([]);
     expect(enqueued()).toEqual([]);
+  });
+});
+
+describe("a transfer that completes", () => {
+  const VIDEO = `${DOCUMENTS}/film.src.mkv`;
+  const completed = (taskId = 7, name = "film.src.mkv") => ({
+    taskId,
+    itemId: "film",
+    url: urlOf("film"),
+    filePath: `/documents/${name}`,
+  });
+
+  beforeEach(() => {
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 1024);
+  });
+
+  // Paused as its last bytes came in: the whole file is there all the same.
+  test.each(["queued", "running", "waiting", "paused"] as const)(
+    "finishes a %s title",
+    (state) => {
+      given(state);
+
+      expect(applyCompleted(completed())?.state).toBe("done");
+
+      expect(getRecord(ID)?.state).toBe("done");
+      expect(getTransfer(ID)).toBeUndefined();
+      expect(fakeFiles.deleted()).toEqual([]);
+    },
+  );
+
+  test("leaves a title already finished as it is, with its file", () => {
+    const before = given("done");
+
+    expect(applyCompleted(completed())).toBeUndefined();
+
+    expect(getRecord(ID)).toEqual(before);
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  test("deletes the video of a title cancelled as it ended", () => {
+    expect(applyCompleted(completed())).toBeUndefined();
+
+    expect(listRecords()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  test("does not finish a title with the file of another version", () => {
+    const other = `${DOCUMENTS}/film.other.mkv`;
+    fakeFiles.add(other);
+    given("running");
+
+    expect(applyCompleted(completed(7, "film.other.mkv"))).toBeUndefined();
+
+    expect(getRecord(ID)?.state).toBe("running");
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  test("does not finish a title with a transfer it replaced", () => {
+    given("running", { taskId: 8 });
+
+    expect(applyCompleted(completed(7))).toBeUndefined();
+
+    expect(getRecord(ID)?.state).toBe("running");
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  test("leaves the title as it was when the file is not there", () => {
+    fakeFiles.clear();
+    const before = given("running", { taskId: 7 });
+
+    expect(applyCompleted(completed())).toBeUndefined();
+
+    expect(getRecord(ID)).toEqual(before);
+    expect(getTransfer(ID)?.taskId).toBe(7);
+  });
+
+  test("leaves the files of a transfer without an item id alone", () => {
+    expect(
+      applyCompleted({ ...completed(), itemId: undefined }),
+    ).toBeUndefined();
+
+    expect(fakeFiles.remaining()).toEqual([VIDEO]);
   });
 });

@@ -211,6 +211,23 @@ export function deleteRecordFiles(record: DownloadRecord): void {
   }
 }
 
+/**
+ * Deletes the video of a record that is still on its way, and leaves the files next to it for its
+ * next try. Never throws. A video another download uses is left alone.
+ */
+export function deleteRecordVideo(record: DownloadRecord): void {
+  try {
+    const { video } = ownedNames(ownerOf(record));
+    const usedElsewhere = namesUsedByOthers({
+      record: record.id,
+      pending: record.itemId,
+    });
+    if (video && !usedElsewhere.has(video)) deleteVideoAndPartials(video);
+  } catch (error) {
+    console.error("[DELETE] Failed to delete the video of a download:", error);
+  }
+}
+
 /** What the cleanup needs of a pending record. A start knows it before it saves one. */
 type AbandonedDownload = Pick<
   PendingDownload,
