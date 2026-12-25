@@ -82,12 +82,13 @@ export const TVResetPageRow = ({
 export const TVResetAllRow = () => {
   const { t } = useTranslation();
   const confirm = useTVConfirm();
-  const { prepare, resetAll, writers } = useResetAll();
+  const { prepare, resetAll, pending, writers } = useResetAll();
   const title = t("home.settings.reset.all");
   return (
     <>
       <TVActionRow
         id='reset-all'
+        busy={pending}
         title={title}
         panel={{ title, description: t("home.settings.reset.all_description") }}
         onPress={() => {

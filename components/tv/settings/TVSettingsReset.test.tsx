@@ -462,6 +462,38 @@ describe("the reset of every setting", () => {
     expect(focusedLast()).toBe("setting-reset-all");
   });
 
+  it("asks nothing more until the server has answered, and keeps the focus", async () => {
+    let refuse = () => {};
+    const answered = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    mock.onPost(/\/Configuration/).reply(async () => {
+      await answered;
+      return [500];
+    });
+    await show("root");
+    await press("reset-all");
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)));
+    // Not waited for: it ends with the server's answer.
+    const yes = row("confirm-accept")!;
+    await act(async () => void fireEvent.press(yes));
+    await nextFrame();
+    expect(focusedLast()).toBe("setting-reset-all");
+
+    await press("reset-all");
+    expect(appRouter.push).toHaveBeenCalledTimes(1);
+    expect(row("reset-all")!.props.focusable).not.toBe(false);
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    await press("reset-all");
+    expect(appRouter.push).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the private headers", async () => {
     updateIntegrationHeaderConfig("marlin", {
       source: "custom",
