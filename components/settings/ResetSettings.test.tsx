@@ -13,6 +13,7 @@ import type { ReactElement } from "react";
 import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
+import "@/augmentations/api";
 import "@/augmentations/number";
 import { showActionSheetWithOptions } from "@/test-utils/actionSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -76,7 +77,7 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 }));
 
 stubReactNative({ OS: "ios", isTV: false });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const { defaultValues, pluginSettingsAtom, settingsAtom, useSettings } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
@@ -183,6 +184,7 @@ beforeEach(() => {
     .onGet(/\/Localization\/Cultures/)
     .reply(200, [{ ThreeLetterISOLanguageName: "fre", DisplayName: "French" }]);
   mock.onPost(/\/Configuration/).reply(204);
+  mock.onGet(/\/Streamyfin\/v1\/config\/resolved$/).reply(404);
   mock.onAny().reply(404);
 });
 
@@ -304,13 +306,26 @@ describe("a page's reset", () => {
 // Noted as the one before, it would be applied again at the next refresh, over
 // what the user picked since.
 it("notes the default received while the server was answering", async () => {
-  const offer = (value: string) =>
-    serve({ subtitleMode: { locked: false, value } });
-  offer("Smart");
-  await show(<AudioSubtitlesSettingsPage />);
+  serve({ subtitleMode: { locked: false, value: "Smart" } });
+  let refresh: ReturnType<
+    typeof useSettings
+  >["refreshStreamyfinPluginSettings"];
+  const RefreshProbe = () => {
+    refresh = useSettings().refreshStreamyfinPluginSettings;
+    return null;
+  };
+  await show(
+    <>
+      <RefreshProbe />
+      <AudioSubtitlesSettingsPage />
+    </>,
+  );
   await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
-  mock.onPost(/\/Configuration/).reply(() => {
-    offer("None");
+  mock.onGet(/\/Streamyfin\/v1\/config\/resolved$/).reply(200, {
+    subtitleMode: { locked: false, value: "None" },
+  });
+  mock.onPost(/\/Configuration/).reply(async () => {
+    await refresh();
     return [204];
   });
 
@@ -322,6 +337,8 @@ it("notes the default received while the server was answering", async () => {
       subtitleMode: "None",
     }),
   );
+  // The refresh applied it as it noted it: the two still agree.
+  expect(stored().subtitleMode).toBe("None");
 });
 
 describe("a reset the server refuses", () => {
@@ -379,19 +396,35 @@ describe("a reset the server refuses", () => {
     );
   });
 
-  it("writes nothing over the account signed in since", async () => {
-    await refuse();
-    const user = store.get(userAtom);
-    mock.onPost(/\/Configuration/).reply(() => {
-      store.set(userAtom, { Id: "user-2" });
-      return [500];
-    });
-    await fireEvent.press(link());
-    const after = stored().subtitleMode;
-    await act(async () => store.set(userAtom, user));
+  it.each([
+    ["another account", "user-2"],
+    // Its settings were read from the server again.
+    ["the same user", "user-1"],
+  ])(
+    "writes nothing over the session of %s signed in since",
+    async (_who, id) => {
+      await refuse();
+      const user = store.get(userAtom);
+      const api = store.get(apiAtom);
+      mock.onPost(/\/Configuration/).reply(() => {
+        store.set(
+          apiAtom,
+          Object.create(api, { accessToken: { value: "NEW_TOKEN" } }),
+        );
+        store.set(userAtom, { Id: id });
+        return [500];
+      });
+      await fireEvent.press(link());
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      const after = stored().subtitleMode;
+      await act(async () => {
+        store.set(apiAtom, api);
+        store.set(userAtom, user);
+      });
 
-    expect(after).toBe("Default");
-  });
+      expect(after).toBe("Default");
+    },
+  );
 });
 
 describe("Seerr, in the integrations' reset", () => {
@@ -724,6 +757,42 @@ describe("the reset of every setting", () => {
       }),
     );
     invalidate.mockRestore();
+  });
+
+  // With the profile's settings written here already, a second reset had
+  // nothing left to send, and said it was done over a write still refused.
+  it("waits for the server's answer before it can be asked again", async () => {
+    let refuse = () => {};
+    const answered = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await ask();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    // Asked twice, as two quick presses do.
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    mock.onPost(/\/Configuration/).reply(async () => {
+      await answered;
+      return [500];
+    });
+
+    // Each dialog's yes, without waiting for what it starts.
+    const yes = (dialog: number) =>
+      act(async () => {
+        void alert.mock.calls[dialog][2]?.at(-1)?.onPress?.();
+      });
+    await yes(0);
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    await yes(1);
+
+    expect(screen.getByTestId("setting-reset-all")).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
   });
 
   it("says when the server refused the profile's settings", async () => {
