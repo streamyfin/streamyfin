@@ -73,3 +73,6 @@ export const DOWNLOAD_RECORD_KEY_PREFIX = "downloads.v3.record.";
 export const DOWNLOAD_REQUEST_KEY_PREFIX = "downloads.v3.request.";
 // The ids in the store, in the order they were added.
 export const DOWNLOAD_STORE_INDEX_KEY = "downloads.v3.index";
+// The single JSON every finished download was kept in before the store. It is read to carry them
+// over, and never written: it stays as the backup.
+export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
