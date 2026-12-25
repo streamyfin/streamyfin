@@ -235,17 +235,24 @@ export function settleNetwork(
 
   // The transfer broke, and then the system said the network was gone: that cut was no fault of
   // the server, and it must not cost a conversion its only new try.
-  const isRecent = (at: number) => now - at <= DOWNLOAD_NETWORK_LOSS_GRACE_MS;
+  // An age below zero means the clock went back, and says nothing about when the cut was.
+  const isRecent = (at: number) =>
+    now >= at && now - at <= DOWNLOAD_NETWORK_LOSS_GRACE_MS;
   const waitsAgain = { retryAt: undefined, cutAt: undefined, tries: 0 };
   const { cutAt } = engineResume(record);
   const blamesNetwork = cutAt !== undefined && isRecent(cutAt);
+  const fairAttempts = Math.max(0, attempts - (blamesNetwork ? 1 : 0));
+  // Now rather than on resume: the network may be back by then, and the cut no longer recent.
+  if (state === "paused" && blamesNetwork) {
+    return withResume(
+      { ...record, attempts: fairAttempts, updatedAt: now },
+      waitsAgain,
+    );
+  }
   // Queued again: the new try was already running when the network went.
   if (state === "queued" && !blamesNetwork) return waiting;
   if (state === "queued" || (state === "waiting" && waitReason === "server")) {
-    return withResume(
-      { ...waiting, attempts: Math.max(0, attempts - (blamesNetwork ? 1 : 0)) },
-      waitsAgain,
-    );
+    return withResume({ ...waiting, attempts: fairAttempts }, waitsAgain);
   }
   // The cut that made it fail was not counted, there was no try left to count it on.
   if (
