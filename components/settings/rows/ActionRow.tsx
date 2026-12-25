@@ -38,5 +38,5 @@ export const ActionRow = ({
 
 const styles = StyleSheet.create({
   action: { color: Colors.accent },
-  destructive: { color: "#EF4444" },
+  destructive: { color: Colors.danger },
 });

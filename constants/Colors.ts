@@ -87,9 +87,9 @@ export const Colors = {
  * dark rows (#1017).
  */
 export const SwitchColors = {
-  thumb: "#FFFFFF",
+  thumb: Colors.white,
   trackOn: Colors.primary,
-  trackOff: "#3A3A44",
+  trackOff: Colors.surfaceHigh,
 };
 
 /**

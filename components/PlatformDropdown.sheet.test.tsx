@@ -54,7 +54,7 @@ const { default: LibrariesLayout } =
   require("@/app/(auth)/(tabs)/(libraries)/_layout") as typeof import("@/app/(auth)/(tabs)/(libraries)/_layout");
 
 const store = getDefaultStore();
-// bg-purple-600, the track of a switch that is on.
+// bg-primary, the track of a switch that is on.
 const ON = Colors.primary;
 const ENV = {
   syncPlay: false,

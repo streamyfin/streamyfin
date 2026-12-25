@@ -82,10 +82,10 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
           title={t("home.settings.remote_quality.title")}
           description={
             <View className='gap-1'>
-              <Text className='text-[#8E8D91] text-xs'>
+              <Text className='text-foreground-muted text-xs'>
                 {t("home.settings.remote_quality.description")}
               </Text>
-              <Text className='text-[#8E8D91] text-xs'>
+              <Text className='text-foreground-muted text-xs'>
                 {t("home.settings.remote_quality.chromecast_stick_auto", {
                   // Not one of the caps the pickers offer: named as the measures are.
                   bitrate: megabitsLabel(

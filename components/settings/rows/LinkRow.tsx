@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import { StyleSheet, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { VALUE_AND_CHEVRON } from "./look";
 import { RowFrame, type RowNotice, RowText } from "./RowFrame";
@@ -45,7 +46,11 @@ export const LinkRow = ({
       accessory={
         <View style={VALUE_AND_CHEVRON}>
           {value ? <RowText style={styles.value}>{value}</RowText> : null}
-          <Ionicons name='chevron-forward' size={18} color='#5A5960' />
+          <Ionicons
+            name='chevron-forward'
+            size={18}
+            color={Colors.foregroundDisabled}
+          />
         </View>
       }
     />
@@ -53,5 +58,5 @@ export const LinkRow = ({
 };
 
 const styles = StyleSheet.create({
-  value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },
+  value: { color: Colors.foregroundMuted, flexShrink: 1, textAlign: "right" },
 });

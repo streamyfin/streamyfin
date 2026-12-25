@@ -47,7 +47,7 @@ export const SettingsHero = () => {
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <LinearGradient
-        colors={["#2A1647", "#17171C"]}
+        colors={[Colors.primarySubtle, Colors.surface]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.row}
@@ -69,7 +69,11 @@ export const SettingsHero = () => {
             <View
               style={[
                 styles.dot,
-                { backgroundColor: connected ? "#30D158" : "#8E8D91" },
+                {
+                  backgroundColor: connected
+                    ? Colors.success
+                    : Colors.foregroundMuted,
+                },
               ]}
             />
             <RowText style={styles.host} numberOfLines={1}>
@@ -77,14 +81,23 @@ export const SettingsHero = () => {
             </RowText>
           </View>
         </View>
-        <Ionicons name='chevron-forward' size={18} color='#5A5960' />
+        <Ionicons
+          name='chevron-forward'
+          size={18}
+          color={Colors.foregroundDisabled}
+        />
       </LinearGradient>
     </Pressable>
   );
 };
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 16, overflow: "hidden" },
+  card: {
+    borderRadius: 16,
+    overflow: "hidden",
+    // The gradient starts translucent.
+    backgroundColor: Colors.surface,
+  },
   pressed: { opacity: 0.8 },
   row: { flexDirection: "row", alignItems: "center", padding: 16, gap: 12 },
   avatar: {
@@ -102,5 +115,5 @@ const styles = StyleSheet.create({
   name: { fontSize: 18, fontWeight: "bold" },
   server: { flexDirection: "row", alignItems: "center", marginTop: 2 },
   dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
-  host: { fontSize: 13, color: "#9899A1", flexShrink: 1 },
+  host: { fontSize: 13, color: Colors.foregroundMuted, flexShrink: 1 },
 });

@@ -1,4 +1,5 @@
 import { type KeyboardTypeOptions, StyleSheet, TextInput } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame } from "./RowFrame";
 import { useTextDraft } from "./useTextDraft";
@@ -49,7 +50,7 @@ export const TextRow = ({
           secureTextEntry={secret}
           placeholder={placeholder}
           keyboardType={keyboardType}
-          placeholderTextColor='#5A5960'
+          placeholderTextColor={Colors.foregroundDisabled}
           autoCapitalize='none'
           autoCorrect={false}
           importantForAutofill='no'
@@ -66,11 +67,11 @@ export const TextRow = ({
 const styles = StyleSheet.create({
   input: {
     alignSelf: "stretch",
-    color: "white",
+    color: Colors.foreground,
     fontSize: 15,
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 8,
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
   },
 });

@@ -71,10 +71,10 @@ export const CastReceiverSettings: React.FC = () => {
           title={t("home.settings.cast_receiver.title")}
           description={
             <View className='gap-1'>
-              <Text className='text-[#8E8D91] text-xs'>
+              <Text className='text-foreground-muted text-xs'>
                 {t("home.settings.cast_receiver.beta_warning")}
               </Text>
-              <Text className='text-[#8E8D91] text-xs'>
+              <Text className='text-foreground-muted text-xs'>
                 {Platform.OS === "ios"
                   ? t("home.settings.cast_receiver.applies_next_launch")
                   : t("home.settings.cast_receiver.ends_cast_in_progress")}
