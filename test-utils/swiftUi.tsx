@@ -19,10 +19,10 @@ const nothing = () => null;
  * `@expo/ui/swift-ui` for every unit spec, wired in `unitSetup.ts`. The SwiftUI
  * views are native. Each stands in as what it carries: the Host records its
  * props, a Menu is its label and its items and keeps the modifiers it was
- * given, a Button is a row, a stack is its children. Views that only draw
- * native pixels (an image, a spinner, a spacer, a text) draw nothing. The
- * modifiers stay real: `@expo/ui/swift-ui/modifiers` is plain JavaScript and
- * loads under jest-expo.
+ * given, a Button is a row that a `disabled` modifier greys and closes, a stack
+ * is its children. Views that only draw native pixels (an image, a spinner, a
+ * spacer, a text) draw nothing. The modifiers stay real:
+ * `@expo/ui/swift-ui/modifiers` is plain JavaScript and loads under jest-expo.
  */
 export const swiftUiModule = {
   Host: (props: { children: React.ReactNode }) => {
@@ -45,11 +45,29 @@ export const swiftUiModule = {
       {children}
     </Box>
   ),
-  Button: ({ label, onPress }: { label?: string; onPress?: () => void }) => (
-    <Row accessibilityRole='menuitem' onPress={onPress}>
-      {label}
-    </Row>
-  ),
+  Button: ({
+    label,
+    onPress,
+    modifiers,
+  }: {
+    label?: string;
+    onPress?: () => void;
+    modifiers?: { $type: string; disabled?: boolean }[];
+  }) => {
+    const greyed = modifiers?.some(
+      ({ $type, disabled }) => $type === "disabled" && disabled,
+    );
+    return (
+      <Row
+        accessibilityRole='menuitem'
+        accessibilityState={greyed ? { disabled: true } : undefined}
+        // Not undefined: fireEvent would climb to this Button's own onPress.
+        onPress={greyed ? nothing : onPress}
+      >
+        {label}
+      </Row>
+    );
+  },
   // The system control is native. It stands in as what it is handed: a
   // selection, and one tagged label per segment that reports its tag when
   // pressed.

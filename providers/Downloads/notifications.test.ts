@@ -38,6 +38,27 @@ describe("getNotificationContent", () => {
     });
   });
 
+  // An episode of a "Season Unknown" read "[S??E1100]", and so did a special.
+  it.each([
+    ["no season", undefined, 1100, "Pilot - [E1100] (Lost)"],
+    ["a null season", null, 1100, "Pilot - [E1100] (Lost)"],
+    ["a special", 0, 1, "Pilot - [S00E01] (Lost)"],
+    ["an episode 0", 1, 0, "Pilot - [S01E00] (Lost)"],
+    ["two-digit numbers", 12, 34, "Pilot - [S12E34] (Lost)"],
+    ["no number", 1, undefined, "Pilot (Lost)"],
+    ["a null number", 1, null, "Pilot (Lost)"],
+  ])(
+    "names a completed episode with %s",
+    (_label, ParentIndexNumber, IndexNumber, body) => {
+      expect(
+        getNotificationContent(
+          { ...episode, ParentIndexNumber, IndexNumber },
+          t,
+        ).body,
+      ).toBe(body);
+    },
+  );
+
   it("names a completed item that is neither an episode nor a movie in its title", () => {
     expect(
       getNotificationContent({ Name: "Concert", Type: "MusicVideo" }, t),

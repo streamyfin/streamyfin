@@ -9,7 +9,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -81,11 +81,19 @@ import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   parseBitrateParam,
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
+import {
+  type AskedSeek,
+  askSeek,
+  remoteSkipOriginMs,
+  remoteSkipTargetMs,
+} from "@/utils/directPlayer/remoteCommands";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
   isPlaceholderTick,
@@ -111,6 +119,7 @@ import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -123,7 +132,14 @@ import {
   getMpvAudioId,
   isBurnedInSubtitle,
   isImageBasedSubtitle,
+  isPlayerAudioIndex,
+  listedSubtitleIndex,
+  type PlayerAudioTrack,
+  playerAudioRowIndex,
   resolveAudioSwitch,
+  serverAudioIndex,
+  sourceListingSubtitle,
+  withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
@@ -181,8 +197,6 @@ export default function DirectPlayerPage() {
   }, []);
   const [showControls, _setShowControls] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
-  // What the native view last said, for stop(): isPipMode turns on before it.
-  const pictureInPictureActiveRef = useRef(false);
   const [aspectRatio] = useState<"default" | "16:9" | "4:3" | "1:1" | "21:9">(
     "default",
   );
@@ -198,8 +212,15 @@ export default function DirectPlayerPage() {
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
+  // What the player last said of its loading. A tick or a play event can come
+  // before the first image: neither ends the loader while this is true.
+  const nativeLoadingRef = useRef(false);
   const [isVideoLoaded, setIsVideoLoaded] = useState(false);
   const [tracksReady, setTracksReady] = useState(false);
+  // A ready event names no stream, so one left over from the previous stream
+  // can set tracksReady before the new file is open: the count makes each
+  // event read mpv's audio tracks again.
+  const [readyEvents, setReadyEvents] = useState(0);
   const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
   const [currentPlaybackSpeed, setCurrentPlaybackSpeed] = useState(1.0);
   const [showTechnicalInfo, setShowTechnicalInfo] = useState(false);
@@ -225,6 +246,8 @@ export default function DirectPlayerPage() {
   // view that comes back loads from the start position again even when the
   // URL is the same (a downloaded file, a remote path).
   const livePositionStreamRef = useRef<Stream | null>(null);
+  // The last seek asked for: a remote skip that follows at once adds to it.
+  const askedSeekRef = useRef<AskedSeek | null>(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -293,20 +316,12 @@ export default function DirectPlayerPage() {
     liveTvBitrateRequest(item, parseBitrateParam(bitrateValueStr)),
     settings.defaultBitrate,
   );
-  const initialSeekDoneRef = useRef(false);
 
   const routeStartTicks = resolveStartTicks(
     playbackPositionFromUrl,
     item?.UserData?.PlaybackPositionTicks,
     item,
   );
-
-  // Pinned on mount: the initial seek must not follow the position the player
-  // writes back into the URL every 30s. Zero here is not a missed resume:
-  // PlayButton always passes playbackPosition, and when it is absent the
-  // resume still happens through the stream offset and MPV's startPosition,
-  // which use the resume position after the item has loaded.
-  const initialPlaybackTicksRef = useRef<number>(routeStartTicks);
 
   // A subtitle refresh reuses the fetch callback and remounts the player.
   // Snapshot the latest route position per stream so 30s route writebacks
@@ -459,28 +474,6 @@ export default function DirectPlayerPage() {
     speedBeforeHoldRef.current = null;
   }, [item?.Id]);
 
-  /** Gets the initial playback position from the URL. */
-  // const getInitialPlaybackTicks = useCallback((): number => {
-  //   if (playbackPositionFromUrl) {
-  //     return Number.parseInt(playbackPositionFromUrl, 10);
-  //   }
-  //   return item?.UserData?.PlaybackPositionTicks ?? 0;
-  // }, [playbackPositionFromUrl, item?.UserData?.PlaybackPositionTicks]);
-
-  useEffect(() => {
-    if (!tracksReady || !videoRef.current) return;
-    if (initialSeekDoneRef.current) return;
-
-    initialSeekDoneRef.current = true;
-
-    const ticks = initialPlaybackTicksRef.current;
-
-    // A channel opens at its live edge, whatever position its route carries.
-    if (ticks > 0 && !isLiveTvItem(item)) {
-      videoRef.current.seekTo(ticksToSeconds(ticks));
-    }
-  }, [tracksReady]);
-
   useEffect(() => {
     const fetchItemData = async () => {
       setItemStatus({ isLoading: true, isError: false });
@@ -556,6 +549,82 @@ export default function DirectPlayerPage() {
   const pendingStart = useRef<{ stream: Stream; cancelled: boolean } | null>(
     null,
   );
+
+  // The audio tracks mpv found, for a source that lists fewer (a server that
+  // names tracks from the file name). Kept apart from `stream` so adding them
+  // to the menus never reloads the player's source.
+  const [playerAudioTracks, setPlayerAudioTracks] = useState<
+    PlayerAudioTrack[]
+  >([]);
+  // mpv listed them, or will not (it failed to, or plays a download). An empty
+  // list is one read before the file is open: more will come.
+  const [audioTracksSettled, setAudioTracksSettled] = useState(false);
+  useEffect(() => {
+    if (!tracksReady || offline || !videoRef.current) {
+      setPlayerAudioTracks([]);
+      setAudioTracksSettled(tracksReady);
+      return;
+    }
+    let cancelled = false;
+    videoRef.current
+      .getAudioTracks()
+      .then((tracks) => {
+        if (cancelled) return;
+        setPlayerAudioTracks(tracks ?? []);
+        if (tracks?.length) setAudioTracksSettled(true);
+      })
+      .catch(() => {
+        if (!cancelled) setAudioTracksSettled(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tracksReady, readyEvents, offline]);
+  // What the menus and the audio switch read; the player source stays as is.
+  const trackMediaSource = useMemo(
+    () =>
+      stream?.mediaSource &&
+      withPlayerAudioTracks(stream.mediaSource, playerAudioTracks),
+    [stream?.mediaSource, playerAudioTracks],
+  );
+  // A stream re-negotiated for a subtitle or a bitrate is asked for without
+  // a track the server does not list (serverAudioIndex), so mpv starts it on
+  // the default track: put it back on the selected one once the merged list
+  // says which that is. A track the route carries by its position may be
+  // listed by the server since, even in a list with nothing to merge: the
+  // count of tracks mpv found tells. Each new list mpv gives puts it back on
+  // the selected track: one may follow FILE_LOADED, where mpv goes back to the
+  // stream's initial track, and setting the track it plays changes nothing.
+  useEffect(() => {
+    if (!tracksReady || currentAudioIndex === undefined) return;
+    const index = playerAudioRowIndex(
+      trackMediaSource,
+      currentAudioIndex,
+      playerAudioTracks.length,
+    );
+    if (index !== currentAudioIndex) {
+      setCurrentAudioIndex(index);
+      // The phone's controls read the route.
+      router.setParams({ audioIndex: String(index) });
+    }
+    const target = resolveAudioSwitch(trackMediaSource, index);
+    // A switch mpv refuses leaves it on the track it plays.
+    if (!target.reload) {
+      videoRef.current?.setAudioTrack?.(target.mpvId).catch(() => {});
+    }
+  }, [trackMediaSource, playerAudioTracks]);
+  // A transcode carries only the track the server encoded into it, so a
+  // track only mpv found falls back to the server's default, in the route
+  // too: the phone's controls re-negotiate from it.
+  useEffect(() => {
+    if (
+      stream?.mediaSource?.TranscodingUrl &&
+      isPlayerAudioIndex(currentAudioIndex)
+    ) {
+      setCurrentAudioIndex(undefined);
+      router.setParams({ audioIndex: "" });
+    }
+  }, [stream, currentAudioIndex]);
   const [streamStatus, setStreamStatus] = useState({
     isLoading: true,
     isError: false,
@@ -726,8 +795,15 @@ export default function DirectPlayerPage() {
             item,
             startTimeTicks: startTicks,
             userId: user.Id,
-            audioStreamIndex: audioIndex,
+            // The server knows no track only mpv found. Any other index goes
+            // through: it can come from a stream that lists more than the item.
+            audioStreamIndex: serverAudioIndex(audioIndex),
             maxStreamingBitrate,
+            forceOriginal: forcesOriginalFile(
+              effectiveBitrateValue,
+              settings,
+              item,
+            ),
             mediaSourceId: mediaSourceId,
             // A subtitle saved on the TV is no server stream: the stream
             // comes without one and the preload below plays the file.
@@ -917,8 +993,8 @@ export default function DirectPlayerPage() {
     if (Platform.OS === "android" && AppState.currentState === "background") {
       reportQueue.cancelInFlight();
     }
-    const send = () =>
-      reportQueue.enqueue(
+    try {
+      await reportQueue.enqueue(
         stream,
         "stop",
         {
@@ -936,12 +1012,8 @@ export default function DirectPlayerPage() {
             { playbackStopInfo },
             { signal },
           ),
+        () => stop.retry && reportedStopRef.current === stop,
       );
-    try {
-      await send().catch((error) => {
-        if (!stop.retry || reportedStopRef.current !== stop) throw error;
-        return send();
-      });
     } catch (error) {
       // Un-mark the session so a later teardown path can retry: e.g. a failed
       // report from a WebSocket remote-stop (player still mounted) must not
@@ -977,16 +1049,17 @@ export default function DirectPlayerPage() {
     // A remote Stop leaves the page up when there is no screen to go back
     // to: the stream would otherwise stay held until the user leaves it.
     releaseStream(stream);
-    markPlaybackStopped();
     // On Android nothing else closes the picture in picture window: a remote
-    // Stop there left it up with the last frame once MPV was gone.
-    if (Platform.OS === "android" && pictureInPictureActiveRef.current) {
+    // Stop there left it up with the last frame once MPV was gone. Asked
+    // without waiting for the window's event, which can still be on its way;
+    // once only, or the page's removal could send the app back to Home.
+    if (Platform.OS === "android" && !isPlaybackStoppedRef.current) {
       videoRef.current?.stopPictureInPicture().catch(() => {});
       // The native side stops watching for the window once asked to close it,
       // so no event says it closed: a page left up would keep its controls hidden.
-      pictureInPictureActiveRef.current = false;
       setIsPipMode(false);
     }
+    markPlaybackStopped();
     // Synchronously destroy the mpv instance + decoder + surface buffers
     // BEFORE the screen unmounts. Otherwise the next screen (or the next
     // episode's player) mounts while the old 4K decoder is still alive,
@@ -1038,16 +1111,7 @@ export default function DirectPlayerPage() {
     };
   }, [itemId, item?.Id, stream?.sessionId, mediaSourceId]);
 
-  // Stop before the screen is removed, whichever way it is left: stop()
-  // destroys the decoder, which has to happen before the next screen mounts.
-  // Expo Router 58 removed `beforeRemove`, so the removal is held long enough
-  // to stop, then let through.
-  const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving, ({ repeat }) => {
-    stopRef.current();
-    setLeaving(true);
-    repeat();
-  });
+  const isUnderNextFilm = useStopBeforeLeaving(stopRef, isPlaybackStoppedRef);
 
   const currentPlayStateInfo = useCallback(():
     | PlaybackProgressInfo
@@ -1059,8 +1123,11 @@ export default function DirectPlayerPage() {
       // Report the live selection so server-side session/resume state reflects
       // mid-playback track changes. Note: index 0 is valid (don't treat as
       // falsy); -1 means "off" and is reported as-is.
-      AudioStreamIndex: currentAudioIndex,
-      SubtitleStreamIndex: currentSubtitleIndex,
+      AudioStreamIndex: serverAudioIndex(currentAudioIndex),
+      SubtitleStreamIndex: listedSubtitleIndex(
+        stream.mediaSource?.MediaStreams,
+        currentSubtitleIndex,
+      ),
       MediaSourceId: mediaSourceId,
       PositionTicks: getSessionPositionTicks(),
       // Read through the ref, not the isPlaying state: this is called from
@@ -1168,7 +1235,7 @@ export default function DirectPlayerPage() {
       // MPV reports position in seconds, convert to ms
       const currentTime = position * 1000;
 
-      if (isBuffering) {
+      if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
       }
 
@@ -1407,10 +1474,11 @@ export default function DirectPlayerPage() {
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
+      if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
 
       if (playing) {
         setPlaying(true);
-        setIsBuffering(false);
+        if (!nativeLoadingRef.current) setIsBuffering(false);
         setHasPlaybackStarted(true);
         // Pause inactivity timer during playback (TV only)
         pauseInactivityTimer();
@@ -1436,7 +1504,9 @@ export default function DirectPlayerPage() {
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
       const { isActive } = e.nativeEvent;
-      pictureInPictureActiveRef.current = isActive;
+      // Sent before the Stop that closed the window, and nothing follows it.
+      if (Platform.OS === "android" && isActive && isPlaybackStoppedRef.current)
+        return;
       setIsPipMode(isActive);
       if (isActive) {
         _setShowControls(false);
@@ -1479,21 +1549,45 @@ export default function DirectPlayerPage() {
         progress.set(position);
         livePositionStreamRef.current = stream;
       }
+      if (stream) askedSeekRef.current = askSeek(stream, position);
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);
     },
     [stream, hasLivePosition, progress],
   );
 
+  const skipRemotely = (command: "Rewind" | "FastForward") => {
+    if (isLiveTvItem(item)) return;
+    const durationMs = ticksToMs(
+      getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource),
+    );
+    seek(
+      remoteSkipTargetMs(
+        command,
+        remoteSkipOriginMs(
+          askedSeekRef.current,
+          stream,
+          ticksToMs(getSessionPositionTicks()),
+          durationMs,
+        ),
+        durationMs,
+        settings,
+      ),
+    );
+  };
+
   useWebSocket({
-    isPlaying: isPlaying,
+    isPlaying: () => isPlayingRef.current,
     isPlaybackStopped,
+    hasStopped: () => isPlaybackStoppedRef.current,
     togglePlay: togglePlay,
     stopPlayback: stop,
     offline,
     seekPlayback: (ticks) => {
       if (!isLiveTvItem(item)) seek(ticksToMs(ticks));
     },
+    rewindPlayback: () => skipRemotely("Rewind"),
+    fastForwardPlayback: () => skipRemotely("FastForward"),
     toggleMute: toggleMuteCb,
     volumeUp: volumeUpCb,
     volumeDown: volumeDownCb,
@@ -1509,7 +1603,7 @@ export default function DirectPlayerPage() {
       // into it, and a direct stream never carries an external audio file —
       // either needs the stream re-negotiated with the new index (like the
       // mobile menu's replacePlayer), not an mpv aid change.
-      const target = resolveAudioSwitch(stream?.mediaSource, index);
+      const target = resolveAudioSwitch(trackMediaSource, index);
       if (target.reload) {
         const queryParams = new URLSearchParams({
           itemId: item?.Id ?? "",
@@ -1534,6 +1628,7 @@ export default function DirectPlayerPage() {
       await videoRef.current?.setAudioTrack?.(target.mpvId);
     },
     [
+      trackMediaSource,
       stream?.mediaSource,
       item?.Id,
       currentSubtitleIndex,
@@ -1562,6 +1657,7 @@ export default function DirectPlayerPage() {
         jellyfinSubtitleIndex,
         getExpectedExternalUrl: (s) =>
           getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+        isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       });
     },
     [stream?.mediaSource, offline, api?.basePath],
@@ -1627,8 +1723,10 @@ export default function DirectPlayerPage() {
       audioIndex?: string;
       bitrateValue?: string;
     }) => {
-      // A remote mute can trigger automatic subtitles after the app leaves.
-      if (AppState.currentState !== "active") return;
+      // A remote mute can trigger automatic subtitles after the app leaves,
+      // or on a page a Stop is taking down: neither may start a stream.
+      if (AppState.currentState !== "active" || isPlaybackStoppedRef.current)
+        return;
       const queryParams = new URLSearchParams({
         itemId: item?.Id ?? "",
         audioIndex: params.audioIndex ?? String(currentAudioIndex ?? ""),
@@ -1755,8 +1853,7 @@ export default function DirectPlayerPage() {
   // would never see the spoken language and could choose the wrong one.
   const currentAudioLanguage = useMemo(() => {
     const audioStreams =
-      stream?.mediaSource?.MediaStreams?.filter((s) => s.Type === "Audio") ??
-      [];
+      trackMediaSource?.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
     if (audioStreams.length === 0) return undefined;
 
     const selected =
@@ -1771,7 +1868,13 @@ export default function DirectPlayerPage() {
       audioStreams.find((s) => s.IsDefault)?.Language ??
       audioStreams[0]?.Language
     );
-  }, [stream?.mediaSource, currentAudioIndex]);
+  }, [trackMediaSource, currentAudioIndex]);
+
+  // The pick as in effect: what the player and the automation are told.
+  const listedSubtitle = listedSubtitleIndex(
+    stream?.mediaSource?.MediaStreams,
+    currentSubtitleIndex,
+  );
 
   const { notice: autoSubtitleNotice, clearNotice: clearAutoSubtitleNotice } =
     useAutoSubtitlesOnMute({
@@ -1779,15 +1882,20 @@ export default function DirectPlayerPage() {
       allowStreamRestart: settings.subtitlesOnMuteAllowRestart,
       isMuted,
       tracksReady,
+      // A track only mpv found is selected, and mpv has yet to list it.
+      awaitsAudioLanguage:
+        !audioTracksSettled && isPlayerAudioIndex(currentAudioIndex),
       isPipMode,
       itemId: item?.Id ?? undefined,
-      currentSubtitleIndex,
+      currentSubtitleIndex: listedSubtitle,
+      pickedSubtitleIndex: currentSubtitleIndex,
       subtitleStreams,
       isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
       preferredLanguage:
         settings.defaultSubtitleLanguage?.ThreeLetterISOLanguageName,
       audioLanguage: currentAudioLanguage,
       onSelect: handleSubtitleIndexChange,
+      onPickRestored: setCurrentSubtitleIndex,
     });
 
   // Technical info toggle handler
@@ -1832,7 +1940,11 @@ export default function DirectPlayerPage() {
         subtitleIndex: currentSubtitleIndex,
         audioIndex: currentAudioIndex,
       },
-      source: stream?.mediaSource ?? undefined,
+      source: sourceListingSubtitle(
+        item,
+        stream?.mediaSource,
+        currentSubtitleIndex,
+      ),
       offline,
     });
 
@@ -1862,6 +1974,7 @@ export default function DirectPlayerPage() {
     currentSubtitleIndex,
     currentAudioIndex,
     stream?.mediaSource,
+    item,
     bitrateValue,
     router,
     offline,
@@ -1926,7 +2039,11 @@ export default function DirectPlayerPage() {
         subtitleIndex: currentSubtitleIndex,
         audioIndex: currentAudioIndex,
       },
-      source: stream?.mediaSource ?? undefined,
+      source: sourceListingSubtitle(
+        item,
+        stream?.mediaSource,
+        currentSubtitleIndex,
+      ),
       offline,
     });
 
@@ -1961,6 +2078,7 @@ export default function DirectPlayerPage() {
     currentSubtitleIndex,
     currentAudioIndex,
     stream?.mediaSource,
+    item,
     bitrateValue,
     router,
     isPlaybackStopped,
@@ -2094,13 +2212,14 @@ export default function DirectPlayerPage() {
       <PlayerProvider
         playerRef={videoRef}
         item={item}
-        mediaSource={stream?.mediaSource}
+        mediaSource={trackMediaSource}
         isVideoLoaded={isVideoLoaded}
         tracksReady={tracksReady}
         downloadedItem={downloadedItem}
       >
         <VideoProvider
           getSubtitleDelay={getSubtitleDelay}
+          getSessionPositionTicks={getSessionPositionTicks}
           onTvSubtitleSelect={
             Platform.isTV ? handleTvSubtitleSelection : undefined
           }
@@ -2180,6 +2299,7 @@ export default function DirectPlayerPage() {
                 onTracksReady={() => {
                   if (subtitleDelayRef.current.itemId !== itemId) return;
                   setTracksReady(true);
+                  setReadyEvents((count) => count + 1);
                   // A mute asked for while the player was still mounting never
                   // reached a native handle; this is the first moment one
                   // exists.
@@ -2195,7 +2315,9 @@ export default function DirectPlayerPage() {
                   // list) selects the right track by identity.
                   if (isLocalSubtitleIndex(currentSubtitleIndex))
                     void reselectSavedSubtitle(currentSubtitleIndex);
-                  else void applySubtitleSelection(currentSubtitleIndex);
+                  // Off for a pick the source does not list, or ExoPlayer
+                  // shows a default text track of the file by itself.
+                  else void applySubtitleSelection(listedSubtitle);
                 }}
               />
               <AutoSubtitleNotice
@@ -2222,9 +2344,10 @@ export default function DirectPlayerPage() {
             {isMounted === true &&
               item &&
               !isPipMode &&
+              !isUnderNextFilm &&
               (Platform.isTV ? (
                 <TVControls
-                  mediaSource={stream?.mediaSource}
+                  mediaSource={trackMediaSource}
                   item={item}
                   togglePlay={togglePlay}
                   isPlaying={isPlaying}
@@ -2261,7 +2384,7 @@ export default function DirectPlayerPage() {
                 />
               ) : (
                 <Controls
-                  mediaSource={stream?.mediaSource}
+                  mediaSource={trackMediaSource}
                   item={item}
                   togglePlay={togglePlay}
                   isPlaying={isPlaying}

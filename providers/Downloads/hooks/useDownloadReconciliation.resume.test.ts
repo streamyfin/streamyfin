@@ -1,26 +1,40 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook, waitFor } from "@testing-library/react-native";
+import { toast } from "sonner-native";
 import type { ActiveDownload } from "@/modules";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { getDownloadedItemById } from "../database";
+import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
 import {
   getPendingDownload,
   type PendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
 import type { JobStatus } from "../types";
+import { getDownloadToastId } from "../utils";
 
 const mockCancelQueued = jest.fn();
 const mockEnqueue = jest.fn(async (..._args: unknown[]) => -1);
 let mockActive: ActiveDownload[] = [];
+let mockQueries = 0;
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     cancelQueuedDownload: (url: string) => mockCancelQueued(url),
     enqueueDownload: (...args: unknown[]) => mockEnqueue(...args),
-    getActiveDownloads: async () => mockActive,
+    getActiveDownloads: async () => {
+      mockQueries += 1;
+      return mockActive;
+    },
+    rejectLiveActivity: () => {},
   },
+}));
+
+// A language change gives every screen another `t`.
+let mockTranslate = (key: string) => key;
+jest.mock("react-i18next", () => ({
+  ...jest.requireActual("react-i18next"),
+  useTranslation: () => ({ t: mockTranslate }),
 }));
 
 let mockHeaders: Record<string, string> | undefined;
@@ -29,6 +43,7 @@ jest.mock("@/utils/customHeaders", () => ({
 }));
 
 const URL = "https://jellyfin.example/Items/item-1/Download";
+const FILM = `${DOCUMENTS}/film.mkv`;
 const HEADERS = { "X-Proxy": "secret" };
 
 // It was running when the process died, so native has it back in its queue, with what it had
@@ -50,15 +65,11 @@ const record: PendingDownload = {
  * it anew, with the React, the records and the disk of this file.
  */
 function launch() {
-  const fileSystem = jest.requireActual("expo-file-system");
-  // The double knows no sizes, and an empty file is not a finished download.
-  class FileWithSize extends fileSystem.File {
-    size = 1;
-  }
   const shared = {
     react: jest.requireActual("react"),
     reactNative: jest.requireActual("react-native"),
-    fileSystem: { ...fileSystem, File: FileWithSize },
+    fileSystem: jest.requireActual("expo-file-system"),
+    toast: { toast },
     pendingDownloads: jest.requireActual("../pendingDownloads"),
   };
   let loaded!: typeof import("./useDownloadReconciliation");
@@ -66,6 +77,7 @@ function launch() {
     jest.doMock("react", () => shared.react);
     jest.doMock("react-native", () => shared.reactNative);
     jest.doMock("expo-file-system", () => shared.fileSystem);
+    jest.doMock("sonner-native", () => shared.toast);
     jest.doMock("../pendingDownloads", () => shared.pendingDownloads);
     loaded = require("./useDownloadReconciliation");
   });
@@ -81,6 +93,7 @@ async function relaunch() {
 
 beforeEach(() => {
   clearMmkv();
+  clearAllDownloadedItems();
   fakeFiles.clear();
   mockCancelQueued.mockClear();
   mockEnqueue.mockClear();
@@ -161,13 +174,52 @@ describe("the screens come back in the same JS", () => {
   test("a download that ended meanwhile is in the library, no longer at its last percent", async () => {
     const onDataChange = await openTwice(() => {
       mockActive = [];
-      fakeFiles.add(`${DOCUMENTS}/film.mkv`);
+      fakeFiles.add(FILM);
+      fakeFiles.setSize(FILM, 1);
     });
 
     await waitFor(() => expect(processes).toEqual([]));
     expect(getDownloadedItemById("item-1")).toBeDefined();
     expect(getPendingDownload("item-1")).toBeUndefined();
     expect(onDataChange).toHaveBeenCalled();
+  });
+
+  // Its response had no length, so only the size of its source tells.
+  test("a download that was cut short meanwhile is not in the library, and says so", async () => {
+    await openTwice(() => {
+      mockActive = [];
+      savePendingDownload({
+        ...record,
+        mediaSource: { Id: "item-1", Size: 100_000_000 },
+        hasContentLength: false,
+      });
+      fakeFiles.add(FILM);
+      fakeFiles.setSize(FILM, 2048);
+    });
+
+    await waitFor(() => expect(processes).toEqual([]));
+    expect(getDownloadedItemById("item-1")).toBeUndefined();
+    expect(getPendingDownload("item-1")).toBeUndefined();
+    expect(fakeFiles.remaining()).not.toContain(FILM);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ id: getDownloadToastId("item-1") }),
+      ),
+    );
+  });
+
+  // The screens never left, so their listeners heard everything.
+  test("a language change is not the screens coming back", async () => {
+    const useDownloadReconciliation = launch();
+    const props = { setProcesses };
+    const screens = await renderHook(() => useDownloadReconciliation(props));
+    await waitFor(() => expect(processes).toHaveLength(1));
+    mockQueries = 0;
+    mockTranslate = (key) => key;
+    await screens.rerender(undefined);
+
+    expect(mockQueries).toBe(0);
   });
 
   test("a download that failed meanwhile does not stay on screen", async () => {

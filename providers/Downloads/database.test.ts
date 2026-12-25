@@ -74,18 +74,63 @@ describe("a download saved before an iOS update moved the app's container", () =
   });
 });
 
+// The store keeps the locations of the subtitles and the sheets whole, so they have to follow
+// every move of the container, not only the one before the carry-over.
+it("follows a container that moves again after the downloads were carried over", () => {
+  storage.set(
+    "downloads.v2.json",
+    JSON.stringify({ movies: { "movie-1": downloadedBefore(oldDocuments) } }),
+  );
+  database.getAllDownloadedItems();
+
+  const movedAgain = mockDocuments.replace("000000000002", "000000000003");
+  const { Paths } = jest.requireMock("expo-file-system");
+  Paths.document.uri = movedAgain;
+  try {
+    require("./store/store").resetStoreCache();
+    const item = database.getDownloadedItemById("movie-1");
+    expect(item?.videoFilePath).toBe(`${movedAgain}some_movie_1999.mp4`);
+    expect(item?.trickPlayData?.path).toBe(
+      `${movedAgain}some_movie_1999_trickplay/`,
+    );
+    expect(item?.mediaSource.MediaStreams?.map((s) => s.DeliveryUrl)).toEqual([
+      `${movedAgain}some_movie_1999.subtitle.2.srt`,
+      "https://jellyfin.example/Videos/movie-1/Subtitles/3",
+    ]);
+  } finally {
+    Paths.document.uri = mockDocuments;
+  }
+});
+
+// A full phone refuses the carry-over, and its downloads are then read from where they were.
+it("plays from the current container while the storage refuses the carry-over", () => {
+  storage.set(
+    "downloads.v2.json",
+    JSON.stringify({ movies: { "movie-1": downloadedBefore(oldDocuments) } }),
+  );
+  const set = jest.spyOn(storage, "set").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+  const item = database.getDownloadedItemById("movie-1");
+  set.mockRestore();
+  expect(item?.videoFilePath).toBe(`${mockDocuments}some_movie_1999.mp4`);
+  expect(item?.trickPlayData?.path).toBe(
+    `${mockDocuments}some_movie_1999_trickplay/`,
+  );
+});
+
 // A download started before the update and finished after it is added with the paths it was
 // started with.
 it("stores a download added with old container paths under the current one", () => {
   database.addDownloadedItem(downloadedBefore(oldDocuments));
-  const stored = JSON.parse(storage.getString("downloads.v2.json") ?? "{}");
-  expect(stored.movies["movie-1"].videoFilePath).toBe(
-    `${mockDocuments}some_movie_1999.mp4`,
+  const item = database.getDownloadedItemById("movie-1");
+  expect(item?.videoFilePath).toBe(`${mockDocuments}some_movie_1999.mp4`);
+  expect(item?.trickPlayData?.path).toBe(
+    `${mockDocuments}some_movie_1999_trickplay/`,
   );
 });
 
-// The paths are fixed up as the database is loaded, so a stored database that lacks one of
-// its sections must still load, with the downloads it does have moved over.
+// A previous database that lacks one of its sections must still give the downloads it does have.
 it.each([
   ["no series", { movies: { "movie-1": downloadedBefore(oldDocuments) } }],
   [
@@ -104,7 +149,7 @@ it.each([
   ],
 ])("loads a stored database with %s", (_label, stored) => {
   storage.set("downloads.v2.json", JSON.stringify(stored));
-  expect(database.getDownloadsDatabase().movies["movie-1"].videoFilePath).toBe(
+  expect(database.getDownloadedItemById("movie-1")?.videoFilePath).toBe(
     `${mockDocuments}some_movie_1999.mp4`,
   );
   expect(database.getAllDownloadedItems().map((i) => i.item.Id)).toEqual([
@@ -168,22 +213,25 @@ it("adds an episode to a stored database that lacks its series", () => {
 it("leaves every stored path alone on Android", () => {
   require("@/test-utils/reactNative").stubReactNative({ OS: "android" });
   const files = "file:///data/user/0/com.fredrikburmester.streamyfin/files/";
-  const other = "file:///data/user/0/com.other.app/files/some_movie_1999.mp4";
+  const other = "file:///data/user/0/com.other.app/files/sheets/";
   jest.requireMock("expo-file-system").Paths.document.uri = files;
   storage.set(
     "downloads.v2.json",
     JSON.stringify({
       movies: {
-        "movie-1": { ...downloadedBefore(files), videoFilePath: other },
+        "movie-1": {
+          ...downloadedBefore(files),
+          trickPlayData: { path: other, size: 1 },
+        },
       },
       series: {},
       other: {},
     }),
   );
   try {
-    expect(database.getDownloadedItemById("movie-1")?.videoFilePath).toBe(
-      other,
-    );
+    const item = database.getDownloadedItemById("movie-1");
+    expect(item?.videoFilePath).toBe(`${files}some_movie_1999.mp4`);
+    expect(item?.trickPlayData?.path).toBe(other);
   } finally {
     jest.requireMock("expo-file-system").Paths.document.uri = mockDocuments;
     require("@/test-utils/reactNative").stubReactNative({ OS: "ios" });
@@ -204,6 +252,32 @@ it("finds a download stored next to an entry with no item", () => {
   expect(database.getDownloadedItemById("movie-1")?.videoFilePath).toBe(
     `${mockDocuments}some_movie_1999.mp4`,
   );
+});
+
+// The save of another download used to write the refused one too, with a date the offline sync
+// no longer recognised.
+it("does not keep an update the full disk refused for the next save to write", () => {
+  const {
+    fillDisk,
+  }: typeof import("@/test-utils/mmkv") = require("@/test-utils/mmkv");
+  const watchedTo = (id: string, PlaybackPositionTicks: number) =>
+    ({
+      ...downloadedBefore(mockDocuments),
+      item: { Id: id, Type: "Movie", UserData: { PlaybackPositionTicks } },
+    }) as unknown as DownloadedItem;
+  const position = (id: string) =>
+    database.getDownloadedItemById(id)?.item.UserData?.PlaybackPositionTicks;
+  database.addDownloadedItem(watchedTo("movie-1", 10));
+  database.addDownloadedItem(watchedTo("movie-2", 10));
+  const disk = fillDisk();
+  expect(() =>
+    database.updateDownloadedItem("movie-1", watchedTo("movie-1", 20)),
+  ).toThrow();
+  disk.freeSpace();
+
+  database.updateDownloadedItem("movie-2", watchedTo("movie-2", 30));
+
+  expect([position("movie-1"), position("movie-2")]).toEqual([10, 30]);
 });
 
 // An original-file download holds every subtitle stream its source has inside it. Before the app
