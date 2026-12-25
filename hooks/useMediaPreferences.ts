@@ -14,7 +14,10 @@ import { useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
-import { SERVER_INFO_STALE_TIME_MS } from "@/constants/Jellyfin";
+import {
+  PROFILE_READ_WAIT_MS,
+  SERVER_INFO_STALE_TIME_MS,
+} from "@/constants/Jellyfin";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
@@ -24,7 +27,7 @@ import {
   settingsAtom,
   useSettings,
 } from "@/utils/atoms/settings";
-import { isConnectivityError } from "@/utils/errors";
+import { isEnvironmentError } from "@/utils/errors";
 import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
@@ -67,14 +70,15 @@ const EMPTY_CULTURES: CultureDto[] = [];
 const PROFILE_KEY = ["authUser"];
 
 /**
- * What became of a write. `unanswered` is a server out of reach: the change
+ * What became of a write. `unanswered` is a server out of reach, or a gateway
+ * that answered in its place: the change
  * holds on this device, where it still picks the tracks of a download, until
  * the profile is read again.
  */
 type WriteOutcome = "saved" | "refused" | "unanswered";
 
 const outcomeOf = (error: unknown): WriteOutcome =>
-  isConnectivityError(error) ? "unanswered" : "refused";
+  isEnvironmentError(error) ? "unanswered" : "refused";
 
 interface PendingWrite {
   readonly changes: Partial<UserConfiguration>;
@@ -225,6 +229,35 @@ export function useMediaPreferences(): MediaPreferences {
   );
 
   /**
+   * Waits for the reads of the profile under way: the cached one may miss what
+   * another device changed. One that fails leaves the profile already known,
+   * and one that takes too long is not waited for.
+   */
+  const profileReads = useCallback(async () => {
+    let late = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reads = async () => {
+      // More than one: an accepted write cancels a read and asks for another.
+      while (
+        !late &&
+        queryClient.getQueryState(PROFILE_KEY)?.fetchStatus === "fetching"
+      ) {
+        await queryClient
+          .fetchQuery({ queryKey: PROFILE_KEY, queryFn: readProfile })
+          .catch(() => undefined);
+      }
+    };
+    await Promise.race([
+      reads(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, PROFILE_READ_WAIT_MS);
+      }),
+    ]);
+    late = true;
+    clearTimeout(timer);
+  }, [queryClient, readProfile]);
+
+  /**
    * Apply a partial configuration on top of the server's own copy, so
    * preferences this client did not touch are never overwritten.
    *
@@ -257,15 +290,13 @@ export function useMediaPreferences(): MediaPreferences {
       };
       writes.push(write);
       const send = async (): Promise<WriteOutcome> => {
-        // The cached profile may miss what another device changed, which this
-        // write would undo: a read under way is waited for. Not a paused one,
-        // which waits for the network itself; and one that fails leaves the
-        // profile already known.
-        const { fetchStatus } = queryClient.getQueryState(PROFILE_KEY) ?? {};
-        if (fetchStatus === "fetching") {
-          await queryClient
-            .fetchQuery({ queryKey: PROFILE_KEY, queryFn: readProfile })
-            .catch(() => undefined);
+        await profileReads();
+        // Changes that waited together leave in the last one's write: sent side
+        // by side, the server could take the older one last.
+        const last = writes.at(-1);
+        if (last?.outcome && last !== write) {
+          writes.splice(writes.indexOf(write), 1);
+          return last.outcome;
         }
         const latest = cachedProfileOf(profile.Id) ?? profile;
         try {
@@ -277,11 +308,12 @@ export function useMediaPreferences(): MediaPreferences {
           });
           return "saved";
         } catch (error) {
-          // A later write carried these changes: they end as it does.
+          // A later write carried these changes: accepted, it saved them.
           const place = writes.indexOf(write);
           if (place < 0) return "saved";
           writes.splice(place, 1);
-          return writes[place]?.outcome ?? outcomeOf(error);
+          const next = await writes[place]?.outcome;
+          return next && next !== "unanswered" ? next : outcomeOf(error);
         }
       };
       write.outcome = send();
@@ -314,7 +346,7 @@ export function useMediaPreferences(): MediaPreferences {
       }
       return "saved";
     },
-    [api, cachedProfileOf, queryClient, readProfile],
+    [api, cachedProfileOf, profileReads, queryClient, readProfile],
   );
 
   const playDefaultAudioTrackLocked =
@@ -345,34 +377,43 @@ export function useMediaPreferences(): MediaPreferences {
     [supportsOriginalLanguage, playDefaultAudioTrackLocked],
   );
 
-  /** Takes a refused change off the screen, but not what was picked since. */
+  /**
+   * What a refused change goes back to: what the profile holds, or what the
+   * device held when the profile does not say.
+   */
+  const settingsBefore = useCallback((): Partial<Settings> => {
+    const profile = queryClient.getQueryData<UserDto>(PROFILE_KEY);
+    const config: Partial<UserConfiguration> = {
+      ...profile?.Configuration,
+      ...(api && pendingChangesOf(api.accessToken, profile?.Id)),
+    };
+    const { shown } = settingsOf(
+      config,
+      // From the cache: they may have come since this screen last rendered.
+      queryClient.getQueryData<CultureDto[]>(["cultures"]) ?? EMPTY_CULTURES,
+    );
+    // A language the server names and the list of languages does not have.
+    if (config.AudioLanguagePreference && !shown.defaultAudioLanguage) {
+      delete shown.defaultAudioLanguage;
+    }
+    if (config.SubtitleLanguagePreference && !shown.defaultSubtitleLanguage) {
+      delete shown.defaultSubtitleLanguage;
+    }
+    return { ...beforeChanges.current, ...shown };
+  }, [api, queryClient, settingsOf]);
+
+  /** Takes a change off the screen, but not what was picked since. */
   const putBack = useCallback(
-    (refused: Partial<Settings>) => {
-      const profile = queryClient.getQueryData<UserDto>(PROFILE_KEY);
-      const { shown } = settingsOf(
-        {
-          ...profile?.Configuration,
-          ...(api && pendingChangesOf(api.accessToken, profile?.Id)),
-        },
-        // From the cache: they may have come since this screen last rendered.
-        queryClient.getQueryData<CultureDto[]>(["cultures"]) ?? EMPTY_CULTURES,
-      );
-      const server = { ...beforeChanges.current, ...shown };
+    (change: Partial<Settings>, before: Partial<Settings>) => {
       const now = store.get(settingsAtom);
       const keys = SERVER_BACKED_KEYS.filter(
         (key) =>
-          key in refused &&
-          key in server &&
-          sameValue(now?.[key], refused[key]),
+          key in change && key in before && sameValue(now?.[key], change[key]),
       );
-      for (const key of keys) {
-        // A read of the profile still to come decides again.
-        changedHere.current.delete(key);
-        delete beforeChanges.current[key];
-      }
-      updateSettings(Object.fromEntries(keys.map((key) => [key, server[key]])));
+      updateSettings(Object.fromEntries(keys.map((key) => [key, before[key]])));
+      return keys;
     },
-    [api, queryClient, settingsOf, store, updateSettings],
+    [store, updateSettings],
   );
 
   const updateMediaSettings = useCallback(
@@ -431,10 +472,10 @@ export function useMediaPreferences(): MediaPreferences {
       const changed = Object.keys(nextUpdate) as (keyof Settings)[];
       for (const key of changed) changedHere.current.add(key);
       const stored = store.get(settingsAtom);
-      beforeChanges.current = {
-        ...Object.fromEntries(changed.map((key) => [key, stored?.[key]])),
-        ...beforeChanges.current,
-      };
+      const before = Object.fromEntries(
+        changed.map((key) => [key, stored?.[key]]),
+      );
+      beforeChanges.current = { ...before, ...beforeChanges.current };
       updateSettings(nextUpdate);
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
@@ -448,13 +489,20 @@ export function useMediaPreferences(): MediaPreferences {
       }
       // Another session signed in since read its own values from its server.
       if (store.get(apiAtom)?.accessToken !== api?.accessToken) return false;
-      if (isReset) {
-        putBack(nextUpdate);
-      } else if (outcome === "refused") {
-        putBack(nextUpdate);
-        toast.error(t("home.settings.profile_not_saved"), {
-          id: NOT_SAVED_TOAST_ID,
-        });
+      if (outcome === "refused") {
+        for (const key of putBack(nextUpdate, settingsBefore())) {
+          // A read of the profile still to come decides again.
+          changedHere.current.delete(key);
+          delete beforeChanges.current[key];
+        }
+        if (!isReset) {
+          toast.error(t("home.settings.profile_not_saved"), {
+            id: NOT_SAVED_TOAST_ID,
+          });
+        }
+      } else if (isReset) {
+        // Not the profile's: the device may hold a choice made offline.
+        putBack(nextUpdate, before);
       }
       return false;
     },
@@ -462,6 +510,7 @@ export function useMediaPreferences(): MediaPreferences {
       api,
       isReady,
       putBack,
+      settingsBefore,
       store,
       t,
       supportsOriginalLanguage,
