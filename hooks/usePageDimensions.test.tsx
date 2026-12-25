@@ -61,6 +61,8 @@ const WINDOW_READERS = [
   "components/music/MiniPlayerTabContent.tsx",
   // Draws the subtitles at the player's size, which is the whole screen.
   "components/settings/SubtitlePreview.tsx",
+  // Reads the text size alone.
+  "components/settings/rows/RowFrame.tsx",
   // The full screen player.
   "components/video-player/controls/Controls.tsx",
   "components/video-player/controls/GestureOverlay.tsx",

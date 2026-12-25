@@ -148,6 +148,10 @@ export const useRemoveFromPlaylist = () => {
       queryClient.invalidateQueries({
         queryKey: ["music-playlist-tracks", variables.playlistId],
       });
+      // The library page lists a video playlist's entries under this key.
+      queryClient.invalidateQueries({
+        queryKey: ["library-items", variables.playlistId],
+      });
       if (variables.playlistName) {
         toast.success(
           t("music.playlists.removed_from", { name: variables.playlistName }),
@@ -191,6 +195,8 @@ export const useDeletePlaylist = () => {
         queryKey: ["music-playlists"],
         refetchType: "all",
       });
+      // A library's playlists tab lists them under this key.
+      queryClient.invalidateQueries({ queryKey: ["library-items"] });
       toast.success(t("music.playlists.deleted"));
     },
     onError: (error: Error) => {

@@ -19,6 +19,7 @@ import android.os.Looper
 import android.util.Log
 import android.util.Rational
 import android.view.View
+import androidx.activity.ComponentActivity
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.mpvplayer.nativeplayer.MAX_PIP_ASPECT
@@ -143,6 +144,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
         // playbackRate drives the play/pause icon in buildPiPActions();
         // mutating it here would cause a stale icon if PiP is re-entered
         // before the next playback state callback corrects it.
+        val entryMayBePending = autoEnterEnabled
         autoEnterEnabled = false
         isInPiPMode = false
         pipEntryNotified = false
@@ -152,6 +154,12 @@ class PiPController(private val context: Context, private val appContext: AppCon
         clearAutoEnterParams(activity)
         if (activity.isInPictureInPictureMode) {
             activity.moveTaskToBack(false)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && entryMayBePending &&
+            activity is ComponentActivity
+        ) {
+            // Home can have started the automatic entry before this call: the activity only says so
+            // once the window is there, with nobody left to close it.
+            PendingPictureInPictureExit.watch(activity)
         }
     }
 

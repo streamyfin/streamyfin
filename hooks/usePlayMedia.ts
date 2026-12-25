@@ -61,7 +61,10 @@ export const usePlayMedia = () => {
   const store = useStore();
   const { presentFromRequest, returnToPlayer, closePictureInPicture } =
     useNativePlayer();
-  const syncPlay = useSyncPlay();
+  const currentSyncPlay = useSyncPlay();
+  // Read when a play starts, which can be after its caller waited for something, a group left or joined meanwhile.
+  const syncPlayRef = useRef(currentSyncPlay);
+  syncPlayRef.current = currentSyncPlay;
   const { t } = useTranslation();
 
   // False once the screen that asked for the play is gone.
@@ -88,6 +91,7 @@ export const usePlayMedia = () => {
 
       const isLive = isLiveTvItem(options?.item);
 
+      const syncPlay = syncPlayRef.current;
       if (syncPlay.enabled) {
         if (req.offline || isLive) {
           Alert.alert(t("syncplay.title"), t("syncplay.online_video_only"));
@@ -112,8 +116,9 @@ export const usePlayMedia = () => {
             );
           }
           // The group's launch leaves a player in its picture in picture
-          // window: this play is the viewer's, who wants to see it.
-          returnToPlayer();
+          // window: this play is the viewer's, who wants to see it. It may
+          // come after this answer, with the window still on another film.
+          returnToPlayer(req.itemId, { whenLoaded: true });
           return true;
         } catch {
           Alert.alert(t("syncplay.title"), t("syncplay.errors.request_failed"));
@@ -186,7 +191,6 @@ export const usePlayMedia = () => {
       presentFromRequest,
       returnToPlayer,
       closePictureInPicture,
-      syncPlay,
       store,
       t,
     ],

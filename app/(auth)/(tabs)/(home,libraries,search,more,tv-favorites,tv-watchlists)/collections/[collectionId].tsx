@@ -35,7 +35,6 @@ import {
   SortByOption,
   SortOrderOption,
   sortByAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   subtitleLanguageFilterAtom,
@@ -44,6 +43,7 @@ import {
 } from "@/utils/atoms/filters";
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
 const CollectionLoader = () => (
@@ -250,7 +250,12 @@ const page: React.FC = () => {
         data={[
           {
             key: "reset",
-            component: <ResetFiltersButton libraryId={collectionId} />,
+            component: (
+              <ResetFiltersButton
+                libraryId={collectionId}
+                sortOptions={sortOptions}
+              />
+            ),
           },
           {
             key: "genre",

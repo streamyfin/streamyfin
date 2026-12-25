@@ -28,6 +28,7 @@ import {
   type HomeHeroSection,
   useSettings,
 } from "@/utils/atoms/settings";
+import { episodeCode } from "@/utils/episodeLabel";
 import { heroCardMaxFontScale } from "@/utils/heroCardFontScale";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
@@ -215,12 +216,7 @@ const mediaTypeOf = (item: BaseItemDto): HomeHeroMediaType =>
 
 const buildSubtitle = (item: BaseItemDto): string | null => {
   if (item.Type === "Episode") {
-    const season = item.ParentIndexNumber;
-    const episode = item.IndexNumber;
-    const code =
-      season != null && episode != null ? `S${season}E${episode}` : null;
-    if (code && item.Name) return `${code} · ${item.Name}`;
-    return item.Name || code;
+    return [episodeCode(item), item.Name].filter(Boolean).join(" · ") || null;
   }
   if (item.Type === "Season") return item.Name || null;
   return null;

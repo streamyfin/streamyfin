@@ -32,6 +32,7 @@ swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
   modules/mpv-player/ios/Cast/RemoteTarget.swift \
   modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
   modules/mpv-player/ios/Cast/RemotePlayback.swift \
+  modules/mpv-player/ios/Cast/ReceiverChannelHub.swift \
   tests/native/RemotePlaybackTests.swift \
   -o "$test_dir/remote-playback"
 "$test_dir/remote-playback"

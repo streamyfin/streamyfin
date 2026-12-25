@@ -13,7 +13,8 @@ jest.mock("expo-router", () => ({
   useSegments: () => ["(auth)", "(tabs)", "(home)"],
 }));
 jest.mock("@/utils/atoms/settings", () => ({
-  useSettings: () => ({ settings: {} }),
+  // selectAtom needs a real atom (used internally as a WeakMap key).
+  effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
 }));
 
 // The native tab bar is not in Jest: a stand-in that keeps the props each

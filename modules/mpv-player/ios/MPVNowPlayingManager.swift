@@ -31,6 +31,9 @@ class MPVNowPlayingManager {
     private var trackCommandTargets: [(command: MPRemoteCommand, target: Any)] = []
     
     private var artworkTask: URLSessionDataTask?
+
+    /// Whose commands are up: the audio engine and the video share this one manager.
+    private var holder = SharedMediaHolder()
     
     private init() {}
 
@@ -63,7 +66,9 @@ class MPVNowPlayingManager {
 
     // MARK: - Remote Commands
     
+    /// The player that starts replaces the other's commands, whose own cleanup can come later.
     func setupRemoteCommands(
+        for purpose: PlayerAudioSession.Purpose = .video,
         playHandler: @escaping () -> Void,
         pauseHandler: @escaping () -> Void,
         toggleHandler: @escaping () -> Void,
@@ -74,6 +79,8 @@ class MPVNowPlayingManager {
         previousTrack: (() -> Void)? = nil,
         skips: Bool = true
     ) {
+        // The title stays: the new player can have set its own already.
+        if holder.take(for: purpose) { removeCommands() }
         guard !isCommandsSetup else { return }
         isCommandsSetup = true
         showsSkips = skips
@@ -123,7 +130,17 @@ class MPVNowPlayingManager {
         print("[NowPlaying] Remote commands ready")
     }
     
-    func cleanupRemoteCommands() {
+    /// False once the other player took the lock screen.
+    func belongs(to purpose: PlayerAudioSession.Purpose) -> Bool {
+        holder.belongs(to: purpose)
+    }
+
+    func cleanupRemoteCommands(for purpose: PlayerAudioSession.Purpose = .video) {
+        guard holder.belongs(to: purpose) else { return }
+        removeCommands()
+    }
+
+    private func removeCommands() {
         guard isCommandsSetup else { return }
         
         let cc = MPRemoteCommandCenter.shared()
@@ -192,8 +209,13 @@ class MPVNowPlayingManager {
         refresh()
     }
     
-    /// Clear everything
-    func clear() {
+    /// Clear everything, unless the other player took over meanwhile
+    func clear(for purpose: PlayerAudioSession.Purpose = .video) {
+        guard holder.release(for: purpose) else { return }
+        forget()
+    }
+
+    private func forget() {
         artworkTask?.cancel()
         title = nil
         artist = nil

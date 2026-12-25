@@ -17,6 +17,8 @@ type Options = {
   /** Replaces the long-press action sheet. */
   onLongPressItem?: (item: BaseItemDto) => void;
   enableActionSheet?: boolean;
+  /** Adds "Remove from playlist" to the action sheet. */
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**
@@ -34,6 +36,7 @@ export function useCardGrid({
   onPressItem,
   onLongPressItem,
   enableActionSheet,
+  onRemoveFromPlaylist,
 }: Options) {
   const { width: windowWidth } = usePageDimensions();
   const insets = useSafeAreaInsets();
@@ -59,6 +62,7 @@ export function useCardGrid({
       onPressItem,
       onLongPressItem,
       enableActionSheet,
+      onRemoveFromPlaylist,
     });
 
   // A library can mix poster art with square album art, and a grid row is as

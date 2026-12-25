@@ -27,6 +27,7 @@ import { SeasonEpisodesCarousel } from "@/components/series/SeasonEpisodesCarous
 import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
+import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
@@ -45,7 +46,6 @@ import {
   hasNoSource,
   isPlayableItem,
 } from "@/utils/jellyfin/media/isPlayableItem";
-import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { AddToFavorites } from "./AddToFavorites";
 import { AddToWatchlist } from "./AddToWatchlist";
 import { ItemHeader } from "./ItemHeader";
@@ -123,18 +123,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     itemWithSources?.MediaSources,
     isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
   );
-  const playButtonItem = useMemo(
-    () =>
-      item && versionItem && versionItem !== item
-        ? {
-            ...item,
-            // A version's resume point is against its own runtime.
-            RunTimeTicks: getPlayingRunTimeTicks(item, versionItem),
-            UserData: versionItem.UserData,
-          }
-        : item,
-    [item, versionItem],
-  );
+  const { handoffItem: playButtonItem, loadCompleteItem } =
+    useCompleteItemHandoff(item, itemWithSources, versionItem, isOffline);
 
   // Use itemWithSources for play settings since it has MediaSources data
   const {
@@ -306,6 +296,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 <PlayButton
                   selectedOptions={selectedOptions}
                   item={playButtonItem ?? item}
+                  itemIsComplete={!!itemWithSources}
+                  loadCompleteItem={loadCompleteItem}
                   colors={itemColors}
                   // The resume point shown is still the primary version's.
                   disabled={isVersionPending}

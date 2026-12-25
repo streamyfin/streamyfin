@@ -116,6 +116,7 @@ final class RemotePlayerSession: PresentedPlayer {
 	private var viewController: RemotePlayerViewController?
 	private let stand = PlayerScreenStand()
 	private var closed = false
+	private var failureMarks = RemoteFailureMarks()
 	private var unfollowPlayback: (() -> Void)?
 	private var unfollowVolume: (() -> Void)?
 	private var volumeWatch: VolumeWatch?
@@ -135,7 +136,12 @@ final class RemotePlayerSession: PresentedPlayer {
 		self.onTornDown = onTornDown
 		self.presenterProvider = presenterProvider
 
-		viewModel.emit = { name, body in emit(name, markRemote(body)) }
+		viewModel.emit = { [weak self] name, body in
+			// JS's failure for this error carries the mark back: a late one stays away.
+			var marked = body
+			if name == "onError", let self { marked["failureMark"] = self.failureMarks.current }
+			emit(name, markRemote(marked))
+		}
 		viewModel.onDismissRequested = { [weak self] reason in
 			// A drag can end while the screen slides away.
 			guard let self, !self.closed else { return }
@@ -174,7 +180,7 @@ final class RemotePlayerSession: PresentedPlayer {
 			self?.openedSheet = true
 			let sheet = OutputPickerPresenter.shared
 			sheet.strings = OutputPickerStrings(viewModel.outputPickerStrings)
-			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: { self?.playHere() }) {}
+			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: self?.playsHere()) {}
 		}
 		#endif
 		if let tint = config.tint { updateTint(tint) }
@@ -262,6 +268,9 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.apply(config: config.toPresentConfig())
 		screen.targetName = config.targetName
 		screen.reduced = config.reduced
+		#if !targetEnvironment(macCatalyst)
+		if openedSheet { OutputPickerPresenter.shared.replacePlayHere(playsHere()) }
+		#endif
 		screen.colors = RemoteColors.of(top: config.tint?.top, bottom: config.tint?.bottom, accent: config.tint?.accent)
 		// Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
 		// already (JS followed it through its list) ends this screen.
@@ -290,7 +299,13 @@ final class RemotePlayerSession: PresentedPlayer {
 			clearFailure()
 			return
 		}
+		guard failureMarks.accepts(failure.mark) else { return }
 		screen.failure = RemoteFailure(message: failure.message, canPlayHere: failure.canPlayHere)
+	}
+
+	// The reduced player holds no play to go on with: no Continue here in its sheet, as no Play here.
+	private func playsHere() -> (() -> Void)? {
+		screen.reduced ? nil : { [weak self] in self?.playHere() }
 	}
 
 	// Play here: JS plays on the phone from the TV's position, and closes this screen first.
@@ -305,8 +320,9 @@ final class RemotePlayerSession: PresentedPlayer {
 		emit("onNextEpisodeRequested", markRemote(["reason": "nextUp", "positionSec": viewModel.position]))
 	}
 
-	// Both failures go: the one JS said, and the engine's own error.
+	// Both failures go: the one JS said, and the engine's own error. JS's word of an error from before is late now.
 	private func clearFailure() {
+		failureMarks.cleared()
 		screen.failure = nil
 		viewModel.errorMessage = nil
 	}

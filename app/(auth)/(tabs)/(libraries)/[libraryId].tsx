@@ -17,7 +17,7 @@ import {
   useNavigation,
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom } from "jotai";
 import React, {
   useCallback,
   useEffect,
@@ -29,7 +29,11 @@ import { useTranslation } from "react-i18next";
 import { FlatList, Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
-import { HeaderButton } from "@/components/common/HeaderButton";
+import {
+  HeaderButton,
+  HeaderButtonGroup,
+} from "@/components/common/HeaderButton";
+import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRatingsFilterButton";
@@ -42,6 +46,7 @@ import {
   TVLibraryContent,
   TVLibraryNotFound,
 } from "@/components/library/TVLibraryContent";
+import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
@@ -52,6 +57,7 @@ import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
+import { useRemovePlaylistVideo } from "@/hooks/useRemovePlaylistVideo";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -74,7 +80,6 @@ import {
   SortOrderOption,
   sortByAtom,
   sortByPreferenceAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   sortOrderPreferenceAtom,
@@ -97,15 +102,22 @@ import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
+  keepsPlaylistOrder,
   type LibraryItemsFilter,
   libraryLanguageOptions,
 } from "@/utils/library/libraryItemsQuery";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import {
   getLibraryTabFilters,
   getLibraryTabQuery,
   isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
+import {
+  defaultSortFor,
+  resolveSort,
+  shouldSelectPlaylistDefault,
+} from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -147,13 +159,13 @@ const LibraryPage = () => {
   const [sortBy, _setSortBy] = useAtom(sortByAtom);
   const [filterBy, _setFilterBy] = useAtom(filterByAtom);
   const [sortOrder, _setSortOrder] = useAtom(sortOrderAtom);
-  const setFilterOwner = useSetAtom(filterOwnerAtom);
+  const [filterOwner, setFilterOwner] = useAtom(filterOwnerAtom);
   // What the item query runs on. The atoms above are shared with every other
   // library screen and only hold this library's selection once the focus
   // effect below has written it, so the query waits for that instead of
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
-  const ownFilters = useLibraryFilters(libraryId);
+  const heldFilters = useLibraryFilters(libraryId);
   const [sortByPreference, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [filterByPreference, setFilterByPreference] = useAtom(
     FilterByPreferenceAtom,
@@ -187,6 +199,10 @@ const LibraryPage = () => {
   // once applied, a reset (or any later run of this effect) has to be free to
   // move away from them, so they only win on the run that first sees them.
   const appliedUrlParamsRef = useRef<string | null>(null);
+  // What a library with no saved sort opens on. A playlist keeps the order its
+  // owner arranged, see buildLibraryItemsQuery; it is only known once the
+  // library has loaded, so the focus effect reads it from a ref.
+  const defaultSortRef = useRef<SortByOption>(SortByOption.SortName);
 
   // Restoring on focus rather than on mount: every filter atom is global and
   // shared by all library screens, so a sibling library that mounts on top
@@ -226,7 +242,7 @@ const LibraryPage = () => {
         _setSortBy([urlSortBy]);
       } else {
         const obp = getSortByPreference(libraryId, sortByPreference);
-        _setSortBy([obp || SortByOption.SortName]);
+        _setSortBy([obp || defaultSortRef.current]);
       }
 
       // Apply filterBy: URL param > saved preference > default
@@ -281,7 +297,7 @@ const LibraryPage = () => {
     ]),
   );
 
-  const setSortBy = useCallback(
+  const saveSortBy = useCallback(
     (sortBy: SortByOption[]) => {
       const sop = getSortByPreference(libraryId, sortByPreference);
       if (sortBy[0] !== sop) {
@@ -290,20 +306,6 @@ const LibraryPage = () => {
       _setSortBy(sortBy);
     },
     [libraryId, sortByPreference, setSortByPreference, _setSortBy],
-  );
-
-  const setSortOrder = useCallback(
-    (sortOrder: SortOrderOption[]) => {
-      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
-      if (sortOrder[0] !== sop) {
-        setOrderByPreference({
-          ...sortOrderPreference,
-          [libraryId]: sortOrder[0],
-        });
-      }
-      _setSortOrder(sortOrder);
-    },
-    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
   );
 
   const setFilter = useCallback(
@@ -321,7 +323,7 @@ const LibraryPage = () => {
   );
 
   // Genres / years / tags: save the per-library memory then update the active
-  // atom (mirrors setSortBy, and avoids a save-effect that would write the
+  // atom (mirrors saveSortBy, and avoids a save-effect that would write the
   // outgoing library's selection onto the incoming one).
   const setGenres = useCallback(
     (genres: string[]) => {
@@ -401,6 +403,28 @@ const LibraryPage = () => {
     staleTime: 60 * 1000,
   });
 
+  // A playlist opens in its own order unless the user chose a sort for it. The
+  // focus effect may have run before the library loaded and applied the name
+  // sort, so the choice is made again here, and only for a playlist with no
+  // saved sort: a sort the user picked is saved and stays. The sort atoms are
+  // shared, so it is only touched while this screen owns them.
+  const isPlaylistPage = library?.Type === "Playlist";
+  const defaultSortBy = defaultSortFor(isPlaylistPage);
+  // Default keeps the playlist's own order, which has no direction to pick.
+  const playlistKeepsOrder = keepsPlaylistOrder(isPlaylistPage, sortBy[0]);
+  const selectsPlaylistDefault = shouldSelectPlaylistDefault({
+    isPlaylist: isPlaylistPage,
+    urlSortBy: searchParams.sortBy,
+    savedSort: getSortByPreference(libraryId, sortByPreference),
+    owner: filterOwner,
+    libraryId,
+    current: sortBy[0],
+  });
+  useEffect(() => {
+    defaultSortRef.current = defaultSortBy;
+    if (selectsPlaylistDefault) _setSortBy([SortByOption.Default]);
+  }, [defaultSortBy, selectsPlaylistDefault, _setSortBy]);
+
   // Collections and playlists that hold items of this library (Jellyfin 12).
   // The policy is covered by utils/library/libraryTabs.test.ts, the counts by
   // hooks/useLibraryTabs.test.tsx.
@@ -428,7 +452,54 @@ const LibraryPage = () => {
     } as any);
   }, [router, libraryId]);
 
+  // A saved sort this type of library does not offer acts as Name, A to Z. The
+  // saved preference is left alone.
   const sortOptions = sortOptionsFor(library?.CollectionType);
+  const activeSort = useMemo(
+    () => resolveSort({ sortBy, sortOrder }, sortOptions),
+    [sortBy, sortOrder, sortOptions],
+  );
+  // A playlist about to take its own order has no selection yet: read now, its
+  // list would be asked for by name first, then again.
+  const ownFilters = useMemo(
+    () =>
+      selectsPlaylistDefault
+        ? null
+        : heldFilters && resolveSort(heldFilters, sortOptions),
+    [selectsPlaylistDefault, heldFilters, sortOptions],
+  );
+
+  const saveSortOrder = useCallback(
+    (sortOrder: SortOrderOption[]) => {
+      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
+      if (sortOrder[0] !== sop) {
+        setOrderByPreference({
+          ...sortOrderPreference,
+          [libraryId]: sortOrder[0],
+        });
+      }
+      _setSortOrder(sortOrder);
+    },
+    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
+  );
+
+  // While Name stands in for the saved sort, a pick of either half saves the
+  // other half as shown. Kept as saved, it would come back with the pick.
+  const isFallbackSort = activeSort.sortBy !== sortBy;
+  const setSortBy = useCallback(
+    (sortBy: SortByOption[]) => {
+      if (isFallbackSort) saveSortOrder(activeSort.sortOrder);
+      saveSortBy(sortBy);
+    },
+    [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
+  const setSortOrder = useCallback(
+    (sortOrder: SortOrderOption[]) => {
+      if (isFallbackSort) saveSortBy(activeSort.sortBy);
+      saveSortOrder(sortOrder);
+    },
+    [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
 
   const navigation = useNavigation();
   useEffect(() => {
@@ -477,7 +548,7 @@ const LibraryPage = () => {
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
-    sortBy[0] === SortByOption.SortName &&
+    activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
   // `serial` tells one jump from the next, the same letter again included:
   // that is the way back to the first of its titles, so every jump starts the
@@ -515,6 +586,7 @@ const LibraryPage = () => {
         userId: user?.Id,
         libraryId,
         collectionType: library?.CollectionType,
+        isPlaylist: library?.Type === "Playlist",
         sortBy: ownFilters.sortBy[0],
         sortOrder: ownFilters.sortOrder[0],
         filterBy: ownFilters.filterBy as ItemFilter[],
@@ -526,7 +598,14 @@ const LibraryPage = () => {
         subtitleLanguages: ownFilters.subtitleLanguages,
         serverVersion,
       },
-    [user?.Id, libraryId, library?.CollectionType, ownFilters, serverVersion],
+    [
+      user?.Id,
+      libraryId,
+      library?.CollectionType,
+      library?.Type,
+      ownFilters,
+      serverVersion,
+    ],
   );
 
   const fetchItems = useCallback(
@@ -546,6 +625,7 @@ const LibraryPage = () => {
           userId: itemsQuery.userId,
           parentId: itemsQuery.parentId,
           recursive: itemsQuery.recursive,
+          collapseBoxSetItems: itemsQuery.collapseBoxSetItems,
           ...getLibraryTabFilters(activeTab, itemsQuery),
           ...getLibraryTabQuery(activeTab, library, Platform.isTV),
           ...jumpParams,
@@ -621,10 +701,15 @@ const LibraryPage = () => {
     [router],
   );
 
+  // A playlist page can edit its playlist, as the music screen does.
+  const removePlaylistVideo = useRemovePlaylistVideo(libraryId);
+
   const grid = useCardGrid({
     items: Platform.isTV ? [] : flatData,
     columns: nrOfCols,
     enableActionSheet: true,
+    onRemoveFromPlaylist:
+      isPlaylistPage && !Platform.isTV ? removePlaylistVideo : undefined,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
 
@@ -682,7 +767,13 @@ const LibraryPage = () => {
         data={[
           {
             key: "reset",
-            component: <ResetFiltersButton libraryId={libraryId} />,
+            component: (
+              <ResetFiltersButton
+                libraryId={libraryId}
+                sortOptions={sortOptions}
+                defaultSortBy={defaultSortBy}
+              />
+            ),
           },
           {
             key: "genre",
@@ -767,7 +858,7 @@ const LibraryPage = () => {
                 queryKey={`sortBy:${library?.CollectionType ?? ""}`}
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
-                values={sortBy}
+                values={activeSort.sortBy}
                 title={t("library.filters.sort_by")}
                 renderItemLabel={(item) =>
                   sortOptions.find((i) => i.key === item)?.value || ""
@@ -784,7 +875,7 @@ const LibraryPage = () => {
                 queryKey='sortOrder'
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
                 set={setSortOrder}
-                values={sortOrder}
+                values={activeSort.sortOrder}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
                   sortOrderOptions.find((i) => i.key === item)?.value || ""
@@ -809,7 +900,7 @@ const LibraryPage = () => {
               />
             ),
           },
-        ]}
+        ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
         renderItem={({ item }) => item.component}
         keyExtractor={(item) => item.key}
       />
@@ -827,15 +918,15 @@ const LibraryPage = () => {
       selectedOfficialRatings,
       setOfficialRatings,
       languageFilterEntries,
-      sortBy,
+      activeSort,
       setSortBy,
-      sortOrder,
       setSortOrder,
       filterBy,
       setFilter,
       generalFilters,
       sortOptions,
       library?.CollectionType,
+      playlistKeepsOrder,
     ],
   );
 
@@ -851,30 +942,56 @@ const LibraryPage = () => {
   const canQueue =
     hasFilterBar && !!library && isQueueableLibrary(library.CollectionType);
   const isEmpty = flatData.length === 0;
+  const [playlistOptionsOpen, setPlaylistOptionsOpen] = useState(false);
   // The header has one right-hand slot, so everything that goes there is set
   // in one place. A show library gets Upcoming and is never queueable, so the
   // two do not compete. TV has no header: its buttons sit by the filter bar.
   useEffect(() => {
     if (Platform.isTV) return;
+    // A playlist keeps its play buttons and gains a menu for the playlist
+    // itself, which the music screen offers the same way.
+    const playlistMenu = (
+      <HeaderButton
+        onPress={() => setPlaylistOptionsOpen(true)}
+        accessibilityRole='button'
+        accessibilityLabel={t("music.playlists.playlist_options")}
+      >
+        <HeaderIcon name='more' />
+      </HeaderButton>
+    );
     navigation.setOptions({
-      headerRight: showUpcoming
-        ? () => (
-            <HeaderButton variant='text' onPress={openUpcoming}>
-              <Text>{t("upcoming.title")}</Text>
-            </HeaderButton>
-          )
-        : canQueue
-          ? () => (
+      headerRight: isPlaylistPage
+        ? () =>
+            canQueue ? (
               <LibraryPlayButtons
                 onPlayAll={playAll}
                 onShuffle={shuffle}
                 disabled={isEmpty || isStarting}
-              />
+              >
+                {playlistMenu}
+              </LibraryPlayButtons>
+            ) : (
+              <HeaderButtonGroup>{playlistMenu}</HeaderButtonGroup>
             )
-          : undefined,
+        : showUpcoming
+          ? () => (
+              <HeaderButton variant='text' onPress={openUpcoming}>
+                <Text>{t("upcoming.title")}</Text>
+              </HeaderButton>
+            )
+          : canQueue
+            ? () => (
+                <LibraryPlayButtons
+                  onPlayAll={playAll}
+                  onShuffle={shuffle}
+                  disabled={isEmpty || isStarting}
+                />
+              )
+            : undefined,
     });
   }, [
     navigation,
+    isPlaylistPage,
     showUpcoming,
     openUpcoming,
     t,
@@ -904,8 +1021,8 @@ const LibraryPage = () => {
           tags: [selectedTags, setTags],
           officialRatings: [selectedOfficialRatings, setOfficialRatings],
           languages: languageFilterEntries,
-          sortBy: [sortBy, setSortBy],
-          sortOrder: [sortOrder, setSortOrder],
+          sortBy: [activeSort.sortBy, setSortBy],
+          sortOrder: [activeSort.sortOrder, setSortOrder],
           filterBy: [filterBy, setFilter],
           options: generalFilters,
         }}
@@ -998,6 +1115,13 @@ const LibraryPage = () => {
         />
       )}
       {grid.actionSheet}
+      {isPlaylistPage && (
+        <PlaylistOptionsSheet
+          open={playlistOptionsOpen}
+          setOpen={setPlaylistOptionsOpen}
+          playlist={library ?? null}
+        />
+      )}
     </>
   );
 };

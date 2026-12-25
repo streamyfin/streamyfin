@@ -229,7 +229,7 @@ struct MoreMenu<MenuLabel: View>: View {
 				AudioLineEntries(lines: audio.lines, onPick: onAudioLine)
 				Divider()
 			}
-			if foldsPictureInPicture && viewModel.capabilities.pictureInPicture {
+			if foldsPictureInPicture && viewModel.showsPictureInPictureButton {
 				Button {
 					viewModel.togglePictureInPicture()
 				} label: {

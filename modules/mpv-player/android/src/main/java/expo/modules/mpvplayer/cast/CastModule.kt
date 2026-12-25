@@ -93,6 +93,10 @@ class CastModule : Module() {
         override fun devicesChanged(devices: List<TargetDevice>) {
             if (!destroyed) sendEvent("onDevicesChanged", mapOf("devices" to devices.map { it.toMap() }))
         }
+
+        override fun receiverStopping(device: TargetDevice) {
+            if (!destroyed) sendEvent("onReceiverStopping", mapOf("deviceId" to device.id))
+        }
     }
 
     private val mediaCallback = object : RemoteMediaClient.Callback() {
@@ -167,6 +171,7 @@ class CastModule : Module() {
             "onOutputPickerAction",
             "onOutputPickerDismissed",
             "onRemotePlayerRequested",
+            "onReceiverStopping",
         )
 
         OnCreate {
@@ -279,6 +284,12 @@ class CastModule : Module() {
             Unit
         }.runOnQueue(Queues.MAIN)
 
+        // JS read the receiver's stop on the server: a Stop waiting for it closes the receiver app.
+        AsyncFunction("reportReceiverStopped") { deviceId: String ->
+            remoteTargets.receiverStopReported(deviceId)
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
         // Only for a connected receiver; the state follows what the SDK reports back.
         AsyncFunction("setTargetVolume") { level: Double ->
             if (ensureContext() != null) remoteTargets.setVolume(level)
@@ -302,19 +313,21 @@ class CastModule : Module() {
             RemotePlayback.shared.setServer(server?.toServer())
         }.runOnQueue(Queues.MAIN)
 
-        // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts.
-        AsyncFunction("loadOnReceiver") { server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, promise: Promise ->
+        // A load through the session's engine, answered once it settles: RemoteLoadResult in Cast.types.ts. The session
+        // JS checked can have changed before this main-queue run: the engine then sends nothing.
+        AsyncFunction("loadOnReceiver") { server: ReceiverServerRecord, request: ReceiverPlayRequestRecord, sessionId: String?, promise: Promise ->
             ensureContext()
-            RemotePlayback.shared.load(server.toServer(), request.toRequest()) { result ->
+            RemotePlayback.shared.load(server.toServer(), request.toRequest(), sessionId) { result ->
                 promise.resolve(RemotePlayback.resultForJs(result))
             }
         }.runOnQueue(Queues.MAIN)
 
         // The TV's item again where it is, under the server given: how a quality change applies its cap, and a
-        // subtitle the server just downloaded plays (null keeps the TV's). Answered once it settles, as a load.
-        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, promise: Promise ->
+        // subtitle the server just downloaded plays (null keeps the TV's), with the audio as the server numbers it now
+        // (null keeps the index the TV plays). Answered once it settles, as a load.
+        AsyncFunction("reloadOnReceiver") { server: ReceiverServerRecord, subtitleStreamIndex: Int?, audioStreamIndex: Int?, promise: Promise ->
             ensureContext()
-            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex) { result ->
+            RemotePlayback.shared.reload(server.toServer(), subtitleStreamIndex, audioStreamIndex) { result ->
                 promise.resolve(RemotePlayback.resultForJs(result))
             }
         }.runOnQueue(Queues.MAIN)
@@ -377,8 +390,8 @@ class CastModule : Module() {
             OutputPickerPresenter.dismissForPlayer()
         }.runOnQueue(Queues.MAIN)
 
-        // A request kept while JS did not listen (the app started from the notification), given once.
-        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume() }
+        // A request kept while JS did not listen (the app started from the notification), given once: its age in ms.
+        Function("consumePendingRemotePlayerRequest") { RemotePlayerRequests.consume()?.toDouble() }
 
         // The hub registers the namespace on every session it is given, a resume included, so the
         // relay hears the receiver from the next session on as well.
@@ -405,7 +418,7 @@ class CastModule : Module() {
                 when (error) {
                     null -> promise.resolve(null)
                     ReceiverChannelHub.NO_SESSION_ERROR -> promise.reject("ERR_CAST_NO_SESSION", error, null)
-                    ReceiverChannelHub.OTHER_SESSION_ERROR -> promise.reject("ERR_CAST_OTHER_SESSION", error, null)
+                    ReceiverChannelHub.OTHER_SESSION_ERROR -> promise.reject(ReceiverChannelHub.OTHER_SESSION_CODE, error, null)
                     else -> promise.reject("ERR_CAST_SEND", error, null)
                 }
             }

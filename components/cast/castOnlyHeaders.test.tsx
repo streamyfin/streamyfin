@@ -56,6 +56,9 @@ jest.mock("@/hooks/useImageColorsReturn", () => ({
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => ({}),
 }));
+jest.mock("@/hooks/useCompleteItemHandoff", () => ({
+  useCompleteItemHandoff: () => ({}),
+}));
 jest.mock("@/hooks/useVersionItem", () => ({
   useVersionItemState: () => ({ versionItem: undefined, isPending: false }),
 }));

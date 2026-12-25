@@ -22,6 +22,7 @@ import {
 import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
@@ -153,6 +154,9 @@ test("Remote opens the remote player", async () => {
 describe("Remote on a connected TV", () => {
   beforeEach(() => {
     mockCast.remoteTarget = castDoubleTarget("connected");
+    // A screen an earlier test opened left its play in the store.
+    getDefaultStore().set(remotePlayAtom, null);
+    getDefaultStore().set(remoteForeignAtom, null);
   });
   afterEach(() => {
     getDefaultStore().set(apiAtom, { basePath: "http://server" } as never);
@@ -210,6 +214,82 @@ describe("Remote on a connected TV", () => {
       api.mock.history.get.filter(({ url }) => url?.includes("/Items/film-1")),
     ).toHaveLength(1);
     expect(mockPlayer.remotePresented).toHaveLength(1);
+  });
+
+  // The local player in picture in picture, say: native refuses the remote player over it, which only went to the log.
+  test("Remote while another player is up says so", async () => {
+    mockPlayer.presentedAnswer = true;
+    mockPlayer.remoteRefusal = new Error("A player is already presented");
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      foreign: true,
+      title: "Clip",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.remote",
+      "cast.output.remote_player_busy",
+    );
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(jest.mocked(logAndCaptureError)).not.toHaveBeenCalled();
+  });
+
+  // The player up is the remote one: it shows the TV already.
+  test("Remote while the remote player is up says nothing", async () => {
+    mockPlayer.presentedAnswer = true;
+    getDefaultStore().set(remoteForeignAtom, {
+      itemId: null,
+      title: "Clip",
+      imageUrl: null,
+    });
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
+  // The audio screen is a native player too, but it gives way to the remote.
+  test("Remote over the audio screen opens the remote player", async () => {
+    mockPlayer.presentedAnswer = true;
+    getDefaultStore().set(audioPlayerOpenAtom, true);
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      foreign: true,
+      title: "Clip",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getDefaultStore().get(audioPlayerOpenAtom)).toBe(false);
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+  });
+
+  test("Remote on a TV that plays nothing says so", async () => {
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "none",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.remote",
+      "cast.output.remote_nothing_playing",
+    );
+    expect(mockPlayer.remotePresented).toEqual([]);
   });
 });
 

@@ -31,6 +31,8 @@ export type RemotePlayerTint = {
 export type RemotePlayerFailure = {
   message: string;
   canPlayHere: boolean;
+  /** The `failureMark` of the remote onError this answers: a later state drops it. None for a send's own failure. */
+  mark?: number;
 };
 
 /** One line of the remote screen's technical info panel, written by JS: what the TV plays. */

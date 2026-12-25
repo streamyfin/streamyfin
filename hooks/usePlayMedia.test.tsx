@@ -6,7 +6,12 @@ import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import type { BitrateRequest } from "@/utils/bitrate";
-import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
+import {
+  choosePlay,
+  currentPlayChoice,
+  isLatestPlayChoice,
+} from "@/utils/cast/playTarget";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { usePlayMedia } from "./usePlayMedia";
 
 const mockPush = jest.fn();
@@ -18,7 +23,9 @@ const mockSyncPlayItems = jest.fn();
 const mockSyncPlaylistItem = jest.fn();
 let mockSyncPlaylist: { ItemId: string; PlaylistItemId: string }[] = [];
 let mockNativePlayerPresented = false;
-const mockReturnToPlayer = jest.fn(() => true);
+const mockReturnToPlayer = jest.fn(
+  (_itemId: string, _options?: { whenLoaded?: boolean }) => true,
+);
 const mockClosePictureInPicture = jest.fn(async () => {});
 
 jest.mock("@/providers/SyncPlayProvider", () => ({
@@ -203,7 +210,11 @@ describe("usePlayMedia", () => {
   test("brings the player back from its window for a play in a group", async () => {
     mockSyncPlayEnabled = true;
     await play({ Id: "movie-1", Type: "Movie" });
-    expect(mockReturnToPlayer.mock.calls).toEqual([[]]);
+    // Named: the group may not have started it yet, and the window still
+    // plays another one.
+    expect(mockReturnToPlayer.mock.calls).toEqual([
+      ["movie-1", { whenLoaded: true }],
+    ]);
 
     mockSyncPlayItems.mockRejectedValue(new Error("offline"));
     await play({ Id: "movie-1", Type: "Movie" });
@@ -419,6 +430,52 @@ describe("usePlayMedia", () => {
     );
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockPresentFromRequest).not.toHaveBeenCalled();
+  });
+
+  // Play pressed before the item page's complete item arrived plays seconds later, through the playMedia of the press.
+  describe("a group left or joined while a play waits for its item", () => {
+    const item = { Id: "movie-1", Type: "Movie" } as BaseItemDto;
+    /** Presses Play in or out of a group, changes that while the item is on its way, then lets the item arrive. */
+    const playAcross = async (inGroup: { before: boolean; after: boolean }) => {
+      mockNativeChromeActive = true;
+      mockPresentFromRequest.mockResolvedValue(true);
+      mockSyncPlayEnabled = inGroup.before;
+      const { result, rerender } = await renderHook(() => usePlayMedia());
+      let itemArrives: (complete: BaseItemDto) => void = () => {};
+      const playing = playWithCompleteItem(
+        result.current,
+        { itemId: "movie-1", offline: false },
+        {
+          item,
+          loadCompleteItem: () =>
+            new Promise((resolve) => {
+              itemArrives = resolve;
+            }),
+        },
+        currentPlayChoice(),
+        () => true,
+      );
+      mockSyncPlayEnabled = inGroup.after;
+      await rerender(undefined);
+      await act(async () => {
+        itemArrives(item);
+        await playing;
+      });
+    };
+
+    test("left: it plays on this device", async () => {
+      await playAcross({ before: true, after: false });
+
+      expect(mockSyncPlayItems).not.toHaveBeenCalled();
+      expect(mockPresentFromRequest).toHaveBeenCalledTimes(1);
+    });
+
+    test("joined: it plays for the group", async () => {
+      await playAcross({ before: false, after: true });
+
+      expect(mockPresentFromRequest).not.toHaveBeenCalled();
+      expect(mockSyncPlayItems).toHaveBeenCalledWith(["movie-1"], 0, 0);
+    });
   });
 
   // A top shelf play link asks for an item and nothing else. Opening the

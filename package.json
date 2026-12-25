@@ -23,6 +23,7 @@
     "doctor": "expo-doctor",
     "i18n:check": "bun scripts/check-i18n-keys.ts",
     "i18n:fix-unused": "bun scripts/check-i18n-keys.ts --fix-unused",
+    "settings:manifest": "bun scripts/settings-manifest.ts",
     "test:unit": "jest",
     "test:coverage": "jest --coverage",
     "e2e:smoke": "python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/smoke-launch.yml",
