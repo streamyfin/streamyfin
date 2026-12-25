@@ -2,15 +2,15 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView, TextInput, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVDiscover } from "@/components/seerr/discover/TVDiscover";
+import { TVSearchField } from "@/components/tv/TVSearchField";
 import { TV_SKELETON } from "@/constants/Colors";
 import { getTVContentTop, useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import type { SeerrApi } from "@/hooks/useSeerr";
-import { TvSearchView } from "@/modules/tv-search";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
@@ -27,10 +27,6 @@ import {
 } from "./TVSearchTabBadges";
 import { TVSeerrSearchResults } from "./TVSeerrSearchResults";
 
-// Height of the native search bar itself. The tvOS grid keyboard presents as
-// its own overlay when the field is focused, so we only reserve the bar height
-// here — not the whole keyboard. Tunable once seen on device.
-const SEARCH_AREA_HEIGHT = 250;
 const SECTION_GAP = 10;
 const SCALE_PADDING = 20;
 const noop = () => {};
@@ -254,48 +250,10 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
           paddingTop: getTVContentTop(insets.top),
         }}
       >
-        {/* Search bar: native tvOS SwiftUI `.searchable` on Apple TV, standard
-            TextInput fallback on Android TV (the native module is Apple-only). */}
-        {Platform.OS === "ios" ? (
-          <View
-            style={{
-              marginBottom: 24,
-              height: SEARCH_AREA_HEIGHT,
-            }}
-          >
-            {/* No horizontal margin here: the native tvOS search bar centers
-                itself and renders a trailing "Hold to Dictate" hint. */}
-            <TvSearchView
-              style={{ width: "100%", height: "100%" }}
-              placeholder={t("search.search")}
-              onChangeText={(e) => setSearch(e.nativeEvent.text)}
-            />
-          </View>
-        ) : (
-          <View
-            style={{
-              marginHorizontal: sizes.padding.horizontal,
-              marginBottom: 24,
-            }}
-          >
-            <TextInput
-              style={{
-                minHeight: 56,
-                width: "100%",
-                backgroundColor: "#262626",
-                borderRadius: 12,
-                paddingHorizontal: 20,
-                fontSize: typography.body,
-                color: "#fff",
-              }}
-              placeholder={t("search.search")}
-              placeholderTextColor='rgba(255,255,255,0.4)'
-              onChangeText={setSearch}
-              defaultValue=''
-              autoFocus={false}
-            />
-          </View>
-        )}
+        <TVSearchField
+          placeholder={t("search.search")}
+          onChangeText={setSearch}
+        />
       </View>
 
       <ScrollView

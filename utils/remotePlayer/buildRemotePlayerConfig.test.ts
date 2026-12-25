@@ -75,6 +75,21 @@ test("the config carries no stream and no picture in picture", () => {
   expect(config.ui.outputPickerStrings?.title).toBe("cast.output.title");
 });
 
+// The item's own length is its primary version's.
+test("the length is the one of the version the TV plays", () => {
+  const config = buildRemotePlayerConfig(
+    params({
+      item: { ...episode, RunTimeTicks: 7200 * JELLYFIN_TICKS_PER_SECOND },
+      mediaSource: {
+        Id: "source-2",
+        RunTimeTicks: 9480 * JELLYFIN_TICKS_PER_SECOND,
+      },
+    }),
+  );
+
+  expect(config.metadata?.durationSec).toBe(9480);
+});
+
 // The phone has no player to add a file to here: only the server's own search, which its policy gates, is offered.
 test("the search is offered only when the server can do it", () => {
   const user = (policy: {

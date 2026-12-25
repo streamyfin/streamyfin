@@ -19,3 +19,6 @@ export const MAX_SYSTEM_LOG_LINE_BYTES = 1024;
 
 // Ends a system log line that was cut to MAX_SYSTEM_LOG_LINE_BYTES.
 export const SYSTEM_LOG_CUT_MARKER = "…[cut]";
+
+// What the TV shows of a log's payload: its panel does not scroll.
+export const TV_LOG_DATA_LENGTH = 600;

@@ -17,7 +17,9 @@ import i18next from "i18next";
 import { getDefaultStore } from "jotai";
 import { Alert, AppState, StyleSheet, View } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
+import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
+import DropdownView from "@/components/video-player/controls/dropdown/DropdownView";
 import type { Track } from "@/components/video-player/controls/types";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
@@ -121,6 +123,7 @@ let mockPlayerProps: MpvPlayerViewProps | null = null;
 let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
+  isBuffering: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
@@ -137,6 +140,8 @@ type ControlsProps = {
 };
 let mockControlsProps: ControlsProps | null = null;
 let mockSubtitleTracks: Track[] | null = null;
+/** The sections of the phone's playback menu, as last rendered. */
+let mockPhoneMenuGroups: OptionGroup[] = [];
 /** What the page does when the seeking flag changes, to run by hand: the
  * reaction itself lives on the UI thread, which a spec does not have. */
 let mockSeekReaction:
@@ -172,6 +177,7 @@ const mockSettings: {
   subtitlesOnMute?: boolean;
   videoPlayer?: VideoPlayer;
   nativeVideoPlayerAndroidTV?: boolean;
+  subtitleSize?: number;
 } = {};
 let mockDownloads: Record<string, unknown> = {};
 let mockNextItem: BaseItemDto | null = null;
@@ -179,6 +185,8 @@ let mockNextItem: BaseItemDto | null = null;
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
 let mockAutoSelect: (index: number) => Promise<void>;
+/** Whether the page takes itself to be in picture in picture. */
+let mockPipMode = false;
 /** Set to run the real subtitles-on-mute hook rather than record its inputs. */
 let mockRealAutoSubtitles = false;
 let mockMuted = false;
@@ -192,6 +200,8 @@ let mockSocketCommands: {
   volumeUp?: () => Promise<void>;
   volumeDown?: () => Promise<void>;
   stopPlayback?: () => void;
+  rewindPlayback?: () => void;
+  fastForwardPlayback?: () => void;
 } = {};
 /** What the page did with the device volume: reads and writes, in order. */
 const mockVolumeCalls: string[] = [];
@@ -385,6 +395,13 @@ jest.mock("@/components/video-player/controls/Controls", () => ({
     return mockControlsView();
   },
 }));
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: ({ groups }: { groups: OptionGroup[] }) => {
+    mockPhoneMenuGroups = groups;
+    return null;
+  },
+}));
+jest.mock("react-native-awesome-slider", () => ({ Slider: () => null }));
 jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
@@ -396,6 +413,7 @@ jest.mock("@/components/video-player/controls/hooks", () => ({
   useAutoSubtitlesOnMute: (
     options: NonNullable<typeof mockAutoSubtitle> & {
       onSelect: typeof mockAutoSelect;
+      isPipMode: boolean;
     },
   ) => {
     if (mockRealAutoSubtitles) {
@@ -407,6 +425,7 @@ jest.mock("@/components/video-player/controls/hooks", () => ({
     }
     mockAutoSubtitle = options;
     mockAutoSelect = options.onSelect;
+    mockPipMode = options.isPipMode;
     return { notice: null, clearNotice: mockNoop };
   },
   useMuteState: () => ({
@@ -481,6 +500,17 @@ const announcePlaying = async () => {
   await act(async () => {
     await mockPlayerProps?.onPlaybackStateChange?.({
       nativeEvent: { isPaused: false, isPlaying: true },
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+
+/** What the native view sends when a load, a seek or a stall begins or ends. */
+const announceLoading = async (isLoading: boolean) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent: { isLoading },
     } as Parameters<
       NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
     >[0]);
@@ -611,24 +641,30 @@ describe("direct player stop report", () => {
     );
     await screen.unmount();
     await waitFor(() =>
-      expect(stopReports().map((report) => report.PlaySessionId)).toEqual([
-        ...sessions,
-        ...extraStopAttempts,
-      ]),
+      expect(
+        stopReports()
+          .map((report) => report.PlaySessionId)
+          .sort(),
+      ).toEqual([...sessions, ...extraStopAttempts].sort()),
     );
     jest.restoreAllMocks();
   });
 
   describe("while the previous episode's Stop is in flight", () => {
-    let answer: () => void;
+    let answer: (status?: number) => void;
 
     beforeEach(async () => {
-      const pending = new Promise<void>((resolve) => {
-        answer = resolve;
+      // The status answers the first Stop; the ones after it go through.
+      let first = true;
+      const pending = new Promise<number>((resolve) => {
+        answer = (status = 204) => resolve(status);
       });
       api.mock.onPost(/\/Sessions\/Playing/).reply(async (request) => {
-        if (request.url?.endsWith("/Stopped")) await pending;
-        return [204];
+        if (!request.url?.endsWith("/Stopped")) return [204];
+        const isFirst = first;
+        first = false;
+        const status = await pending;
+        return [isFirst ? status : 204];
       });
       await openPlayer();
       mockParams.itemId = "item-2";
@@ -659,6 +695,26 @@ describe("direct player stop report", () => {
       expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
         NEXT_RESUME_TICKS,
       );
+    });
+
+    // Jellyfin clears what the device plays on any Stop, whichever session it
+    // names: sent after the next Start, the retry hid the running episode.
+    test("retries a failed Stop before the next episode's Start", async () => {
+      extraStopAttempts.push("session-item-1");
+      await act(async () => answer(500));
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+      const reports = api.mock.history.post
+        .filter((request) => request.url?.includes("/Sessions/Playing"))
+        .map((request) => [
+          request.url?.split("/").pop(),
+          JSON.parse(request.data).PlaySessionId,
+        ]);
+      expect(reports).toEqual([
+        ["Playing", "session-item-1"],
+        ["Stopped", "session-item-1"],
+        ["Stopped", "session-item-1"],
+        ["Playing", "session-item-2"],
+      ]);
     });
 
     test("cancels Start but sends the closing position once", async () => {
@@ -1071,7 +1127,7 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.isLive).toBe(true);
   });
 
-  /** MPV announcing the file's tracks, which the first seek waits for. */
+  /** MPV announcing the file's tracks. */
   const announceTracks = () =>
     act(async () => {
       mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
@@ -1079,13 +1135,30 @@ describe("direct player stop report", () => {
       >[0]);
     });
 
-  test("takes an episode to the route's position once its tracks are in", async () => {
+  // The page also sought there once the tracks were in. On Android that seek
+  // goes to a keyframe, so it cut short the exact start and the episode
+  // resumed seconds, or minutes, early (#2457).
+  test("starts an episode at the route's position, with no second seek there", async () => {
     await openPlayer();
     await announceTracks();
 
-    expect(mockPlayer.seekTo).toHaveBeenCalledWith(
+    expect(mockPlayerProps?.source?.startPosition).toBe(
       RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND,
     );
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
+  // mpv ticks at the start position once it knows the duration, and says it
+  // plays, while it still decodes to that position: seconds of black screen.
+  test("keeps the loader until the player is done loading", async () => {
+    await openPlayer();
+    await announceLoading(true);
+    await announcePlaying();
+    await tick(RESUME_TICKS / JELLYFIN_TICKS_PER_SECOND);
+    expect(mockControlsProps?.isBuffering).toBe(true);
+
+    await announceLoading(false);
+    expect(mockControlsProps?.isBuffering).toBe(false);
   });
 
   test.each(["TvChannel", "Program"])(
@@ -1255,6 +1328,102 @@ describe("direct player stop report", () => {
     }
   });
 
+  test.each([
+    { command: "Rewind", channel: false, to: 1185 },
+    { command: "FastForward", channel: false, to: 1220 },
+    { command: "Rewind", channel: true, to: null },
+    { command: "FastForward", channel: true, to: null },
+  ])(
+    "a remote $command skips by the user's setting, and leaves a channel alone (channel: $channel)",
+    async ({ command, channel, to }) => {
+      if (channel)
+        api.mock.onGet(/\/Items\/item-1/).reply(200, {
+          Id: "item-1",
+          Type: "TvChannel",
+          UserData: {},
+        });
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockPlayer.seekTo.mockClear();
+      try {
+        await openPlayer();
+        await tick(1200);
+        await act(async () =>
+          command === "Rewind"
+            ? mockSocketCommands.rewindPlayback?.()
+            : mockSocketCommands.fastForwardPlayback?.(),
+        );
+        expect(mockPlayer.seekTo.mock.calls).toEqual(to === null ? [] : [[to]]);
+      } finally {
+        for (const key of ["forwardSkipTime", "rewindSkipTime"])
+          delete (mockSettings as Record<string, unknown>)[key];
+      }
+    },
+  );
+
+  // The debounced mute can fire while a stopped page is still up: the route it
+  // replaced was no longer the player's, and the stopped film came back.
+  test("automatic subtitles after a remote Stop ask for no new stream", async () => {
+    mockMediaStreams = [
+      { Type: "Subtitle", Index: 3, DeliveryMethod: "Encode" },
+    ];
+    try {
+      await openPlayer();
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockAutoSelect(3));
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    } finally {
+      mockMediaStreams = [];
+    }
+  });
+
+  // The position only moves with the player's next tick: three presses in a
+  // row all asked for the same place.
+  test("remote skips faster than the player's ticks each move the video further", async () => {
+    Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+    mockPlayer.seekTo.mockClear();
+    try {
+      await openPlayer();
+      await tick(1200);
+      await act(async () => mockSocketCommands.fastForwardPlayback?.());
+      await act(async () => mockSocketCommands.fastForwardPlayback?.());
+      await act(async () => mockSocketCommands.rewindPlayback?.());
+      expect(mockPlayer.seekTo.mock.calls.flat()).toEqual([1220, 1240, 1225]);
+    } finally {
+      for (const key of ["forwardSkipTime", "rewindSkipTime"])
+        delete (mockSettings as Record<string, unknown>)[key];
+    }
+  });
+
+  // The player stops at the end of the film, so a skip has to start there.
+  test.each([
+    { runtime: 1800, to: 1785 },
+    { runtime: null, to: 1980 },
+  ])(
+    "a remote Rewind after a Seek past the end starts from the end when it is known (runtime: $runtime)",
+    async ({ runtime, to }) => {
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        Type: "Movie",
+        RunTimeTicks: runtime && runtime * 10_000_000,
+        UserData: {},
+      });
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockPlayer.seekTo.mockClear();
+      try {
+        await openPlayer();
+        await tick(1200);
+        await act(async () =>
+          mockSocketCommands.seekPlayback?.(19_950_000_000),
+        );
+        await act(async () => mockSocketCommands.rewindPlayback?.());
+        expect(mockPlayer.seekTo.mock.calls.flat()).toEqual([1995, to]);
+      } finally {
+        for (const key of ["forwardSkipTime", "rewindSkipTime"])
+          delete (mockSettings as Record<string, unknown>)[key];
+      }
+    },
+  );
+
   test.each(["inactive", "background"] as const)(
     "a Stop while %s retires the socket hold without updating the route",
     async (appState) => {
@@ -1415,24 +1584,19 @@ describe("direct player stop report", () => {
       expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
     });
 
-    test.each([
-      ["never entered", false],
-      ["left", true],
-    ])(
-      "leaves the window alone when picture in picture was %s",
-      async (_label, entered) => {
-        await openPlayer();
-        if (entered) {
-          await enterPictureInPicture();
-          await enterPictureInPicture(false);
-        }
+    // The window opens before its event crosses to JS, and a Stop handled in
+    // between left it up. Native knows, and moves nothing without a window.
+    test("closes a window whose event has not arrived yet, and ignores that event", async () => {
+      await openPlayer();
 
-        await act(async () => mockSocketCommands.stopPlayback?.());
+      await act(async () => mockSocketCommands.stopPlayback?.());
+      expect(mockPlayer.stopPictureInPicture).toHaveBeenCalledTimes(1);
+      expect(mockPlayer.destroy).toHaveBeenCalled();
 
-        expect(mockPlayer.destroy).toHaveBeenCalled();
-        expect(mockPlayer.stopPictureInPicture).not.toHaveBeenCalled();
-      },
-    );
+      // Native no longer watches the window: nothing would undo this one.
+      await enterPictureInPicture();
+      expect(mockPipMode).toBe(false);
+    });
 
     // The alert waits for the viewer, as React Native's own did on Android
     // before the background guard: once playing, nothing else says why the
@@ -1517,7 +1681,6 @@ describe("direct player stop report", () => {
       await announceTracks();
       const source = mockPlayerProps?.source;
       expect(source?.startPosition).toBe(1158);
-      expect(mockPlayer.seekTo).toHaveBeenCalledWith(1158);
 
       await tick(1200);
       const written = mockRouter.setParams.mock.calls.at(-1)?.[0];
@@ -1544,7 +1707,7 @@ describe("direct player stop report", () => {
           12_000_000_000,
         );
         await announceTracks();
-        expect(mockPlayer.seekTo).toHaveBeenCalledTimes(1);
+        expect(mockPlayer.seekTo).not.toHaveBeenCalled();
         await waitFor(() => expect(startReports()).toHaveLength(2));
         expect(JSON.parse(startReports()[1].data).PositionTicks).toBe(
           12_000_000_000,
@@ -1615,6 +1778,158 @@ describe("direct player stop report", () => {
       await act(async () => mockControlsProps?.onBitrateChange?.(4_000_000));
 
       expect(restartPosition()).toBe("12000000000");
+    });
+  });
+
+  // The phone menu took the position from the route, which is where the video
+  // was launched for the first 30 s: a change at 11 s of a video started from
+  // the beginning asked the server for 0 again.
+  describe("on a phone, where the menu re-negotiates the stream", () => {
+    beforeEach(() => {
+      // The phone controls show their real playback menu here.
+      const phoneControls = jest.requireMock<{
+        Controls: (props: ControlsProps) => React.ReactNode;
+      }>("@/components/video-player/controls/Controls");
+      jest.spyOn(phoneControls, "Controls").mockImplementation((props) => {
+        mockControlsProps = props;
+        return <DropdownView />;
+      });
+      mockSettings.subtitleSize = 1;
+      mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      mockMediaStreams = [
+        { Type: "Audio", Index: 1, Codec: "aac", DisplayTitle: "English" },
+        { Type: "Audio", Index: 2, Codec: "aac", DisplayTitle: "French" },
+        {
+          Type: "Subtitle",
+          Index: 3,
+          Codec: "PGSSUB",
+          DeliveryMethod: "Encode",
+          IsTextSubtitleStream: false,
+          DisplayTitle: "Burned in",
+        },
+      ];
+    });
+
+    afterEach(() => {
+      mockPhoneMenuGroups = [];
+      delete mockSettings.subtitleSize;
+      mockParams.playbackPosition = String(RESUME_TICKS);
+      mockParams.bitrateValue = "";
+    });
+
+    /** Opens the player and has mpv list the tracks the menu offers. */
+    const openWithMenu = async () => {
+      await openPlayer();
+      await act(async () => {
+        mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+          NonNullable<MpvPlayerViewProps["onTracksReady"]>
+        >[0]);
+      });
+    };
+
+    const pickInMenu = async (section: string, value: string) => {
+      const option = mockPhoneMenuGroups
+        .find((group) => group.title === `player.menu.${section}`)
+        ?.options.find((o) => "value" in o && o.value === value);
+      if (!option || !("onPress" in option))
+        throw new Error(`no ${value} row in ${section}`);
+      await act(async () => option.onPress?.());
+    };
+
+    describe.each([
+      ["quality", "quality", "4000000"],
+      ["transcoded audio track", "audio", "2"],
+      ["burned in subtitle", "subtitles", "3"],
+    ])("a %s change", (_change, section, value) => {
+      test.each([
+        ["the beginning", 0, 11],
+        ["the middle", RESUME_TICKS, 1200],
+      ])(
+        "restarts where playback is in a video started from %s",
+        async (_start, startTicks, seconds) => {
+          mockParams.playbackPosition = String(startTicks);
+          await openWithMenu();
+          await tick(seconds);
+          await pickInMenu(section, value);
+
+          expect(restartPosition()).toBe(
+            String(seconds * JELLYFIN_TICKS_PER_SECOND),
+          );
+        },
+      );
+
+      test("restarts from the start position before MPV has a position", async () => {
+        await openWithMenu();
+        await tick(0);
+        await pickInMenu(section, value);
+
+        expect(restartPosition()).toBe(String(RESUME_TICKS));
+      });
+    });
+
+    test("restarts where a paused video stands", async () => {
+      await openWithMenu();
+      await tick(1200);
+      await act(async () => {
+        await mockPlayerProps?.onPlaybackStateChange?.({
+          nativeEvent: { isPaused: true, isPlaying: false },
+        } as Parameters<
+          NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+        >[0]);
+      });
+      await pickInMenu("quality", "4000000");
+
+      expect(restartPosition()).toBe("12000000000");
+    });
+
+    // The scrubber moves the position itself, before MPV reports it.
+    test("restarts where the scrubber was just dropped", async () => {
+      await openWithMenu();
+      await tick(1200);
+      await act(async () => {
+        mockControlsProps?.progress.set(600_000);
+        mockControlsProps?.seek(600_000);
+      });
+      await pickInMenu("quality", "4000000");
+
+      expect(restartPosition()).toBe("6000000000");
+    });
+
+    /** Follows the route the menu asked for: a new page, a new MPV. */
+    const followRestart = async () => {
+      mockParams.playbackPosition = restartPosition() ?? "";
+      mockParams.bitrateValue = restartParam("bitrateValue") ?? "";
+      mockRouter.replace.mockClear();
+      await screen.unmount();
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      extraStopAttempts.push(stopReports()[0].PlaySessionId);
+      await render(<DirectPlayerPage />);
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+    };
+
+    test("keeps the position through two changes in a row", async () => {
+      mockParams.playbackPosition = "0";
+      await openWithMenu();
+      await tick(11);
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+      await pickInMenu("quality", "8000000");
+
+      expect(restartPosition()).toBe("110000000");
+    });
+
+    // A channel has no position to come back to: it rejoins the live edge.
+    test("rejoins live television at the live edge", async () => {
+      api.mock
+        .onGet(/\/Items\/item-1/)
+        .reply(200, { Id: "item-1", Type: "TvChannel" });
+      mockParams.playbackPosition = "";
+      await openWithMenu();
+      await tick(45);
+      await pickInMenu("quality", "4000000");
+      await followRestart();
+
+      expect(mockPlayerProps?.source?.startPosition ?? 0).toBe(0);
     });
   });
 
