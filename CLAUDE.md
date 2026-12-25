@@ -144,6 +144,7 @@ TV platform:
 - `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
 - `tvos-menu-never-reaches-js-in-modal-routes` | a Menu press in a tvOS modal route pops it natively before JavaScript sees it; useTVBackPress there is inert, so a step back on tvOS is a route of its own over the first (library sheet lists, PIN and password of the user switch)
 - `tvos-sheet-close-takes-changed-page` | on tvOS a page that loses its last focused button while a sheet over it closes is popped too; hold what it shows with useTVHeldUnderSheet
+- `tvos-tab-reselect-pops-the-page` | on tvOS, focus moving up to the selected tab reselects it, which pops the tab to its root; every TV tab sets `disablePopToTop`
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
 
 Build and tooling:
