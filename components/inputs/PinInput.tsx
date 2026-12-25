@@ -88,6 +88,7 @@ const PinInputComponent = React.forwardRef<PinInputRef, PinInputProps>(
           // the keyboard, and a tap beside the field closes it.
           inputAccessoryViewID={toolbarId}
           maxLength={length}
+          secureTextEntry={secret}
           style={styles.hiddenInput}
           autoFocus={autoFocus}
           {...rest}

@@ -53,4 +53,15 @@ describe("PinInput", () => {
       "pin.digits_entered",
     );
   });
+
+  test("marks a secret's field as a password, and a code's not", async () => {
+    const pin = <PinInput testID='pin' value='12' onChangeText={() => {}} />;
+    const { rerender } = await render(pin);
+    expect(screen.getByTestId("pin").props.secureTextEntry).toBe(false);
+
+    await rerender(
+      <PinInput testID='pin' value='12' onChangeText={() => {}} secret />,
+    );
+    expect(screen.getByTestId("pin").props.secureTextEntry).toBe(true);
+  });
 });
