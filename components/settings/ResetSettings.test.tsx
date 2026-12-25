@@ -832,6 +832,42 @@ describe("the reset of every setting", () => {
     expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
   });
 
+  // The same over the reset of one page, still waiting for its answer.
+  it("waits for a page's reset too", async () => {
+    let refuse = () => {};
+    const answered = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await show(
+      <>
+        <SettingsHome />
+        <AudioSubtitlesSettingsPage />
+      </>,
+    );
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    // Its question open already when the page's reset starts.
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    mock.onPost(/\/Configuration/).reply(async () => {
+      await answered;
+      return [403];
+    });
+    await act(async () => {
+      fireEvent.press(link());
+    });
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+
+    expect(screen.getByTestId("setting-reset-all")).toBeDisabled();
+    await answer("Reset");
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
+  });
+
   // A screen opened meanwhile reads the profile with the reset in it, and
   // writes "no language" its own way: undefined where the reset wrote null.
   it.each([

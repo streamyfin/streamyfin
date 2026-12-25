@@ -1,4 +1,4 @@
-import { useStore } from "jotai";
+import { atom, useStore } from "jotai";
 import { useCallback } from "react";
 import type { MediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSeerr } from "@/hooks/useSeerr";
@@ -26,6 +26,18 @@ export interface ResetWriters
   /** From useSeerrReset, where the scope holds Seerr. */
   readonly resetSeerr?: (seerr: Partial<Settings>) => void;
 }
+
+/**
+ * How many resets wait for the server's answer about the profile, whichever
+ * screen asked: the user can leave it and find it again meanwhile.
+ */
+const waitingResetsAtom = atom(0);
+
+/**
+ * True while one waits. The reset of everything does not start then: it would
+ * find nothing left to send, and call done a write still refused.
+ */
+export const resetPendingAtom = atom((get) => get(waitingResetsAtom) > 0);
 
 /** The addresses and keys a reset would take away now: it asks first when there are. */
 export const useErasedByReset = () => {
@@ -67,12 +79,16 @@ export const useResetSettings = () => {
       context.plugin,
     );
     if (sent.length === 0) return plan.profileLeft;
-    if (await writers.updateMediaSettings(plan.profile, { isReset: true })) {
-      // The server's defaults can have been refreshed while it answered.
-      recordDefaultsReset(sent, store.get(pluginSettingsAtom));
-      return plan.profileLeft;
+    store.set(waitingResetsAtom, (count) => count + 1);
+    try {
+      if (!(await writers.updateMediaSettings(plan.profile, { isReset: true })))
+        return true;
+    } finally {
+      store.set(waitingResetsAtom, (count) => count - 1);
     }
-    return true;
+    // The server's defaults can have been refreshed while it answered.
+    recordDefaultsReset(sent, store.get(pluginSettingsAtom));
+    return plan.profileLeft;
   };
 };
 
