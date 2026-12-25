@@ -53,6 +53,8 @@ export interface RequestDownloadInput {
   subtitleStreamIndex?: number;
   saveImage: (itemId: string, url?: string) => Promise<void>;
   saveSeriesImage: (item: BaseItemDto) => Promise<void>;
+  /** The title is in the store, and native, which can take a while to answer, does not have it. */
+  onSaved?: () => void;
 }
 
 export type RequestOutcome =
@@ -266,6 +268,7 @@ export async function requestDownload(
     }
     isSaved = true;
     starts.delete(itemId);
+    input.onSaved?.();
     return isPaused ? { outcome: "paused" } : await giveToNative(id, context);
   } catch (error) {
     if (start?.cancelled) return { outcome: "cancelled" };

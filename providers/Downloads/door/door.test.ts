@@ -126,6 +126,36 @@ describe("asking for a title", () => {
     );
   });
 
+  test("says that it is saved before native answers", async () => {
+    let answer = (_taskId: number) => {};
+    nativeDownloads.answerEnqueue(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const onSaved = jest.fn(() => getRecord(ID)?.state);
+    const asked = requestDownload(input({ onSaved }), context);
+    await new Promise(setImmediate);
+    expect(enqueued()).toHaveLength(1);
+    expect(onSaved).toHaveReturnedWith("queued");
+    answer(7);
+    await asked;
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  test("says nothing is saved when nothing is", async () => {
+    const onSaved = jest.fn();
+    given("running");
+    await requestDownload(input({ onSaved }), context);
+    clearMmkv();
+    resetStoreCache();
+    const disk = fillDisk();
+    await requestDownload(input({ onSaved }), context);
+    disk.freeSpace();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   test("names a conversion .mp4 and notes the quality asked for", async () => {
     await requestDownload(
       input({
