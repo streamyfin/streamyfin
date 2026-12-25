@@ -9,7 +9,8 @@ import type {
 import { writeErrorLog, writeToLog } from "@/utils/log";
 import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
-import { failureCode, nextRecord } from "../engine/transitions";
+import { failureCode, nextRecord, settleNetwork } from "../engine/transitions";
+import type { NetworkAccess } from "../engine/types";
 import { deleteUnclaimedVideo } from "../fileOperations";
 import { isFinished } from "../store/downloadedItem";
 import { getRecord, listRecords, putRecord } from "../store/store";
@@ -155,6 +156,18 @@ export function applyRetrying(
     putRecord(next);
     return next;
   });
+}
+
+/**
+ * Gives back the try a cut has cost when the network turns out to have gone with it. Only that:
+ * native says by itself when a title starts again.
+ */
+export function applyNetwork(network: NetworkAccess): void {
+  for (const record of listRecords()) {
+    if (!isInQueue(record) && record.state !== "paused") continue;
+    const next = settleNetwork(record, recordContext(record, network));
+    if (next.attempts < record.attempts) saved(() => putRecord(next));
+  }
 }
 
 /** Gives native a title that is back in line after it ended there. One that is over stays so. */

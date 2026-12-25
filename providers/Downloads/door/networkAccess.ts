@@ -5,10 +5,14 @@ import type { NetworkAccess } from "../engine/types";
 // show as waiting for a network that is there.
 let access: NetworkAccess = "unmetered";
 let isWatching = false;
+const listeners = new Set<(access: NetworkAccess) => void>();
 
 function note({ isConnected, details }: NetInfoState): void {
+  const before = access;
   if (isConnected === false) access = "none";
   else access = details?.isConnectionExpensive ? "metered" : "unmetered";
+  if (access === before) return;
+  for (const listener of listeners) listener(access);
 }
 
 function watch(): void {
@@ -21,6 +25,15 @@ function watch(): void {
 export function networkAccess(): NetworkAccess {
   watch();
   return access;
+}
+
+/** @returns what stops it. */
+export function onNetworkChange(
+  listener: (access: NetworkAccess) => void,
+): () => void {
+  watch();
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /** Asks the system: iOS may not tell a change made while the app was away. */

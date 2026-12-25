@@ -113,6 +113,7 @@ function MyComponent() {
 
 2. **On its way**
    - Native says it started, progresses, or tries again by itself: the record and the card follow
+   - A cut costs a conversion its new try, unless the network goes within 10 seconds of it
    - A first refusal (401, 403) hands the title over once more, with a new address
 
 3. **Over**
@@ -130,6 +131,8 @@ function MyComponent() {
 
 - A new try native makes for a cut while the app is closed is not known to the record. When that
   conversion then ends short, it gets one more
+- A cut stays counted when the app is not told in time that the network went, as when iOS has it
+  suspended. That conversion has no new try left if it is handed over again, or ends short
 - No screen lists a failed or paused download. "Delete all" and "delete by type" take them along
 - A card shows a title that waits for the network, the server or room on the device as in line
 - A title waiting on one server fails once the user signs in to another. Its own server refuses the
