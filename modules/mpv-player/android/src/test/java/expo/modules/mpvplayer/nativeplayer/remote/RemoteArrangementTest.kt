@@ -35,12 +35,18 @@ class RemoteArrangementTest {
     }
 
     @Test
-    fun wideKeepsTheUprightColumnBesideTheArtwork() {
-        val a = RemoteArrangement.of(RemoteLayout.WIDE)
-        assertEquals(ARTWORK, a.beside)
-        assertEquals(RemoteArrangement.of(RemoteLayout.PORTRAIT).column - ARTWORK, a.column)
-        assertEquals(emptyList<RemoteSlot>(), a.topBar)
-        assertEquals(emptyList<RemoteSlot>(), a.bottom)
+    fun wideTakesTheCouchedTopBar() {
+        // A tablet on its side: the menus across the top as on a couched phone, nothing at the bottom (818).
+        assertEquals(
+            RemoteArrangement(
+                topBar = listOf(HEADER, BOTTOM_ROW),
+                beside = ARTWORK,
+                column = listOf(TITLES, BAR, TRANSPORT),
+                bottom = emptyList(),
+                spaces = listOf(0, 3),
+            ),
+            RemoteArrangement.of(RemoteLayout.WIDE),
+        )
     }
 
     @Test
@@ -92,8 +98,7 @@ class RemoteArrangementTest {
 
     // The column's free height, when the screen is taller than its slots: upright it splits above and below the
     // artwork, which floats in the middle of its zone while the titles, the bar, the transport and the TV's row
-    // stay together at the bottom (as Spotify's player does); couched and wide it splits around the middle, so the
-    // transport sits level with the artwork.
+    // stay together at the bottom (as Spotify's player does).
     @Test
     fun uprightLeavesTheFreeHeightAroundTheArtwork() {
         val a = RemoteArrangement.of(RemoteLayout.PORTRAIT)
@@ -108,16 +113,17 @@ class RemoteArrangementTest {
     }
 
     @Test
-    fun wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow() {
+    fun wideCentersTheGroupOnTheArtwork() {
+        // Above the titles and below the transport, by equal shares: the three stand together, level with the image.
         val a = RemoteArrangement.of(RemoteLayout.WIDE)
-        assertEquals(listOf(a.column.indexOf(TITLES), a.column.indexOf(BOTTOM_ROW)), a.spaces)
+        assertEquals(listOf(0, a.column.size), a.spaces)
     }
 
     @Test
     fun theTransportKeepsTheChromeSizes() {
         RemoteLayout.entries.forEach { layout ->
             val t = RemoteTransport.of(layout)
-            assertEquals("$layout", listOf(44.0, 52.0, 68.0), listOf(t.sideDp, t.seekDp, t.playDp))
+            assertEquals("$layout", listOf(48.0, 52.0, 68.0), listOf(t.sideDp, t.seekDp, t.playDp))
         }
     }
 
@@ -143,5 +149,12 @@ class RemoteArrangementTest {
         assertEquals(false, RemoteMore.shows(chapters = 0, qualities = 0))
         assertEquals(true, RemoteMore.shows(chapters = 3, qualities = 0))
         assertEquals(true, RemoteMore.shows(chapters = 0, qualities = 2))
+    }
+
+    // The audio screen's holds the technical info at least: always there.
+    @Test
+    fun theAudioScreensMoreButtonAlwaysShows() {
+        assertEquals(true, RemoteMore.shows(chapters = 0, qualities = 0, audio = true))
+        assertEquals(false, RemoteMore.shows(chapters = 0, qualities = 0, audio = false))
     }
 }

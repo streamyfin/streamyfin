@@ -84,13 +84,14 @@ describe("tab routes", () => {
     expect(landing("/series/1", IN("(more)", "favorites")).tab).toBe("(more)");
   });
 
-  // Now Playing's Go to artist and Go to album push such a page from outside
-  // the tabs, as does a link the app is opened with. The router then takes the
-  // first group in file order: that was Favorites, which the phone's bar no
-  // longer shows, and native tabs send a route without a tab back to Home with
-  // the page dropped.
+  // The player and a link the app is opened with push such a page from outside
+  // the tabs. The router then takes the first group in file order: that was
+  // Favorites, which the phone's bar no longer shows, and native tabs send a
+  // route without a tab back to Home with the page dropped.
   test("opened from outside the tabs, it opens on Home", () => {
-    expect(landing("/music/artist/1", ["(auth)", "now-playing"])).toEqual({
+    expect(
+      landing("/music/artist/1", ["(auth)", "player", "direct-player"]),
+    ).toEqual({
       tab: "(home)",
       screen: "music/artist/[artistId]",
     });

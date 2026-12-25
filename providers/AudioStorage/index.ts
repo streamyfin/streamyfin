@@ -440,6 +440,10 @@ export function getLocalPath(itemId: string | undefined): string | null {
   return null;
 }
 
+/** The bytes of the copy on the device; undefined without one, or when its size was never read. */
+export const getStoredSize = (itemId: string | undefined): number | undefined =>
+  (itemId && getStorageIndex().tracks[itemId]?.size) || undefined;
+
 /**
  * Check if a track is currently being downloaded (any type)
  */

@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Platform,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { OutputButton } from "@/components/cast/OutputButton";
@@ -23,6 +22,8 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   downloadTrack,
@@ -42,9 +43,10 @@ export default function AlbumDetailScreen() {
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
+  const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
-  const windowSize = useWindowDimensions();
+  const windowSize = usePageDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
   const artworkSize = squareArtworkSide(windowSize, { ratio: 0.5 });
 
@@ -99,15 +101,16 @@ export default function AlbumDetailScreen() {
       headerTransparent: true,
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
-      headerRight: Platform.isTV
-        ? undefined
-        : () => (
-            <HeaderButtonGroup>
-              <OutputButton />
-            </HeaderButtonGroup>
-          ),
+      headerRight:
+        Platform.isTV || !headerHasButtons
+          ? undefined
+          : () => (
+              <HeaderButtonGroup>
+                <OutputButton />
+              </HeaderButtonGroup>
+            ),
     });
-  }, [album?.Name, navigation]);
+  }, [album?.Name, headerHasButtons, navigation]);
 
   const imageUrl = useMemo(
     () => getItemImageUrl(api, album, "primary", { width: artworkSize }),

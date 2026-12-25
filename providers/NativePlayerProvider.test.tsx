@@ -32,6 +32,8 @@ import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { choosePlay } from "@/utils/cast/playTarget";
 import * as playerPage from "@/utils/directPlayer/playerPage";
@@ -228,6 +230,22 @@ jest.mock("@/modules/mpv-player", () => {
     }),
   };
 });
+
+jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
+  isNativePlayerPresented: () => mockNative.session !== null,
+  // The remote's panel, which holds the same one place.
+  dismissNativePlayer: jest.fn(async () => {
+    mockNative.session = null;
+  }),
+}));
+
+// The audio screen holds the same one place: its dismissal frees it.
+jest.mock("@/modules/mpv-player/src/AudioPlayerPresentation", () => ({
+  dismissAudioPlayer: jest.fn(async () => {
+    mockNative.session = null;
+  }),
+}));
 
 // The hand-off opens the remote player, whose tint reads the artwork natively.
 jest.mock("@/utils/imageColors", () => ({
@@ -2875,6 +2893,92 @@ test("a remote play the player cannot start goes to the JS player once the closi
   expect(router.navigate).toHaveBeenCalledWith(
     expect.stringContaining("direct-player?"),
   );
+});
+
+// The audio screen is a native player too: with it up, a film nobody chose on this phone was refused.
+describe("a play from elsewhere over the audio screen", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const store = getDefaultStore();
+
+  beforeEach(() => {
+    (router.navigate as jest.Mock).mockClear();
+    mockNative.session = { closing: false };
+    store.set(audioPlayerOpenAtom, true);
+  });
+  afterEach(() => store.set(audioPlayerOpenAtom, false));
+
+  test.each<[string, () => Promise<unknown>]>([
+    [
+      "another client's",
+      async () => mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    ],
+    ["a group's", () => play("item-2")],
+  ])("%s opens the film, and the audio screen goes", async (_name, request) => {
+    await mount();
+    await start(request);
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(log.logAndCaptureError).not.toHaveBeenCalled();
+    // Still wanted, it would come back over the film.
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+
+  test("one the native player cannot start opens the JS player", async () => {
+    await mount();
+    mockNegotiation.failing.add("item-2");
+
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    );
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(router.navigate).toHaveBeenCalledWith(
+      expect.stringContaining("direct-player?"),
+    );
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+});
+
+describe("a play from elsewhere beside the remote's panel", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const store = getDefaultStore();
+  const fromElsewhere = async () => {
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    );
+    await waitForClosedPlayer();
+    await settle();
+  };
+
+  beforeEach(() => {
+    (router.navigate as jest.Mock).mockClear();
+    mockNative.session = { closing: false };
+    store.set(remotePanelUpAtom, true);
+  });
+  afterEach(() => store.set(remotePanelUpAtom, false));
+
+  test("the panel makes way for the film", async () => {
+    await mount();
+    await fromElsewhere();
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(log.logAndCaptureError).not.toHaveBeenCalled();
+  });
+
+  test("and for the JS player", async () => {
+    await mount();
+    mockNegotiation.failing.add("item-2");
+    await fromElsewhere();
+
+    expect(router.navigate).toHaveBeenCalledWith(
+      expect.stringContaining("direct-player?"),
+    );
+  });
 });
 
 describe("a remote play the native player declines", () => {

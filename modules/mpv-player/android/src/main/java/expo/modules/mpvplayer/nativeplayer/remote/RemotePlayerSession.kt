@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -37,6 +38,10 @@ import expo.modules.mpvplayer.nativeplayer.PresentedPlayer
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
+import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenContent
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerList
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListAction
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPanelModel
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
 import java.util.concurrent.atomic.AtomicBoolean
@@ -314,7 +319,7 @@ class RemotePlayerSession(
  * JS, before any dispatcher callback, and JS pops its own page under the screen when it has one. Holding the
  * focus puts this frame on the key's path first: it takes the key and closes the screen.
  */
-private class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
+internal class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -339,7 +344,57 @@ class RemoteScreenState(
     private val onPlayHere: () -> Unit = {},
     private val onContinueNextUp: () -> Unit = {},
     reduced: Boolean = false,
+    /** A press on one of the audio screen's own buttons, as JS's AudioPlayerAction. */
+    val sendAudio: (Map<String, Any?>) -> Unit = {},
 ) {
+    /** What the audio session shows, when the screen is its own (AudioPlayerSession); null over a TV's video. */
+    var audio by mutableStateOf<AudioScreenContent?>(null)
+        internal set
+
+    /** The time left under the audio screen's moon, null when no timer runs: apart, it changes each second. */
+    var audioTimerLabel by mutableStateOf<String?>(null)
+        internal set
+
+    /** What TalkBack says of it, in minutes: it reads each new text out. */
+    var audioTimerSpoken by mutableStateOf<String?>(null)
+        internal set
+
+    /** The audio screen's list panel; empty over a TV's video. */
+    var audioList by mutableStateOf(PlayerListPanelModel())
+        private set
+
+    /** The moves asked so far: the panel puts the row back when nobody answers the last one. */
+    var listMoves by mutableIntStateOf(0)
+        private set
+
+    /** What JS published of the list. The same one again, as each second of the timer sends it, is no answer to a drag. */
+    internal fun publishList(list: PlayerList?) {
+        if (audioList.list != list) audioList = audioList.apply(list)
+    }
+
+    /** A gesture in the list panel: shown and sent only when it asks something, as most rows coming on screen do not. */
+    internal fun askList(gesture: PlayerListPanelModel.() -> Pair<PlayerListPanelModel, PlayerListAction?>) {
+        val (next, action) = audioList.gesture()
+        if (action == null) return
+        audioList = next
+        sendAudio(action.body())
+    }
+
+    internal fun moveListRow(from: Int, to: Int) {
+        askList { move(from, to) }
+        listMoves++
+    }
+
+    internal fun dropDraggedOrder() {
+        audioList = audioList.dropDraggedOrder()
+    }
+
+    /** A line chosen in one of the audio screen's menus. */
+    fun pickMenuLine(id: String) = sendAudio(mapOf("type" to "menu", "id" to id))
+
+    /** A TV plays: always, for a video; the audio session can play on this device. */
+    val playsOnTarget: Boolean get() = audio.let { it == null || it.outputName != null }
+
     var targetName by mutableStateOf(targetName)
         private set
 
@@ -371,10 +426,10 @@ class RemoteScreenState(
 
     /**
      * What the screen shows of the TV. Read in composition, it follows the snapshot, the next episode, the engine's
-     * error and the config's [reduced].
+     * error and the config's [reduced]. The audio screen has its own.
      */
     val model: RemoteScreenModel
-        get() = RemoteScreenModel.of(
+        get() = audio?.screenModel ?: RemoteScreenModel.of(
             snapshot,
             targetName,
             hasNext = viewModel.nextEpisode != null,

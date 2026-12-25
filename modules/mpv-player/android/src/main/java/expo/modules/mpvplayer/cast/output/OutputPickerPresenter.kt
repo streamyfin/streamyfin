@@ -93,6 +93,9 @@ object OutputPickerPresenter {
             }
         }
 
+    /** Asks JS for the screen of what the receiver plays; the Cast module sets it, whoever opened the sheet. */
+    var openRemote: () -> Unit = {}
+
     /** The texts JS sent last; English when the sheet opens from native. */
     var strings = OutputPickerStrings()
 

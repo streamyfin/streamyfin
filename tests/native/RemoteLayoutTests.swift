@@ -55,6 +55,15 @@ enum RemoteLayoutTests {
 		check(column >= buttons, "theCouchedColumnHoldsTheTransport: column \(column) under the buttons \(buttons)")
 	}
 
+	// The five buttons are 260 wide, 268 on Android with its small ones at 48: in a window too narrow for them the
+	// gutter gives way first, so the column keeps the width they need.
+	static func theCouchedGutterGivesWayBeforeTheColumn() {
+		for (width, gutter) in [(500.0, 8.0), (568, 8), (584, 16), (592, 24), (900, 24)] {
+			let given = RemoteMetrics.landscapeGutter(width: width)
+			check(near(given, gutter), "theCouchedGutterGivesWayBeforeTheColumn: \(given) at \(width)")
+		}
+	}
+
 	static func aNarrowSplitViewOnATabletIsPortrait() {
 		check(RemoteLayout.of(width: 400, height: 1024) == .portrait, "aNarrowSplitViewOnATabletIsPortrait")
 	}
@@ -138,6 +147,33 @@ enum RemoteLayoutTests {
 		}
 	}
 
+	// Wide, the top bar stands above the artwork as couched, and the artwork keeps the side margin above and below.
+	static func theWideChromeIsTheTopBarAndTheMargins() {
+		let unmeasured = RemoteMetrics.chromeHeight(layout: .wide, fontScale: 1, topBarHeight: nil)
+		check(unmeasured == 92, "theWideChromeIsTheTopBarAndTheMargins: \(unmeasured) before the first measure")
+		let measured = RemoteMetrics.chromeHeight(layout: .wide, fontScale: 1, topBarHeight: 60)
+		check(measured == 108, "theWideChromeIsTheTopBarAndTheMargins: \(measured) under a 60 bar")
+	}
+
+	// A film's poster on an 11 inch iPad on its side: the 420 square's box, the image 280 wide in it.
+	static func wideAPosterKeepsItsShapeInTheSquare() {
+		let box = RemoteMetrics.artworkBox(layout: .wide, width: 1194, height: 834, fontScale: 1, aspectRatio: 2.0 / 3.0)
+		check(box == RemoteBox(width: 420, height: 420), "wideAPosterKeepsItsShapeInTheSquare: \(box)")
+		let image = RemoteMetrics.imageSize(box: box, aspectRatio: 2.0 / 3.0)
+		check(near(image.width, 280) && near(image.height, 420), "wideAPosterKeepsItsShapeInTheSquare: image \(image)")
+	}
+
+	// At a large text the top bar grows: measured at 120 in a 1000 x 500 window it leaves 332, not the 402 of the
+	// artwork's share of the width.
+	static func theWideArtworkGivesWayToATallTopBar() {
+		let side = RemoteMetrics.artworkHeight(layout: .wide, width: 1000, height: 500, fontScale: 2, topBarHeight: 120)
+		check(side == 332, "theWideArtworkGivesWayToATallTopBar: \(side)")
+		let box = RemoteMetrics.artworkBox(
+			layout: .wide, width: 1000, height: 500, fontScale: 2, aspectRatio: nil, topBarHeight: 120
+		)
+		check(box == RemoteBox(width: 332, height: 332), "theWideArtworkGivesWayToATallTopBar: \(box)")
+	}
+
 	// Five buttons and their gaps (340 upright) are wider than the column of a 375pt iPhone (327) or a 360dp phone
 	// (312): the gap gives way, never a button. Wide from 600, the column is 0.55w - 48, 282 there, under the 372 the
 	// 28 gap asks for.
@@ -150,6 +186,26 @@ enum RemoteLayoutTests {
 		check(upright.fittingGap(width: 363, buttons: five, count: 5) == PlayerConstants.remoteTransportGapPortrait, "theTransportGapGivesWayOnANarrowColumn: room")
 		check(upright.fittingGap(width: 200, buttons: five, count: 5) == 0, "theTransportGapGivesWayOnANarrowColumn: floor")
 		check(upright.fittingGap(width: 10, buttons: upright.play, count: 1) == upright.gap, "theTransportGapGivesWayOnANarrowColumn: one")
+	}
+
+	// Couched, the titles go up by the air above their capitals, into what the column leaves above itself and no further:
+	// past the scrolling view's edge, they are cut.
+	static func couchedTheTitlesRiseOnlyIntoFreeRoom() {
+		// The column as tall as an image inset by 16: 16 above it, whatever its slots leave free inside.
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 0, gaps: 40) == 16, "couchedTheTitlesRiseOnlyIntoFreeRoom: unmeasured")
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 200, gaps: 40) == 16, "couchedTheTitlesRiseOnlyIntoFreeRoom: roomy")
+		// Slots taller than the image take it, half above and half below.
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 250, gaps: 40) == 5, "couchedTheTitlesRiseOnlyIntoFreeRoom: tight")
+		// The column fills the view, or scrolls: none.
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 300, gaps: 0) == 0, "couchedTheTitlesRiseOnlyIntoFreeRoom: full")
+		check(RemoteMetrics.titlesLiftRoom(viewport: 300, column: 268, slots: 380, gaps: 0) == 0, "couchedTheTitlesRiseOnlyIntoFreeRoom: scrolling")
+	}
+
+	// The timer's time left has one height at every text size: it keeps its size there, and shrinks to it past it.
+	static func theTimerStaysInItsHeight() {
+		check(RemoteMetrics.timerLabelSize(scaled: 10, lineHeight: 12) == 10, "theTimerStaysInItsHeight: small")
+		check(RemoteMetrics.timerLabelSize(scaled: 40, lineHeight: 52) == 10, "theTimerStaysInItsHeight: largest")
+		check(RemoteMetrics.timerLabelSize(scaled: 40, lineHeight: 0) == 40, "theTimerStaysInItsHeight: no line")
 	}
 
 	static func aTintFromJsGivesTheScreenItsColors() {
@@ -328,6 +384,85 @@ enum RemoteLayoutTests {
 		check(near(image.width, couched.width) && near(image.height, couched.height), "\(name): couched \(image)")
 	}
 
+	// A failure is said on a veil over the image; under an image too narrow or too short for the message and its
+	// capsule, on a panel as wide as the image's place.
+	static func theFailureVeilNeedsRoom() {
+		let cases: [(Double, Double, RemoteFailureLayout)] = [
+			(280, 220, .veil), (279, 420, .panel), (420, 219, .panel), (96, 96, .panel), (420, 420, .veil), (280, 420, .veil),
+		]
+		for (width, height, expected) in cases {
+			let given = RemoteFailureLayout.of(imageWidth: width, imageHeight: height)
+			check(given == expected, "theFailureVeilNeedsRoom: \(width) x \(height) gives \(given)")
+		}
+	}
+
+	// A long title at the largest text sizes: the panel gives the message as many lines as the veil, or it would cut what
+	// says the send failed.
+	static func thePanelSaysAsMuchAsTheVeil() {
+		check(PlayerConstants.remoteFailurePanelMessageMaxLines == 3, "thePanelSaysAsMuchAsTheVeil: panel")
+		check(PlayerConstants.remoteFailureMessageMaxLines == 3, "thePanelSaysAsMuchAsTheVeil: veil")
+	}
+
+	// Still too long, the message shrinks, but never under its size at 100 %: there, and below it, nothing shrinks.
+	static func theFailureMessageNeverShrinksUnderItsPlainSize() {
+		let cases: [(Double, Double)] = [(15, 1), (30, 0.5), (20, 0.75), (13, 1)]
+		for (scaled, expected) in cases {
+			let share = RemoteFailureLayout.messageMinShare(size: 15, scaled: scaled)
+			check(share == expected, "theFailureMessageNeverShrinksUnderItsPlainSize: \(scaled) gives \(share)")
+		}
+	}
+
+	// Without Play here the skip band stays on the image's bottom edge: the veil's text keeps clear of it, and the panel,
+	// at the bottom of a square box a wide image does not fill, also clears the space under the image.
+	static func theFailureKeepsClearOfTheSkipBand() {
+		let cases: [(RemoteFailureLayout, Double, Double)] = [(.veil, 312, 44), (.panel, 312, 44), (.panel, 176, 112)]
+		for (layout, image, expected) in cases {
+			let room = layout.skipBandRoom(artworkHeight: 312, imageHeight: image)
+			check(room == expected, "theFailureKeepsClearOfTheSkipBand: \(layout) over \(image) gives \(room)")
+		}
+	}
+
+	// Over the artwork while the title and five lines fit in it at the text size asked for, else in the middle of the
+	// screen. Its full width is always enough: a larger text only wraps.
+	static func theTechnicalInfoLeavesAnArtworkTooSmallForIt() {
+		let cases: [(Double, Double, Double, TechnicalInfoPlace)] = [
+			(312, 312, 1, .artwork), (200, 160, 1, .artwork), (199, 160, 1, .screen), (200, 159, 1, .screen),
+			(312, 312, 2, .screen), (340, 320, 2, .artwork),
+			// The artwork at its minimum.
+			(96, 96, 2, .screen),
+			// A smaller text is no reason to go under the plain size.
+			(180, 150, 0.85, .screen),
+		]
+		for (width, height, scale, expected) in cases {
+			let place = TechnicalInfoPlace.of(asked: true, failure: nil, room: (width, height), textScale: scale)
+			check(place == expected, "theTechnicalInfoLeavesAnArtworkTooSmallForIt: \(width) x \(height) at \(scale)")
+		}
+	}
+
+	// The technical info card waits under the veil, its text would mix with the message's, and is back by itself once the
+	// failure goes. The panel leaves it on the artwork; in the middle of the screen it would hide the panel and its
+	// button, so it waits there too. Not asked for, it never shows.
+	static func theTechnicalInfoWaitsForAFailureItWouldHide() {
+		func shown(_ side: Double) -> [TechnicalInfoPlace?] {
+			let failures: [RemoteFailureLayout?] = [nil, .veil, .panel, nil]
+			return failures.map { TechnicalInfoPlace.of(asked: true, failure: $0, room: (side, side), textScale: 1) }
+		}
+		check(shown(312) == [.artwork, nil, .artwork, .artwork], "theTechnicalInfoWaitsForAFailureItWouldHide: \(shown(312))")
+		check(shown(96) == [.screen, nil, nil, .screen], "theTechnicalInfoWaitsForAFailureItWouldHide: \(shown(96))")
+		check(
+			TechnicalInfoPlace.of(asked: false, failure: nil, room: (312, 312), textScale: 1) == nil,
+			"theTechnicalInfoWaitsForAFailureItWouldHide: not asked"
+		)
+	}
+
+	// The veil alone holds the contrast, WCAG's 4.5 for text, over a white image: before Android 12 nothing blurs it.
+	static func theVeilKeepsWhiteTextReadableOnAWhiteImage() {
+		let pixel = (255 * (1 - PlayerConstants.remoteFailureVeilOpacity)).rounded() / 255
+		let contrast = 1.05 / (pow((pixel + 0.055) / 1.055, 2.4) + 0.05)
+		check(contrast >= 4.5, "theVeilKeepsWhiteTextReadableOnAWhiteImage: \(contrast)")
+		check(abs(contrast - 6.19) <= 0.01, "theVeilKeepsWhiteTextReadableOnAWhiteImage: \(contrast), not 6.19")
+	}
+
 	// The top bar's ink meets the margins, as measured on a couched iPhone 17 (19/11): the chevron's 44 box has 12.33
 	// of air on its left, the dots of "more" 12.67 on their right; SF Symbols are not Android's icons, so these are
 	// iOS's own. A track button's 22 icon keeps 11, not measured yet; the TV button's pill ends at its box.
@@ -350,6 +485,7 @@ enum RemoteLayoutTests {
 		aFoldedThenUnfoldedPhoneChangesLayout()
 		aShortNarrowWindowStandsUpright()
 		theCouchedColumnHoldsTheTransport()
+		theCouchedGutterGivesWayBeforeTheColumn()
 		aNarrowSplitViewOnATabletIsPortrait()
 		theArtworkShrinksBeforeAnythingIsCut()
 		theUprightChromeMatchesTheMeasuredScreen()
@@ -358,6 +494,9 @@ enum RemoteLayoutTests {
 		theArtworkIsNeverWiderThanItsColumn()
 		theWideArtworkGetsItsShareOfTheWholeWidth()
 		theWideArtworkKeepsAMarginBesideTheColumn()
+		theWideChromeIsTheTopBarAndTheMargins()
+		wideAPosterKeepsItsShapeInTheSquare()
+		theWideArtworkGivesWayToATallTopBar()
 		theTransportGapGivesWayOnANarrowColumn()
 		couchedTheImageTakesItsShapeInTheLeftHalf()
 		couchedTheImageIgnoresTheFontScaleAndAShapeThatIsNone()
@@ -367,7 +506,16 @@ enum RemoteLayoutTests {
 		uprightAPosterGrowsTallerThanItsSquare()
 		uprightTheTitlesExtraLinesComeOutOfTheArtworkBelowItsSquare()
 		theBandsLieOnTheImageNotOnItsSquare()
+		theFailureVeilNeedsRoom()
+		thePanelSaysAsMuchAsTheVeil()
+		theFailureMessageNeverShrinksUnderItsPlainSize()
+		theFailureKeepsClearOfTheSkipBand()
+		theTechnicalInfoLeavesAnArtworkTooSmallForIt()
+		theTechnicalInfoWaitsForAFailureItWouldHide()
+		theVeilKeepsWhiteTextReadableOnAWhiteImage()
 		couchedTheTopBarsInkMeetsTheMargins()
+		couchedTheTitlesRiseOnlyIntoFreeRoom()
+		theTimerStaysInItsHeight()
 		aTintFromJsGivesTheScreenItsColors()
 		aMissingOrUnreadableTintFallsBackToTheNeutral()
 		print("PASS: remote layout (\(cases) cases)")

@@ -1,8 +1,10 @@
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,7 +20,13 @@ import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
-import { NativeTabContentContext } from "@/hooks/useSafeAreaInsets";
+import { usePanelReserve } from "@/hooks/usePanelReserve";
+import {
+  NativeTabContentContext,
+  useSafeAreaInsets,
+  WindowBottomInsetContext,
+} from "@/hooks/useSafeAreaInsets";
+import { useTabLabelPad } from "@/hooks/useTabLabelPad";
 import {
   isAtTabRoot,
   isTabRoute,
@@ -33,11 +41,6 @@ import {
   type TVTabGroup,
   tvTabGroups,
 } from "@/utils/tvTabs";
-
-// The TV has no music player, so no mini player either.
-const MiniPlayerBar = Platform.isTV
-  ? () => null
-  : require("@/components/music/MiniPlayerBar").MiniPlayerBar;
 
 // Catches a crash in this layout or a nested one before it reaches the root
 // boundary. The fallback replaces the whole navigator, tab bar included, and
@@ -136,112 +139,142 @@ function TVHomeBackHandler() {
   return null;
 }
 
+// A page's sheet opens in the nearest provider above it: on an iPad, one as wide
+// as the page, or it would go under the player's panel.
+const PageSheets =
+  Platform.OS === "ios" && Platform.isPad ? BottomSheetModalProvider : Fragment;
+
 function NativeTabsLayout() {
   const { t } = useTranslation();
+  const { bottom: windowBottomInset } = useSafeAreaInsets();
+  const panelReserve = usePanelReserve();
   const watchlists = useAtomValue(watchlistsShownAtom);
+  // The search tab is a round button of its own, beside the capsule.
+  const home = t("tabs.home");
+  const library = t("tabs.library");
+  const more = t("tabs.more");
+  const padLabel = useTabLabelPad([home, library, more]);
+  /** The bare label for a screen reader, once spaces widen the one on screen. */
+  const spoken = (label: string) =>
+    padLabel(label) === label ? undefined : label;
 
   return (
-    <View style={{ flex: 1 }}>
+    <View testID='tabs-page' style={{ flex: 1, marginEnd: panelReserve }}>
       <SystemBars hidden={false} style='light' />
-      <NativeTabs
-        sidebarAdaptable={false}
-        backgroundColor='#121212'
-        tintColor={Platform.isTV ? undefined : Colors.primary}
-        indicatorColor='#392c3b'
-      >
-        {/* tvOS reports focus coming back to the selected tab as a repeated
-            selection, which pops the tab to its root: swiping up from a detail
-            page closed it, and a page with nothing to focus yet, such as a
-            watchlist while it loads, sends focus there at once and closed
-            before it showed. No tab pops on TV. */}
-        <NativeTabs.Trigger
-          name='(home)'
-          disablePopToTop={Platform.isTV}
-          listeners={{ tabPress: () => eventBus.emit("scrollToTop") }}
-        >
-          <NativeTabs.Trigger.Label>{t("tabs.home")}</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon
-            sf='house.fill'
-            src={require("@/assets/icons/house.fill.png")}
-          />
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger
-          name='(search)'
-          // On tvOS the search role turns the tab into a bare magnifier; without
-          // it the tab keeps its label, as the TV bar always had.
-          role={Platform.isTV ? undefined : "search"}
-          // A search tab that activates its field when selected is left when
-          // the field closes: iOS goes back to the previous tab. Without the
-          // activation iOS 27 folds the tab into the bar, hence prominent.
-          disableAutomaticSearchActivation
-          prominent={!Platform.isTV}
-          disablePopToTop={Platform.isTV}
-          listeners={{ tabPress: () => eventBus.emit("searchTabPressed") }}
-        >
-          <NativeTabs.Trigger.Label>
-            {t("tabs.search")}
-          </NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon
-            sf='magnifyingglass'
-            src={require("@/assets/icons/magnifyingglass.png")}
-          />
-        </NativeTabs.Trigger>
-        {/* The TV bar keeps every section as a tab (utils/tvTabs.ts). */}
-        <NativeTabs.Trigger
-          name='(tv-favorites)'
-          hidden={!Platform.isTV}
-          disablePopToTop
-        >
-          <NativeTabs.Trigger.Label>
-            {t("tabs.favorites")}
-          </NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf='heart.fill' />
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger
-          name='(tv-watchlists)'
-          hidden={!Platform.isTV || !watchlists}
-          disablePopToTop
-        >
-          <NativeTabs.Trigger.Label>
-            {t("watchlists.title")}
-          </NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf='list.star' />
-        </NativeTabs.Trigger>
-        {/* See https://docs.expo.dev/router/advanced/native-tabs/#dismiss-behavior. */}
-        <NativeTabs.Trigger name='(libraries)' disablePopToTop={Platform.isTV}>
-          <NativeTabs.Trigger.Label>
-            {t("tabs.library")}
-          </NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon
-            sf='rectangle.stack.fill'
-            src={require("@/assets/icons/rectangle.stack.fill.png")}
-          />
-        </NativeTabs.Trigger>
-        {/* Favorites, watchlists, downloads, custom links, sessions and
-            settings: the phone bar keeps four tabs, the rest is in this menu. */}
-        <NativeTabs.Trigger
-          name='(more)'
-          hidden={Platform.isTV}
-          testID='more-tab'
-        >
-          <NativeTabs.Trigger.Label>{t("tabs.more")}</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon
-            sf='ellipsis'
-            src={require("@/assets/icons/ellipsis.png")}
-          />
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger
-          name='(tv-settings)'
-          hidden={!Platform.isTV}
-          disablePopToTop
-        >
-          <NativeTabs.Trigger.Label>
-            {t("tabs.settings")}
-          </NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf='gearshape.fill' />
-        </NativeTabs.Trigger>
-      </NativeTabs>
-      <MiniPlayerBar />
+      <WindowBottomInsetContext.Provider value={windowBottomInset}>
+        <PageSheets>
+          <NativeTabs
+            sidebarAdaptable={false}
+            backgroundColor='#121212'
+            tintColor={Platform.isTV ? undefined : Colors.primary}
+            indicatorColor='#392c3b'
+            // The mini player's row sits right above the tabs of each page.
+            minimizeBehavior='never'
+          >
+            {/* tvOS reports focus coming back to the selected tab as a repeated
+                selection, which pops the tab to its root: swiping up from a detail
+                page closed it, and a page with nothing to focus yet, such as a
+                watchlist while it loads, sends focus there at once and closed
+                before it showed. No tab pops on TV. */}
+            <NativeTabs.Trigger
+              name='(home)'
+              accessibilityLabel={spoken(home)}
+              disablePopToTop={Platform.isTV}
+              listeners={{ tabPress: () => eventBus.emit("scrollToTop") }}
+            >
+              <NativeTabs.Trigger.Label>
+                {padLabel(home)}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon
+                sf='house.fill'
+                src={require("@/assets/icons/house.fill.png")}
+              />
+            </NativeTabs.Trigger>
+            <NativeTabs.Trigger
+              name='(search)'
+              // On tvOS the search role turns the tab into a bare magnifier; without
+              // it the tab keeps its label, as the TV bar always had.
+              role={Platform.isTV ? undefined : "search"}
+              // A search tab that activates its field when selected is left when
+              // the field closes: iOS goes back to the previous tab. Without the
+              // activation iOS 27 folds the tab into the bar, hence prominent.
+              disableAutomaticSearchActivation
+              prominent={!Platform.isTV}
+              disablePopToTop={Platform.isTV}
+              listeners={{ tabPress: () => eventBus.emit("searchTabPressed") }}
+            >
+              <NativeTabs.Trigger.Label>
+                {t("tabs.search")}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon
+                sf='magnifyingglass'
+                src={require("@/assets/icons/magnifyingglass.png")}
+              />
+            </NativeTabs.Trigger>
+            {/* The TV bar keeps every section as a tab (utils/tvTabs.ts). */}
+            <NativeTabs.Trigger
+              name='(tv-favorites)'
+              hidden={!Platform.isTV}
+              disablePopToTop
+            >
+              <NativeTabs.Trigger.Label>
+                {t("tabs.favorites")}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon sf='heart.fill' />
+            </NativeTabs.Trigger>
+            <NativeTabs.Trigger
+              name='(tv-watchlists)'
+              hidden={!Platform.isTV || !watchlists}
+              disablePopToTop
+            >
+              <NativeTabs.Trigger.Label>
+                {t("watchlists.title")}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon sf='list.star' />
+            </NativeTabs.Trigger>
+            {/* See https://docs.expo.dev/router/advanced/native-tabs/#dismiss-behavior. */}
+            <NativeTabs.Trigger
+              name='(libraries)'
+              accessibilityLabel={spoken(library)}
+              disablePopToTop={Platform.isTV}
+            >
+              <NativeTabs.Trigger.Label>
+                {padLabel(library)}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon
+                sf='rectangle.stack.fill'
+                src={require("@/assets/icons/rectangle.stack.fill.png")}
+              />
+            </NativeTabs.Trigger>
+            {/* Favorites, watchlists, downloads, custom links, sessions and
+                settings: the phone bar keeps four tabs, the rest is in this menu. */}
+            <NativeTabs.Trigger
+              name='(more)'
+              accessibilityLabel={spoken(more)}
+              hidden={Platform.isTV}
+              testID='more-tab'
+            >
+              <NativeTabs.Trigger.Label>
+                {padLabel(more)}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon
+                sf='ellipsis'
+                src={require("@/assets/icons/ellipsis.png")}
+              />
+            </NativeTabs.Trigger>
+            <NativeTabs.Trigger
+              name='(tv-settings)'
+              hidden={!Platform.isTV}
+              disablePopToTop
+            >
+              <NativeTabs.Trigger.Label>
+                {t("tabs.settings")}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon sf='gearshape.fill' />
+            </NativeTabs.Trigger>
+          </NativeTabs>
+        </PageSheets>
+      </WindowBottomInsetContext.Provider>
     </View>
   );
 }

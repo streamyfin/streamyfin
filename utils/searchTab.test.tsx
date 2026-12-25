@@ -16,9 +16,6 @@ jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
 
 // The native tab bar is not in Jest: a stand-in that keeps the props each
 // trigger was given.

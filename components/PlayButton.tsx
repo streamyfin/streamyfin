@@ -24,7 +24,6 @@ import {
   PLAY_STARTING_SWEEP_DURATION,
 } from "@/constants/Playback";
 import { useActionSheet } from "@/hooks/useActionSheet";
-import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
@@ -55,7 +54,7 @@ import {
 import { logAndCaptureError } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -160,7 +159,6 @@ export const PlayButton: React.FC<Props> = ({
   const inGroupRef = useRef(inSyncPlayGroup);
   inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
-  const router = useRouter();
   // The press waiting for a connection: one at a time, dropped with the button.
   const pendingWait = useRef<AbortController | null>(null);
   useEffect(() => () => pendingWait.current?.abort(), []);
@@ -524,14 +522,12 @@ export const PlayButton: React.FC<Props> = ({
           userId: user.Id,
           store,
           t,
-          // The route the music mini player opens.
-          openMusicPlayer: () => router.push("/(auth)/now-playing"),
         };
         const remote = target.target;
         // Another film in its picture in picture window is still the player native presents: the remote would be
         // refused over it.
         closePictureInPicture()
-          .then(() => openRemotePlayer(deps, remote))
+          .then(() => openPlayerScreen(deps, { tv: remote }))
           .catch((error) => {
             logAndCaptureError("The remote player failed to open", error);
           })
@@ -596,7 +592,6 @@ export const PlayButton: React.FC<Props> = ({
       api,
       user,
       store,
-      router,
       beginStarting,
       endStarting,
     ],

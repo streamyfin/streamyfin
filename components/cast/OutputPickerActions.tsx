@@ -7,7 +7,6 @@ import {
   RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
   RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
-import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   castClientFor,
@@ -19,6 +18,7 @@ import {
 import { isNativePlayerPresented } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { playRequestFromReceiver } from "@/utils/cast/playRequestFromReceiver";
@@ -26,8 +26,8 @@ import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { isNotFound } from "@/utils/pluginReads";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
 
 type Store = ReturnType<typeof useStore>;
 type PlayMedia = ReturnType<typeof usePlayMedia>;
@@ -189,13 +189,12 @@ export function OutputPickerActions() {
   const store = useStore();
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
-  const router = useRouter();
   // Read when the sheet answers: a group joined while it was open (a SyncPlay rejoin) counts then. Set at the
   // commit, so an answer arriving before the passive effects already reads it.
-  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t, router });
+  const latest = useRef({ playMedia, inGroup: syncPlay.enabled, t });
   useLayoutEffect(() => {
-    latest.current = { playMedia, inGroup: syncPlay.enabled, t, router };
-  }, [playMedia, syncPlay.enabled, t, router]);
+    latest.current = { playMedia, inGroup: syncPlay.enabled, t };
+  }, [playMedia, syncPlay.enabled, t]);
   // One Continue here at a time: a second tap while one runs would open a second player.
   const continuing = useRef(false);
   // One Remote at a time: a second answer while the first opens would be refused natively and reported.
@@ -212,8 +211,8 @@ export function OutputPickerActions() {
           return;
         const { t } = latest.current;
         // A player is up (the local one in picture in picture): native refuses the remote player over it. The
-        // remote one shows the TV already.
-        if (isNativePlayerPresented()) {
+        // remote one shows the TV already, and the audio one gives way.
+        if (isNativePlayerPresented() && !store.get(audioPlayerOpenAtom)) {
           if (store.get(remotePlayAtom) || store.get(remoteForeignAtom)) return;
           Alert.alert(
             t("cast.output.remote"),
@@ -222,17 +221,14 @@ export function OutputPickerActions() {
           return;
         }
         opening.current = true;
-        openRemotePlayer(
+        openPlayerScreen(
           {
             api,
             userId,
             store,
             t,
-            // The route the music mini player opens.
-            openMusicPlayer: () =>
-              latest.current.router.push("/(auth)/now-playing"),
           },
-          target,
+          { tv: target },
         )
           .then((shown) => {
             // A send of this phone (`sending`) shows on its own screen, already up.

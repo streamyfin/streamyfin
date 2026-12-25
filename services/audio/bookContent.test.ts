@@ -1641,9 +1641,16 @@ describe("bookmarks", () => {
     expect(getBookmarks(ACCOUNT, "p1")).toHaveLength(1);
     const revision = context.content.getState().bookmarksRevision;
 
+    // The place a screen shows can be ahead of the last one heard.
+    expect(context.content.addBookmarkHere(1520.9)).toMatchObject({
+      position: 1520.9,
+      chapterTitle: "D",
+    });
+    context.content.removeBookmark("p1", getBookmarks(ACCOUNT, "p1")[1].id);
+
     context.content.removeBookmark("p1", bookmark?.id ?? "");
     expect(getBookmarks(ACCOUNT, "p1")).toEqual([]);
-    expect(context.content.getState().bookmarksRevision).toBe(revision + 1);
+    expect(context.content.getState().bookmarksRevision).toBe(revision + 3);
   });
 });
 

@@ -6,8 +6,6 @@ import {
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import React, {
   useCallback,
@@ -26,10 +24,11 @@ import {
 import { Input } from "@/components/common/Input";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { useMusicPlaylists } from "@/hooks/useMusicPlaylists";
 import { useAddToPlaylist } from "@/hooks/usePlaylistMutations";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 // Layout points, shared by the box and the image request sized from it.
@@ -50,7 +49,6 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const addToPlaylist = useAddToPlaylist();
@@ -58,25 +56,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
   const [search, setSearch] = useState("");
   const snapPoints = useMemo(() => ["75%"], []);
 
-  // Fetch all playlists
-  const { data: playlists, isLoading } = useQuery({
-    queryKey: ["music-playlists-picker", user?.Id],
-    queryFn: async () => {
-      if (!api || !user?.Id) return [];
-
-      const response = await getLibraryApi(api).getItems({
-        userId: user.Id,
-        includeItemTypes: ["Playlist"],
-        sortBy: ["SortName"],
-        sortOrder: ["Ascending"],
-        recursive: true,
-        mediaTypes: ["Audio"],
-      });
-
-      return response.data.Items || [];
-    },
-    enabled: Boolean(api && user?.Id && open),
-  });
+  const { data: playlists, isLoading } = useMusicPlaylists(open);
 
   const filteredPlaylists = useMemo(() => {
     if (!playlists) return [];

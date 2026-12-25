@@ -9,7 +9,14 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 // Maps itemId -> isFavorite
 const favoritesAtom = atom<Record<string, boolean>>({});
 
-export const useFavorite = (item: BaseItemDto) => {
+/**
+ * `shares: false` for an item kept from a while ago, a queue's: its own value
+ * only stands in until the shared one is known, and never replaces it.
+ */
+export const useFavorite = (
+  item: BaseItemDto,
+  { shares = true }: { shares?: boolean } = {},
+) => {
   const queryClient = useQueryClient();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
@@ -24,13 +31,13 @@ export const useFavorite = (item: BaseItemDto) => {
 
   // Update shared state when item data changes
   useEffect(() => {
-    if (itemId && item.UserData?.IsFavorite !== undefined) {
+    if (shares && itemId && item.UserData?.IsFavorite !== undefined) {
       setFavorites((prev) => ({
         ...prev,
         [itemId]: item.UserData!.IsFavorite!,
       }));
     }
-  }, [itemId, item.UserData?.IsFavorite, setFavorites]);
+  }, [shares, itemId, item.UserData?.IsFavorite, setFavorites]);
 
   // Helper to update favorite status in shared state
   const setIsFavorite = useCallback(

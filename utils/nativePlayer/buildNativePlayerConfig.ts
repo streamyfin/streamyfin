@@ -154,6 +154,7 @@ export const buildNativePlayerStrings = (
   technicalInfo: t("player.menu.show_technical_info"),
   playbackError: t("player.error"),
   close: t("common.close"),
+  fullScreen: t("player.full_screen"),
   reset: t("library.filters.reset"),
   off: t("common.none"),
   quality: t("player.menu.quality"),

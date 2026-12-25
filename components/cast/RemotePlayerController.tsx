@@ -8,7 +8,6 @@ import {
   REMOTE_ITEM_REREAD_MS,
   REMOTE_PLAYER_REQUEST_HOLD_MS,
 } from "@/constants/RemotePlayer";
-import useRouter from "@/hooks/useAppRouter";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   consumePendingRemotePlayerRequest,
@@ -32,6 +31,11 @@ import {
 } from "@/modules/mpv-player/src/RemotePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerScreenClosedAtom,
+  remotePanelUpAtom,
+} from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
 import { receiverNameFor } from "@/utils/cast/jellyfinReceiver";
@@ -44,15 +48,13 @@ import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
 import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { mediaSourceOf } from "@/utils/remotePlayer/buildRemotePlayerConfig";
 import {
   followForeignMedia,
   followRemoteItem,
 } from "@/utils/remotePlayer/followRemoteItem";
-import {
-  openRemotePlayer,
-  showWhatTheTvPlays,
-} from "@/utils/remotePlayer/openRemotePlayer";
+import { showWhatTheTvPlays } from "@/utils/remotePlayer/openRemotePlayer";
 import {
   followOnRemote,
   forgetRemotePlay,
@@ -63,6 +65,7 @@ import {
   episodeAfter,
   episodeBefore,
 } from "@/utils/remotePlayer/remoteEpisodes";
+import { moveRemoteScreen } from "@/utils/remotePlayer/remotePlayerScreen";
 import { remoteSubtitleSearch } from "@/utils/remotePlayer/remoteSubtitleSearch";
 import { remoteTechnicalInfoPanel } from "@/utils/remotePlayer/remoteTechnicalInfoPanel";
 import {
@@ -119,7 +122,6 @@ export function RemotePlayerController() {
   const playMedia = usePlayMedia();
   const syncPlay = useSyncPlay();
   const { updateSettings } = useSettings();
-  const router = useRouter();
   // Read when the screen asks: set at the commit, so an event arriving before the passive effects reads it.
   const castTarget = target?.kind === "cast" ? target : null;
   const latest = useRef({
@@ -128,7 +130,6 @@ export function RemotePlayerController() {
     t,
     castTarget,
     updateSettings,
-    router,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -137,9 +138,8 @@ export function RemotePlayerController() {
       t,
       castTarget,
       updateSettings,
-      router,
     };
-  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings, router]);
+  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings]);
 
   // On each write of the held play (a send the TV took, a new item, the TV reporting another track) and each mute
   // change: the TV's tracks, then subtitles while it is muted. Subscribed again with the mute it reads.
@@ -247,21 +247,19 @@ export function RemotePlayerController() {
         return;
       wantedSince.current = undefined;
       // A player is up: native refuses another over it. The local one stays (the notification tapped over it, its
-      // own Remote closes it first), the remote one shows the TV already; the request is dropped.
-      if (isNativePlayerPresented()) return;
+      // own Remote closes it first), the remote one shows the TV already; the request is dropped. The audio one may
+      // show the phone's music: it gives way.
+      if (isNativePlayerPresented() && !store.get(audioPlayerOpenAtom)) return;
       if (!remote || !api || !user) return;
       openingRequested.current = true;
-      openRemotePlayer(
+      openPlayerScreen(
         {
           api,
           userId: user,
           store,
           t: latest.current.t,
-          // The route the music mini player opens.
-          openMusicPlayer: () =>
-            latest.current.router.push("/(auth)/now-playing"),
         },
-        remote,
+        { tv: remote },
       )
         .catch((error) => {
           logAndCaptureError("The remote player failed to open", error);
@@ -532,6 +530,22 @@ export function RemotePlayerController() {
       t: () => latest.current.t,
       target: () => latest.current.castTarget,
     });
+    // No screen holds the play any more: the TV failing on it later is said in an alert.
+    const letGo = () => {
+      const held = store.get(remotePlayAtom);
+      closed = held
+        ? {
+            held,
+            choice: currentPlayChoice(),
+            userId: store.get(userAtom)?.Id,
+            receiverName: latest.current.castTarget?.name ?? "",
+          }
+        : null;
+      forgetRemotePlay(store);
+    };
+    const stopWatchingSends = store.sub(remotePlayAtom, () => {
+      if (store.get(remotePlayAtom)?.noScreen) letGo();
+    });
     const subscriptions = [
       addRemotePlayerListener("onSubtitleSearchRequested", ({ language }) => {
         subtitleSearch.search(language).catch((error) => {
@@ -618,19 +632,17 @@ export function RemotePlayerController() {
             store.get(remotePlayAtom) !== null && !latest.current.inGroup,
         });
       }),
-      addRemotePlayerListener("onDismiss", () => {
+      addRemotePlayerListener("onPlaceRequested", ({ place }) => {
+        moveRemoteScreen(store, place).catch((error) => {
+          logAndCaptureError("The remote player did not move", error);
+        });
+      }),
+      addRemotePlayerListener("onDismiss", ({ reason }) => {
+        store.set(playerScreenClosedAtom, reason);
+        store.set(remotePanelUpAtom, false);
         technicalInfo.close();
         subtitleSearch.close();
-        const held = store.get(remotePlayAtom);
-        closed = held
-          ? {
-              held,
-              choice: currentPlayChoice(),
-              userId: store.get(userAtom)?.Id,
-              receiverName: latest.current.castTarget?.name ?? "",
-            }
-          : null;
-        forgetRemotePlay(store);
+        letGo();
       }),
       // The TV on another item, on another sender's media, or the session gone: the closed play is over.
       onRemotePlaybackChanged((state) => {
@@ -681,9 +693,11 @@ export function RemotePlayerController() {
     return () => {
       technicalInfo.close();
       subtitleSearch.close();
+      store.set(remotePanelUpAtom, false);
       unsubscribeForeign();
       clearTimeout(reread);
       stopWaiting();
+      stopWatchingSends();
       for (const subscription of subscriptions) subscription?.remove();
     };
   }, [store]);

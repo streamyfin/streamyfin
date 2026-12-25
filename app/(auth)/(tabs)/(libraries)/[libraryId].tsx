@@ -26,7 +26,7 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Platform, useWindowDimensions, View } from "react-native";
+import { FlatList, Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -54,6 +54,7 @@ import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOrientation } from "@/hooks/useOrientation";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemovePlaylistVideo } from "@/hooks/useRemovePlaylistVideo";
@@ -142,7 +143,7 @@ const LibraryPage = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const serverOptions = useQueryFilterOptions(libraryId);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
 
   const [selectedGenres, setSelectedGenres] = useScreenFilter(
     genreFilterAtom,

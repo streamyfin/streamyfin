@@ -26,7 +26,6 @@ import { Appearance, LogBox, Platform } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { GlobalModal } from "@/components/GlobalModal";
-import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { ServerMessageNotice } from "@/components/ServerMessageNotice";
@@ -405,15 +404,6 @@ function Layout() {
                                           <Stack.Screen
                                             name='(auth)/player'
                                             options={playerRouteOptions()}
-                                          />
-                                          <Stack.Screen {...nowPlayingScreen} />
-                                          <Stack.Screen
-                                            name='(auth)/audiobook-player'
-                                            options={{
-                                              headerShown: false,
-                                              presentation: "modal",
-                                              gestureEnabled: true,
-                                            }}
                                           />
                                           <Stack.Screen
                                             name='login'

@@ -4,7 +4,10 @@ import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { scaleSize } from "@/utils/scaleSize";
-import { useSafeAreaInsets } from "./useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "./useSafeAreaInsets";
 
 let mockTopInset = 0;
 const mockOtherInsets = { left: 80, right: 80, bottom: 60 };
@@ -35,9 +38,6 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
-}));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
 }));
 let mockTabScreenTop: number | undefined;
 jest.mock("expo-router/native-tabs", () => {
@@ -105,6 +105,20 @@ test("returns the same insets across renders", async () => {
 
   expect(result.current).toBe(first);
 });
+
+// Six pages counted it twice on iOS: once by the list, once in their padding.
+test.each([
+  ["ios", 0],
+  ["android", mockOtherInsets.bottom],
+] as const)(
+  "leaves a list that adjusts itself %s's bottom inset once",
+  async (OS, left) => {
+    stubReactNative({ OS });
+    const { result } = await renderHook(useAdjustedListBottomInset);
+
+    expect(result.current).toBe(left);
+  },
+);
 
 test("floors a tab screen of the real tabs layout on Apple TV", async () => {
   stubReactNative({ OS: "ios", isTV: true });

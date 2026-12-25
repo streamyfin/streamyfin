@@ -425,6 +425,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       ownRate = stored.rate || 1;
       rate = ownRate;
       position = parsed.positionSeconds || 0;
+      durationSeconds = ticksToSecondsExact(
+        currentEntry(queue)?.item.RunTimeTicks,
+      );
       playbackState = "paused";
       restoredOwner = { userId: stored.userId, server: stored.server };
       storedQueueJson = JSON.stringify(stored);

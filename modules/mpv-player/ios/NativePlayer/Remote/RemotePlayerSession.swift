@@ -14,14 +14,59 @@ final class RemoteScreenState: ObservableObject {
 	@Published var targetName: String?
 	/// The TV plays media our server does not know: the reduced player.
 	@Published var reduced = false
+	/// Where the screen stands, and whether closing it asks for the panel back (PlayerScreenStand).
+	@Published var place = PlayerScreenPlace.fullScreen
+	var closesToPanel = false
+	/// The panel's full screen button; the session sets it.
+	var askFullScreen: () -> Void = {}
 	/// What JS said of a send that failed; the engine's own error shows when there is none.
 	@Published var failure: RemoteFailure?
 	/// The TV's level while it shows after a change (VolumeIndicatorModel); nil when hidden.
 	@Published var volumeIndicator: VolumeIndicator?
+	/// What the audio session shows, when the screen is its own (AudioPlayerSession); nil over a TV's video.
+	@Published var audio: AudioScreenContent?
+	/// The audio screen's timer. Its label alone follows it: a screen drawn again each second would grey out an open
+	/// menu (see PlaybackTimeModel).
+	let audioTimerLabel = AudioTimerLabel()
+	/// A press on one of the audio screen's own buttons, as JS's AudioPlayerAction; the audio session sets it.
+	var sendAudio: ([String: Any]) -> Void = { _ in }
+	/// The audio screen's list panel; empty over a TV's video.
+	@Published private(set) var audioList = PlayerListPanelModel()
+	/// The moves asked so far: only the last one's row goes back when nobody answers.
+	private var listMoves = 0
+
+	/// What JS published of the list. The same one again, as each second of the timer sends it, is no answer to a drag.
+	func publishList(_ list: PlayerList?) {
+		if audioList.list != list { audioList.apply(list) }
+	}
+
+	/// A gesture in the list panel: shown and sent only when it asks something, as most rows coming on screen do not.
+	func askList(_ gesture: (inout PlayerListPanelModel) -> PlayerListAction?) {
+		var next = audioList
+		guard let action = gesture(&next) else { return }
+		audioList = next
+		sendAudio(action.body)
+	}
+
+	func moveListRow(from: Int, to: Int) {
+		listMoves += 1
+		let asked = listMoves
+		askList { $0.move(from: from, to: to) }
+		_ = mainQueueSchedule(PlayerConstants.listMoveResetMs) { [weak self] in
+			guard let self, asked == self.listMoves, self.audioList.rows != self.audioList.list?.rows else { return }
+			self.audioList.dropDraggedOrder()
+		}
+	}
+
+	/// A line chosen in one of the audio screen's menus.
+	func pickMenuLine(_ id: String) { sendAudio(["type": "menu", "id": id]) }
 	/// The screen's Play here button; the session sets it.
 	var playHere: () -> Void = {}
 	/// Continue on the next episode's card; the session sets it.
 	var continueNextUp: () -> Void = {}
+
+	/// A TV plays: always, for a video; the audio session can play on this device.
+	var playsOnTarget: Bool { audio == nil || audio?.outputName != nil }
 
 	private let viewModel: PlayerViewModel
 
@@ -30,14 +75,21 @@ final class RemoteScreenState: ObservableObject {
 	}
 
 	/// What the screen shows of the TV, from the snapshot, the next episode, the engine's error and the config's
-	/// `reduced`; a view that observes this state and the view model follows them all.
+	/// `reduced`; a view that observes this state and the view model follows them all. The audio screen has its own.
 	var model: RemoteScreenModel {
-		RemoteScreenModel.of(
+		audio?.screenModel ?? RemoteScreenModel.of(
 			snapshot, targetName: targetName, hasNext: viewModel.nextEpisode != nil, reduced: reduced,
 			failure: failure?.message ?? viewModel.errorMessage, canPlayHere: failure?.canPlayHere == true,
 			sawPlayback: sawPlayback
 		)
 	}
+}
+
+/// The time left under the audio screen's moon; nil when no timer runs.
+final class AudioTimerLabel: ObservableObject {
+	@Published var text: String?
+	/// What VoiceOver says of it, in minutes: a text that changes each second is read again each second.
+	@Published var spoken: String?
 }
 
 /// A failed send as the remote screen says it.
@@ -62,6 +114,7 @@ final class RemotePlayerSession: PresentedPlayer {
 	private let onTornDown: () -> Void
 	private let presenterProvider: () -> UIViewController?
 	private var viewController: RemotePlayerViewController?
+	private let stand = PlayerScreenStand()
 	private var closed = false
 	private var failureMarks = RemoteFailureMarks()
 	private var unfollowPlayback: (() -> Void)?
@@ -90,7 +143,18 @@ final class RemotePlayerSession: PresentedPlayer {
 			emit(name, markRemote(marked))
 		}
 		viewModel.onDismissRequested = { [weak self] reason in
-			self?.dismiss(reason: reason)
+			// A drag can end while the screen slides away.
+			guard let self, !self.closed else { return }
+			if let place = PlayerPanelFrame.closeAsks(reason: reason.rawValue, closesToPanel: self.screen.closesToPanel) {
+				emit("onPlaceRequested", markRemote(["place": place.rawValue]))
+			} else {
+				self.dismiss(reason: reason)
+			}
+		}
+		screen.askFullScreen = { [weak self, weak viewModel] in
+			guard let self, !self.closed else { return }
+			viewModel?.haptic()
+			emit("onPlaceRequested", markRemote(["place": PlayerScreenPlace.fullScreen.rawValue]))
 		}
 		screen.playHere = { [weak self] in self?.playHere() }
 		screen.continueNextUp = { [weak self] in self?.continueNextUp() }
@@ -104,9 +168,6 @@ final class RemotePlayerSession: PresentedPlayer {
 		#if !targetEnvironment(macCatalyst)
 		OutputPickerPresenter.shared.dismissForPlayer()
 		#endif
-		guard let presenter = resolvePlayerPresenter(from: presenterProvider()) else {
-			throw NoPresenterException()
-		}
 		viewModel.engine = engine
 		viewModel.apply(config: config.toPresentConfig())
 		// The TV button says the session's state to VoiceOver; willTeardown stops following it.
@@ -136,12 +197,14 @@ final class RemotePlayerSession: PresentedPlayer {
 		screen.snapshot = opening
 
 		let vc = RemotePlayerViewController(viewModel: viewModel, screen: screen)
-		vc.modalPresentationStyle = .fullScreen
 		viewController = vc
+		let place = PlayerScreenPlace(rawValue: config.place) ?? .fullScreen
+		screen.place = place
+		screen.closesToPanel = config.closesToPanel
 
 		// Followed once the screen is up: a close decided during the presentation would dismiss what is not
 		// presented yet. The first follow catches up with what the holder published meanwhile.
-		presenter.present(vc, animated: true) { [weak self] in
+		try stand.present(vc, place: place, from: presenterProvider()) { [weak self] in
 			onPresented()
 			guard let self, !self.closed else { return }
 			self.unfollowPlayback = self.playback.addListener { [weak self] in self?.follow($0) }
@@ -217,7 +280,17 @@ final class RemotePlayerSession: PresentedPlayer {
 		clearFailure()
 		// apply() starts the view model at the config's position: the TV's state again, as present() does.
 		_ = playback.attachScreen(viewModel)
+		updatePlace(config.place, closesToPanel: config.closesToPanel)
 		return true
+	}
+
+	/// The screen goes where JS wants it, still open. On its own as well as in a config, which clears a failure shown.
+	func updatePlace(_ place: String, closesToPanel: Bool) {
+		guard let viewController, !closed else { return }
+		let place = PlayerScreenPlace(rawValue: place) ?? .fullScreen
+		screen.closesToPanel = closesToPanel
+		if screen.place != place { screen.place = place }
+		stand.move(viewController, to: place)
 	}
 
 	/// What JS says of a send that failed, shown with Play here when it offers it; nil takes it away.
@@ -270,13 +343,13 @@ final class RemotePlayerSession: PresentedPlayer {
 			"reason": reason.rawValue,
 		]))
 
-		if let vc = viewController, let presenter = vc.presentingViewController {
-			presenter.dismiss(animated: true) { [weak self] in
-				self?.detach()
-				completion?()
-			}
-		} else {
-			detach()
+		// Full screen, they go down with it; over the panel, they would stay.
+		if stand.place == .panel {
+			viewModel.showEpisodeList = false
+			viewModel.showSubtitleSearch = false
+		}
+		stand.remove(viewController) { [weak self] in
+			self?.detach()
 			completion?()
 		}
 	}
@@ -285,7 +358,7 @@ final class RemotePlayerSession: PresentedPlayer {
 		guard !closed else { return }
 		closed = true
 		viewModel.willTeardown()
-		viewController?.presentingViewController?.dismiss(animated: false)
+		stand.removeImmediately(viewController)
 		detach()
 	}
 
@@ -302,7 +375,11 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewController = nil
 		#if !targetEnvironment(macCatalyst)
 		// A sheet the TV button opened goes down with the screen, which UIKit does not report.
-		if openedSheet { OutputPickerPresenter.shared.releaseRemoteScreenSheet() }
+		// From the panel it stands over the page, and stays up without this.
+		if openedSheet {
+			let sheet = OutputPickerPresenter.shared
+			stand.place == .panel ? sheet.dismissForPlayer() : sheet.releaseRemoteScreenSheet()
+		}
 		#endif
 		onTornDown()
 	}

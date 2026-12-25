@@ -1,6 +1,8 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook } from "@testing-library/react-native";
+import type { ReactNode } from "react";
 import { PixelRatio } from "react-native";
+import { PageFrame } from "@/test-utils/pageFrame";
 import { useCardGrid } from "./useCardGrid";
 
 const mockWindow = { width: 430, height: 932, scale: 3, fontScale: 1 };
@@ -37,9 +39,19 @@ const MOVIE: BaseItemDto = {
   BackdropImageTags: [],
 };
 
-const fillWidthOf = async (columns: number) => {
-  const { result } = await renderHook(() =>
-    useCardGrid({ items: [MOVIE], columns }),
+const fillWidthOf = async (columns: number, pageWidth?: number) => {
+  const { result } = await renderHook(
+    () => useCardGrid({ items: [MOVIE], columns }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        pageWidth ? (
+          <PageFrame width={pageWidth} height={mockWindow.height}>
+            {children}
+          </PageFrame>
+        ) : (
+          children
+        ),
+    },
   );
   return new URL(result.current.data[0].imageUrl ?? "").searchParams.get(
     "fillWidth",
@@ -47,6 +59,7 @@ const fillWidthOf = async (columns: number) => {
 };
 
 afterEach(() => {
+  Object.assign(mockWindow, { width: 430, height: 932 });
   jest.restoreAllMocks();
 });
 
@@ -60,5 +73,16 @@ describe("useCardGrid artwork size", () => {
     expect(await fillWidthOf(2)).toBe("600");
     // Over three: 126 points.
     expect(await fillWidthOf(3)).toBe("400");
+  });
+
+  test("sizes its cards on the page, not on a wider window", async () => {
+    jest.spyOn(PixelRatio, "get").mockReturnValue(3);
+    Object.assign(mockWindow, { width: 800, height: 834 });
+    const inWindowOf800 = await fillWidthOf(6);
+
+    mockWindow.width = 1210;
+
+    expect(await fillWidthOf(6)).not.toBe(inWindowOf800);
+    expect(await fillWidthOf(6, 800)).toBe(inWindowOf800);
   });
 });

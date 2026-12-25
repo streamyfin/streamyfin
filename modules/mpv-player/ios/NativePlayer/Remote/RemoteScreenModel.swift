@@ -34,6 +34,8 @@ struct RemoteScreenModel: Equatable {
 	var controlsDimmed: Bool
 	var transportEnabled: Bool
 	var seekEnabled: Bool
+	/// The bar and its times are drawn greyed: whenever they do not answer, but for an audio load too short to show.
+	var barDimmed: Bool
 	var trackMenusEnabled: Bool
 	/// What the reduced player leaves out: it plays media our server does not know, so nothing comes from it.
 	var showsEpisodes: Bool
@@ -95,6 +97,7 @@ struct RemoteScreenModel: Equatable {
 		let reconnecting = snapshot.reconnecting
 		// Something is loaded on the TV, so a seek or a track change has something to act on.
 		let itemLoaded = [.loading, .playing, .paused].contains(snapshot.phase)
+		let seekEnabled = !reconnecting && itemLoaded
 		// What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
 		let ended = snapshot.phase == .ended && sawPlayback && !snapshot.afterFailedLoad
 		// The reduced player knows nothing after what plays, nor how to play it on the phone.
@@ -115,7 +118,8 @@ struct RemoteScreenModel: Equatable {
 			targetLabel: reconnecting ? .reconnecting : .name(targetName),
 			controlsDimmed: reconnecting,
 			transportEnabled: !reconnecting,
-			seekEnabled: !reconnecting && itemLoaded,
+			seekEnabled: seekEnabled,
+			barDimmed: !seekEnabled,
 			trackMenusEnabled: !reconnecting && itemLoaded && !reduced,
 			showsEpisodes: !reduced,
 			showsTrackMenus: !reduced,

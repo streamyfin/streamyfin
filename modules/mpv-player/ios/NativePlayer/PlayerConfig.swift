@@ -294,6 +294,10 @@ struct RemotePlayerConfigRecord: Record {
 	@Field var imageHeaders: [String: String]?
 	/// The TV plays media our server does not know: the reduced player (RemoteScreenModel).
 	@Field var reduced: Bool = false
+	/// "panel" | "fullScreen": where the screen stands.
+	@Field var place: String = "fullScreen"
+	/// Full screen opened from the panel: its chevron and its drag ask for the panel back.
+	@Field var closesToPanel: Bool = false
 
 	/// The config the chrome's view model takes, with an empty stream it never loads.
 	func toPresentConfig() -> PlayerPresentConfigRecord {
@@ -308,6 +312,229 @@ struct RemotePlayerConfigRecord: Record {
 		config.ui = ui
 		config.imageHeaders = imageHeaders
 		return config
+	}
+}
+
+struct AudioRateRangeRecord: Record {
+	@Field var min: Double = 1
+	@Field var max: Double = 1
+}
+
+/// Which buttons the audio screen draws, and which answer (JS: AudioPlayerCapabilities).
+struct AudioPlayerCapabilitiesRecord: Record {
+	@Field var shuffle: Bool = false
+	@Field var shuffleEnabled: Bool = false
+	@Field("repeat") var repeatMode: Bool = false
+	@Field var favorite: Bool = false
+	@Field var queue: Bool = false
+	@Field var queueEdit: Bool = false
+	@Field var sleepTimer: Bool = false
+	@Field var speed: AudioRateRangeRecord?
+	@Field var bookmark: Bool = false
+	@Field var bookPanel: Bool = false
+	@Field var showsPreviousNext: Bool = false
+	@Field var canGoNext: Bool = false
+}
+
+/// A line of one of the audio screen's menus (JS: AudioPlayerMenuLine).
+struct AudioPlayerMenuLineRecord: Record {
+	@Field var id: String = ""
+	/// "more" | "sleepTimer" | "speed".
+	@Field var group: String = ""
+	@Field var label: String = ""
+	/// "title" for the menu's heading.
+	@Field var role: String?
+	@Field var icon: String?
+	@Field var checked: Bool = false
+	@Field var enabled: Bool = true
+	@Field var destructive: Bool = false
+	@Field var separatorBefore: Bool = false
+
+	/// Nil for a button this version does not have.
+	func toLine() -> AudioMenuLine? {
+		AudioMenuGroup(rawValue: group).map {
+			AudioMenuLine(
+				id: id, group: $0, label: label, isTitle: role == "title", icon: icon, checked: checked, enabled: enabled,
+				destructive: destructive, separatorBefore: separatorBefore
+			)
+		}
+	}
+}
+
+struct AudioPlayerListTabRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+}
+
+struct AudioPlayerListRowRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+	@Field var subtitle: String?
+	@Field var imageUri: String?
+	@Field var number: String?
+	@Field var icon: String?
+	@Field var trailing: String?
+	@Field var busy: String?
+	@Field var check: String?
+}
+
+struct AudioPlayerListActionRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+	@Field var showsPosition: Bool = false
+}
+
+struct AudioPlayerListPromptRecord: Record {
+	@Field var title: String = ""
+	@Field var value: String = ""
+	@Field var placeholder: String = ""
+	@Field var confirm: String = ""
+	@Field var cancel: String = ""
+	@Field var error: String?
+	@Field var busy: String?
+}
+
+/// The list the audio screen's panel shows (JS: AudioPlayerList).
+struct AudioPlayerListRecord: Record {
+	@Field var id: String = ""
+	@Field var title: String = ""
+	@Field var tabs: [AudioPlayerListTabRecord] = []
+	@Field var caption: String?
+	@Field var note: String?
+	@Field var emptyTitle: String?
+	@Field var emptyText: String = ""
+	@Field var editable: Bool = false
+	@Field var reorder: Bool = true
+	@Field var showsProgress: Bool = false
+	@Field var currentId: String?
+	@Field var currentLabel: String?
+	@Field var nextLabel: String?
+	@Field var offset: Int = 0
+	@Field var first: Int = 0
+	@Field var total: Int = 0
+	@Field var rows: [AudioPlayerListRowRecord] = []
+	@Field var action: AudioPlayerListActionRecord?
+	@Field var prompt: AudioPlayerListPromptRecord?
+	@Field var error: String?
+
+	func toList() -> PlayerList {
+		PlayerList(
+			id: id, title: title, tabs: tabs.map { PlayerListTab(id: $0.id, title: $0.title) }, caption: caption, note: note,
+			emptyTitle: emptyTitle, emptyText: emptyText, editable: editable, reorder: reorder, showsProgress: showsProgress,
+			currentId: currentId, currentLabel: currentLabel, nextLabel: nextLabel, offset: offset, total: total, first: first,
+			rows: rows.map {
+				PlayerListRow(
+					id: $0.id, title: $0.title, subtitle: $0.subtitle, imageUrl: $0.imageUri, number: $0.number, icon: $0.icon,
+					trailing: $0.trailing, busy: $0.busy, check: $0.check
+				)
+			},
+			action: action.map { PlayerListActionRow(id: $0.id, title: $0.title, showsPosition: $0.showsPosition) },
+			prompt: prompt.map {
+				PlayerListPrompt(
+					title: $0.title, value: $0.value, placeholder: $0.placeholder, confirm: $0.confirm, cancel: $0.cancel,
+					error: $0.error, busy: $0.busy
+				)
+			},
+			error: error
+		)
+	}
+}
+
+/// What only a book shows (JS: AudioPlayerBook).
+struct AudioPlayerBookRecord: Record {
+	@Field var chapterTitle: String?
+	@Field var chapterCount: String?
+	@Field var note: String?
+	@Field var speedLabel: String = ""
+	@Field var speedOn: Bool = false
+	@Field var bookmarked: Bool = false
+
+	func toBookInput() -> AudioBookInput {
+		AudioBookInput(
+			chapterTitle: chapterTitle, chapterCount: chapterCount, note: note, speedLabel: speedLabel, speedOn: speedOn,
+			bookmarked: bookmarked
+		)
+	}
+}
+
+/// What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
+/// session plays, on this device or on a TV.
+struct AudioPlayerConfigRecord: Record {
+	/// "music" | "book".
+	@Field var kind: String = "music"
+	@Field var metadata: MetadataRecord?
+	@Field var playing: Bool = false
+	@Field var loading: Bool = false
+	@Field var positionSec: Double = 0
+	@Field var durationSec: Double = 0
+	@Field var capabilities: AudioPlayerCapabilitiesRecord = AudioPlayerCapabilitiesRecord()
+	@Field var shuffled: Bool = false
+	/// "off" | "all" | "one".
+	@Field("repeat") var repeatMode: String = "off"
+	@Field var favorite: Bool = false
+	/// The time left under the moon; nil when the timer is off.
+	@Field var sleepTimerLabel: String?
+	/// The same as VoiceOver says it, in minutes; nil when the timer is off.
+	@Field var sleepTimerSpoken: String?
+	@Field var rate: Double = 1
+	/// The TV's name; nil on this device.
+	@Field var outputName: String?
+	/// The TV's session is coming back.
+	@Field var reconnecting: Bool = false
+	@Field var menu: [AudioPlayerMenuLineRecord]?
+	/// The list panel is open as long as there is one.
+	@Field var list: AudioPlayerListRecord?
+	/// Nil for music.
+	@Field var book: AudioPlayerBookRecord?
+	/// The technical info panel's lines, sent while it is open.
+	@Field var technicalLines: [RemoteTechnicalLineRecord]?
+	/// Nil until JS has the artwork's color: the screen starts on the neutral.
+	@Field var tint: RemoteTintRecord?
+	@Field var ui: UIOptionsRecord = UIOptionsRecord()
+	/// Custom proxy auth headers for the server's images.
+	@Field var imageHeaders: [String: String]?
+	/// "panel" | "fullScreen": where the screen stands.
+	@Field var place: String = "fullScreen"
+	/// Full screen opened from the panel: its chevron and its drag ask for the panel back.
+	@Field var closesToPanel: Bool = false
+
+	/// The config the chrome's view model takes, with an empty stream it never loads.
+	func toPresentConfig() -> PlayerPresentConfigRecord {
+		var config = PlayerPresentConfigRecord()
+		config.metadata = metadata
+		config.ui = ui
+		config.imageHeaders = imageHeaders
+		return config
+	}
+
+	func toScreenInput() -> AudioScreenInput {
+		AudioScreenInput(
+			kind: kind,
+			loading: loading,
+			durationSec: durationSec,
+			capabilities: AudioCapabilities(
+				shuffle: capabilities.shuffle,
+				shuffleEnabled: capabilities.shuffleEnabled,
+				repeatMode: capabilities.repeatMode,
+				favorite: capabilities.favorite,
+				queue: capabilities.queue,
+				queueEdit: capabilities.queueEdit,
+				sleepTimer: capabilities.sleepTimer,
+				speed: capabilities.speed.map { AudioRateRange(min: $0.min, max: $0.max) },
+				bookmark: capabilities.bookmark,
+				bookPanel: capabilities.bookPanel,
+				showsPreviousNext: capabilities.showsPreviousNext,
+				canGoNext: capabilities.canGoNext
+			),
+			shuffled: shuffled,
+			repeatMode: AudioRepeat(rawValue: repeatMode) ?? .off,
+			favorite: favorite,
+			sleepTimerLabel: sleepTimerLabel,
+			outputName: outputName,
+			reconnecting: reconnecting,
+			menu: (menu ?? []).compactMap { $0.toLine() },
+			book: book?.toBookInput()
+		)
 	}
 }
 

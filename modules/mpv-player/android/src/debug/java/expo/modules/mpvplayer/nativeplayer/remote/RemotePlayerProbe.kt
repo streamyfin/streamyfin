@@ -13,13 +13,18 @@ import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.nativeplayer.ChapterRecord
 import expo.modules.mpvplayer.nativeplayer.EpisodeListItemRecord
+import expo.modules.mpvplayer.nativeplayer.MediaSegmentRecord
 import expo.modules.mpvplayer.nativeplayer.MetadataRecord
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
 import expo.modules.mpvplayer.nativeplayer.TrackMenuItemRecord
 import expo.modules.mpvplayer.nativeplayer.TrackMenusRecord
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
+import expo.modules.mpvplayer.cast.receiver.ReceiverItem
+import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
 import expo.modules.mpvplayer.cast.receiver.ReceiverServer
 import expo.modules.mpvplayer.nativeplayer.engine.RemoteEngine
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
@@ -86,6 +91,18 @@ object RemotePlayerProbe {
         current = session
         session.present(activity, config(look, FakeRemoteEngine.DEFAULT_ITEMS.first().id))
         log("presented: $TITLE on $TARGET")
+        look.playHereLabel?.let { label ->
+            val refused = ReceiverPlayRequest(items = listOf(ReceiverItem(id = PlayerConstants.FAKE_REMOTE_FAIL_ID)))
+            engine.load(ReceiverServer(SERVER_URL, "probe", "probe", TARGET), refused) {
+                log("send failed")
+                session.showFailure(
+                    RemotePlayerFailureRecord().also { failure ->
+                        failure.message = "${look.title} could not play there."
+                        failure.canPlayHere = label.isNotEmpty()
+                    },
+                )
+            }
+        }
 
         fun logPosition() {
             cancelPositionLog = schedule(POSITION_LOG_MS) {
@@ -134,8 +151,10 @@ object RemotePlayerProbe {
     /**
      * What the broadcast may add to the fixed config, to hold the screen to an artwork: its URL, the tint JS would
      * send for it (`#top,#bottom,#accent`), and one header the images are asked for with. For the narrow layouts:
-     * the TV's name, which of the three episodes plays (the second has one before it and one after it), and an
-     * item without chapters.
+     * the TV's name, which of the three episodes plays (the second has one before it and one after it), an item
+     * without chapters, the title, and the artwork's shape (width over height), as JS sends it. [playHereLabel] fails
+     * a send and shows it with Play here under that label; empty, the message alone. [intro] makes the whole item an
+     * intro, for the skip band.
      */
     data class Look(
         val artwork: String? = null,
@@ -145,6 +164,10 @@ object RemotePlayerProbe {
         val target: String = TARGET,
         val episode: Int = 1,
         val chapters: Boolean = true,
+        val title: String = TITLE,
+        val artworkShape: Double? = null,
+        val playHereLabel: String? = null,
+        val intro: Boolean = false,
     )
 
     /** Every slot the screen draws from its config is filled, so the proof can hold each layout to the mockups. */
@@ -152,16 +175,19 @@ object RemotePlayerProbe {
         it.metadata = MetadataRecord().also { metadata ->
             // The item the TV holds, as every config of ours says: the screen counts only its own item's playback.
             metadata.itemId = itemId
-            metadata.title = TITLE
+            metadata.title = look.title
             metadata.subtitle = SUBTITLE
             metadata.artworkUri = look.artwork
+            metadata.artworkAspectRatio = look.artworkShape
         }
+        look.playHereLabel?.takeIf { label -> label.isNotEmpty() }?.let { label -> it.ui.strings = mapOf("playHere" to label) }
         it.tint = look.tint?.split(",")?.takeIf { parts -> parts.size == 3 }?.let { (top, bottom, accent) ->
             RemoteTintRecord().also { tint -> tint.top = top; tint.bottom = bottom; tint.accent = accent }
         }
         if (look.headerName != null && look.headerValue != null) it.imageHeaders = mapOf(look.headerName to look.headerValue)
         it.targetName = look.target
         if (look.chapters) it.chapters = CHAPTERS.map { (name, start) -> ChapterRecord().also { c -> c.name = name; c.startSec = start } }
+        if (look.intro) it.segments = listOf(MediaSegmentRecord().also { s -> s.type = "Intro"; s.endSec = INTRO_END_SEC })
         it.tracks = TrackMenusRecord().also { tracks ->
             tracks.audio = track("English", 1, selected = true) + track("French", 2, selected = false)
             tracks.subtitles = track("English", 3, selected = true) + track("French", 4, selected = false)
@@ -185,6 +211,7 @@ object RemotePlayerProbe {
     )
 
     private const val SUBTITLE = "S1 E1, Bench"
+    private const val INTRO_END_SEC = 3600.0
     private val CHAPTERS = listOf("Opening" to 0.0, "Middle" to 40.0, "Ending" to 80.0)
 }
 
@@ -234,7 +261,9 @@ private class LoggingEngine(private val inner: RemoteEngine, private val log: (S
 /**
  * `adb shell am broadcast -n <package>/expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerProbeReceiver -a expo.modules.mpvplayer.REMOTE_PLAYER_PROBE`,
  * with `--es artwork <url> --es tint '#top,#bottom,#accent' --es headerName <name> --es headerValue <value>` if wanted,
- * and `--es target <TV name> --ei episode 2 --ez chapters false` for the narrow layouts.
+ * and `--es target <TV name> --ei episode 2 --ez chapters false` for the narrow layouts, `--es title <title>`,
+ * `--ef artworkShape 0.667` for a poster, `--es playHereLabel <label>` for a failed send, and
+ * `--ez intro true` for the skip band.
  */
 class RemotePlayerProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -247,6 +276,10 @@ class RemotePlayerProbeReceiver : BroadcastReceiver() {
             target = intent.getStringExtra("target") ?: RemotePlayerProbe.TARGET,
             episode = intent.getIntExtra("episode", 1),
             chapters = intent.getBooleanExtra("chapters", true),
+            title = intent.getStringExtra("title") ?: RemotePlayerProbe.TITLE,
+            artworkShape = intent.getFloatExtra("artworkShape", 0f).toDouble().takeIf { it > 0 },
+            playHereLabel = intent.getStringExtra("playHereLabel"),
+            intro = intent.getBooleanExtra("intro", false),
         )
         RemotePlayerProbe.run(OutputPickerPresenter.currentActivity(), look = look)
     }

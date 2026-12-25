@@ -24,13 +24,18 @@ enum RemoteColumnStackTests {
 		static let ax5 = TextSize(name: "AX5", scale: 31 / 11, title: 52, subtitle: 43.5)
 	}
 
-	/// The film on the TV, and how tall its bar and its bottom row are at each size.
+	/// What plays, and how tall its bar and its bottom row are at each size, the artwork's box and the titles aside.
 	struct Playing {
+		let name: String
 		let title: String
 		let subtitle: String
 		let bar: CGFloat
 		let bottomRow: CGFloat
 		let size: TextSize
+		/// The artwork's width over its height: a cover's square, unless said.
+		var aspectRatio = 1.0
+		/// The heart, or the bookmark, beside the titles, which a film does not have.
+		var trailing = PlayerConstants.remoteButtonSmall + PlayerConstants.audioTrailingGap
 	}
 
 	final class Probe {
@@ -56,6 +61,7 @@ enum RemoteColumnStackTests {
 				Text(playing.title).font(.system(size: playing.size.title, weight: .bold)).lineLimit(lines)
 				Text(playing.subtitle).font(.system(size: playing.size.subtitle)).lineLimit(lines)
 			}
+			.padding(.trailing, playing.trailing)
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
@@ -74,7 +80,7 @@ enum RemoteColumnStackTests {
 				let arrangement = RemoteArrangement.of(.portrait)
 				let box = RemoteMetrics.artworkBox(
 					layout: .portrait, width: Double(proxy.size.width), height: height, fontScale: playing.size.scale,
-					aspectRatio: 2.0 / 3, titlesExtra: titlesExtra
+					aspectRatio: playing.aspectRatio, titlesExtra: titlesExtra
 				)
 				ScrollView {
 					RemoteColumnStack(
@@ -122,7 +128,7 @@ enum RemoteColumnStackTests {
 
 	@MainActor
 	static func theColumnSettlesWithItsTitlesWhole(_ playing: Playing) {
-		let name = "theColumnSettlesWithItsTitlesWhole: \(playing.size.name)"
+		let name = "theColumnSettlesWithItsTitlesWhole: \(playing.name) \(playing.size.name)"
 		let window = CGSize(width: 375, height: 647)
 		let whole = titlesHeight(playing, lines: 2, width: window.width)
 		let firstLines = titlesHeight(playing, lines: 1, width: window.width)
@@ -153,8 +159,19 @@ enum RemoteColumnStackTests {
 		_ = NSApplication.shared
 		for (size, bar, bottomRow) in [(TextSize.ax4, 103.0, 44.0), (.ax5, 110, 48)] {
 			theColumnSettlesWithItsTitlesWhole(Playing(
-				title: "Le Seigneur des anneaux : La Communauté de l'anneau", subtitle: "2001",
-				bar: bar, bottomRow: bottomRow, size: size
+				name: "film", title: "Le Seigneur des anneaux : La Communauté de l'anneau", subtitle: "2001",
+				bar: bar, bottomRow: bottomRow, size: size, aspectRatio: 2.0 / 3, trailing: 0
+			))
+		}
+		for (size, bar) in [(TextSize.ax4, 103.0), (.ax5, 110)] {
+			theColumnSettlesWithItsTitlesWhole(Playing(
+				name: "music", title: "Lever du jour", subtitle: "Aurore", bar: bar, bottomRow: 44, size: size
+			))
+		}
+		// A book's bar has its chapter's line, and its bottom row the speed.
+		for (size, bar, bottomRow) in [(TextSize.ax4, 153.0, 58.0), (.ax5, 167, 65)] {
+			theColumnSettlesWithItsTitlesWhole(Playing(
+				name: "book", title: "Un titre moyen ici", subtitle: "Aurore", bar: bar, bottomRow: bottomRow, size: size
 			))
 		}
 		print("RemoteColumnStackTests: \(cases) checks passed")

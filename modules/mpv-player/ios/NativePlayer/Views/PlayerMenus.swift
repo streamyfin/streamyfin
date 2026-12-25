@@ -156,16 +156,79 @@ struct SubtitleMenu<MenuLabel: View>: View {
 	}
 }
 
-/// Picture in picture and zoom when the bar folds them, speed in a compact bar, quality, chapters, sleep timer,
-/// rotate, lock and technical info.
-struct MoreMenu<MenuLabel: View>: View {
-	@ObservedObject var viewModel: PlayerViewModel
-	var compact = false
-	var foldsPictureInPicture = false
+/// A system menu made of the lines JS wrote for one of the audio screen's buttons; a choice comes back by its id.
+struct AudioLinesMenu<MenuLabel: View>: View {
+	let menu: AudioButtonMenu
+	let onPick: (String) -> Void
 	@ViewBuilder let label: () -> MenuLabel
 
 	var body: some View {
 		Menu {
+			if let title = menu.title {
+				Section(title) { AudioLineEntries(lines: menu.lines, onPick: onPick) }
+			} else {
+				AudioLineEntries(lines: menu.lines, onPick: onPick)
+			}
+		} label: {
+			label()
+		}
+		.menuOrder(.fixed)
+	}
+}
+
+/// JS's lines, as the entries of a menu. As in the other menus, the check takes the icon's place.
+private struct AudioLineEntries: View {
+	let lines: [AudioMenuLine]
+	let onPick: (String) -> Void
+
+	var body: some View {
+		ForEach(lines) { line in
+			if line.separatorBefore { Divider() }
+			Button(role: line.destructive ? .destructive : nil) {
+				onPick(line.id)
+			} label: {
+				if let symbol = line.checked ? "checkmark" : Self.symbol(line.icon) {
+					Label(line.label, systemImage: symbol)
+				} else {
+					Text(line.label)
+				}
+			}
+			.disabled(!line.enabled)
+		}
+	}
+
+	/// The symbol for JS's name of an icon (AudioPlayerMenuIcon); none for a name this version does not know.
+	private static func symbol(_ icon: String?) -> String? {
+		switch icon {
+		case "playNext": return "text.line.first.and.arrowtriangle.forward"
+		case "addToQueue": return "text.line.last.and.arrowtriangle.forward"
+		case "addToPlaylist": return "plus.square"
+		case "download": return "arrow.down.circle"
+		case "downloaded": return "checkmark.circle"
+		case "delete": return "trash"
+		case "album": return "square.stack"
+		case "artist": return "person"
+		default: return nil
+		}
+	}
+}
+
+/// Picture in picture and zoom when the bar folds them, speed in a compact bar, quality, chapters, sleep timer,
+/// rotate, lock and technical info; the audio screen's own lines come first.
+struct MoreMenu<MenuLabel: View>: View {
+	@ObservedObject var viewModel: PlayerViewModel
+	var compact = false
+	var foldsPictureInPicture = false
+	var audio: AudioButtonMenu?
+	var onAudioLine: (String) -> Void = { _ in }
+	@ViewBuilder let label: () -> MenuLabel
+
+	var body: some View {
+		Menu {
+			if let audio, !audio.lines.isEmpty {
+				AudioLineEntries(lines: audio.lines, onPick: onAudioLine)
+				Divider()
+			}
 			if foldsPictureInPicture && viewModel.showsPictureInPictureButton {
 				Button {
 					viewModel.togglePictureInPicture()

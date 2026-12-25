@@ -3,10 +3,28 @@ import {
   type BottomSheetBackdropProps,
   BottomSheetModal,
 } from "@gorhom/bottom-sheet";
-import { useCallback, useMemo } from "react";
-import { useWindowDimensions } from "react-native";
+import { type PropsWithChildren, useCallback, useMemo } from "react";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
+import { usePanelReserve } from "@/hooks/usePanelReserve";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
+
+/** The page's width, as for the sheets the pages mount themselves (PageSheets): the panel would cover the sheet's end. */
+const BesidePanel = ({ children }: PropsWithChildren) => (
+  <View
+    testID='global-modal-page'
+    pointerEvents='box-none'
+    style={{
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      start: 0,
+      end: usePanelReserve(),
+    }}
+  >
+    {children}
+  </View>
+);
 
 const DEFAULT_OPTIONS = {
   enableDynamicSizing: true,
@@ -62,6 +80,9 @@ export const GlobalModal = () => {
       <BottomSheetModal
         key={sheetKey}
         ref={modalRef}
+        containerComponent={
+          Platform.OS === "ios" && Platform.isPad ? BesidePanel : undefined
+        }
         enableDynamicSizing={modalOptions.enableDynamicSizing}
         maxDynamicContentSize={maxDynamicContentSize}
         onAnimate={(_from, to) => onSheetAnimate(sheetKey, to)}

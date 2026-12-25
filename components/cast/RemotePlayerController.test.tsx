@@ -22,6 +22,7 @@ import {
   type RemotePlaybackState,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import type { NativePlayerDismissReason } from "@/modules/mpv-player/src/NativePlayerPresentation.types";
 import {
   type CastDoubleState,
   createCastDoubleState,
@@ -38,6 +39,13 @@ import {
 } from "@/test-utils/nativePlayer";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerPanelExpandedAtom,
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+  remotePanelUpAtom,
+} from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
@@ -419,6 +427,19 @@ describe("the TV failing once the remote player closed", () => {
     await closeThePlayer();
     return view;
   };
+
+  // The panel closed on a couched iPad, a send opens no screen.
+  test("a send the TV took without a screen counts as one closed", async () => {
+    store.set(remotePlayAtom, { play, loaded: false });
+    await render(<RemotePlayerController />);
+    await act(async () =>
+      store.set(remotePlayAtom, { play, loaded: true, noScreen: true }),
+    );
+    expect(store.get(remotePlayAtom)).toBeNull();
+
+    await tvFails();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
 
   const originalState = Object.getOwnPropertyDescriptor(
     AppState,
@@ -2630,5 +2651,109 @@ describe("the remote player asked from outside the app's screens", () => {
     expect(jest.mocked(logAndCaptureError)).not.toHaveBeenCalled();
     expect(mockPlayer.dismissals).toBe(0);
     expect(mockCast.pendingRemotePlayerRequest).toBe(false);
+  });
+
+  // Music paused on the phone, its screen up, and the notification of what the TV plays tapped.
+  test("a request over the audio screen closes it and opens the remote player", async () => {
+    mockPlayer.presentedAnswer = true;
+    store.set(audioPlayerOpenAtom, true);
+    await render(<RemotePlayerController />);
+
+    await act(async () => requestRemotePlayer(mockCast));
+
+    await shownOnce();
+    expect(mockPlayer.audioDismissals).toBe(1);
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+});
+
+describe("the remote's panel on a couched iPad", () => {
+  const askPlace = (place: "panel" | "fullScreen") =>
+    act(async () =>
+      emitNativePlayerEvent(mockPlayer, "onPlaceRequested", {
+        place,
+        remote: true,
+      }),
+    );
+  const closes = (reason: NativePlayerDismissReason) =>
+    act(async () =>
+      emitNativePlayerEvent(mockPlayer, "onDismiss", {
+        positionSec: 42,
+        durationSec: 120,
+        reason,
+        remote: true,
+      }),
+    );
+  const up = () => store.get(remotePanelUpAtom);
+  const pinned = () => store.get(playerPanelPinnedAtom);
+
+  beforeEach(async () => {
+    stubReactNative({ OS: "ios" });
+    store.set(playerPanelFitsAtom, true);
+    store.set(playerPanelPinnedAtom, true);
+    store.set(playerPanelExpandedAtom, false);
+    store.set(remotePanelUpAtom, true);
+    store.set(remotePlayAtom, { play, loaded: true });
+    await render(<RemotePlayerController />);
+  });
+  afterEach(() => {
+    store.set(playerPanelFitsAtom, false);
+    store.set(remotePanelUpAtom, false);
+  });
+
+  test("it goes full screen and comes back, its config left alone", async () => {
+    await askPlace("fullScreen");
+    expect(mockPlayer.remotePlaces).toEqual([["fullScreen", true]]);
+    expect([up(), store.get(playerPanelExpandedAtom)]).toEqual([false, true]);
+
+    await askPlace("panel");
+    expect(mockPlayer.remotePlaces.at(-1)).toEqual(["panel", false]);
+    expect([up(), store.get(playerPanelExpandedAtom)]).toEqual([true, false]);
+    // A whole config would clear a failure shown.
+    expect(mockPlayer.remoteUpdates).toEqual([]);
+  });
+
+  test("the panel asked back where it no longer fits closes the remote", async () => {
+    await askPlace("fullScreen");
+    await act(async () => store.set(playerPanelFitsAtom, false));
+    await askPlace("panel");
+    expect(mockPlayer.dismissals).toBe(1);
+    await closes("programmatic");
+
+    expect(mockPlayer.remotePlaces).toEqual([["fullScreen", true]]);
+    expect([up(), store.get(playerPanelExpandedAtom)]).toEqual([false, false]);
+    expect(pinned()).toBe(true);
+  });
+
+  // A drag begun on the full screen can end while it slides away: the page would keep room for a panel that never comes.
+  test("the panel asked back by a remote on its way out brings nothing", async () => {
+    await askPlace("fullScreen");
+    await closes("remoteEnded");
+    await askPlace("panel");
+
+    expect(up()).toBe(false);
+    expect(mockPlayer.remotePlaces).toEqual([["fullScreen", true]]);
+  });
+
+  test("closed by hand, the panel stays closed", async () => {
+    await closes("closeButton");
+
+    expect([up(), pinned()]).toEqual([false, false]);
+  });
+
+  test.each(["programmatic", "remoteEnded", "remoteStopped"] as const)(
+    "closed on %s, it may open again by itself",
+    async (reason) => {
+      await closes(reason);
+
+      expect([up(), pinned()]).toEqual([false, true]);
+    },
+  );
+
+  test("full screen closed by hand says nothing of the panel", async () => {
+    store.set(remotePanelUpAtom, false);
+    await closes("closeButton");
+
+    expect(pinned()).toBe(true);
   });
 });

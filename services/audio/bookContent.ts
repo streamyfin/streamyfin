@@ -750,11 +750,11 @@ export const createBookContent = ({
     }
   };
 
-  /** A bookmark at the place playing, with the chapter's title. */
-  const addBookmarkHere = () => {
+  /** A bookmark at the place a screen shows, the one playing by default, with the chapter's title. */
+  const addBookmarkHere = (position = bookPosition().position) => {
     const { book, chapters } = state;
     if (!book) return null;
-    const { position, chapterIndex } = bookPosition();
+    const chapterIndex = chapterInPlay(chapters, position);
     const bookmark = addBookmark(
       account(),
       book.id,

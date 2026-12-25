@@ -17,8 +17,13 @@ import {
   fakeAudioOutput,
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
-import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+  remotePanelUpAtom,
+} from "@/utils/atoms/playerPanel";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { storage } from "@/utils/mmkv";
@@ -117,11 +122,11 @@ jest.mock("@/modules/mpv-player/src/cast", () => ({
   ...jest.requireActual("@/modules/mpv-player/src/cast"),
   dismissOutputPicker: () => mockDismissOutputPicker(),
 }));
-jest.mock(
-  "@/hooks/useAppRouter",
-  () => require("@/test-utils/stubModules").appRouterModule,
-);
-
+const mockDismissNativePlayer = jest.fn(async () => {});
+jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
+  dismissNativePlayer: () => mockDismissNativePlayer(),
+}));
 const mockUnwatch = jest.fn();
 jest.mock("@/services/audio/outputSwitch", () => ({
   watchAudioOutput: jest.fn(() => mockUnwatch),
@@ -244,22 +249,62 @@ describe("SessionMusicPlayerProvider", () => {
 
   // #2531: the queue a press sent to the TV shows in the app's music player once the TV took it. Moved from the
   // output sheet, the sheet goes first, or the player opens under it (Android) and its discovery runs on (iOS).
-  it("music the TV took opens the music player, after the output sheet closes", async () => {
-    const order: string[] = [];
-    mockDismissOutputPicker.mockImplementationOnce(async () => {
-      order.push("sheet closed");
-    });
-    appRouter.push.mockClear();
-    appRouter.push.mockImplementationOnce(() => {
-      order.push("music player");
-    });
+  it("music the TV took opens the audio screen, after the output sheet closes", async () => {
+    let sheetClosed = () => {};
+    mockDismissOutputPicker.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        sheetClosed = resolve;
+      }),
+    );
+    store.set(audioPlayerOpenAtom, false);
     await render();
     await act(async () => {
       for (const listener of mockRevealed) listener();
     });
     await flush();
-    expect(order).toEqual(["sheet closed", "music player"]);
-    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+
+    await act(async () => sheetClosed());
+    expect(store.get(audioPlayerOpenAtom)).toBe(true);
+  });
+
+  it("music the TV took over a film's panel opens once that panel is gone", async () => {
+    let gone = () => {};
+    mockDismissNativePlayer.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        gone = resolve;
+      }),
+    );
+    store.set(audioPlayerOpenAtom, false);
+    store.set(remotePanelUpAtom, true);
+    await render();
+    await act(async () => {
+      for (const listener of mockRevealed) listener();
+    });
+    await flush();
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+
+    await act(async () => gone());
+    store.set(remotePanelUpAtom, false);
+    expect(store.get(audioPlayerOpenAtom)).toBe(true);
+  });
+
+  it.each([
+    ["the panel closed on a couched iPad", true, false, false],
+    ["the panel kept open there", true, true, true],
+    ["a window without room for one", false, false, true],
+  ])("music the TV took, %s", async (_label, fits, pinned, opens) => {
+    store.set(audioPlayerOpenAtom, false);
+    store.set(playerPanelFitsAtom, fits);
+    store.set(playerPanelPinnedAtom, pinned);
+    await render();
+    await act(async () => {
+      for (const listener of mockRevealed) listener();
+    });
+    await flush();
+
+    expect(store.get(audioPlayerOpenAtom)).toBe(opens);
+    store.set(playerPanelFitsAtom, false);
   });
 
   // D-M5: the button showed play while the next track loaded.

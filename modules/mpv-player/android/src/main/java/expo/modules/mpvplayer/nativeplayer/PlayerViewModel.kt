@@ -138,9 +138,40 @@ class PlayerViewModel : PlayerEngine.Delegate {
             else -> strings.get("castNotConnected", "Not connected")
         }
 
+    /**
+     * What the play button is named after. TalkBack reads a name again when it changes under its cursor, and its voice
+     * pauses a book: following that pause, the name was read again and the book never moved on. A pause asked for here
+     * changes it at once, another one once it has lasted. Twin: useSpokenPlaying.ts, for the mini player.
+     */
+    var spokenPlaying by mutableStateOf(false)
+        private set
+    /** Until it plays on: the pause was asked for here. */
+    var pauseAsked by mutableStateOf(false)
+        private set
+    private var spokenPlayingJob: Job? = null
+
+    private fun namePlayButton(playing: Boolean) {
+        spokenPlayingJob?.cancel()
+        if (playing) pauseAsked = false
+        if (playing || !spokenPlaying) {
+            spokenPlaying = playing
+        } else {
+            settlePlayButtonName()
+        }
+    }
+
+    private fun settlePlayButtonName() {
+        spokenPlayingJob?.cancel()
+        spokenPlayingJob = scope.launch {
+            delay(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
+            spokenPlaying = isPlaying
+            if (isPlaying) pauseAsked = false
+        }
+    }
+
     /** The play button's name for TalkBack, in the app's language, the spinner shown or not. */
     val playPauseLabel: String
-        get() = if (isPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
+        get() = if (spokenPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
 
     /** The position bar's name for TalkBack; its state is the elapsed time. */
     val playbackPositionLabel: String
@@ -197,9 +228,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var isReadyToSeek by mutableStateOf(false)
     var duration by mutableDoubleStateOf(0.0)
     var displayPosition by mutableDoubleStateOf(0.0)
+    /** The position the bar shows: under a finger, the finger's. */
+    val barPosition: Double
+        get() = if (isScrubbing) scrubPosition else displayPosition
     var cacheSeconds by mutableDoubleStateOf(0.0)
+    /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
     var speed by mutableDoubleStateOf(1.0)
-        private set
+        internal set
 
     // MARK: - Mute
     //
@@ -765,7 +800,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun togglePlayPause() {
         haptic()
-        if (isPlaying) pause() else play()
+        if (isPlaying) {
+            spokenPlaying = false
+            pauseAsked = true
+            // Named again after what plays on, if the pause is refused.
+            settlePlayButtonName()
+            pause()
+        } else play()
         scheduleAutoHide()
     }
 
@@ -819,16 +860,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekTo(target)
     }
 
-    /** The value the position bar publishes to TalkBack: the position shown, as a Float, within the length. */
-    val positionBarValue: Float
-        get() = (if (isScrubbing) scrubPosition else displayPosition).toFloat()
-            .coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
+    /** The value the position bar publishes to TalkBack for [position]: a Float, within the length. */
+    fun positionBarValue(position: Double): Float =
+        position.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
 
     /** TalkBack's adjustment of the position bar: one skip step toward the value it asks for, as VoiceOver's
-     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. */
-    fun adjustPosition(toward: Float): Boolean {
+     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. [said] is the position the bar
+     *  last gave TalkBack. */
+    fun adjustPosition(toward: Float, said: Double): Boolean {
         // Compared as the bar published it: a Float within the length, never the Double it came from.
-        val current = positionBarValue
+        val current = positionBarValue(said)
         if (toward == current) return false
         seekBy(if (toward > current) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
         return true
@@ -1641,6 +1682,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (isTearingDown) return
         val playing = !isPaused
         isPlaying = playing
+        namePlayButton(playing)
         if (playing) {
             Choreographer.getInstance().postFrameCallback(frameCallback)
             scheduleAutoHide()
@@ -1730,6 +1772,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
             fireNextEpisode(reason = "countdown")
         } else if (next?.stillWatchingRequired == true && capabilities.nextEpisodeCountdown) {
             isPlaying = false
+            namePlayButton(playing = false)
             showStillWatching = true
             // The media session and its locks follow the play state.
             onPlaybackStateSync?.invoke()

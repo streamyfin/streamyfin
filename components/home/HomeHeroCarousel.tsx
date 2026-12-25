@@ -9,11 +9,11 @@ import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useWindowDimensions } from "react-native";
 import { MAX_IMAGE_SIDE_PX } from "@/constants/Images";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useHeadersForUrl } from "@/hooks/useHeadersForUrl";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
   type HeroCarouselFilterSection,
   type HeroCarouselFilterToggleEvent,
@@ -282,7 +282,7 @@ export const HomeHeroCarousel = () => {
   const { t } = useTranslation();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const metrics = useMemo(() => heroMetrics(windowWidth), [windowWidth]);
   const segments = useSegments();
   const from = (segments as string[])[2] || "(home)";

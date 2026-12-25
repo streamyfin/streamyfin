@@ -74,6 +74,24 @@ test("shows each entry with its title and what it belongs to", async () => {
   expect(screen.getByText("Severance · S1:E1")).toBeTruthy();
 });
 
+// The sheet around the queue scrolls, so the queue lays out every entry.
+test("lays out a long queue whole", async () => {
+  mockState.playlist = Array.from({ length: 60 }, (_, index) => ({
+    ItemId: "movie-a",
+    PlaylistItemId: `entry-${index}`,
+  }));
+  await render(<SyncPlayQueue items={items} />);
+  expect(screen.getAllByTestId("drax-item")).toHaveLength(60);
+  expect(screen.getAllByTestId("drax-handle")).toHaveLength(60);
+});
+
+test("the entry playing can be removed", async () => {
+  await render(<SyncPlayQueue items={items} />);
+  await loaded();
+  await fireEvent.press(screen.getByTestId("syncplay-queue-remove-first-a"));
+  expect(mockState.removePlaylistItems).toHaveBeenCalledWith(["first-a"]);
+});
+
 test("acts on duplicate videos by their own playlist entry", async () => {
   await render(<SyncPlayQueue items={items} />);
   await loaded();

@@ -191,6 +191,7 @@ class CastModule : Module() {
                 } == true
             }
             OutputPickerPresenter.onDismissed = { if (!destroyed) sendEvent("onOutputPickerDismissed", emptyMap<String, Any?>()) }
+            OutputPickerPresenter.openRemote = { if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "remote")) }
             OutputPickerPresenter.currentActivity = { if (destroyed) null else appContext.currentActivity }
             // Installed from the sheet: the context the module could not start before starts now.
             OutputPickerPresenter.onPlayServicesAvailable = { if (!destroyed) ensureContext() }
@@ -380,9 +381,8 @@ class CastModule : Module() {
                     } else {
                         { if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "playHere")) }
                     },
-            ) {
-                if (!destroyed) sendEvent("onOutputPickerAction", mapOf("action" to "remote"))
-            }
+                onRemote = OutputPickerPresenter.openRemote,
+            )
         }.runOnQueue(Queues.MAIN)
 
         // Its caller opens a player over the sheet (the music player after a queue moved from it).

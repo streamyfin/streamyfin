@@ -35,20 +35,18 @@ const handlers = () => ({
   onDragActiveChange: jest.fn(),
 });
 
-/** Moves its rows on a drop, as the SyncPlay queue and the music queue do. */
+/** Moves its rows on a drop, as the SyncPlay queue does. */
 const Queue = ({
   initial,
   rekey,
   current,
-  scrollable,
   on,
 }: {
   initial: QueueRow[];
-  /** Keys that carry the index, as the music queue's do. */
+  /** Keys that carry the index. */
   rekey?: boolean;
   /** The title of the playing row. */
   current: string;
-  scrollable: boolean;
   on: ReturnType<typeof handlers>;
 }) => {
   const [queue, setQueue] = useState(initial);
@@ -62,7 +60,6 @@ const Queue = ({
       currentIndex={queue.findIndex((row) => row.title === current)}
       icon='musical-note'
       emptyText='Nothing queued'
-      scrollable={scrollable}
       {...on}
       onMoveRow={(from, to) => {
         on.onMoveRow(from, to);
@@ -122,10 +119,7 @@ test("keys each artwork to its source, so a recycled row starts from blank", asy
   }
 });
 
-describe.each([
-  ["scrolls itself", true],
-  ["inside a parent that scrolls", false],
-])("DraggableQueueList that %s", (_label, scrollable) => {
+describe("DraggableQueueList", () => {
   test("shows every row, and a press plays that row", async () => {
     const on = handlers();
     await render(
@@ -135,7 +129,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />,
     );
@@ -154,7 +147,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />,
     );
@@ -173,7 +165,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />,
     );
@@ -189,9 +180,7 @@ describe.each([
   // in what drax renders is not its index in the queue any more.
   test("after a drop, a row acts on its own entry", async () => {
     const on = handlers();
-    await render(
-      <Queue initial={rows} current='First' scrollable={scrollable} on={on} />,
-    );
+    await render(<Queue initial={rows} current='First' on={on} />);
 
     await act(async () => dragRow(2, 0));
 
@@ -199,22 +188,11 @@ describe.each([
     expect(on.onPressRow).toHaveBeenCalledWith(0);
     await fireEvent.press(screen.getByTestId("queue-remove-b"));
     expect(on.onRemoveRow).toHaveBeenCalledWith(2);
-    // The playing row is the one without a remove button.
-    expect(screen.queryByTestId("queue-remove-a")).toBeNull();
-    expect(screen.getByTestId("queue-remove-c")).toBeTruthy();
   });
 
   test("after a drop, rows keyed by their index act on their new place", async () => {
     const on = handlers();
-    await render(
-      <Queue
-        initial={rows}
-        rekey
-        current='First'
-        scrollable={scrollable}
-        on={on}
-      />,
-    );
+    await render(<Queue initial={rows} rekey current='First' on={on} />);
 
     await act(async () => dragRow(2, 0));
 
@@ -234,7 +212,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />,
     );
@@ -245,8 +222,8 @@ describe.each([
     expect(on.onDragActiveChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  // Each reset drops the shifts of a drag in progress, and Now Playing
-  // renders again every second while music plays.
+  // Each reset drops the shifts of a drag in progress, and the
+  // SyncPlay sheet renders again each time the group changes.
   test("rendering again with the same rows leaves them in place", async () => {
     const on = handlers();
     const queue = (
@@ -255,7 +232,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />
     );
@@ -268,7 +244,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />,
     );
@@ -286,7 +261,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...on}
       />,
     );
@@ -305,7 +279,6 @@ describe.each([
         currentIndex={0}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...handlers()}
       />,
     );
@@ -325,7 +298,6 @@ describe.each([
         currentIndex={-1}
         icon='musical-note'
         emptyText='Nothing queued'
-        scrollable={scrollable}
         {...handlers()}
       />,
     );
@@ -336,7 +308,7 @@ describe.each([
 
 describe("DraggableQueueList rows", () => {
   // Rows drag from their handle only, at once: the rest of a row scrolls
-  // the list (or the sheet around it) and takes presses.
+  // the sheet around the list and takes presses.
   test("drag from their handle", async () => {
     await render(
       <DraggableQueueList
@@ -374,60 +346,5 @@ describe("DraggableQueueList rows", () => {
     await fireEvent.press(screen.getByTestId("queue-remove-b"));
     expect(on.onPressRow).not.toHaveBeenCalled();
     expect(on.onRemoveRow).not.toHaveBeenCalled();
-  });
-
-  // A Cast receiver playing the queue has no command to move or remove a track: its rows still play on a press.
-  test("of a queue that cannot be edited offer no handle and no remove button", async () => {
-    const on = handlers();
-    await render(
-      <DraggableQueueList
-        testID='queue'
-        rows={rows}
-        currentIndex={0}
-        icon='musical-note'
-        emptyText='Nothing queued'
-        editable={false}
-        {...on}
-      />,
-    );
-
-    expect(screen.queryAllByTestId("drax-handle")).toHaveLength(0);
-    expect(screen.queryByTestId("queue-remove-b")).toBeNull();
-    for (const item of draxItems()) {
-      expect(item).toMatchObject({ draggable: false });
-    }
-    await fireEvent.press(screen.getByTestId("queue-row-b"));
-    expect(on.onPressRow).toHaveBeenCalledWith(1);
-  });
-
-  test("keep the playing row unless it can be removed", async () => {
-    const on = handlers();
-    const { rerender } = await render(
-      <DraggableQueueList
-        testID='queue'
-        rows={rows}
-        currentIndex={1}
-        icon='musical-note'
-        emptyText='Nothing queued'
-        {...on}
-      />,
-    );
-
-    expect(screen.queryByTestId("queue-remove-b")).toBeNull();
-    await fireEvent.press(screen.getByTestId("queue-remove-c"));
-    expect(on.onRemoveRow).toHaveBeenCalledWith(2);
-
-    await rerender(
-      <DraggableQueueList
-        testID='queue'
-        rows={rows}
-        currentIndex={1}
-        icon='musical-note'
-        emptyText='Nothing queued'
-        canRemoveCurrent
-        {...on}
-      />,
-    );
-    expect(screen.getByTestId("queue-remove-b")).toBeTruthy();
   });
 });
