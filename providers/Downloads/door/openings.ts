@@ -36,7 +36,8 @@ async function settleDownloads(): Promise<Settled | undefined> {
     // Tried again at the next opening. Native keeps their transfers until then.
     writeErrorLog("Could not carry over the waiting downloads", error);
   }
-  return reconcile(context);
+  // Native could not be asked: nothing ended, but the titles carried over are there to show.
+  return (await reconcile(context)) ?? { finished: [], failed: [] };
 }
 
 let lastOpening: Promise<void> = Promise.resolve();
@@ -57,6 +58,7 @@ function open(onSettled: (settled: Settled) => void): void {
  * Settles the downloads at launch, each time the app comes back to the front and when somebody
  * signs in: native goes on without the app, and nobody was there to hear its events.
  *
+ * @param onSettled gets what ended meanwhile, after each opening, also when nothing did.
  * @returns what stops it.
  */
 export function watchOpenings(

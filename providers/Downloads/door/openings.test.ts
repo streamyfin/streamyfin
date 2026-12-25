@@ -171,16 +171,15 @@ describe("an opening of the app", () => {
     ]);
   });
 
-  test("says nothing when native could not be asked", async () => {
+  test("ends all the same when native could not be asked, with nothing to tell", async () => {
     given("running");
     const asked = jest
       .spyOn(native, "getActiveDownloads")
       .mockRejectedValue(new Error("no answer"));
-    const onSettled = jest.fn();
-    stop = watchOpenings(onSettled);
+    const settled = watch();
     await settle();
     expect(asked).toHaveBeenCalledTimes(1);
-    expect(onSettled).not.toHaveBeenCalled();
+    expect(settled).toEqual([{ finished: [], failed: [] }]);
   });
 
   test("asks for the network first: it can have changed while the app was away", async () => {
