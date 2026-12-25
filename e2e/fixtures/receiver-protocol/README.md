@@ -28,6 +28,7 @@ the Python bench sender and the native engines cannot drift apart:
 | `capabilities.json` | What our receiver says it can do: the `GetCapabilities` request, its `capabilities` answer on the bus (`version`, `protocol`, one key of `features` per function), and what a sender reads off it. An answer from a receiver that does not know the command, or no answer within `timeoutMs`, means no feature | Jest, Python; the receiver (`streamyfin/streamyfin-cast`) replays the answers it sends from its copy in `src/__tests__/fixtures/` |
 | `queue-edit.json` | The queue our receiver publishes (`queue`: its `version`, the `index` of the item that plays, one `{ id }` per item) after every change and in answer to `GetQueue`; its three edits, `QueueInsertNext`, `QueueRemove` and `QueueMove`, each sent with the `baseVersion` it was computed on; and their refusal (`queueRejected`, `stale` or `range`), always followed by the queue as it is | Jest, Python; the receiver replays it from its copy in `src/__tests__/fixtures/` |
 | `sleep-timer.json` | The sleep timer our receiver keeps itself: `SetSleepTimer` in its four forms (`duration` with its `seconds`, `endOfItem`, `position` with its `positionSeconds`, `off`), what the TV does with it over the steps of a case, the `sleepTimer` messages it sends (`mode`, `remainingSeconds`, `expired`), where it stops the item as Stop does, and whether the end of an item loads the next one | Jest, Python; the receiver replays it from its copy in `src/__tests__/fixtures/` |
+| `playback-rate.json` | The playback speed on our receiver: `SetPlaybackRate` with its `rate`, the `playbackRate` the media status then carries, clamped to the range the receiver announces; and the `playbackRate` feature with that range (`min`, `max`), left out for a media whose speed cannot change | Jest, Python; the receiver replays it from its copy in `src/__tests__/fixtures/` |
 
 A container is an item whose `Type` is `Playlist`, `MusicArtist` or `MusicGenre`, or any
 item with `IsFolder` true. Handed one first, the receiver plays children it picks itself
@@ -68,6 +69,18 @@ Stop does (a stop report at the position, then rest), null when it does not; `ne
 the end of the item loads the next one, null in a case where no item ends. `remainingSeconds` is
 null for every mode but `duration`.
 
+In `playback-rate.json`, `media` is what the TV plays when the request comes: the item, its
+media source and how the receiver plays it (`playMethod`). `playbackRate` is the rate the media
+status carries after the request, and `feature` the `playbackRate` entry of `features` in the
+answer to `GetCapabilities`, null when the answer leaves it out. A rate outside the range is
+clamped to it; a request without a positive `rate` changes nothing. The app clamps the rate it
+sends to that range itself: the Jest and Python replays pin that clamp to the receiver's. The
+receiver holds the rate over the next items of its queue and goes back to 1 on a command that
+starts a new queue (`PlayNow`, `Shuffle`, `InstantMix`), so a sender sends `SetPlaybackRate`
+after its `PlayNow`.
+A media whose speed cannot change, a live stream, plays at 1 and takes the feature out of the
+answer, which the receiver sends again after the load that changes it.
+
 An `error` whose message starts with `Unknown command: ` is the receiver's answer to a
 command it does not know. It never fails a load, as every receiver knows PlayNow: a
 receiver older than a command answers it so while the load sent after it is on its way
@@ -78,7 +91,8 @@ own timer, media channel and receiver bus (`CastEngineVectorsTest.kt`, next to
 `CastEngine.kt`), so the engine settles a load and reads a position as the readers do.
 
 The native readers replay every case of every file but `capabilities.json`,
-`queue-edit.json` and `sleep-timer.json`, which only the senders read: JUnit
+`queue-edit.json`, `sleep-timer.json` and `playback-rate.json`, which only the senders
+read: JUnit
 (`modules/mpv-player/android/src/test/java/expo/modules/mpvplayer/cast/receiver/ReceiverProtocolVectorsTest.kt`,
 on Kotlin's `ReceiverProtocol`) and the Swift check (`scripts/ios/test-receiver-protocol.sh`,
 on `modules/mpv-player/ios/Cast/ReceiverProtocol.swift`).

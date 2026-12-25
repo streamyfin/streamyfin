@@ -108,7 +108,13 @@ export type OutputEvent =
       replaced: string[];
     }
   /** What `features()` returns changed. */
-  | { type: "features" };
+  | { type: "features" }
+  /**
+   * The speed an output that keeps its own (the TV) plays at, as it shows it:
+   * the one asked within its range, or one set there. The session shows it and
+   * keeps the speed it asked for, which the next output gets.
+   */
+  | { type: "rate"; rate: number };
 
 export interface OutputStart {
   /** What the queue holds: an output that cannot play books yet gives them back. */

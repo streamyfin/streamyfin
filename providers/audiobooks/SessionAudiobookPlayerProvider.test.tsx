@@ -1,10 +1,13 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react-native";
+import { act, render, renderHook, screen } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import type React from "react";
 import { toast } from "sonner-native";
-import { AudiobookSleepMenu } from "@/components/audiobooks/AudiobookPlayerMenus";
+import {
+  AudiobookSleepMenu,
+  AudiobookSpeedMenu,
+} from "@/components/audiobooks/AudiobookPlayerMenus";
 import type { createAudioSession } from "@/services/audio/AudioSession";
 import type { OutputEvent } from "@/services/audio/output";
 import {
@@ -116,14 +119,26 @@ jest.mock("@/services/audio/bookContent", () => {
   };
 });
 
+// The speed menu as the screen draws it: its title stands for the control, and
+// its options are kept to read.
+let mockSpeedMenu: { groups?: { options: { label: string }[] }[] } | null =
+  null;
 /** What the sleep menu shows, as a screen reader says it. */
 let mockShownTimer: string | undefined;
-jest.mock("@/components/PlatformDropdown", () => ({
-  PlatformDropdown: (props: { accessibilityValue?: string }) => {
-    mockShownTimer = props.accessibilityValue;
-    return null;
-  },
-}));
+jest.mock("@/components/PlatformDropdown", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    PlatformDropdown: (props: {
+      title: string;
+      accessibilityValue?: string;
+      groups?: { options: { label: string }[] }[];
+    }) => {
+      mockSpeedMenu = props;
+      mockShownTimer = props.accessibilityValue;
+      return <Text>{props.title}</Text>;
+    },
+  };
+});
 
 const mockNetwork = { isConnected: true, serverConnected: true };
 jest.mock("@/providers/NetworkStatusProvider", () => ({
@@ -650,6 +665,84 @@ describe("the review of the book provider", () => {
     await flush();
 
     expect(hook.result.current.book).toBeNull();
+  });
+});
+
+describe("the speed of a book on the TV", () => {
+  const tv = (rate: { min: number; max: number } | null) =>
+    fakeAudioOutput({
+      id: "cast",
+      reportsItself: true,
+      features: { rate, queueEdit: true, sleepTimer: true },
+    });
+  let player: ReturnType<typeof useAudiobookPlayer>;
+  /** The speed control of the book player, on the player's values. */
+  const SpeedControl = () => {
+    player = useAudiobookPlayer();
+    return (
+      <AudiobookSpeedMenu
+        rate={player.rate}
+        onSelect={player.setRate}
+        range={player.rateRange}
+      />
+    );
+  };
+  const playedOn = async (output: FakeAudioOutput) => {
+    await act(async () => {
+      await mockSession.current.session.setOutput(output, { play: true });
+    });
+    await flush();
+  };
+  const offered = () =>
+    mockSpeedMenu?.groups?.[0].options.map((option) => option.label);
+
+  beforeEach(async () => {
+    mockSpeedMenu = null;
+    await render(<SpeedControl />, { wrapper });
+    await act(async () => {
+      await player.playBook(book);
+    });
+    await flush();
+  });
+
+  test("the rates outside the TV's range are not offered during a cast", async () => {
+    expect(offered()).toContain("3.0×");
+    await playedOn(tv({ min: 0.5, max: 2 }));
+    expect(offered()).toContain("2.0×");
+    expect(offered()).not.toContain("2.5×");
+    expect(offered()).not.toContain("3.0×");
+  });
+
+  test("the rate control is hidden without the feature", async () => {
+    expect(screen.getByText("playback_speed.title")).toBeTruthy();
+    await playedOn(tv(null));
+    expect(player.rateRange).toBeNull();
+    expect(screen.queryByText("playback_speed.title")).toBeNull();
+  });
+
+  test("during a cast the speed shown is the one the TV plays, and the book's own back on the phone", async () => {
+    const phone = mockSession.current.output;
+    await act(async () => {
+      await player.setRate(3);
+    });
+    const onTv = tv({ min: 0.5, max: 2 });
+    await playedOn(onTv);
+    expect(onTv.argsOf("start")).toEqual([
+      expect.objectContaining({ rate: 3 }),
+    ]);
+    // What the TV output says once the TV shows the speed it plays.
+    await act(async () => {
+      onTv.emit({ type: "rate", rate: 2 } as OutputEvent);
+    });
+    await flush();
+    expect(player.rate).toBe(2);
+
+    await playedOn(phone);
+    expect(phone.argsOf("start").at(-1)).toEqual(
+      expect.objectContaining({ rate: 3 }),
+    );
+    expect(player.rate).toBe(3);
+    expect(store.get(settingsAtom)?.audiobookPlaybackRate).toBe(3);
   });
 });
 

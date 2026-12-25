@@ -259,6 +259,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let playWhenReady = false;
   let loadingKey: string | null = null;
   let durationSeconds = 0;
+  /** The speed asked for: the one each new output starts at. */
+  let ownRate = 1;
+  /**
+   * The speed shown, and sent with each start: the one asked, or what a TV
+   * plays instead (`rate` event), which goes on on that TV.
+   */
   let rate = 1;
   let position = 0;
   let sleep: SleepTimerState = {
@@ -382,7 +388,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       index: queue.index,
       repeat: queue.repeat,
       shuffled: queue.shuffled,
-      rate,
+      rate: ownRate,
     };
     storedQueueJson = JSON.stringify(stored);
     writeStored();
@@ -416,7 +422,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         shuffled: stored.shuffled,
       };
       kind = stored.kind;
-      rate = stored.rate || 1;
+      ownRate = stored.rate || 1;
+      rate = ownRate;
       position = parsed.positionSeconds || 0;
       playbackState = "paused";
       restoredOwner = { userId: stored.userId, server: stored.server };
@@ -945,6 +952,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           persistQueue();
         }
         started = false;
+        // What that TV played at stays with it: the next start goes at the speed asked.
+        rate = ownRate;
         armedNextKey = null;
         awaitingCurrentKey = null;
         loadingKey = null;
@@ -983,6 +992,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         }
         break;
       case "features":
+        notify();
+        break;
+      case "rate":
+        // The speed asked stays, for the next output.
+        if (!started || event.rate === rate) break;
+        rate = event.rate;
         notify();
         break;
       case "remoteRequest":
@@ -1129,7 +1144,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       });
       // Shuffled before the start, so the output gets the shuffled order and no mode report follows the start.
       if (options.shuffled) queue = setQueueShuffled(queue, true);
-      rate = options.rate ?? 1;
+      ownRate = options.rate ?? 1;
+      rate = ownRate;
       persistQueue();
       await startCurrent(
         options.startSeconds ?? 0,
@@ -1259,6 +1275,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     async setRate(next) {
+      ownRate = next;
       rate = next;
       persistQueue();
       notify();
@@ -1333,6 +1350,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (sleep.mode !== "off") {
         sleep = { mode: "off", remainingMs: null };
       }
+      // What the last output played at is its own: the next one plays the speed asked.
+      rate = ownRate;
       started = false;
       startGeneration += 1;
       armedNextKey = null;

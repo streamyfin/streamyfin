@@ -22,6 +22,16 @@ export interface ReceiverCapabilities {
   };
 }
 
+/**
+ * The speed the TV plays when asked for `rate`: the receiver clamps it to the
+ * range it announces (`playbackRate`). See
+ * `e2e/fixtures/receiver-protocol/playback-rate.json`.
+ */
+export const receiverRateWithin = (
+  rate: number,
+  range: { min: number; max: number },
+): number => Math.min(Math.max(rate, range.min), range.max);
+
 /** A receiver that did not answer, or does not know the question. */
 export const NO_RECEIVER_CAPABILITIES: ReceiverCapabilities = {
   version: null,

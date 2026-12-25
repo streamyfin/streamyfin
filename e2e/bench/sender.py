@@ -264,6 +264,18 @@ def sleep_timer_options(mode: str, value: float | None = None) -> dict:
     return {"mode": mode}
 
 
+def playback_rate_options(rate: float) -> dict:
+    """SetPlaybackRate's options: the TV plays `rate`, clamped to the range it announces, over the next items of
+    its queue; a new queue starts at 1."""
+    return {"rate": rate}
+
+
+def rate_on_receiver(rate: float, feature: dict) -> float:
+    """The speed the TV plays when asked for `rate`: clamped to the `playbackRate` range it announces, as the app
+    clamps what it sends."""
+    return min(max(rate, feature["min"]), feature["max"])
+
+
 def build_message(
     command: str,
     server_url: str,

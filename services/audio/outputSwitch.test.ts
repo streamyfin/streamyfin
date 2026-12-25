@@ -13,7 +13,10 @@ import {
   fakeAudioOutput,
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { settingsAtom } from "@/utils/atoms/settings";
+import { store } from "@/utils/store";
 import { createAudioSession } from "./AudioSession";
+import { createBookContent } from "./bookContent";
 import type { OutputEvent, OutputStart } from "./output";
 import { watchAudioOutput } from "./outputSwitch";
 
@@ -66,12 +69,12 @@ const startsOf = (output: FakeAudioOutput) =>
 
 let unwatch = () => {};
 
-const setup = () => {
+const setup = (rate: { min: number; max: number } | null = null) => {
   const phone = fakeAudioOutput({ id: "phone" });
   const cast = fakeAudioOutput({
     id: "cast",
     reportsItself: true,
-    features: { rate: null, queueEdit: false, sleepTimer: false },
+    features: { rate, queueEdit: false, sleepTimer: false },
   });
   let keyCount = 0;
   const session = createAudioSession({
@@ -310,6 +313,51 @@ test("losing the TV brings the book back paused", async () => {
   );
   expect(session.getPosition()).toBe(71);
   expect(startsOf(phone)).toEqual([]);
+});
+
+test("Stop playback on the TV leaves the book on the phone, at its place and its own speed", async () => {
+  store.set(settingsAtom, { audiobookPlaybackRate: 3 } as never);
+  const { phone, cast, session } = setup({ min: 0.5, max: 2 });
+  const content = createBookContent({
+    session,
+    readBook: async () => null,
+    account: () => "server:user-a",
+    now: () => 1_000_000,
+    isOffline: () => false,
+  });
+  const detach = content.attach();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  await content.resumeBook({
+    id: "p1",
+    title: "The book",
+    authors: [],
+    narrators: [],
+    imageItemId: null,
+    folderId: null,
+    parts: tracks("p1", "p2"),
+  });
+  cast.emit(state("k0", "playing", 70));
+  cast.emit({ type: "rate", rate: 2 } as OutputEvent);
+  await flush();
+
+  emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+  cast.emit({ type: "lost", key: "k0", positionSeconds: 71, playing: true });
+  await flush();
+  expect(content.getState().book?.id).toBe("p1");
+  expect(session.getSnapshot()).toMatchObject({
+    output: "phone",
+    kind: "book",
+    playWhenReady: false,
+  });
+  expect(startsOf(phone)).toEqual([]);
+
+  await content.play();
+  await flush();
+  expect(startsOf(phone)).toMatchObject([
+    { current: { item: { Id: "p1" } }, startSeconds: 71, play: true, rate: 3 },
+  ]);
+  detach();
 });
 
 test("a target that goes away while the TV holds nothing gives the phone back", async () => {
