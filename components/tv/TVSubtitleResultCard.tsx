@@ -145,9 +145,7 @@ export const TVSubtitleResultCard = React.forwardRef<
               style={[
                 styles.flag,
                 {
-                  backgroundColor: focused
-                    ? "rgba(0,150,0,0.2)"
-                    : "rgba(0,200,0,0.2)",
+                  backgroundColor: Colors.successSubtle,
                 },
               ]}
             >
@@ -175,9 +173,7 @@ export const TVSubtitleResultCard = React.forwardRef<
               style={[
                 styles.flag,
                 {
-                  backgroundColor: focused
-                    ? "rgba(0,0,150,0.2)"
-                    : "rgba(100,100,255,0.2)",
+                  backgroundColor: Colors.infoSubtle,
                 },
               ]}
             >

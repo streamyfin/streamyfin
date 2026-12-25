@@ -449,7 +449,7 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
   warningText: {
-    color: "#ff9800",
+    color: Colors.warning,
   },
   reasonText: {
     color: Colors.warningLight,

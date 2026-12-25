@@ -48,7 +48,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
   const notices = (
     <>
       {!available && (
-        <Text testID='syncplay-unavailable' className='text-amber-200'>
+        <Text testID='syncplay-unavailable' className='text-warning-light'>
           {sync.supported
             ? t("syncplay.disconnected")
             : t("syncplay.unavailable")}

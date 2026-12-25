@@ -3,6 +3,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "../common/Text";
+import { Colors } from "@/constants/Colors";
 
 interface Props extends ViewProps {
   title?: string | null | undefined;
@@ -115,9 +116,9 @@ const ListItemContent = ({
           <Text
             className={
               textColor === "blue"
-                ? "text-[#0584FE]"
+                ? "text-info"
                 : textColor === "red"
-                  ? "text-red-600"
+                  ? "text-danger"
                   : "text-foreground"
             }
           >
@@ -125,7 +126,7 @@ const ListItemContent = ({
           </Text>
           {subtitle && (
             <Text
-              className={`text-[12px] mt-0.5 ${subtitleColor === "red" ? "text-red-600" : "text-foreground-muted"}`}
+              className={`text-[12px] mt-0.5 ${subtitleColor === "red" ? "text-danger" : "text-foreground-muted"}`}
             >
               {subtitle}
             </Text>

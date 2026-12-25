@@ -260,7 +260,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
             swipeableRef.current?.close();
             handleRemoveServer(serverUrl);
           }}
-          className='bg-red-600 justify-center items-center px-5'
+          className='bg-danger justify-center items-center px-5'
           accessibilityLabel={t("server.remove_server")}
         >
           <Ionicons name='trash' size={20} color={Colors.foreground} />

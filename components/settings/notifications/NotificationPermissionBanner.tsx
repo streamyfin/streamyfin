@@ -29,7 +29,7 @@ export const NotificationPermissionBanner: React.FC = () => {
   if (!blocked) return null;
 
   return (
-    <View className='mb-4 rounded-xl border border-red-900 bg-red-950 p-3'>
+    <View className='mb-4 rounded-xl border border-danger/50 bg-danger-subtle p-3'>
       <Text className='font-semibold'>
         {t("home.settings.notifications.blocked.title")}
       </Text>

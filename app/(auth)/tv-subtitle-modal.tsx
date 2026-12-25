@@ -333,9 +333,7 @@ const SubtitleResultCard = React.forwardRef<
               style={[
                 styles.flag,
                 {
-                  backgroundColor: focused
-                    ? "rgba(0,150,0,0.2)"
-                    : "rgba(0,200,0,0.2)",
+                  backgroundColor: Colors.successSubtle,
                 },
               ]}
             >
@@ -365,9 +363,7 @@ const SubtitleResultCard = React.forwardRef<
               style={[
                 styles.flag,
                 {
-                  backgroundColor: focused
-                    ? "rgba(0,0,150,0.2)"
-                    : "rgba(100,100,255,0.2)",
+                  backgroundColor: Colors.infoSubtle,
                 },
               ]}
             >
@@ -949,7 +945,7 @@ export default function TVSubtitleModal() {
                       <Ionicons
                         name='alert-circle-outline'
                         size={scaleSize(32)}
-                        color='rgba(255,100,100,0.8)'
+                        color={Colors.dangerLight}
                       />
                       <Text
                         style={[styles.errorText, { fontSize: scaleSize(16) }]}
@@ -1361,7 +1357,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   errorText: {
-    color: "rgba(255,100,100,0.9)",
+    color: Colors.dangerLight,
     marginTop: scaleSize(8),
     fontWeight: "500",
   },

@@ -96,7 +96,9 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
           <Badge
             text={item.CommunityRating.toFixed(1)}
             variant='gray'
-            iconLeft={<Ionicons name='star' size={16} color='gold' />}
+            iconLeft={
+              <Ionicons name='star' size={16} color={Colors.warningLight} />
+            }
           />
         )}
         <AwardsBadge item={item} />

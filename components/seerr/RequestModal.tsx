@@ -451,7 +451,7 @@ const RequestModal = forwardRef<
               )}
             </View>
             {approvedAutomatically && (
-              <View className='rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3 py-2'>
+              <View className='rounded-xl border border-info/40 bg-info-subtle px-3 py-2'>
                 <Text className='text-sm text-foreground'>
                   {t("seerr.request_approved_automatically")}
                 </Text>

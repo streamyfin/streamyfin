@@ -418,7 +418,7 @@ const MobilePage: React.FC = () => {
                   <View className='flex flex-row mt-4' style={{ gap: 8 }}>
                     {jellyfinMediaId && (
                       <Button
-                        className='flex-1 bg-primary/50 border-accent ring-accent text-foreground'
+                        className='flex-1 bg-primary/50 border-accent ring-accent'
                         onPress={() => {
                           router.push({
                             pathname:
@@ -517,7 +517,7 @@ const MobilePage: React.FC = () => {
                   </View>
                   <View className='flex flex-row' style={{ gap: 8 }}>
                     <Button
-                      className='flex-1 bg-green-600/50 border-success-light ring-success-light text-green-100'
+                      className='flex-1 bg-success/50 border-success-light ring-success-light'
                       color='transparent'
                       onPress={handleApproveRequest}
                       iconLeft={
@@ -535,7 +535,7 @@ const MobilePage: React.FC = () => {
                       <Text className='text-sm'>{t("seerr.approve")}</Text>
                     </Button>
                     <Button
-                      className='flex-1 bg-red-600/50 border-danger-light ring-danger-light text-red-100'
+                      className='flex-1 bg-danger/50 border-danger-light ring-danger-light'
                       color='transparent'
                       onPress={handleDeclineRequest}
                       iconLeft={

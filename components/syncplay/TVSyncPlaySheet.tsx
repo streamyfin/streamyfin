@@ -231,7 +231,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
   };
 
   const currentItem = current ? items[current.ItemId] : undefined;
-  const secondary = { fontSize: typography.callout, color: MUTED };
+  const secondary = { fontSize: typography.callout, color: Colors.white60 };
 
   return (
     <View testID='syncplay-tv-sheet'>
@@ -254,7 +254,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
         {!available && (
           <Text
             testID='syncplay-unavailable'
-            style={{ fontSize: typography.callout, color: WARNING }}
+            style={{ fontSize: typography.callout, color: Colors.warningLight }}
           >
             {sync.supported
               ? t("syncplay.disconnected")
@@ -264,7 +264,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
         {!!error && (
           <Text
             testID='syncplay-error'
-            style={{ fontSize: typography.callout, color: ERROR }}
+            style={{ fontSize: typography.callout, color: Colors.dangerLight }}
           >
             {error}
           </Text>
@@ -330,10 +330,6 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
     </View>
   );
 }
-
-const MUTED = Colors.white60;
-const WARNING = "#fde68a";
-const ERROR = Colors.dangerLight;
 
 const styles = StyleSheet.create({
   header: {

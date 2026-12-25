@@ -105,16 +105,13 @@ export const SwitchColors = {
  */
 export const TV_PANEL_BACKING = "rgba(18, 18, 20, 0.96)";
 
-/** The placeholders a TV row or page draws in the shape of its content while it loads. */
-export const TV_SKELETON = "#262626";
-
 /**
  * What a Seerr status reads as wherever it is spelled out: available in
  * green, pending in amber, requested (approved and on its way) in indigo.
  */
 export const SeerrStatusColors = {
-  available: "#22c55e",
-  pending: "#f59e0b",
+  available: Colors.success,
+  pending: Colors.warning,
   requested: "#818cf8",
 } as const;
 
@@ -130,7 +127,7 @@ export const SeerrBadgeColors = {
   },
   success: {
     background: "rgba(34, 197, 94, 0.8)",
-    border: "#22c55e",
+    border: Colors.success,
     text: "#dcfce7",
   },
   warning: {
@@ -140,7 +137,7 @@ export const SeerrBadgeColors = {
   },
   danger: {
     background: "rgba(220, 38, 38, 0.8)",
-    border: "#ef4444",
+    border: Colors.danger,
     text: "#fee2e2",
   },
 } as const;
@@ -176,7 +173,7 @@ export const SeerrIssueColors = {
 
 /** A sheet: its background, a group of rows, their lines, a field, its text. */
 export const SheetColors = {
-  background: "#171717",
+  background: Colors.surface,
   group: "#212121",
   separator: "#303030",
 } as const;
@@ -188,17 +185,13 @@ export const ParallaxPageColors = {
   clear: "rgba(0, 0, 0, 0)",
 } as const;
 
-/**
- * Seerr's status badge colours per tone (StatusBadgeMini), for the TV, which
- * draws with styles: the phone's badge (SeerrStatusIcon) has the same ones as
- * classes.
- */
+/** Seerr's status badge colours per tone (StatusBadgeMini). */
 export const SeerrStatusBadgeColors: Record<SeerrStatusTone, ColorValue> = {
   pending: "#eab308",
   processing: "#6366f1",
-  partial: "#22c55e",
+  partial: Colors.success,
   available: Colors.primary,
-  blocklisted: "#ef4444",
+  blocklisted: Colors.danger,
   request: "#16a34a",
 };
 

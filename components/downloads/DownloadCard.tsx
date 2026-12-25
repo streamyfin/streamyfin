@@ -149,7 +149,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
           onPress={() => handleDelete(process.id)}
           className='p-2 bg-surface-raised rounded-full'
         >
-          <Ionicons name='close' size={20} color='red' />
+          <Ionicons name='close' size={20} color={Colors.danger} />
         </TouchableOpacity>
       </View>
 
@@ -208,7 +208,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
                 child with a style, and a fragment cannot take one. */}
             <View className='flex flex-row items-center gap-x-2 mt-0.5'>
               {isStalled && (
-                <Text className='text-xs text-yellow-400'>
+                <Text className='text-xs text-warning-light'>
                   {t("home.downloads.stalled")}
                 </Text>
               )}
