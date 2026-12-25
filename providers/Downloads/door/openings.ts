@@ -26,9 +26,11 @@ function currentSession(): string | undefined {
   return [userId, api.basePath, api.accessToken].join("|");
 }
 
-async function settleDownloads(): Promise<Settled | undefined> {
+async function settleDownloads(
+  onSettled: (settled: Settled) => void,
+): Promise<void> {
   await refreshNetworkAccess();
-  if (!currentSession()) return undefined;
+  if (!currentSession()) return;
   const context = currentDoorContext();
   try {
     carryOverPending(context);
@@ -36,8 +38,9 @@ async function settleDownloads(): Promise<Settled | undefined> {
     // Tried again at the next opening. Native keeps their transfers until then.
     writeErrorLog("Could not carry over the waiting downloads", error);
   }
+  const settled = await reconcile(context, onSettled);
   // Native could not be asked: nothing ended, but the titles carried over are there to show.
-  return (await reconcile(context)) ?? { finished: [], failed: [] };
+  onSettled(settled ?? { finished: [], failed: [] });
 }
 
 let lastOpening: Promise<void> = Promise.resolve();
@@ -45,10 +48,7 @@ let lastOpening: Promise<void> = Promise.resolve();
 /** One at a time, and none shares the result of another: what ended is told once. */
 function open(onSettled: (settled: Settled) => void): void {
   lastOpening = lastOpening
-    .then(async () => {
-      const settled = await settleDownloads();
-      if (settled) onSettled(settled);
-    })
+    .then(() => settleDownloads(onSettled))
     .catch((error) => {
       writeErrorLog("Could not settle the downloads", error);
     });
@@ -58,7 +58,9 @@ function open(onSettled: (settled: Settled) => void): void {
  * Settles the downloads at launch, each time the app comes back to the front and when somebody
  * signs in: native goes on without the app, and nobody was there to hear its events.
  *
- * @param onSettled gets what ended meanwhile, after each opening, also when nothing did.
+ * @param onSettled gets what ended meanwhile, after each opening, also when nothing did. Called twice
+ * when titles are handed over to native: before, so that nothing on screen waits for the server, and
+ * after, with what failed then.
  * @returns what stops it.
  */
 export function watchOpenings(

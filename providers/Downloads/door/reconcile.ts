@@ -191,6 +191,7 @@ const isUnwanted = (transfer: ActiveDownload): boolean =>
 
 async function compareWithNative(
   context: DoorContext,
+  onCompared?: (settled: Settled) => void,
 ): Promise<Settled | undefined> {
   const before = listRecords();
   let active: ActiveDownload[];
@@ -219,7 +220,7 @@ async function compareWithNative(
   const unwanted = active.filter(isUnwanted);
   finishRemovals();
 
-  const settled: Settled = { finished: [], failed: [] };
+  let settled: Settled = { finished: [], failed: [] };
   const remaining: Remaining = { pause: [], give: [] };
   for (const record of before) {
     if (!isUnchanged(record)) continue;
@@ -242,6 +243,11 @@ async function compareWithNative(
   for (const id of remaining.pause.reverse()) {
     await attempt(() => pauseInNative(id));
   }
+  if (onCompared && remaining.give.length > 0) {
+    const compared = settled;
+    settled = { finished: [], failed: [] };
+    await attempt(() => onCompared(compared));
+  }
   for (const { id, isInNative } of remaining.give) {
     await attempt(async () => {
       const record = getRecord(id);
@@ -262,9 +268,16 @@ let comparison: Promise<Settled | undefined> | undefined;
  * time without the app were told to nobody.
  *
  * One at a time. Undefined when native could not be asked: nothing was settled.
+ *
+ * @param onCompared gets what is settled so far before the titles native lacks are handed over, when
+ * there are some: one without an address asks the server for it, which can take minutes to fail. The
+ * answer then only has what ended since.
  */
-export function reconcile(context: DoorContext): Promise<Settled | undefined> {
-  comparison ??= compareWithNative(context).finally(() => {
+export function reconcile(
+  context: DoorContext,
+  onCompared?: (settled: Settled) => void,
+): Promise<Settled | undefined> {
+  comparison ??= compareWithNative(context, onCompared).finally(() => {
     comparison = undefined;
   });
   return comparison;

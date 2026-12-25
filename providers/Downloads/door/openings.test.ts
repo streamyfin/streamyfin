@@ -26,6 +26,7 @@ import { store } from "@/utils/store";
 import { getRecord, resetStoreCache } from "../store/store";
 import { currentDoorContext, watchOpenings } from "./openings";
 import type { Settled } from "./reconcile";
+import { deleteTransfer } from "./transferStore";
 
 jest.mock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
@@ -37,6 +38,16 @@ jest.mock(
 jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
 );
+
+const mockStreamUrl = jest.fn();
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getDownloadStreamUrl: (...args: unknown[]) => mockStreamUrl(...args),
+}));
+const httpError = (status: number) =>
+  Object.assign(new Error(`HTTP ${status}`), {
+    isAxiosError: true,
+    response: { status },
+  });
 
 const native = jest.requireMock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
@@ -130,7 +141,11 @@ describe("an opening of the app", () => {
     expect(enqueued()).toEqual([
       expect.objectContaining({ url: urlOf("film") }),
     ]);
-    expect(settled).toEqual([{ finished: [], failed: [] }]);
+    // Before it is given, so that its card shows, and after.
+    expect(settled).toEqual([
+      { finished: [], failed: [] },
+      { finished: [], failed: [] },
+    ]);
   });
 
   test("compares with native even when the storage refuses the carry-over", async () => {
@@ -162,6 +177,36 @@ describe("an opening of the app", () => {
     expect(settled).toEqual([
       { finished: [expect.objectContaining({ id: ID })], failed: [] },
       { finished: [], failed: [] },
+    ]);
+  });
+
+  // A title that lost its address asks the server for another, which can take minutes to give up.
+  test("does not wait for the server to show what is here", async () => {
+    given("queued", { itemId: "refused" });
+    deleteTransfer("refused.src");
+    given("running");
+    arrived();
+    let answer = (_error: Error) => {};
+    mockStreamUrl.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          answer = reject;
+        }),
+    );
+    const settled = watch();
+    await settle();
+    expect(settled).toEqual([
+      { finished: [expect.objectContaining({ id: ID })], failed: [] },
+    ]);
+
+    // Told on its own, and what was told before is not told again.
+    answer(httpError(404));
+    await settle();
+    expect(settled.slice(1)).toEqual([
+      {
+        finished: [],
+        failed: [expect.objectContaining({ itemId: "refused" })],
+      },
     ]);
   });
 
