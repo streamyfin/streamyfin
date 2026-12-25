@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type React from "react";
-import { StyleSheet, type ViewProps } from "react-native";
+import { Keyboard, StyleSheet, type ViewProps } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -153,4 +153,24 @@ describe("switches in an open Android sheet", () => {
       showStats: true,
     });
   });
+});
+
+// The keyboard covers the bottom of the window: a menu opened from a search
+// result was drawn whole behind it, and a press on a choice typed a letter.
+it("puts the keyboard away when an Android sheet opens", async () => {
+  const dismiss = jest.spyOn(Keyboard, "dismiss").mockReturnValue();
+  try {
+    await renderWithSheet(
+      <SettingRowView settingKey='hiddenHomeHeroSections' env={ENV} />,
+    );
+    expect(dismiss).not.toHaveBeenCalled();
+
+    await fireEvent.press(
+      screen.getByLabelText("home.settings.appearance.hero_sections"),
+    );
+
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  } finally {
+    dismiss.mockRestore();
+  }
 });
