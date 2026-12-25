@@ -61,8 +61,11 @@ export interface RequestDownloadInput {
 
 export type RequestOutcome =
   | HandOverOutcome
-  /** `already`: here, or on its way. `paused`: it starts with the rest of the queue. */
-  | { outcome: "already" | "paused" };
+  /**
+   * `already`: here, or on its way. `paused`: it starts with the rest of the queue. `left`: its
+   * account left while it was prepared, and it waits for that one.
+   */
+  | { outcome: "already" | "paused" | "left" };
 
 /**
  * The titles asked for whose record is not saved yet, by item id: their subtitles and trickplay
@@ -72,6 +75,9 @@ export type RequestOutcome =
 interface Start {
   recordId: string;
   requestId: string;
+  serverUrl?: string;
+  /** Aborted once the account that asked has left. */
+  signal?: AbortSignal;
   cancelled: boolean;
 }
 const starts = new Map<string, Start>();
@@ -171,7 +177,10 @@ export async function requestDownload(
   const { item, mediaSource } = input;
   const itemId = item.Id;
   if (!itemId) return { outcome: "failed", error: new Error("No item id") };
-  if (starts.has(itemId)) return { outcome: "already" };
+  const pending = starts.get(itemId);
+  if (pending && !pending.signal?.aborted) return { outcome: "already" };
+  // Of an account that left: this one takes it over, as it does a title left in line.
+  if (pending) cancelStarts((other) => other === pending);
 
   const id = recordId(itemId, mediaSource.Id ?? itemId);
   let videoFileName = mediaFileName(
@@ -212,7 +221,13 @@ export async function requestDownload(
     // Also without a record: a video that a cut removal left would be taken for the new one.
     if (!resumed) deleteRecordFiles(known ?? draft.record);
 
-    start = { recordId: id, requestId: draft.request.id, cancelled: false };
+    start = {
+      recordId: id,
+      requestId: draft.request.id,
+      serverUrl: draft.request.serverUrl,
+      signal: context.signal,
+      cancelled: false,
+    };
     starts.set(itemId, start);
     const { updatedMediaSource, ...assets } = await downloadAdditionalAssets({
       item,
@@ -246,12 +261,12 @@ export async function requestDownload(
       return { outcome: "cancelled" };
     }
 
+    // Signed out meanwhile: the title waits for its account, without its address nor its token.
+    const hasLeft = context.signal?.aborted;
     const isPaused = isQueuePaused();
     const isNewRequest = !isRequestSaved(request.id);
     try {
       putRequest(request);
-      // Signed out meanwhile: the title waits for its account, without its address nor its token.
-      const hasLeft = context.signal?.aborted;
       if (!hasLeft) putTransfer(id, transfer);
       putRecord(
         settleNetwork(
@@ -280,6 +295,7 @@ export async function requestDownload(
     starts.delete(itemId);
     input.onSaved?.();
     return isPaused ? { outcome: "paused" } : await giveToNative(id, context);
+    if (hasLeft) return { outcome: "left" };
   } catch (error) {
     if (start?.cancelled) return { outcome: "cancelled" };
     logAndCaptureError("Failed to start download", error, {

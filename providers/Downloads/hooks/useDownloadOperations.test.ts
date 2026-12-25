@@ -33,7 +33,12 @@ const mockDownloader = {
   cancelDownload: jest.fn(),
   cancelQueuedDownload: jest.fn(),
   forgetPausedDownload: jest.fn(),
+  getActiveDownloads: async () => [],
 };
+const mockStreamUrl = jest.fn();
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getDownloadStreamUrl: () => mockStreamUrl(),
+}));
 jest.mock("@/modules/background-downloader", () => ({
   __esModule: true,
   managedDownload: (options: unknown) => options,
@@ -73,6 +78,7 @@ import {
   getAllDownloadedItems,
   getDownloadedItemById,
 } from "../database";
+import { stopDownloads } from "../door/account";
 import {
   getRecord,
   listRecords,
@@ -625,6 +631,33 @@ describe("startBackgroundDownload", () => {
     expect(mockDownloadAdditionalAssets).toHaveBeenCalledTimes(1);
     expect(getProcesses()).toHaveLength(1);
     expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
+  });
+
+  // Signed out and back in while its subtitles were being written: the opening of that return came
+  // before the title was saved, and nothing else gave it to native until the next one.
+  it("starts a title whose account left and came back while it was prepared", async () => {
+    const newUrl = `${url}?api_key=NEW`;
+    mockStreamUrl.mockResolvedValue({ url: newUrl, mediaSource });
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(apiAtom, { ...api, accessToken: "NEW" } as Api);
+      return writeSidecars();
+    });
+    expect(await start()).toBeUndefined();
+    expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
+    expect(mockDownloader.enqueueDownload.mock.calls[0][0]).toBe(newUrl);
+  });
+
+  it("says nothing of it to another account, and does not start it", async () => {
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(userAtom, { Id: "user-2" });
+      return writeSidecars();
+    });
+    await start();
+    expect(getRecord("item-1.source-1")?.state).toBe("queued");
+    expect(mockDownloader.enqueueDownload).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   // The video is named after the Jellyfin item id, which the server chooses: a separator in it

@@ -394,6 +394,40 @@ describe("asking for a title", () => {
   });
 
   // The name is made of the item and the version: native not having the title at the next opening,
+  // The files of the first start were still being written: the item stayed refused until they were,
+  // to the next account as to the same one back.
+  test.each([
+    ["another account", "user-2"],
+    ["the same account, back", "user-1"],
+  ])(
+    "starts it for %s while the start of one that left is not over",
+    async (_label, userId) => {
+      const account = new AbortController();
+      let finish = () => {};
+      mockAssets.mockImplementationOnce(
+        ({ mediaSource }) =>
+          new Promise((resolve) => {
+            finish = () => resolve({ updatedMediaSource: mediaSource });
+          }),
+      );
+      const first = requestDownload(input(), {
+        ...context,
+        signal: account.signal,
+      });
+      account.abort();
+
+      expect(await requestDownload(input(), { ...context, userId })).toEqual({
+        outcome: "started",
+      });
+      finish();
+      expect(await first).toEqual({ outcome: "cancelled" });
+
+      expect(getRequest(REQUEST)?.userId).toBe(userId);
+      expect(getTransfer(ID)?.url).toBe(urlOf("film"));
+      expect(enqueued()).toHaveLength(1);
+    },
+  );
+
   // the old file would be taken for the new download.
   test("deletes a video that no title claims before it takes its name", async () => {
     fakeFiles.add(`${DOCUMENTS}/film.src.mkv`);

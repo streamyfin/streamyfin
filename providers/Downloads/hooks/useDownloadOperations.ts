@@ -16,6 +16,7 @@ import {
 } from "../database";
 import { cancelItem, cancelStopped, requestDownload } from "../door/door";
 import { videoOf } from "../door/handOver";
+import { giveToNative } from "../door/nativeQueue";
 import { currentDoorContext } from "../door/openings";
 import { isOnItsWay, listJobs } from "../door/processes";
 import {
@@ -97,6 +98,14 @@ export function useDownloadOperations({
           return;
         case "cancelled":
           // cancelDownload has told the user.
+          return;
+        case "left":
+          // Its account can be back already, and settled its downloads before this one was saved.
+          // Does nothing for another one, which has nothing to be told either.
+          await giveToNative(
+            recordId(item.Id, mediaSource.Id ?? item.Id),
+            currentDoorContext(),
+          );
           return;
         case "failed": {
           const { error } = result;
