@@ -170,7 +170,7 @@ describe("any page", () => {
     );
     await render(<SettingsPage page='storage' pieces={pieces} />);
 
-    expect(screen.getByText("piece clear-cache")).toBeTruthy();
+    expect(screen.getByText("piece music-cache")).toBeTruthy();
   });
 
   // A page that forgets one would lose a row in silence.

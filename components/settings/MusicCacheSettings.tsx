@@ -1,11 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { toast } from "sonner-native";
-import { Text } from "@/components/common/Text";
-import { ListGroup } from "@/components/list/ListGroup";
-import { ListItem } from "@/components/list/ListItem";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import {
@@ -13,11 +10,13 @@ import {
   clearPermanentDownloads,
   getStorageStats,
 } from "@/providers/AudioStorage";
+import { ActionRow } from "./rows/ActionRow";
+import { RowSeparator } from "./rows/SettingsGroup";
 
 /**
  * The music player's storage: the songs cached ahead, and the ones downloaded
- * for good, each with its size and a way to clear it. Storage, not a music
- * setting: the layout places it on the storage page.
+ * for good, each with its size and a way to clear it: two rows of the storage
+ * page's music group, which says what the cache is.
  */
 export const MusicCacheSettings = () => {
   const { t } = useTranslation();
@@ -46,47 +45,33 @@ export const MusicCacheSettings = () => {
     [queryClient, successHapticFeedback, errorHapticFeedback, t],
   );
 
-  // No music player on TV.
-  if (Platform.isTV) return null;
-
   return (
-    <View className='mt-4'>
-      <ListGroup
-        title={t("home.settings.storage.music_cache_title")}
-        description={
-          <Text className='text-[#8E8D91] text-xs'>
-            {t("home.settings.storage.music_cache_description")}
-          </Text>
+    <View testID='setting-row-music-cache'>
+      <ActionRow
+        id='clear-music-cache'
+        title={t("home.settings.storage.clear_music_cache")}
+        description={t("home.settings.storage.music_cache_size", {
+          size: (musicCacheStats?.cacheSize ?? 0).bytesToReadable(),
+        })}
+        onPress={() =>
+          clearWith(clearCache, t("home.settings.storage.music_cache_cleared"))
         }
-      >
-        <ListItem
-          onPress={() =>
-            clearWith(
-              clearCache,
-              t("home.settings.storage.music_cache_cleared"),
-            )
-          }
-          title={t("home.settings.storage.clear_music_cache")}
-          subtitle={t("home.settings.storage.music_cache_size", {
-            size: (musicCacheStats?.cacheSize ?? 0).bytesToReadable(),
-          })}
-        />
-      </ListGroup>
-      <ListGroup className='mt-4'>
-        <ListItem
-          textColor='red'
-          onPress={() =>
-            clearWith(
-              clearPermanentDownloads,
-              t("home.settings.storage.downloaded_songs_deleted"),
-            )
-          }
-          title={t("home.settings.storage.delete_all_downloaded_songs")}
-          subtitle={t("home.settings.storage.downloaded_songs_size", {
-            size: (musicCacheStats?.permanentSize ?? 0).bytesToReadable(),
-          })}
-        />
-      </ListGroup>
+      />
+      <RowSeparator />
+      <ActionRow
+        id='downloaded-songs'
+        title={t("home.settings.storage.delete_all_downloaded_songs")}
+        description={t("home.settings.storage.downloaded_songs_size", {
+          size: (musicCacheStats?.permanentSize ?? 0).bytesToReadable(),
+        })}
+        destructive
+        onPress={() =>
+          clearWith(
+            clearPermanentDownloads,
+            t("home.settings.storage.downloaded_songs_deleted"),
+          )
+        }
+      />
     </View>
   );
 };

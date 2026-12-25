@@ -161,6 +161,30 @@ describe("the choices of a select", () => {
     expect(labelOf(control, value, env())).toBe(text);
   });
 
+  // A library's name can be missing: not read yet, offline, or gone from the
+  // server. Its id is no name to show.
+  const LIBRARIES: SettingControl<unknown> = {
+    kind: "multiselect",
+    source: "libraries",
+  };
+  it.each<[string, string[], string]>([
+    ["a list by its names", ["lib-movies", "lib-shows"], "Movies, Shows"],
+    ["an empty list", [], "None"],
+    ["one choice without a name by its count", ["0f1e2d3c"], "1 selected"],
+    [
+      "a list with one name missing by its count",
+      ["lib-movies", "0f1e2d3c"],
+      "2 selected",
+    ],
+  ])("labels %s", (_label, value, text) => {
+    const libraries = [
+      { value: "lib-movies", label: "Movies" },
+      { value: "lib-shows", label: "Shows" },
+    ];
+
+    expect(labelOf(LIBRARIES, value, env({ libraries }))).toBe(text);
+  });
+
   // A language stored from another list of cultures, or sent by the plugin,
   // carries other fields than the server's: the old screens matched it by its
   // code, a quality by its key.

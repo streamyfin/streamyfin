@@ -152,6 +152,7 @@
         "subtitle_background_off": "Turn on Subtitle background to change this.",
         "lookahead_off": "Turn on look-ahead caching to change this.",
         "no_streamystats_url": "Enter your Streamystats server URL to change this.",
+        "hero_carousel_off": "Turn on Hero carousel to change this.",
         "needs_tvos_26": "Requires tvOS 26. Update your Apple TV to use it."
       },
       "units": {
@@ -207,7 +208,7 @@
         "hide_remote_session_button_hint": "Hide the remote-sessions button from the home header.",
         "show_home_backdrop": "Dynamic home backdrop",
         "show_hero_carousel": "Hero carousel",
-        "show_hero_carousel_hint": "Show the large swipeable carousel at the top of the home screen.",
+        "show_hero_carousel_hint": "A large swipeable row at the top of the home screen, filled from Continue watching, Next up and Recently added.",
         "show_series_poster_on_episode": "Show series poster on episodes",
         "theme_music": "Theme music",
         "display_size": "Display size",
@@ -215,8 +216,8 @@
         "display_size_default": "Default",
         "display_size_large": "Large",
         "display_size_extra_large": "Extra large",
-        "hero_sections": "Sections in the hero carousel",
-        "hero_media_types": "Media in the hero carousel"
+        "hero_sections": "Hide sections in the hero carousel",
+        "hero_media_types": "Hide media in the hero carousel"
       },
       "network": {
         "title": "Network",

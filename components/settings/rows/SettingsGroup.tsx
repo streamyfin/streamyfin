@@ -14,6 +14,9 @@ export const GroupFooter = ({ text }: { readonly text: string }) => (
   <RowText style={styles.footer}>{text}</RowText>
 );
 
+/** The line between two rows that one piece of a group draws together. */
+export const RowSeparator = () => <View style={styles.separator} />;
+
 /**
  * A card of rows, with a hairline between two rows. It takes no margin of its
  * own: the page spaces its groups, all alike (#1691).
@@ -34,7 +37,7 @@ export const SettingsGroup = ({
     <View style={styles.card}>
       {Children.toArray(children).map((child, index) => (
         <Fragment key={(child as { key?: string }).key ?? index}>
-          {index > 0 ? <View style={styles.separator} /> : null}
+          {index > 0 ? <RowSeparator /> : null}
           {child}
         </Fragment>
       ))}

@@ -401,6 +401,12 @@
       "title": "Network",
       "groups": [
         {
+          "id": "server",
+          "title": "Current server",
+          "description": null,
+          "settings": []
+        },
+        {
           "id": "headers",
           "title": null,
           "description": null,
@@ -510,7 +516,19 @@
       "title": "Storage and cache",
       "groups": [
         {
-          "id": "storage",
+          "id": "usage",
+          "title": null,
+          "description": null,
+          "settings": []
+        },
+        {
+          "id": "music",
+          "title": "Music cache",
+          "description": "Songs cached automatically during playback. Clearing them frees up space without touching your downloaded songs.",
+          "settings": []
+        },
+        {
+          "id": "cache",
           "title": null,
           "description": null,
           "settings": []
@@ -540,6 +558,12 @@
         {
           "id": "about",
           "title": null,
+          "description": null,
+          "settings": []
+        },
+        {
+          "id": "intro",
+          "title": "Intro",
           "description": null,
           "settings": []
         }
@@ -2091,7 +2115,7 @@
       "notDeclaredReason": null,
       "secret": false,
       "onlyLocked": null,
-      "title": "Media in the hero carousel",
+      "title": "Hide media in the hero carousel",
       "description": null,
       "page": "home",
       "group": "carousel",
@@ -2118,7 +2142,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "showHeroCarousel",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "account"
     },
@@ -2157,7 +2188,7 @@
       "notDeclaredReason": null,
       "secret": false,
       "onlyLocked": null,
-      "title": "Sections in the hero carousel",
+      "title": "Hide sections in the hero carousel",
       "description": null,
       "page": "home",
       "group": "carousel",
@@ -2188,7 +2219,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "showHeroCarousel",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "account"
     },
@@ -3977,7 +4015,7 @@
       "secret": false,
       "onlyLocked": null,
       "title": "Hero carousel",
-      "description": "Show the large swipeable carousel at the top of the home screen.",
+      "description": "A large swipeable row at the top of the home screen, filled from Continue watching, Next up and Recently added.",
       "page": "home",
       "group": "carousel",
       "platforms": {

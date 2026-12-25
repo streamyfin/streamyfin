@@ -83,6 +83,7 @@ const WAITS_ON: Partial<Record<SettingKey, string>> = {
   subtitleBackground: "home.settings.disabled_reasons.subtitle_background_off",
   audioLookaheadEnabled: "home.settings.disabled_reasons.lookahead_off",
   streamyStatsServerUrl: "home.settings.disabled_reasons.no_streamystats_url",
+  showHeroCarousel: "home.settings.disabled_reasons.hero_carousel_off",
 };
 
 /**
@@ -182,6 +183,7 @@ const referenceFor = <K extends SettingKey>(
 ): Settings[K] => {
   if (entry.secret) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
+  // A reset to the server's free default would seed it by another road.
   if (entry.plugin?.notDeclared || entry.plugin?.onlyLocked) return appDefault;
   const served = context.plugin?.[key];
   if (!served || served.locked) return appDefault;

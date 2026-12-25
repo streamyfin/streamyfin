@@ -18,6 +18,7 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `components/settings/sources.ts` | The choices a page builds at run time, for the selects that name a source |
 | `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
 | `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
+| `components/settings/PersonalizationPages.tsx`, `ConnectionPages.tsx`, `AdvancedPages.tsx` | The other pages, by section: the choices and the pieces each hands its page |
 
 ## Adding a setting
 
@@ -42,9 +43,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 6. **The plugin.** See the order below.
 
 A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far those are the pages of Video and audio and the video player page. Until every screen
-is drawn that way, a setting on another page also needs its row on the settings screens
-of the platforms it shows on.
+far that is every page but Integrations and Notifications, which keeps the plugin's own
+screen. Until every screen is drawn that way, a setting on another page also needs its
+row on the settings screens of the platforms it shows on, the TV's included.
 
 ## What fails when a step is missing
 

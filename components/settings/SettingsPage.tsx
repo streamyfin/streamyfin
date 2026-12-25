@@ -60,21 +60,23 @@ const NO_PROFILE_WRITER: SettingRowEnv["updateMediaSettings"] = () => {
 };
 
 /** A piece that draws its own group, which the page does not put in a second card. */
-const OWN_GROUP: ReadonlySet<string> = new Set<CustomControl>([
-  "remotePlaybackQuality",
-  "castReceiver",
-]);
+const OWN_GROUP: ReadonlySet<CustomControl | KeylessRowId> = new Set<
+  CustomControl | KeylessRowId
+>(["remotePlaybackQuality", "castReceiver", "custom-headers", "local-network"]);
 
-const drawsOwnGroup = (row: string): boolean => {
-  const custom = customOf(row);
-  return custom !== null && OWN_GROUP.has(custom);
-};
+/** The piece a row is drawn by: its custom control, or the row itself. */
+const pieceNameOf = (row: string): CustomControl | KeylessRowId =>
+  customOf(row) ?? (row as KeylessRowId);
+
+const drawsOwnGroup = (row: string): boolean => OWN_GROUP.has(pieceNameOf(row));
 
 type Pieces = Partial<Record<KeylessRowId | CustomControl, ReactNode>>;
 
 interface PageProps {
   readonly page: PageId;
   readonly sources?: OptionSources;
+  /** Rows whose choices are still on their way: closed until they come. */
+  readonly loading?: SettingRowEnv["loading"];
   readonly pieces?: Pieces;
 }
 
@@ -132,6 +134,7 @@ export const SettingsPage = (props: PageProps) =>
 const PageBody = ({
   page,
   sources: given,
+  loading,
   pieces,
   profile,
 }: PageProps & { readonly profile: Profile }) => {
@@ -144,9 +147,9 @@ const PageBody = ({
       syncPlay,
       serverVersion: profile.serverVersion,
       updateMediaSettings: profile.updateMediaSettings,
-      loading: profile.loading,
+      loading: new Set([...(loading ?? []), ...(profile.loading ?? [])]),
     }),
-    [syncPlay, profile],
+    [syncPlay, loading, profile],
   );
   const sources = useMemo(
     () => ({ ...given, ...profile.sources }),
@@ -191,9 +194,7 @@ const PageBody = ({
         rows.every(drawsOwnGroup) ? (
           <Fragment key={group.id}>
             {rows.map((row) => (
-              <Fragment key={row}>
-                {pieceOf(customOf(row) as CustomControl)}
-              </Fragment>
+              <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
             ))}
           </Fragment>
         ) : (
@@ -205,12 +206,9 @@ const PageBody = ({
           >
             {rows.map((row) => {
               const key = settingRowKey(row);
-              const custom = customOf(row);
-              if (key === null || custom !== null) {
+              if (key === null || customOf(row) !== null) {
                 return (
-                  <Fragment key={row}>
-                    {pieceOf(custom ?? (row as KeylessRowId))}
-                  </Fragment>
+                  <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
                 );
               }
               return (
