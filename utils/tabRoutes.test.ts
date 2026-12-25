@@ -104,12 +104,23 @@ describe("tab routes", () => {
       ["/watchlists", "watchlists/index"],
       ["/sessions", "sessions/index"],
       ["/settings", "settings"],
-      ["/settings/logs/page", "settings/logs/page"],
+      ["/settings/logs", "settings/logs/index"],
       ["/companion-login", "companion-login"],
     ]) {
       expect(landing(pathname, IN("(home)"))).toEqual({
         tab: "(more)",
         screen,
+      });
+    }
+  });
+
+  // The library page exists in the Library tab only: a video playlist opened
+  // there from Search switched tabs, and back landed on the library list.
+  test("a video playlist opens in the tab it was opened from", () => {
+    for (const tab of ["(home)", "(libraries)", "(search)", "(more)"]) {
+      expect(landing("/playlist/1", IN(tab))).toEqual({
+        tab,
+        screen: "playlist/[libraryId]",
       });
     }
   });

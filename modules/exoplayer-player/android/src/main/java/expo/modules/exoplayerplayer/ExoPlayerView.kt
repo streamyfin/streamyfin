@@ -5,7 +5,6 @@ package expo.modules.exoplayerplayer
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -39,6 +38,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.datasource.DefaultDataSource
 import java.io.IOException
+import kotlin.math.roundToInt
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
@@ -78,18 +78,17 @@ data class VideoLoadConfig(
  * CaptionStyleCompat. PiP methods are no-ops (TV doesn't use PiP).
  */
 class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+    // React Native does not lay out a native view again when one of its children
+    // calls requestLayout(). Without this, the size updateVideoSurfaceLayout()
+    // sets once the video size is known is never applied: the surface keeps the
+    // full view size and wide films are stretched to it.
+    // A getter, not a stored value: requestLayout() already runs while the
+    // superclass constructor does, before this class's fields are initialised.
+    override val shouldUseAndroidLayout: Boolean get() = true
 
     companion object {
         private const val TAG = "ExoPlayerView"
         private const val PROGRESS_INTERVAL_MS = 1000L
-        // Prefix stamped into Format.id of side-loaded subtitle tracks so
-        // getSubtitleTracks() can tell them from in-container tracks and
-        // report the source URL the JS resolver matches against (mirrors
-        // mpv's external / external-filename track-list fields). A bare URL
-        // isn't a safe discriminator: some extractors set their own
-        // Format.id on embedded tracks. Format.id is the only field that
-        // survives from SubtitleConfiguration into the track list.
-        private const val SIDELOAD_ID_PREFIX = "sideload:"
 
         // Excludes the platform's DTS decoders from the MediaCodec decode
         // path for the DTS formats FFmpeg decodes, handing them to the FFmpeg
@@ -177,13 +176,6 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     private var currentLoop: Boolean = false
     private var pendingConfig: VideoLoadConfig? = null
     private var tracksReadyFired: Boolean = false
-
-    // Resume position handed to setMediaSource() on load. seekTo() uses it to
-    // drop the redundant re-seek the JS layer fires once tracks are ready
-    // (direct-player seeks to the same resume position). ExoPlayer re-buffers
-    // on every seek — even a no-op to the current position — so without this
-    // the start stutters.
-    private var loadStartPositionMs: Long = 0L
 
     // Side-loaded subtitle configurations accumulated across loadVideo and
     // addSubtitleFile. Media3 doesn't expose the live SubtitleConfiguration
@@ -639,8 +631,6 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             if (sp > 0) (sp * 1000).toLong() else C.TIME_UNSET
         } ?: C.TIME_UNSET
 
-        loadStartPositionMs = if (startMs != C.TIME_UNSET) startMs else 0L
-
         p.setMediaSource(mediaSource, startMs)
         p.prepare()
 
@@ -653,45 +643,14 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     private fun buildMediaItem(config: VideoLoadConfig): MediaItem {
-        val builder = MediaItem.Builder().setUri(config.url)
-
-        // External subtitles: add as side-loaded SubtitleConfigurations.
-        // MIME-type sniffed from the file extension. The URL is stamped into
-        // the config's id so it reaches Format.id in the track list — the
-        // JS resolver matches external subs by that URL (mpv's
+        // The URL stamped into each file's id reaches Format.id in the track
+        // list: the JS resolver matches external subs by that URL (mpv's
         // external-filename equivalent).
-        val subs = config.externalSubtitles
-        if (!subs.isNullOrEmpty()) {
-            val subtitleConfigs = subs.mapNotNull { subUrl ->
-                val mime = mimeTypeForSubtitleUrl(subUrl) ?: return@mapNotNull null
-                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setMimeType(mime)
-                    .setId(SIDELOAD_ID_PREFIX + subUrl)
-                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                    .build()
-            }
-            if (subtitleConfigs.isNotEmpty()) {
-                sideLoadedSubs = subtitleConfigs
-                builder.setSubtitleConfigurations(subtitleConfigs)
-            } else {
-                sideLoadedSubs = emptyList()
-            }
-        } else {
-            sideLoadedSubs = emptyList()
-        }
-
-        return builder.build()
-    }
-
-    private fun mimeTypeForSubtitleUrl(url: String): String? {
-        val lower = url.substringBeforeLast('?').lowercase()
-        return when {
-            lower.endsWith(".vtt") || lower.endsWith(".webvtt") -> "text/vtt"
-            lower.endsWith(".srt") -> "application/x-subrip"
-            lower.endsWith(".ssa") || lower.endsWith(".ass") -> "text/x-ssa"
-            lower.endsWith(".ttml") || lower.endsWith(".xml") -> "application/ttml+xml"
-            else -> null
-        }
+        sideLoadedSubs = config.externalSubtitles.orEmpty().mapNotNull { sidecarSubtitle(it) }
+        return MediaItem.Builder()
+            .setUri(config.url)
+            .setSubtitleConfigurations(sideLoadedSubs)
+            .build()
     }
 
     // MARK: - Playback Controls
@@ -712,7 +671,6 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         tracksReadyFired = false
         currentUrl = null
         currentLoop = false
-        loadStartPositionMs = 0L
         sideLoadedSubs = emptyList()
         subtitleTrackList = emptyList()
         audioTrackList = emptyList()
@@ -724,17 +682,7 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     fun seekTo(positionSec: Double) {
-        val targetMs = (positionSec * 1000).toLong()
-        // Drop the redundant initial seek that mirrors the resume position we
-        // already applied via setMediaSource() — see loadInternal. Only the
-        // first seek after load is eligible, so a genuine seek to ~the start
-        // later on still works.
-        if (loadStartPositionMs > 0 && Math.abs(targetMs - loadStartPositionMs) < 1000L) {
-            loadStartPositionMs = 0L
-            return
-        }
-        loadStartPositionMs = 0L
-        player?.seekTo(targetMs)
+        player?.seekTo((positionSec * 1000).toLong())
     }
 
     fun seekBy(offsetSec: Double) {
@@ -857,9 +805,7 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         // Only disable text when JS asked for no subtitle (id 0) or passed an
         // explicit id. When initialSubtitleId is absent the JS layer defers
         // selection to onTracksReady (it resolves by URL identity via
-        // getSubtitleTracks) — disabling here would kill Media3's auto-pick of
-        // the SELECTION_FLAG_DEFAULT sidecar before that resolves, and the
-        // notFound fallback would leave subtitles off entirely.
+        // getSubtitleTracks), and no file plays before that.
         if (cfg.initialSubtitleId != null) {
             if (cfg.initialSubtitleId <= 0) {
                 disableSubtitles()
@@ -879,7 +825,10 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             val map = mutableMapOf<String, Any>(
                 "id" to entry.id,
                 "title" to (entry.format.label ?: ""),
-                "lang" to (entry.format.language ?: "")
+                "lang" to (entry.format.language ?: ""),
+                // Media3 turns every text and image track into cues and
+                // moves the MIME type of the track in the file to codecs.
+                "codec" to (entry.format.codecs ?: entry.format.sampleMimeType ?: ""),
             )
             // Mirror mpv's external / external-filename fields for side-loaded
             // tracks (stamped into Format.id at build time — see
@@ -948,18 +897,13 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     fun addSubtitleFile(url: String, select: Boolean) {
         val p = player ?: return
         val sourceFactory = mediaSourceFactory ?: return
-        val mime = mimeTypeForSubtitleUrl(url) ?: return
         val currentMediaItem = p.currentMediaItem ?: return
-        val newSubConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
-            .setMimeType(mime)
-            .setId(SIDELOAD_ID_PREFIX + url)
-            .setSelectionFlags(if (select) C.SELECTION_FLAG_DEFAULT else 0)
-            .build()
+        val newSubConfig = sidecarSubtitle(url, select) ?: return
 
         // Rebuild with the full accumulated list so previously loaded
         // side-loaded subs (from VideoLoadConfig.externalSubtitles or
         // earlier addSubtitleFile calls) survive.
-        val combined = sideLoadedSubs + newSubConfig
+        val combined = sideLoadedSubs.withAdded(newSubConfig)
         sideLoadedSubs = combined
 
         val rebuilt = currentMediaItem.buildUpon()
@@ -1220,6 +1164,8 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         // the platform compositor has anything to override — the failure that
         // originally pushed this view onto TextureView. CENTER gravity keeps
         // letterbox/pillarbox bands showing this view's black background.
+        // Rounded, not truncated: 1920 / 2.4f is 799.99994, and a 799 px surface
+        // makes the scaler resample all 800 lines of the film.
         val surfaceWidth: Int
         val surfaceHeight: Int
 
@@ -1227,19 +1173,19 @@ class ExoPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             // Zoom: fill the constraining dimension, crop the overflow.
             if (aspectRatio > viewAspectRatio) {
                 surfaceHeight = viewHeight
-                surfaceWidth = (viewHeight * aspectRatio).toInt()
+                surfaceWidth = (viewHeight * aspectRatio).roundToInt()
             } else {
                 surfaceWidth = viewWidth
-                surfaceHeight = (viewWidth / aspectRatio).toInt()
+                surfaceHeight = (viewWidth / aspectRatio).roundToInt()
             }
         } else {
             // Fit: match the constraining dimension, letterbox the rest.
             if (aspectRatio > viewAspectRatio) {
                 surfaceWidth = viewWidth
-                surfaceHeight = (viewWidth / aspectRatio).toInt()
+                surfaceHeight = (viewWidth / aspectRatio).roundToInt()
             } else {
                 surfaceHeight = viewHeight
-                surfaceWidth = (viewHeight * aspectRatio).toInt()
+                surfaceWidth = (viewHeight * aspectRatio).roundToInt()
             }
         }
 
