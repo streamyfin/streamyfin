@@ -82,7 +82,7 @@ interface Start {
 }
 const starts = new Map<string, Start>();
 
-function cancelStarts(matches: (start: Start) => boolean): void {
+export function cancelStarts(matches: (start: Start) => boolean): void {
   for (const [itemId, start] of starts) {
     if (!matches(start)) continue;
     start.cancelled = true;
@@ -260,9 +260,9 @@ export async function requestDownload(
       return { outcome: "cancelled" };
     }
 
+    const isPaused = isQueuePaused();
     // Signed out meanwhile: the title waits for its account, without its address nor its token.
     const hasLeft = context.signal?.aborted;
-    const isPaused = isQueuePaused();
     const isNewRequest = !isRequestSaved(request.id);
     try {
       putRequest(request);
@@ -295,8 +295,8 @@ export async function requestDownload(
     // Only now: they can be of another account, which would lose them for a title never saved.
     cancelEach(others);
     input.onSaved?.();
-    return isPaused ? { outcome: "paused" } : await giveToNative(id, context);
     if (hasLeft) return { outcome: "left" };
+    return isPaused ? { outcome: "paused" } : await giveToNative(id, context);
   } catch (error) {
     if (start?.cancelled) return { outcome: "cancelled" };
     logAndCaptureError("Failed to start download", error, {

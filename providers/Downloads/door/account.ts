@@ -1,16 +1,17 @@
 import { Platform } from "react-native";
 import { LEGACY_PENDING_DOWNLOADS_KEY } from "@/constants/Downloads";
 import BackgroundDownloader from "@/modules/background-downloader";
+import { isUrlForBaseUrl } from "@/utils/customHeaders";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { getPreviousServers } from "@/utils/secureCredentials";
 import { isFinished } from "../store/downloadedItem";
 import { listRecords, putRecord, putRequest } from "../store/store";
-import type { DownloadRecord, DownloadRequest } from "../store/types";
+import type { DownloadRequest } from "../store/types";
 import { isOnServer, serverAddress, withoutToken } from "./address";
 import { carryOverPending } from "./carryPending";
 import { type DoorContext, requestsOf } from "./context";
-import { cancelEach } from "./door";
+import { cancelEach, cancelStarts } from "./door";
 import {
   isInQueue,
   leaveNative,
@@ -113,14 +114,19 @@ export function cancelForServer(serverUrl: string): void {
   if (Platform.isTV) return;
   // One saved under a longer address, or reached on the same local one, keeps its titles.
   const others = getPreviousServers()
-    .filter(({ address }) => address !== serverUrl)
-    .map(({ address }) => serverAddress(address));
-  const isThere = (record: DownloadRecord) =>
-    requestsOf(record).some(
-      ({ serverUrl: address }) =>
-        address && !others.includes(address) && isOnServer(address, serverUrl),
-    );
+    .map(({ address }) => serverAddress(address))
+    .filter((other) => !isUrlForBaseUrl(serverUrl, other));
+  const isThere = ({
+    serverUrl: address,
+  }: Pick<DownloadRequest, "serverUrl">) =>
+    !!address &&
+    isOnServer(address, serverUrl) &&
+    !others.some((other) => isUrlForBaseUrl(address, other));
+  // Those still being prepared have no record yet.
+  cancelStarts(isThere);
   cancelEach(
-    listRecords().filter((record) => isThere(record) && !isFinished(record)),
+    listRecords().filter(
+      (record) => !isFinished(record) && requestsOf(record).some(isThere),
+    ),
   );
 }

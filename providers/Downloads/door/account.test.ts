@@ -675,6 +675,23 @@ describe("removing a server from the list", () => {
     expect(getRecord("second.src")).toBeDefined();
   });
 
+  // Carried over with nobody signed in: all that says its server is the address of its file.
+  test("leaves those of a longer address, told by the address of a file", () => {
+    addServerToList(SERVER);
+    addServerToList(`${SERVER}/second`);
+    given("queued");
+    given("queued", { itemId: "second" });
+    for (const id of ["film", "second"]) {
+      askedBy(id, { serverUrl: `${SERVER}/second/Items/${id}/Download` });
+    }
+
+    cancelForServer(SERVER);
+    expect(getRecord(ID)).toBeDefined();
+
+    cancelForServer(`${SERVER}/second`);
+    expect(getRecord(ID)).toBeUndefined();
+  });
+
   test("goes on when one title cannot be removed", () => {
     given("paused");
     given("paused", { itemId: "second" });

@@ -34,6 +34,7 @@ import {
   resetStoreCache,
 } from "../store/store";
 import { detachRequest } from "../store/wants";
+import { cancelForServer } from "./account";
 import {
   cancelDownload,
   cancelItem,
@@ -393,7 +394,6 @@ describe("asking for a title", () => {
     expect(nativeDownloads.calls()).toEqual([]);
   });
 
-  // The name is made of the item and the version: native not having the title at the next opening,
   // The files of the first start were still being written: the item stayed refused until they were,
   // to the next account as to the same one back.
   test.each([
@@ -428,6 +428,7 @@ describe("asking for a title", () => {
     },
   );
 
+  // The name is made of the item and the version: native not having the title at the next opening,
   // the old file would be taken for the new download.
   test("deletes a video that no title claims before it takes its name", async () => {
     fakeFiles.add(`${DOCUMENTS}/film.src.mkv`);
@@ -439,6 +440,19 @@ describe("asking for a title", () => {
     await requestDownload(input(), context);
     expect(left).toEqual([]);
     expect(enqueued()).toHaveLength(1);
+  });
+
+  // It has no record yet, which is all the removal looked at.
+  test("saves nothing for a server removed meanwhile", async () => {
+    mockAssets.mockImplementation(async ({ mediaSource }) => {
+      cancelForServer(SERVER);
+      return { updatedMediaSource: mediaSource };
+    });
+    expect(await requestDownload(input(), context)).toEqual({
+      outcome: "cancelled",
+    });
+    expect(listRecords()).toEqual([]);
+    expect(nativeDownloads.calls()).toEqual([]);
   });
 });
 
@@ -517,20 +531,6 @@ describe("asking for a title another account left in line", () => {
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
-  test("starts nothing when it is finished: it is here for everybody", async () => {
-    given("done");
-    putRequest(request("film", { userId: "user-2" }));
-    expect(await requestDownload(input(), context)).toEqual({
-      outcome: "already",
-    });
-    expect(nativeDownloads.calls()).toEqual([]);
-  });
-});
-
-describe("cancelling a title", () => {
-  test.each([
-    ["queued", undefined, ["cancelQueuedDownload", urlOf("film")]],
-    ["running", 7, ["cancelDownload", 7]],
   test("in another version leaves it when that one cannot be saved", async () => {
     leftBy({ userId: "user-2" });
     const { freeSpace } = fillDisk();
@@ -545,6 +545,20 @@ describe("cancelling a title", () => {
     expect(fakeFiles.remaining()).toEqual([`${DOCUMENTS}/film.src.mkv.part`]);
   });
 
+  test("starts nothing when it is finished: it is here for everybody", async () => {
+    given("done");
+    putRequest(request("film", { userId: "user-2" }));
+    expect(await requestDownload(input(), context)).toEqual({
+      outcome: "already",
+    });
+    expect(nativeDownloads.calls()).toEqual([]);
+  });
+});
+
+describe("cancelling a title", () => {
+  test.each([
+    ["queued", undefined, ["cancelQueuedDownload", urlOf("film")]],
+    ["running", 7, ["cancelDownload", 7]],
     ["waiting", 7, ["cancelDownload", 7]],
     // Restored by a relaunch: native has it, under no task.
     ["waiting", undefined, ["cancelQueuedDownload", urlOf("film")]],
