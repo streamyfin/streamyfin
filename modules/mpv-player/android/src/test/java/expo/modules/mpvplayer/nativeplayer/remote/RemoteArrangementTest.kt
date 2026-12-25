@@ -6,8 +6,10 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot.BOTTOM_ROW
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot.HEADER
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot.TITLES
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot.TRANSPORT
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Where each layout puts the six slots of the remote screen (design §3.1, §3.2), and the transport's sizes.
@@ -48,6 +50,44 @@ class RemoteArrangementTest {
             val placed = a.topBar + listOfNotNull(a.beside) + a.column + a.bottom
             assertEquals("$layout", RemoteSlot.entries.sorted(), placed.sorted())
         }
+    }
+
+    // The pause and skip buttons stand a little further from the bar's times above them and the TV's row below
+    // them than the other slots from each other (Gauvain, 09/12, on an iPhone held sideways with an episode image).
+    @Test
+    fun theTransportStandsFurtherFromItsNeighbours() {
+        val wider = PlayerConstants.REMOTE_TRANSPORT_SLOT_GAP_DP
+        val common = PlayerConstants.REMOTE_SLOT_GAP_DP
+        assertTrue(wider > common)
+        RemoteLayout.entries.forEach { layout ->
+            val a = RemoteArrangement.of(layout)
+            assertEquals("$layout first", 0.0, a.gapAbove(0), 0.0)
+            for (i in 1 until a.column.size) {
+                val besideTransport = a.column[i] == TRANSPORT || a.column[i - 1] == TRANSPORT
+                assertEquals("$layout ${a.column[i]}", if (besideTransport) wider else common, a.gapAbove(i), 0.0)
+            }
+        }
+    }
+
+    // Couched on a 360dp phone held sideways (800 x 360), the column beside the image has 268 of room; a title on two
+    // lines made its slots 229.3 tall, 269.3 with the gaps of 16 and 24, and it scrolled by 1.3 (10/12). The fixed gaps
+    // now give way, all by the same share, before the column scrolls, and no slot shrinks; with room, or before the
+    // slots are measured, they keep the design's sizes; never below zero, past which the column scrolls as before.
+    @Test
+    fun theColumnsGapsGiveWayBeforeItScrolls() {
+        RemoteLayout.entries.forEach { layout ->
+            val a = RemoteArrangement.of(layout)
+            val design = a.column.indices.map { a.gapAbove(it) }
+            assertEquals("$layout room", design, a.fittingGaps(1000.0, 200.0))
+            assertEquals("$layout unmeasured", design, a.fittingGaps(268.0, 0.0))
+            assertEquals("$layout floor", design.map { 0.0 }, a.fittingGaps(268.0, 300.0))
+        }
+        val couched = RemoteArrangement.of(RemoteLayout.LANDSCAPE)
+        val slots = 269.3 - 40.0
+        val gaps = couched.fittingGaps(268.0, slots)
+        assertEquals(268.0, slots + gaps.sum(), 1e-9)
+        val share = (268.0 - slots) / 40.0
+        gaps.forEachIndexed { i, gap -> assertEquals("couched gap $i", couched.gapAbove(i) * share, gap, 1e-9) }
     }
 
     // The column's free height, when the screen is taller than its slots: upright it splits above and below the

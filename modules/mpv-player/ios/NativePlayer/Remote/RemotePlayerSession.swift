@@ -63,9 +63,11 @@ final class RemotePlayerSession: PresentedPlayer {
 	private let presenterProvider: () -> UIViewController?
 	private var viewController: RemotePlayerViewController?
 	private var closed = false
+	private var failureMarks = RemoteFailureMarks()
 	private var unfollowPlayback: (() -> Void)?
 	private var unfollowVolume: (() -> Void)?
 	private var volumeWatch: VolumeWatch?
+	private var openedSheet = false
 
 	init(
 		playback: RemotePlayback = .shared,
@@ -81,7 +83,12 @@ final class RemotePlayerSession: PresentedPlayer {
 		self.onTornDown = onTornDown
 		self.presenterProvider = presenterProvider
 
-		viewModel.emit = { name, body in emit(name, markRemote(body)) }
+		viewModel.emit = { [weak self] name, body in
+			// JS's failure for this error carries the mark back: a late one stays away.
+			var marked = body
+			if name == "onError", let self { marked["failureMark"] = self.failureMarks.current }
+			emit(name, markRemote(marked))
+		}
 		viewModel.onDismissRequested = { [weak self] reason in
 			self?.dismiss(reason: reason)
 		}
@@ -104,6 +111,17 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.apply(config: config.toPresentConfig())
 		// The TV button says the session's state to VoiceOver; willTeardown stops following it.
 		viewModel.followCast()
+		#if !targetEnvironment(macCatalyst)
+		// It opens the Cast sheet over the screen, for Stop and the volume; Continue here is Play here, and Remote
+		// is this screen already.
+		viewModel.onOutputSheetRequested = { [weak self, weak viewModel] anchor in
+			guard let viewModel else { return }
+			self?.openedSheet = true
+			let sheet = OutputPickerPresenter.shared
+			sheet.strings = OutputPickerStrings(viewModel.outputPickerStrings)
+			sheet.present(anchor: anchor, playingHere: nil, onPlayHere: self?.playsHere()) {}
+		}
+		#endif
 		if let tint = config.tint { updateTint(tint) }
 		screen.targetName = config.targetName
 		screen.reduced = config.reduced
@@ -152,13 +170,15 @@ final class RemotePlayerSession: PresentedPlayer {
 		unfollowVolume = RemoteTargetHub.shared.addListener(watch)
 	}
 
-	// The holder publishes on the main thread. The film over with nothing after it, or the connection over: the
-	// screen closes, an end of playback reported first as the local player does.
+	// The holder publishes on the main thread. The film over with nothing after it, a stop from the TV, or the
+	// connection over: the screen closes, an end of playback reported first as the local player does.
 	private func follow(_ snapshot: RemotePlaybackSnapshot) {
 		guard !closed else { return }
 		// A failure goes once the TV loads or plays again.
 		let clears = RemoteScreenModel.failureClears(from: screen.snapshot.phase, to: snapshot.phase)
-		screen.sawPlayback = RemoteScreenModel.sawPlayback(before: screen.sawPlayback, phase: snapshot.phase)
+		screen.sawPlayback = RemoteScreenModel.sawPlayback(
+			before: screen.sawPlayback, itemId: viewModel.metadata?.itemId, snapshot: snapshot, reduced: screen.reduced
+		)
 		screen.snapshot = snapshot
 		if clears { clearFailure() }
 		guard let close = screen.model.closes else { return }
@@ -168,6 +188,8 @@ final class RemotePlayerSession: PresentedPlayer {
 			dismiss(reason: .playbackEnded)
 		case .remoteEnded:
 			dismiss(reason: .remoteEnded)
+		case .remoteStopped:
+			dismiss(reason: .remoteStopped)
 		}
 	}
 
@@ -183,6 +205,9 @@ final class RemotePlayerSession: PresentedPlayer {
 		viewModel.apply(config: config.toPresentConfig())
 		screen.targetName = config.targetName
 		screen.reduced = config.reduced
+		#if !targetEnvironment(macCatalyst)
+		if openedSheet { OutputPickerPresenter.shared.replacePlayHere(playsHere()) }
+		#endif
 		screen.colors = RemoteColors.of(top: config.tint?.top, bottom: config.tint?.bottom, accent: config.tint?.accent)
 		// Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
 		// already (JS followed it through its list) ends this screen.
@@ -201,7 +226,13 @@ final class RemotePlayerSession: PresentedPlayer {
 			clearFailure()
 			return
 		}
+		guard failureMarks.accepts(failure.mark) else { return }
 		screen.failure = RemoteFailure(message: failure.message, canPlayHere: failure.canPlayHere)
+	}
+
+	// The reduced player holds no play to go on with: no Continue here in its sheet, as no Play here.
+	private func playsHere() -> (() -> Void)? {
+		screen.reduced ? nil : { [weak self] in self?.playHere() }
 	}
 
 	// Play here: JS plays on the phone from the TV's position, and closes this screen first.
@@ -216,8 +247,9 @@ final class RemotePlayerSession: PresentedPlayer {
 		emit("onNextEpisodeRequested", markRemote(["reason": "nextUp", "positionSec": viewModel.position]))
 	}
 
-	// Both failures go: the one JS said, and the engine's own error.
+	// Both failures go: the one JS said, and the engine's own error. JS's word of an error from before is late now.
 	private func clearFailure() {
+		failureMarks.cleared()
 		screen.failure = nil
 		viewModel.errorMessage = nil
 	}
@@ -268,6 +300,10 @@ final class RemotePlayerSession: PresentedPlayer {
 		playback.detachScreen(viewModel)
 		viewModel.engine = nil
 		viewController = nil
+		#if !targetEnvironment(macCatalyst)
+		// A sheet the TV button opened goes down with the screen, which UIKit does not report.
+		if openedSheet { OutputPickerPresenter.shared.releaseRemoteScreenSheet() }
+		#endif
 		onTornDown()
 	}
 }

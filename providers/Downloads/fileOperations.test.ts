@@ -29,7 +29,6 @@ const SUBTITLE_3 = `${DOCUMENTS}/show_s01e01_subtitle_3.subrip`;
 const TRICKPLAY = `${DOCUMENTS}/show_s01e01_trickplay`;
 const SIDECARS = [SUBTITLE_2, SUBTITLE_3, TRICKPLAY, `${TRICKPLAY}/0.jpg`];
 
-// generateFilename turns this into "show_s01e01", the stem of every name above.
 const episode = {
   Id: "item-1",
   Name: "Neverland",
@@ -163,9 +162,9 @@ describe("deletePendingDownloadFiles", () => {
 
   it("cleans up after a start that failed before the record was saved", () => {
     fakeFiles.add(...SIDECARS);
-    const { itemId, item, mediaSource } = makeRecord();
+    const { itemId, mediaSource, videoFileName } = makeRecord();
 
-    deletePendingDownloadFiles({ itemId, item, mediaSource });
+    deletePendingDownloadFiles({ itemId, mediaSource, videoFileName });
 
     expect(fakeFiles.remaining()).toEqual([]);
   });
@@ -199,7 +198,7 @@ describe("deletePendingDownloadFiles", () => {
     });
   });
 
-  // The names come from the item, never from a stored DeliveryUrl, so nothing the server puts
+  // The names come from the video's, never from a stored DeliveryUrl, so nothing the server puts
   // in one can steer the cleanup to another file.
   describe("only removes files the app wrote", () => {
     it.each([
@@ -233,65 +232,32 @@ describe("deletePendingDownloadFiles", () => {
       expect(fakeFiles.deleted()).toEqual([]);
     });
 
-    // For item types other than Movie and Episode the file name is the Jellyfin item id, and
-    // the subtitle extension is the stream's codec: both are the server's to choose. The writer
+    // The subtitle extension is the stream's codec, which is the server's to choose. The writer
     // strips what is not safe in a file name, and the cleanup has to land on the name it wrote.
-    it.each([
-      [
-        "an item id with a parent-directory prefix",
-        "../../Library/x",
-        "srt",
-        "______Library_x_subtitle_2.srt",
-        "______Library_x_trickplay",
-      ],
-      [
-        "an item id with a nested path",
-        "sub/dir",
-        "srt",
-        "sub_dir_subtitle_2.srt",
-        "sub_dir_trickplay",
-      ],
-      [
-        "a codec with a path in it",
-        "item-9",
-        "srt/../../../Library/x",
-        "item-9_subtitle_2.srt__________Library_x",
-        "item-9_trickplay",
-      ],
-    ])(
-      "removes the sidecars written for %s, and nothing the raw value points at",
-      (_label, id, codec, subtitle, trickplay) => {
-        const written = [
-          `${DOCUMENTS}/${subtitle}`,
-          `${DOCUMENTS}/${trickplay}`,
-        ];
-        fakeFiles.add(
-          ...written,
-          `${DOCUMENTS}/../../Library/x_trickplay`,
-          `${DOCUMENTS}/sub/dir_trickplay`,
-          `${DOCUMENTS}/item-9_subtitle_2.srt/../../../Library/x`,
-        );
+    it("removes the subtitle written for a codec with a path in it, and nothing that path points at", () => {
+      const written = `${DOCUMENTS}/show_s01e01_subtitle_2.srt__________Library_x`;
+      fakeFiles.add(
+        written,
+        `${DOCUMENTS}/show_s01e01_subtitle_2.srt/../../../Library/x`,
+      );
 
-        deletePendingDownloadFiles(
-          makeRecord({
-            videoFileName: "plain.mp4",
-            item: { Id: id, Type: "Video" },
-            mediaSource: {
-              MediaStreams: [
-                {
-                  Type: "Subtitle",
-                  DeliveryMethod: "External",
-                  Index: 2,
-                  Codec: codec,
-                },
-              ],
-            },
-          }),
-        );
+      deletePendingDownloadFiles(
+        makeRecord({
+          mediaSource: {
+            MediaStreams: [
+              {
+                Type: "Subtitle",
+                DeliveryMethod: "External",
+                Index: 2,
+                Codec: "srt/../../../Library/x",
+              },
+            ],
+          },
+        }),
+      );
 
-        expect(fakeFiles.deleted()).toEqual(written);
-      },
-    );
+      expect(fakeFiles.deleted()).toEqual([written]);
+    });
 
     it.each([
       ["a parent-directory prefix", "../../Library/secret.mp4"],
@@ -305,6 +271,9 @@ describe("deletePendingDownloadFiles", () => {
         `${DOCUMENTS}/sub/dir.mp4`,
         `${DOCUMENTS}/..`,
         `${DOCUMENTS}/.part`,
+        `${DOCUMENTS}/_trickplay`,
+        `${DOCUMENTS}/../../Library/secret_trickplay`,
+        `${DOCUMENTS}/sub/dir_trickplay`,
       );
 
       deletePendingDownloadFiles(makeRecord({ videoFileName }));
@@ -313,9 +282,9 @@ describe("deletePendingDownloadFiles", () => {
     });
   });
 
-  // generateFilename maps different items to the same name (movies of one title and year,
-  // episodes of series that normalise alike), so a cancelled download can share every file name
-  // with another one.
+  // An older version named a download after its title, which is the same for movies of one title
+  // and year or for episodes without a number: a cancelled one it started can share every file
+  // name with another one.
   describe("leaves files that belong to another download alone", () => {
     const everyFile = [VIDEO, `${VIDEO}.part`, ...SIDECARS];
     const sameNames = { ...episode, Id: "item-2" };
@@ -429,6 +398,26 @@ describe("deleteAllAssociatedFiles", () => {
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
+  // The title can have changed on the server since, and the names above were made from it.
+  it("finds every file of a renamed item", () => {
+    fakeFiles.add(VIDEO, ...SIDECARS);
+
+    deleteAllAssociatedFiles(
+      makeDownloaded({ item: { ...episode, SeriesName: "Renamed" } }),
+    );
+
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  // A download saved before videoFileName existed only carries the path.
+  it("finds the other files of a download that only stored its path", () => {
+    fakeFiles.add(VIDEO, ...SIDECARS);
+
+    deleteAllAssociatedFiles(makeDownloaded({ videoFileName: undefined }));
+
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
   // deleteFileByType deletes the files before it takes the item out of the database.
   it("is not held back by the item's own database entry", () => {
     fakeFiles.add(VIDEO, ...SIDECARS);
@@ -463,6 +452,39 @@ describe("deleteAllAssociatedFiles", () => {
       deleteAllAssociatedFiles(makeDownloaded());
 
       expect(fakeFiles.deleted()).toEqual([]);
+    },
+  );
+
+  // The database relabels an original file's embedded subtitles Embed, the text ones a download
+  // made before then had fetched as files included: their files are still the download's.
+  it.each([
+    ["an older", "show_s01e01"],
+    ["a new", "item-1.source-1"],
+  ])(
+    "removes the file of a subtitle the database relabelled embedded, for %s download",
+    (_label, stem) => {
+      const video = `${DOCUMENTS}/${stem}.mp4`;
+      fakeFiles.add(video, `${DOCUMENTS}/${stem}_subtitle_2.subrip`);
+
+      deleteAllAssociatedFiles(
+        makeDownloaded({
+          videoFilePath: video,
+          videoFileName: `${stem}.mp4`,
+          mediaSource: {
+            MediaStreams: [
+              {
+                Type: "Subtitle",
+                DeliveryMethod: "Embed",
+                Index: 2,
+                Codec: "subrip",
+                IsExternal: false,
+              },
+            ],
+          },
+        }),
+      );
+
+      expect(fakeFiles.remaining()).toEqual([]);
     },
   );
 });

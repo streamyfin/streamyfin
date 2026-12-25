@@ -1,19 +1,29 @@
+import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
-import { RECEIVER_UNCAPPED_BITRATE } from "@/constants/Cast";
+import {
+  CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_UNCAPPED_BITRATE,
+} from "@/constants/Cast";
 import {
   currentCastSession,
   loadOnReceiver,
+  onCastSessionEvent,
   type RemoteTarget,
+  remoteTarget,
 } from "@/modules/mpv-player/src/cast";
-import type {
-  ReceiverPlayItem,
-  ReceiverPlayRequest,
-  RemoteLoadResult,
-  RemotePlaybackState,
+import {
+  CAST_OTHER_SESSION_ERROR_CODE,
+  type CastSessionInfo,
+  type ReceiverPlayItem,
+  type ReceiverPlayRequest,
+  type RemoteLoadResult,
+  type RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import { dismissNativePlayer } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import {
   presentRemotePlayer,
   showRemotePlayerFailure,
@@ -30,15 +40,11 @@ import { effectiveSettingsAtom, type Settings } from "@/utils/atoms/settings";
 import { type BitrateRequest, liveTvBitrateRequest } from "@/utils/bitrate";
 import {
   receiverNameFor,
+  takeReceiverTurn,
   toReceiverRequest,
 } from "@/utils/cast/jellyfinReceiver";
 import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
 import { autoBitrateOn, bitrateRequestFor } from "@/utils/cast/remoteQuality";
-import type {
-  ReceiverPlay,
-  SendDeps,
-  SendResult,
-} from "@/utils/cast/sendToReceiver";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
 import { extractImageColor } from "@/utils/imageColors";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
@@ -60,15 +66,71 @@ import {
 import { remoteTint } from "./remoteTint";
 import { type SeriesEpisode, seriesEpisodes } from "./seriesEpisodes";
 
-/** What `sendToReceiver` gets, with a store that can also say what the remote player shows. */
-export interface RemotePlayDeps extends Omit<SendDeps, "store"> {
+/** What to play on the receiver: an item, where to start, and the streams chosen for it. */
+export interface ReceiverPlay {
+  item: BaseItemDto;
+  positionTicks: number;
+  mediaSourceId?: string;
+  audioIndex?: number;
+  subtitleIndex?: number;
+}
+
+/** How a send went; whatever did not start carries the sentence to show. */
+export type SendResult =
+  | { status: "loaded" }
+  | { status: "superseded" }
+  | { status: "notStarted"; message: string }
+  | { status: "failed"; message: string };
+
+/** The account a send goes under, with a store that can also say what the remote player shows. */
+export interface RemotePlayDeps {
+  api: Api;
+  userId: string;
   store: Pick<ReturnType<typeof createStore>, "get" | "set">;
+  t: TFunction;
 }
 
 /** Counts sends, so an older one's tint or outcome never lands over a newer one's screen. */
 let sends = 0;
 /** The tint the newest send faded in, carried by the config that later takes the screen in place. */
 let shownTint: { send: number; tint: RemotePlayerTint } | null = null;
+
+/** The send taking the screen now: the next waits for it, or both would hear none is up and present twice. */
+let screenTaking: Promise<unknown> = Promise.resolve();
+
+/**
+ * Shows `config` for `send`: in place when the screen is up (as `inPlace`, which may keep what the screen shows),
+ * opened otherwise. False when a newer send or a close came before it could present, which leaves the screen to that
+ * one. A native refusal rejects.
+ */
+const takeScreen = (
+  config: RemotePlayerPresentConfig,
+  send: number,
+  inPlace: RemotePlayerPresentConfig = config,
+): Promise<boolean> => {
+  const take = screenTaking.then(async () => {
+    if (await updateRemotePlayer(inPlace)) return true;
+    if (send !== sends) return false;
+    await presentRemotePlayer(config);
+    return true;
+  });
+  screenTaking = take.catch(() => {});
+  return take;
+};
+
+/** Where the sends are: one made or a close since a mark moves it, and what was read before lands nowhere. */
+export const remoteSendMark = (): number => sends;
+
+/**
+ * The remote player closed: the play it showed is forgotten, and a send or a follow still on its way writes nothing,
+ * so a later change on the TV does not open the screen again by itself.
+ */
+export const forgetRemotePlay = (store: RemotePlayDeps["store"]): void => {
+  sends += 1;
+  shownTint = null;
+  store.set(remotePlayAtom, null);
+  store.set(remoteForeignAtom, null);
+};
 
 /** The sentence for a load the TV did not start, or null when it did or a later load replaced it. */
 export const notStartedMessage = (
@@ -77,7 +139,8 @@ export const notStartedMessage = (
 ): string | null => {
   switch (result.outcome) {
     case "timedOut":
-      return deps.t("player.chromecast_did_not_start");
+      // A TV that cannot reach the server and a Cast connection gone deaf time out alike: the sentence names both.
+      return deps.t("player.remote_did_not_start");
     case "failed":
       return remoteErrorMessage(deps.t, result.error);
     case "notSent":
@@ -214,7 +277,7 @@ const episodeListing = async (
 
 /**
  * The cap a receiver gets for `quality`: it knows no Auto, so it gets the bitrate measured here, held under a stick's
- * ceiling, and its own ceiling for no cap, as `sendToReceiver` hands it.
+ * ceiling, and its own ceiling for no cap.
  */
 export const receiverBitrateFor = async (
   api: RemotePlayDeps["api"],
@@ -236,12 +299,47 @@ export const receiverBitrateFor = async (
 };
 
 /**
- * How a remote play went. The remote player follows the TV's session itself, so a load that started carries no
- * session back, unlike the Cast send's.
+ * The session of `remote` when the target already says it connected, read again at the next session event or at the
+ * end of the wait. iOS can tell JS a TV connected before the module holds its session (two SDK listeners, the
+ * target's first): the session comes with its "started" (way back of a failed Change, 05/12).
  */
-export type RemotePlayResult =
-  | Exclude<SendResult, { status: "loaded" }>
-  | { status: "loaded" };
+const sessionOnceStarted = async (
+  remote: RemoteTarget,
+): Promise<CastSessionInfo | null> => {
+  const onRemote = () => {
+    const target = remoteTarget();
+    return target.state === "connected" && target.target?.id === remote.id;
+  };
+  if (!onRemote()) return null;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const subscription = onCastSessionEvent(done);
+    const timer = setTimeout(done, CAST_CONNECTED_SESSION_WAIT_MS);
+  });
+  // Any session event ends the wait: another TV taken meanwhile is not the one this play was for.
+  const session = currentCastSession();
+  const sameTv = (session?.device?.deviceId ?? remote.id) === remote.id;
+  return onRemote() && sameTv ? session : null;
+};
+
+/**
+ * The Cast session to play on `remote`: the current one, or the one a TV that just connected is starting. None when
+ * the read throws (Android, once the module lost its React context), which the callers say as develop's send did.
+ */
+export const castSessionFor = async (
+  remote: RemoteTarget,
+): Promise<CastSessionInfo | null> => {
+  try {
+    return currentCastSession() ?? (await sessionOnceStarted(remote));
+  } catch (error) {
+    logAndCaptureError("The Cast session could not be read", error);
+    return null;
+  }
+};
 
 /**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place
@@ -250,27 +348,40 @@ export type RemotePlayResult =
  * does not start is said on the screen, with Play here; only a screen that could not open is the caller's to say.
  */
 export const playOnRemote = async (
-  deps: RemotePlayDeps,
+  // A SyncPlay member's phone plays what the group plays: its failures offer no Play here.
+  deps: RemotePlayDeps & { inGroup: () => boolean },
   play: ReceiverPlay,
   remote: RemoteTarget,
   isStale: () => boolean,
-): Promise<RemotePlayResult> => {
+): Promise<SendResult> => {
   if (isStale()) return { status: "superseded" };
   const send = ++sends;
   // The screen opens for this session's TV: a switch to another one by the time the load leaves sends nothing.
-  const session = currentCastSession();
+  const session = await castSessionFor(remote);
+  if (isStale() || send !== sends) return { status: "superseded" };
+  // No session for the TV the press named: nothing opened, the caller says it.
+  if (!session) {
+    return { status: "failed", message: deps.t("cast.output.failed") };
+  }
+  // The quality is the session's own receiver's: a press can hold an older render's target (a resume prompt left open
+  // while another receiver took the session over).
+  const receiver: RemoteTarget = {
+    ...remote,
+    id: session.device?.deviceId ?? remote.id,
+    name: session.device?.friendlyName ?? remote.name,
+  };
   const settings = deps.store.get(effectiveSettingsAtom);
   const quality = liveTvBitrateRequest(
     play.item,
-    bitrateRequestFor(remote, settings?.remotePlaybackQuality),
+    bitrateRequestFor(receiver, settings?.remotePlaybackQuality),
   );
   let config: RemotePlayerPresentConfig;
   deps.store.set(remotePlayAtom, { play, loaded: false });
   deps.store.set(remoteForeignAtom, null);
   try {
     // An episode's list and what comes after it follow once the series is read.
-    config = configFor(deps, play, remote, [], null);
-    if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
+    config = configFor(deps, play, receiver, [], null);
+    if (!(await takeScreen(config, send))) return { status: "superseded" };
   } catch (error) {
     // Refused natively (no remote engine for the session, a player already up), or no config to show: nothing
     // opened, the caller says it.
@@ -293,7 +404,7 @@ export const playOnRemote = async (
     shown = {
       ...shown,
       ...more,
-      tracks: configFor(deps, current, remote, [], null).tracks,
+      tracks: configFor(deps, current, receiver, [], null).tracks,
       tint: shownTint?.send === send ? shownTint.tint : config.tint,
     };
     await updateRemotePlayer(shown);
@@ -309,10 +420,10 @@ export const playOnRemote = async (
   // Read while Auto measures: the screen is up already, the list comes to it in place.
   const listing = episodeListing(deps, play, settings);
 
-  const failed = async (message: string): Promise<RemotePlayResult> => {
+  const failed = async (message: string): Promise<SendResult> => {
     if (send === sends) {
       failureShown = true;
-      await showRemotePlayerFailure({ message, canPlayHere: true });
+      await showRemotePlayerFailure({ message, canPlayHere: !deps.inGroup() });
     }
     return { status: "notStarted", message };
   };
@@ -321,18 +432,23 @@ export const playOnRemote = async (
       deps.api,
       quality,
       settings,
-      session?.device?.modelName,
+      session.device?.modelName,
     );
-    // A press made while Auto measured owns the screen now, or another TV took the session: this one sends nothing.
-    if (
-      isStale() ||
-      send !== sends ||
-      currentCastSession()?.id !== session?.id
-    ) {
+    // A press made meanwhile owns the screen now, or another TV took the session: this one sends nothing.
+    const superseded = () =>
+      isStale() || send !== sends || currentCastSession()?.id !== session.id;
+    // Overtaken by what does not take the screen (a play chosen that sends nothing to the TV, another TV): the screen
+    // this send holds shows an item the TV never got, so it goes with the play. A newer send keeps it.
+    const giveUp = async (): Promise<SendResult> => {
+      if (send === sends) {
+        forgetRemotePlay(deps.store);
+        await dismissNativePlayer();
+      }
       return { status: "superseded" };
-    }
+    };
+    if (superseded()) return giveUp();
     const listed = await listing;
-    if (isStale() || send !== sends) return { status: "superseded" };
+    if (superseded()) return giveUp();
     if (listed) {
       const nextUp = listed.episodes.find(
         ({ id }) => id === listed.queue.nextUpId,
@@ -345,8 +461,14 @@ export const playOnRemote = async (
         ),
         nextEpisode: remoteNextUp(deps.api, nextUp),
       });
+      if (superseded()) return giveUp();
     }
-    const receiverName = receiverNameFor({ friendlyName: remote.name });
+    // The session's TV, with its id: a name the receiver cleans to nothing goes with the end of it, as the stop
+    // reporter and the music casts name the TV, and a press can hold an older render's target.
+    const receiverName = receiverNameFor({
+      friendlyName: receiver.name,
+      deviceId: receiver.id,
+    });
     const sent = toReceiverRequest({
       items: [play.item],
       startPositionTicks: play.positionTicks,
@@ -371,16 +493,28 @@ export const playOnRemote = async (
       audioStreamIndex: sent.audioStreamIndex,
       subtitleStreamIndex: sent.subtitleStreamIndex,
     };
+    // A music cast still waiting on the TV would stop this load when its wait runs out, and its PlayNow, still out,
+    // could land after it.
+    await takeReceiverTurn(session.id);
+    if (superseded()) return { status: "superseded" };
     const result = await loadOnReceiver(
       {
         serverAddress: deps.api.basePath,
         accessToken: deps.api.accessToken,
         userId: deps.userId,
         ...(receiverName ? { receiverName } : {}),
+        ...(receiver.id ? { receiverId: receiver.id } : {}),
         maxBitrate: bitrate,
       },
       request,
+      session.id,
     );
+    // Another session took the TV between the check above and the native load: nothing went, as if seen here.
+    if (
+      result.outcome === "notSent" &&
+      result.error === CAST_OTHER_SESSION_ERROR_CODE
+    )
+      return giveUp();
     const message = notStartedMessage(deps, result);
     if (message) {
       writeErrorLog("The TV did not start the remote play", result);
@@ -501,9 +635,8 @@ export const showRemoteItem = async (
     remoteEpisodeList(deps.api, episodes, itemId),
     remoteNextUp(deps.api, nextUp ?? undefined),
   );
-  if (!(await updateRemotePlayer({ ...config, tint: shown ?? config.tint }))) {
-    await presentRemotePlayer(config);
-  }
+  const inPlace = { ...config, tint: shown ?? config.tint };
+  if (!(await takeScreen(config, send, inPlace))) return;
   // Set once the screen took it: a refusal leaves what the store said.
   if (send !== sends) return;
   deps.store.set(remoteForeignAtom, null);
@@ -518,7 +651,8 @@ export const showRemoteItem = async (
 
 /**
  * Shows media this server does not know on the reduced player: the Cast status's title and image, the transport and
- * the TV. Nothing for Play here to continue, so no play is held. Refused natively, the error is the caller's.
+ * the TV. Nothing for Play here to continue, so no play is held. An item the server could not be asked about shows
+ * the same way, `unread`, until it is read. Refused natively, the error is the caller's.
  */
 export const showForeignOnRemote = async (
   deps: RemotePlayDeps,
@@ -526,6 +660,7 @@ export const showForeignOnRemote = async (
     itemId: string | null;
     title: string | null;
     imageUrl: string | null;
+    unread?: boolean;
   },
   remote: RemoteTarget,
 ): Promise<void> => {
@@ -537,7 +672,7 @@ export const showForeignOnRemote = async (
     settings: deps.store.get(effectiveSettingsAtom),
     t: deps.t,
   });
-  if (!(await updateRemotePlayer(config))) await presentRemotePlayer(config);
+  if (!(await takeScreen(config, send))) return;
   if (send !== sends) return;
   deps.store.set(remotePlayAtom, null);
   deps.store.set(remoteForeignAtom, media);

@@ -136,6 +136,15 @@ const githubSlug = (heading: string) =>
     .replace(/ /g, "-");
 
 describe("CLAUDE.md stays true", () => {
+  // Shared music routes mount closed sheets even when TV hides the opener.
+  test("the root stack keeps the bottom sheet context on TV", () => {
+    const layout = readFileSync(join(root, "app/_layout.tsx"), "utf8");
+    expect(layout.match(/<\w*BottomSheetModalProvider>/)?.[0]).toBe(
+      "<BottomSheetModalProvider>",
+    );
+    expect(claudeMd).toContain("BottomSheetModalProvider  all platforms");
+  });
+
   const modules = directories("modules");
   const documentedModules = documentedNames("**Native modules**", MODULE_NAME);
 
