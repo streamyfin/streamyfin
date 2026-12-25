@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Cài đặt",
       "disabled_by_admin": "Đã bị quản trị viên tắt",
+      "disabled_reasons": {
+        "autoplay_off": "Bật tùy chọn “Tự động phát tập kế tiếp” để thay đổi cài đặt này.",
+        "hold_to_speed_off": "Bật tùy chọn “Giữ để đổi tốc độ” để thay đổi cài đặt này.",
+        "subtitles_on_mute_off": "Bật tùy chọn “Bật phụ đề khi tắt tiếng” để thay đổi cài đặt này.",
+        "subtitle_background_off": "Bật tùy chọn “Nền phụ đề” để thay đổi cài đặt này.",
+        "lookahead_off": "Bật tùy chọn “Bật lưu đệm trước” để thay đổi cài đặt này.",
+        "no_streamystats_url": "Nhập URL máy chủ Streamystats của bạn để thay đổi cài đặt này.",
+        "hero_carousel_off": "Bật tùy chọn “Băng chuyền nổi bật” để thay đổi cài đặt này.",
+        "needs_tvos_26": "Yêu cầu tvOS 26. Hãy cập nhật Apple TV để sử dụng."
+      },
+      "units": {
+        "seconds": "{{value}} giây",
+        "minutes": "{{value}} phút",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Đăng xuất",
       "switch_user": {
         "title": "Đổi người dùng",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Danh mục"
-      },
-      "playback_controls": {
-        "title": "Phát và điều khiển"
       },
       "remote_quality": {
         "title": "Chất lượng phát từ xa",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Ẩn nút phiên từ xa ở đầu trang chủ.",
         "show_home_backdrop": "Ảnh nền động ở trang chủ",
         "show_hero_carousel": "Băng chuyền nổi bật",
-        "show_hero_carousel_hint": "Hiển thị băng chuyền lớn có thể vuốt ở đầu màn hình chính.",
+        "show_hero_carousel_hint": "Một hàng lớn có thể vuốt ở đầu màn hình chính, lấy nội dung từ “Tiếp tục xem”, “Tiếp theo” và “Mới thêm”.",
         "show_series_poster_on_episode": "Hiện áp phích phim bộ ở các tập",
         "theme_music": "Nhạc chủ đề",
         "display_size": "Cỡ hiển thị",
         "display_size_small": "Nhỏ",
         "display_size_default": "Mặc định",
         "display_size_large": "Lớn",
-        "display_size_extra_large": "Rất lớn"
+        "display_size_extra_large": "Rất lớn",
+        "hero_sections": "Ẩn mục trong băng chuyền nổi bật",
+        "hero_media_types": "Ẩn nội dung trong băng chuyền nổi bật"
       },
       "network": {
         "title": "Mạng",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Điều khiển đa phương tiện",
         "forward_skip_length": "Thời gian tua tới",
-        "rewind_length": "Thời gian tua lui",
-        "seconds_unit": "s"
+        "rewind_length": "Thời gian tua lui"
       },
       "video_player": {
         "title": "Trình phát video",
@@ -275,7 +292,8 @@
         "native_tv_note": "Dùng trình phát Apple TV hoàn toàn gốc mới. Tắt đi để quay lại trình phát trước nếu bạn gặp sự cố phát lại.",
         "native_android_tv_note": "Dùng trình phát Android TV hoàn toàn gốc mới với cùng engine MPV hoặc ExoPlayer bạn đã chọn ở trên. Tắt đi để quay lại trình phát trước nếu bạn gặp sự cố phát lại.",
         "match_refresh_rate": "Khớp tần số quét màn hình",
-        "match_refresh_rate_note": "Chuyển TV sang tần số quét khớp với tốc độ khung hình của video, ví dụ 50 Hz cho 25 fps, để chuyển động mượt mà, không bị giật. Màn hình nháy nhanh khi tần số thay đổi. Chỉ dành cho Android TV."
+        "match_refresh_rate_note": "Chuyển TV sang tần số quét khớp với tốc độ khung hình của video, ví dụ 50 Hz cho 25 fps, để chuyển động mượt mà, không bị giật. Màn hình nháy nhanh khi tần số thay đổi. Chỉ dành cho Android TV.",
+        "engine": "Công cụ phát"
       },
       "buffer": {
         "title": "Cài đặt bộ đệm",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Phụ đề",
-        "language_behavior_title": "Ngôn ngữ và cách hoạt động",
-        "language_behavior_hint": "Chọn track âm thanh và phụ đề ưu tiên, cùng cách ghi nhớ lựa chọn.",
         "subtitle_appearance_title": "Giao diện phụ đề",
         "subtitle_appearance_hint": "Tùy chỉnh phông chữ, màu sắc, kích thước, vị trí và nền của phụ đề.",
         "subtitle_language": "Ngôn ngữ phụ đề",
@@ -354,8 +370,8 @@
         "subtitle_font": "Phông chữ phụ đề",
         "subtitle_color": "Màu phụ đề",
         "unknown_language": "Không rõ",
+        "preview_title": "Xem trước phụ đề",
         "preview_load_error": "Không thể tải bản xem trước",
-        "color_accessibility_label": "Màu phụ đề: {{color}}",
         "fonts": {
           "system": "Hệ thống",
           "sans_serif": "Không chân",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Bật Marlin Search",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Nhập URL máy chủ Marlin. Phải có http/https và cổng nếu cần.",
-          "read_more_about_marlin": "Tìm hiểu thêm về Marlin.",
-          "save_button": "Lưu",
-          "toasts": {
-            "saved": "Đã lưu"
-          }
+          "read_more_about_marlin": "Tìm hiểu thêm về Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Tắt Streamystats",
-          "enable_search": "Dùng cho tìm kiếm",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Nhập URL máy chủ Streamystats của bạn. URL cần có http hoặc https và cổng nếu cần.",
           "read_more_about_streamystats": "Tìm hiểu thêm về Streamystats.",
-          "save": "Lưu",
-          "features_title": "Tính năng",
           "enable_movie_recommendations": "Gợi ý phim",
           "enable_series_recommendations": "Gợi ý phim bộ",
           "enable_promoted_watchlists": "Danh sách xem được đề xuất",
@@ -529,7 +537,6 @@
           "recommended_movies": "Phim được đề xuất",
           "recommended_series": "Phim bộ được đề xuất",
           "toasts": {
-            "saved": "Đã lưu",
             "refreshed": "Đã làm mới cài đặt từ máy chủ",
             "refresh_failed": "Không thể làm mới cài đặt từ máy chủ",
             "disabled": "Đã tắt Streamystats"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Bật tích hợp danh sách xem"
-        }
+        },
+        "search_engine": "Công cụ tìm kiếm"
       },
       "storage": {
         "storage_title": "Lưu trữ",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Xóa tất cả bài hát đã tải",
         "downloaded_songs_size": "Đã tải xuống {{size}}",
         "downloaded_songs_deleted": "Đã xóa các bài hát đã tải",
+        "clear_cache": "Xóa bộ nhớ đệm",
+        "clear_cache_description": "Ảnh bìa, ảnh nền và các màu lấy từ chúng sẽ được tải lại từ máy chủ. Nội dung tải xuống, tài khoản, cài đặt và lịch sử vẫn được giữ lại.",
+        "cache_cleared": "Đã xóa bộ nhớ đệm",
         "clear_all_cache": "Xóa toàn bộ bộ nhớ đệm",
         "clear_all_cache_confirm": "Xóa toàn bộ bộ nhớ đệm?",
         "clear_all_cache_confirm_desc": "Bạn có chắc muốn xóa toàn bộ dữ liệu đệm? Thao tác này sẽ xóa hình ảnh, tệp nhạc, phụ đề và bộ nhớ đệm truy vấn. Cài đặt và phiên đăng nhập của bạn sẽ được giữ lại.",
@@ -691,6 +702,24 @@
           "help": "Cho từng loại thông báo, trong cài đặt Android"
         },
         "account_footer": "Các lựa chọn này áp dụng cho tài khoản của bạn trên mọi thiết bị."
+      },
+      "sections": {
+        "video_audio": "Video và âm thanh",
+        "personalization": "Cá nhân hóa",
+        "connections": "Kết nối",
+        "advanced": "Nâng cao"
+      },
+      "pages": {
+        "playback": "Phát",
+        "gestures": "Cử chỉ và điều khiển",
+        "segment_skip": "Bỏ qua đoạn",
+        "home": "Trang chính",
+        "interface": "Giao diện",
+        "downloads": "Tải xuống",
+        "integrations": "Tích hợp",
+        "storage": "Lưu trữ và bộ nhớ đệm",
+        "logs": "Nhật ký và chẩn đoán",
+        "about": "Giới thiệu"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Các nút tua cũng quyết định khoảng tua trên màn hình khóa và tai nghe.",
       "skip_back": "Tua lùi",
       "skip_forward": "Tua tới",
-      "seconds": "{{count}} giây",
-      "seconds_one": "{{count}} giây",
-      "seconds_other": "{{count}} giây",
       "auto_rewind": "Tua lùi khi nghe tiếp",
       "auto_rewind_hint": "Lùi lại vài giây sau khi tạm dừng, dừng càng lâu thì lùi càng nhiều.",
       "storage_title": "Tải xuống và bộ nhớ đệm",

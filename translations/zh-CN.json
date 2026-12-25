@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "设置",
       "disabled_by_admin": "已被管理员禁用",
+      "disabled_reasons": {
+        "autoplay_off": "开启“自动播放下一集”后才能更改此设置。",
+        "hold_to_speed_off": "开启“长按更改播放速度”后才能更改此设置。",
+        "subtitles_on_mute_off": "开启“静音时打开字幕”后才能更改此设置。",
+        "subtitle_background_off": "开启“字幕背景”后才能更改此设置。",
+        "lookahead_off": "开启“启用预缓存”后才能更改此设置。",
+        "no_streamystats_url": "输入你的 Streamystats 服务器网址后才能更改此设置。",
+        "hero_carousel_off": "开启“主打轮播”后才能更改此设置。",
+        "needs_tvos_26": "需要 tvOS 26。请更新 Apple TV 后使用。"
+      },
+      "units": {
+        "seconds": "{{value}} 秒",
+        "minutes": "{{value}} 分钟",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "登出",
       "switch_user": {
         "title": "切换用户",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "分类"
-      },
-      "playback_controls": {
-        "title": "播放与控制"
       },
       "remote_quality": {
         "title": "远程播放画质",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "在主页顶栏中隐藏远程会话按钮。",
         "show_home_backdrop": "动态主页背景",
         "show_hero_carousel": "主打轮播",
-        "show_hero_carousel_hint": "在主页顶部显示可滑动的大型轮播。",
+        "show_hero_carousel_hint": "主页顶部可滑动的大型横栏，内容来自“继续观看”、“接下来”和“最近添加”。",
         "show_series_poster_on_episode": "在分集上显示剧集海报",
         "theme_music": "主题音乐",
         "display_size": "显示大小",
         "display_size_small": "小",
         "display_size_default": "默认",
         "display_size_large": "大",
-        "display_size_extra_large": "超大"
+        "display_size_extra_large": "超大",
+        "hero_sections": "在主打轮播中隐藏栏目",
+        "hero_media_types": "在主打轮播中隐藏媒体"
       },
       "network": {
         "title": "网络",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "媒体控制",
         "forward_skip_length": "快进时长",
-        "rewind_length": "快退时长",
-        "seconds_unit": "秒"
+        "rewind_length": "快退时长"
       },
       "video_player": {
         "title": "视频播放器",
@@ -275,7 +292,8 @@
         "native_tv_note": "使用全新的完全原生 Apple TV 播放器。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
         "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，并沿用你在上方选择的 MPV 或 ExoPlayer 引擎。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
         "match_refresh_rate": "匹配显示器刷新率",
-        "match_refresh_rate_note": "将电视切换到与视频帧率匹配的刷新率，例如 25 fps 的视频使用 50 Hz，使画面流畅而不抖动。切换刷新率时屏幕会短暂闪烁。仅限 Android TV。"
+        "match_refresh_rate_note": "将电视切换到与视频帧率匹配的刷新率，例如 25 fps 的视频使用 50 Hz，使画面流畅而不抖动。切换刷新率时屏幕会短暂闪烁。仅限 Android TV。",
+        "engine": "播放引擎"
       },
       "buffer": {
         "title": "缓冲设置",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "字幕",
-        "language_behavior_title": "语言与行为",
-        "language_behavior_hint": "选择首选的音轨和字幕轨道，以及如何记住你的选择。",
         "subtitle_appearance_title": "字幕外观",
         "subtitle_appearance_hint": "自定义字幕的字体、颜色、大小、位置和背景。",
         "subtitle_language": "字幕语言",
@@ -354,8 +370,8 @@
         "subtitle_font": "字幕字体",
         "subtitle_color": "字幕颜色",
         "unknown_language": "未知",
+        "preview_title": "字幕预览",
         "preview_load_error": "预览加载失败",
-        "color_accessibility_label": "字幕颜色：{{color}}",
         "fonts": {
           "system": "系统",
           "sans_serif": "无衬线",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "启用 Marlin 搜索",
           "url": "网址",
           "server_url_placeholder": "http(s)://domain.org:端口",
           "marlin_search_hint": "输入 Marlin 服务器的 URL。URL 应包括 http(s) 和端口 (可选)。",
-          "read_more_about_marlin": "查看更多关于 Marlin 的信息。",
-          "save_button": "保存",
-          "toasts": {
-            "saved": "已保存"
-          }
+          "read_more_about_marlin": "查看更多关于 Marlin 的信息。"
         },
         "streamystats": {
           "disable_streamystats": "禁用 Streamystats",
-          "enable_search": "用于搜索",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "输入你的 Streamystats 服务器网址。网址需包含 http 或 https，必要时加上端口。",
           "read_more_about_streamystats": "详细了解 Streamystats。",
-          "save": "保存",
-          "features_title": "功能",
           "enable_movie_recommendations": "电影推荐",
           "enable_series_recommendations": "剧集推荐",
           "enable_promoted_watchlists": "推广的观看列表",
@@ -529,7 +537,6 @@
           "recommended_movies": "推荐电影",
           "recommended_series": "推荐剧集",
           "toasts": {
-            "saved": "已保存",
             "refreshed": "已从服务器刷新设置",
             "refresh_failed": "无法从服务器刷新设置",
             "disabled": "已禁用 Streamystats"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "启用观看列表集成"
-        }
+        },
+        "search_engine": "搜索引擎"
       },
       "storage": {
         "storage_title": "存储",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "删除所有已下载的歌曲",
         "downloaded_songs_size": "已下载 {{size}}",
         "downloaded_songs_deleted": "已删除下载的歌曲",
+        "clear_cache": "清除缓存",
+        "clear_cache_description": "海报、背景图以及从中提取的颜色会重新从服务器加载。下载内容、账户、设置和历史记录都会保留。",
+        "cache_cleared": "已清除缓存",
         "clear_all_cache": "清除所有缓存",
         "clear_all_cache_confirm": "清除所有缓存？",
         "clear_all_cache_confirm_desc": "确定要清除所有缓存数据吗？这将清除所有缓存的图片、音乐文件、字幕和查询缓存。您的设置和登录状态会保留。",
@@ -691,6 +702,24 @@
           "help": "在 Android 设置中为每种通知分别设置"
         },
         "account_footer": "这些选项会随您的账户同步到所有设备。"
+      },
+      "sections": {
+        "video_audio": "视频与音频",
+        "personalization": "个性化",
+        "connections": "连接",
+        "advanced": "高级设置"
+      },
+      "pages": {
+        "playback": "播放",
+        "gestures": "手势与控制",
+        "segment_skip": "跳过片段",
+        "home": "主页",
+        "interface": "界面",
+        "downloads": "下载",
+        "integrations": "集成",
+        "storage": "存储与缓存",
+        "logs": "日志与诊断",
+        "about": "关于"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "跳转按钮的设置也决定锁定屏幕和耳机的跳转时长。",
       "skip_back": "后退",
       "skip_forward": "前进",
-      "seconds": "{{count}} 秒",
-      "seconds_one": "{{count}} 秒",
-      "seconds_other": "{{count}} 秒",
       "auto_rewind": "继续播放时回退",
       "auto_rewind_hint": "暂停后回退几秒，暂停越久回退越多。",
       "storage_title": "下载与缓存",

@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Indstillinger",
       "disabled_by_admin": "Deaktiveret af administrator",
+      "disabled_reasons": {
+        "autoplay_off": "Slå “Afspil næste afsnit automatisk” til for at ændre dette.",
+        "hold_to_speed_off": "Slå “Hold nede for at ændre hastigheden” til for at ændre dette.",
+        "subtitles_on_mute_off": "Slå “Slå undertekster til, når lyden er slået fra” til for at ændre dette.",
+        "subtitle_background_off": "Slå “Undertekstbaggrund” til for at ændre dette.",
+        "lookahead_off": "Slå “Aktivér forudindlæsning” til for at ændre dette.",
+        "no_streamystats_url": "Indtast URL'en til din Streamystats-server for at ændre dette.",
+        "hero_carousel_off": "Slå “Hovedkarrusel” til for at ændre dette.",
+        "needs_tvos_26": "Kræver tvOS 26. Opdater dit Apple TV for at bruge det."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Log ud",
       "switch_user": {
         "title": "Skift bruger",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategorier"
-      },
-      "playback_controls": {
-        "title": "Afspilning og betjening"
       },
       "remote_quality": {
         "title": "Kvalitet for fjernafspilning",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Skjuler knappen til fjernsessioner i startsidens overskrift.",
         "show_home_backdrop": "Dynamisk baggrund på startsiden",
         "show_hero_carousel": "Hovedkarrusel",
-        "show_hero_carousel_hint": "Viser den store karrusel, du kan stryge igennem, øverst på startsiden.",
+        "show_hero_carousel_hint": "En stor række øverst på startsiden, som du kan stryge igennem, med indhold fra “Fortsæt med at se”, “Næste” og “Senest tilføjet”.",
         "show_series_poster_on_episode": "Vis serieplakat på afsnit",
         "theme_music": "Temamusik",
         "display_size": "Visningsstørrelse",
         "display_size_small": "Lille",
         "display_size_default": "Standard",
         "display_size_large": "Stor",
-        "display_size_extra_large": "Ekstra stor"
+        "display_size_extra_large": "Ekstra stor",
+        "hero_sections": "Skjul sektioner i hovedkarrusellen",
+        "hero_media_types": "Skjul medier i hovedkarrusellen"
       },
       "network": {
         "title": "Netværk",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Mediekontrol",
         "forward_skip_length": "Længde på fremspoling",
-        "rewind_length": "Længde på tilbagespoling",
-        "seconds_unit": "s"
+        "rewind_length": "Længde på tilbagespoling"
       },
       "video_player": {
         "title": "Videoafspiller",
@@ -275,7 +292,8 @@
         "native_tv_note": "Brug den nye, fuldt native Apple TV-afspiller. Slå den fra for at falde tilbage til den tidligere afspiller, hvis du oplever afspilningsproblemer.",
         "native_android_tv_note": "Brug den nye, fuldt native Android TV-afspiller med den samme MPV- eller ExoPlayer-motor, som du har valgt ovenfor. Slå den fra for at falde tilbage til den tidligere afspiller, hvis du oplever afspilningsproblemer.",
         "match_refresh_rate": "Tilpas skærmens opdateringshastighed",
-        "match_refresh_rate_note": "Indstiller tv'et til en opdateringshastighed, der passer til videoens billedhastighed, for eksempel 50 Hz til 25 fps, så bevægelser er jævne og ikke hakker. Skærmen blinker kort, når hastigheden skifter. Kun Android TV."
+        "match_refresh_rate_note": "Indstiller tv'et til en opdateringshastighed, der passer til videoens billedhastighed, for eksempel 50 Hz til 25 fps, så bevægelser er jævne og ikke hakker. Skærmen blinker kort, når hastigheden skifter. Kun Android TV.",
+        "engine": "Afspilningsmotor"
       },
       "buffer": {
         "title": "Bufferindstillinger",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Undertekster",
-        "language_behavior_title": "Sprog og adfærd",
-        "language_behavior_hint": "Vælg foretrukne lyd- og undertekstspor, og bestem, hvordan valgene huskes.",
         "subtitle_appearance_title": "Udseende af undertekster",
         "subtitle_appearance_hint": "Tilpas underteksternes skrifttype, farve, størrelse, placering og baggrund.",
         "subtitle_language": "Undertekstsprog",
@@ -354,8 +370,8 @@
         "subtitle_font": "Undertekstskrifttype",
         "subtitle_color": "Undertekstfarve",
         "unknown_language": "Ukendt",
+        "preview_title": "Forhåndsvisning af undertekster",
         "preview_load_error": "Kunne ikke indlæse forhåndsvisning",
-        "color_accessibility_label": "Undertekstfarve: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktivér Marlin-søgning",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Indtast URL'en til Marlin-serveren. URL'en skal inkludere http eller https og eventuelt porten.",
-          "read_more_about_marlin": "Læs mere om Marlin.",
-          "save_button": "Gem",
-          "toasts": {
-            "saved": "Gemt"
-          }
+          "read_more_about_marlin": "Læs mere om Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Deaktiver Streamystats",
-          "enable_search": "Brug til søgning",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Indtast URL'en til din Streamystats-server. URL'en skal indeholde http eller https og eventuelt porten.",
           "read_more_about_streamystats": "Læs mere om Streamystats.",
-          "save": "Gem",
-          "features_title": "Funktioner",
           "enable_movie_recommendations": "Filmanbefalinger",
           "enable_series_recommendations": "Serieanbefalinger",
           "enable_promoted_watchlists": "Fremhævede ønskelister",
@@ -529,7 +537,6 @@
           "recommended_movies": "Anbefalede film",
           "recommended_series": "Anbefalede serier",
           "toasts": {
-            "saved": "Gemt",
             "refreshed": "Indstillinger opdateret fra serveren",
             "refresh_failed": "Kunne ikke opdatere indstillinger fra serveren",
             "disabled": "Streamystats deaktiveret"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Aktivér integration med ønskelister"
-        }
+        },
+        "search_engine": "Søgemaskine"
       },
       "storage": {
         "storage_title": "Lagring",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Slet alle downloadede sange",
         "downloaded_songs_size": "{{size}} downloadet",
         "downloaded_songs_deleted": "Downloadede sange er slettet",
+        "clear_cache": "Ryd cache",
+        "clear_cache_description": "Plakater, baggrunde og farverne fra dem hentes igen fra serveren. Downloads, konti, indstillinger og historik bevares.",
+        "cache_cleared": "Cachen er ryddet",
         "clear_all_cache": "Ryd al cache",
         "clear_all_cache_confirm": "Ryd al cache?",
         "clear_all_cache_confirm_desc": "Er du sikker på, at du vil rydde alle cachede data? Det rydder alle cachede billeder, musikfiler, undertekster og forespørgselscacher. Dine indstillinger og dit login bevares.",
@@ -691,6 +702,24 @@
           "help": "For hver type notifikation, i Androids indstillinger"
         },
         "account_footer": "Disse valg følger din konto på alle enheder."
+      },
+      "sections": {
+        "video_audio": "Video og lyd",
+        "personalization": "Personalisering",
+        "connections": "Forbindelser",
+        "advanced": "Avanceret"
+      },
+      "pages": {
+        "playback": "Afspilning",
+        "gestures": "Bevægelser og betjening",
+        "segment_skip": "Spring segmenter over",
+        "home": "Hjem",
+        "interface": "Brugerflade",
+        "downloads": "Downloads",
+        "integrations": "Integrationer",
+        "storage": "Lagring og cache",
+        "logs": "Logfiler og fejlfinding",
+        "about": "Om"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Knapperne til at springe bestemmer også, hvor langt låseskærmen og hovedtelefonerne springer.",
       "skip_back": "Spring tilbage",
       "skip_forward": "Spring frem",
-      "seconds": "{{count}} sekunder",
-      "seconds_one": "{{count}} sekund",
-      "seconds_other": "{{count}} sekunder",
       "auto_rewind": "Spol tilbage ved genoptagelse",
       "auto_rewind_hint": "Går et par sekunder tilbage efter en pause, og mere, jo længere den varede.",
       "storage_title": "Downloads og cache",

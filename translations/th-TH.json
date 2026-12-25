@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "การตั้งค่า",
       "disabled_by_admin": "ปิดใช้งานโดยผู้ดูแลระบบ",
+      "disabled_reasons": {
+        "autoplay_off": "เปิดตัวเลือก “เล่นตอนถัดไปอัตโนมัติ” เพื่อเปลี่ยนการตั้งค่านี้",
+        "hold_to_speed_off": "เปิดตัวเลือก “กดค้างเพื่อเปลี่ยนความเร็ว” เพื่อเปลี่ยนการตั้งค่านี้",
+        "subtitles_on_mute_off": "เปิดตัวเลือก “เปิดคำบรรยายเมื่อปิดเสียง” เพื่อเปลี่ยนการตั้งค่านี้",
+        "subtitle_background_off": "เปิดตัวเลือก “พื้นหลังคำบรรยาย” เพื่อเปลี่ยนการตั้งค่านี้",
+        "lookahead_off": "เปิดตัวเลือก “เปิดการแคชล่วงหน้า” เพื่อเปลี่ยนการตั้งค่านี้",
+        "no_streamystats_url": "ใส่ URL ของเซิร์ฟเวอร์ Streamystats ของคุณเพื่อเปลี่ยนการตั้งค่านี้",
+        "hero_carousel_off": "เปิดตัวเลือก “แบนเนอร์เด่น” เพื่อเปลี่ยนการตั้งค่านี้",
+        "needs_tvos_26": "ต้องใช้ tvOS 26 อัปเดต Apple TV ของคุณเพื่อใช้งาน"
+      },
+      "units": {
+        "seconds": "{{value}} วิ",
+        "minutes": "{{value}} นาที",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "ออกจากระบบ",
       "switch_user": {
         "title": "สลับผู้ใช้",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "หมวดหมู่"
-      },
-      "playback_controls": {
-        "title": "การเล่นและการควบคุม"
       },
       "remote_quality": {
         "title": "คุณภาพการเล่นระยะไกล",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "ซ่อนปุ่มเซสชันระยะไกลจากส่วนหัวของหน้าหลัก",
         "show_home_backdrop": "พื้นหลังหน้าหลักแบบไดนามิก",
         "show_hero_carousel": "แบนเนอร์เด่น",
-        "show_hero_carousel_hint": "แสดงสไลด์ไฮไลต์ขนาดใหญ่ที่ปัดได้ด้านบนสุดของหน้าหลัก",
+        "show_hero_carousel_hint": "แถวขนาดใหญ่ที่ปัดได้ด้านบนสุดของหน้าหลัก แสดงเนื้อหาจาก “ดูต่อ” “ตอนถัดไป” และ “เพิ่มล่าสุด”",
         "show_series_poster_on_episode": "แสดงโปสเตอร์ซีรีส์ในหน้าตอน",
         "theme_music": "เพลงประกอบ",
         "display_size": "ขนาดการแสดงผล",
         "display_size_small": "เล็ก",
         "display_size_default": "ค่าเริ่มต้น",
         "display_size_large": "ใหญ่",
-        "display_size_extra_large": "ใหญ่พิเศษ"
+        "display_size_extra_large": "ใหญ่พิเศษ",
+        "hero_sections": "ซ่อนหมวดในแบนเนอร์เด่น",
+        "hero_media_types": "ซ่อนสื่อในแบนเนอร์เด่น"
       },
       "network": {
         "title": "เครือข่าย",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "การควบคุมสื่อ",
         "forward_skip_length": "ระยะเดินหน้า",
-        "rewind_length": "ระยะย้อนกลับ",
-        "seconds_unit": "วิ"
+        "rewind_length": "ระยะย้อนกลับ"
       },
       "video_player": {
         "title": "เครื่องเล่นวิดีโอ",
@@ -275,7 +292,8 @@
         "native_tv_note": "ใช้เครื่องเล่น Apple TV แบบเนทีฟเต็มรูปแบบตัวใหม่ ปิดเพื่อกลับไปใช้เครื่องเล่นเดิมหากพบปัญหาการเล่น",
         "native_android_tv_note": "ใช้เครื่องเล่น Android TV แบบเนทีฟเต็มรูปแบบตัวใหม่ พร้อมเอนจิน MPV หรือ ExoPlayer ตัวเดียวกับที่คุณเลือกไว้ด้านบน ปิดเพื่อกลับไปใช้เครื่องเล่นเดิมหากพบปัญหาการเล่น",
         "match_refresh_rate": "ปรับอัตรารีเฟรชหน้าจอให้ตรงกัน",
-        "match_refresh_rate_note": "สลับทีวีไปใช้อัตรารีเฟรชที่ตรงกับอัตราเฟรมของวิดีโอ เช่น 50 Hz สำหรับ 25 fps เพื่อให้ภาพเคลื่อนไหวลื่นไหลไม่กระตุก หน้าจอจะกะพริบสั้น ๆ เมื่ออัตราเปลี่ยน เฉพาะ Android TV"
+        "match_refresh_rate_note": "สลับทีวีไปใช้อัตรารีเฟรชที่ตรงกับอัตราเฟรมของวิดีโอ เช่น 50 Hz สำหรับ 25 fps เพื่อให้ภาพเคลื่อนไหวลื่นไหลไม่กระตุก หน้าจอจะกะพริบสั้น ๆ เมื่ออัตราเปลี่ยน เฉพาะ Android TV",
+        "engine": "เอนจินการเล่น"
       },
       "buffer": {
         "title": "ตั้งค่าบัฟเฟอร์",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "คำบรรยาย",
-        "language_behavior_title": "ภาษาและการทำงาน",
-        "language_behavior_hint": "เลือกแทร็กเสียงและคำบรรยายที่ต้องการ และวิธีจดจำการเลือก",
         "subtitle_appearance_title": "รูปแบบคำบรรยาย",
         "subtitle_appearance_hint": "ปรับแต่งแบบอักษร สี ขนาด ตำแหน่ง และพื้นหลังของคำบรรยาย",
         "subtitle_language": "ภาษาคำบรรยาย",
@@ -354,8 +370,8 @@
         "subtitle_font": "แบบอักษรคำบรรยาย",
         "subtitle_color": "สีคำบรรยาย",
         "unknown_language": "ไม่ทราบ",
+        "preview_title": "ตัวอย่างคำบรรยาย",
         "preview_load_error": "โหลดตัวอย่างไม่สำเร็จ",
-        "color_accessibility_label": "สีคำบรรยาย: {{color}}",
         "fonts": {
           "system": "ระบบ",
           "sans_serif": "ไม่มีเชิง",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "เปิดการค้นหา Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "ใส่ URL ของเซิร์ฟเวอร์ Marlin โดยต้องมี http หรือ https และพอร์ต (ถ้ามี)",
-          "read_more_about_marlin": "อ่านเพิ่มเติมเกี่ยวกับ Marlin",
-          "save_button": "บันทึก",
-          "toasts": {
-            "saved": "บันทึกแล้ว"
-          }
+          "read_more_about_marlin": "อ่านเพิ่มเติมเกี่ยวกับ Marlin"
         },
         "streamystats": {
           "disable_streamystats": "ปิดใช้งาน Streamystats",
-          "enable_search": "ใช้สำหรับการค้นหา",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "ใส่ URL ของเซิร์ฟเวอร์ Streamystats โดยต้องมี http หรือ https และพอร์ต (ถ้ามี)",
           "read_more_about_streamystats": "อ่านเพิ่มเติมเกี่ยวกับ Streamystats",
-          "save": "บันทึก",
-          "features_title": "คุณสมบัติ",
           "enable_movie_recommendations": "แนะนำภาพยนตร์",
           "enable_series_recommendations": "แนะนำซีรีส์",
           "enable_promoted_watchlists": "รายการที่อยากดูที่โปรโมต",
@@ -529,7 +537,6 @@
           "recommended_movies": "ภาพยนตร์แนะนำ",
           "recommended_series": "ซีรีส์แนะนำ",
           "toasts": {
-            "saved": "บันทึกแล้ว",
             "refreshed": "รีเฟรชการตั้งค่าจากเซิร์ฟเวอร์แล้ว",
             "refresh_failed": "ไม่สามารถรีเฟรชการตั้งค่าจากเซิร์ฟเวอร์ได้",
             "disabled": "ปิดใช้งาน Streamystats แล้ว"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "เปิดการเชื่อมต่อรายการที่อยากดู"
-        }
+        },
+        "search_engine": "เครื่องมือค้นหา"
       },
       "storage": {
         "storage_title": "พื้นที่จัดเก็บ",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "ลบเพลงที่ดาวน์โหลดทั้งหมด",
         "downloaded_songs_size": "ดาวน์โหลดแล้ว {{size}}",
         "downloaded_songs_deleted": "ลบเพลงที่ดาวน์โหลดแล้ว",
+        "clear_cache": "ล้างแคช",
+        "clear_cache_description": "โปสเตอร์ ภาพพื้นหลัง และสีที่ดึงมาจากภาพจะโหลดใหม่จากเซิร์ฟเวอร์ ส่วนดาวน์โหลด บัญชี การตั้งค่า และประวัติจะยังอยู่",
+        "cache_cleared": "ล้างแคชแล้ว",
         "clear_all_cache": "ล้างแคชทั้งหมด",
         "clear_all_cache_confirm": "ล้างแคชทั้งหมดหรือไม่?",
         "clear_all_cache_confirm_desc": "คุณแน่ใจหรือไม่ว่าต้องการล้างข้อมูลแคชทั้งหมด? การดำเนินการนี้จะล้างรูปภาพ ไฟล์เพลง คำบรรยาย และแคชการค้นหาทั้งหมด การตั้งค่าและการเข้าสู่ระบบของคุณจะยังคงอยู่",
@@ -691,6 +702,24 @@
           "help": "สำหรับการแจ้งเตือนแต่ละประเภท ในการตั้งค่า Android"
         },
         "account_footer": "ตัวเลือกเหล่านี้ใช้กับบัญชีของคุณในทุกอุปกรณ์"
+      },
+      "sections": {
+        "video_audio": "วิดีโอและเสียง",
+        "personalization": "การปรับแต่งส่วนตัว",
+        "connections": "การเชื่อมต่อ",
+        "advanced": "ขั้นสูง"
+      },
+      "pages": {
+        "playback": "การเล่น",
+        "gestures": "ท่าทางและการควบคุม",
+        "segment_skip": "การข้ามช่วง",
+        "home": "หน้าหลัก",
+        "interface": "อินเทอร์เฟซ",
+        "downloads": "ดาวน์โหลด",
+        "integrations": "การเชื่อมต่อบริการ",
+        "storage": "พื้นที่จัดเก็บและแคช",
+        "logs": "บันทึกและการวินิจฉัย",
+        "about": "เกี่ยวกับ"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "ปุ่มข้ามยังกำหนดระยะข้ามบนหน้าจอล็อกและหูฟังด้วย",
       "skip_back": "ข้ามย้อนกลับ",
       "skip_forward": "ข้ามไปข้างหน้า",
-      "seconds": "{{count}} วินาที",
-      "seconds_one": "{{count}} วินาที",
-      "seconds_other": "{{count}} วินาที",
       "auto_rewind": "ย้อนกลับเมื่อเล่นต่อ",
       "auto_rewind_hint": "ย้อนกลับไม่กี่วินาทีหลังหยุดชั่วคราว ยิ่งหยุดนานยิ่งย้อนมาก",
       "storage_title": "การดาวน์โหลดและแคช",

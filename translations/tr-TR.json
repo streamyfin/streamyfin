@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Ayarlar",
       "disabled_by_admin": "Yönetici tarafından devre dışı bırakıldı",
+      "disabled_reasons": {
+        "autoplay_off": "Bunu değiştirmek için \"Otomatik Sonraki Bölümü Oynat\" ayarını açın.",
+        "hold_to_speed_off": "Bunu değiştirmek için \"Hızı değiştirmek için basılı tut\" ayarını açın.",
+        "subtitles_on_mute_off": "Bunu değiştirmek için \"Ses kapalıyken altyazıları aç\" ayarını açın.",
+        "subtitle_background_off": "Bunu değiştirmek için \"Alt yazı arkaplanı\" ayarını açın.",
+        "lookahead_off": "Bunu değiştirmek için \"Önceden Yüklemeli Önbelleklemeyi Etkinleştir\" ayarını açın.",
+        "no_streamystats_url": "Bunu değiştirmek için Streamystats sunucunuzun URL'sini girin.",
+        "hero_carousel_off": "Bunu değiştirmek için \"Öne Çıkanlar Atlıkarıncası\" ayarını açın.",
+        "needs_tvos_26": "tvOS 26 gerektirir. Kullanmak için Apple TV'nizi güncelleyin."
+      },
+      "units": {
+        "seconds": "{{value}} sn",
+        "minutes": "{{value}} dk",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "%{{value}}",
+        "megabits": "{{value}} Mb/sn",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Çıkış Yap",
       "switch_user": {
         "title": "Kullanıcı değiştir",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategoriler"
-      },
-      "playback_controls": {
-        "title": "Oynatma & Kontroller"
       },
       "remote_quality": {
         "title": "Uzaktan oynatma kalitesi",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Ana sayfa üst bilgisindeki uzak oturumlar butonunu gizleyin.",
         "show_home_backdrop": "Dinamik Ana Sayfa Arka Planı",
         "show_hero_carousel": "Öne Çıkanlar Atlıkarıncası",
-        "show_hero_carousel_hint": "Ana ekranın üst kısmındaki büyük kaydırılabilir vitrini göster.",
+        "show_hero_carousel_hint": "Ana ekranın üst kısmında, \"İzlemeye Devam Et\", \"Sonraki\" ve \"Son eklenenler\" içerikleriyle dolan, kaydırılabilir büyük bir satır.",
         "show_series_poster_on_episode": "Bölümlerde Dizi Afişini Göster",
         "theme_music": "Tema Müziği",
         "display_size": "Ekran Boyutu",
         "display_size_small": "Küçük",
         "display_size_default": "Varsayılan",
         "display_size_large": "Büyük",
-        "display_size_extra_large": "Çok Büyük"
+        "display_size_extra_large": "Çok Büyük",
+        "hero_sections": "Öne Çıkanlar Atlıkarıncasındaki bölümleri gizle",
+        "hero_media_types": "Öne Çıkanlar Atlıkarıncasındaki medyaları gizle"
       },
       "network": {
         "title": "Ağ",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Medya Kontrolleri",
         "forward_skip_length": "İleri Sarma Uzunluğu",
-        "rewind_length": "Geri Sarma Uzunluğu",
-        "seconds_unit": "sn"
+        "rewind_length": "Geri Sarma Uzunluğu"
       },
       "video_player": {
         "title": "Video Oynatıcı",
@@ -275,7 +292,8 @@
         "native_tv_note": "Yeni, tamamen yerel Apple TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın.",
         "native_android_tv_note": "Yukarıda seçtiğiniz MPV veya ExoPlayer motoruyla yeni, tamamen yerel Android TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın.",
         "match_refresh_rate": "Ekran yenileme hızını eşleştir",
-        "match_refresh_rate_note": "Hareketin takılmadan akıcı olması için TV'yi videonun kare hızına uyan bir yenileme hızına geçirir, örneğin 25 fps için 50 Hz. Hız değişirken ekran kısa süre yanıp söner. Yalnızca Android TV."
+        "match_refresh_rate_note": "Hareketin takılmadan akıcı olması için TV'yi videonun kare hızına uyan bir yenileme hızına geçirir, örneğin 25 fps için 50 Hz. Hız değişirken ekran kısa süre yanıp söner. Yalnızca Android TV.",
+        "engine": "Oynatma motoru"
       },
       "buffer": {
         "title": "Ara Bellek Ayarları",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Altyazılar",
-        "language_behavior_title": "Dil ve Davranış",
-        "language_behavior_hint": "Tercih edilen ses ve alt yazılarını ve nasıl hatırlanacağını seçin.",
         "subtitle_appearance_title": "Alt yazı görünümü",
         "subtitle_appearance_hint": "Alt yazı rengini, pozisyonunu, boyutunu, arka planını ve rengini değiştirin.",
         "subtitle_language": "Altyazı Dili",
@@ -354,8 +370,8 @@
         "subtitle_font": "Alt yazı yazı tipi",
         "subtitle_color": "Altyazı Rengi",
         "unknown_language": "Bilinmeyen",
+        "preview_title": "Altyazı önizlemesi",
         "preview_load_error": "Önizleme yüklenemedi",
-        "color_accessibility_label": "Alt yazı rengi: {{color}}",
         "fonts": {
           "system": "Sistem",
           "sans_serif": "Sans Serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Aramasını Etkinleştir",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Marlin sunucu URL'sini girin. URL, http veya https içermeli ve isteğe bağlı olarak portu içerebilir.",
-          "read_more_about_marlin": "Marlin hakkında daha fazla oku.",
-          "save_button": "Kaydet",
-          "toasts": {
-            "saved": "Kaydedildi"
-          }
+          "read_more_about_marlin": "Marlin hakkında daha fazla oku."
         },
         "streamystats": {
           "disable_streamystats": "Streamystats'ı Devre Dışı Bırak",
-          "enable_search": "Arama için kullan",
           "url": "URL Adresi",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Streamystats sunucu URL'sini girin. URL, http veya https içermeli ve isteğe bağlı olarak portu içerebilir.",
           "read_more_about_streamystats": "Streamystats hakkında daha fazla bilgi.",
-          "save": "Kaydet",
-          "features_title": "Özellikler",
           "enable_movie_recommendations": "Film Önerileri",
           "enable_series_recommendations": "Dizi Önerileri",
           "enable_promoted_watchlists": "Öne Çıkarılan İzleme Listeleri",
@@ -529,7 +537,6 @@
           "recommended_movies": "Önerilen Filmler",
           "recommended_series": "Önerilen Diziler",
           "toasts": {
-            "saved": "Kaydedildi",
             "refreshed": "Ayarlar sunucudan yeniden alındı",
             "refresh_failed": "Ayarlar sunucudan yenilenemedi",
             "disabled": "Streamystats devre dışı"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "İzleme Listesi entegrasyonumuzu etkinleştirin"
-        }
+        },
+        "search_engine": "Arama motoru"
       },
       "storage": {
         "storage_title": "Depolama",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Tüm İndirilen Müzikleri Sil",
         "downloaded_songs_size": "{{size}} indirildi",
         "downloaded_songs_deleted": "İndirilen müzikler silindi",
+        "clear_cache": "Önbelleği temizle",
+        "clear_cache_description": "Afişler, arka planlar ve bunlardan alınan renkler sunucudan yeniden yüklenir. İndirilenler, hesaplar, ayarlar ve geçmiş silinmez.",
+        "cache_cleared": "Önbellek temizlendi",
         "clear_all_cache": "Tüm Önbelleği Temizle",
         "clear_all_cache_confirm": "Tüm Önbellek Temizlensin mi?",
         "clear_all_cache_confirm_desc": "Tüm önbelleğe alınmış verileri temizlemek istediğinizden emin misiniz? Bu işlem önbellekteki görselleri, müzik dosyalarını, altyazıları ve sorgu önbelleklerini temizleyecektir. Ayarlarınız ve oturumunuz korunacaktır.",
@@ -691,6 +702,24 @@
           "help": "Her bildirim türü için, Android ayarlarında"
         },
         "account_footer": "Bu tercihler, hesabınızla birlikte tüm cihazlarda geçerlidir."
+      },
+      "sections": {
+        "video_audio": "Video ve ses",
+        "personalization": "Kişiselleştirme",
+        "connections": "Bağlantılar",
+        "advanced": "Gelişmiş"
+      },
+      "pages": {
+        "playback": "Oynatma",
+        "gestures": "Hareketler ve kontroller",
+        "segment_skip": "Bölüm atlama",
+        "home": "Ana Sayfa",
+        "interface": "Arayüz",
+        "downloads": "İndirilenler",
+        "integrations": "Entegrasyonlar",
+        "storage": "Depolama ve önbellek",
+        "logs": "Günlükler ve tanılama",
+        "about": "Hakkında"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Atlama düğmeleri, kilit ekranının ve kulaklığın ne kadar atlayacağını da belirler.",
       "skip_back": "Geri atla",
       "skip_forward": "İleri atla",
-      "seconds": "{{count}} saniye",
-      "seconds_one": "{{count}} saniye",
-      "seconds_other": "{{count}} saniye",
       "auto_rewind": "Devam ederken geri sar",
       "auto_rewind_hint": "Duraklatmadan sonra birkaç saniye geri gider, duraklatma uzadıkça daha fazla.",
       "storage_title": "İndirilenler ve önbellek",
