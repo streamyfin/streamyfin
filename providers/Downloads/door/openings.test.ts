@@ -28,7 +28,7 @@ import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { getRecord, resetStoreCache } from "../store/store";
 import { pauseDownloads, resumeDownloads } from "./door";
-import { applyCompleted, applyRetrying } from "./nativeEvents";
+import { applyCompleted, applyRetrying, applyStarted } from "./nativeEvents";
 import { currentDoorContext, watchOpenings } from "./openings";
 import type { Settled } from "./reconcile";
 import { deleteTransfer } from "./transferStore";
@@ -350,7 +350,13 @@ describe("a conversion cut on the way", () => {
     watch();
     await settle();
     applyRetrying(
-      { taskId: 7, itemId: "film", failure: { kind: "cut" }, keptBytes: 0 },
+      {
+        taskId: 7,
+        itemId: "film",
+        failure: { kind: "cut" },
+        keptBytes: 0,
+        retryAt: Date.now() + 1_000,
+      },
       currentDoorContext(),
     );
     expect(getRecord(ID)?.attempts).toBe(1);
@@ -376,6 +382,17 @@ describe("a conversion cut on the way", () => {
     say(false);
     say(true);
     expect(await limitOnceResumed()).toBe(1);
+  });
+
+  // iOS leaves the new try running, to wait for the network by itself.
+  test("keeps it when the network goes once the new try runs", async () => {
+    await cut();
+    applyStarted(
+      { taskId: 7, itemId: "film", url: urlOf("film") },
+      currentDoorContext(),
+    );
+    say(false);
+    expect(getRecord(ID)).toMatchObject({ state: "running", attempts: 0 });
   });
 
   test("still has it for a file that then ends short", async () => {
