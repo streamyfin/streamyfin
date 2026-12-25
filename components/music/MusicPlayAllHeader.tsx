@@ -31,7 +31,7 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
 
   return (
     <View className='px-4 pt-4 pb-2'>
-      <View className='flex flex-row items-center'>
+      <View className='flex flex-row flex-wrap items-center gap-y-3'>
         <TouchableOpacity
           onPress={onPlayAll}
           disabled={isStarting}
