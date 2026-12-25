@@ -898,8 +898,11 @@ describe("the reset of every setting", () => {
       await act(async () => refuse());
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+        picked
+          ? expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done)
+          : expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
       );
+      expect(jest.mocked(toast.error)).toHaveBeenCalledTimes(picked ? 0 : 1);
       expect(languages()).toEqual([
         // The accepted write carried the reset along: the server has none.
         picked ? undefined : language("fre"),

@@ -67,6 +67,21 @@ const EMPTY_CULTURES: CultureDto[] = [];
 const PROFILE_KEY = ["authUser"];
 
 /**
+ * What became of a write. `unanswered` is a server out of reach: the change
+ * holds on this device, where it still picks the tracks of a download, until
+ * the profile is read again.
+ */
+type WriteOutcome = "saved" | "refused" | "unanswered";
+
+const outcomeOf = (error: unknown): WriteOutcome =>
+  isConnectivityError(error) ? "unanswered" : "refused";
+
+interface PendingWrite {
+  readonly changes: Partial<UserConfiguration>;
+  outcome?: Promise<WriteOutcome>;
+}
+
+/**
  * The writes the server has not answered yet, oldest first, by session and
  * user. Each one also holds the changes of those before it, as what it sends
  * does.
@@ -78,9 +93,12 @@ const PROFILE_KEY = ["authUser"];
  * outside the cached profile because that one is what the server confirmed: a
  * read served before a write would put the old value back over it.
  */
-const pendingWrites = new Map<string, Partial<UserConfiguration>[]>();
+const pendingWrites = new Map<string, PendingWrite[]>();
 
-const pendingWritesOf = (token: string, userId: string | undefined) => {
+const pendingWritesOf = (
+  token: string,
+  userId: string | undefined,
+): PendingWrite[] => {
   if (!userId) return [];
   const key = `${token}:${userId}`;
   const writes = pendingWrites.get(key) ?? [];
@@ -88,15 +106,9 @@ const pendingWritesOf = (token: string, userId: string | undefined) => {
   return writes;
 };
 
-/**
- * What became of a write. `unanswered` is a server out of reach: the change
- * holds on this device, where it still picks the tracks of a download, until
- * the profile is read again.
- */
-type WriteOutcome = "saved" | "refused" | "unanswered";
-
-const outcomeOf = (error: unknown): WriteOutcome =>
-  isConnectivityError(error) ? "unanswered" : "refused";
+/** What the server will hold once it has answered all of them. */
+const pendingChangesOf = (token: string, userId: string | undefined) =>
+  pendingWritesOf(token, userId).at(-1)?.changes;
 
 /** One message for several changes refused together, not one each. */
 const NOT_SAVED_TOAST_ID = "jellyfin-profile-not-saved";
@@ -228,22 +240,32 @@ export function useMediaPreferences(): MediaPreferences {
       }
       if (!profile) return "unanswered";
       const writes = pendingWritesOf(api.accessToken, profile.Id);
-      const write = { ...writes.at(-1), ...configuration };
+      const write: PendingWrite = {
+        changes: { ...writes.at(-1)?.changes, ...configuration },
+      };
       writes.push(write);
-      const merged = {
-        ...profile.Configuration,
-        ...write,
-      } as UserConfiguration;
-      try {
-        await getUserApi(api).updateUserConfiguration({
-          userConfiguration: merged,
-        });
-      } catch (error) {
-        if (writes.includes(write)) writes.splice(writes.indexOf(write), 1);
-        return outcomeOf(error);
-      }
+      const send = async (): Promise<WriteOutcome> => {
+        try {
+          await getUserApi(api).updateUserConfiguration({
+            userConfiguration: {
+              ...profile.Configuration,
+              ...write.changes,
+            } as UserConfiguration,
+          });
+          return "saved";
+        } catch (error) {
+          // A later write carried these changes: they end as it does.
+          const place = writes.indexOf(write);
+          if (place < 0) return "saved";
+          writes.splice(place, 1);
+          return writes[place]?.outcome ?? outcomeOf(error);
+        }
+      };
+      write.outcome = send();
+      const outcome = await write.outcome;
+      if (outcome !== "saved") return outcome;
 
-      // Gone already when a later write, which carried this one, was answered
+      // Gone already when a later write, which carried this one, was accepted
       // first. The cache may also hold another account by now, and this screen
       // be closed: the session is read from the store.
       const answered = writes.splice(0, writes.indexOf(write) + 1);
@@ -262,7 +284,7 @@ export function useMediaPreferences(): MediaPreferences {
           // Only what was sent as a change: the rest may have been read since.
           Configuration: {
             ...cached.Configuration,
-            ...write,
+            ...write.changes,
           } as UserConfiguration,
         });
       }
@@ -312,7 +334,7 @@ export function useMediaPreferences(): MediaPreferences {
       const { shown } = settingsOf(
         {
           ...profile?.Configuration,
-          ...(api && pendingWritesOf(api.accessToken, profile?.Id).at(-1)),
+          ...(api && pendingChangesOf(api.accessToken, profile?.Id)),
         },
         // From the cache: they may have come since this screen last rendered.
         queryClient.getQueryData<CultureDto[]>(["cultures"]) ?? EMPTY_CULTURES,
@@ -458,7 +480,7 @@ export function useMediaPreferences(): MediaPreferences {
 
     const config: Partial<UserConfiguration> = {
       ...user.Configuration,
-      ...pendingWritesOf(api.accessToken, user.Id).at(-1),
+      ...pendingChangesOf(api.accessToken, user.Id),
     };
 
     const { shown: seed, corrected } = settingsOf(config, cultures);

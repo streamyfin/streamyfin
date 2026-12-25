@@ -772,6 +772,46 @@ describe("a change the profile did not take", () => {
     await page.unmount();
   });
 
+  // What a later write carried along is on the server once that one is accepted.
+  it.each([
+    ["accepted before the refusal", [1, 0]],
+    ["accepted after it", [0, 1]],
+  ])(
+    "keeps a refused change that the next write carried, %s",
+    async (_, order) => {
+      const page = await reopen();
+      await change(page, { rememberSubtitleSelections: false });
+      await change(page, { rememberAudioSelections: false });
+
+      for (const write of order) {
+        await act(async () => answer[write](write === 0 ? 403 : 204));
+      }
+      await landed(page);
+      expect(profile).toMatchObject({
+        RememberSubtitleSelections: false,
+        RememberAudioSelections: false,
+      });
+      expect(shown()).toEqual(profile);
+      expect(refusals()).toBe(0);
+      await page.unmount();
+    },
+  );
+
+  it("goes back whole when every write that carried it was refused", async () => {
+    const page = await reopen();
+    await change(page, { rememberSubtitleSelections: false });
+    await change(page, { rememberAudioSelections: false });
+    await act(async () => answer[0](403));
+    await act(async () => answer[1](403));
+
+    expect(shown()).toEqual({
+      RememberSubtitleSelections: true,
+      RememberAudioSelections: true,
+    });
+    expect(refusals()).toBeGreaterThan(0);
+    await page.unmount();
+  });
+
   it("brings a language back whole", async () => {
     const FRENCH = { ThreeLetterISOLanguageName: "fra", Name: "French" };
     mock.onGet(/\/Localization\/Cultures$/).reply(200, [FRENCH]);
