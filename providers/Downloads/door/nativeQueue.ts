@@ -3,7 +3,7 @@ import BackgroundDownloader from "@/modules/background-downloader";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { cancelTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
-import { failureCode, nextRecord } from "../engine/transitions";
+import { canRetry, failureCode, nextRecord } from "../engine/transitions";
 import type { NetworkAccess, TransferFailure } from "../engine/types";
 import { deleteRecordFiles } from "../fileOperations";
 import { getRecord, getRequest, putRecord } from "../store/store";
@@ -86,9 +86,16 @@ export function noteFailure(
           waitReason: undefined,
           lastError: { code: failureCode(failure), at: context.now },
         };
-  putRecord(next);
+  // The server no longer has the file, so nothing can complete what is here of it.
+  const isLost = next.state === "failed" && !canRetry(next);
+  const noted = isLost ? { ...next, resume: undefined } : next;
+  putRecord(noted);
   deleteTransfer(record.id);
-  return next;
+  if (isLost) {
+    forgetKeptBytes(noted);
+    deleteRecordFiles(noted);
+  }
+  return noted;
 }
 
 /** Native took the title and started it at once. Its event says so too, but later. */

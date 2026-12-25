@@ -4,6 +4,7 @@ import {
   context,
   conversion,
   enqueued,
+  FILE,
   given,
   ID,
   kept,
@@ -47,6 +48,10 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
 const http = (status: number): TransferFailure => ({ kind: "http", status });
 const offline = { ...context, network: "none" as const };
 const NEW_URL = `${urlOf("film")}?api_key=token&again=1`;
+const ANDROID_PARTIALS = [
+  `${DOCUMENTS}/film.src.mkv.part`,
+  `${DOCUMENTS}/film.src.mkv.part.validator`,
+];
 
 const started = (taskId = 7, itemId = "film") => ({
   taskId,
@@ -389,8 +394,20 @@ describe("a transfer native gives up", () => {
 
   test("keeps the bytes of an original, for Retry", async () => {
     given("running", { taskId: 7 });
+    fakeFiles.add(...ANDROID_PARTIALS);
     await applyError(failed({ kind: "cut" }, 40), context);
     expect(kept()).toBe(40);
+    expect(fakeFiles.remaining()).toEqual(ANDROID_PARTIALS);
+  });
+
+  // Nothing resumes from those bytes, and no screen lists the title to delete them with.
+  test("keeps nothing of a file the server no longer has", async () => {
+    given("running", { taskId: 7 });
+    fakeFiles.add(...ANDROID_PARTIALS);
+    await applyError(failed(http(404), 40), context);
+    expect(kept()).toBeUndefined();
+    expect(fakeFiles.remaining()).toEqual([]);
+    expect(nativeDownloads.calls()).toEqual([["forgetPausedDownload", FILE]]);
   });
 
   test("keeps nothing of a conversion", async () => {
