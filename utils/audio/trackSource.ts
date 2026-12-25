@@ -9,10 +9,7 @@ import type { SessionEntry } from "@/services/audio/output";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
-import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
-
-/** Physical pixels, fixed: the lock screen and notification pick their own size. */
-const ARTWORK_SIZE_PX = 512;
+import { trackArtwork } from "@/utils/jellyfin/image/trackArtwork";
 
 export interface TrackSourceDeps {
   api: Api;
@@ -38,26 +35,17 @@ export const toFileUrl = (path: string): string =>
 const describeTrack = (
   item: BaseItemDto,
   deps: TrackSourceDeps,
-): Omit<AudioEngineTrack, "url" | "headers"> => {
-  const artworkUrl =
-    getItemImageUrl(deps.api, item, "album", {
-      width: ARTWORK_SIZE_PX,
-      height: ARTWORK_SIZE_PX,
-      pixels: true,
-    }) ?? undefined;
-  return {
-    id: item.Id ?? "",
-    title: item.Name ?? "",
-    artist: item.Artists?.join(", ") || item.AlbumArtist || undefined,
-    album: item.Album ?? undefined,
-    artworkUrl,
-    artworkHeaders: getJellyfinHeadersForUrl(artworkUrl, deps.api.basePath),
-    durationSeconds: item.RunTimeTicks
-      ? ticksToSecondsExact(item.RunTimeTicks)
-      : undefined,
-    volume: deps.volumeFor(item),
-  };
-};
+): Omit<AudioEngineTrack, "url" | "headers"> => ({
+  id: item.Id ?? "",
+  title: item.Name ?? "",
+  artist: item.Artists?.join(", ") || item.AlbumArtist || undefined,
+  album: item.Album ?? undefined,
+  ...trackArtwork(deps.api, item),
+  durationSeconds: item.RunTimeTicks
+    ? ticksToSecondsExact(item.RunTimeTicks)
+    : undefined,
+  volume: deps.volumeFor(item),
+});
 
 /** A downloaded or cached file first (as a file:// URL), the server stream otherwise. */
 export const resolveTrackSource = async (

@@ -13,6 +13,7 @@ import {
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { openRemotePlayer } from "./openRemotePlayer";
 
@@ -77,6 +78,7 @@ beforeEach(() => {
   mockPlayer.remoteUpdateAnswer = false;
   api = makeApi();
   store = createStore();
+  store.set(userAtom, { Id: "user-1", ServerId: "server-1" });
   openMusicPlayer.mockReset();
   stubReactNative({ OS: "android" });
 });
@@ -153,11 +155,12 @@ test("no item id gets the reduced player with the Cast title and image", async (
   });
 });
 
+// Read again until the server answers (RemotePlayerController).
 test("an unreachable server gets the reduced player", async () => {
   api.mock.onGet(/\/Items\/s1e2/).networkError();
   tvPlays({ itemId: "s1e2", title: "Episode 2", imageUrl: null });
 
-  await expect(open()).resolves.toBe("foreign");
+  await expect(open()).resolves.toBe("unread");
 
   expect(presented()).toMatchObject({
     reduced: true,
@@ -228,4 +231,29 @@ test("the TV moving on while the server answers opens what it plays now", async 
   expect(mockPlayer.remotePresented).toHaveLength(1);
   expect(presented().metadata.itemId).toBe("film-2");
   expect(store.get(remotePlayAtom)?.play.item.Id).toBe("film-2");
+});
+
+describe.each([
+  ["a film", { Id: "tv-item", Type: "Movie", MediaType: "Video" }],
+  ["music", { Id: "tv-item", Type: "Audio", MediaType: "Audio" }],
+  ["an item the server does not return", null],
+])("%s, answered once the app moved on", (_, item) => {
+  test.each([
+    ["signed out", null],
+    ["another user", { Id: "user-2", ServerId: "server-1" }],
+    ["another server", { Id: "user-1", ServerId: "server-2" }],
+  ])("%s: nothing shows", async (_, user) => {
+    api.mock.onGet(/\/Items\/tv-item/).reply(() => {
+      store.set(userAtom, user);
+      return item ? [200, item] : [404];
+    });
+    tvPlays({ itemId: "tv-item", queueItemIds: ["tv-item"] });
+
+    await expect(open()).resolves.toBe("otherAccount");
+
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(openMusicPlayer).not.toHaveBeenCalled();
+    expect(store.get(remotePlayAtom)).toBeNull();
+    expect(store.get(remoteForeignAtom)).toBeNull();
+  });
 });

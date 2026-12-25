@@ -85,6 +85,18 @@ enum DecoderResetBudgetTests {
         }
         budget.observeDecoder(hardware: true, at: 10_000)
         precondition(budget.take(at: 10_100) == nil, "No reset past the file's budget")
+        budget.startNewRun()
+        precondition(budget.take(at: 10_200) == nil, "A new run does not reopen a spent file")
+
+        // iOS fails the layer while decoding is not allowed: a run spent while the
+        // phone was locked says nothing about the stream.
+        budget = DecoderResetBudget()
+        for at in [0.0, 1, 2] { _ = budget.take(at: at) }
+        precondition(budget.take(at: 3) == nil, "The run is spent")
+        budget.startNewRun()
+        let afterForeground = budget.take(at: 4)
+        precondition(afterForeground?.attempt == 1 && afterForeground?.isLast == false,
+                     "Back in the foreground, the next failure starts a new run")
 
         print("DecoderResetBudgetTests passed")
     }

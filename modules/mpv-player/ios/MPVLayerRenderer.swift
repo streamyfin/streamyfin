@@ -16,7 +16,8 @@ protocol MPVLayerRendererDelegate: AnyObject {
     func rendererPlaybackDidRestart(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
     /// Fired only for a genuine end-of-file (MPV_END_FILE_REASON_EOF) — never
     /// for stop/quit during teardown, which would emit spurious end events.
-    func rendererDidReachEnd(_ renderer: MPVLayerRenderer)
+    /// `loadGeneration` names the load whose file ended.
+    func rendererDidReachEnd(_ renderer: MPVLayerRenderer, loadGeneration: UInt)
     /// mpv gave up on the file of the load `loadGeneration` names (see `MpvLoadFailure`).
     func renderer(_ renderer: MPVLayerRenderer, didFailToLoad message: String, loadGeneration: UInt)
 }
@@ -132,10 +133,14 @@ final class MPVLayerRenderer {
         set { stateQueue.sync(flags: .barrier) { _isMuted = newValue } }
     }
     
-    // KVO observation for display layer status
+    // Display layer recovery (see recoverDisplayLayer)
     private var statusObservation: NSKeyValueObservation?
-
-    // Display layer recovery (see performDecoderReset)
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    /// Set by the engine: picture in picture shows the layer while the app is away.
+    var isPictureInPictureActive: () -> Bool = { false }
+    /// Main thread: flushes not yet written to the log, and when the last line was.
+    private var unloggedFlushes = 0
+    private var lastFlushLog: CFTimeInterval = 0
     private var _decoderResetBudget = DecoderResetBudget()
     private var decoderResetBudget: DecoderResetBudget {
         get { stateQueue.sync { _decoderResetBudget } }
@@ -248,34 +253,94 @@ final class MPVLayerRenderer {
         self.queue = DispatchQueue(label: "mpv.avfoundation", qos: .userInitiated)
         queue.setSpecific(key: Self.queueKey, value: true)
         stateQueue.setSpecific(key: Self.stateQueueKey, value: true)
-        observeDisplayLayerStatus()
     }
-    
-   
-    /// Watches for display layer failures and auto-recovers.
-    ///
-    /// iOS aggressively kills VideoToolbox decoder sessions when the app is
-    /// backgrounded, the screen is locked, or system resources are low.
-    /// This causes the video to go black - especially problematic for PiP.
-    ///
-    /// This KVO observer detects when the display layer status becomes `.failed`
-    /// and automatically reinitializes the hardware decoder to restore video.
-    private func observeDisplayLayerStatus() {
-        statusObservation = displayLayer.observe(\.status, options: [.new]) { [weak self] layer, _ in
-            guard let self else { return }
-            
-            if layer.status == .failed {
-                print("🔧 Display layer failed - auto-resetting decoder")
-                self.queue.async {
-                    // The layer may already have recovered before the queued reset runs.
-                    guard self.displayLayer.status == .failed else { return }
-                    self.performDecoderReset()
-                }
+
+    /// The layer's failures, and the moments the layer may come back to the
+    /// screen. Armed by every start(): stop() disarms it. Both the app's and any
+    /// scene's notifications: the layer's own scene decides (isLayerVisible), and
+    /// a scene can change while the app stays active.
+    private func observeDisplayLayer() {
+        statusObservation = displayLayer.observe(\.status, options: [.new]) { [weak self] _, _ in
+            // KVO fires on the thread that failed the layer; the app's state is read on main.
+            DispatchQueue.main.async { self?.recoverDisplayLayer() }
+        }
+        let center = NotificationCenter.default
+        for name in [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification] {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.layerMayBeVisible()
+            })
+        }
+    }
+
+    /// Main thread. The layer can be seen: the window scene holding it is in
+    /// the foreground and active, or picture in picture shows it. Asked of the
+    /// layer's own scene rather than the app: a scene on an external display
+    /// stays active while the phone is locked.
+    private func isLayerVisible() -> Bool {
+        if isPictureInPictureActive() { return true }
+        guard let window = (displayLayer.superlayer?.delegate as? UIView)?.window else { return false }
+        guard let scene = window.windowScene else {
+            return UIApplication.shared.applicationState == .active
+        }
+        return scene.activationState == .foregroundActive
+    }
+
+    /// Main thread: an activation, picture in picture starting, or the player
+    /// view joining a window may have brought the layer back. A flush deferred
+    /// while nothing showed the layer runs here.
+    func layerMayBeVisible() {
+        recoverDisplayLayer()
+    }
+
+    /// Main thread. Flushes a layer iOS interrupted, as Apple documents and VLC
+    /// and WebKit do; see DisplayLayerRecovery. Resetting mpv's decoder instead
+    /// cleared such a layer only when the switch changed the frame format (the
+    /// VO's reconfiguration flushes it), so the picture froze, the sound went
+    /// on, and only a seek brought it back.
+    private func recoverDisplayLayer() {
+        guard isRunning, !isStopping else { return }
+        let action = DisplayLayerRecovery.action(
+            failed: displayLayer.status == .failed,
+            requiresFlush: displayLayer.requiresFlushToResumeDecoding,
+            visible: isLayerVisible())
+        let error = (displayLayer.error as NSError?).map { "\($0.domain)/\($0.code)" } ?? "no error"
+        switch action {
+        case .none:
+            return
+        case .flush:
+            // While iOS still withholds the resources the next frame fails the
+            // layer again and it asks again: one line per 5 seconds of those.
+            unloggedFlushes += 1
+            let now = CACurrentMediaTime()
+            if now - lastFlushLog >= 5 {
+                Logger.shared.log(
+                    "Display layer interrupted (\(error)): flushed (\(unloggedFlushes) flush(es) since the last line)",
+                    type: "Warn")
+                lastFlushLog = now
+                unloggedFlushes = 0
+            }
+            if #available(iOS 18.0, tvOS 17.0, *) {
+                displayLayer.sampleBufferRenderer.flush()
+            } else {
+                displayLayer.flush()
+            }
+        case .flushWhenVisible:
+            Logger.shared.log(
+                "Display layer interrupted (\(error)) with nothing on screen: flushed once it can be seen",
+                type: "Info")
+        case .resetDecoder:
+            Logger.shared.log(
+                "Display layer failed (\(error)) without asking for a flush: resetting the decoder",
+                type: "Warn")
+            queue.async { [weak self] in
+                // The layer may already have recovered before the queued reset runs.
+                guard let self, self.displayLayer.status == .failed else { return }
+                self.performDecoderReset()
             }
         }
     }
-    
-    /// Actually performs the decoder reset (called by observer or manually)
+
+    /// For a failure no flush clears (see recoverDisplayLayer).
     ///
     /// Bounded on purpose. The reset re-enables hardware decoding, so if the
     /// layer failed *because* the codec has no hardware decoder on this device
@@ -313,6 +378,23 @@ final class MPVLayerRenderer {
         // same unsupported stream back to VideoToolbox one more time.
         if !reset.isLast {
             commandSync(handle, ["set", "hwdec", configuredHwdec])
+        }
+    }
+
+    /// Gives the layer a new run of decoder resets. Called when the
+    /// app comes back to the foreground: iOS fails the layer when decoding is not
+    /// allowed (Apple, AVSampleBufferVideoRenderer.requiresFlushToResumeDecoding),
+    /// so failures from a locked or backgrounded device say nothing about the
+    /// stream, and each lock would otherwise spend the budget meant for a codec
+    /// the hardware cannot decode, leaving the file on software decoding.
+    /// Queued behind any reset in flight, which reads and writes the budget in
+    /// two steps and would otherwise overwrite the refill.
+    func resetDecoderRecoveryBudget() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var budget = self.decoderResetBudget
+            budget.startNewRun()
+            self.decoderResetBudget = budget
         }
     }
 
@@ -357,8 +439,12 @@ final class MPVLayerRenderer {
             )
             decoderResetBudget = budget
         }
-        // The layer's failure observer owns recovery if the display itself failed.
-        guard active == "no", displayLayer.status != .failed else { return }
+        // Wait while a failed layer goes to the decoder reset, which restores the
+        // decoder itself (DisplayLayerRecovery.resetDecoder). A layer that only
+        // asks for a flush leaves the decoder to this retry, whose reinitializing
+        // seek flushes the layer as well.
+        let awaitsDecoderReset = displayLayer.status == .failed && !displayLayer.requiresFlushToResumeDecoding
+        guard active == "no", !awaitsDecoderReset else { return }
 
         // mpv seeks to rebuild the decoder's reference frames. Leave non-seekable
         // streams, such as some Live TV sources, on mpv's software fallback.
@@ -421,6 +507,7 @@ final class MPVLayerRenderer {
         // handler.
         checkError(mpv_request_log_messages(handle, "info"))
 
+        observeDisplayLayer()
         logAudioRoute("player start")
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil
@@ -700,6 +787,8 @@ final class MPVLayerRenderer {
         // Stop observing display layer status
         statusObservation?.invalidate()
         statusObservation = nil
+        lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
+        lifecycleObservers.removeAll()
 
         if let routeChangeObserver {
             NotificationCenter.default.removeObserver(routeChangeObserver)
@@ -1033,7 +1122,6 @@ final class MPVLayerRenderer {
             ("sid", MPV_FORMAT_STRING),
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
-            ("current-ao", MPV_FORMAT_STRING),
             ("deinterlace-active", MPV_FORMAT_FLAG)
         ]
         #if os(iOS)
@@ -1138,6 +1226,8 @@ final class MPVLayerRenderer {
                 pendingLoads[index].entryId = Self.playlistEntryId(in: reply.result)
             }
 
+        case MPV_EVENT_AUDIO_RECONFIG:
+            notifyAudioOutputOpened()
         case MPV_EVENT_VIDEO_RECONFIG:
             applySubtitleLayout()
             logDeinterlaceActive(atReconfig: true)
@@ -1246,6 +1336,17 @@ final class MPVLayerRenderer {
                 refreshVideoToolboxRecovery(handle)
             }
             #endif
+            // The landed time-pos can be observed after this event, and a pause
+            // that came while the seek was pending stored the pre-seek position.
+            // Record the landed position here so the picture in picture range
+            // rebuild queued below reads it.
+            if !isLoadPending, let handle = mpv {
+                var landed = Double(0)
+                if getProperty(handle: handle, name: "time-pos", format: MPV_FORMAT_DOUBLE, value: &landed) >= 0,
+                   landed.isFinite, landed >= 0 {
+                    cachedPosition = landed
+                }
+            }
             let generation = activeLoadGeneration
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -1268,9 +1369,10 @@ final class MPVLayerRenderer {
             // end event would incorrectly trigger the native player's
             // auto-advance/auto-close.
             if endFile.reason == MPV_END_FILE_REASON_EOF {
+                let generation = activeLoadGeneration
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    self.delegate?.rendererDidReachEnd(self)
+                    self.delegate?.rendererDidReachEnd(self, loadGeneration: generation)
                 }
             } else if MpvLoadFailure.isFailure(
                 endedWithError: endFile.reason == MPV_END_FILE_REASON_ERROR,
@@ -1289,7 +1391,7 @@ final class MPVLayerRenderer {
                     let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
                     guard isCurrentLoad(activeLoadGeneration, on: handle)
                             && latestLoadGeneration == activeLoadGeneration else { break }
-                    if let refreshedPath = refreshed,
+                    if let refreshedPath = refreshed?.path,
                        MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
                                            warn: { Logger.shared.log($0, type: "Warn") }) {
                         Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
@@ -1342,6 +1444,20 @@ final class MPVLayerRenderer {
         }
     }
     
+    /// mpv sends the event each time it opens its audio output. Observing
+    /// "current-ao" misses some: a file that swaps in at another sample rate
+    /// reopens the same output, and the property's value has not changed.
+    private func notifyAudioOutputOpened() {
+        // It is sent for a closed output too, which has no name.
+        guard let handle = mpv,
+              let aoName = getStringProperty(handle: handle, name: "current-ao") else { return }
+        print("[MPV] 🔊 Audio output selected: \(aoName)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.delegate?.renderer(self, didSelectAudioOutput: aoName)
+        }
+    }
+
     private func refreshProperty(named name: String, event: mpv_event) {
         guard let handle = mpv else { return }
         switch name {
@@ -1425,6 +1541,10 @@ final class MPVLayerRenderer {
                     let pausedPosition: Double? = positionStatus >= 0
                         && physicalPosition.isFinite && physicalPosition >= 0
                         ? physicalPosition : nil
+                    // A seek mpv never applied leaves its target in the cache, and no
+                    // time-pos replaces it while paused; the picture in picture window
+                    // reads the cache when the pause is sent.
+                    if let pausedPosition { cachedPosition = pausedPosition }
                     let duration = cachedDuration
                     let cacheSeconds = cachedCacheSeconds
                     let generation = activeLoadGeneration
@@ -1462,15 +1582,6 @@ final class MPVLayerRenderer {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.requestedLoadGeneration == generation else { return }
                     self.delegate?.renderer(self, didBecomeTracksReady: true, loadGeneration: generation)
-                }
-            }
-        case "current-ao":
-            // Audio output is now active - notify delegate
-            if let aoName = getStringProperty(handle: handle, name: name) {
-                print("[MPV] 🔊 Audio output selected: \(aoName)")
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.delegate?.renderer(self, didSelectAudioOutput: aoName)
                 }
             }
         case "deinterlace-active":
@@ -1700,6 +1811,9 @@ final class MPVLayerRenderer {
         if status >= 0 { subtitleASSOverrides = overrides }
     }
     
+    /// mpv's latest time-pos, readable from any thread.
+    var currentPosition: Double { cachedPosition }
+
     /// Sync timebase - no-op for vo_avfoundation (mpv handles timing)
     func syncTimebase() {
         // vo_avfoundation manages its own timebase

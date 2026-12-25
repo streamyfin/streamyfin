@@ -34,7 +34,6 @@ import {
   TVSettingsToggle,
   useTVBelowTabBarContentTop,
 } from "@/components/tv";
-import { PERMISSION_ASKED_KEY } from "@/constants/Notifications";
 import {
   SAVED_SUBTITLES_CACHE_DIR,
   SUBTITLE_PREFETCH_CACHE_DIR,
@@ -43,6 +42,7 @@ import {
   STILL_WATCHING_PRESET_ORDER,
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -73,7 +73,8 @@ import {
 } from "@/utils/atoms/settings";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { bitrateLabel } from "@/utils/bitrate";
-import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders";
+import { survivesCacheClear } from "@/utils/cacheClear";
+import { textCollator } from "@/utils/collation";
 import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { storage } from "@/utils/mmkv";
 import { requestTVFocus } from "@/utils/requestTVFocus";
@@ -105,7 +106,7 @@ const SEGMENT_SKIP_ROWS: {
 // Covered by components/tv/settings/settingsTabRoot.test.tsx: a spec under app/
 // would become a route.
 export default function SettingsTV() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   // The title rests where it did, whether or not the area starts below a tab bar.
   const contentTop = useTVBelowTabBarContentTop(120);
@@ -143,10 +144,16 @@ export default function SettingsTV() {
     // The atom clears before the route pops. Wait for Settings and its
     // re-enabled focus guide before handing focus back to the row.
     if (!switchWasOpen.current || !isFocused) return;
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       switchWasOpen.current = false;
       requestTVFocus(switchUserRowRef.current);
-    });
+    };
+    // Only Android TV drops a request made before the route has left.
+    if (Platform.OS === "android") {
+      const timer = setTimeout(restore, TVSheetTiming.focusReturnDelayMs);
+      return () => clearTimeout(timer);
+    }
+    const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   }, [switchOpen, isFocused]);
 
@@ -243,29 +250,8 @@ export default function SettingsTV() {
               }
 
               // 6. Clear MMKV caches like extracted image colors and other non-essential storage keys
-              const keysToKeep = [
-                "settings",
-                "serverUrl",
-                "token",
-                "user",
-                "deviceId",
-                "previousServers",
-                PERMISSION_ASKED_KEY,
-                "hasShownIntro",
-                "multiAccountMigrated",
-                "selectedTVServer",
-                "downloads.v2.json",
-              ];
-              const allKeys = storage.getAllKeys();
-              for (const key of allKeys) {
-                // The per-integration header configs are settings, not cache —
-                // clearing them would silently drop the user's proxy auth.
-                if (
-                  !keysToKeep.includes(key) &&
-                  !key.startsWith(INTEGRATION_CONFIG_KEY_PREFIX)
-                ) {
-                  storage.remove(key);
-                }
+              for (const key of storage.getAllKeys()) {
+                if (!survivesCacheClear(key)) storage.remove(key);
               }
 
               // 7. Increment cache version to force remount of components
@@ -614,21 +600,24 @@ export default function SettingsTV() {
   );
 
   // Language options
-  const languageOptions: TVOptionItem<string | undefined>[] = useMemo(
-    () => [
+  const languageOptions: TVOptionItem<string | undefined>[] = useMemo(() => {
+    // Each language by its own name, in the order of the app's language.
+    const collator = textCollator(i18n.language);
+    return [
       {
         label: t("home.settings.languages.system"),
         value: undefined,
         selected: !currentLanguage,
       },
-      ...APP_LANGUAGES.map((lang) => ({
-        label: lang.label,
-        value: lang.value,
-        selected: currentLanguage === lang.value,
-      })),
-    ],
-    [t, currentLanguage],
-  );
+      ...[...APP_LANGUAGES]
+        .sort((a, b) => collator.compare(a.label, b.label))
+        .map((lang) => ({
+          label: lang.label,
+          value: lang.value,
+          selected: currentLanguage === lang.value,
+        })),
+    ];
+  }, [t, i18n.language, currentLanguage]);
 
   // Inactivity timeout options (TV security feature)
   const currentInactivityTimeout =
@@ -792,6 +781,9 @@ export default function SettingsTV() {
 
   return (
     <TVFocusGuideView
+      // tvOS keeps the native guide after focusable flips back. Without
+      // autoFocus it stays nonselectable and blocks every Settings row.
+      autoFocus={Platform.OS === "ios"}
       focusable={!switchOpen}
       pointerEvents={switchOpen ? "none" : "auto"}
       style={{ flex: 1, backgroundColor: "#000000" }}
@@ -939,6 +931,16 @@ export default function SettingsTV() {
               })
             }
           />
+
+          <TVSettingsToggle
+            disabledByAdmin={pluginSettings?.neverTranscodeAtMax?.locked}
+            label={t("home.settings.quality.never_transcode_at_max")}
+            value={settings.neverTranscodeAtMax}
+            onToggle={(value) => updateSettings({ neverTranscodeAtMax: value })}
+          />
+          <Text style={playerNoteStyle}>
+            {t("home.settings.quality.never_transcode_at_max_hint")}
+          </Text>
 
           <TVAutoQualitySettings />
 

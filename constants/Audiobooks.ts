@@ -75,6 +75,13 @@ export const AUDIOBOOK_AUTO_REWIND_STEPS: readonly {
 export const AUDIOBOOK_CHAPTER_RESTART_SECONDS = 3;
 
 /**
+ * How far past the end of chapter timer's stop a book plays, in seconds,
+ * before that place counts as a move by hand, which the timer follows. Until
+ * then it is the output about to say it stopped there: a TV says so late.
+ */
+export const AUDIOBOOK_CHAPTER_STOP_SETTLE_SECONDS = 5;
+
+/**
  * How close to its length a part's queue has to end to count as the part's
  * end, in seconds: a reset empties the queue too, anywhere in the part.
  */
