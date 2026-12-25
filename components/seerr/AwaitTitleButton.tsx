@@ -22,10 +22,10 @@ export const AwaitTitleButton: React.FC<{
   mediaType: MediaType;
   /** The person's Seerr account, to tell a title they requested themselves. */
   seerrUserId: number | undefined;
+  /** For callers only: NativeWind hands these classes over as `style`. */
   className?: string;
-  // NativeWind hands the classes a caller gives as this style.
   style?: StyleProp<ViewStyle>;
-}> = ({ details, mediaType, seerrUserId, className = "", style }) => {
+}> = ({ details, mediaType, seerrUserId, style }) => {
   const { t } = useTranslation();
   const { mine } = useMyNotifications();
   // Read only where the plugin offers the event: there is nothing to wait for otherwise.
@@ -59,7 +59,7 @@ export const AwaitTitleButton: React.FC<{
   );
   return (
     <Button
-      className={`bg-primary/50 border-accent ring-accent ${className}`}
+      className='bg-primary/50 border-accent'
       style={[{ borderWidth: 1, borderStyle: "solid" }, style]}
       accessibilityLabel={label}
       accessibilityHint={waiting ? t("seerr.awaited.stop_hint") : undefined}

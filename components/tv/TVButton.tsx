@@ -39,19 +39,16 @@ const getButtonStyles = (
         borderColor: focused ? Colors.white : SeerrIssueColors.border,
       };
     case "glass":
+    case "secondary": {
+      const restingFill = variant === "glass" ? Colors.white10 : Colors.white20;
       return {
         // Constant border width, color swaps only — toggling width would
         // relayout the row on every focus move.
-        backgroundColor: focused ? Colors.white30 : Colors.white10,
+        backgroundColor: focused ? Colors.white30 : restingFill,
         borderWidth: scaleSize(2),
         borderColor: focused ? Colors.white : "transparent",
       };
-    case "secondary":
-      return {
-        backgroundColor: focused ? Colors.white30 : Colors.white20,
-        borderWidth: scaleSize(2),
-        borderColor: focused ? Colors.white : "transparent",
-      };
+    }
     default:
       // The fill itself must signal focus: a white-on-white border ring is
       // invisible on this solid fill, and Android TV devices don't reliably

@@ -33,6 +33,13 @@ export const TVSubtitleResultCard = React.forwardRef<
     useTVFocusAnimation({ scaleAmount: 1.03 });
   const { t } = useTranslation();
 
+  const flagText = [
+    styles.flagText,
+    {
+      color: focused ? Colors.black : Colors.foreground,
+    },
+  ];
+
   return (
     <Pressable
       ref={ref}
@@ -149,14 +156,7 @@ export const TVSubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.flagText,
-                  { color: focused ? Colors.black : Colors.foreground },
-                ]}
-              >
-                {t("player.hash_match")}
-              </Text>
+              <Text style={flagText}>{t("player.hash_match")}</Text>
             </View>
           )}
           {result.hearingImpaired && (
@@ -184,14 +184,7 @@ export const TVSubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.flagText,
-                  { color: focused ? Colors.black : Colors.foreground },
-                ]}
-              >
-                AI
-              </Text>
+              <Text style={flagText}>AI</Text>
             </View>
           )}
         </View>

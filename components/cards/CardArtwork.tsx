@@ -68,9 +68,7 @@ export const CardArtwork: React.FC<Props> = ({
           contentFit='cover'
           style={{ width: "100%", height: "100%" }}
         />
-      ) : (
-        <View style={{ flex: 1, backgroundColor: Colors.surface }} />
-      )}
+      ) : null}
 
       {overlay}
 

@@ -380,51 +380,20 @@ interface TranscodingBadgesProps {
   properties: StreamProps;
 }
 
+const STREAM_ICONS: Record<
+  keyof StreamProps,
+  React.ComponentProps<typeof Ionicons>["name"]
+> = {
+  bitrate: "speedometer-outline",
+  codec: "layers-outline",
+  videoRange: "color-palette-outline",
+  resolution: "film-outline",
+  language: "language-outline",
+  audioChannels: "mic-outline",
+  hwType: "hardware-chip-outline",
+};
+
 const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
-  const iconMap = {
-    bitrate: (
-      <Ionicons
-        name='speedometer-outline'
-        size={12}
-        color={Colors.foreground}
-      />
-    ),
-    codec: (
-      <Ionicons name='layers-outline' size={12} color={Colors.foreground} />
-    ),
-    videoRange: (
-      <Ionicons
-        name='color-palette-outline'
-        size={12}
-        color={Colors.foreground}
-      />
-    ),
-    resolution: (
-      <Ionicons name='film-outline' size={12} color={Colors.foreground} />
-    ),
-    language: (
-      <Ionicons name='language-outline' size={12} color={Colors.foreground} />
-    ),
-    audioChannels: (
-      <Ionicons name='mic-outline' size={12} color={Colors.foreground} />
-    ),
-    hwType: (
-      <Ionicons
-        name='hardware-chip-outline'
-        size={12}
-        color={Colors.foreground}
-      />
-    ),
-  } as const;
-
-  const icon = (val: string) => {
-    return (
-      iconMap[val as keyof typeof iconMap] ?? (
-        <Ionicons name='layers-outline' size={12} color={Colors.foreground} />
-      )
-    );
-  };
-
   const formatVal = (key: string, val: any) => {
     switch (key) {
       case "bitrate":
@@ -444,7 +413,13 @@ const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
         variant='gray'
         className='m-0 p-0 pt-0.5 mr-1'
         text={formatVal(key, properties[key as keyof StreamProps])}
-        iconLeft={icon(key)}
+        iconLeft={
+          <Ionicons
+            name={STREAM_ICONS[key as keyof StreamProps]}
+            size={12}
+            color={Colors.foreground}
+          />
+        }
       />
     ));
 };

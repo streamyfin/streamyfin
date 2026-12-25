@@ -7,19 +7,6 @@ const TRANSLUCENT = /^(?:white|black)(\d\d)$/;
 const kebab = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
-/** `{ danger: { DEFAULT, light } }` as `{ danger, "danger-light" }`. */
-const flatten = (colors: Record<string, string | Record<string, string>>) =>
-  Object.fromEntries(
-    Object.entries(colors).flatMap(([name, value]) =>
-      typeof value === "string"
-        ? [[name, value]]
-        : Object.entries(value).map(([shade, color]) => [
-            shade === "DEFAULT" ? name : `${name}-${shade}`,
-            color,
-          ]),
-    ),
-  );
-
 describe("the palette", () => {
   test("Tailwind has every token, with the same value, and no other color", () => {
     const expected = Object.fromEntries(
@@ -28,11 +15,7 @@ describe("the palette", () => {
         .map(([name, value]) => [kebab(name), value]),
     );
 
-    const colors = tailwindConfig.theme?.colors as Parameters<
-      typeof flatten
-    >[0];
-
-    expect(flatten(colors)).toEqual({
+    expect(tailwindConfig.theme?.colors).toEqual({
       ...expected,
       transparent: "transparent",
     });

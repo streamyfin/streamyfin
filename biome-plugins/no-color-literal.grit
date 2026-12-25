@@ -2,10 +2,10 @@ language js
 
 or {
   or {
-    JsStringLiteralExpression() as $literal where {
-      $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
-    },
-    JsxString() as $literal where {
+    or {
+      JsStringLiteralExpression(),
+      JsxString()
+    } as $literal where {
       $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
     },
     JsTemplateChunkElement() as $literal where {

@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { StyleSheet } from "react-native";
 import TVSubtitleModalPage from "@/app/(auth)/tv-subtitle-modal";
 import { Colors } from "@/constants/Colors";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -19,17 +18,13 @@ jest.mock(
 );
 // Not on this screen; the barrel it comes through pulls in the downloads.
 jest.mock("@/components/tv/TVPlayedButton", () => ({}));
-jest.mock("@/hooks/useAppRouter", () => () => ({ back: () => {} }));
 jest.mock(
-  "expo-file-system",
-  () => jest.requireActual("@/test-utils/fileSystem").fileSystemModule,
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
 );
 
 const store = getDefaultStore();
 const api = store.get(apiAtom) as ReturnType<typeof makeApi>;
-
-const textColor = (label: string) =>
-  StyleSheet.flatten(screen.getByText(label).props.style).color;
 
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ["performance"] });
@@ -66,13 +61,17 @@ test("the badges of a subtitle result stay readable on the white focused card", 
     await fireEvent.press(await screen.findByText("player.download"));
   });
   const name = await screen.findByText("The Movie eng");
-  expect(textColor("player.hash_match")).toBe(Colors.foreground);
-  expect(textColor("AI")).toBe(Colors.foreground);
+  expect(screen.getByText("player.hash_match")).toHaveStyle({
+    color: Colors.foreground,
+  });
+  expect(screen.getByText("AI")).toHaveStyle({ color: Colors.foreground });
 
   await act(async () => {
     await fireEvent(name, "focus");
   });
 
-  expect(textColor("player.hash_match")).toBe(Colors.black);
-  expect(textColor("AI")).toBe(Colors.black);
+  expect(screen.getByText("player.hash_match")).toHaveStyle({
+    color: Colors.black,
+  });
+  expect(screen.getByText("AI")).toHaveStyle({ color: Colors.black });
 });

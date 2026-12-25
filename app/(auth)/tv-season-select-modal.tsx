@@ -15,11 +15,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
-import {
-  Colors,
-  type SeerrStatusColor,
-  SeerrStatusColors,
-} from "@/constants/Colors";
+import { Colors, SeerrStatusColors } from "@/constants/Colors";
 import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -29,21 +25,16 @@ import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { seasonQuotaText } from "@/utils/seerr/quota";
-import { type SeasonRow, seasonRowStatus } from "@/utils/seerr/seasons";
+import {
+  SEASON_STATUS_COLORS,
+  type SeasonRow,
+  seasonRowStatus,
+} from "@/utils/seerr/seasons";
 import { seerrStatusBadge } from "@/utils/seerr/statusBadge";
 import type { MediaRequestBody } from "@/utils/seerr/types";
-import { MediaStatus, MediaType } from "@/utils/seerr/types";
+import { MediaType } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
-
-// A season already asked for or in the library shows where it stands, in the
-// colours of the phone's season list (SeasonPicker).
-const STATUS_COLORS: Partial<Record<MediaStatus, SeerrStatusColor>> = {
-  [MediaStatus.PENDING]: SeerrStatusColors.pending,
-  [MediaStatus.PROCESSING]: SeerrStatusColors.requested,
-  [MediaStatus.PARTIALLY_AVAILABLE]: SeerrStatusColors.available,
-  [MediaStatus.AVAILABLE]: SeerrStatusColors.available,
-};
 
 /** A season's card: chosen or not, or where it stands when it is settled. */
 const TVSeasonToggleCard: React.FC<{
@@ -101,7 +92,8 @@ const TVSeasonToggleCard: React.FC<{
               style={[
                 styles.statusBadge,
                 {
-                  backgroundColor: STATUS_COLORS[status] ?? Colors.surfaceHigh,
+                  backgroundColor:
+                    SEASON_STATUS_COLORS[status] ?? Colors.surfaceHigh,
                 },
               ]}
             >

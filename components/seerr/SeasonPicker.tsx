@@ -3,32 +3,18 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/common/Text";
-import {
-  Colors,
-  type SeerrStatusColor,
-  SeerrStatusColors,
-} from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import {
   SEERR_BLOCKED_OPACITY,
   SEERR_STATUS_TINT_ALPHA,
 } from "@/constants/Seerr";
 import {
+  SEASON_STATUS_COLORS,
   type SeasonBadge,
   type SeasonRow,
   seasonRowStatus,
 } from "@/utils/seerr/seasons";
 import { seerrStatusBadge } from "@/utils/seerr/statusBadge";
-import { MediaStatus } from "@/utils/seerr/types";
-
-// A season already asked for or in the library shows where it stands in its
-// circle, with the season list's own icon, so the column of circles reads as
-// the state of the whole series.
-const STATUS_COLORS: Partial<Record<MediaStatus, SeerrStatusColor>> = {
-  [MediaStatus.PENDING]: SeerrStatusColors.pending,
-  [MediaStatus.PROCESSING]: SeerrStatusColors.requested,
-  [MediaStatus.PARTIALLY_AVAILABLE]: SeerrStatusColors.available,
-  [MediaStatus.AVAILABLE]: SeerrStatusColors.available,
-};
 
 const CIRCLE = 24;
 
@@ -85,7 +71,7 @@ export const SeasonPicker: React.FC<Props> = ({
         const locked = row.locked
           ? {
               icon: seerrStatusBadge(status, false)?.icon,
-              color: STATUS_COLORS[status] ?? Colors.foregroundMuted,
+              color: SEASON_STATUS_COLORS[status] ?? Colors.foregroundMuted,
             }
           : undefined;
         const name =
