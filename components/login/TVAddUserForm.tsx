@@ -96,7 +96,7 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
         <Text
           style={{
             fontSize: typography.callout,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             marginBottom: scaleSize(40),
           }}
         >

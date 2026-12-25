@@ -103,7 +103,11 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
             color={Colors.accent}
           />
         ) : isCompatible ? (
-          <Ionicons name='add-circle-outline' size={26} color='#9ca3af' />
+          <Ionicons
+            name='add-circle-outline'
+            size={26}
+            color={Colors.foregroundMuted}
+          />
         ) : (
           <Ionicons name='ban-outline' size={22} color='#525252' />
         )}

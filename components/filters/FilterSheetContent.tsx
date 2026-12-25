@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { TextInput, TouchableOpacity, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
-import { Colors, SheetColors } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
 import { selectedFirst } from "@/utils/selectedFirst";
 
@@ -74,7 +74,7 @@ const HeaderAction = ({
             ? { fontSize: 15, fontWeight: "600" }
             : {
                 fontSize: 16,
-                color: disabled ? SheetColors.idle : SheetColors.text,
+                color: disabled ? Colors.foregroundDisabled : Colors.foreground,
               }
         }
       >
@@ -96,7 +96,7 @@ const SearchField = ({
     <View style={{ justifyContent: "center", marginBottom: GROUP_GAP }}>
       <TextInput
         placeholder={t("search.search")}
-        placeholderTextColor={SheetColors.secondaryText}
+        placeholderTextColor={Colors.foregroundMuted}
         value={value}
         onChangeText={onChangeText}
         allowFontScaling={false}
@@ -108,13 +108,13 @@ const SearchField = ({
           paddingVertical: 0,
           paddingLeft: 38,
           paddingRight: 12,
-          backgroundColor: SheetColors.field,
+          backgroundColor: Colors.surfaceRaised,
           color: "white",
           fontSize: 16,
         }}
       />
       <View pointerEvents='none' style={{ position: "absolute", left: 12 }}>
-        <Ionicons name='search' size={18} color={SheetColors.secondaryText} />
+        <Ionicons name='search' size={18} color={Colors.foregroundMuted} />
       </View>
     </View>
   );
@@ -242,7 +242,7 @@ export const FilterSheetContent = <T,>({
       // padding is in here, or the header moves up by it once the list scrolls.
       <View
         style={{
-          backgroundColor: SheetColors.background,
+          backgroundColor: Colors.surface,
           paddingTop: padding.paddingTop,
         }}
       >
@@ -281,7 +281,7 @@ export const FilterSheetContent = <T,>({
                 {t("library.filters.selected_count", { count: values.length })}
               </Text>
             ) : (
-              <Text style={{ fontSize: 13, color: SheetColors.secondaryText }}>
+              <Text style={{ fontSize: 13, color: Colors.foregroundMuted }}>
                 {t("search.x_items", { count: data.length })}
               </Text>
             )}
@@ -322,7 +322,7 @@ export const FilterSheetContent = <T,>({
             // The list is one flat run of rows, so the ends of a group round
             // themselves, and the second group keeps the distance.
             style={{
-              backgroundColor: SheetColors.group,
+              backgroundColor: Colors.surfaceRaised,
               paddingLeft: ROW_INSET,
               marginTop: startsGroup && index > 0 ? GROUP_GAP : 0,
               borderTopLeftRadius: startsGroup ? GROUP_RADIUS : 0,
@@ -341,7 +341,7 @@ export const FilterSheetContent = <T,>({
                 paddingVertical: 10,
                 paddingRight: ROW_INSET,
                 borderBottomWidth: endsGroup ? 0 : 1,
-                borderBottomColor: SheetColors.separator,
+                borderBottomColor: Colors.outline,
               }}
             >
               <Text
@@ -349,7 +349,7 @@ export const FilterSheetContent = <T,>({
                   flexShrink: 1,
                   fontSize: 16,
                   fontWeight: selected ? "600" : "400",
-                  color: selected ? "white" : SheetColors.text,
+                  color: Colors.foreground,
                 }}
               >
                 {renderItemLabel(item)}
@@ -357,7 +357,7 @@ export const FilterSheetContent = <T,>({
               <Ionicons
                 name={selected ? "checkmark-circle" : "ellipse-outline"}
                 size={26}
-                color={selected ? Colors.primary : SheetColors.idle}
+                color={selected ? Colors.accent : Colors.foregroundDisabled}
               />
             </View>
           </TouchableOpacity>

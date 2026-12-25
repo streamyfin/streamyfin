@@ -59,7 +59,9 @@ export function SyncPlaySheetRow({
       <Text className='ml-4 text-base flex-1' style={{ color }}>
         {title}
       </Text>
-      {!!value && <Text className='text-[#9899A1] text-base'>{value}</Text>}
+      {!!value && (
+        <Text className='text-foreground-muted text-base'>{value}</Text>
+      )}
       {/* In a box of its own: the iOS Switch aligns itself to the top of its
           parent, whatever the row asks for. */}
       {!!children && <View>{children}</View>}

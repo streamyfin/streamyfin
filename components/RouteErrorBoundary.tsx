@@ -52,7 +52,7 @@ export function RouteErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           allowFontScaling={false}
           numberOfLines={4}
           style={{
-            color: "#9ca3af",
+            color: Colors.foregroundMuted,
             fontSize: Platform.isTV ? 22 : 13,
             textAlign: "center",
             maxWidth: 600,

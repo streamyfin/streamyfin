@@ -73,7 +73,7 @@ export function Input(props: InputProps) {
         <Ionicons
           name='search'
           size={iconSize}
-          color={isFocused ? "#999" : "#666"}
+          color={isFocused ? Colors.foregroundMuted : "#666"}
           style={{ marginRight: iconMarginRight }}
         />
         <TextInput
@@ -141,7 +141,7 @@ export function Input(props: InputProps) {
       className={`p-4 rounded-xl bg-surface ${extraClassName}`}
       allowFontScaling={false}
       style={[{ color: Colors.foreground }, style]}
-      placeholderTextColor={"#9CA3AF"}
+      placeholderTextColor={Colors.foregroundMuted}
       clearButtonMode='while-editing'
       {...otherProps}
     />

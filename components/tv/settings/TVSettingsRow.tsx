@@ -56,7 +56,7 @@ export const TVSettingsRow: React.FC<TVSettingsRowProps> = ({
           <Text
             style={{
               fontSize: typography.callout,
-              color: "#9CA3AF",
+              color: Colors.foregroundMuted,
               marginRight: showChevron ? scaleSize(12) : 0,
             }}
           >

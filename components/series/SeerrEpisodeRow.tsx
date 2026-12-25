@@ -59,7 +59,7 @@ export const SeerrEpisodeRow: React.FC<{
               style={{
                 fontSize: 13,
                 marginTop: 2,
-                color: SheetColors.secondaryText,
+                color: Colors.foregroundMuted,
               }}
             >
               {airDate}
@@ -72,7 +72,7 @@ export const SeerrEpisodeRow: React.FC<{
           style={{
             fontSize: 13,
             lineHeight: 18,
-            color: SheetColors.secondaryText,
+            color: Colors.foregroundMuted,
           }}
         >
           {episode.overview}

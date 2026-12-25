@@ -7,6 +7,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import type { ServerUrlResolverState } from "@/hooks/useServerUrlResolver";
 import { Text } from "./Text";
 
@@ -57,7 +58,7 @@ export function ServerUrlStatusText({
   if (state.status === "resolving") {
     return (
       <View style={style} className='flex-row items-center'>
-        <ActivityIndicator size='small' color='#9ca3af' />
+        <ActivityIndicator size='small' color={Colors.foregroundMuted} />
         <Text className='text-xs text-foreground-muted ml-2'>
           {serverUrlStatusMessage(state, t)}
         </Text>

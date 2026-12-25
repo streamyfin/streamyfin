@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -50,7 +51,7 @@ const WatchlistCard: React.FC<WatchlistCardProps> = ({
           <Ionicons
             name={watchlist.isPublic ? "globe-outline" : "lock-closed-outline"}
             size={16}
-            color='#9ca3af'
+            color={Colors.foregroundMuted}
           />
         </View>
       </View>
@@ -63,7 +64,11 @@ const WatchlistCard: React.FC<WatchlistCardProps> = ({
 
       <View className='flex-row items-center gap-4'>
         <View className='flex-row items-center gap-1'>
-          <Ionicons name='film-outline' size={14} color='#9ca3af' />
+          <Ionicons
+            name='film-outline'
+            size={14}
+            color={Colors.foregroundMuted}
+          />
           <Text className='text-foreground-muted text-sm'>
             {t("watchlists.item_count", { count: watchlist.itemCount ?? 0 })}
           </Text>

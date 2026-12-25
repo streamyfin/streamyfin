@@ -125,7 +125,7 @@ const ListItemContent = ({
           </Text>
           {subtitle && (
             <Text
-              className={`text-[12px] mt-0.5 ${subtitleColor === "red" ? "text-red-600" : "text-[#9899A1]"}`}
+              className={`text-[12px] mt-0.5 ${subtitleColor === "red" ? "text-red-600" : "text-foreground-muted"}`}
             >
               {subtitle}
             </Text>
@@ -136,7 +136,7 @@ const ListItemContent = ({
           // that are only useful in full, so wrap rather than truncate. The row
           // has a min height, not a fixed one, so it grows to fit.
           <View className='flex-1 items-end pl-3'>
-            <Text selectable className='text-right text-[#9899A1]'>
+            <Text selectable className='text-right text-foreground-muted'>
               {value}
             </Text>
           </View>

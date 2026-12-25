@@ -141,7 +141,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
             <Text
               style={{
                 fontSize: typography.callout,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 marginTop: scaleSize(4),
               }}
             >

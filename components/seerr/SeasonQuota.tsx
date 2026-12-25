@@ -55,7 +55,7 @@ export const SeasonQuota: React.FC<Props> = ({
           {words.status}
         </Text>
         {words.period && (
-          <Text style={{ fontSize: 13, color: SheetColors.secondaryText }}>
+          <Text style={{ fontSize: 13, color: Colors.foregroundMuted }}>
             {words.period}
           </Text>
         )}
@@ -83,7 +83,7 @@ export const SeasonQuota: React.FC<Props> = ({
           style={{
             marginTop: 6,
             fontSize: 13,
-            color: SheetColors.secondaryText,
+            color: Colors.foregroundMuted,
           }}
         >
           {words.required}

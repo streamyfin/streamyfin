@@ -23,7 +23,7 @@ const CHANNELS = Object.keys(CHANNEL_LABEL_KEYS) as CastReceiverChannel[];
 
 const Trigger: React.FC<{ label: string }> = ({ label }) => (
   <View className='flex flex-row items-center justify-between pl-3 py-1.5 '>
-    <Text className='mr-1 text-[#8E8D91]'>{label}</Text>
+    <Text className='mr-1 text-foreground-muted'>{label}</Text>
     <Ionicons name='chevron-expand-sharp' size={18} color='#5A5960' />
   </View>
 );

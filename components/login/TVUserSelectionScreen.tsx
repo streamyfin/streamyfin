@@ -77,7 +77,7 @@ export const TVUserSelectionScreen: React.FC<TVUserSelectionScreenProps> = ({
             <Text
               style={{
                 fontSize: typography.body,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 textAlign: "center",
               }}
             >

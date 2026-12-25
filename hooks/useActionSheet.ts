@@ -46,11 +46,11 @@ export const useActionSheet = (): ActionSheetProps => {
           },
           textStyle: { color: Colors.foreground, ...options.textStyle },
           titleTextStyle: {
-            color: SheetColors.secondaryText,
+            color: Colors.foregroundMuted,
             ...options.titleTextStyle,
           },
           messageTextStyle: {
-            color: SheetColors.secondaryText,
+            color: Colors.foregroundMuted,
             ...options.messageTextStyle,
           },
           // Colors.live is the app's red, used here for destructive rows.

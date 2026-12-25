@@ -724,7 +724,7 @@ export const TVLogin: React.FC = () => {
             <Text
               style={{
                 fontSize: typography.callout,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
               }}
             >
               {t("pairing.logging_in_description")}

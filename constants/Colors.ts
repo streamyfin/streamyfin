@@ -82,7 +82,6 @@ export const Colors = {
   primaryLightRGB: "rgb(192 132 252)",
   background: "#151718",
   tint: "#fff",
-  icon: "#9BA1A6",
   tabIconDefault: "#9BA1A6",
   // The LIVE badge of a Live TV program, on the cards and in the TV guide.
   live: "#EF4444",
@@ -180,9 +179,6 @@ export const SheetColors = {
   background: "#171717",
   group: "#212121",
   separator: "#303030",
-  field: "#262626",
-  text: "#dcdde0",
-  secondaryText: "#9ba1a6",
   idle: "#5a5a5a",
 } as const;
 

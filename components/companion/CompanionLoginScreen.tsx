@@ -272,7 +272,7 @@ export const CompanionLoginScreen: React.FC = () => {
             {t("companion_login.success_title")}
           </Text>
 
-          <Text className='mb-8 text-center text-base text-gray-400'>
+          <Text className='mb-8 text-center text-base text-foreground-muted'>
             {t("companion_login.pairing_tv_connecting")}
           </Text>
 
@@ -296,7 +296,7 @@ export const CompanionLoginScreen: React.FC = () => {
             {t("companion_login.error_title")}
           </Text>
 
-          <Text className='mb-8 text-center text-base text-gray-400'>
+          <Text className='mb-8 text-center text-base text-foreground-muted'>
             {errorMessage}
           </Text>
 
@@ -358,12 +358,12 @@ export const CompanionLoginScreen: React.FC = () => {
             {t("companion_login.login_as", { username: user?.Name ?? "" })}
           </Text>
 
-          <Text className='mb-6 text-center text-base text-gray-400'>
+          <Text className='mb-6 text-center text-base text-foreground-muted'>
             {t("companion_login.on_server", { server })}
           </Text>
 
           <View className='mb-6 items-center'>
-            <Text className='mb-2 text-sm text-gray-400'>
+            <Text className='mb-2 text-sm text-foreground-muted'>
               {t("companion_login.pairing_code_label")}
             </Text>
 
@@ -457,7 +457,7 @@ export const CompanionLoginScreen: React.FC = () => {
           onPress={handleEnterCodeManually}
           className='mt-4 px-5 py-2'
         >
-          <Text className='text-sm text-gray-400 underline'>
+          <Text className='text-sm text-foreground-muted underline'>
             {t("companion_login.enter_code_manually")}
           </Text>
         </TouchableOpacity>

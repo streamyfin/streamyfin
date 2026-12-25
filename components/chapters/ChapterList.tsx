@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rowTime: {
-    color: Colors.icon,
+    color: Colors.foregroundMuted,
     fontSize: 13,
     marginLeft: 12,
   },

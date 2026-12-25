@@ -184,7 +184,13 @@ function SourceButton({
       <Ionicons
         name={icon}
         size={16}
-        color={selected ? Colors.foreground : disabled ? "#666" : "#999"}
+        color={
+          selected
+            ? Colors.foreground
+            : disabled
+              ? "#666"
+              : Colors.foregroundMuted
+        }
       />
       <Text
         // As a style: a release build drops text-[10px], which made the

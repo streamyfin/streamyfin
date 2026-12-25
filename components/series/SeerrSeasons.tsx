@@ -24,7 +24,7 @@ import { Text } from "@/components/common/Text";
 import { ParallaxScrollContext } from "@/components/ParallaxPage";
 import SeerrStatusIcon from "@/components/seerr/SeerrStatusIcon";
 import { SeerrEpisodeRow } from "@/components/series/SeerrEpisodeRow";
-import { ParallaxPageColors, SheetColors } from "@/constants/Colors";
+import { Colors, ParallaxPageColors, SheetColors } from "@/constants/Colors";
 import {
   SEERR_SEASON_BAND_FADE,
   SEERR_SEASON_FADE_HEIGHT,
@@ -349,7 +349,7 @@ const SeerrSeasons: React.FC<{
               <Ionicons
                 name={open ? "chevron-down" : "chevron-forward"}
                 size={16}
-                color={SheetColors.secondaryText}
+                color={Colors.foregroundMuted}
               />
               {/* Text rather than tags: the iOS glass behind a tag
                   vanished once the list reloaded after a request. */}
@@ -366,7 +366,7 @@ const SeerrSeasons: React.FC<{
               <Text
                 style={{
                   fontSize: 13,
-                  color: SheetColors.secondaryText,
+                  color: Colors.foregroundMuted,
                 }}
               >
                 {t("seerr.number_episodes", {

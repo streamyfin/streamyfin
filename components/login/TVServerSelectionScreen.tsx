@@ -93,7 +93,7 @@ export const TVServerSelectionScreen: React.FC<
         <Text
           style={{
             fontSize: typography.body,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             textAlign: "center",
             marginBottom: scaleSize(48),
           }}

@@ -56,7 +56,7 @@ const SliderScrubber: React.FC<SliderScrubberProps> = ({
           cacheTrackTintColor: Colors.white30,
           bubbleBackgroundColor: Colors.white,
           bubbleTextColor: Colors.black,
-          heartbeatColor: "#999",
+          heartbeatColor: Colors.foregroundMuted,
         }}
         cache={cacheProgress}
         onSlidingStart={handleSliderStart}

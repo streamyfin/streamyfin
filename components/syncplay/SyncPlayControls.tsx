@@ -60,7 +60,7 @@ export function SyncPlayPlayback({ items, onClose }: Props) {
         {t("syncplay.play_for_everyone")}
       </Button>
     ) : (
-      <Text testID='syncplay-how' className='text-[#9899A1]'>
+      <Text testID='syncplay-how' className='text-foreground-muted'>
         {t("syncplay.how_to_play")}
       </Text>
     );
@@ -97,11 +97,11 @@ export function SyncPlayPlayback({ items, onClose }: Props) {
               cachePolicy='memory-disk'
             />
           ) : (
-            <Ionicons name='film' size={18} color='#9899A1' />
+            <Ionicons name='film' size={18} color={Colors.foregroundMuted} />
           )}
         </View>
         <View className='flex-1'>
-          <Text className='text-[#9899A1] text-sm'>
+          <Text className='text-foreground-muted text-sm'>
             {t("syncplay.now_playing")}
           </Text>
           <Text
@@ -111,7 +111,7 @@ export function SyncPlayPlayback({ items, onClose }: Props) {
             {item?.Name || t("syncplay.unavailable_video")}
           </Text>
           {!!item && !!syncPlayQueueSubtitle(item) && (
-            <Text numberOfLines={1} className='text-[#9899A1] text-sm'>
+            <Text numberOfLines={1} className='text-foreground-muted text-sm'>
               {syncPlayQueueSubtitle(item)}
             </Text>
           )}

@@ -25,7 +25,7 @@ export const ListGroup: React.FC<PropsWithChildren<Props>> = ({
   return (
     <View {...props}>
       {title ? (
-        <Text className='ml-4 mb-1 uppercase text-[#8E8D91] text-xs'>
+        <Text className='ml-4 mb-1 uppercase text-foreground-muted text-xs'>
           {title}
         </Text>
       ) : null}

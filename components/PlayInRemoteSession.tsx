@@ -113,7 +113,11 @@ export const PlayInRemoteSessionButton: React.FC<Props> = ({
                           </Text>
                         )}
                       </View>
-                      <Ionicons name='play-sharp' size={20} color='#888' />
+                      <Ionicons
+                        name='play-sharp'
+                        size={20}
+                        color={Colors.foregroundMuted}
+                      />
                     </TouchableOpacity>
                   )}
                   contentContainerStyle={styles.listContent}
@@ -166,7 +170,7 @@ const styles = StyleSheet.create({
   noSessionsText: {
     padding: 40,
     textAlign: "center",
-    color: "#888",
+    color: Colors.foregroundMuted,
   },
   listContent: {
     paddingVertical: 8,

@@ -60,7 +60,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
             <Text className='text-danger-light font-semibold'>
               {t("syncplay.error")}
             </Text>
-            <Text className='text-[#9899A1] mt-0.5'>{error}</Text>
+            <Text className='text-foreground-muted mt-0.5'>{error}</Text>
           </View>
           <SyncPlaySheetRow
             testID='syncplay-retry'
@@ -76,11 +76,11 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
 
   const groupList = (
     <View>
-      <Text className='ml-4 mb-1 uppercase text-[#8E8D91] text-xs'>
+      <Text className='ml-4 mb-1 uppercase text-foreground-muted text-xs'>
         {t("syncplay.groups_on_server")}
       </Text>
       {others.length === 0 && (
-        <Text testID='syncplay-empty' className='ml-4 text-[#9899A1]'>
+        <Text testID='syncplay-empty' className='ml-4 text-foreground-muted'>
           {t("syncplay.no_groups")}
         </Text>
       )}
@@ -91,7 +91,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
           style={{ gap: 12 }}
         >
           <View className='w-12 h-12 rounded bg-surface-raised items-center justify-center'>
-            <Ionicons name='people' size={22} color={"#9899A1"} />
+            <Ionicons name='people' size={22} color={Colors.foregroundMuted} />
           </View>
           <View className='flex-1'>
             <Text numberOfLines={1} className='text-foreground text-base'>
@@ -101,7 +101,10 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
               numberOfLines={1}
               className='text-sm'
               style={{
-                color: entry.State === "Playing" ? Colors.accent : "#9899A1",
+                color:
+                  entry.State === "Playing"
+                    ? Colors.accent
+                    : Colors.foregroundMuted,
               }}
             >
               {memberLine(entry, entry.State)}
@@ -143,7 +146,10 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
               numberOfLines={1}
               className='text-sm'
               style={{
-                color: groupState === "Playing" ? Colors.accent : "#9899A1",
+                color:
+                  groupState === "Playing"
+                    ? Colors.accent
+                    : Colors.foregroundMuted,
               }}
             >
               {memberLine(group, groupState)}
@@ -204,7 +210,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
           </Text>
           {busy && <ActivityIndicator testID='syncplay-loading' />}
         </View>
-        <Text className='text-[#9899A1] mt-0.5'>
+        <Text className='text-foreground-muted mt-0.5'>
           {t("syncplay.description")}
         </Text>
       </View>
@@ -246,7 +252,7 @@ export function SyncPlayPanel({ seed, onClose, onQueueDragChange }: Props) {
               <Text
                 testID='syncplay-how'
                 numberOfLines={2}
-                className='text-[#9899A1] text-sm'
+                className='text-foreground-muted text-sm'
               >
                 {panel.seedLine ?? t("syncplay.how_to_play")}
               </Text>

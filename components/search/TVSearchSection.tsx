@@ -205,7 +205,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                   numberOfLines={1}
                   style={{
                     fontSize: typography.callout,
-                    color: "#9CA3AF",
+                    color: Colors.foregroundMuted,
                     marginTop: 2,
                   }}
                 >
@@ -217,7 +217,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                   numberOfLines={1}
                   style={{
                     fontSize: typography.callout,
-                    color: "#9CA3AF",
+                    color: Colors.foregroundMuted,
                     marginTop: 2,
                   }}
                 >
@@ -228,7 +228,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                 <Text
                   style={{
                     fontSize: typography.callout,
-                    color: "#9CA3AF",
+                    color: Colors.foregroundMuted,
                     marginTop: 2,
                   }}
                 >

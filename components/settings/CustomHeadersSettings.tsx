@@ -42,7 +42,7 @@ export function CustomHeadersSettings(): React.ReactElement | null {
       <ListGroup
         title={t("custom_headers.title")}
         description={
-          <Text className='text-[#8E8D91] text-xs'>
+          <Text className='text-foreground-muted text-xs'>
             {t("custom_headers.description")}
           </Text>
         }

@@ -146,7 +146,7 @@ export function CustomHeaderList({
         <Ionicons
           name={revealedRows.has(rowIds[index]) ? "eye-off" : "eye"}
           size={20}
-          color='#9CA3AF'
+          color={Colors.foregroundMuted}
         />
       </TouchableOpacity>
     </View>

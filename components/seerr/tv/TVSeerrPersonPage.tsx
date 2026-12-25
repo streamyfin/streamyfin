@@ -110,7 +110,12 @@ export const TVSeerrPersonPage: React.FC<{ personId: string }> = ({
             {details?.name}
           </Text>
           {!!born && (
-            <Text style={{ fontSize: typography.callout, color: "#9CA3AF" }}>
+            <Text
+              style={{
+                fontSize: typography.callout,
+                color: Colors.foregroundMuted,
+              }}
+            >
               {born}
             </Text>
           )}

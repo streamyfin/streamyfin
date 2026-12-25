@@ -456,7 +456,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: "#9CA3AF",
+                  color: Colors.foregroundMuted,
                   marginBottom: 16,
                 }}
               >

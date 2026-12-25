@@ -248,7 +248,7 @@ export function LocalNetworkSettings(): React.ReactElement | null {
               and the field's status line and the warning below belong under
               the box, next to the hint, not inside it. */}
           <View>
-            <Text className='ml-4 mb-1 uppercase text-[#8E8D91] text-xs'>
+            <Text className='ml-4 mb-1 uppercase text-foreground-muted text-xs'>
               {t("home.settings.network.local_url")}
             </Text>
             <ServerUrlField
@@ -263,7 +263,7 @@ export function LocalNetworkSettings(): React.ReactElement | null {
                 {t("home.settings.network.local_url_unusable")}
               </Text>
             )}
-            <Text className='text-[#8E8D91] text-xs mt-2 px-4'>
+            <Text className='text-foreground-muted text-xs mt-2 px-4'>
               {t("home.settings.network.local_url_hint")}
             </Text>
           </View>

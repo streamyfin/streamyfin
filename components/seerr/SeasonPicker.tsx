@@ -86,7 +86,7 @@ export const SeasonPicker: React.FC<Props> = ({
         const locked = row.locked
           ? {
               icon: seerrStatusBadge(status, false)?.icon,
-              color: STATUS_COLORS[status] ?? SheetColors.secondaryText,
+              color: STATUS_COLORS[status] ?? Colors.foregroundMuted,
             }
           : undefined;
         const name =
@@ -174,7 +174,7 @@ export const SeasonPicker: React.FC<Props> = ({
                   style={{
                     fontSize: 13,
                     marginTop: 1,
-                    color: SheetColors.secondaryText,
+                    color: Colors.foregroundMuted,
                   }}
                 >
                   {episodes}

@@ -70,7 +70,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
         <Text
           style={{
             fontSize: typography.callout,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             marginBottom: scaleSize(8),
           }}
         >

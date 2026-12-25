@@ -204,7 +204,11 @@ export default function WatchlistDetailScreen() {
           )}
           <View className='flex-row items-center gap-4'>
             <View className='flex-row items-center gap-1'>
-              <Ionicons name='film-outline' size={14} color='#9ca3af' />
+              <Ionicons
+                name='film-outline'
+                size={14}
+                color={Colors.foregroundMuted}
+              />
               <Text className='text-foreground-muted text-sm'>
                 {t("watchlists.item_count", { count: items?.length ?? 0 })}
               </Text>
@@ -215,7 +219,7 @@ export default function WatchlistDetailScreen() {
                   watchlist.isPublic ? "globe-outline" : "lock-closed-outline"
                 }
                 size={14}
-                color='#9ca3af'
+                color={Colors.foregroundMuted}
               />
               <Text className='text-foreground-muted text-sm'>
                 {watchlist.isPublic
@@ -294,7 +298,7 @@ export default function WatchlistDetailScreen() {
             <Text
               style={{
                 fontSize: typography.body,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 marginBottom: 16,
                 textAlign: "center",
               }}
@@ -312,8 +316,17 @@ export default function WatchlistDetailScreen() {
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
-              <Ionicons name='film-outline' size={20} color='#9ca3af' />
-              <Text style={{ fontSize: typography.callout, color: "#9CA3AF" }}>
+              <Ionicons
+                name='film-outline'
+                size={20}
+                color={Colors.foregroundMuted}
+              />
+              <Text
+                style={{
+                  fontSize: typography.callout,
+                  color: Colors.foregroundMuted,
+                }}
+              >
                 {t("watchlists.item_count", { count: items?.length ?? 0 })}
               </Text>
             </View>
@@ -325,9 +338,14 @@ export default function WatchlistDetailScreen() {
                   watchlist.isPublic ? "globe-outline" : "lock-closed-outline"
                 }
                 size={20}
-                color='#9ca3af'
+                color={Colors.foregroundMuted}
               />
-              <Text style={{ fontSize: typography.callout, color: "#9CA3AF" }}>
+              <Text
+                style={{
+                  fontSize: typography.callout,
+                  color: Colors.foregroundMuted,
+                }}
+              >
                 {watchlist.isPublic
                   ? t("watchlists.public")
                   : t("watchlists.private")}
@@ -360,7 +378,7 @@ export default function WatchlistDetailScreen() {
             <Text
               style={{
                 fontSize: typography.body,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 textAlign: "center",
                 marginTop: 16,
               }}

@@ -500,7 +500,11 @@ const MobilePage: React.FC = () => {
                     className='flex flex-row items-center'
                     style={{ gap: 8 }}
                   >
-                    <Ionicons name='person-outline' size={16} color='#9CA3AF' />
+                    <Ionicons
+                      name='person-outline'
+                      size={16}
+                      color={Colors.foregroundMuted}
+                    />
                     <Text className='text-sm text-foreground-muted'>
                       {t("seerr.requested_by", {
                         user:
@@ -647,7 +651,7 @@ const MobilePage: React.FC = () => {
                     style={{ color: Colors.foreground }}
                     clearButtonMode='always'
                     placeholder={t("seerr.issue_details")}
-                    placeholderTextColor='#9CA3AF'
+                    placeholderTextColor={Colors.foregroundMuted}
                     // Issue with multiline + Textinput inside a portal
                     // https://github.com/callstack/react-native-paper/issues/1668
                     defaultValue={issueMessage}

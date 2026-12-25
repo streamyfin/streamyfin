@@ -218,7 +218,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
                 cacheTrackTintColor: Colors.white30,
                 bubbleBackgroundColor: Colors.white,
                 bubbleTextColor: "#666",
-                heartbeatColor: "#999",
+                heartbeatColor: Colors.foregroundMuted,
               }}
               renderThumb={() => null}
               cache={cacheProgress}

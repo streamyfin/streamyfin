@@ -750,11 +750,15 @@ export const TVSeerrPage: React.FC = () => {
                     marginBottom: 12,
                   }}
                 >
-                  <Ionicons name='person-outline' size={18} color='#9CA3AF' />
+                  <Ionicons
+                    name='person-outline'
+                    size={18}
+                    color={Colors.foregroundMuted}
+                  />
                   <Text
                     style={{
                       fontSize: typography.callout,
-                      color: "#9CA3AF",
+                      color: Colors.foregroundMuted,
                       marginLeft: 8,
                     }}
                   >

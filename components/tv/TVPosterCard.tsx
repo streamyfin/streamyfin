@@ -249,7 +249,9 @@ const TVPosterCardContentComponent: React.FC<
       const duration = item.RunTimeTicks
         ? runtimeTicksToMinutes(item.RunTimeTicks)
         : null;
-      const textColor = displayShowName ? "#9CA3AF" : Colors.foreground;
+      const textColor = displayShowName
+        ? Colors.foregroundMuted
+        : Colors.foreground;
       // When the show name is the title, the episode name takes the slot the
       // duration usually occupies. Gate on what is actually rendered, so an
       // item without RunTimeTicks does not silently drop its episode name.
@@ -312,7 +314,7 @@ const TVPosterCardContentComponent: React.FC<
           numberOfLines={1}
           style={{
             fontSize: resolvedCalloutFontSize,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             marginTop: scaleSize(4),
           }}
         >
@@ -330,7 +332,7 @@ const TVPosterCardContentComponent: React.FC<
             numberOfLines={1}
             style={{
               fontSize: resolvedCalloutFontSize,
-              color: "#9CA3AF",
+              color: Colors.foregroundMuted,
               marginTop: scaleSize(4),
             }}
           >
@@ -349,7 +351,7 @@ const TVPosterCardContentComponent: React.FC<
             numberOfLines={1}
             style={{
               fontSize: resolvedCalloutFontSize,
-              color: "#9CA3AF",
+              color: Colors.foregroundMuted,
               marginTop: scaleSize(4),
             }}
           >
@@ -365,7 +367,7 @@ const TVPosterCardContentComponent: React.FC<
         <Text
           style={{
             fontSize: resolvedCalloutFontSize,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             marginTop: scaleSize(4),
           }}
         >
@@ -381,7 +383,7 @@ const TVPosterCardContentComponent: React.FC<
           numberOfLines={1}
           style={{
             fontSize: resolvedCalloutFontSize,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             marginTop: scaleSize(4),
           }}
         >
