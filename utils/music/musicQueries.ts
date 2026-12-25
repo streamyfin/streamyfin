@@ -1,6 +1,8 @@
 import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/library-api";
 import { MUSIC_PLAY_QUEUE_MAX_ITEMS } from "@/constants/Music";
 
+type SongOrder = Pick<LibraryApiGetItemsRequest, "sortBy" | "sortOrder">;
+
 /** Where Play all and Shuffle take their songs from. */
 export interface MusicQueueSource {
   userId: string;
@@ -8,6 +10,8 @@ export interface MusicQueueSource {
   parentId: string;
   /** Every song below `parentId`, or only the ones directly in it. */
   recursive: boolean;
+  /** The order of the list Play all belongs to, a folder's when left out. */
+  order?: SongOrder;
 }
 
 /** Which part of a song list to ask for. */
@@ -17,11 +21,19 @@ export interface SongListPage {
 }
 
 /**
- * The order of a song list. Play all queues in the same order, so the queue
- * starts with the song at the top of the list the user is looking at.
+ * The order of the songs in a folder. Play all queues in the same order as its
+ * list, so the queue starts with the song at the top of the list the user is
+ * looking at. The server puts the disc and track number in front of a song's
+ * `SortName`, which keeps an album folder in album order.
  */
-const SONG_ORDER: Pick<LibraryApiGetItemsRequest, "sortBy" | "sortOrder"> = {
+const FOLDER_SONG_ORDER: SongOrder = {
   sortBy: ["SortName"],
+  sortOrder: ["Ascending"],
+};
+
+/** The order of the Songs tab: by title, whatever the track number. */
+export const SONGS_TAB_ORDER: SongOrder = {
+  sortBy: ["Name"],
   sortOrder: ["Ascending"],
 };
 
@@ -35,7 +47,7 @@ export const buildSongsPageQuery = (
   parentId: libraryId,
   recursive: true,
   includeItemTypes: ["Audio"],
-  ...SONG_ORDER,
+  ...SONGS_TAB_ORDER,
   ...page,
 });
 
@@ -66,7 +78,7 @@ export const buildFolderSongsPageQuery = (
   parentId: folderId,
   recursive: false,
   includeItemTypes: ["Audio"],
-  ...SONG_ORDER,
+  ...FOLDER_SONG_ORDER,
   ...page,
 });
 
@@ -75,14 +87,14 @@ export const buildFolderSongsPageQuery = (
  * order, so the cap draws a random sample of every song below the folder.
  */
 export const buildMusicQueueQuery = (
-  { userId, parentId, recursive }: MusicQueueSource,
+  { userId, parentId, recursive, order = FOLDER_SONG_ORDER }: MusicQueueSource,
   { shuffle }: { shuffle: boolean },
 ): LibraryApiGetItemsRequest => ({
   userId,
   parentId,
   recursive,
   includeItemTypes: ["Audio"],
-  ...(shuffle ? { sortBy: ["Random"] } : SONG_ORDER),
+  ...(shuffle ? { sortBy: ["Random"] } : order),
   limit: MUSIC_PLAY_QUEUE_MAX_ITEMS,
   enableTotalRecordCount: false,
 });

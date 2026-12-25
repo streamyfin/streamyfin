@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   buildSongsPageQuery,
+  SONGS_TAB_ORDER,
   type SongListPage,
 } from "@/utils/music/musicQueries";
 
@@ -75,7 +76,12 @@ export default function SongsScreen() {
   const source = useMemo(
     () =>
       user?.Id && libraryId
-        ? { userId: user.Id, parentId: libraryId, recursive: true }
+        ? {
+            userId: user.Id,
+            parentId: libraryId,
+            recursive: true,
+            order: SONGS_TAB_ORDER,
+          }
         : null,
     [user?.Id, libraryId],
   );
