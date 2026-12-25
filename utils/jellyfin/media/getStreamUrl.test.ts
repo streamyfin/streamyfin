@@ -6,6 +6,7 @@ jest.mock(
   () => jest.requireActual("@/test-utils/stubModules").expoWithoutNativeModule,
 );
 
+import { REMOTE_SOURCE_TRANSCODE_TIMEOUT_MS } from "@/constants/Playback";
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
 import type { PlayerType } from "../../profiles/native";
@@ -851,6 +852,212 @@ describe("getDownloadStreamUrl", () => {
       expect(url.href).toBe(
         "https://jellyfin.example.com/videos/media-1/stream.mp4?DeviceId=device-1&PlaySessionId=session-1",
       );
+    });
+  });
+});
+
+// Jellyfin never holds a remote source to the bitrate cap and offers it for
+// direct play at any quality.
+describe("a remote source and the picked quality", () => {
+  const PLAYBACK_INFO =
+    "https://jellyfin.example.com/Items/item-1/PlaybackInfo";
+  const REMOTE_PATH = "http://media.example.com/movie.mkv";
+  const TRANSCODING_URL = "/videos/item-1/master.m3u8?VideoBitrate=7552000";
+  const NO_DIRECT_PLAY = {
+    EnableDirectPlay: false,
+    EnableDirectStream: false,
+  };
+
+  const remoteSource = (source: Record<string, unknown> = {}) => ({
+    PlaySessionId: "session-1",
+    MediaSources: [
+      {
+        Id: "media-1",
+        Container: "mkv",
+        IsRemote: true,
+        Protocol: "Http",
+        Path: REMOTE_PATH,
+        Bitrate: 67_000_000,
+        SupportsDirectPlay: true,
+        ...source,
+      },
+    ],
+  });
+  const transcode = {
+    PlaySessionId: "session-2",
+    MediaSources: [
+      {
+        Id: "media-1",
+        IsRemote: true,
+        SupportsDirectPlay: false,
+        TranscodingUrl: TRANSCODING_URL,
+      },
+    ],
+  };
+
+  const serverWith = (
+    answerTranscode: (mock: ReturnType<typeof makeApi>["mock"]) => void,
+    first = remoteSource(),
+  ) => {
+    const api = makeApi();
+    answerTranscode(api.mock);
+    api.mock.onPost(PLAYBACK_INFO).reply(200, first);
+    return api;
+  };
+  const serverWithTranscode = (first = remoteSource()) =>
+    serverWith(
+      (mock) =>
+        mock
+          .onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY))
+          .reply(200, transcode),
+      first,
+    );
+
+  const play = (
+    api: ReturnType<typeof makeApi>,
+    maxStreamingBitrate: number | undefined,
+    item: { Id: string; Type: "Movie" | "TvChannel" } = {
+      Id: "item-1",
+      Type: "Movie",
+    },
+  ) =>
+    getStreamUrl({
+      api,
+      item,
+      userId: "user-1",
+      startTimeTicks: 0,
+      maxStreamingBitrate,
+      deviceProfile: {},
+      player: "mpv",
+    });
+
+  const download = (api: ReturnType<typeof makeApi>) =>
+    getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      maxStreamingBitrate: 4_000_000,
+    });
+
+  test("is transcoded when it is over the picked quality", async () => {
+    const api = serverWithTranscode();
+
+    const result = await play(api, 8_000_000);
+
+    expect(result?.url).toBe(`https://jellyfin.example.com${TRANSCODING_URL}`);
+    expect(result?.sessionId).toBe("session-2");
+  });
+
+  test("asks for the transcode at the picked quality, with a timeout", async () => {
+    const api = serverWithTranscode();
+
+    await play(api, 8_000_000);
+
+    const [first, retry] = api.mock.history.post;
+    expect(JSON.parse(retry.data)).toMatchObject({
+      ...NO_DIRECT_PLAY,
+      MaxStreamingBitrate: 8_000_000,
+    });
+    expect(retry.timeout).toBe(REMOTE_SOURCE_TRANSCODE_TIMEOUT_MS);
+    expect(first.timeout).toBe(0);
+  });
+
+  test("is transcoded when its bitrate is unknown", async () => {
+    const api = serverWithTranscode(remoteSource({ Bitrate: undefined }));
+
+    const result = await play(api, 8_000_000);
+
+    expect(result?.url).toBe(`https://jellyfin.example.com${TRANSCODING_URL}`);
+  });
+
+  test("is downloaded transcoded when it is over the picked quality", async () => {
+    const result = await download(serverWithTranscode());
+
+    expect(result?.url).toBe(`https://jellyfin.example.com${TRANSCODING_URL}`);
+  });
+
+  test.each([
+    ["at Max quality", remoteSource(), undefined],
+    [
+      "when it fits under the picked quality",
+      remoteSource({ Bitrate: 4_000_000 }),
+      8_000_000,
+    ],
+    [
+      "when it is not HTTP",
+      remoteSource({ Protocol: "Rtsp", Path: "rtsp://media.example.com/1" }),
+      8_000_000,
+    ],
+    // Live TV, a tuner or a plugin's stream: a second request would open
+    // another live stream and leave this one open.
+    [
+      "when the first request opened it",
+      remoteSource({ LiveStreamId: "live-1" }),
+      8_000_000,
+    ],
+  ])("is asked for once %s", async (_, first, cap) => {
+    const api = serverWithTranscode(first);
+
+    await play(api, cap);
+
+    expect(api.mock.history.post).toHaveLength(1);
+  });
+
+  test("leaves a live channel to a single request", async () => {
+    const api = makeApi();
+    api.mock
+      .onPost(PLAYBACK_INFO.replace("item-1", "channel-1"))
+      .reply(200, remoteSource());
+
+    await play(api, 8_000_000, { Id: "channel-1", Type: "TvChannel" });
+
+    expect(api.mock.history.post).toHaveLength(1);
+  });
+
+  describe("plays from its own URL when the transcode", () => {
+    test.each([
+      [
+        "is not offered",
+        (mock: ReturnType<typeof makeApi>["mock"]) =>
+          mock
+            .onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY))
+            .reply(200, remoteSource({ SupportsDirectPlay: false })),
+      ],
+      [
+        "times out",
+        (mock: ReturnType<typeof makeApi>["mock"]) =>
+          mock.onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY)).timeout(),
+      ],
+      [
+        "fails",
+        (mock: ReturnType<typeof makeApi>["mock"]) =>
+          mock.onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY)).reply(500),
+      ],
+    ])("%s", async (_, answerTranscode) => {
+      const result = await play(serverWith(answerTranscode), 8_000_000);
+
+      expect(result?.url).toBe(REMOTE_PATH);
+      expect(result?.sessionId).toBe("session-1");
+    });
+  });
+
+  test("downloads the original when the transcode fails", async () => {
+    const api = serverWith((mock) =>
+      mock.onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY)).reply(500),
+    );
+
+    const result = await download(api);
+
+    expect(new URL(result!.url!).pathname).toBe("/Items/media-1/Download");
+  });
+
+  test.each([401, 403])("passes on a %i for the transcode", async (status) => {
+    const api = serverWith((mock) =>
+      mock.onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY)).reply(status),
+    );
+
+    await expect(play(api, 8_000_000)).rejects.toMatchObject({
+      response: { status },
     });
   });
 });

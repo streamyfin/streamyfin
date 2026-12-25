@@ -8,10 +8,14 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
+import { isAxiosError, type RawAxiosRequestConfig } from "axios";
+import { REMOTE_SOURCE_TRANSCODE_TIMEOUT_MS } from "@/constants/Playback";
+import { writeToLog } from "@/utils/log";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
 import type { AudioTranscodeModeType, PlayerType } from "../../profiles/native";
+import { isLiveTvItem } from "./isLiveTvItem";
 import { isPlayableItem } from "./isPlayableItem";
 
 interface StreamResult {
@@ -25,6 +29,85 @@ interface StreamResult {
 type PlaybackInfoRequest = PlaybackInfoDto & {
   /** Compatibility flag sent by the existing playback/download requests. */
   isPlayback: boolean;
+};
+
+/**
+ * Jellyfin never holds a remote source (a .strm file, an external URL) to the bitrate cap
+ * (`StreamBuilder.IsBitrateLimitExceeded`) and offers it for direct play at any quality.
+ */
+const remoteSourcePastTheCap = (
+  mediaSource: MediaSourceInfo,
+  maxStreamingBitrate: number | null | undefined,
+): boolean =>
+  maxStreamingBitrate != null &&
+  mediaSource.IsRemote === true &&
+  mediaSource.Protocol === "Http" &&
+  !mediaSource.TranscodingUrl &&
+  (mediaSource.Bitrate == null || mediaSource.Bitrate > maxStreamingBitrate);
+
+// The transcode keeps the cap itself: the server copies the video only when its bitrate fits.
+const REMOTE_SOURCE_TRANSCODE = {
+  EnableDirectPlay: false,
+  EnableDirectStream: false,
+} satisfies PlaybackInfoDto;
+
+const isAccountRefusal = (error: unknown): boolean =>
+  isAxiosError(error) &&
+  (error.response?.status === 401 || error.response?.status === 403);
+
+/**
+ * PlaybackInfo, asked again for a transcode when a remote source comes back past the cap. The
+ * first answer stands when the second brings no transcode or fails, unless the server refuses
+ * the account. A source the first request opened as a live stream is left alone, as a second
+ * request would open another.
+ */
+const negotiatePlaybackInfo = async (
+  api: Api,
+  item: BaseItemDto,
+  itemId: string,
+  playbackInfoDto: PlaybackInfoRequest,
+) => {
+  const mediaInfoApi = getMediaInfoApi(api);
+  const request = async (
+    dto: PlaybackInfoRequest,
+    options?: RawAxiosRequestConfig,
+  ) => {
+    const res = await mediaInfoApi.getPostedPlaybackInfo(
+      { itemId, playbackInfoDto: dto },
+      options,
+    );
+    if (res.status !== 200) {
+      console.error("Error getting playback info:", res.status, res.statusText);
+    }
+    return res.data;
+  };
+
+  const playbackInfo = await request(playbackInfoDto);
+  const mediaSource = playbackInfo.MediaSources?.[0];
+  if (
+    !mediaSource ||
+    mediaSource.LiveStreamId ||
+    isLiveTvItem(item) ||
+    !remoteSourcePastTheCap(mediaSource, playbackInfoDto.MaxStreamingBitrate)
+  ) {
+    return playbackInfo;
+  }
+
+  try {
+    const transcode = await request(
+      { ...playbackInfoDto, ...REMOTE_SOURCE_TRANSCODE },
+      { timeout: REMOTE_SOURCE_TRANSCODE_TIMEOUT_MS },
+    );
+    return transcode.MediaSources?.[0]?.TranscodingUrl
+      ? transcode
+      : playbackInfo;
+  } catch (error) {
+    if (isAccountRefusal(error)) throw error;
+    writeToLog("WARN", "Transcode of a remote source not available", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return playbackInfo;
+  }
 };
 
 /**
@@ -368,17 +451,15 @@ export const getStreamUrl = async ({
         ? undefined
         : mediaSourceId,
   };
-  const res = await getMediaInfoApi(api).getPostedPlaybackInfo({
-    itemId: item.Id,
+  const playbackInfo = await negotiatePlaybackInfo(
+    api,
+    item,
+    item.Id,
     playbackInfoDto,
-  });
+  );
 
-  if (res.status !== 200) {
-    console.error("Error getting playback info:", res.status, res.statusText);
-  }
-
-  sessionId = res.data.PlaySessionId || null;
-  mediaSource = res.data.MediaSources?.[0];
+  sessionId = playbackInfo.PlaySessionId || null;
+  mediaSource = playbackInfo.MediaSources?.[0];
 
   // Jellyfin reports negotiation failures as HTTP 200 with an ErrorCode
   // (NoCompatibleStream, RateLimitExceeded, …) and no MediaSources.
@@ -389,7 +470,7 @@ export const getStreamUrl = async ({
     // RateLimitExceeded), which is its configuration, not an app bug.
     throw markExpectedError(
       new Error(
-        `PlaybackInfo returned no media source (${res.data.ErrorCode ?? "no ErrorCode"})`,
+        `PlaybackInfo returned no media source (${playbackInfo.ErrorCode ?? "no ErrorCode"})`,
       ),
     );
   }
@@ -462,17 +543,15 @@ export const getDownloadStreamUrl = async ({
     AudioStreamIndex: audioStreamIndex,
     MediaSourceId: mediaSourceId,
   };
-  const res = await getMediaInfoApi(api).getPostedPlaybackInfo({
-    itemId: item.Id,
+  const playbackInfo = await negotiatePlaybackInfo(
+    api,
+    item,
+    item.Id,
     playbackInfoDto,
-  });
+  );
 
-  if (res.status !== 200) {
-    console.error("Error getting playback info:", res.status, res.statusText);
-  }
-
-  const sessionId = res.data.PlaySessionId || null;
-  const mediaSource = res.data.MediaSources?.[0];
+  const sessionId = playbackInfo.PlaySessionId || null;
+  const mediaSource = playbackInfo.MediaSources?.[0];
   if (!mediaSource) {
     console.warn("No media source offered for download");
     return null;
