@@ -4,24 +4,43 @@ This module handles all download functionality for the Streamyfin app, including
 
 ## Architecture
 
-The downloads module is structured with a clean separation of concerns:
+The store says what is wanted and what is over, native says where each transfer is, and the door
+is the only code that talks to both. The hooks show what the door answers and tell the user.
+
+- **`door/`** - The one way in. `door.ts` asks for a title, cancels, removes, pauses, resumes and
+  tries again. `nativeEvents.ts` reads what native reports, `reconcile.ts` compares the store with
+  native, `openings.ts` does so at launch, at each return to the front and at each sign-in.
+  `processes.ts` turns the records into the cards on screen. `transferStore.ts` keeps the address
+  of each transfer, which holds the user's token, until the title is over
+- **`engine/`** - The rules, without side effects: what a failure calls for (`retryPolicy.ts`) and
+  what each event makes of a record (`transitions.ts`)
+- **`store/`** - What was asked for (requests) and what is on the disk (records), one MMKV key
+  each. `migrateLegacy.ts` carries the downloads of the previous single JSON over, once
 
 ### Core Files
 
-- **`database.ts`** - The finished downloads, as the screens and the players read them, served from `store/`
-- **`store/`** - What was asked for (requests) and what is on the disk (records), one MMKV key each. `migrateLegacy.ts` carries the downloads of the previous single JSON over, once
-- **`fileOperations.ts`** - Pure functions for file system operations
-- **`finishDownload.ts`** - Records a finished download and removes the files of the one it replaces
-- **`utils.ts`** - Pure utility functions (filename generation, URI conversion)
-- **`additionalDownloads.ts`** - Pure functions for downloading additional assets
-- **`notifications.ts`** - Pure functions for notification handling
-- **`types.ts`** - TypeScript type definitions
-- **`downloadHeaders.ts`** - Headers a video is downloaded with
+- **`database.ts`** - The finished downloads, as the screens and the players read them, served
+  from `store/`
+- **`pendingDownloads.ts`** - The downloads in flight of the versions before the store. Read only,
+  for `door/carryPending.ts` to carry them over
+- **`fileOperations.ts`** - Deletes the files of a download and leaves those another one uses
+- **`additionalDownloads.ts`** - Trickplay sheets, subtitles, cover images and segments
+- **`downloadErrors.ts`**, **`failureNotice.ts`**, **`notifications.ts`** - Why a download failed,
+  and how the user is told
+- **`cancelledTransfers.ts`** - The native tasks cancelled in this session, whose events can still
+  arrive
+- **`liveActivity.ts`** - What the iOS Live Activity shows
+- **`downloadHeaders.ts`**, **`downloadRequest.ts`** - Headers and address of a video
+- **`utils.ts`**, **`types.ts`** - File names, URI conversion, types
 
 ### Hooks
 
-- **`useDownloadOperations.ts`** - Hook providing download operations (start, cancel, delete)
-- **`useDownloadEventHandlers.ts`** - Hook setting up native download event listeners
+- **`useDownloadOperations.ts`** - Start, cancel and delete, with their toasts
+- **`useDownloadEventHandlers.ts`** - Hears native, updates the cards and notifies
+- **`useDownloadReconciliation.ts`** - Puts the cards back at each opening and tells what ended
+  meanwhile
+- **`useDownloadedItems.ts`**, **`useDownloadSpeedCalculator.ts`**, **`useDownloadStalled.ts`** -
+  The list, and the speed, remaining time and stall of a card
 
 ### Main Provider
 
@@ -32,11 +51,13 @@ The downloads module is structured with a clean separation of concerns:
 ### Video Downloads
 - Background download support using native module
 - Progress tracking and reporting
-- Pause/resume capability (future enhancement)
-- Download queue management
+- A queue that outlives the app: native goes on without it, and the store is compared with native
+  at the next opening
+- New tries by themselves when the connection breaks or the server is out of reach
+- Pause, resume and try again are in the door, but no screen offers them yet
 
 ### Additional Assets (Automatic)
-When a video download completes, the following are automatically downloaded:
+Before native gets the video, the following are downloaded:
 
 1. **Trickplay Images** - Preview thumbnail sheets for video scrubbing
 2. **Subtitles** - The server's text subtitle files: those kept next to the source, and, for a transcoded download, the ones the transcode cannot hold. An original file keeps its embedded subtitles inside it
@@ -50,22 +71,8 @@ When a video download completes, the following are automatically downloaded:
 
 ## Implementation Details
 
-### Pure Functions
-All core logic is implemented as pure functions that:
-- Take explicit parameters
-- Return explicit values
-- Have no side effects
-- Are easily testable
-
-### Imperative Design
-The module uses imperative function calls rather than reactive patterns:
-- Direct function invocation
-- Explicit error handling
-- Clear control flow
-- Minimal side effects
-
 ### Storage
-- **MMKV** - Used for persistent database storage
+- **MMKV** - Requests, records and transfers, one key each
 - **expo-file-system** - Used for file operations
 - **Native module** - Used for background downloads
 
@@ -99,56 +106,31 @@ function MyComponent() {
 
 ## Event Flow
 
-1. **Start Download**
-   - Pre-download cover images
-   - Start video download via native module
-   - Track progress via event listeners
+1. **Asked for** (`requestDownload`)
+   - The files that go with the video are written: subtitles, trickplay sheets, images
+   - The request, the transfer and the record are saved, the record last
+   - The card shows, then native gets the title
 
-2. **Download Progress**
-   - Native module emits progress events
-   - React state updated with progress percentage
-   - UI reflects current download state
+2. **On its way**
+   - Native says it started, progresses, or tries again by itself: the record and the card follow
+   - A first refusal (401, 403) hands the title over once more, with a new address
 
-3. **Download Complete**
-   - Video file saved to disk
-   - Additional assets downloaded in parallel:
-     - Trickplay images
-     - Subtitles (if applicable)
-     - Segments data
-   - Item saved to database
-   - Notification sent
-   - Process removed from queue
+3. **Over**
+   - Whole: the record is done, the title is in the list, the user is notified
+   - Cut short, or given up by native: the record stays as failed, with the bytes that can still
+     serve, and the user is told why. Asking for the title again goes on from there
 
-4. **Delete**
-   - Item removed from database
-   - All associated files deleted:
-     - Video file
-     - Subtitle files
-     - Trickplay directory
+4. **Cancelled or deleted**
+   - The transfer is stopped, then the files, the address and the record go
+   - A file another download uses stays
 
-## File Structure
+## Known limits
 
-```
-providers/Downloads/
-├── additionalDownloads.ts    # Trickplay, subtitles, cover images
-├── database.ts                # Finished downloads, served from the store
-├── fileOperations.ts          # File system operations
-├── notifications.ts           # Notification helpers
-├── downloadHeaders.ts         # Headers a video is downloaded with
-├── types.ts                   # TypeScript types
-├── utils.ts                   # Utility functions
-├── index.ts                   # Module exports
-├── store/                     # Requests and records, and the carry-over
-├── hooks/
-│   ├── useDownloadEventHandlers.ts
-│   └── useDownloadOperations.ts
-└── README.md                  # This file
-```
+- No screen lists a failed or paused download. "Delete all" and "delete by type" take them along
+- A card shows a title that waits for the network, the server or room on the device as in line
 
-## Future Enhancements
+## Tests
 
-- Background download scheduling
-- Network condition awareness
-- Download priority management
-- Automatic cleanup of old downloads
-- Series season download management
+The specs run on the doubles of `test-utils/`: `backgroundDownloader.ts` (the native module),
+`downloadDoor.ts` (a title in the store in a given state), `downloadsOnTheirWay.ts` (the same for
+the hooks), `mmkv.ts` and `fileSystem.ts`.
