@@ -42,6 +42,8 @@
     "home.suggested_episodes",
     "home.settings.music.lookahead_songs_one",
     "home.settings.music.lookahead_songs_other",
+    "home.settings.search.results_one",
+    "home.settings.search.results_other",
     "watchlists.item_count_one",
     "watchlists.item_count_other",
     "custom_headers.header_count_one",

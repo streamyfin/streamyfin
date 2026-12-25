@@ -15,7 +15,12 @@ import { useCallback, useEffect, useRef } from "react";
 import { SERVER_INFO_STALE_TIME_MS } from "@/constants/Jellyfin";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { type Settings, useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  pluginSettingsAtom,
+  type Settings,
+  useSettings,
+} from "@/utils/atoms/settings";
 import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
@@ -77,10 +82,16 @@ const pendingWritesOf = (token: string, userId: string | undefined) => {
 
 export interface MediaPreferences {
   settings: Settings | null;
-  /** Writes locally *and* mirrors the change to the Jellyfin user profile. */
-  updateMediaSettings: (update: Partial<Settings>) => void;
+  /**
+   * Writes locally *and* mirrors the change to the Jellyfin user profile.
+   * Resolves false when it was refused, here or by the server: the profile's
+   * values come back.
+   */
+  updateMediaSettings: (update: Partial<Settings>) => Promise<boolean>;
   user: UserDto | undefined;
   cultures: CultureDto[];
+  /** The languages are still to come: false once they came, or failed to. */
+  areCulturesPending: boolean;
   /** The server is new enough to resolve the original-language audio track. */
   supportsOriginalAudioLanguage: boolean;
   /** The Jellyfin server's version, null until it answered. */
@@ -104,13 +115,20 @@ export function useMediaPreferences(): MediaPreferences {
   const api = useAtomValue(apiAtom);
   const store = useStore();
   const queryClient = useNetworkAwareQueryClient();
+  // What the user changed since this mount: a read of the profile, which may
+  // have left before the change, never puts these back.
+  const changedHere = useRef(new Set<keyof Settings>());
 
   const readProfile = useCallback(async () => {
     if (!api) return;
     const res = await getUserApi(api).getCurrentUser();
     return res.data;
   }, [api]);
-  const { data: user } = useQuery({
+  const {
+    data: user,
+    isFetchedAfterMount,
+    isSuccess: isProfileRead,
+  } = useQuery({
     queryKey: PROFILE_KEY,
     queryFn: readProfile,
     enabled: !!api,
@@ -131,17 +149,20 @@ export function useMediaPreferences(): MediaPreferences {
   const supportsOriginalLanguage =
     isServerInfoAvailable && supportsOriginalAudioLanguage(serverInfo?.Version);
 
-  const { data: cultures = EMPTY_CULTURES, isSuccess: areCulturesAvailable } =
-    useQuery({
-      queryKey: ["cultures"],
-      queryFn: async () => {
-        if (!api) return EMPTY_CULTURES;
-        const res = await getLocalizationApi(api).getCultures();
-        return res.data;
-      },
-      enabled: !!api,
-      staleTime: 43200000, // 12 hours
-    });
+  const {
+    data: cultures = EMPTY_CULTURES,
+    isSuccess: areCulturesAvailable,
+    isPending: areCulturesPending,
+  } = useQuery({
+    queryKey: ["cultures"],
+    queryFn: async () => {
+      if (!api) return EMPTY_CULTURES;
+      const res = await getLocalizationApi(api).getCultures();
+      return res.data;
+    },
+    enabled: !!api,
+    staleTime: 43200000, // 12 hours
+  });
 
   // Keyed on the queries having answered, not on the payload being non-empty:
   // a server legitimately returning no culture would otherwise pin the audio
@@ -224,22 +245,27 @@ export function useMediaPreferences(): MediaPreferences {
   );
 
   const updateMediaSettings = useCallback(
-    (update: Partial<Settings>) => {
+    async (update: Partial<Settings>): Promise<boolean> => {
+      // Read at the write: the TV's page of choices keeps the writer its row
+      // had when it opened, and a plugin refresh may have landed since.
+      const current = store.get(effectiveSettingsAtom);
+      const locks = store.get(pluginSettingsAtom);
+
       // Admin-locked audio keys must reach neither local storage nor the server.
       if (
         ("defaultAudioLanguage" in update &&
-          (pluginSettings?.defaultAudioLanguage?.locked ||
-            pluginSettings?.playDefaultAudioTrack?.locked)) ||
+          (locks?.defaultAudioLanguage?.locked ||
+            locks?.playDefaultAudioTrack?.locked)) ||
         ("playDefaultAudioTrack" in update &&
-          pluginSettings?.playDefaultAudioTrack?.locked)
+          locks?.playDefaultAudioTrack?.locked)
       ) {
-        return;
+        return false;
       }
 
       // The audio-language write depends on the cultures list and on the server
       // version gate, so it waits for them. Every other setting, including the
       // client-only subtitle appearance ones, stays writable meanwhile.
-      if ("defaultAudioLanguage" in update && !isReady) return;
+      if ("defaultAudioLanguage" in update && !isReady) return false;
 
       let nextUpdate = update;
       if ("defaultAudioLanguage" in update) {
@@ -250,7 +276,7 @@ export function useMediaPreferences(): MediaPreferences {
         const leavesOriginal =
           !picksOriginal &&
           supportsOriginalLanguage &&
-          settings?.defaultAudioLanguage?.ThreeLetterISOLanguageName ===
+          current.defaultAudioLanguage?.ThreeLetterISOLanguageName ===
             ORIGINAL_LANGUAGE;
 
         // Jellyfin short-circuits to the default-flagged stream when
@@ -263,29 +289,32 @@ export function useMediaPreferences(): MediaPreferences {
           // good. Switching straight to a real language keeps the flag off, since
           // turning it back on would send the server back to the default-flagged
           // stream and ignore the language that was just picked.
-          nextUpdate = { ...update, playDefaultAudioTrack: true };
+          // A reset says itself what the flag goes back to.
+          nextUpdate = { playDefaultAudioTrack: true, ...update };
         }
       }
 
+      for (const key of Object.keys(nextUpdate)) {
+        changedHere.current.add(key as keyof Settings);
+      }
       updateSettings(nextUpdate);
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
-      if (Object.keys(configuration).length === 0) return;
-      void updateUserConfiguration(configuration, { invalidateItems: true });
+      if (Object.keys(configuration).length === 0) return true;
+      return updateUserConfiguration(configuration, { invalidateItems: true });
     },
     [
       isReady,
-      pluginSettings?.defaultAudioLanguage?.locked,
-      pluginSettings?.playDefaultAudioTrack?.locked,
-      settings,
+      store,
       supportsOriginalLanguage,
       updateSettings,
       updateUserConfiguration,
     ],
   );
 
-  // Seed the local copy from the server profile — once per user, not once per
-  // refetch.
+  // Seed the local copy from the server profile — once per user from the cached
+  // profile, once more when the read this mount asked for lands, and not once
+  // per refetch. The cached one may predate a change made on another device.
   //
   // `updateMediaSettings` invalidates ["authUser"], so every edit produces a
   // fresh `user` object moments later. Seeding on that would write the server's
@@ -305,7 +334,8 @@ export function useMediaPreferences(): MediaPreferences {
   // hit the unchanged key, and return before the correction was even evaluated.
   const playDefaultAudioTrackLocked =
     pluginSettings?.playDefaultAudioTrack?.locked;
-  const seededForUserId = useRef<string | null>(null);
+  const isProfileFresh = isFetchedAfterMount && isProfileRead;
+  const seededFrom = useRef<{ userId: string; fresh: boolean } | null>(null);
   const correctedForUserId = useRef<string | null>(null);
   useEffect(() => {
     if (!api || !isReady || !user?.Id) return;
@@ -330,8 +360,10 @@ export function useMediaPreferences(): MediaPreferences {
       config.PlayDefaultAudioTrack === true &&
       !playDefaultAudioTrackLocked;
 
-    if (seededForUserId.current !== user.Id) {
-      seededForUserId.current = user.Id;
+    const seeded = seededFrom.current;
+    if (seeded?.userId !== user.Id || (isProfileFresh && !seeded.fresh)) {
+      if (seeded && seeded.userId !== user.Id) changedHere.current.clear();
+      seededFrom.current = { userId: user.Id, fresh: isProfileFresh };
 
       // Only keys the server actually sent. Spreading an absent field in as
       // `undefined` would blank a perfectly good local value — and a toggle
@@ -369,6 +401,8 @@ export function useMediaPreferences(): MediaPreferences {
         seed.rememberSubtitleSelections = config.RememberSubtitleSelections;
       }
 
+      for (const key of changedHere.current) delete seed[key];
+
       if (Object.keys(seed).length > 0) updateSettings(seed);
     }
 
@@ -397,6 +431,7 @@ export function useMediaPreferences(): MediaPreferences {
   }, [
     api,
     user,
+    isProfileFresh,
     isReady,
     cultures,
     supportsOriginalLanguage,
@@ -409,6 +444,7 @@ export function useMediaPreferences(): MediaPreferences {
     updateMediaSettings,
     user,
     cultures,
+    areCulturesPending,
     supportsOriginalAudioLanguage: supportsOriginalLanguage,
     serverVersion: serverInfo?.Version ?? null,
     isReady,
