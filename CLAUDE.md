@@ -35,6 +35,7 @@ Read the relevant one before writing code in that area.
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
 | [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |
+| [docs/conventions/settings.md](docs/conventions/settings.md) | Adding, retiring or changing a setting, or reading the manifest the plugin reads |
 | [docs/conventions/testing.md](docs/conventions/testing.md) | Before writing or reviewing tests, adding or changing mocks, or claiming a fix works |
 | [docs/conventions/tv.md](docs/conventions/tv.md) | Touching anything that renders on Apple TV or Android TV |
 | [docs/conventions/window-dimensions.md](docs/conventions/window-dimensions.md) | Reading window width or height in a component, screen, or hook |
@@ -143,6 +144,7 @@ TV platform:
 - `tv-disabled-flip-swallows-the-focus-request` | a focus request whose target leaves `disabled` in the same commit is dropped on both TV platforms; keep completion-gated actions focusable, dimmed with a press guard
 - `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
 - `tvos-menu-never-reaches-js-in-modal-routes` | a Menu press in a tvOS modal route pops it natively before JavaScript sees it; useTVBackPress there is inert, so a step back on tvOS is a route of its own over the first (library sheet lists, PIN and password of the user switch)
+- `tvos-tab-reselect-pops-the-page` | on tvOS, focus moving up to the selected tab reselects it, which pops the tab to its root; every TV tab sets `disablePopToTop`
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
 
 Build and tooling:
@@ -239,8 +241,10 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 
 **State**
 - Global state is Jotai atoms in `utils/atoms/`.
-- `settingsAtom` in `utils/atoms/settings.ts` holds app settings. A new setting must also
-  be toggleable in the settings UI, mobile or TV depending on its scope, or it is dead.
+- `settingsAtom` in `utils/atoms/settings.ts` holds app settings. A new setting is declared
+  once in the settings registry, placed in its layout and written to the manifest the
+  plugin reads: see [docs/conventions/settings.md](docs/conventions/settings.md). It must
+  also be toggleable in the settings UI, mobile or TV depending on its scope, or it is dead.
 - `apiAtom` and `userAtom` in `utils/atoms/api.ts` hold auth state. The provider
   re-exports them, but code the provider imports, `utils/atoms/` among it, reads
   them from `@/utils/atoms/api`: going through the provider is a require cycle.
