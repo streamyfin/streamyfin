@@ -11,6 +11,7 @@ import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
+  buildMetadata,
   buildNativePlayerConfig,
   buildNativePlayerStrings,
 } from "./buildNativePlayerConfig";
@@ -214,6 +215,59 @@ describe("the native player's video output driver", () => {
   });
 });
 
+describe("the native player's item length", () => {
+  const metadataFor = async (
+    runTimeTicks: number | undefined,
+    versionRunTimeTicks?: number,
+  ) => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/1/stream.mkv`,
+      sessionId: "session-1",
+      mediaSource: {
+        Id: "source-1",
+        MediaStreams: [],
+        RunTimeTicks: versionRunTimeTicks,
+      },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+
+    const built = await buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: false },
+      getDownloadedItemById: () => undefined,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) =>
+        bitrate.key === "Auto" ? "Auto" : bitrate.key,
+      item: { ...item, RunTimeTicks: runTimeTicks },
+    });
+    // Returned as undefined, it would pass for a length left out.
+    const metadata = built?.config.metadata;
+    if (!metadata) throw new Error("The config has no metadata");
+    return metadata;
+  };
+
+  test("is the server's, for the scrubber while the stream opens", async () => {
+    expect((await metadataFor(72_000_000_000)).durationSec).toBe(7200);
+  });
+
+  // The item's own length is its primary version's.
+  test("is the one of the version played", async () => {
+    const metadata = await metadataFor(72_000_000_000, 94_800_000_000);
+    expect(metadata.durationSec).toBe(9480);
+  });
+
+  test("is left out when the server does not know it", async () => {
+    expect((await metadataFor(undefined)).durationSec).toBeUndefined();
+  });
+});
+
 describe("the native player's exit confirmation", () => {
   const confirmExit = async (confirmBeforeStoppingPlayback: boolean) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
@@ -267,6 +321,7 @@ describe("the native player's quality", () => {
     played: BaseItemDto = item,
     maxStreamingBitrate?: { value: number | undefined },
     linkInUse?: boolean,
+    neverTranscodeAtMax = false,
   ) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/1/stream.mkv`,
@@ -281,6 +336,7 @@ describe("the native player's quality", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
         defaultBitrate,
+        neverTranscodeAtMax,
       } as Settings,
       req: { itemId: "item-1", offline: false, bitrateValue },
       getDownloadedItemById: () => undefined,
@@ -409,6 +465,38 @@ describe("the native player's quality", () => {
       expect.objectContaining({ label: "Max", selected: true }),
     );
   });
+
+  // The default quality stands in for a request that names none: a SyncPlay
+  // group, a Play command from another client.
+  test.each([
+    ["Max", "max", AUTO, item, true],
+    ["a default of Max", undefined, { key: "Max" }, item, true],
+    ["Auto", "auto", AUTO, item, false],
+    ["a fixed quality", 8_000_000, AUTO, item, false],
+    ["a channel", undefined, AUTO, CHANNEL, false],
+    ["a channel at Max by hand", "max", AUTO, CHANNEL, false],
+  ] as const)(
+    "never transcoding at Max, %s",
+    async (_, request, defaultBitrate, played, forced) => {
+      const seed = async (neverTranscodeAtMax: boolean) => {
+        const built = await build(
+          request,
+          defaultBitrate as Settings["defaultBitrate"],
+          played,
+          undefined,
+          undefined,
+          neverTranscodeAtMax,
+        );
+        const asked = jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0];
+        // What the session keeps is what the stream was asked for.
+        expect(built?.seed.forceOriginal).toBe(asked?.forceOriginal);
+        return built?.seed.forceOriginal;
+      };
+
+      expect(await seed(true)).toBe(forced);
+      expect(await seed(false)).toBe(false);
+    },
+  );
 
   test("asks for a fixed quality as it is", async () => {
     await build(8_000_000);
@@ -870,4 +958,34 @@ describe("the native player's play button", () => {
     const strings = buildNativePlayerStrings(english.t);
     expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
   });
+});
+
+// The player's title bar left the number out for an episode with no season
+// number, and read "SnullE1100" when the server sent null.
+describe("the line under the player's title", () => {
+  test.each([
+    ["both numbers", 1, 2, "Example Show · S1E2"],
+    ["a special", 0, 2, "Example Show · S0E2"],
+    ["no season", undefined, 1100, "Example Show · E1100"],
+    ["a null season", null, 1100, "Example Show · E1100"],
+    ["no episode", 1, undefined, "Example Show"],
+    ["a null episode", 1, null, "Example Show"],
+    ["neither", undefined, undefined, "Example Show"],
+  ])(
+    "for an episode with %s",
+    (_name, ParentIndexNumber, IndexNumber, expected) => {
+      expect(
+        buildMetadata(
+          {
+            Id: "episode-1",
+            Type: "Episode",
+            SeriesName: "Example Show",
+            ParentIndexNumber,
+            IndexNumber,
+          },
+          api,
+        ).subtitle,
+      ).toBe(expected);
+    },
+  );
 });

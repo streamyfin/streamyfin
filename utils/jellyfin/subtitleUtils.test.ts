@@ -1,7 +1,9 @@
 import type {
+  MediaSourceInfo,
   MediaStream,
   SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client";
+import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
 import {
   applyMpvSubtitleSelection,
   compareTracksForMenu,
@@ -9,12 +11,18 @@ import {
   getMpvAudioId,
   isExternalSubtitle,
   langEq,
+  listedSubtitleIndex,
+  type PlayerAudioTrack,
   type PlayerSubtitleTrack,
   pickAutoSubtitleTrack,
+  playerAudioRowIndex,
   requiresStreamRestart,
   resolveAudioSwitch,
   resolveSubtitleTrack,
   sameSubtitleTrack,
+  serverAudioIndex,
+  sourceListingSubtitle,
+  withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 
 // String-enum values as typed literals — avoids a runtime SDK import (see subtitleUtils.ts).
@@ -53,12 +61,14 @@ const resolve = (
   index: number | undefined,
   player: PlayerSubtitleTrack[],
   getExpectedExternalUrl = urlBuilder("http://srv"),
+  isTranscoding = true,
 ) =>
   resolveSubtitleTrack({
     subtitleStreams: streams,
     jellyfinSubtitleIndex: index,
     playerTracks: player,
     getExpectedExternalUrl,
+    isTranscoding,
   });
 
 // --- tests -----------------------------------------------------------------
@@ -287,7 +297,7 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
     });
   });
 
-  test("burned-in streams do not shift the embedded ordinal", () => {
+  test("while transcoding, burned-in streams do not shift the embedded ordinal", () => {
     // Player only demuxes the two untagged text subs; the burned PGS is pixels.
     const streams = [burned, emb(3), emb(4)];
     const playerTracks = [track({ id: 1 }), track({ id: 2 })];
@@ -298,6 +308,236 @@ describe("resolveSubtitleTrack — server-burned (Encode) streams", () => {
     expect(resolve([burned, emb(3)], 3, [track({ id: 1 })])).toEqual({
       kind: "select",
       trackId: 1,
+    });
+  });
+  // Direct play hands the player the whole file: it demuxes the PGS the
+  // profile marks Encode like any other track, so the PGS keeps its place.
+  test("in direct play, a burned-in stream still in the file keeps its ordinal", () => {
+    const forcedPgs = emb(2, {
+      DeliveryMethod: Encode,
+      IsTextSubtitleStream: false,
+      Codec: "pgssub",
+      Language: "eng",
+    });
+    const streams = [
+      forcedPgs,
+      emb(3, { Language: "eng" }),
+      emb(4, { Language: "fre" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "eng" }),
+      track({ id: 2, language: "eng" }),
+      track({ id: 3, language: "fre" }),
+    ];
+    const directPlay = (
+      s: MediaStream[],
+      i: number,
+      t: PlayerSubtitleTrack[],
+    ) => resolve(s, i, t, urlBuilder("http://srv"), false);
+    expect(directPlay(streams, 3, playerTracks)).toEqual({
+      kind: "select",
+      trackId: 2,
+    });
+    const untagged = [burned, emb(3), emb(4)];
+    const untaggedTracks = [
+      track({ id: 1 }),
+      track({ id: 2 }),
+      track({ id: 3 }),
+    ];
+    expect(directPlay(untagged, 3, untaggedTracks)).toEqual({
+      kind: "select",
+      trackId: 2,
+    });
+    expect(directPlay(untagged, 4, untaggedTracks)).toEqual({
+      kind: "select",
+      trackId: 3,
+    });
+  });
+  // A burned-in sidecar (.sup next to the video) is not in the file either.
+  test("in direct play, a burned-in external sidecar does not shift the ordinal", () => {
+    const supSidecar = sub({
+      Index: 2,
+      IsExternal: true,
+      DeliveryMethod: Encode,
+      IsTextSubtitleStream: false,
+      Language: "eng",
+    });
+    const streams = [
+      supSidecar,
+      emb(3, { Language: "eng" }),
+      emb(4, { Language: "eng" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "eng" }),
+      track({ id: 2, language: "eng" }),
+    ];
+    expect(
+      resolve(streams, 3, playerTracks, urlBuilder("http://srv"), false),
+    ).toEqual({
+      kind: "select",
+      trackId: 1,
+    });
+  });
+});
+
+// A library that hides embedded image subtitles drops them from MediaStreams,
+// but the player still finds them in the file.
+describe("resolveSubtitleTrack — image tracks the library hides", () => {
+  const text = (Index: number) =>
+    emb(Index, {
+      Codec: "subrip",
+      Language: "eng",
+      IsTextSubtitleStream: true,
+    });
+  const image = (Index: number) =>
+    emb(Index, { Language: "eng", IsTextSubtitleStream: false });
+
+  test.each([
+    ["ExoPlayer", "application/pgs", "application/x-subrip"],
+    ["mpv", "hdmv_pgs_subtitle", "subrip"],
+  ])("a text pick skips them (%s)", (_, pgs, srt) => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: pgs }),
+      track({ id: 2, language: "eng", codec: srt }),
+      track({ id: 3, language: "eng", codec: srt }),
+    ];
+    const pick = (index: number) =>
+      resolve(
+        [text(3), text(4)],
+        index,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      );
+    expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
+    expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("an image pick counts image tracks only", () => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: "subrip" }),
+      track({ id: 2, language: "eng", codec: "hdmv_pgs_subtitle" }),
+      track({ id: 3, language: "eng", codec: "dvd_subtitle" }),
+    ];
+    expect(
+      resolve(
+        [text(2), image(3), image(4)],
+        4,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      ),
+    ).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("one track without a codec keeps the plain order", () => {
+    const playerTracks = [
+      track({ id: 1, language: "eng", codec: "hdmv_pgs_subtitle" }),
+      track({ id: 2, language: "eng" }),
+    ];
+    expect(
+      resolve(
+        [image(2), text(3)],
+        3,
+        playerTracks,
+        urlBuilder("http://srv"),
+        false,
+      ),
+    ).toEqual({ kind: "select", trackId: 2 });
+  });
+});
+
+describe("resolveSubtitleTrack — a text track the source does not count as the file does", () => {
+  // One Matroska file as ExoPlayer lists it, WebVTT or ASS first. ffmpeg has no
+  // codec for S_TEXT/WEBVTT, so Jellyfin leaves it out of the source.
+  test.each<[string, string, Partial<MediaStream> | null]>([
+    [
+      "WebVTT without a codec",
+      "text/vtt",
+      { IsTextSubtitleStream: false, DeliveryMethod: Encode },
+    ],
+    ["WebVTT of an unknown codec", "text/vtt", { Codec: "unknown" }],
+    [
+      "WebVTT fetched as a sidecar",
+      "text/vtt",
+      { Codec: "webvtt", DeliveryMethod: External },
+    ],
+    ["WebVTT left out", "text/vtt", null],
+    ["ASS left out", "text/x-ssa", null],
+  ])("%s does not shift the SubRip tracks", (_, firstCodec, first) => {
+    const srt = (Index: number) =>
+      emb(Index, { Codec: "subrip", Language: "eng" });
+    const streams = [
+      ...(first ? [emb(2, { Language: "eng", ...first })] : []),
+      srt(3),
+      srt(4),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "en", codec: firstCodec }),
+      track({ id: 2, language: "en", codec: "application/x-subrip" }),
+      track({ id: 3, language: "en", codec: "application/x-subrip" }),
+    ];
+    const pick = (index: number) =>
+      resolve(streams, index, playerTracks, urlBuilder("http://srv"), false);
+    expect(pick(3)).toEqual({ kind: "select", trackId: 2 });
+    expect(pick(4)).toEqual({ kind: "select", trackId: 3 });
+  });
+
+  test("a WebVTT of an unknown codec can still be picked", () => {
+    const streams = [
+      emb(2, { Codec: "unknown", Language: "eng" }),
+      emb(3, { Codec: "subrip", Language: "eng" }),
+    ];
+    const playerTracks = [
+      track({ id: 1, language: "en", codec: "text/vtt" }),
+      track({ id: 2, language: "en", codec: "application/x-subrip" }),
+    ];
+    expect(resolve(streams, 2, playerTracks, undefined, false)).toEqual({
+      kind: "select",
+      trackId: 1,
+    });
+  });
+
+  // Closed captions are text the server lists nowhere, in a format of their own.
+  test.each([
+    ["ExoPlayer", "application/cea-608", "text/vtt", "application/x-subrip"],
+    ["mpv", "eia_608", "webvtt", "subrip"],
+  ])(
+    "closed captions are not taken for a WebVTT of an unknown codec (%s)",
+    (_, captions, vtt, srt) => {
+      const playerTracks = [
+        track({ id: 1, language: "en", codec: vtt }),
+        track({ id: 2, language: "en", codec: srt }),
+        track({ id: 3, codec: captions }),
+      ];
+      const pick = (Codec: string | undefined) =>
+        resolve(
+          [
+            emb(2, { Codec, Language: "eng", IsTextSubtitleStream: true }),
+            emb(3, { Codec: "subrip", Language: "eng" }),
+          ],
+          2,
+          playerTracks,
+          undefined,
+          false,
+        );
+      expect(pick("unknown")).toEqual({ kind: "select", trackId: 1 });
+      expect(pick(undefined)).toEqual({ kind: "select", trackId: 1 });
+    },
+  );
+
+  test("a transcode's WebVTT renditions still match SubRip streams", () => {
+    const streams = [3, 4].map((Index) =>
+      emb(Index, { Codec: "subrip", Language: "eng", DeliveryMethod: Hls }),
+    );
+    const playerTracks = [
+      track({ id: 1, codec: "application/cea-608" }),
+      track({ id: 2, language: "en", codec: "text/vtt" }),
+      track({ id: 3, language: "en", codec: "text/vtt" }),
+    ];
+    expect(resolve(streams, 4, playerTracks)).toEqual({
+      kind: "select",
+      trackId: 3,
     });
   });
 });
@@ -376,6 +616,37 @@ describe("resolveSubtitleTrack — Hls-delivered sidecar goes through the embedd
   });
 });
 
+describe("applyMpvSubtitleSelection — direct play", () => {
+  test("selects the text track behind a burned-in PGS the player demuxed", async () => {
+    let selected: number | undefined;
+    await applyMpvSubtitleSelection(
+      {
+        getSubtitleTracks: async () => [
+          { id: 1, lang: "eng" },
+          { id: 2, lang: "eng" },
+        ],
+        setSubtitleTrack: (id: number) => {
+          selected = id;
+        },
+        disableSubtitles: () => {},
+      },
+      {
+        subtitleStreams: [
+          emb(2, {
+            DeliveryMethod: Encode,
+            IsTextSubtitleStream: false,
+            Language: "eng",
+          }),
+          emb(3, { Language: "eng" }),
+        ],
+        jellyfinSubtitleIndex: 3,
+        isTranscoding: false,
+      },
+    );
+    expect(selected).toBe(2);
+  });
+});
+
 describe("applyMpvSubtitleSelection — short-circuits", () => {
   test("disable (-1) never reads the player track list", async () => {
     let enumerated = false;
@@ -391,7 +662,7 @@ describe("applyMpvSubtitleSelection — short-circuits", () => {
           disabled = true;
         },
       },
-      { subtitleStreams: [], jellyfinSubtitleIndex: -1 },
+      { subtitleStreams: [], jellyfinSubtitleIndex: -1, isTranscoding: false },
     );
     expect(r).toEqual({ kind: "disable" });
     expect(disabled).toBe(true);
@@ -414,6 +685,7 @@ describe("applyMpvSubtitleSelection — short-circuits", () => {
           emb(2, { DeliveryMethod: Encode, IsTextSubtitleStream: false }),
         ],
         jellyfinSubtitleIndex: 2,
+        isTranscoding: false,
       },
     );
     expect(r).toEqual({ kind: "burnedIn" });
@@ -1092,5 +1364,534 @@ describe("resolveAudioSwitch", () => {
         4,
       ),
     ).toEqual({ reload: true });
+  });
+});
+
+// A forced original leaves out of its source what it cannot draw.
+describe("a pick the source does not list", () => {
+  const source = (Id: string, indexes: number[]): MediaSourceInfo => ({
+    Id,
+    MediaStreams: indexes.map((Index) => sub({ Index })),
+  });
+  const item = { MediaSources: [source("source-1", [2, 3])] };
+
+  test("is off, unlike off and a sidecar, which have no stream to list", () => {
+    const streams = source("source-1", [3]).MediaStreams;
+
+    expect(listedSubtitleIndex(streams, 2)).toBe(-1);
+    expect(listedSubtitleIndex(streams, 3)).toBe(3);
+    expect(listedSubtitleIndex(streams, -1)).toBe(-1);
+    expect(listedSubtitleIndex(streams, -100)).toBe(-100);
+    // Nothing is known about the source: the pick is not called off.
+    expect(listedSubtitleIndex(undefined, 2)).toBe(2);
+  });
+
+  test("is carried from the item's own version of the source", () => {
+    const played = source("source-1", [3]);
+    // A source the item does not have, a tuner's say, stays the one.
+    const tuner = source("tuner-1", []);
+
+    expect(sourceListingSubtitle(item, played, 2)).toBe(item.MediaSources[0]);
+    expect(sourceListingSubtitle(item, played, 3)).toBe(played);
+    expect(sourceListingSubtitle(item, played, undefined)).toBe(played);
+    expect(sourceListingSubtitle(item, tuner, 2)).toBe(tuner);
+  });
+});
+
+describe("withPlayerAudioTracks", () => {
+  // A Jellyfin-compatible server that describes a remote file from its name
+  // (AIOStreams serving a Real-Debrid link) lists one audio stream for a MULTi
+  // release that carries three. The player reads the file and finds all three.
+  const named = {
+    MediaStreams: [
+      { Type: "Video", Index: 0, Codec: "hevc" },
+      { Type: "Audio", Index: 0, DisplayTitle: "French DDP 5.1" },
+      { Type: "Subtitle", Index: 0, DisplayTitle: "French" },
+    ] as MediaStream[],
+  };
+  const played = [
+    {
+      id: 1,
+      title: "ENG VO : DDP 5.1",
+      lang: "eng",
+      codec: "eac3",
+      channels: 6,
+    },
+    {
+      id: 2,
+      title: "FR VFF : DDP 5.1",
+      lang: "fre",
+      codec: "eac3",
+      channels: 6,
+    },
+    {
+      id: 3,
+      title: "FR VFQ : DDP 5.1",
+      lang: "fre",
+      codec: "eac3",
+      channels: 6,
+    },
+  ];
+
+  // ExoPlayer reports an untagged track with an empty language tag.
+  it("keeps the server's language for a track whose tag is empty", () => {
+    const listed = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "fre", DisplayTitle: "French" },
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(listed, [
+      { lang: "" },
+      { lang: "eng" },
+    ]);
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.map((s) => s.Language)).toEqual(["fre", "eng"]);
+  });
+
+  it("treats a blank language tag as no tag, for placement and labels", () => {
+    const listed = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "fre", DisplayTitle: "French" },
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(listed, [
+      { lang: "eng" },
+      { lang: " " },
+    ]);
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.map((s) => [s.Index, s.Language, s.DisplayTitle])).toEqual([
+      [PLAYER_AUDIO_INDEX_BASE, "eng", "eng"],
+      [1, "fre", "French"],
+    ]);
+  });
+
+  it("lists every track the player found, in the player's order", () => {
+    const merged = withPlayerAudioTracks(named, played);
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.map((s) => s.DisplayTitle)).toEqual([
+      "ENG VO : DDP 5.1",
+      "FR VFF : DDP 5.1",
+      "FR VFQ : DDP 5.1",
+    ]);
+    expect(audio.map((s) => s.Language)).toEqual(["eng", "fre", "fre"]);
+    // The listed stream keeps its index, so the session's current selection
+    // still points at a row; the others get indexes no stream uses, and the
+    // same ones once the server has gained a stream (a downloaded subtitle),
+    // so a selection carried across a re-negotiation still names its track.
+    expect(audio[0].Index).toBe(0);
+    expect(new Set(audio.map((s) => s.Index)).size).toBe(3);
+    const grown = {
+      MediaStreams: [
+        ...named.MediaStreams,
+        { Type: "Subtitle", Index: 1001, DisplayTitle: "English" },
+      ] as MediaStream[],
+    };
+    expect(
+      withPlayerAudioTracks(grown, played)
+        .MediaStreams?.filter((s) => s.Type === "Audio")
+        .map((s) => s.Index),
+    ).toEqual(audio.map((s) => s.Index));
+    // Each row selects its own mpv track.
+    expect(audio.map((s) => getMpvAudioId(merged, s.Index, false))).toEqual([
+      1, 2, 3,
+    ]);
+    // Video and subtitles are untouched.
+    expect(merged.MediaStreams?.filter((s) => s.Type !== "Audio")).toEqual(
+      named.MediaStreams.filter((s) => s.Type !== "Audio"),
+    );
+  });
+
+  // The server's one row says "French" because the file name does; the file
+  // opens on English. A preference that picked that row should play French.
+  it("keeps a listed stream's index on the player track of its language", () => {
+    const tagged = {
+      MediaStreams: [
+        { Type: "Video", Index: 0 },
+        { Type: "Audio", Index: 1, Language: "fre", DisplayTitle: "French" },
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(tagged, played);
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.map((s) => s.Language)).toEqual(["eng", "fre", "fre"]);
+    expect(audio.map((s) => s.Index)).toEqual([
+      PLAYER_AUDIO_INDEX_BASE,
+      1,
+      PLAYER_AUDIO_INDEX_BASE + 2,
+    ]);
+    expect(getMpvAudioId(merged, 1, false)).toBe(2);
+  });
+
+  it("keeps two listed streams of one language in position over an untagged first track", () => {
+    const twice = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "eng" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(twice, [
+      {},
+      { lang: "eng" },
+      { lang: "fre" },
+    ]);
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.Index,
+      ),
+    ).toEqual([1, 2, PLAYER_AUDIO_INDEX_BASE + 2]);
+  });
+
+  it("puts a listed regional variant on the track that names it, not the bare language", () => {
+    const brazil = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "pt-BR" },
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(brazil, [
+      { lang: "pt" },
+      { lang: "pt-BR" },
+    ]);
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.Index,
+      ),
+    ).toEqual([PLAYER_AUDIO_INDEX_BASE, 1]);
+  });
+
+  it("gives an exact regional match its track before a bare language at its own position", () => {
+    const portuguese = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "pt" },
+        { Type: "Audio", Index: 2, Language: "pt-BR" },
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(portuguese, [
+      { lang: "pt-BR" },
+      { lang: "eng" },
+      { lang: "pt-PT" },
+    ]);
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.Index,
+      ),
+    ).toEqual([2, PLAYER_AUDIO_INDEX_BASE + 1, 1]);
+  });
+
+  it("falls back to the language when a track has no title", () => {
+    const merged = withPlayerAudioTracks(named, [{ lang: "eng" }, {}]);
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.DisplayTitle,
+      ),
+    ).toEqual(["eng", undefined]);
+  });
+
+  it("keeps the server's list when it already names every track", () => {
+    expect(withPlayerAudioTracks(named, played.slice(0, 1))).toBe(named);
+    expect(withPlayerAudioTracks(named, [])).toBe(named);
+  });
+
+  // A transcode carries only the track the server encoded: the player's single
+  // track says nothing about the file.
+  it("keeps the server's list on a transcode", () => {
+    const transcoded = { ...named, TranscodingUrl: "/master.m3u8" };
+    expect(withPlayerAudioTracks(transcoded, played)).toBe(transcoded);
+  });
+
+  it("keeps external audio streams out of the player's positions", () => {
+    const withExternal = {
+      MediaStreams: [
+        { Type: "Audio", Index: 5, IsExternal: true },
+        ...named.MediaStreams,
+      ] as MediaStream[],
+    };
+    const merged = withPlayerAudioTracks(withExternal, played);
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.filter((s) => s.IsExternal).map((s) => s.Index)).toEqual([5]);
+    expect(audio.filter((s) => !s.IsExternal)).toHaveLength(3);
+    expect(getMpvAudioId(merged, 5, false)).toBeUndefined();
+  });
+
+  // A re-negotiated stream is asked for with the current audio index; one the
+  // server never listed would make it pick a stream of its own.
+  it("keeps a track only the player found out of what the server is asked for", () => {
+    const merged = withPlayerAudioTracks(named, played);
+    const [listed, ...playerOnly] =
+      merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(serverAudioIndex(listed.Index)).toBe(listed.Index);
+    expect(playerOnly).toHaveLength(2);
+    for (const s of playerOnly) {
+      expect(serverAudioIndex(s.Index)).toBeUndefined();
+    }
+    expect(serverAudioIndex(7)).toBe(7);
+  });
+
+  // The server lists English since the selection was made (it probed the
+  // file meanwhile): the file's second track is English's listed row now.
+  it("moves a track only the player found onto the row the server now lists it under", () => {
+    const tracks = [{ lang: "fre" }, { lang: "eng" }, { lang: "ger" }];
+    const merged = withPlayerAudioTracks(
+      {
+        MediaStreams: [
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ] as MediaStream[],
+      },
+      tracks,
+    );
+    expect(playerAudioRowIndex(merged, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(2);
+    expect(playerAudioRowIndex(merged, PLAYER_AUDIO_INDEX_BASE + 2, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 2,
+    );
+    expect(playerAudioRowIndex(merged, 1, 3)).toBe(1);
+    expect(playerAudioRowIndex(merged, PLAYER_AUDIO_INDEX_BASE + 5, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 5,
+    );
+    // A server that lists them all now leaves nothing to merge, in the file's
+    // order.
+    const probed = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ] as MediaStream[],
+    };
+    expect(withPlayerAudioTracks(probed, tracks)).toBe(probed);
+    expect(playerAudioRowIndex(probed, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(2);
+    // An external audio file is none of the file's tracks.
+    const withExternal = withPlayerAudioTracks(
+      {
+        MediaStreams: [
+          { Type: "Audio", Index: 5, IsExternal: true },
+          { Type: "Audio", Index: 1, Language: "fre" },
+          { Type: "Audio", Index: 2, Language: "eng" },
+        ] as MediaStream[],
+      },
+      tracks,
+    );
+    expect(
+      playerAudioRowIndex(withExternal, PLAYER_AUDIO_INDEX_BASE + 1, 3),
+    ).toBe(2);
+  });
+
+  // The server's own list holds French and German for a file whose second
+  // track is English: its second row says nothing of the file's second track.
+  it("leaves a track only the player found alone on a list that misses some of the file's", () => {
+    const listed = {
+      MediaStreams: [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "ger" },
+      ] as MediaStream[],
+    };
+    expect(playerAudioRowIndex(listed, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 1,
+    );
+    // The player's tracks are not known yet.
+    expect(playerAudioRowIndex(listed, PLAYER_AUDIO_INDEX_BASE + 1, 0)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 1,
+    );
+    expect(playerAudioRowIndex(undefined, PLAYER_AUDIO_INDEX_BASE + 1, 3)).toBe(
+      PLAYER_AUDIO_INDEX_BASE + 1,
+    );
+  });
+
+  // The stream's own position went to another stream by language: it moves
+  // to the first free track rather than out of the list.
+  it("moves a listed stream whose position another took to the first free track", () => {
+    const merged = withPlayerAudioTracks(
+      {
+        MediaStreams: [
+          { Type: "Audio", Index: 1 },
+          { Type: "Audio", Index: 2, Language: "fre" },
+        ] as MediaStream[],
+      },
+      [{ lang: "fre" }, { lang: "eng" }, { lang: "ger" }],
+    );
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.Index,
+      ),
+    ).toEqual([2, 1, PLAYER_AUDIO_INDEX_BASE + 2]);
+  });
+
+  it("places a listed stream on the track of its language however loosely the tags agree", () => {
+    const merged = withPlayerAudioTracks(
+      { MediaStreams: [{ Type: "Audio", Index: 1, Language: "sr" }] },
+      [{ lang: "eng" }, { lang: "sr-Latn-RS-ekavsk" }],
+    );
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.Index,
+      ),
+    ).toEqual([PLAYER_AUDIO_INDEX_BASE, 1]);
+  });
+
+  // The untagged track is more likely the French one than a track that says
+  // it is English.
+  it("puts a listed stream no tag matches on an untagged track before one tagged otherwise", () => {
+    const merged = withPlayerAudioTracks(
+      { MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }] },
+      [{ lang: "eng" }, {}],
+    );
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map((s) => [
+        s.Index,
+        s.Language,
+      ]),
+    ).toEqual([
+      [PLAYER_AUDIO_INDEX_BASE, "eng"],
+      [1, "fre"],
+    ]);
+  });
+
+  it("keeps a listed stream no tag matches at its position when every free track names a language", () => {
+    const merged = withPlayerAudioTracks(
+      { MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }] },
+      [{ lang: "eng" }, { lang: "ger" }],
+    );
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map(
+        (s) => s.Index,
+      ),
+    ).toEqual([1, PLAYER_AUDIO_INDEX_BASE + 1]);
+  });
+
+  it("keeps the listed stream's language on a track the player only titled", () => {
+    const merged = withPlayerAudioTracks(
+      { MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }] },
+      [{ title: "Stereo" }, { lang: "eng" }],
+    );
+    expect(
+      merged.MediaStreams?.filter((s) => s.Type === "Audio").map((s) => [
+        s.Index,
+        s.Language,
+        s.DisplayTitle,
+      ]),
+    ).toEqual([
+      [1, "fre", "Stereo"],
+      [PLAYER_AUDIO_INDEX_BASE + 1, "eng", "eng"],
+    ]);
+  });
+
+  // A default index that names no merged row (an external stream) leaves
+  // the first track the default, as before the merge.
+  it("marks the first track default when the default index names no merged row", () => {
+    const merged = withPlayerAudioTracks(
+      {
+        DefaultAudioStreamIndex: 5,
+        MediaStreams: [
+          { Type: "Audio", Index: 5, IsExternal: true },
+          { Type: "Audio", Index: 1 },
+        ],
+      },
+      played,
+    );
+    expect(
+      merged.MediaStreams?.filter((s) => s.IsDefault).map((s) => s.Index),
+    ).toEqual([1]);
+  });
+
+  // With no list at all the merge still numbers every track from the base:
+  // none of those is the server's.
+  it("keeps a track only the player found out of what a server with no list is asked for", () => {
+    const empty = { MediaStreams: [] as MediaStream[] };
+    const audio =
+      withPlayerAudioTracks(empty, played).MediaStreams?.filter(
+        (s) => s.Type === "Audio",
+      ) ?? [];
+    expect(audio).toHaveLength(3);
+    for (const s of audio) {
+      expect(serverAudioIndex(s.Index)).toBeUndefined();
+    }
+  });
+
+  // An untagged file says nothing about its tracks; the server's guess is
+  // the only description of the track its stream was placed on.
+  it("describes an untagged track with the listed stream placed on it", () => {
+    const merged = withPlayerAudioTracks(
+      {
+        MediaStreams: [
+          { Type: "Audio", Index: 1, Language: "fre", DisplayTitle: "French" },
+        ] as MediaStream[],
+      },
+      [{}, {}],
+    );
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.map((s) => [s.Index, s.Language, s.DisplayTitle])).toEqual([
+      [1, "fre", "French"],
+      [PLAYER_AUDIO_INDEX_BASE + 1, undefined, undefined],
+    ]);
+  });
+
+  // The source keeps the server's DefaultAudioStreamIndex; the row marked
+  // default has to be that one, wherever the merge placed it.
+  it("marks as default the row the source's default index names", () => {
+    const merged = withPlayerAudioTracks(
+      {
+        DefaultAudioStreamIndex: 1,
+        MediaStreams: [
+          { Type: "Audio", Index: 1, Language: "fre", IsDefault: true },
+        ] as MediaStream[],
+      },
+      played,
+    );
+    const audio = merged.MediaStreams?.filter((s) => s.Type === "Audio") ?? [];
+    expect(audio.filter((s) => s.IsDefault).map((s) => s.Index)).toEqual([1]);
+  });
+
+  // mpv drops an "und" tag, so the track of such a stream is the one at its
+  // position; an untagged track elsewhere is often a commentary.
+  it.each(["und", "mis", "mul", "zxx"])(
+    "keeps a listed stream tagged %s at its own position",
+    (Language) => {
+      const merged = withPlayerAudioTracks(
+        { MediaStreams: [{ Type: "Audio", Index: 1, Language }] },
+        [{ lang: "fre" }, { title: "Commentary" }],
+      );
+      expect(
+        merged.MediaStreams?.filter((s) => s.Type === "Audio").map((s) => [
+          s.Index,
+          s.Language,
+        ]),
+      ).toEqual([
+        [1, "fre"],
+        [PLAYER_AUDIO_INDEX_BASE + 1, undefined],
+      ]);
+    },
+  );
+
+  // The next episode's track is found by the server's own code for the
+  // language, and mpv can read "fr" where the server says "fre".
+  it("keeps the server's code for a track of the listed stream's language", () => {
+    const merged = withPlayerAudioTracks(
+      { MediaStreams: [{ Type: "Audio", Index: 1, Language: "fre" }] },
+      [{ lang: "fr" }, { lang: "eng" }],
+    );
+    expect(merged.MediaStreams?.map((s) => s.Language)).toEqual(["fre", "eng"]);
+  });
+
+  const labels = (found: PlayerAudioTrack[]) =>
+    withPlayerAudioTracks({ MediaStreams: [] }, found).MediaStreams?.map(
+      (s) => s.DisplayTitle,
+    );
+
+  it("tells apart tracks that share a title, and leaves the others alone", () => {
+    expect(
+      labels([
+        { title: "DTS 5.1", lang: "eng", codec: "dts", channels: 6 },
+        { title: "DTS 5.1", lang: "fre", codec: "dts", channels: 6 },
+        { title: "VFQ", lang: "fre", codec: "dts", channels: 6 },
+      ]),
+    ).toEqual([
+      "DTS 5.1 - eng - 6 ch - Default",
+      "DTS 5.1 - fre - 6 ch",
+      "VFQ",
+    ]);
+  });
+
+  it("names a track with no title and no language by its format", () => {
+    expect(labels([{ lang: "eng" }, { codec: "eac3", channels: 6 }])).toEqual([
+      "eng",
+      "Dolby Digital+ - 6 ch",
+    ]);
   });
 });

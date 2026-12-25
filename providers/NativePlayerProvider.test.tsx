@@ -10,7 +10,13 @@ import {
   renderHook,
   waitFor,
 } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { AppState } from "react-native";
+import { ADAPTIVE_START_BUDGET_MS } from "@/constants/Bitrate";
+import {
+  PLAYER_AUDIO_INDEX_BASE,
+  REMOTE_SEEK_SETTLE_MS,
+} from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
@@ -21,11 +27,14 @@ import {
   createCastDoubleState,
   nextCastDoubleState,
 } from "@/test-utils/cast";
+import { router } from "@/test-utils/expoRouter";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { choosePlay } from "@/utils/cast/playTarget";
+import * as playerPage from "@/utils/directPlayer/playerPage";
 import { localSubtitleFileName } from "@/utils/nativePlayer/externalSubtitles";
 import {
   localSubtitleIndex,
@@ -41,7 +50,7 @@ jest.mock(
 );
 
 type MockListener = (payload: unknown) => void;
-type MockConfig = { stream: { url: string } };
+type MockConfig = { stream: { url: string; autoplay?: boolean } };
 
 /**
  * The NativePlayer module, with the lifecycle of its iOS implementation
@@ -59,9 +68,37 @@ const mockNative = {
   presented: [] as string[],
   /** Stream URL of every load call. */
   loaded: [] as string[],
+  /** Whether each load call asks the player to play. */
+  loadedAutoplay: [] as Array<boolean | undefined>,
   /** Keeps presentPlayer pending, as the presentation animation does. */
   holdPresentation: false,
   pendingPresentations: [] as Array<() => void>,
+  /** The audio tracks mpv reports for the file. */
+  audioTracks: [] as Array<{ lang?: string }>,
+  /** Keeps setAudioTrack pending, as the hop to mpv's queue does. */
+  holdAudioSwitch: false,
+  pendingAudioSwitches: [] as Array<() => void>,
+  /** Keeps getAudioTracks pending, as mpv's queue does while a file opens. */
+  holdAudioList: false,
+  pendingAudioLists: [] as Array<() => void>,
+  /** getAudioTracks rejects. */
+  refuseAudioList: false,
+  /** setAudioTrack rejects, as a switch mpv refuses does. */
+  refuseAudioSwitch: false,
+  /** How many times the track menus were pushed to the player. */
+  menuPushes: 0,
+  /** The rows of the last audio menu pushed to the player. */
+  audioMenu: [] as number[],
+  /** The rows of the audio menu last built, pushed or not. */
+  builtAudioMenu: [] as number[],
+  /** The row selected in the last audio menu pushed to the player. */
+  audioSelected: undefined as number | undefined,
+  /** The row selected in the audio menu last built, pushed or not. */
+  builtAudioSelected: undefined as number | undefined,
+  /** The mpv id of every audio switch. */
+  audioSwitches: [] as number[],
+  /** The audio track mpv plays, as the last switch or a spec left it. */
+  aid: undefined as number | undefined,
   /** Keeps dismissNativePlayer pending, as the dismissal animation does. */
   holdDismiss: false,
   pendingDismisses: [] as Array<() => void>,
@@ -120,6 +157,7 @@ jest.mock("@/modules/mpv-player", () => {
     },
     loadNativePlayerStream: async (config: MockConfig) => {
       mockNative.loaded.push(config.stream.url);
+      mockNative.loadedAutoplay.push(config.stream.autoplay);
       if (mockNative.refuseLoad) throw new Error("load failed");
       if (!mockNative.session) {
         throw new Error(
@@ -154,18 +192,40 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerPause: jest.fn(done),
     nativePlayerPlay: jest.fn(done),
     nativePlayerSeekTo: jest.fn(done),
-    nativePlayerSetAudioTrack: done,
+    nativePlayerGetAudioTracks: async () => {
+      if (mockNative.holdAudioList) {
+        await new Promise<void>((resolve) =>
+          mockNative.pendingAudioLists.push(resolve),
+        );
+      }
+      if (mockNative.refuseAudioList) throw new Error("refused");
+      return mockNative.audioTracks;
+    },
+    nativePlayerSetAudioTrack: async (id: number) => {
+      mockNative.audioSwitches.push(id);
+      if (mockNative.refuseAudioSwitch) throw new Error("refused");
+      mockNative.aid = id;
+      if (mockNative.holdAudioSwitch) {
+        await new Promise<void>((resolve) =>
+          mockNative.pendingAudioSwitches.push(resolve),
+        );
+      }
+    },
     nativePlayerSetSpeed: done,
     nativePlayerSetSubtitleTrack: done,
     nativePlayerShowNotice: jest.fn(done),
     nativePlayerToggleMute: jest.fn(done),
     showNativePlayer: jest.fn(async () => undefined),
     updateNativePlayerEpisodeList: done,
-    updateNativePlayerNextEpisode: done,
+    updateNativePlayerNextEpisode: jest.fn(done),
     updateNativePlayerSegments: done,
     updateNativePlayerSubtitleSearch: done,
     updateNativePlayerSyncPlay: jest.fn(done),
-    updateNativePlayerTrackMenus: jest.fn(async () => undefined),
+    updateNativePlayerTrackMenus: jest.fn(async () => {
+      mockNative.menuPushes += 1;
+      mockNative.audioMenu = mockNative.builtAudioMenu;
+      mockNative.audioSelected = mockNative.builtAudioSelected;
+    }),
   };
 });
 
@@ -181,7 +241,11 @@ const mockNegotiation = {
   count: 0,
   /** What each build was asked for, in order. */
   params: [] as Array<{
-    req: { subtitleIndex?: number; playbackPositionTicks?: number };
+    req: {
+      audioIndex?: number;
+      subtitleIndex?: number;
+      playbackPositionTicks?: number;
+    };
     maxStreamingBitrate?: { value?: number };
     linkInUse?: boolean;
   }>,
@@ -199,6 +263,12 @@ const mockNegotiation = {
   bitrate: undefined as number | undefined,
   /** Items whose stream negotiation fails. */
   failing: new Set<string>(),
+  /** Each stream negotiated from now on is a transcode. */
+  transcoding: false,
+  /** The streams the server lists for each negotiated source. */
+  streams: undefined as object[] | undefined,
+  /** The audio index each negotiated session starts on. */
+  audioIndex: undefined as number | undefined,
   /**
    * The source the server plays a channel from, a tuner's, when a spec sets one: the session keeps the id the
    * request named, the channel's own.
@@ -216,11 +286,19 @@ const mockSeed = {
   forcedSubtitleIndices: [] as number[],
   /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
   subtitleDeliveryUrls: {} as Record<number, string>,
+  runTimeTicks: undefined as number | undefined,
   /**
    * The stream is a transcoded download that burned its image subtitle,
    * `subtitleIndex`, into the video.
    */
   burnedInDownload: false,
+  /** The stream was asked for with no transcode to come. */
+  forceOriginal: false,
+  /**
+   * The stream leaves the picked subtitle out, as a forced original does with
+   * one it cannot draw; the item's own source still lists it.
+   */
+  unlisted: false,
 };
 /** Undelivered sidecars the mocked config build reports. */
 const mockDeliveryPlan: { remoteUrls: Record<number, string> } = {
@@ -234,17 +312,30 @@ jest.mock("@/utils/nativePlayer/warmUpcomingSubtitles", () => ({
 }));
 jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   buildNativePlayerStrings: () => ({}),
-  buildTrackMenus: (params: { subtitleIndex?: number }) => ({
-    subtitleIndex: params.subtitleIndex,
-  }),
+  // The audio rows are built for real and kept aside; the menus handed to the
+  // player carry only the subtitle index the sidecar specs check.
+  buildTrackMenus: (params: { subtitleIndex?: number }) => {
+    const { buildTrackMenus } = jest.requireActual(
+      "@/utils/nativePlayer/buildNativePlayerConfig",
+    );
+    const { audio } = buildTrackMenus(params);
+    mockNative.builtAudioMenu = audio.map(
+      (row: { jellyfinIndex: number }) => row.jellyfinIndex,
+    );
+    mockNative.builtAudioSelected = audio.find(
+      (row: { selected: boolean }) => row.selected,
+    )?.jellyfinIndex;
+    return { subtitleIndex: params.subtitleIndex };
+  },
   trackTagLabels: () => ({}),
   buildNativePlayerConfig: async (params: {
     req: {
       itemId: string;
-      offline: boolean;
+      offline?: boolean;
       bitrateValue?: number;
-      mediaSourceId?: string;
+      audioIndex?: number;
       subtitleIndex?: number;
+      mediaSourceId?: string;
     };
     item?: object;
     maxStreamingBitrate?: { value?: number };
@@ -271,8 +362,19 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           ...(mockNegotiation.live
             ? { Type: "TvChannel" }
             : { Type: "Episode", SeriesId: "series-1" }),
+          ...(mockSeed.unlisted && {
+            MediaSources: [
+              {
+                Id: `source-${req.itemId}`,
+                MediaStreams: [
+                  mockSeed.subtitleIndex,
+                  ...mockSeed.extraSubtitleIndices,
+                ].map((Index) => ({ Type: "Subtitle", Index })),
+              },
+            ],
+          }),
         },
-        offline: mockSeed.burnedInDownload || req.offline,
+        offline: mockSeed.burnedInDownload || (req.offline ?? false),
         downloadedItem: mockSeed.burnedInDownload
           ? {
               mediaSource: {
@@ -295,14 +397,18 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           url,
           sessionId: playSessionId,
           mediaSource: {
-            Id: mockNegotiation.tunerSourceId ?? `source-${req.itemId}`,
+            Id:
+              mockNegotiation.tunerSourceId ??
+              req.mediaSourceId ??
+              `source-${req.itemId}`,
+            RunTimeTicks: mockSeed.runTimeTicks,
             // A download keeps the transcode URL it was fetched from.
             ...(mockSeed.burnedInDownload && {
               TranscodingUrl: `/Videos/${req.itemId}/stream.mp4`,
             }),
             ...(mockSeed.subtitleIndex !== -1 && {
               MediaStreams: [
-                mockSeed.subtitleIndex,
+                ...(mockSeed.unlisted ? [] : [mockSeed.subtitleIndex]),
                 ...mockSeed.extraSubtitleIndices,
               ].map((Index) =>
                 mockSeed.burnedInDownload && Index === mockSeed.subtitleIndex
@@ -343,10 +449,18 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             ...(mockNegotiation.bitrate && {
               Bitrate: mockNegotiation.bitrate,
             }),
+            ...(mockNegotiation.streams && {
+              MediaStreams: mockNegotiation.streams,
+            }),
+            ...(mockNegotiation.transcoding && {
+              TranscodingUrl: `/videos/${req.itemId}/master.m3u8`,
+            }),
           },
         },
-        mediaSourceId: `source-${req.itemId}`,
+        mediaSourceId: req.mediaSourceId ?? `source-${req.itemId}`,
         bitrateValue: req.bitrateValue,
+        forceOriginal: mockSeed.forceOriginal,
+        audioIndex: mockNegotiation.audioIndex,
         // The cap a swap asked for; otherwise a fixed quality caps the
         // stream at itself, and 12 Mb/s stands for what Auto, the default,
         // measures.
@@ -364,7 +478,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   },
 }));
 
-const mockNextEpisode = {
+const mockNextEpisode: BaseItemDto = {
   Id: "item-2",
   Name: "Episode 2",
   Type: "Episode",
@@ -389,7 +503,10 @@ const mockSettings: {
   subtitlesOnMuteAllowRestart?: boolean;
   autoBitrateAdapt?: boolean;
   autoPlayNextEpisode?: boolean;
+  neverTranscodeAtMax?: boolean;
   defaultVideoOrientation?: number;
+  forwardSkipTime?: number;
+  rewindSkipTime?: number;
 } = {};
 let mockEngine: "mpv" | "exoplayer" = "mpv";
 const mockDefaultPlaySettings = jest.fn(
@@ -417,26 +534,47 @@ const mockSocketHandlers = new Map<
   string,
   (data: unknown, message?: SocketReceipt) => void
 >();
+type SocketHandler = (data: unknown, message: SocketReceipt) => void;
+const mockSocketSubscribers = new Map<string, Set<SocketHandler>>();
 const mockSocket = {
-  lastMessage: null as ReturnType<typeof useWebSocketContext>["lastMessage"],
-  subscribe: (
-    type: string,
-    handler: (data: unknown, message: SocketReceipt) => void,
-  ) => {
-    const deliver = (data: unknown, message = socketReceipt()) => {
-      mockSocket.lastMessage = { MessageType: type, Data: data, ...message };
-      handler(data, message);
-    };
-    mockSocketHandlers.set(type, deliver);
+  pendingStop: null as ReturnType<
+    ReturnType<typeof useWebSocketContext>["consumePendingStop"]
+  >,
+  subscribe: (type: string, handler: SocketHandler) => {
+    const handlers = mockSocketSubscribers.get(type) ?? new Set();
+    mockSocketSubscribers.set(type, handlers.add(handler));
+    mockSocketHandlers.set(type, (data, message = socketReceipt()) => {
+      // As the socket does: a Stop waits for the next player only while no
+      // video session is open to take it.
+      const { Command, Name } = (data ?? {}) as Record<string, unknown>;
+      if ((Command ?? Name) === "Stop" && !isVideoSessionOpen())
+        mockSocket.pendingStop = {
+          MessageType: type,
+          Data: data,
+          ...message,
+        };
+      for (const each of [...handlers]) each(data, message);
+    });
     return () => {
-      if (mockSocketHandlers.get(type) === deliver)
-        mockSocketHandlers.delete(type);
+      handlers.delete(handler);
+      if (handlers.size === 0) mockSocketHandlers.delete(type);
     };
   },
-  clearLastMessage: () => {
-    mockSocket.lastMessage = null;
+  holdStop: (
+    stop: Parameters<ReturnType<typeof useWebSocketContext>["holdStop"]>[0],
+  ) => {
+    mockSocket.pendingStop = stop;
+  },
+  consumePendingStop: () => {
+    const stop = mockSocket.pendingStop;
+    mockSocket.pendingStop = null;
+    return stop;
   },
   retainInBackground: () => mockNoop,
+};
+/** A message from the server, to every handler subscribed to its type. */
+const socketMessage = (type: string, data: unknown) => {
+  mockSocketHandlers.get(type)?.(data);
 };
 const mockSyncPlay = {
   enabled: false,
@@ -447,9 +585,13 @@ const mockSyncPlay = {
   resolveVideos: async () => [],
   registerPlayer: (_player: SyncPlayPlayerAdapter) => mockNoop,
   notifyBuffering: mockNoop,
+  notifyProgress: mockNoop,
+  playItems: jest.fn(async (..._args: unknown[]) => undefined),
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
   suspendGroup: jest.fn(async () => undefined),
+  notifyReady: jest.fn(),
+  notifyOpened: jest.fn(),
 };
 const mockDownloads = {
   getDownloadedItemById: () => undefined,
@@ -458,6 +600,8 @@ const mockDownloads = {
 // What useDownload returns: a new object re-runs the provider's listener
 // effect, as a download state change does.
 let mockDownloadUtils = mockDownloads;
+/** Off for the Classic player: every play goes to the JS player page. */
+let mockNativeChrome = true;
 const mockOrientation = {
   lockOrientation: mockNoop,
   unlockOrientation: mockNoop,
@@ -504,12 +648,13 @@ jest.mock("@/constants/Playback", () => ({
 jest.mock("@/hooks/usePlaybackManager", () => ({
   usePlaybackManager: () => mockPlayback,
 }));
+const mockRemoteSubtitles = {
+  searchAsync: async (): Promise<object[]> => [],
+  downloadAsync: async (): Promise<object> => ({}),
+  hasOpenSubtitlesApiKey: false,
+};
 jest.mock("@/hooks/useRemoteSubtitles", () => ({
-  useRemoteSubtitles: () => ({
-    searchAsync: async () => [],
-    downloadAsync: async () => ({}),
-    hasOpenSubtitlesApiKey: false,
-  }),
+  useRemoteSubtitles: () => mockRemoteSubtitles,
 }));
 jest.mock("@/hooks/useRevalidatePlaybackProgressCache", () => ({
   useInvalidatePlaybackProgressCache: () => mockNoop,
@@ -521,7 +666,7 @@ jest.mock("@/utils/atoms/settings", () => ({
   isNativePlayerSupported: true,
   isNativePlayerSupportedTV: false,
   isNativePlayerSupportedAndroidTV: false,
-  isNativeChromeActive: () => true,
+  isNativeChromeActive: () => mockNativeChrome,
   // The next-episode warm runs for ExoPlayer only and builds the device
   // profile from the engine.
   getActivePlayerType: () => mockEngine,
@@ -599,6 +744,14 @@ jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
   playOnRemote: (...args: Parameters<typeof mockPlayOnRemote>) =>
     mockPlayOnRemote(...args),
   castSessionFor: async () => mockCastSessionWaits.shift() ?? mockCastSession,
+  forgetRemotePlay: (
+    ...args: Parameters<
+      typeof import("@/utils/remotePlayer/playOnRemote")["forgetRemotePlay"]
+    >
+  ) =>
+    jest
+      .requireActual("@/utils/remotePlayer/playOnRemote")
+      .forgetRemotePlay(...args),
 }));
 
 const api: ReturnType<typeof makeApi> = jest.requireMock(
@@ -612,6 +765,7 @@ const { File } = jest.requireActual("@/test-utils/fileSystem")
   .fileSystemModule as typeof import("@/test-utils/fileSystem")["fileSystemModule"];
 const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   applyNativePlayerSyncPlayCommand: jest.Mock;
+  updateNativePlayerNextEpisode: jest.Mock;
   updateNativePlayerSyncPlay: jest.Mock;
   nativePlayerPause: jest.Mock;
   nativePlayerPlay: jest.Mock;
@@ -642,6 +796,12 @@ const serverReports = () =>
     const kind = REPORTS[request.url ?? ""];
     return kind ? [`${kind} ${JSON.parse(request.data).PlaySessionId}`] : [];
   });
+
+/** The start reports the server received. */
+const startReports = () =>
+  api.mock.history.post
+    .filter((request) => REPORTS[request.url ?? ""] === "start")
+    .map((request) => JSON.parse(request.data));
 
 /** Lets the promise chains started by the last action run out. */
 const settle = async () => {
@@ -749,11 +909,26 @@ beforeEach(() => {
   AppState.currentState = "active";
   mockNative.session = null;
   mockNative.listeners.clear();
-  mockSocket.lastMessage = null;
+  mockSocket.pendingStop = null;
   mockNative.presented = [];
   mockNative.loaded = [];
+  mockNative.loadedAutoplay = [];
   mockNative.holdPresentation = false;
   mockNative.pendingPresentations = [];
+  mockNative.audioTracks = [];
+  mockNative.holdAudioSwitch = false;
+  mockNative.pendingAudioSwitches = [];
+  mockNative.holdAudioList = false;
+  mockNative.pendingAudioLists = [];
+  mockNative.refuseAudioList = false;
+  mockNative.menuPushes = 0;
+  mockNative.audioMenu = [];
+  mockNative.builtAudioMenu = [];
+  mockNative.audioSelected = undefined;
+  mockNative.builtAudioSelected = undefined;
+  mockNative.audioSwitches = [];
+  mockNative.aid = undefined;
+  mockNative.refuseAudioSwitch = false;
   mockNative.holdDismiss = false;
   mockNative.pendingDismisses = [];
   mockNative.refuseLoad = false;
@@ -765,15 +940,22 @@ beforeEach(() => {
   mockNegotiation.live = false;
   mockNegotiation.sharedLiveStreamId = null;
   mockRemoteProgress.held = null;
+  mockPlayback.nextItem = mockNextEpisode;
   mockNegotiation.bitrate = undefined;
   mockNegotiation.failing.clear();
+  mockNegotiation.streams = undefined;
+  mockNegotiation.audioIndex = undefined;
+  mockNegotiation.transcoding = false;
   mockNegotiation.tunerSourceId = undefined;
   mockSeed.subtitleIndex = -1;
   mockSeed.burnedInSubtitleIndex = undefined;
   mockSeed.extraSubtitleIndices = [];
   mockSeed.forcedSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
+  mockSeed.runTimeTicks = undefined;
   mockSeed.burnedInDownload = false;
+  mockSeed.unlisted = false;
+  mockSeed.forceOriginal = false;
   mockDeliveryPlan.remoteUrls = {};
   fakeFiles.clear();
   nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
@@ -973,6 +1155,851 @@ describe("a swap whose stream ended under it", () => {
   });
 });
 
+// A server that names tracks from the file name lists one audio stream; mpv
+// finds two. Putting mpv back on the selected track waits on mpv's queue, and
+// another play can take the player meanwhile.
+describe("audio tracks only mpv found", () => {
+  test("are offered in the audio menu once mpv lists them, and selecting one switches mpv to it", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    const pushes = mockNative.menuPushes;
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.menuPushes).toBeGreaterThan(pushes);
+    expect(mockNative.audioMenu).toEqual([1, PLAYER_AUDIO_INDEX_BASE + 1]);
+
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    expect(mockNative.audioSwitches).toEqual([2]);
+  });
+
+  // mpv refused the switch back to the selected track: the tracks it found are offered all the same, and what
+  // follows the hop (the mute automation on tracksReady) still runs.
+  test("are offered even when mpv refuses the switch back to the selected track", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    mockNative.refuseAudioSwitch = true;
+    await mount();
+    await open("item-1");
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.audioSwitches).toEqual([1]);
+    expect(mockNative.audioMenu).toEqual([1, PLAYER_AUDIO_INDEX_BASE + 1]);
+  });
+
+  // mpv listed no audio track (yet): nothing says where the selection sits in
+  // the file, so mpv stays on the stream's own track.
+  test("leave mpv on the stream's track while it lists none", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.audioSwitches).toEqual([]);
+  });
+
+  // The index came from the server, whose answer for the stream lists less.
+  test("leave the server a track it gave and no longer lists when the quality changes", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 2;
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.params).toHaveLength(2);
+    expect(mockNegotiation.params[1].req.audioIndex).toBe(2);
+  });
+
+  // A transcode carries only the track the server encoded into it.
+  test("fall back to the server's default track once a quality change brings a transcode", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    const changeQuality = async (bitrateValue: number) => {
+      await act(async () =>
+        mockNative.emit("onQualitySelected", { bitrateValue, positionSec: 30 }),
+      );
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+    };
+    mockNegotiation.transcoding = true;
+    await changeQuality(4_000_000);
+    mockNegotiation.transcoding = false;
+    await changeQuality(8_000_000);
+
+    // Both qualities were negotiated and loaded, each without an audio index,
+    // so the server encoded and sent its default track.
+    expect(mockNative.loaded).toHaveLength(2);
+    expect(mockNegotiation.params.map((p) => p.req.audioIndex)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // Back on a direct stream, mpv is not put back on the dropped track.
+    expect(mockNative.audioSwitches).toEqual([2]);
+  });
+
+  // The quality change asked for the track selected when it started; a pick
+  // made while it negotiates is the one to keep.
+  test("keep one picked while a quality change negotiates", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    const pick = async (jellyfinIndex: number) => {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "audio",
+          jellyfinIndex,
+          positionSec: 0,
+        }),
+      );
+      await settle();
+    };
+
+    holdNegotiations();
+    const swap = await start(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await pick(PLAYER_AUDIO_INDEX_BASE + 1);
+    await releaseNegotiations();
+    await act(async () => {
+      await swap.done;
+    });
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches.at(-1)).toBe(2);
+  });
+
+  // The server lists English since the pick (it probed the file meanwhile):
+  // the pick carried over is the file's second track, which the new list
+  // gives English's own index, whether the list still misses a track or
+  // names them all.
+  test.each([
+    [
+      "misses one",
+      [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+      ],
+      [1, 2, PLAYER_AUDIO_INDEX_BASE + 2],
+    ],
+    [
+      "names them all",
+      [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Audio", Index: 3, Language: "ger" },
+      ],
+      [1, 2, 3],
+    ],
+  ])(
+    "follow one carried over a quality change onto the row the server now lists it under, when its list %s",
+    async (_, streams, menu) => {
+      mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+      mockNative.audioTracks = [
+        { lang: "fre" },
+        { lang: "eng" },
+        { lang: "ger" },
+      ];
+      await mount();
+      await open("item-1");
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind: "audio",
+          jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+          positionSec: 0,
+        }),
+      );
+      await settle();
+      const switches = mockNative.audioSwitches.length;
+
+      mockNegotiation.streams = streams;
+      await act(async () =>
+        mockNative.emit("onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 30,
+        }),
+      );
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+
+      expect(mockNative.audioMenu).toEqual(menu);
+      expect(mockNative.audioSwitches.slice(switches)).toEqual([2]);
+      expect(mockNative.audioSelected).toBe(2);
+    },
+  );
+
+  // The automatic subtitle follows the language of the track playing. Until
+  // mpv has listed the tracks, the one carried over is in no list, and the
+  // server's default (French) would be taken for it.
+  describe("give a mute after a quality change the subtitle of the track carried over", () => {
+    const FOUND = [{ lang: "fre" }, { lang: "eng" }];
+    const sidecar = (Index: number, Language: string) => ({
+      Type: "Subtitle",
+      Index,
+      Language,
+      DeliveryMethod: "External",
+      DeliveryUrl: `file:///${Language}.srt`,
+    });
+    const FRENCH = ["file:///fre.srt"];
+    const ENGLISH = ["file:///eng.srt"];
+
+    const setMuted = async (muted: boolean) => {
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted, positionSec: 30 }),
+      );
+      await settle();
+    };
+    const tracksReady = async () => {
+      await act(async () => mockNative.emit("onTracksReady", {}));
+      await settle();
+    };
+    const pick = async (kind: "audio" | "subtitle", jellyfinIndex: number) => {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind,
+          jellyfinIndex,
+          positionSec: 0,
+        }),
+      );
+      await settle();
+    };
+    const changeQuality = async () => {
+      await act(async () =>
+        mockNative.emit("onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 30,
+        }),
+      );
+      await settle();
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+    };
+    /** The subtitle files handed to mpv, in order. */
+    const attached = () =>
+      nativePlayerMock.nativePlayerAddExternalSubtitle.mock.calls;
+    const subtitleSelected = () =>
+      nativePlayerMock.updateNativePlayerTrackMenus.mock.calls.at(-1)?.[0]
+        .subtitleIndex;
+
+    beforeEach(async () => {
+      mockSettings.subtitlesOnMute = true;
+      mockNegotiation.streams = [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        sidecar(2, "fre"),
+        sidecar(3, "eng"),
+      ];
+      mockNative.audioTracks = FOUND;
+      await mount();
+      await open("item-1");
+      await tracksReady();
+      await pick("audio", PLAYER_AUDIO_INDEX_BASE + 1);
+    });
+    afterEach(() => {
+      mockSettings.subtitlesOnMute = undefined;
+    });
+
+    test.each(["before", "while", "after"])(
+      "when the sound is cut %s mpv lists the tracks",
+      async (moment) => {
+        await changeQuality();
+
+        if (moment === "before") await setMuted(true);
+        mockNative.holdAudioList = true;
+        await tracksReady();
+        if (moment === "while") await setMuted(true);
+        await act(async () => {
+          for (const list of mockNative.pendingAudioLists.splice(0)) list();
+        });
+        await settle();
+        if (moment === "after") await setMuted(true);
+
+        expect(attached()).toEqual([ENGLISH]);
+      },
+    );
+
+    // A ready event left over from the replaced stream can come in before the
+    // new file is open, when mpv lists no track.
+    test("when a first ready event finds no track yet", async () => {
+      await changeQuality();
+      await setMuted(true);
+      mockNative.audioTracks = [];
+      await tracksReady();
+      expect(attached()).toEqual([]);
+
+      mockNative.audioTracks = FOUND;
+      await tracksReady();
+
+      expect(attached()).toEqual([ENGLISH]);
+    });
+
+    // Nothing puts mpv back on English then: it plays the server's default.
+    test("or of the server's default when mpv fails to list them", async () => {
+      await changeQuality();
+      await setMuted(true);
+      mockNative.refuseAudioList = true;
+      await tracksReady();
+
+      expect(attached()).toEqual([FRENCH]);
+    });
+
+    test("unless the user turns the subtitles off meanwhile", async () => {
+      await changeQuality();
+      await setMuted(true);
+      await pick("subtitle", -1);
+      await tracksReady();
+
+      expect(attached()).toEqual([]);
+    });
+
+    test("unless the user turns them off while mpv goes back to the track", async () => {
+      await changeQuality();
+      await setMuted(true);
+      mockNative.holdAudioSwitch = true;
+      await tracksReady();
+      await pick("subtitle", -1);
+      await act(async () => {
+        for (const done of mockNative.pendingAudioSwitches.splice(0)) done();
+      });
+      await settle();
+
+      expect(mockNative.audioSwitches.at(-1)).toBe(2);
+      expect(attached()).toEqual([]);
+    });
+
+    // Turning it off needs no language, and another episode picked meanwhile
+    // would take it for the user's own.
+    test("and turn it off as soon as the sound is back, before mpv lists them", async () => {
+      await setMuted(true);
+      expect(subtitleSelected()).toBe(3);
+      mockSeed.subtitleIndex = 3;
+      await changeQuality();
+      await setMuted(false);
+
+      expect(subtitleSelected()).toBe(-1);
+    });
+  });
+
+  // The first tracksReady comes as the file opens; at FILE_LOADED mpv then
+  // goes back to the stream's initial track, the server's default, and lists
+  // the tracks again, as many as before.
+  test("put mpv back on one carried over a quality change once the loaded file resets its track", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    mockNative.aid = 1;
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.aid).toBe(2);
+    expect(mockNative.audioSelected).toBe(PLAYER_AUDIO_INDEX_BASE + 1);
+  });
+
+  // The old session takes picks until its stop report is in and the new
+  // stream is handed the player.
+  test("keep one picked while the replaced stream's stop report is pending", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    const stops: Array<() => void> = [];
+    api.mock.resetHandlers();
+    api.mock
+      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+      .reply(
+        () =>
+          new Promise((resolve) => {
+            stops.push(() => resolve([200, {}]));
+          }),
+      );
+    api.mock.onAny().reply(200, {});
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+    expect(stops).toHaveLength(1);
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    await act(async () => {
+      for (const release of stops.splice(0)) release();
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches[mockNative.audioSwitches.length - 1]).toBe(
+      2,
+    );
+  });
+
+  // A player-only index is a position in one file: another source of the
+  // item orders its tracks its own way.
+  test("leave a track only mpv found behind when the item plays from another source", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    const switches = mockNative.audioSwitches.length;
+
+    mockNative.audioTracks = [{ lang: "eng" }, { lang: "ger" }];
+    await act(async () => {
+      await player.presentFromRequest({
+        itemId: "item-1",
+        mediaSourceId: "source-b",
+        offline: false,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches.slice(switches)).toEqual([1]);
+  });
+
+  // Offline, the player's tracks are not read: the download record names the
+  // one the file plays, and nothing would settle a player-only index.
+  test("give way to the download record's track when the downloaded file replaces the stream", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    expect(mockNative.audioSelected).toBe(PLAYER_AUDIO_INDEX_BASE + 1);
+
+    await act(async () => {
+      await player.presentFromRequest({ itemId: "item-1", offline: true });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex: -1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioMenu).toEqual([1]);
+    expect(mockNative.audioSelected).toBe(1);
+  });
+
+  test("give way to a listed track picked while the replaced stream's stop report is pending", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    const stops: Array<() => void> = [];
+    api.mock.resetHandlers();
+    api.mock
+      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+      .reply(
+        () =>
+          new Promise((resolve) => {
+            stops.push(() => resolve([200, {}]));
+          }),
+      );
+    api.mock.onAny().reply(200, {});
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+    expect(stops).toHaveLength(1);
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    await act(async () => {
+      for (const release of stops.splice(0)) release();
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches[mockNative.audioSwitches.length - 1]).toBe(
+      1,
+    );
+  });
+
+  // The server names every track by the time the quality changes: there is
+  // nothing to merge, but the new stream was asked for before the pick.
+  test("give way to a listed track picked during that wait when the server now lists them all", async () => {
+    mockNegotiation.streams = [
+      { Type: "Audio", Index: 1, Language: "fre" },
+      { Type: "Audio", Index: 2, Language: "eng" },
+    ];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [
+      { lang: "fre" },
+      { lang: "eng" },
+      { lang: "ger" },
+    ];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 2,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    const stops: Array<() => void> = [];
+    api.mock.resetHandlers();
+    api.mock
+      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+      .reply(
+        () =>
+          new Promise((resolve) => {
+            stops.push(() => resolve([200, {}]));
+          }),
+      );
+    api.mock.onAny().reply(200, {});
+    mockNegotiation.streams = [
+      { Type: "Audio", Index: 1, Language: "fre" },
+      { Type: "Audio", Index: 2, Language: "eng" },
+      { Type: "Audio", Index: 3, Language: "ger" },
+    ];
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+    expect(stops).toHaveLength(1);
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: 2,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    await act(async () => {
+      for (const release of stops.splice(0)) release();
+    });
+    await settle();
+    // The loaded file plays the track its request named.
+    mockNative.aid = 1;
+    const switches = mockNative.audioSwitches.length;
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches.slice(switches)).toEqual([2]);
+    expect(mockNative.audioSelected).toBe(2);
+
+    // mpv resets to the stream's initial track once the file is loaded.
+    mockNative.aid = 1;
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    expect(mockNative.aid).toBe(2);
+  });
+
+  // A remote Play command for the item on screen names its own track.
+  test("give way to the audio track a new play of the same item asks for", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+    await mount();
+    await open("item-1");
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    mockNegotiation.audioIndex = 1;
+    await act(async () => {
+      await player.presentFromRequest({
+        itemId: "item-1",
+        offline: false,
+        audioIndex: 1,
+      });
+    });
+    await settle();
+    await act(async () =>
+      mockNative.emit("onLoad", {
+        url: mockNative.loaded[mockNative.loaded.length - 1],
+      }),
+    );
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    // The server is asked for the track the command named.
+    expect(
+      mockNegotiation.params[mockNegotiation.params.length - 1].req.audioIndex,
+    ).toBe(1);
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(mockNative.audioSwitches).toEqual([2, 1]);
+  });
+
+  // A tap on the menu of an earlier stream can arrive once a transcode,
+  // whose menu has no such row, has replaced it.
+  test("ignore a selection of one on a transcode instead of asking the server for it", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.transcoding = true;
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: PLAYER_AUDIO_INDEX_BASE + 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.params).toHaveLength(1);
+  });
+
+  test("leave the next session's menus alone when it takes the player during a switch picked from the menu", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    await mount();
+    await open("item-1");
+
+    mockNative.holdAudioSwitch = true;
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "audio",
+        jellyfinIndex: 1,
+        positionSec: 0,
+      }),
+    );
+    await settle();
+    expect(mockNative.pendingAudioSwitches).toHaveLength(1);
+
+    mockNative.holdAudioSwitch = false;
+    await act(async () => {
+      await expect(play("item-3")).resolves.toBe(true);
+    });
+    await settle();
+    const pushes = mockNative.menuPushes;
+    await act(async () => {
+      for (const release of mockNative.pendingAudioSwitches.splice(0)) {
+        release();
+      }
+    });
+    await settle();
+
+    expect(mockNative.menuPushes).toBe(pushes);
+  });
+
+  test("leave the next session's menus alone when it takes the player during the switch to the selected track", async () => {
+    mockNegotiation.streams = [{ Type: "Audio", Index: 1, Language: "fre" }];
+    mockNegotiation.audioIndex = 1;
+    mockNative.audioTracks = [{ lang: "eng" }, { lang: "fre" }];
+    await mount();
+    await open("item-1");
+
+    mockNative.holdAudioSwitch = true;
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+    expect(mockNative.pendingAudioSwitches).toHaveLength(1);
+
+    mockNative.holdAudioSwitch = false;
+    await act(async () => {
+      await expect(play("item-3")).resolves.toBe(true);
+    });
+    await settle();
+    const pushes = mockNative.menuPushes;
+    await act(async () => {
+      for (const release of mockNative.pendingAudioSwitches.splice(0)) {
+        release();
+      }
+    });
+    await settle();
+
+    expect(mockNative.menuPushes).toBe(pushes);
+  });
+});
+
 describe("a play while the player is up", () => {
   test("swaps the stream in place while the player is in picture in picture", async () => {
     await mount();
@@ -1014,9 +2041,9 @@ describe("a play while the player is up", () => {
       await settle();
       const reportsBeforeSetup = serverReports();
       if (cancelled) {
-        await act(async () =>
-          mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-        );
+        await act(async () => {
+          mockSocketHandlers.get("Playstate")?.({ Command: "Stop" });
+        });
       }
       await act(async () => {
         for (const release of mockNative.pendingPresentations.splice(0)) {
@@ -1129,9 +2156,9 @@ describe("a play while the player is up", () => {
       }),
     );
     await settle();
-    await act(async () =>
-      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-    );
+    await act(async () => {
+      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" });
+    });
     await settle();
 
     const reportsBeforePresentation = serverReports();
@@ -1227,6 +2254,35 @@ describe("an episode change under Auto", () => {
 
     expect(mockNegotiation.params[1].linkInUse).toBe(true);
   });
+});
+
+// The card left the number out for an episode with no season number, and read
+// "SnullE1100" when the server sent null.
+describe("the next episode card", () => {
+  test.each([
+    ["both numbers", 1, 2, "Example Show · S1E2"],
+    ["a special", 0, 2, "Example Show · S0E2"],
+    ["no season", undefined, 1100, "Example Show · E1100"],
+    ["a null season", null, 1100, "Example Show · E1100"],
+    ["no episode", 1, undefined, "Example Show"],
+    ["neither", undefined, undefined, "Example Show"],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, subtitle) => {
+      mockPlayback.nextItem = {
+        ...mockNextEpisode,
+        SeriesName: "Example Show",
+        ParentIndexNumber,
+        IndexNumber,
+      };
+      await mount();
+      await open("item-1");
+
+      expect(
+        nativePlayerMock.updateNativePlayerNextEpisode,
+      ).toHaveBeenLastCalledWith(expect.objectContaining({ subtitle }));
+    },
+  );
 });
 
 describe("a subtitle pick in the player", () => {
@@ -1366,6 +2422,212 @@ test("the next download's subtitle is chosen among those its menu lists", async 
     MediaSources: [
       { Id: "downloaded-version", MediaStreams: [{ Index: 1 }, { Index: 3 }] },
     ],
+  });
+});
+
+// The pick is 3, the stream lists 4 alone.
+describe("a picked subtitle the stream does not list", () => {
+  beforeEach(() => {
+    mockSeed.subtitleIndex = 3;
+    mockSeed.extraSubtitleIndices = [4];
+    mockSeed.unlisted = true;
+  });
+
+  test("is reported as off", async () => {
+    const progress = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isPlaying: true }),
+    );
+    await settle();
+
+    expect(progress.mock.calls.at(-1)?.[0].SubtitleStreamIndex).toBe(
+      SUBTITLES_OFF,
+    );
+  });
+
+  test("is asked for again at another quality", async () => {
+    await mount();
+    await open("item-1");
+
+    await act(async () =>
+      mockNative.emit("onQualitySelected", {
+        bitrateValue: 4_000_000,
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(3);
+  });
+
+  test("is carried to the next episode from a source that lists it", async () => {
+    await mount();
+    await open("item-1");
+    mockDefaultPlaySettings.mockClear();
+
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 60,
+      }),
+    );
+    await settle();
+
+    expect(mockDefaultPlaySettings).toHaveBeenCalledWith(
+      expect.objectContaining({ Id: "item-2" }),
+      mockSettings,
+      expect.objectContaining({
+        indexes: expect.objectContaining({ subtitleIndex: 3 }),
+        source: expect.objectContaining({
+          MediaStreams: expect.arrayContaining([
+            expect.objectContaining({ Index: 3 }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  // ExoPlayer otherwise shows a default text track of the file by itself.
+  test("is told to the player as off", async () => {
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+  });
+
+  test("leaves a listed sidecar still on its way as it is", async () => {
+    mockSeed.unlisted = false;
+    await mount();
+    await open("item-1");
+    nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+
+    await act(async () => mockNative.emit("onTracksReady", {}));
+    await settle();
+
+    expect(
+      nativePlayerMock.nativePlayerDisableSubtitles,
+    ).not.toHaveBeenCalled();
+  });
+
+  // Only a forced original leaves 3 out while the file still has it. In any other
+  // stream it is gone, and the server gives its index to the file just downloaded.
+  test.each([
+    ["a forced original", true, [3, 4, 5], 5],
+    ["any other stream", false, [3, 4], 3],
+  ] as const)(
+    "under %s, the subtitle downloaded to the server is picked",
+    async (_, forceOriginal, onServer, picked) => {
+      mockSeed.forceOriginal = forceOriginal;
+      const plain = { ...mockRemoteSubtitles };
+      mockRemoteSubtitles.searchAsync = async () => [
+        { id: "found", language: "fre" },
+      ];
+      mockRemoteSubtitles.downloadAsync = async () => ({ type: "server" });
+      api.mock.resetHandlers();
+      api.mock.onGet(/\/Items\/item-1/).reply(200, {
+        Id: "item-1",
+        MediaSources: [
+          {
+            Id: "source-item-1",
+            MediaStreams: onServer.map((Index) => ({
+              Type: "Subtitle",
+              Index,
+              Language: "fre",
+            })),
+          },
+        ],
+      });
+      api.mock.onAny().reply(200, {});
+      try {
+        await mount();
+        await open("item-1");
+        await act(async () =>
+          mockNative.emit("onSubtitleSearchRequested", { language: "fre" }),
+        );
+        await settle();
+        jest.useFakeTimers();
+        await act(async () =>
+          mockNative.emit("onSubtitleDownloadRequested", {
+            resultId: "found",
+            positionSec: 60,
+          }),
+        );
+        await settle();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1_500);
+        });
+        await settle();
+
+        expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(picked);
+      } finally {
+        jest.useRealTimers();
+        Object.assign(mockRemoteSubtitles, plain);
+      }
+    },
+  );
+
+  // Turning the automatic subtitle off with the sound back dropped the pick, and
+  // the next quality asked for no subtitle.
+  test("is still the pick after subtitles on mute", async () => {
+    mockSeed.subtitleDeliveryUrls = { 4: "file:///cache/subtitles/4.srt" };
+    mockSettings.subtitlesOnMute = true;
+    const setMuted = async (muted: boolean) => {
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted, positionSec: 5 }),
+      );
+      await settle();
+    };
+    try {
+      await mount();
+      await open("item-1");
+      await setMuted(true);
+      nativePlayerMock.nativePlayerDisableSubtitles.mockClear();
+      const asked = mockNegotiation.params.length;
+
+      await setMuted(false);
+
+      expect(nativePlayerMock.nativePlayerDisableSubtitles).toHaveBeenCalled();
+      expect(mockNegotiation.params).toHaveLength(asked);
+      await act(async () =>
+        mockNative.emit("onQualitySelected", {
+          bitrateValue: 4_000_000,
+          positionSec: 60,
+        }),
+      );
+      await settle();
+      expect(mockNegotiation.params.at(-1)?.req.subtitleIndex).toBe(3);
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+    }
+  });
+
+  test("counts as off for subtitles on mute", async () => {
+    const sidecar = "file:///cache/subtitles/4.srt";
+    mockSeed.subtitleDeliveryUrls = { 4: sidecar };
+    mockSettings.subtitlesOnMute = true;
+    try {
+      await mount();
+      await open("item-1");
+      nativePlayerMock.nativePlayerAddExternalSubtitle.mockClear();
+
+      await act(async () =>
+        mockNative.emit("onMuteStateChanged", { muted: true, positionSec: 5 }),
+      );
+      await settle();
+
+      expect(
+        nativePlayerMock.nativePlayerAddExternalSubtitle,
+      ).toHaveBeenCalledWith(sidecar);
+    } finally {
+      delete mockSettings.subtitlesOnMute;
+    }
   });
 });
 
@@ -1599,39 +2861,30 @@ test("a play waits for a player that is still closing", async () => {
 // iOS keeps a closing player presented until its fade-out ends: a play from
 // another client that the player could not start was dropped in that time.
 test("a remote play the player cannot start goes to the JS player once the closing one is gone", async () => {
-  const { router } =
-    jest.requireActual<typeof import("expo-router")>("expo-router");
-  (router.push as jest.Mock).mockClear();
   await mount();
   await open("item-1");
   await startClosing();
   mockNegotiation.failing.add("item-2");
 
-  await act(async () =>
-    mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
-  );
+  await act(async () => socketMessage("Play", { ItemIds: ["item-2"] }));
   await settle();
   finishClosing();
   await waitForClosedPlayer();
   await settle();
 
-  expect(router.push).toHaveBeenCalledWith(
+  expect(router.navigate).toHaveBeenCalledWith(
     expect.stringContaining("direct-player?"),
   );
 });
 
 describe("a remote play the native player declines", () => {
-  const { router } =
-    jest.requireActual<typeof import("expo-router")>("expo-router");
   const remotePlay = (itemId: string) =>
-    act(async () => mockSocketHandlers.get("Play")?.({ ItemIds: [itemId] }));
+    act(async () => socketMessage("Play", { ItemIds: [itemId] }));
   /** The items the JS player was opened on, in order. */
   const routedItems = () =>
-    (router.push as jest.Mock).mock.calls.map(([href]) =>
+    router.navigate.mock.calls.map(([href]) =>
       new URLSearchParams(String(href).split("?")[1]).get("itemId"),
     );
-
-  beforeEach(() => (router.push as jest.Mock).mockClear());
 
   test.each([false, true])(
     "a JS download rejects Play with native support %s",
@@ -1643,8 +2896,9 @@ describe("a remote play the native player declines", () => {
       const page = await renderHook(() =>
         useWebSocket({
           offline: true,
-          isPlaying: true,
+          isPlaying: () => true,
           isPlaybackStopped: false,
+          hasStopped: () => false,
           togglePlay: mockNoop,
           stopPlayback: mockNoop,
         }),
@@ -1717,9 +2971,7 @@ describe("a remote play the native player declines", () => {
 
     await remotePlay("item-2");
     await settle();
-    await act(async () =>
-      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-    );
+    await act(async () => socketMessage("Playstate", { Command: "Stop" }));
     finishClosing();
     await waitForClosedPlayer();
     await settle();
@@ -1738,9 +2990,7 @@ describe("a remote play the native player declines", () => {
 
     await remotePlay("item-2");
     await settle();
-    await act(async () =>
-      mockSocketHandlers.get("Playstate")?.({ Command: "Stop" }),
-    );
+    await act(async () => socketMessage("Playstate", { Command: "Stop" }));
     await releaseNegotiations();
     await act(async () => {
       for (const finish of mockNative.pendingDismisses.splice(0)) finish();
@@ -1782,6 +3032,59 @@ describe("a remote play the native player declines", () => {
   );
 });
 
+// Pushed from here, the page left the film on screen playing under it. What
+// openPlayerPage does with that film is in playerPage.test.tsx.
+describe("a remote play on the Classic player", () => {
+  const playFilm = async () => {
+    await mount();
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({
+        ItemIds: ["item-2"],
+        StartPositionTicks: 900,
+      }),
+    );
+    await settle();
+  };
+  let openPlayerPage: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockNativeChrome = false;
+    openPlayerPage = jest.spyOn(playerPage, "openPlayerPage");
+  });
+  afterEach(() => {
+    openPlayerPage.mockRestore();
+    mockNativeChrome = true;
+    mockSyncPlay.enabled = false;
+  });
+
+  test.each([true, false])(
+    "takes the place of the film on screen, native module present: %s",
+    async (available) => {
+      jest
+        .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
+        .mockReturnValue(available);
+      await playFilm();
+
+      expect(openPlayerPage).toHaveBeenCalledTimes(1);
+      expect(openPlayerPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "item-2",
+          playbackPositionTicks: 900,
+        }),
+      );
+      expect(router.push).not.toHaveBeenCalled();
+    },
+  );
+
+  test("leaves the page to the group in SyncPlay", async () => {
+    mockSyncPlay.enabled = true;
+    await playFilm();
+
+    expect(mockSyncPlay.playItems).toHaveBeenCalledWith(["item-2"], 0, 900);
+    expect(openPlayerPage).not.toHaveBeenCalled();
+  });
+});
+
 describe("Auto during playback", () => {
   const playAt = async (bitrateValue: "auto" | number) => {
     await act(async () => {
@@ -1818,6 +3121,12 @@ describe("Auto during playback", () => {
     await settle();
   };
 
+  /** Loads past the start budget without an image. */
+  const waitWithoutImage = async () => {
+    await playerState(true);
+    await wait(ADAPTIVE_START_BUDGET_MS + 1_000);
+    await settle();
+  };
   beforeEach(() => {
     jest.useFakeTimers({ now: 1_000_000 });
     mockDetectBitrate.mockReset();
@@ -1851,6 +3160,45 @@ describe("Auto during playback", () => {
       "Auto quality stepped down",
       expect.objectContaining({ from: 12_000_000, to: 8_000_000 }),
     );
+  });
+
+  // Its stall can end while the server is told it stops: taken for the new
+  // stream's start, the open that follows read as a stall and lowered it again.
+  test("asks once when the stream it replaces plays again meanwhile", async () => {
+    let stopReported = () => {};
+    api.mock.resetHandlers();
+    api.mock
+      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+      .reply(
+        () =>
+          new Promise((resolve) => {
+            stopReported = () => resolve([200, {}]);
+          }),
+      );
+    api.mock.onAny().reply(200, {});
+    mockNegotiation.transcoding = true;
+    await mount();
+    await playAt("auto");
+    await stall();
+    expect(mockNegotiation.params).toHaveLength(2);
+    expect(mockNative.loaded).toHaveLength(0);
+
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isLoading: false }),
+    );
+    await act(async () => stopReported());
+    await settle();
+    expect(mockNative.loaded).toHaveLength(1);
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.loaded[0], isPlaying: true }),
+    );
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isLoading: true }),
+    );
+    await wait(10_000);
+    await settle();
+
+    expect(mockNegotiation.params).toHaveLength(2);
   });
 
   // The link carried nothing: the cache emptied as fast as the file played.
@@ -2103,6 +3451,62 @@ describe("Auto during playback", () => {
     expect(mockNegotiation.params).toHaveLength(1);
   });
 
+  // The lower stream was built to play before the pause landed: the film
+  // started again on its own.
+  test("stays paused when the viewer pauses while a start is being lowered", async () => {
+    await mount();
+    await playAt("auto");
+    holdNegotiations();
+    await waitWithoutImage();
+    expect(mockNegotiation.params).toHaveLength(2);
+
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", {
+        isPlaying: false,
+        isLoading: true,
+      }),
+    );
+    await releaseNegotiations();
+
+    expect(mockNative.loadedAutoplay).toEqual([false]);
+    expect(startReports().map((report) => report.IsPaused)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  test("plays the lowered start when the viewer did not pause", async () => {
+    await mount();
+    await playAt("auto");
+    holdNegotiations();
+    await waitWithoutImage();
+    await releaseNegotiations();
+
+    expect(mockNative.loadedAutoplay).toEqual([true]);
+    expect(startReports().map((report) => report.IsPaused)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  test("plays the lowered start when the viewer paused, then resumed", async () => {
+    await mount();
+    await playAt("auto");
+    holdNegotiations();
+    await waitWithoutImage();
+    for (const isPlaying of [false, true]) {
+      await act(async () =>
+        mockNative.emit("onPlaybackStateChange", {
+          isPlaying,
+          isLoading: true,
+        }),
+      );
+    }
+    await releaseNegotiations();
+
+    expect(mockNative.loadedAutoplay).toEqual([true]);
+  });
+
   // The join landed while the lower stream was being negotiated: the swap
   // went on and loaded under the group.
   test("drops the stream it asked for when the player joins a SyncPlay group meanwhile", async () => {
@@ -2121,6 +3525,32 @@ describe("Auto during playback", () => {
 
     expect(mockNative.loaded).toHaveLength(0);
     expect(mockKeepPlaybackRate).not.toHaveBeenCalled();
+  });
+
+  // Android sends isReadyToSeek with every state; a stall later in the film
+  // is not a file opening.
+  test("tells the group once that a load's file opened", async () => {
+    await mount();
+    await playAt("auto");
+    mockSyncPlay.enabled = true;
+    try {
+      const state = (isReadyToSeek: boolean, isLoading: boolean) =>
+        act(async () =>
+          mockNative.emit("onPlaybackStateChange", {
+            isReadyToSeek,
+            isLoading,
+          }),
+        );
+      await state(false, true);
+      expect(mockSyncPlay.notifyOpened).not.toHaveBeenCalled();
+      await state(true, true);
+      await state(true, false);
+      await state(true, true);
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+
+    expect(mockSyncPlay.notifyOpened).toHaveBeenCalledTimes(1);
   });
 
   // The dropped stream left Auto waiting for it: out of the group, the
@@ -2229,6 +3659,37 @@ describe("the next episode's subtitle warm", () => {
       }),
     );
   });
+
+  // The swap reads the setting when it asks, so the warm does too: turned on
+  // since the episode started, it counts for the next one.
+  test.each([
+    ["max", true, true],
+    ["max", false, false],
+    ["auto", true, false],
+  ] as const)(
+    "at %s with never transcoding at Max %s, asks for the original file: %s",
+    async (bitrateValue, neverTranscodeAtMax, forceOriginal) => {
+      mockEngine = "exoplayer";
+      mockSettings.neverTranscodeAtMax = neverTranscodeAtMax;
+      try {
+        await mount();
+        await act(async () => {
+          await player.presentFromRequest({
+            itemId: "item-1",
+            offline: false,
+            bitrateValue,
+          });
+        });
+        await settle();
+
+        expect(warmUpcomingSubtitles.mock.calls[0]?.[0]).toMatchObject({
+          forceOriginal,
+        });
+      } finally {
+        delete mockSettings.neverTranscodeAtMax;
+      }
+    },
+  );
 
   // Under Auto the route names no number: the warm asks at the cap the
   // stream plays at, which the swap's own measure finds again.
@@ -2695,12 +4156,12 @@ describe("a Live TV stream", () => {
 
   /** A remote control's Seek, as the server relays it to this device. */
   const remoteSeek = (ticks: number) =>
-    act(async () =>
+    act(async () => {
       mockSocketHandlers.get("Playstate")?.({
         Command: "Seek",
         SeekPositionTicks: ticks,
-      }),
-    );
+      });
+    });
 
   // A remote control that does not know the stream is live shows a seek bar:
   // in a group its Seek would go to every member, and none of them can apply
@@ -2806,8 +4267,9 @@ describe("remote control in the background", () => {
       await renderHook(() =>
         useWebSocket({
           offline: false,
-          isPlaying: true,
+          isPlaying: () => true,
           isPlaybackStopped: false,
+          hasStopped: () => false,
           togglePlay: mockNoop,
           stopPlayback,
         }),
@@ -2995,6 +4457,145 @@ describe("remote control in the background", () => {
       expect(action).toHaveBeenCalledTimes(1);
     },
   );
+
+  // The server relays both to any session. They were let through in PiP and
+  // dropped: the picture never moved.
+  describe.each([
+    { command: "Rewind", from: 60, to: 45 },
+    { command: "Rewind", from: 5, to: 0 },
+    { command: "FastForward", from: 60, to: 80 },
+    { command: "FastForward", from: 1795, to: 1800 },
+  ])("a remote $command at $from s", ({ command, from, to }) => {
+    beforeEach(async () => {
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockSeed.runTimeTicks = 18_000_000_000;
+      await mount();
+    });
+    afterEach(() => {
+      mockSyncPlay.enabled = false;
+      delete mockSettings.forwardSkipTime;
+      delete mockSettings.rewindSkipTime;
+    });
+
+    const send = async (inGroup = false) => {
+      await act(async () =>
+        mockNative.emit("onProgress", {
+          position: from,
+          duration: 1800,
+          progress: from / 1800,
+          cacheSeconds: 0,
+        }),
+      );
+      mockSyncPlay.enabled = inGroup;
+      AppState.currentState = "background";
+      await act(async () =>
+        mockSocketHandlers.get("Playstate")?.({ Command: command }),
+      );
+    };
+
+    test("moves the video by the user's skip setting in PiP", async () => {
+      await open("item-1");
+      await send();
+      expect(nativePlayerMock.nativePlayerSeekTo).toHaveBeenCalledWith(to);
+    });
+
+    test("moves the whole SyncPlay group", async () => {
+      await open("item-1");
+      await send(true);
+      expect(mockSyncPlay.requestSeek).toHaveBeenCalledWith(to * 10_000_000);
+      expect(nativePlayerMock.nativePlayerSeekTo).not.toHaveBeenCalled();
+    });
+  });
+
+  // The position only moves with the player's next report: three presses in a
+  // row all asked for the same place.
+  describe("remote skips faster than the player's reports", () => {
+    beforeEach(async () => {
+      mockSyncPlay.requestSeek.mockClear();
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockSeed.runTimeTicks = 18_000_000_000;
+      await mount();
+      await open("item-1");
+      await at(60);
+    });
+    afterEach(() => {
+      mockSyncPlay.enabled = false;
+      delete mockSettings.forwardSkipTime;
+      delete mockSettings.rewindSkipTime;
+    });
+
+    const at = (position: number) =>
+      act(async () =>
+        mockNative.emit("onProgress", {
+          position,
+          duration: 1800,
+          progress: position / 1800,
+          cacheSeconds: 0,
+        }),
+      );
+    const send = (Command: string, SeekPositionTicks?: number) =>
+      act(async () =>
+        mockSocketHandlers.get("Playstate")?.({ Command, SeekPositionTicks }),
+      );
+    const seeks = () =>
+      (nativePlayerMock.nativePlayerSeekTo as jest.Mock).mock.calls.flat();
+
+    test("each move the video further", async () => {
+      await send("FastForward");
+      await send("FastForward");
+      await send("Rewind");
+      expect(seeks()).toEqual([80, 100, 85]);
+    });
+
+    test("each move the group further, whatever it still plays", async () => {
+      mockSyncPlay.enabled = true;
+      await send("FastForward");
+      await at(60.5);
+      await send("FastForward");
+      await send("FastForward");
+      expect(mockSyncPlay.requestSeek.mock.calls.flat()).toEqual([
+        800_000_000, 1_000_000_000, 1_200_000_000,
+      ]);
+    });
+
+    test("start from the place a Seek just asked for", async () => {
+      await send("Seek", 6_000_000_000);
+      await send("FastForward");
+      expect(seeks()).toEqual([600, 620]);
+    });
+
+    test("start from the end after a Seek past it", async () => {
+      await send("Seek", 19_950_000_000);
+      await send("Rewind");
+      expect(seeks()).toEqual([1995, 1785]);
+    });
+
+    test("start from the player's own position once it had time to move", async () => {
+      await send("FastForward");
+      const later = Date.now() + REMOTE_SEEK_SETTLE_MS;
+      const clock = jest.spyOn(Date, "now").mockReturnValue(later);
+      try {
+        await at(300);
+        await send("FastForward");
+        expect(seeks()).toEqual([80, 320]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    test("start from the new video's own position after a swap", async () => {
+      await send("FastForward");
+      await open("item-2");
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+      await at(10);
+      await send("FastForward");
+      expect(seeks()).toEqual([80, 30]);
+    });
+  });
 
   test("mute in PiP does not trigger an automatic subtitle notice", async () => {
     await mount();
@@ -3301,6 +4902,57 @@ describe("remote control in the background", () => {
     } finally {
       retain.mockRestore();
     }
+  });
+});
+
+// iOS loads the stream before it opens the screen: onLoad, and a pause from a
+// remote, can both come before the start report.
+describe("a pause made while the player opens", () => {
+  test.each([
+    { name: "a pause", presses: [false], paused: true },
+    { name: "a pause, then a resume", presses: [false, true], paused: false },
+    { name: "no press", presses: [], paused: false },
+  ])("the start report follows $name", async ({ presses, paused }) => {
+    await mount();
+    mockNative.holdPresentation = true;
+    const request = await start(() => play("item-1"));
+    await act(async () => {
+      mockNative.emit("onLoad", {
+        url: mockNative.presented[0],
+        isPlaying: true,
+      });
+      for (const isPlaying of presses)
+        mockNative.emit("onPlaybackStateChange", { isPlaying });
+    });
+    expect(startReports()).toEqual([]);
+    await act(async () => {
+      for (const finish of mockNative.pendingPresentations.splice(0)) finish();
+      await request.done;
+    });
+    await settle();
+
+    expect(startReports().map((report) => report.IsPaused)).toEqual([paused]);
+  });
+
+  // The engine plays the stream it loads, whatever was pressed before: the
+  // film does play, and the start report is right to say so.
+  test("a pause the load undoes is not reported", async () => {
+    await mount();
+    await act(async () => {
+      await play("item-1");
+    });
+    await settle();
+    await act(async () => {
+      mockNative.emit("onPlaybackStateChange", { isPlaying: false });
+      mockNative.emit("onLoad", {
+        url: mockNative.presented[0],
+        isPlaying: true,
+      });
+    });
+    await settle();
+
+    expect(startReports().map((report) => report.IsPaused)).toEqual([false]);
+    expect(serverReports()).toEqual(["start play-session-1"]);
   });
 });
 
@@ -3612,6 +5264,79 @@ describe("a player whose screen closed for picture in picture", () => {
 
     expect(mockNative.loaded).toHaveLength(1);
     expect(showNativePlayer).not.toHaveBeenCalled();
+  });
+
+  describe("a film the viewer picks in its group", () => {
+    const launch = (itemId: string) =>
+      act(async () => {
+        await player.presentFromRequest(
+          { itemId, offline: false },
+          { staysInWindow: true },
+        );
+      });
+
+    // The server answers a play in a group before the group starts it: the
+    // window came back with the film it was already playing.
+    test("comes back once that film is loaded, not one already on its way", async () => {
+      await mount();
+      await openInWindow();
+      holdNegotiations();
+      const earlier = await start(() =>
+        player.presentFromRequest(
+          { itemId: "item-4", offline: false },
+          { staysInWindow: true },
+        ),
+      );
+      player.returnToPlayer("item-3", { whenLoaded: true });
+      await releaseNegotiations();
+      await act(async () => void (await earlier.done));
+      expect(showNativePlayer).not.toHaveBeenCalled();
+      await launch("item-3");
+      expect(showNativePlayer).toHaveBeenCalledTimes(1);
+
+      // Asked for once: another member starting it later leaves the window be.
+      await screenIs(true);
+      await screenIs(false);
+      await launch("item-4");
+      await launch("item-3");
+      expect(showNativePlayer).toHaveBeenCalledTimes(1);
+    });
+
+    // Another member picked right after: the player took the whole screen
+    // much later, when the queue came to the film given up on.
+    test("is given up once the group starts another one", async () => {
+      await mount();
+      await openInWindow();
+      player.returnToPlayer("item-3", { whenLoaded: true });
+      await launch("item-4");
+      await launch("item-3");
+      expect(mockNative.loaded).toHaveLength(2);
+      expect(showNativePlayer).not.toHaveBeenCalled();
+    });
+
+    test("is given up with the group", async () => {
+      const inGroup = async (enabled: boolean) => {
+        mockSyncPlay.enabled = enabled;
+        await view.rerender(
+          <NativePlayerProvider>
+            <Probe />
+          </NativePlayerProvider>,
+        );
+      };
+      const view = await mount();
+      try {
+        await openInWindow();
+        await inGroup(true);
+        player.returnToPlayer("item-3", { whenLoaded: true });
+        await inGroup(false);
+        await inGroup(true);
+        await launch("item-3");
+        expect(mockNative.loaded).toHaveLength(1);
+        expect(showNativePlayer).not.toHaveBeenCalled();
+      } finally {
+        mockSyncPlay.enabled = false;
+      }
+    });
   });
 
   // Loading it again would start it over from the page's saved position.
@@ -4516,6 +6241,72 @@ describe("Cast hand-off", () => {
     await settle();
 
     expect(mockRemoteOpens).toEqual(["item-1"]);
+  });
+});
+
+// A Play from another Jellyfin client while the remote player is up (lot 5 review, M10): native presents one player at
+// a time, and the remote screen made it refuse the play. The remote player is no player of this phone: it goes first,
+// as for Play here, and the play opens here.
+describe("a Play command from another client", () => {
+  afterEach(() => {
+    getDefaultStore().set(remotePlayAtom, null);
+    getDefaultStore().set(remoteForeignAtom, null);
+  });
+
+  test("closes the remote player and plays here", async () => {
+    await mount();
+    const remoteScreen = { closing: false };
+    mockNative.session = remoteScreen;
+    getDefaultStore().set(remotePlayAtom, {
+      play: { item: { Id: "item-1" }, positionTicks: 0 },
+      loaded: true,
+    });
+
+    await act(async () => {
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-3"] });
+    });
+    await settle();
+
+    expect(getDefaultStore().get(remotePlayAtom)).toBeNull();
+    expect(mockNative.session).not.toBe(remoteScreen);
+    expect(mockNative.session).not.toBeNull();
+  });
+
+  // The remote player takes its closing animation to go: what comes meanwhile found the play already on its way, and
+  // the play then opened on what was stopped, or over what was chosen since (review of #2648).
+  const playWhileTheRemoteCloses = async (meanwhile: () => void) => {
+    await mount();
+    mockNative.session = { closing: false };
+    mockNative.holdDismiss = true;
+    getDefaultStore().set(remotePlayAtom, {
+      play: { item: { Id: "item-1" }, positionTicks: 0 },
+      loaded: true,
+    });
+    await act(async () => socketMessage("Play", { ItemIds: ["item-3"] }));
+    expect(mockNative.pendingDismisses).toHaveLength(1);
+    await act(async () => meanwhile());
+    await act(async () => {
+      for (const finish of mockNative.pendingDismisses.splice(0)) finish();
+    });
+    await settle();
+  };
+
+  test("gives way to a Stop sent while the remote player closes", async () => {
+    await playWhileTheRemoteCloses(() =>
+      socketMessage("Playstate", { Command: "Stop" }),
+    );
+
+    expect(mockNative.presented).toEqual([]);
+    expect(mockNative.session).toBeNull();
+  });
+
+  test("gives way to a play chosen while the remote player closes", async () => {
+    await playWhileTheRemoteCloses(() => {
+      choosePlay();
+    });
+
+    expect(mockNative.presented).toEqual([]);
+    expect(mockNative.session).toBeNull();
   });
 });
 

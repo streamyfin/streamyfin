@@ -41,6 +41,7 @@ import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
 import {
   type CheckedServer,
   checkJellyfinServer,
+  HttpNotTriedError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
@@ -339,6 +340,11 @@ export const Login: React.FC = () => {
             t("login.too_old_server_text"),
             t("login.too_old_server_description"),
           );
+        } else if (e instanceof HttpNotTriedError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.https_answered_http_not_tried"),
+          );
         }
       } finally {
         if (isCurrent()) setLoadingServerCheck(false);
@@ -355,8 +361,7 @@ export const Login: React.FC = () => {
     connect: ({ server, username, password }) => {
       removeServer();
       setServerURL(server);
-      // Typed for the address the link replaces. A sheet that is not up must
-      // not be hidden: it would not open again.
+      // Typed for the address the link replaces.
       headerDraftRef.current++;
       setPendingHeaders([]);
       if (sheetVisible) hideModal();

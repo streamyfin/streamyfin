@@ -1,6 +1,7 @@
 // Spec for app/(auth)/(tabs)/(libraries)/[libraryId].tsx. It lives here rather
 // than next to the page because Expo Router turns every file under app/ into a
 // route. The TV list and toolbar render through the native component doubles.
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   QueryCache,
   QueryClient,
@@ -17,6 +18,7 @@ import {
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { FlatList } from "react-native";
+import { toast } from "sonner-native";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -25,11 +27,22 @@ import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  filterOwnerAtom,
+  genreFilterAtom,
+  genrePreferenceAtom,
+  tagPreferenceAtom,
+  tagsFilterAtom,
+  yearFilterAtom,
+  yearPreferenceAtom,
+} from "@/utils/atoms/filters";
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
 import { writeToLog } from "@/utils/log";
+import { storage } from "@/utils/mmkv";
 import { scaleSize } from "@/utils/scaleSize";
 
 let mockTopInset = 0;
+let mockFocused = true;
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -50,7 +63,11 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockTopInset = 0;
+  mockFocused = true;
   mockVersion = undefined;
+  filterAnswer = ALL_FILTERS;
+  storage.remove("sortByPreference");
+  storage.remove("sortOrderPreference");
   jest.restoreAllMocks();
 });
 
@@ -70,9 +87,9 @@ jest.mock("expo-router", () => {
       getState: () => ({ routes: [] }),
       reset: () => {},
     }),
-    // Focused once, on mount.
+    // Focused on mount, and until a test puts another screen in front.
     useFocusEffect: (effect: () => undefined | (() => void)) =>
-      useEffect(() => effect(), [effect]),
+      useEffect(() => (mockFocused ? effect() : undefined), [effect]),
   };
 });
 jest.mock("expo-router/react-navigation", () => ({
@@ -89,8 +106,9 @@ jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom(null), userAtom: atom({ Id: "user-1" }) };
 });
+const mockShowModal = jest.fn();
 jest.mock("@/providers/GlobalModalProvider", () => ({
-  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+  useGlobalModal: () => ({ showModal: mockShowModal, hideModal: () => {} }),
 }));
 // The filter chips stay real, for what they ask for. Their sheet is handed to
 // the modal, never rendered here.
@@ -150,20 +168,38 @@ jest.mock("@/hooks/useTVItemActionModal", () => ({
 jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: jest.fn(() => ({ openSheet: mockOpenSheet })),
 }));
+const mockGrid: { current: Record<string, unknown> } = { current: {} };
 jest.mock("@/components/cards/useCardGrid", () => ({
-  useCardGrid: ({ items }: { items: unknown[] }) => ({
-    data: items,
-    renderItem: () => null,
-    keyExtractor: () => "",
-    rowGap: 0,
-    actionSheet: null,
-  }),
+  useCardGrid: (options: Record<string, unknown>) => {
+    mockGrid.current = options;
+    return {
+      data: options.items,
+      renderItem: () => null,
+      keyExtractor: () => "",
+      rowGap: 0,
+      actionSheet: null,
+    };
+  },
+}));
+jest.mock("sonner-native", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
 }));
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => ({}),
 }));
 jest.mock("@/components/common/HeaderButton", () => ({
   HeaderButton: () => null,
+}));
+// A marker is enough: the sheet's own behaviour has its own tests.
+jest.mock("@/components/music/PlaylistOptionsSheet", () => ({
+  PlaylistOptionsSheet: ({
+    playlist,
+  }: {
+    playlist: { Id?: string } | null;
+  }) => {
+    const { Text } = require("react-native");
+    return <Text>{`playlist-options:${playlist?.Id}`}</Text>;
+  },
 }));
 jest.mock("@/components/filters/ResetFiltersButton", () => ({
   ResetFiltersButton: () => null,
@@ -207,23 +243,40 @@ const VALIDATION_PROBLEM = {
   errors: { itemId: ["The value is not valid."] },
 };
 
+type LibraryKind = { Type: string; CollectionType?: string };
+
+const MOVIES: LibraryKind = {
+  Type: "CollectionFolder",
+  CollectionType: "movies",
+};
+
+// What `/Playlists/{id}/Items` answers. Only that route names the entries:
+// `/Items` lists a video once, without its entry id, on every Jellyfin.
+let playlistEntries: { Id: string; PlaylistItemId: string }[] = [];
+
+const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
+// What `/Items/Filters` answers; a promise that never settles is still loading.
+let filterAnswer: object | Promise<never> = ALL_FILTERS;
+
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
   pageSize = 36,
+  library: LibraryKind = MOVIES,
 ) => {
   const api = makeApi();
-  api.mock.onGet(/\/Items\/Filters2?\?/).reply(200, {
-    Genres: ["Drama"],
-    Years: [2021],
-    Tags: ["Family"],
-  });
+  api.mock
+    .onGet(/\/Items\/Filters2?\?/)
+    .reply(async () => [200, await filterAnswer]);
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
     Id: LIBRARY_ID,
     Name: "Films",
-    Type: "CollectionFolder",
-    CollectionType: "movies",
+    ...library,
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
+  api.mock
+    .onGet(/\/Playlists\/[^/]+\/Items/)
+    .reply(() => [200, { Items: playlistEntries }]);
+  api.mock.onDelete(/\/Playlists\/[^/]+\/Items/).reply(204);
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const start = Number(params.get("startIndex"));
@@ -243,15 +296,17 @@ const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
   pageSize?: number,
+  library?: LibraryKind,
 ) => {
   mockParams.current = { libraryId };
-  const api = libraryServer(items, pageSize);
+  const api = libraryServer(items, pageSize, library);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
   const client = new QueryClient({
     queryCache: new QueryCache({ onError: (error) => errors.push(error) }),
     defaultOptions: {
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
     },
   });
   const store = createStore();
@@ -273,6 +328,7 @@ const renderLibrary = async (
   return {
     api,
     client,
+    store,
     requested: api.mock.history.get.map((get) => get.url),
     errors,
   };
@@ -295,6 +351,25 @@ describe.each([
       );
     });
     expect(requests).toHaveLength(1);
+  });
+
+  test.each([
+    // Offered by a Movies library, so a saved choice keeps working.
+    ["PremiereDate", "PremiereDate"],
+    // Not offered there: the grid falls back to the name.
+    ["Studio", "SortName"],
+  ])("sends a sort saved as %s as %s", async (saved, sent) => {
+    const preference = JSON.stringify({ [LIBRARY_ID]: saved });
+    storage.set("sortByPreference", preference);
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText(isTV ? "Show 1" : "library.filters.genres");
+
+    const requests = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname === "/Items");
+    expect(requests.at(-1)?.searchParams.getAll("sortBy")[0]).toBe(sent);
+    // The saved choice itself is left alone.
+    expect(storage.getString("sortByPreference")).toBe(preference);
   });
 
   // Sentry REACT-NATIVE-EM and EN: the music notification's link reached this
@@ -393,6 +468,249 @@ test("opens the phone list at the letter after a jump back", async () => {
   expect(topTitle()).toHaveTextContent("Gladiator");
   await act(async () => land());
   await waitFor(() => expect(topTitle()).toHaveTextContent("Casino"));
+});
+
+// The list applies as it closes, with the setter of the render that opened it.
+test.each([
+  ["genres", genrePreferenceAtom, ["Drama", "Comedy"]],
+  ["years", yearPreferenceAtom, ["2021", "2022"]],
+  ["tags", tagPreferenceAtom, ["Family", "Space"]],
+] as const)(
+  "asks for several %s, next to what other libraries saved meanwhile",
+  async (filter, preferenceAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { api, store } = await renderLibrary(LIBRARY_ID);
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.multiple).toBe(true);
+
+    await act(async () => store.set(preferenceAtom, { other: ["Saved"] }));
+    api.mock.resetHistory();
+    await act(async () => list.set([...picks]));
+
+    expect(store.get(preferenceAtom)).toEqual({
+      other: ["Saved"],
+      [LIBRARY_ID]: picks,
+    });
+    const asked = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname === "/Items")
+      .map(({ searchParams }) => searchParams.getAll(filter));
+    expect(asked).toEqual([picks]);
+  },
+);
+
+// The server stops listing a genre once its last item is gone, but the library
+// still filters on it: picks add up, so it has to be there to be taken back.
+test.each([
+  ["genres", genrePreferenceAtom, "Western", ["Western", "Drama"]],
+  ["years", yearPreferenceAtom, "1950", ["1950", "2021"]],
+  ["tags", tagPreferenceAtom, "Gone", ["Gone", "Family"]],
+] as const)(
+  "offers a saved pick the server no longer lists among the %s",
+  async (filter, preferenceAtom, gone, offered) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(preferenceAtom, { [LIBRARY_ID]: [gone] }));
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+
+    const list = mockShowModal.mock.lastCall?.[0].props;
+    expect(list.initialValues()).toEqual([gone]);
+    expect([...list.data].sort()).toEqual([...offered].sort());
+  },
+);
+
+describe.each([
+  ["genres", "Genres", genrePreferenceAtom, "Western"],
+  ["years", "Years", yearPreferenceAtom, "1950"],
+  ["tags", "Tags", tagPreferenceAtom, "Gone"],
+] as const)("with no %s left on the server", (filter, field, atom, gone) => {
+  const openPhoneList = async () => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
+    mockShowModal.mockClear();
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+  };
+
+  test("still offers a saved pick on the phone", async () => {
+    filterAnswer = { ...ALL_FILTERS, [field]: [] };
+    await openPhoneList();
+
+    expect(mockShowModal.mock.lastCall?.[0].props.data).toEqual([gone]);
+  });
+
+  // A list opened now would never show what the server is about to name.
+  test("waits for the server before opening the phone list", async () => {
+    filterAnswer = new Promise(() => {});
+    await openPhoneList();
+
+    expect(mockShowModal).not.toHaveBeenCalled();
+  });
+
+  test("still offers a saved pick on TV", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    filterAnswer = { ...ALL_FILTERS, [field]: [] };
+    const { store } = await renderLibrary(LIBRARY_ID, shows(1));
+    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
+    await screen.findByText("Show 1");
+    await fireEvent.press(screen.getByText("library.filters.title_count"));
+
+    const group = mockOpenSheet.mock.lastCall?.[0].groups.find(
+      ({ key }) => key === filter,
+    );
+    expect(group?.summary).toBe(gone);
+    expect(group?.options).toContainEqual(
+      expect.objectContaining({ value: gone, selected: true }),
+    );
+  });
+});
+
+// The list is drawn over the app, so it is still open when a link or a
+// notification brings another library or a collection to the front.
+test.each([
+  ["genres", genreFilterAtom, genrePreferenceAtom, ["Drama"]],
+  ["years", yearFilterAtom, yearPreferenceAtom, ["2021"]],
+  ["tags", tagsFilterAtom, tagPreferenceAtom, ["Family"]],
+] as const)(
+  "saves the %s of a list that closes over another screen, and leaves that one alone",
+  async (filter, filterAtom, preferenceAtom, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const { store } = await renderLibrary(LIBRARY_ID);
+    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+    const list = mockShowModal.mock.lastCall?.[0].props;
+
+    mockFocused = false;
+    await act(async () => {
+      store.set(filterOwnerAtom, "other");
+      store.set(filterAtom, ["Theirs"]);
+    });
+    await act(async () => list.set([...picks]));
+
+    expect(store.get(filterAtom)).toEqual(["Theirs"]);
+    expect(store.get(preferenceAtom)[LIBRARY_ID]).toEqual(picks);
+  },
+);
+
+test("mounts the playlist options sheet behind a video playlist's More button", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
+  expect(
+    await screen.findByText(`playlist-options:${LIBRARY_ID}`),
+  ).toBeTruthy();
+});
+
+test("offers no sort order on a playlist that keeps its own order", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
+  expect(await screen.findByText("library.filters.sort_by")).toBeTruthy();
+  expect(screen.queryByText("library.filters.sort_order")).toBeNull();
+});
+
+test("offers the sort order on an ordinary library", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID);
+  expect(await screen.findByText("library.filters.sort_order")).toBeTruthy();
+});
+
+describe("an opened playlist", () => {
+  const FILM = { Id: "film", Name: "Film" };
+  const OTHER = { Id: "other", Name: "Other" };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stubReactNative({ OS: "ios", isTV: false });
+  });
+
+  const openPlaylist = async (entries: typeof playlistEntries) => {
+    playlistEntries = entries;
+    const { api } = await renderLibrary(LIBRARY_ID, [FILM, OTHER], undefined, {
+      Type: "Playlist",
+    });
+    await waitFor(() => expect(mockGrid.current.items).toHaveLength(2));
+    const removeFilm = async () => {
+      const { items, onRemoveFromPlaylist } = mockGrid.current as {
+        items: BaseItemDto[];
+        onRemoveFromPlaylist: (item: BaseItemDto) => unknown;
+      };
+      await act(async () => onRemoveFromPlaylist(items[0]));
+    };
+    const removedIds = () =>
+      api.mock.history.delete.flatMap(({ url }) =>
+        new URL(url!).searchParams.getAll("entryIds"),
+      );
+    return { api, removeFilm, removedIds };
+  };
+
+  test("asks once for its videos, in its own order and not by collection", async () => {
+    const { api } = await openPlaylist([]);
+    const lists = api.mock.history.get
+      .map(({ url }) => new URL(url!))
+      .filter(({ pathname }) => pathname !== `/Items/${LIBRARY_ID}`)
+      .filter(({ pathname }) => !pathname.startsWith("/Items/Filters"));
+
+    expect(lists.map(({ pathname }) => pathname)).toEqual(["/Items"]);
+    expect(lists[0].searchParams.has("sortBy")).toBe(false);
+    expect(lists[0].searchParams.get("recursive")).toBe("false");
+    expect(lists[0].searchParams.get("collapseBoxSetItems")).toBe("false");
+  });
+
+  test("removes a video and says so", async () => {
+    const { removeFilm, removedIds } = await openPlaylist([
+      { Id: "film", PlaylistItemId: "film" },
+      { Id: "other", PlaylistItemId: "other" },
+    ]);
+    await removeFilm();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(removedIds()).toEqual(["film"]);
+  });
+
+  // The entry ids of Jellyfin 10.10.0 and 10.10.1. Later versions use the media
+  // id, and take every copy of the video out at once.
+  test("removes each entry of a video by its own id", async () => {
+    const { removeFilm, removedIds } = await openPlaylist([
+      { Id: "film", PlaylistItemId: "E1" },
+      { Id: "other", PlaylistItemId: "E2" },
+      { Id: "film", PlaylistItemId: "E3" },
+    ]);
+    await removeFilm();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(removedIds()).toEqual(["E1", "E3"]);
+  });
+
+  test("says it failed when the playlist no longer holds the video", async () => {
+    const { api, removeFilm, removedIds } = await openPlaylist([
+      { Id: "film", PlaylistItemId: "film" },
+      { Id: "other", PlaylistItemId: "other" },
+    ]);
+    // Someone else takes it out while the page is open.
+    playlistEntries = [{ Id: "other", PlaylistItemId: "other" }];
+    const before = api.mock.history.get.length;
+    await removeFilm();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "music.playlists.failed_to_remove",
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(removedIds()).toEqual([]);
+    // And the grid is read again, to show the playlist as it is.
+    await waitFor(() =>
+      expect(
+        api.mock.history.get
+          .slice(before)
+          .some(({ url }) => new URL(url!).pathname === "/Items"),
+      ).toBe(true),
+    );
+  });
+});
+
+test("mounts no playlist options sheet on an ordinary library", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID);
+  expect(await screen.findByText("library.filters.genres")).toBeTruthy();
+  expect(screen.queryByText(/playlist-options:/)).toBeNull();
 });
 
 test.each(["ios", "android"] as const)(
@@ -666,4 +984,88 @@ test("keeps left and right presses inside the TV grid", async () => {
   );
   expect(grid?.props?.trapFocusUp).toBeFalsy();
   expect(grid?.props?.trapFocusDown).toBeFalsy();
+});
+
+const lastSort = (api: ReturnType<typeof libraryServer>) => {
+  const { url } = api.mock.history.get
+    .filter(({ url }) => new URL(url!).pathname === "/Items")
+    .at(-1)!;
+  const params = new URL(url!).searchParams;
+  return [params.getAll("sortBy")[0], params.get("sortOrder")];
+};
+
+// The order was picked for the sort that is gone: kept, it would open the
+// library from Z to A.
+test("drops the order with a sort the library does not offer, until one is picked", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: "Studio" }));
+  storage.set(
+    "sortOrderPreference",
+    JSON.stringify({ [LIBRARY_ID]: "Descending" }),
+  );
+  const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+  await screen.findByText("Show 1");
+  expect(lastSort(api)).toEqual(["SortName", "Ascending"]);
+
+  await fireEvent.press(screen.getByText("library.sort"));
+  const groups = mockOpenSheet.mock.lastCall?.[0].groups ?? [];
+  const selected = groups.flatMap((group) =>
+    group.options.filter((option) => option.selected).map((o) => o.label),
+  );
+  expect(selected).toEqual(["Name", "Ascending"]);
+
+  await act(async () => groups[1].onSelect("Descending"));
+  await screen.findByText("Show 1");
+  expect(lastSort(api)).toEqual(["SortName", "Descending"]);
+});
+
+// The sheet shows Name, Ascending in place of the saved sort. A sort picked
+// there goes with the order on screen, not with the one kept from the old sort.
+test.each([
+  // Name is already ticked, and a press on it still picks it.
+  ["Studio", "SortName", "SortName", "Ascending"],
+  ["Studio", "PremiereDate", "PremiereDate", "Ascending"],
+  // Offered by a Movies library, so its order was on screen and stays.
+  ["PremiereDate", "SortName", "SortName", "Descending"],
+])(
+  "with %s saved newest first, picking %s sorts by %s %s",
+  async (saved, picked, sortBy, sortOrder) => {
+    stubReactNative({ OS: "android", isTV: true });
+    storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: saved }));
+    storage.set(
+      "sortOrderPreference",
+      JSON.stringify({ [LIBRARY_ID]: "Descending" }),
+    );
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText("Show 1");
+    await fireEvent.press(screen.getByText("library.sort"));
+
+    const groups = mockOpenSheet.mock.lastCall?.[0].groups ?? [];
+    await act(async () => groups[0].onSelect(picked));
+    await screen.findByText("Show 1");
+
+    expect(lastSort(api)).toEqual([sortBy, sortOrder]);
+    // And the library opens the same way next time.
+    const kept = (key: string) =>
+      JSON.parse(storage.getString(key) ?? "{}")[LIBRARY_ID];
+    expect(kept("sortByPreference")).toBe(sortBy);
+    expect(kept("sortOrderPreference")).toBe(sortOrder);
+  },
+);
+
+// TV opens a playlist in this page. It lists the videos in it, so it takes
+// their sorts and not those of a list of playlists.
+test("sorts an opened playlist by what its videos have", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  await renderLibrary(LIBRARY_ID, shows(1), undefined, { Type: "Playlist" });
+  await screen.findByText("Show 1");
+  await fireEvent.press(screen.getByText("library.sort"));
+
+  const labels = mockOpenSheet.mock.lastCall?.[0].groups.flatMap((group) =>
+    group.options.map((option) => option.label),
+  );
+  expect(labels).toEqual(
+    expect.arrayContaining(["Community Rating", "Date Played", "Runtime"]),
+  );
+  expect(labels).not.toContain("Date Playlist Updated");
 });

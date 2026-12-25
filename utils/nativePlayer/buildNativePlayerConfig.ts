@@ -29,6 +29,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  forcesOriginalFile,
   liveTvBitrateRequest,
   PLAYBACK_BITRATES,
   toBitrateRequest,
@@ -41,12 +42,14 @@ import {
   hasHeaders,
 } from "@/utils/customHeaders";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { episodeCode } from "@/utils/episodeLabel";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -101,6 +104,8 @@ export interface NativePlayerSessionSeed {
    * old enough.
    */
   bitrateValue: BitrateRequest;
+  /** The stream was asked for as the original file, see `forcesOriginalFile`. */
+  forceOriginal: boolean;
   /**
    * The cap the stream was asked at, Auto's measure included; none for Max
    * or offline. A re-negotiation of the same item at the same quality reuses
@@ -446,15 +451,15 @@ export const buildTrackMenus = (options: {
 };
 
 /** What a player screen shows of the item, the remote one included. */
-export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
+export const buildMetadata = (
+  item: BaseItemDto,
+  api: Api | null,
+  mediaSource?: MediaSourceInfo | null,
+) => {
   const isEpisode = item.Type === "Episode";
   let subtitle: string | undefined;
   if (isEpisode) {
-    const epNumber =
-      item.ParentIndexNumber !== undefined && item.IndexNumber !== undefined
-        ? `S${item.ParentIndexNumber}E${item.IndexNumber}`
-        : undefined;
-    subtitle = [item.SeriesName, epNumber].filter(Boolean).join(" · ");
+    subtitle = [item.SeriesName, episodeCode(item)].filter(Boolean).join(" · ");
   } else if (item.ProductionYear) {
     subtitle = String(item.ProductionYear);
   }
@@ -464,6 +469,8 @@ export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
     pixels: true,
   });
 
+  const runTimeTicks = getPlayingRunTimeTicks(item, mediaSource);
+
   return {
     itemId: item.Id ?? undefined,
     title: item.Name ?? undefined,
@@ -472,6 +479,7 @@ export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
     // Fetched natively for the Control Center, so it needs the headers too.
     artworkHeaders: getJellyfinHeadersForUrl(artworkUri, api?.basePath),
     isEpisode,
+    durationSec: runTimeTicks ? ticksToSeconds(runTimeTicks) : undefined,
   };
 };
 
@@ -573,6 +581,8 @@ export async function buildNativePlayerConfig(params: {
     liveTvBitrateRequest(item, req.bitrateValue),
     settings.defaultBitrate,
   );
+  const forceOriginal =
+    !offline && forcesOriginalFile(bitrateValue, settings, item);
   // The decoding engine — device profile and config must agree on it (see
   // getActivePlayerType).
   const engine = getActivePlayerType(settings);
@@ -609,6 +619,7 @@ export async function buildNativePlayerConfig(params: {
       maxStreamingBitrate,
       mediaSourceId: req.mediaSourceId,
       subtitleStreamIndex: subtitleIndex,
+      forceOriginal,
       deviceProfile: generateDeviceProfile({
         player: engine,
         audioMode: settings.audioTranscodeMode,
@@ -754,7 +765,7 @@ export async function buildNativePlayerConfig(params: {
       Platform.OS === "android" && engine === "mpv"
         ? settings.mpvVoDriver
         : undefined,
-    metadata: buildMetadata(item, api),
+    metadata: buildMetadata(item, api, mediaSource),
     // Episode-list and next-episode thumbnails are fetched natively, so they
     // need the headers as well. Offline URLs are local and match nothing.
     imageHeaders: offline
@@ -849,6 +860,7 @@ export async function buildNativePlayerConfig(params: {
       stream,
       mediaSourceId: req.mediaSourceId ?? mediaSource.Id ?? undefined,
       bitrateValue,
+      forceOriginal,
       maxStreamingBitrate,
       audioIndex,
       subtitleIndex,

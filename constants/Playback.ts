@@ -27,6 +27,10 @@ export const PLAY_QUEUE_MAX_ITEMS = 100;
  */
 export const REMOTE_MODE_CONFIRM_TIMEOUT = 10_000;
 
+// Bridge the gap between pushing the JS player route and mounting it.
+// An old Stop must expire before it can close an unrelated player.
+export const PENDING_STOP_TTL_MS = 3_000;
+
 /**
  * How often, in ms, the stats overlay asks the server how far its transcode
  * has come. The player's own numbers refresh faster, but these cost a request
@@ -131,6 +135,13 @@ export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
 export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;
 
 /**
+ * How long a remote skip starts from the place the last seek asked for rather
+ * than from the position the player reports. Long enough for a SyncPlay
+ * group's round trip, short enough that what played since does not show.
+ */
+export const REMOTE_SEEK_SETTLE_MS = 3_000;
+
+/**
  * The query families that show watch progress, refetched after the server's
  * played state changed under them: by a stop report, a pull to refresh, or
  * offline progress being pushed once the connection is back.
@@ -149,6 +160,14 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
   // never goes stale by itself.
   ["similarItems"],
 ];
+
+/**
+ * First index given to an audio track only the player found, far above any
+ * index a server gives its streams. withPlayerAudioTracks numbers such tracks
+ * from here, and serverAudioIndex keeps every index from here up out of what
+ * the server is asked for.
+ */
+export const PLAYER_AUDIO_INDEX_BASE = 1000;
 
 /**
  * How long, in ms, a Play press may take before the button shows it is starting. Auto quality's speed test, the
