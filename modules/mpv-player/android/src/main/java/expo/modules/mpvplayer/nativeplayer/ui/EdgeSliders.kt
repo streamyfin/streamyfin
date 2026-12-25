@@ -57,7 +57,7 @@ fun BrightnessSliderView(viewModel: PlayerViewModel, controller: BrightnessContr
         ) {
             Icon(
                 imageVector = if (level > 0.5f) Icons.Default.BrightnessHigh else Icons.Default.BrightnessLow,
-                contentDescription = "Brightness",
+                contentDescription = viewModel.strings.get("brightness", "Brightness"),
                 tint = Color.White,
                 modifier = Modifier.size(18.dp)
             )
@@ -98,7 +98,7 @@ fun VolumeSliderView(viewModel: PlayerViewModel, controller: SystemVolumeControl
             }
             Icon(
                 imageVector = icon,
-                contentDescription = "Volume",
+                contentDescription = viewModel.strings.get("volume", "Volume"),
                 tint = Color.White,
                 modifier = Modifier.size(18.dp)
             )

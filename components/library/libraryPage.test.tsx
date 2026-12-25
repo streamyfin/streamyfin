@@ -961,7 +961,7 @@ test("drops the order with a sort the library does not offer, until one is picke
   const selected = groups.flatMap((group) =>
     group.options.filter((option) => option.selected).map((o) => o.label),
   );
-  expect(selected).toEqual(["Name", "Ascending"]);
+  expect(selected).toEqual(["search.library_sort.Name", "library.filters.asc"]);
 
   await act(async () => groups[1].onSelect("Descending"));
   await screen.findByText("Show 1");
@@ -1014,7 +1014,11 @@ test("sorts an opened playlist by what its videos have", async () => {
     group.options.map((option) => option.label),
   );
   expect(labels).toEqual(
-    expect.arrayContaining(["Community Rating", "Date Played", "Runtime"]),
+    expect.arrayContaining([
+      "library.sort_options.community_rating",
+      "library.sort_options.date_played",
+      "library.sort_options.runtime",
+    ]),
   );
-  expect(labels).not.toContain("Date Playlist Updated");
+  expect(labels).not.toContain("library.sort_options.date_playlist_updated");
 });

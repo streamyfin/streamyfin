@@ -383,21 +383,21 @@ export function TVLibraryContent({
   const tvSortByOptions = useMemo(
     (): TVOptionItem<SortByOption>[] =>
       sortOptions.map((option) => ({
-        label: option.value,
+        label: t(option.labelKey),
         value: option.key,
         selected: sortBy[0] === option.key,
       })),
-    [sortBy, sortOptions],
+    [sortBy, sortOptions, t],
   );
 
   const tvSortOrderOptions = useMemo(
     (): TVOptionItem<SortOrderOption>[] =>
       sortOrderOptions.map((option) => ({
-        label: option.value,
+        label: t(option.labelKey),
         value: option.key,
         selected: sortOrder[0] === option.key,
       })),
-    [sortOrder],
+    [sortOrder, t],
   );
 
   const tvFilterByOptions = useMemo(
@@ -408,7 +408,7 @@ export function TVLibraryContent({
         selected: filterBy.length === 0,
       },
       ...generalFilters.map((option) => ({
-        label: option.value,
+        label: t(option.labelKey),
         value: option.key,
         selected: filterBy.includes(option.key),
       })),

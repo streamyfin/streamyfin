@@ -214,7 +214,9 @@ const PageButtons: React.FC<PageButtonsProps> = ({
           {t("live_tv.previous")}
         </Text>
       </TouchableOpacity>
-      <Text className='text-white'>Page {currentPage}</Text>
+      <Text className='text-white'>
+        {t("live_tv.page", { page: currentPage })}
+      </Text>
       <TouchableOpacity
         onPress={onNextPage}
         disabled={isNextDisabled}

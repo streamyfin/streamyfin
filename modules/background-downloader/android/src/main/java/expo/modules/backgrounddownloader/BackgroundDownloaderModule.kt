@@ -95,11 +95,12 @@ class BackgroundDownloaderModule : Module() {
       }
     }
 
-    // `metadata` carries the iOS Live Activity payload; here only `itemId` is used, echoed back in
-    // events so JS can correlate them without a taskId bookkeeping layer. The parameter must exist
-    // on both platforms regardless — JS always passes three arguments.
+    // `metadata` carries the iOS Live Activity payload; here `labels` are the notification's texts,
+    // and `itemId` is echoed back in events so JS can correlate them without a taskId bookkeeping
+    // layer. The parameter must exist on both platforms regardless — JS always passes three arguments.
     AsyncFunction("startDownload") { urlString: String, destinationPath: String?, metadata: Map<String, Any?>?, headers: Map<String, String>?, promise: Promise ->
       try {
+        DownloadLabels.remember(metadata)
         val taskId = synchronized(stateLock) {
           startDownloadLocked(urlString, destinationPath, metadata?.get("itemId") as? String, headers)
         }
@@ -112,6 +113,7 @@ class BackgroundDownloaderModule : Module() {
     AsyncFunction("enqueueDownload") { urlString: String, destinationPath: String?, metadata: Map<String, Any?>?, headers: Map<String, String>?, promise: Promise ->
       try {
         Log.d(TAG, "Enqueuing download: url=${redactCredentials(urlString)}")
+        DownloadLabels.remember(metadata)
 
         val taskId = synchronized(stateLock) {
           // Add to queue
@@ -299,7 +301,7 @@ class BackgroundDownloaderModule : Module() {
     // Update notification
     if (taskInfo != null) {
       val progressPercent = (progress * 100).toInt()
-      downloadService?.updateProgress("Downloading video", progressPercent)
+      downloadService?.updateProgress(DownloadLabels.of("downloading"), progressPercent)
     }
 
     val payload = mutableMapOf<String, Any>(

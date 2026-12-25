@@ -714,6 +714,34 @@ test("without a receiver the pill carries the play glyph only", async () => {
   expect(screen.queryByTestId("play-button-cast")).toBeNull();
 });
 
+// A language may put the time last: the whole sentence is the translator's, the time only a variable in it.
+test("the time left is one sentence, in the order of the language", async () => {
+  mockTarget = mockNoTarget;
+  const translation = jest.spyOn(
+    jest.requireActual("react-i18next"),
+    "useTranslation",
+  );
+  translation.mockReturnValue({
+    t: (key: string, values?: { time: string }) =>
+      key === "home.sessions.time_left" ? `Reste ${values?.time}` : key,
+  } as never);
+  const started = {
+    ...(item as object),
+    RunTimeTicks: 90 * 60 * JELLYFIN_TICKS_PER_SECOND,
+    UserData: { PlaybackPositionTicks: 25 * 60 * JELLYFIN_TICKS_PER_SECOND },
+  } as never;
+  await render(<PlayButton item={started} selectedOptions={selectedOptions} />);
+  translation.mockRestore();
+
+  expect(screen.getByText("Reste 1h 5m")).toBeTruthy();
+});
+
+test("a film not started shows its length alone", async () => {
+  mockTarget = mockNoTarget;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByText("1m")).toBeTruthy();
+});
+
 test("a connected target names itself on the button", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   expect(screen.getByText("player.play_on")).toBeTruthy();

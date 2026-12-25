@@ -79,9 +79,10 @@ jest.mock("@/utils/atoms/downloadedSubtitles", () => ({
 }));
 
 let audioTracks: Track[] | null = null;
+let subtitleTracks: Track[] | null = null;
 let subtitleDelay = 0;
 const Menu = () => {
-  audioTracks = useVideoContext().audioTracks;
+  ({ audioTracks, subtitleTracks } = useVideoContext());
   return <Text>menu</Text>;
 };
 
@@ -151,6 +152,26 @@ test("reads the latest subtitle delay when a retained track row reloads the stre
 // An app update on iOS and tvOS moves the app's data to a new container: a
 // subtitle saved on the TV before it keeps a path that points nowhere, while
 // its file sits in today's cache.
+test("names the row without subtitles in the user's language", () => {
+  expect(subtitleTracks?.find(({ index }) => index === -1)?.name).toBe(
+    "common.none",
+  );
+});
+
+test("names an audio track the server left without a name in the user's language", async () => {
+  mockMediaSource.MediaStreams.push({ Type: "Audio", Index: 9, Codec: "aac" });
+  try {
+    await render(
+      <VideoProvider getSessionPositionTicks={() => 0}>
+        <Menu />
+      </VideoProvider>,
+    );
+    expect(audioTracks?.at(-1)?.name).toBe("common.unknown");
+  } finally {
+    mockMediaSource.MediaStreams.pop();
+  }
+});
+
 describe("a subtitle saved on the TV", () => {
   const MOVED = `${CACHE}/streamyfin-subtitles/item-1_fr.srt`;
   let subtitleTracks: Track[] | null = null;

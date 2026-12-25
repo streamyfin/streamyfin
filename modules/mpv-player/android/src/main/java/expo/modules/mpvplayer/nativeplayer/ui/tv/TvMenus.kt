@@ -109,7 +109,7 @@ fun TvMenuPanel(
                     TvMenuScreen.SUBTITLE_SIZE -> viewModel.str("subtitleSize", "Subtitle size")
                     TvMenuScreen.SUBTITLE_SYNC -> viewModel.str("subtitleSync", "Subtitle sync")
                     TvMenuScreen.SPEED -> viewModel.str("speed", "Speed")
-                    TvMenuScreen.MORE -> viewModel.str("playback_options", "More")
+                    TvMenuScreen.MORE -> viewModel.str("more", "More")
                 }
 
                 Text(

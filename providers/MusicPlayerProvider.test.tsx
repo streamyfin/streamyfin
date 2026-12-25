@@ -2916,6 +2916,16 @@ describe("MusicPlayerProvider and a Cast session", () => {
 });
 
 describe("MusicPlayerProvider and the native queue", () => {
+  // The lock screen shows them as they are.
+  test("names in the user's language what the server left without a name", async () => {
+    await mount();
+    await run((p) => p.playQueue([{ ...TRACK, Name: null }], 0));
+
+    expect(mockNative.queue).toMatchObject([
+      { title: "common.unknown", artist: "music.unknown_artist" },
+    ]);
+  });
+
   // Sentry REACT-NATIVE-AW. Playback starts on one track and the rest of the
   // queue is added in the background, a network round trip per track, so the
   // native queue is shorter than the one on screen for a while. Tapping a row

@@ -378,8 +378,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     /** Existing label format on this screen; kept so the menus read the same. */
     const tvTrackLabel = useCallback(
       (s: MediaStream) =>
-        s.DisplayTitle || `${streamLanguageName(s) || "Unknown"} (${s.Codec})`,
-      [],
+        s.DisplayTitle ||
+        `${streamLanguageName(s) || t("home.settings.subtitles.unknown_language")} (${s.Codec})`,
+      [t],
     );
 
     // Selection carries the whole row, not just an index: the refreshed list
@@ -480,14 +481,16 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           (s) => s.Type === "Video",
         );
         const displayName =
-          videoStream?.DisplayTitle || source.Name || `Source ${source.Id}`;
+          videoStream?.DisplayTitle ||
+          source.Name ||
+          t("item_card.source_name", { name: source.Id });
         return {
           label: displayName,
           value: source,
           selected: source.Id === selectedOptions?.mediaSource?.Id,
         };
       });
-    }, [mediaSources, selectedOptions?.mediaSource?.Id]);
+    }, [mediaSources, selectedOptions?.mediaSource?.Id, t]);
 
     // Quality/bitrate options for selector
     const qualityOptions: TVOptionItem<Bitrate>[] = useMemo(
@@ -898,7 +901,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                       }}
                     >
                       {hasProgress
-                        ? `${remainingTime} ${t("item_card.left")}`
+                        ? t("home.sessions.time_left", { time: remainingTime })
                         : t("common.play")}
                     </Text>
                     {/* In a group this button plays for everyone in it. */}

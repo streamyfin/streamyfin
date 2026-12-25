@@ -2083,7 +2083,8 @@ extension PlayerViewModel: PlayerEngineDelegate {
 		// pause on a fatal error — release the idle timer by hand.
 		isPlaying = false
 		updateDisplayLinkState()
-		errorMessage = message
+		// The renderer's own text is in English, for JS and the log.
+		errorMessage = message == MpvLoadFailure.message ? str("playbackFailed", message) : message
 		showControls()
 		autoHideTask?.cancel()
 		emit?("onError", ["error": message])

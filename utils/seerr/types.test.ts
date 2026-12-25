@@ -1,3 +1,4 @@
+import { englishText } from "@/test-utils/englishCatalogue";
 import {
   type CombinedCredit,
   DiscoverSliderType,
@@ -45,7 +46,11 @@ describe("the values the spec serves as plain numbers", () => {
 
   test("name every issue type", () => {
     expect(Object.keys(IssueTypeName)).toHaveLength(4);
-    expect(IssueTypeName[IssueType.SUBTITLES]).toBe("Subtitle");
+    expect(englishText(IssueTypeName[IssueType.SUBTITLES])).toBe("Subtitle");
+    expect(englishText(IssueTypeName[IssueType.OTHER])).toBe("Other");
+    for (const key of Object.values(IssueTypeName)) {
+      expect(englishText(key)).toBeDefined();
+    }
   });
 
   test("discriminate a result by its media type", () => {

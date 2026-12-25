@@ -24,6 +24,7 @@ import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.mpvplayer.nativeplayer.MAX_PIP_ASPECT
 import expo.modules.mpvplayer.nativeplayer.PendingPictureInPictureExit
+import expo.modules.mpvplayer.playback.PlaybackLabels
 
 class PiPController(private val context: Context, private val appContext: AppContext? = null) {
 
@@ -458,11 +459,12 @@ class PiPController(private val context: Context, private val appContext: AppCon
 
     private fun buildPiPActions(): List<RemoteAction> {
         val isPlaying = playbackRate > 0
+        val playPauseLabel = if (isPlaying) PlaybackLabels.pause else PlaybackLabels.play
 
         return listOf(
             RemoteAction(
                 Icon.createWithResource(context, android.R.drawable.ic_media_rew),
-                "Rewind", "Skip backward 10 seconds",
+                PlaybackLabels.skipBack, PlaybackLabels.skipBackBy(10),
                 createPiPPendingIntent(ACTION_PIP_SKIP_BACKWARD)
             ),
             RemoteAction(
@@ -470,13 +472,12 @@ class PiPController(private val context: Context, private val appContext: AppCon
                     context,
                     if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
                 ),
-                if (isPlaying) "Pause" else "Play",
-                if (isPlaying) "Pause playback" else "Resume playback",
+                playPauseLabel, playPauseLabel,
                 createPiPPendingIntent(ACTION_PIP_PLAY_PAUSE)
             ),
             RemoteAction(
                 Icon.createWithResource(context, android.R.drawable.ic_media_ff),
-                "Fast Forward", "Skip forward 10 seconds",
+                PlaybackLabels.skipForward, PlaybackLabels.skipForwardBy(10),
                 createPiPPendingIntent(ACTION_PIP_SKIP_FORWARD)
             )
         )

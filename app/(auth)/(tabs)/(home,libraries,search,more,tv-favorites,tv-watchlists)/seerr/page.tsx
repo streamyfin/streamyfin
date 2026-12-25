@@ -294,9 +294,9 @@ const MobilePage: React.FC = () => {
         title: t("seerr.types"),
         options: Object.entries(IssueTypeName)
           .reverse()
-          .map(([key, value]) => ({
+          .map(([key, labelKey]) => ({
             type: "radio" as const,
-            label: value,
+            label: t(labelKey),
             value: key,
             selected: key === String(issueType),
             onPress: () => setIssueType(key as unknown as IssueType),
@@ -629,7 +629,7 @@ const MobilePage: React.FC = () => {
                       <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
                         <Text numberOfLines={1}>
                           {issueType
-                            ? IssueTypeName[issueType]
+                            ? t(IssueTypeName[issueType])
                             : t("seerr.select_an_issue")}
                         </Text>
                       </View>

@@ -1,4 +1,5 @@
 import type { RemoteSubtitleInfo } from "@jellyfin/sdk/lib/generated-client";
+import { t } from "i18next";
 import type { SubtitleSearchResult } from "@/hooks/useRemoteSubtitles";
 import type { NativePlayerSubtitleSearchResult } from "@/modules/mpv-player";
 
@@ -7,8 +8,8 @@ export const jellyfinToResult = (
   sub: RemoteSubtitleInfo,
 ): SubtitleSearchResult => ({
   id: sub.Id ?? "",
-  name: sub.Name ?? "Unknown",
-  providerName: sub.ProviderName ?? "Unknown",
+  name: sub.Name ?? t("common.unknown"),
+  providerName: sub.ProviderName ?? t("common.unknown"),
   format: sub.Format ?? "srt",
   language: sub.ThreeLetterISOLanguageName ?? "",
   communityRating: sub.CommunityRating ?? undefined,

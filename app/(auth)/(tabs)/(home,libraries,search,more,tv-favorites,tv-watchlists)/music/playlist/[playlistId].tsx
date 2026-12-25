@@ -241,7 +241,8 @@ export default function PlaylistDetailScreen() {
             {playlist.Name}
           </Text>
           <Text className='text-neutral-500 text-sm mt-1'>
-            {tracks?.length} tracks • {totalDuration}
+            {t("music.track_count", { count: tracks?.length ?? 0 })} •{" "}
+            {totalDuration}
           </Text>
 
           {/* Play buttons */}

@@ -24,20 +24,23 @@ export const MediaSourceSelector: React.FC<Props> = ({
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
 
-  const getDisplayName = useCallback((source: MediaSourceInfo) => {
-    const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
-    if (videoStream?.DisplayTitle) {
-      return videoStream.DisplayTitle;
-    }
+  const getDisplayName = useCallback(
+    (source: MediaSourceInfo) => {
+      const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
+      if (videoStream?.DisplayTitle) {
+        return videoStream.DisplayTitle;
+      }
 
-    // Fallback to source name
-    if (source.Name) {
-      return source.Name;
-    }
+      // Fallback to source name
+      if (source.Name) {
+        return source.Name;
+      }
 
-    // Last resort fallback
-    return `Source ${source.Id}`;
-  }, []);
+      // Last resort fallback
+      return t("item_card.source_name", { name: source.Id });
+    },
+    [t],
+  );
 
   const selectedName = useMemo(() => {
     if (!selected) return "";

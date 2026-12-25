@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { FlatList, View, type ViewProps } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -39,6 +40,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
   horizontalPadding,
   ...props
 }) => {
+  const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const posterSizes = useScaledTVPosterSizes();
   const sizes = useScaledTVSizes();
@@ -228,7 +230,8 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                     marginTop: 2,
                   }}
                 >
-                  {item.ChildCount} tracks
+                  {typeof item.ChildCount === "number" &&
+                    t("music.track_count", { count: item.ChildCount })}
                 </Text>
               )}
             </View>

@@ -4,6 +4,7 @@ import android.content.Context
 import expo.modules.mpvplayer.playback.MediaPlaybackController
 import expo.modules.mpvplayer.playback.MediaPlaybackTarget
 import expo.modules.mpvplayer.playback.NowPlayingInfo
+import expo.modules.mpvplayer.playback.PlaybackLabels
 
 /**
  * The fully native player's media session: [MediaPlaybackController] (session,
@@ -95,7 +96,7 @@ class MediaSessionController(
  */
 internal fun nowPlayingInfo(metadata: MetadataRecord?): NowPlayingInfo? = metadata?.let {
     NowPlayingInfo(
-        title = it.title ?: "Video",
+        title = it.title ?: PlaybackLabels.video,
         subtitle = it.subtitle,
         artworkUri = it.artworkUri,
         artworkHeaders = it.artworkHeaders

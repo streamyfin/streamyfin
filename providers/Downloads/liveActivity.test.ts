@@ -7,10 +7,11 @@ import { stubReactNative } from "@/test-utils/reactNative";
 
 // The Live Activity only exists on the iPhone and the iPad.
 stubReactNative({ OS: "ios", isTV: false });
+let mockDirectory: string | null = "/app-group/LiveActivity";
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     // The native side hands back a plain path, not a file:// URI.
-    getLiveActivityDirectory: () => "/app-group/LiveActivity",
+    getLiveActivityDirectory: () => mockDirectory,
   },
 }));
 
@@ -160,5 +161,40 @@ describe("the subtitle of the download Live Activity", () => {
     });
 
     expect(metadata?.subtitle).toBe("E1100");
+  });
+});
+
+// Kotlin has no translations either: its notification says what these labels say.
+describe("on Android", () => {
+  afterEach(() => {
+    stubReactNative({ OS: "ios", isTV: false });
+    mockDirectory = "/app-group/LiveActivity";
+  });
+
+  test("sends the labels of the notification, and stages no poster", async () => {
+    stubReactNative({ OS: "android", isTV: false });
+    // As the module answers there: it is no app group of iOS.
+    mockDirectory = null;
+
+    const metadata = await stage({
+      Id: "movie-1",
+      Type: "Movie",
+      Name: "Heat",
+    });
+
+    expect(metadata).toMatchObject({
+      itemId: "movie-1",
+      labels: {
+        downloading: "home.downloads.live_activity.downloading",
+        queued: "home.downloads.live_activity.queued",
+      },
+    });
+    expect(metadata?.posterFileName).toBeUndefined();
+    expect(fakeFiles.downloads()).toEqual([]);
+  });
+
+  test("sends nothing from a TV, which shows no notification", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    expect(await stage({ Id: "movie-1", Type: "Movie" })).toBeUndefined();
   });
 });

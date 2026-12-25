@@ -9,7 +9,8 @@
     "utils",
     "modules",
     "packages",
-    "constants"
+    "constants",
+    "plugins"
   ],
   "srcExtensions": [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"],
   "excludeDirs": [
@@ -42,6 +43,8 @@
     "home.suggested_episodes",
     "home.settings.music.lookahead_songs_one",
     "home.settings.music.lookahead_songs_other",
+    "music.track_count_one",
+    "music.track_count_other",
     "home.settings.search.results_one",
     "home.settings.search.results_other",
     "watchlists.item_count_one",

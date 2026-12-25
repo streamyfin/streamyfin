@@ -149,7 +149,7 @@ export default function TVIssueModal() {
               {ISSUE_TYPES.map((type, index) => (
                 <TVOptionCard
                   key={type}
-                  label={IssueTypeName[type]}
+                  label={t(IssueTypeName[type])}
                   selected={issueType === type}
                   hasTVPreferredFocus={index === 0}
                   onPress={() => setIssueType(type)}

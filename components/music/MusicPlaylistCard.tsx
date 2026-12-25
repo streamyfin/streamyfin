@@ -4,6 +4,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import React, { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
@@ -20,6 +21,7 @@ interface Props {
 const IMAGE_SIZE = 56;
 
 export const MusicPlaylistCard: React.FC<Props> = ({ playlist }) => {
+  const { t } = useTranslation();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const router = useRouter();
@@ -99,7 +101,8 @@ export const MusicPlaylistCard: React.FC<Props> = ({ playlist }) => {
           {playlist.Name}
         </Text>
         <Text numberOfLines={1} className='text-neutral-400 text-sm mt-0.5'>
-          {playlist.ChildCount} tracks
+          {typeof playlist.ChildCount === "number" &&
+            t("music.track_count", { count: playlist.ChildCount })}
         </Text>
       </View>
       {/* Download status indicator */}

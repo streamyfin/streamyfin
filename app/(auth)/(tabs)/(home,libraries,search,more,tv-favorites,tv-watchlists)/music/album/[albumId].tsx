@@ -232,7 +232,8 @@ export default function AlbumDetailScreen() {
           </Text>
           <Text className='text-neutral-500 text-sm mt-1'>
             {album.ProductionYear && `${album.ProductionYear} • `}
-            {tracks?.length} tracks • {totalDuration}
+            {t("music.track_count", { count: tracks?.length ?? 0 })} •{" "}
+            {totalDuration}
           </Text>
 
           {/* Play buttons */}

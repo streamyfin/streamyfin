@@ -9,6 +9,15 @@ export const PUSH_DEVICE_PATH = "/Streamyfin/device";
 /** The Android channel the download notifications are posted to, which _layout creates. */
 export const DOWNLOAD_NOTIFICATION_CHANNEL = "downloads";
 
+/**
+ * The Android channels the native modules post to: the progress of the downloads
+ * (`DownloadService.kt`) and the player's controls (`PlaybackService.kt`).
+ */
+export const NATIVE_NOTIFICATION_CHANNELS = {
+  downloadProgress: "download_channel",
+  playback: "streamyfin_video_playback",
+} as const;
+
 /** The plugin route a person reads and replaces their notification choices at. */
 export const MY_NOTIFICATIONS_PATH = "/Streamyfin/v1/notifications/mine";
 

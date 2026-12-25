@@ -4,6 +4,7 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
+import i18next from "i18next";
 import { useAtomValue } from "jotai";
 import React, {
   createContext,
@@ -534,8 +535,11 @@ const itemToTrack = (
   const track: Track = {
     id: item.Id || "",
     url: finalUrl,
-    title: item.Name || "Unknown",
-    artist: item.Artists?.join(", ") || item.AlbumArtist || "Unknown Artist",
+    title: item.Name || i18next.t("common.unknown"),
+    artist:
+      item.Artists?.join(", ") ||
+      item.AlbumArtist ||
+      i18next.t("music.unknown_artist"),
     album: item.Album || undefined,
     artwork:
       artwork && artworkHeaders

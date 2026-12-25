@@ -60,6 +60,7 @@ class MPVLayerRenderer(
 
         // Shown under the player's own "Playback error" title, like ExoPlayer's messages.
         internal const val LOAD_FAILED_ERROR = "mpv could not load the media"
+        internal const val START_FAILED_ERROR = "Failed to start renderer"
 
         // Property observation format types
         const val MPV_FORMAT_NONE = 0
@@ -401,7 +402,7 @@ class MPVLayerRenderer(
             onStarted()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start MPV renderer: ${e.message}")
-            delegate?.onError("Failed to start renderer: ${e.message}")
+            delegate?.onError("$START_FAILED_ERROR: ${e.message}")
             if (mpv != null) {
                 isRunning = true
                 stop()

@@ -112,3 +112,23 @@ describe("TechnicalInfoOverlay frame rate", () => {
     expect(await videoLine()).not.toContain("fps");
   });
 });
+
+// The identity `t` of the specs answers the key.
+test("names what it lists in the user's language", async () => {
+  await renderOverlay(
+    {
+      colorSpace: "bt709",
+      videoCodecs: "hvc1",
+      decoderName: "c2.hevc",
+      estimatedVfFps: 23.98,
+      audioCodec: "aac",
+      audioChannels: 2,
+    },
+    sourceWith({}),
+  );
+
+  for (const line of ["color", "codec_tag", "decoder", "output_fps"]) {
+    expect(screen.getByText(`player.technical_info.${line}`)).toBeTruthy();
+  }
+  expect(screen.getByText(/player\.technical_info\.stereo/)).toBeTruthy();
+});

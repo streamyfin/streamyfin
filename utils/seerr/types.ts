@@ -81,12 +81,12 @@ export enum IssueStatus {
   RESOLVED = 2,
 }
 
-/** What each issue type is called on screen, upstream's own wording. */
+/** The translation key of what each issue type is called on screen, in upstream's own wording. */
 export const IssueTypeName: Record<IssueType, string> = {
-  [IssueType.AUDIO]: "Audio",
-  [IssueType.VIDEO]: "Video",
-  [IssueType.SUBTITLES]: "Subtitle",
-  [IssueType.OTHER]: "Other",
+  [IssueType.AUDIO]: "common.audio",
+  [IssueType.VIDEO]: "common.video",
+  [IssueType.SUBTITLES]: "common.subtitle",
+  [IssueType.OTHER]: "seerr.issue_type_other",
 };
 
 /** `DiscoverSlider.type`: which row a slider draws. */

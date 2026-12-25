@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.playback
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -10,7 +11,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The buttons of the notification itself, which Android 12 and older show. Music got a video's:
- * Rewind and Fast forward, with no way to change track.
+ * rewind and fast forward, with no way to change track.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -42,6 +43,9 @@ class NotificationActionsTest {
         }
     }
 
+    @After
+    fun forget() = PlaybackLabels.set(emptyMap())
+
     private val app = RuntimeEnvironment.getApplication()
 
     /** The titles shown, and what pressing each one does. */
@@ -55,14 +59,26 @@ class NotificationActionsTest {
     @Test
     fun musicChangesTracks() {
         val target = Target(trackControls = true)
-        assertEquals(listOf("Previous", "Pause", "Next"), press(target))
+        assertEquals(listOf("Previous track", "Pause", "Next track"), press(target))
         assertEquals(listOf("previous", "pause", "next"), target.commands)
+    }
+
+    @Test
+    fun eachButtonSaysWhatJsSent() {
+        PlaybackLabels.set(
+            mapOf(
+                "previousTrack" to "Piste précédente", "nextTrack" to "Piste suivante", "pause" to "Mettre en pause",
+                "skipBack" to "Reculer", "skipForward" to "Avancer",
+            )
+        )
+        assertEquals(listOf("Piste précédente", "Mettre en pause", "Piste suivante"), press(Target(trackControls = true)))
+        assertEquals(listOf("Reculer", "Mettre en pause", "Avancer"), press(Target(trackControls = false)))
     }
 
     @Test
     fun aVideoKeepsItsJumps() {
         val target = Target(trackControls = false)
-        assertEquals(listOf("Rewind", "Pause", "Fast forward"), press(target))
+        assertEquals(listOf("Skip back", "Pause", "Skip forward"), press(target))
         assertEquals(listOf("seekBy -10.0", "pause", "seekBy 30.0"), target.commands)
     }
 }

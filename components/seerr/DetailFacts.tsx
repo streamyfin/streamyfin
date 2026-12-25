@@ -143,7 +143,7 @@ const DetailFacts: React.FC<
           />
           {details.keywords.some(
             (keyword) => keyword.id === ANIME_KEYWORD_ID,
-          ) && <Fact title={t("seerr.series_type")} fact='Anime' />}
+          ) && <Fact title={t("seerr.series_type")} fact={t("seerr.anime")} />}
           <Facts
             title={t("seerr.release_dates")}
             facts={filteredReleases?.map?.((r: Release, idx) => (

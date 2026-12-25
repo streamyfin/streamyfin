@@ -324,10 +324,10 @@ test("sorts an opened box set by what its movies have", async () => {
   );
   expect(labels).toEqual(
     expect.arrayContaining([
-      "Critics Rating",
-      "Date Played",
-      "Premiere Date",
-      "Runtime",
+      "library.sort_options.critics_rating",
+      "library.sort_options.date_played",
+      "library.sort_options.premiere_date",
+      "library.sort_options.runtime",
     ]),
   );
 });

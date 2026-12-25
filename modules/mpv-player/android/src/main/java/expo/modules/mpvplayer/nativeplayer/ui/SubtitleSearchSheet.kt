@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import expo.modules.mpvplayer.nativeplayer.PlayerStrings
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.SubtitleSearchResultRecord
 
@@ -184,6 +186,7 @@ fun SubtitleSearchSheet(
                             items(viewModel.subtitleSearchResults) { result ->
                                 SubtitleResultRow(
                                     result = result,
+                                    strings = viewModel.strings,
                                     enabled = enabled,
                                     isDownloading = (viewModel.downloadingResultId == result.id),
                                     onDownload = { viewModel.downloadSubtitle(result.id) }
@@ -202,6 +205,7 @@ fun SubtitleSearchSheet(
 @Composable
 private fun SubtitleResultRow(
     result: SubtitleSearchResultRecord,
+    strings: PlayerStrings,
     enabled: Boolean,
     isDownloading: Boolean,
     onDownload: () -> Unit
@@ -242,11 +246,20 @@ private fun SubtitleResultRow(
                 if (result.isHashMatch) {
                     Box(
                         modifier = Modifier
+                            // Measured last: a long translation is cut short, the badge after it stays whole.
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(4.dp))
                             .background(PlayerAccentColor.copy(alpha = 0.25f))
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        Text(text = "MATCH", color = PlayerAccentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = strings.get("hashMatch", "Hash match"),
+                            color = PlayerAccentColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -258,7 +271,13 @@ private fun SubtitleResultRow(
                             .background(Color.White.copy(alpha = 0.15f))
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        Text(text = "SDH", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        // The icon of the TV and iOS lists: the words are too long for a badge.
+                        Icon(
+                            imageVector = Icons.Filled.Hearing,
+                            contentDescription = strings.get("hearingImpaired", "SDH"),
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
                     }
                 }
             }
@@ -280,7 +299,7 @@ private fun SubtitleResultRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.Download,
-                    contentDescription = "Download Subtitle"
+                    contentDescription = strings.get("downloadSubtitle", "Download Subtitle")
                 )
             }
         }

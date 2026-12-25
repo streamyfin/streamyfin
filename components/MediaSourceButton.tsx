@@ -71,12 +71,15 @@ export const MediaSourceButton: React.FC<Props> = ({
     });
   }, [item, setSelectedOptions]);
 
-  const getMediaSourceDisplayName = useCallback((source: MediaSourceInfo) => {
-    const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
-    if (source.Name) return source.Name;
-    if (videoStream?.DisplayTitle) return videoStream.DisplayTitle;
-    return `Source ${source.Id}`;
-  }, []);
+  const getMediaSourceDisplayName = useCallback(
+    (source: MediaSourceInfo) => {
+      const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
+      if (source.Name) return source.Name;
+      if (videoStream?.DisplayTitle) return videoStream.DisplayTitle;
+      return t("item_card.source_name", { name: source.Id });
+    },
+    [t],
+  );
 
   const trackLabel = useCallback(
     (s: MediaStream) => s.DisplayTitle || `${t("common.track")} ${s.Index}`,

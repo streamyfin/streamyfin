@@ -779,7 +779,8 @@
       "now_playing": "Now playing:",
       "repeat_off": "Repeat off",
       "repeat_all": "Repeat all",
-      "repeat_one": "Repeat one"
+      "repeat_one": "Repeat one",
+      "time_left": "{{time}} left"
     },
     "downloads": {
       "downloads_title": "Downloads",
@@ -838,7 +839,9 @@
         "no_space": "There is not enough free space on this device for {{item}}.",
         "connection": "The connection to the server dropped while downloading {{item}}.",
         "other": "Something went wrong while downloading {{item}}. The app logs have the details."
-      }
+      },
+      "unknown_item": "Unknown item",
+      "notification_channel_description": "Video download progress"
     }
   },
   "common": {
@@ -871,7 +874,10 @@
     "loading": "Loading...",
     "seeAll": "See all",
     "close": "Close",
-    "something_went_wrong": "Something went wrong"
+    "something_went_wrong": "Something went wrong",
+    "unknown": "Unknown",
+    "unknown_error": "Unknown error",
+    "track_number": "Track {{number}}"
   },
   "search": {
     "search": "Search...",
@@ -967,6 +973,33 @@
       "reset": "Reset",
       "asc": "Ascending",
       "desc": "Descending"
+    },
+    "sort_options": {
+      "default": "Default",
+      "community_rating": "Community rating",
+      "critics_rating": "Critics rating",
+      "date_played": "Date played",
+      "play_count": "Play count",
+      "production_year": "Production year",
+      "runtime": "Runtime",
+      "official_rating": "Official rating",
+      "premiere_date": "Premiere date",
+      "start_date": "Start date",
+      "air_time": "Air time",
+      "studio": "Studio",
+      "index_number": "Index number",
+      "random": "Random",
+      "date_episode_added": "Date episode added",
+      "date_show_added": "Date show added",
+      "date_playlist_updated": "Date playlist updated"
+    },
+    "filter_options": {
+      "favorite_or_liked": "Is favorite or liked",
+      "unplayed": "Is unplayed",
+      "played": "Is played",
+      "favorite": "Is favorite",
+      "resumable": "Is resumable",
+      "watchlist": "Watchlist"
     }
   },
   "upcoming": {
@@ -1028,12 +1061,32 @@
       "stream_bitrate": "Bitrate",
       "resolution": "Resolution",
       "transcode_reasons": "Transcode reasons",
-      "loading": "Loading..."
+      "loading": "Loading...",
+      "direct": "Direct",
+      "direct_play": "Direct play",
+      "direct_stream": "Direct stream",
+      "mono": "Mono",
+      "stereo": "Stereo",
+      "color": "Color: {{value}}",
+      "codec_tag": "Codec tag: {{value}}",
+      "decoder": "Decoder: {{value}}",
+      "output_fps": "Output FPS: {{fps}}",
+      "output_fps_container": "Output FPS: {{fps}} (container {{containerFps}})",
+      "render_fps": "Render FPS",
+      "video_bitrate": "Video bitrate",
+      "audio_bitrate": "Audio bitrate",
+      "decoder_label": "Decoder",
+      "decoder_type": "Decoding",
+      "buffer_label": "Buffer",
+      "dropped_frames_label": "Dropped frames",
+      "primaries": "Primaries",
+      "gamma": "Gamma"
     },
     "mpv_player_title": "MPV player",
     "aspect_ratio": "Aspect ratio",
     "aspect_ratio_original": "Original",
     "hash_match": "Hash match",
+    "ai_translated": "AI",
     "still_watching": "Are you still watching?",
     "error": "Error",
     "failed_to_get_stream_url": "Failed to get the stream URL",
@@ -1109,7 +1162,39 @@
     "segment_skipped_outro": "Credits skipped",
     "segment_skipped_recap": "Recap skipped",
     "segment_skipped_commercial": "Commercial skipped",
-    "segment_skipped_preview": "Preview skipped"
+    "segment_skipped_preview": "Preview skipped",
+    "transcode_reasons": {
+      "ContainerNotSupported": "Container not supported",
+      "VideoCodecNotSupported": "Video codec not supported",
+      "AudioCodecNotSupported": "Audio codec not supported",
+      "SubtitleCodecNotSupported": "Subtitle codec not supported",
+      "AudioIsExternal": "Audio is external",
+      "SecondaryAudioNotSupported": "Secondary audio not supported",
+      "VideoProfileNotSupported": "Video profile not supported",
+      "VideoLevelNotSupported": "Video level not supported",
+      "VideoResolutionNotSupported": "Resolution not supported",
+      "VideoBitDepthNotSupported": "Bit depth not supported",
+      "VideoFramerateNotSupported": "Framerate not supported",
+      "RefFramesNotSupported": "Ref frames not supported",
+      "AnamorphicVideoNotSupported": "Anamorphic video not supported",
+      "InterlacedVideoNotSupported": "Interlaced video not supported",
+      "AudioChannelsNotSupported": "Audio channels not supported",
+      "AudioProfileNotSupported": "Audio profile not supported",
+      "AudioSampleRateNotSupported": "Sample rate not supported",
+      "AudioBitDepthNotSupported": "Audio bit depth not supported",
+      "ContainerBitrateExceedsLimit": "Bitrate exceeds limit",
+      "VideoBitrateNotSupported": "Video bitrate not supported",
+      "AudioBitrateNotSupported": "Audio bitrate not supported",
+      "UnknownVideoStreamInfo": "Unknown video stream",
+      "UnknownAudioStreamInfo": "Unknown audio stream",
+      "DirectPlayError": "Direct play error",
+      "VideoRangeTypeNotSupported": "HDR not supported",
+      "VideoCodecTagNotSupported": "Video codec tag not supported",
+      "StreamCountExceedsLimit": "Stream count exceeds limit",
+      "VideoRotationNotSupported": "Video rotation not supported"
+    },
+    "playback_channel_name": "Video playback",
+    "playback_channel_description": "Controls for the video that is playing"
   },
   "chapters": {
     "title": "Chapters",
@@ -1151,7 +1236,6 @@
     },
     "show_more": "Show more",
     "show_less": "Show less",
-    "left": "left",
     "cast": "Cast",
     "credits": {
       "Director_one": "Director",
@@ -1212,7 +1296,8 @@
     "resume_playback": "Resume playback",
     "resume_playback_description": "Do you want to continue where you left off or start from the beginning?",
     "play_from_start": "Play from start",
-    "continue_from": "Continue from {{time}}"
+    "continue_from": "Continue from {{time}}",
+    "source_name": "Source {{name}}"
   },
   "live_tv": {
     "title": "Live TV",
@@ -1235,7 +1320,9 @@
       "recordings": "Recordings",
       "schedule": "Schedule",
       "series": "Series"
-    }
+    },
+    "page": "Page {{page}}",
+    "channel_number": "Ch. {{number}}"
   },
   "seerr": {
     "awaited": {
@@ -1353,7 +1440,9 @@
       "required_season_requests_one": "You need to have at least {{count}} season request remaining in order to submit a request for this series.",
       "required_season_requests_other": "You need to have at least {{count}} season requests remaining in order to submit a request for this series.",
       "required_season_requests": "You need to have at least {{count}} season requests remaining in order to submit a request for this series."
-    }
+    },
+    "issue_type_other": "Other",
+    "anime": "Anime"
   },
   "awards": {
     "won_oscar": "Won {{count}} Oscar",
@@ -1374,7 +1463,11 @@
     "cast_not_connected": "Not connected",
     "playback_position": "Playback position",
     "toggle_orientation": "Toggle screen orientation",
-    "toggle_orientation_hint": "Toggles the screen orientation between portrait and landscape"
+    "toggle_orientation_hint": "Toggles the screen orientation between portrait and landscape",
+    "brightness": "Brightness",
+    "scrub_preview": "Scrub preview",
+    "download_subtitle": "Download subtitle",
+    "hearing_impaired": "For the deaf and hard of hearing"
   },
   "cast": {
     "output": {
@@ -1439,6 +1532,7 @@
     "playing_from_queue": "Playing from queue",
     "up_next": "Up next",
     "next_track": "Next track",
+    "previous_track": "Previous track",
     "now_playing": "Now playing",
     "missing_library_id": "Missing music library id.",
     "tabs": {
@@ -1504,7 +1598,15 @@
       "title": "Sort by",
       "alphabetical": "Alphabetical",
       "date_created": "Date created"
-    }
+    },
+    "track_count_one": "{{count}} track",
+    "track_count_other": "{{count}} tracks",
+    "queue_count": "Queue ({{count}})",
+    "unknown_artist": "Unknown artist",
+    "failed_to_load": "Failed to load music: {{error}}",
+    "failed_to_load_artists": "Failed to load artists: {{error}}",
+    "failed_to_load_playlists": "Failed to load playlists: {{error}}",
+    "track_count": "{{count}} tracks"
   },
   "audiobooks": {
     "title": "Audiobooks",
@@ -1823,5 +1925,44 @@
     "play_now": "Play now",
     "refresh_group": "Refresh group",
     "close": "Close"
+  },
+  "languages": {
+    "eng": "English",
+    "spa": "Spanish",
+    "fre": "French",
+    "ger": "German",
+    "ita": "Italian",
+    "por": "Portuguese",
+    "rus": "Russian",
+    "jpn": "Japanese",
+    "kor": "Korean",
+    "chi": "Chinese",
+    "ara": "Arabic",
+    "pol": "Polish",
+    "dut": "Dutch",
+    "swe": "Swedish",
+    "nor": "Norwegian",
+    "dan": "Danish",
+    "fin": "Finnish",
+    "tur": "Turkish",
+    "cze": "Czech",
+    "gre": "Greek",
+    "heb": "Hebrew",
+    "hun": "Hungarian",
+    "rom": "Romanian",
+    "tha": "Thai",
+    "vie": "Vietnamese",
+    "ind": "Indonesian",
+    "may": "Malay",
+    "bul": "Bulgarian",
+    "hrv": "Croatian",
+    "slo": "Slovak",
+    "slv": "Slovenian",
+    "ukr": "Ukrainian"
+  },
+  "permissions": {
+    "camera": "Allow Streamyfin to access the camera to scan QR codes for TV login.",
+    "local_network": "The app needs access to your local network to connect to your Jellyfin server.",
+    "location": "Streamyfin uses your location to detect your home WiFi network for automatic local server switching."
   }
 }

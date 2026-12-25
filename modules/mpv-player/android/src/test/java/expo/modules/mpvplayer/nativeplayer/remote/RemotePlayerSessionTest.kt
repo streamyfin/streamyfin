@@ -878,7 +878,7 @@ class RemotePlayerSessionTest {
         // Compose does not always ask for under Robolectric after other suites. The wait covers the tint's fade.
         shadowOf(getMainLooper()).idleFor(Duration.ofMillis(PlayerConstants.REMOTE_TINT_FADE_MS.toLong()))
 
-        val inactive = listOf("Seek Backward", "Play", "Seek Forward", "Playback position", "Audio", "Subtitles")
+        val inactive = listOf("Skip Back", "Play", "Skip Forward", "Playback position", "Audio", "Subtitles")
         val nodes = semanticsNodes().filter { it.label() in inactive }
         assertEquals(inactive.sorted(), nodes.mapNotNull { it.label() }.sorted())
         val saidEnabled = nodes.filterNot { it.config.contains(SemanticsProperties.Disabled) }.mapNotNull { it.label() }

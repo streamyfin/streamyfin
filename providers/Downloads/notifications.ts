@@ -15,7 +15,7 @@ export function getNotificationContent(
   t: TFunction,
   failure?: DownloadFailureReason,
 ): { title: string; body: string } {
-  const name = getNotificationItemName(item);
+  const name = getNotificationItemName(item, t);
 
   if (failure) {
     return {
@@ -39,7 +39,7 @@ export function getNotificationContent(
 }
 
 /** An episode with its number and series, a movie with its year. */
-function getNotificationItemName(item: BaseItemDto): string {
+function getNotificationItemName(item: BaseItemDto, t: TFunction): string {
   if (item.Type === "Episode") {
     const code = episodeCode(item, "", 2);
     return `${item.Name}${code && ` - [${code}]`} (${item.SeriesName})`;
@@ -50,7 +50,7 @@ function getNotificationItemName(item: BaseItemDto): string {
     return `${item.Name}${year}`;
   }
 
-  return item.Name || "Unknown item";
+  return item.Name || t("home.downloads.unknown_item");
 }
 
 /**

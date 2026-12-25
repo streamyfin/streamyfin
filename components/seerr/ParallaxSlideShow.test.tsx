@@ -71,3 +71,8 @@ test.each([
     expected,
   );
 });
+
+test("says in the user's language that nothing was found", async () => {
+  await render(slideShow());
+  expect(screen.getByText("common.no_results")).toBeTruthy();
+});

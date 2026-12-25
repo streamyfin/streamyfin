@@ -32,6 +32,7 @@ import {
   filterOwnerAtom,
   genreFilterAtom,
   officialRatingFilterAtom,
+  optionLabel,
   SortByOption,
   SortOrderOption,
   sortByAtom,
@@ -326,9 +327,7 @@ const page: React.FC = () => {
                 set={setSortBy}
                 values={activeSortByValues}
                 title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
+                renderItemLabel={(item) => optionLabel(sortOptions, item, t)}
               />
             ),
           },
@@ -344,7 +343,7 @@ const page: React.FC = () => {
                 values={sortOrder}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
+                  optionLabel(sortOrderOptions, item, t)
                 }
               />
             ),
@@ -369,6 +368,7 @@ const page: React.FC = () => {
       activeSortByValues,
       sortOrder,
       setSortOrder,
+      t,
     ],
   );
 
