@@ -1,5 +1,6 @@
 import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import React, { useCallback, useId, useImperativeHandle, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Pressable,
   type StyleProp,
@@ -24,6 +25,8 @@ interface PinInputProps
    * does not move with the keyboard; anywhere else that input throws.
    */
   inBottomSheet?: boolean;
+  /** Screen readers say how many digits are in, never which. */
+  secret?: boolean;
 }
 
 export interface PinInputRef {
@@ -46,8 +49,10 @@ const PinInputComponent = React.forwardRef<PinInputRef, PinInputProps>(
       style,
       autoFocus,
       inBottomSheet = true,
+      secret = false,
       ...rest
     } = props;
+    const { t } = useTranslation();
     const Input = inBottomSheet ? BottomSheetTextInput : TextInput;
 
     const inputRef = useRef<any>(null);
@@ -90,7 +95,14 @@ const PinInputComponent = React.forwardRef<PinInputRef, PinInputProps>(
         {/* A press of its own, so a tap that opens the keyboard does not
             also reach an area that closes it. */}
         <Pressable
-          accessible={false}
+          // As one element the label stands in for the digits in the cells.
+          accessible={secret}
+          accessibilityRole={secret ? "button" : undefined}
+          accessibilityLabel={
+            secret
+              ? t("pin.digits_entered", { count: value.length, total: length })
+              : undefined
+          }
           style={styles.cells}
           onPress={handlePress}
         >

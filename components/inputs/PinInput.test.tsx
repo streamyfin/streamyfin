@@ -45,4 +45,12 @@ describe("PinInput", () => {
     await fireEvent.press(screen.getByText("1"));
     expect(around).not.toHaveBeenCalled();
   });
+
+  test("tells screen readers how many digits a secret has, not which", async () => {
+    await render(<PinInput value='12' onChangeText={() => {}} secret />);
+
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      "pin.digits_entered",
+    );
+  });
 });

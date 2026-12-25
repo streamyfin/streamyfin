@@ -183,6 +183,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
                   value={pinCode}
                   onChangeText={setPinCode}
                   length={4}
+                  secret
                   style={{ paddingHorizontal: 16 }}
                   autoFocus
                 />

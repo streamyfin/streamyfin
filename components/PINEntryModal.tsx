@@ -201,6 +201,7 @@ export const PINEntryModal: React.FC<PINEntryModalProps> = ({
               value={pinCode}
               onChangeText={handlePinChange}
               length={4}
+              secret
               style={{ paddingHorizontal: 16 }}
               autoFocus
             />
