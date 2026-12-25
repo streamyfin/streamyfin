@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, View, type ViewProps } from "react-native";
 import { APP_LANGUAGES } from "@/i18n";
 import { useSettings } from "@/utils/atoms/settings";
+import { textCollator } from "@/utils/collation";
 import { Text } from "../common/Text";
 import { ListGroup } from "../list/ListGroup";
 import { ListItem } from "../list/ListItem";
@@ -14,9 +15,14 @@ interface Props extends ViewProps {}
 export const AppLanguageSelector: React.FC<Props> = () => {
   const isTv = Platform.isTV;
   const { settings, updateSettings } = useSettings();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const optionGroups = useMemo(() => {
+    // Each language by its own name, in the order of the app's language.
+    const collator = textCollator(i18n.language);
+    const languages = [...APP_LANGUAGES].sort((a, b) =>
+      collator.compare(a.label, b.label),
+    );
     const options = [
       {
         type: "radio" as const,
@@ -25,7 +31,7 @@ export const AppLanguageSelector: React.FC<Props> = () => {
         selected: !settings?.preferedLanguage,
         onPress: () => updateSettings({ preferedLanguage: undefined }),
       },
-      ...APP_LANGUAGES.map((lang) => ({
+      ...languages.map((lang) => ({
         type: "radio" as const,
         label: lang.label,
         value: lang.value,
@@ -39,7 +45,7 @@ export const AppLanguageSelector: React.FC<Props> = () => {
         options,
       },
     ];
-  }, [settings?.preferedLanguage, t, updateSettings]);
+  }, [settings?.preferedLanguage, t, i18n.language, updateSettings]);
 
   if (isTv) return null;
   if (!settings) return null;

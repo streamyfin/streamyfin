@@ -114,6 +114,17 @@ describe("tab routes", () => {
     }
   });
 
+  // The library page exists in the Library tab only: a video playlist opened
+  // there from Search switched tabs, and back landed on the library list.
+  test("a video playlist opens in the tab it was opened from", () => {
+    for (const tab of ["(home)", "(libraries)", "(search)", "(more)"]) {
+      expect(landing("/playlist/1", IN(tab))).toEqual({
+        tab,
+        screen: "playlist/[libraryId]",
+      });
+    }
+  });
+
   test("a watchlist and its sheets open over the tab that asked for them", () => {
     expect(landing("/watchlists/7", IN("(home)"))).toEqual({
       tab: "(home)",

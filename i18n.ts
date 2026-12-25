@@ -3,6 +3,8 @@ import { initReactI18next } from "react-i18next";
 import { deviceAppLanguage } from "./utils/deviceLanguage";
 import { readStoredAppLanguage } from "./utils/storedSettings";
 
+// Not sorted here: the language pickers show it in the order of the app's
+// language, and the plugin's settings generator reads this list as written.
 const _APP_LANGUAGES = [
   { label: "Catalan", value: "ca" },
   { label: "Čeština", value: "cs" },
@@ -38,7 +40,7 @@ const _APP_LANGUAGES = [
   { label: "简体中文", value: "zh-CN" },
   { label: "繁體中文", value: "zh-TW" },
   { label: "Tiếng Việt", value: "vi" },
-].sort((a, b) => a.label.localeCompare(b.label));
+];
 
 export const APP_LANGUAGES = _APP_LANGUAGES;
 
@@ -54,7 +56,7 @@ const CATALOGUES: Record<string, () => object> = {
   el: () => require("./translations/el-GR.json"),
   en: () => require("./translations/en.json"),
   es: () => require("./translations/es-ES.json"),
-  eo: () => require("./translations/eo.json"),
+  eo: () => require("./translations/eo-UY.json"),
   fr: () => require("./translations/fr-FR.json"),
   he: () => require("./translations/he-IL.json"),
   hu: () => require("./translations/hu-HU.json"),
@@ -68,12 +70,12 @@ const CATALOGUES: Record<string, () => object> = {
   "pt-BR": () => require("./translations/pt-BR.json"),
   ro: () => require("./translations/ro-RO.json"),
   sv: () => require("./translations/sv-SE.json"),
-  // Crowdin ships a single Norwegian catalogue (Bokmål); nn keeps its own file.
+  // no-NO is Bokmål, which nb and no share. Nynorsk is nn-NO.
   nb: () => require("./translations/no-NO.json"),
   no: () => require("./translations/no-NO.json"),
-  nn: () => require("./translations/nn.json"),
+  nn: () => require("./translations/nn-NO.json"),
   fi: () => require("./translations/fi-FI.json"),
-  sq: () => require("./translations/sq.json"),
+  sq: () => require("./translations/sq-AL.json"),
   ru: () => require("./translations/ru-RU.json"),
   th: () => require("./translations/th-TH.json"),
   tr: () => require("./translations/tr-TR.json"),

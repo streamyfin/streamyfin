@@ -29,6 +29,10 @@ interface StoreCache {
 
 /** The whole store, read once: MMKV is synchronous, but parsing on every render is not free. */
 let cache: StoreCache | null = null;
+let version = 0;
+
+/** Changes whenever what the store holds may have, for a reader that keeps what it built. */
+export const storeVersion = (): number => version;
 
 function parse(key: string): unknown {
   const stored = storage.getString(key);
@@ -128,6 +132,7 @@ function put<T extends { id: string }>(entries: Entries<T>, entry: T): void {
   }
   storage.set(`${prefix}${entry.id}`, JSON.stringify(entry));
   byId.set(entry.id, entry);
+  version++;
 }
 
 function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
@@ -137,7 +142,15 @@ function remove<T>({ ids, prefix, byId }: Entries<T>, id: string): void {
     throw new Error(`The storage could not remove ${key}`);
   }
   byId.delete(id);
-  if (ids.delete(id)) writeIndex();
+  version++;
+  if (!ids.delete(id)) return;
+  try {
+    writeIndex();
+  } catch (error) {
+    // The entry is gone, and an id that stands for nothing is dropped on load. Thrown, this would
+    // stop the caller before it deletes the files of what it can no longer find.
+    writeErrorLog("Could not take a removed entry off the index", error);
+  }
 }
 
 /**
@@ -168,6 +181,15 @@ export function getRequest(id: string): DownloadRequest | undefined {
   return loaded().requests.byId.get(id);
 }
 
+/**
+ * Whether the storage holds this request, even one that cannot be read. To delete what nothing
+ * wants, ask this and not {@link getRequest}, which cannot tell the two apart.
+ */
+export function isRequestSaved(id: string): boolean {
+  const { byId, prefix } = loaded().requests;
+  return byId.has(id) || storage.contains(`${prefix}${id}`);
+}
+
 export function listRequests(): DownloadRequest[] {
   return [...loaded().requests.byId.values()];
 }
@@ -179,4 +201,5 @@ export function deleteRequest(id: string): void {
 /** Drops what is in memory, so a spec reads the storage again as a new launch would. */
 export function resetStoreCache(): void {
   cache = null;
+  version++;
 }

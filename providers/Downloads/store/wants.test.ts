@@ -1,3 +1,4 @@
+import { DOWNLOAD_REQUEST_KEY_PREFIX } from "@/constants/Downloads";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
 import {
@@ -178,4 +179,36 @@ it("finds nothing unwanted while a request wants every title", () => {
   putRecord(record("t1"));
   attachRequest(request("album", "A"), ["t1"]);
   expect(listUnwantedRecords()).toEqual([]);
+});
+
+// Not being able to read who wants a title is no proof that nobody does.
+describe("a saved request that cannot be read", () => {
+  const damageRequest = (id: string) => {
+    storage.set(`${DOWNLOAD_REQUEST_KEY_PREFIX}${id}`, "{");
+    resetStoreCache();
+  };
+
+  beforeEach(() => {
+    for (const id of ["t1", "t2"]) putRecord(record(id));
+    attachRequest(request("playlist", "P"), ["t1", "t2"]);
+  });
+
+  it("still wants its titles", () => {
+    attachRequest(request("album", "A"), ["t1"]);
+    damageRequest("playlist:P");
+    expect(listUnwantedRecords()).toEqual([]);
+    expect(detachRequest("album:A")).toEqual([]);
+  });
+
+  it("keeps its titles when it is saved again with one more", () => {
+    putRecord(record("t3"));
+    damageRequest("playlist:P");
+    attachRequest(request("playlist", "P"), ["t3"]);
+    expect(ids(detachRequest("playlist:P"))).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("lets its titles go once it is dropped", () => {
+    damageRequest("playlist:P");
+    expect(ids(detachRequest("playlist:P"))).toEqual(["t1", "t2"]);
+  });
 });

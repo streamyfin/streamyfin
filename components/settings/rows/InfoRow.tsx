@@ -1,0 +1,27 @@
+import { StyleSheet } from "react-native";
+import { RowFrame, RowText } from "./RowFrame";
+
+/** A row that only says something: a title, and its value on the right. */
+export const InfoRow = ({
+  id,
+  title,
+  value,
+}: {
+  readonly id: string;
+  readonly title: string;
+  readonly value: string;
+}) => (
+  <RowFrame
+    testID={`setting-row-${id}`}
+    title={title}
+    dimmed={false}
+    accessible
+    accessibilityLabel={title}
+    accessibilityValue={{ text: value }}
+    accessory={<RowText style={styles.value}>{value}</RowText>}
+  />
+);
+
+const styles = StyleSheet.create({
+  value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },
+});
