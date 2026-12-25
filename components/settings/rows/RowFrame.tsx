@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import {
   type AccessibilityProps,
   Pressable,
@@ -58,6 +58,21 @@ export interface RowNotice {
   readonly locked: boolean;
 }
 
+/** Where a row drawn away from its page lives, a result of the search, and the way there. */
+export interface RowPlace {
+  readonly name: string;
+  readonly openLabel: string;
+  readonly open: () => void;
+}
+
+/**
+ * Given to a row of the search: its title then opens its page, and the rest of
+ * the row sets it, as on its page.
+ */
+export const RowPlaceContext = createContext<RowPlace | null>(null);
+
+const OPEN_PAGE_ACTION = "open-page";
+
 interface RowFrameProps
   extends AccessibilityProps,
     Pick<ViewProps, "onAccessibilityAction"> {
@@ -84,7 +99,8 @@ interface RowFrameProps
 /**
  * One row of a settings group: the title, its description and notice on the
  * left, the control on the right, or under the title once the system text is
- * large. A row that acts as a whole is one element to screen readers.
+ * large. A row that acts as a whole is one element to screen readers, so among
+ * the results of the search it offers its page as an action.
  */
 export const RowFrame = ({
   testID,
@@ -99,14 +115,30 @@ export const RowFrame = ({
   disabled,
   titleStyle,
   leading,
-  ...accessibility
+  ...given
 }: RowFrameProps) => {
   const { fontScale } = useWindowDimensions();
+  const place = useContext(RowPlaceContext);
+  const oneElement = onPress !== undefined || given.accessible === true;
+  const accessibility: typeof given =
+    place && oneElement
+      ? {
+          ...given,
+          accessibilityActions: [
+            ...(given.accessibilityActions ?? []),
+            { name: OPEN_PAGE_ACTION, label: place.openLabel },
+          ],
+          onAccessibilityAction: (event) =>
+            event.nativeEvent.actionName === OPEN_PAGE_ACTION
+              ? place.open()
+              : given.onAccessibilityAction?.(event),
+        }
+      : given;
   const stacked =
     stackAccessory || fontScale >= SETTINGS_ROW_STACKS_FROM_FONT_SCALE;
 
-  const text = (
-    <View style={stacked && !leading ? styles.textStacked : styles.text}>
+  const words = (
+    <>
       <RowText style={[styles.title, titleStyle, dimmed && styles.dimmed]}>
         {title}
       </RowText>
@@ -115,9 +147,29 @@ export const RowFrame = ({
           {description}
         </RowText>
       ) : null}
+      {place ? <RowText style={styles.place}>{place.name}</RowText> : null}
       {/* Full strength even on a greyed row: it says why. */}
       {notice ? <LockNotice {...notice} /> : null}
-    </View>
+    </>
+  );
+  const textStyle = stacked && !leading ? styles.textStacked : styles.text;
+  const text = place ? (
+    <Pressable
+      testID={`${testID}-open`}
+      onPress={place.open}
+      style={textStyle}
+      accessible={!oneElement}
+      accessibilityRole='link'
+      // One element, which hides its texts: it says them all.
+      accessibilityLabel={[title, description, place.name, notice?.text]
+        .filter(Boolean)
+        .join(", ")}
+      accessibilityHint={place.openLabel}
+    >
+      {words}
+    </Pressable>
+  ) : (
+    <View style={textStyle}>{words}</View>
   );
   const body = (
     <View style={[styles.row, stacked && styles.stacked]}>
@@ -186,6 +238,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 16 },
   description: { fontSize: 12, marginTop: 2, color: "#9899A1" },
+  place: { fontSize: 12, marginTop: 2, color: "#C9A3FF" },
   notice: {
     flexDirection: "row",
     alignItems: "center",

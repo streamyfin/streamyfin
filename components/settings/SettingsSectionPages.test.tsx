@@ -913,6 +913,7 @@ describe("the integrations page", () => {
     afterEach(async () => {
       // No probe may outlive its test: each holds a timer.
       await answer("");
+      jest.useRealTimers();
       mockProbe.mockImplementation(async (url) => ({
         status: url.startsWith("https://") ? "ok" : "unreachable",
       }));
@@ -931,17 +932,20 @@ describe("the integrations page", () => {
 
     // The Search tab stays mounted under the settings, and its queries do not
     // name the address: asked again too early, they read the old one for good.
-    it("keeps the address when the page is left before the answer, and asks again with it", async () => {
+    const SearchTab = () => {
       const { useSettings } =
         require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-      const SearchTab = () => {
-        const { settings } = useSettings();
-        const { data } = useQuery({
-          queryKey: ["search", "movies"],
-          queryFn: async () => `asked ${settings[KEY]}`,
-        });
-        return <Text>{data}</Text>;
-      };
+      const { settings } = useSettings();
+      const { data } = useQuery({
+        queryKey: ["search", "movies"],
+        queryFn: async () => `asked ${settings[KEY] || "Jellyfin"}`,
+      });
+      return <Text>{data}</Text>;
+    };
+    // The clock is held: the readers are asked again a moment after the write,
+    // which a slow machine could reach before act has rendered it.
+    const renderOverSearch = async () => {
+      jest.useFakeTimers();
       const Page = connections.IntegrationsSettingsPage;
       await render(
         <>
@@ -951,6 +955,10 @@ describe("the integrations page", () => {
         { wrapper: QueryWrapper },
       );
       await screen.findByText(`asked ${OLD}`);
+    };
+
+    it("keeps the address when the page is left before the answer, and asks again with it", async () => {
+      await renderOverSearch();
       await typeInto(KEY, "stats.example.com");
       await screen.rerender(<SearchTab />);
 
@@ -958,6 +966,16 @@ describe("the integrations page", () => {
 
       expect(stored()[KEY]).toBe(STATS);
       expect(await screen.findByText(`asked ${STATS}`)).toBeTruthy();
+    });
+
+    // The cross of the settings' search takes the row away before its field is left.
+    it("asks again without the address when its row goes with the field emptied", async () => {
+      await renderOverSearch();
+      await fireEvent.changeText(field(), "");
+      await screen.rerender(<SearchTab />);
+
+      expect(stored()[KEY]).toBe("");
+      expect(await screen.findByText("asked Jellyfin")).toBeTruthy();
     });
 
     it("leaves Streamystats off when it is turned off meanwhile", async () => {

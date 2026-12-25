@@ -12,7 +12,7 @@ import { CastReceiverSettings } from "./CastReceiverSettings";
 import { RemotePlaybackQualitySettings } from "./RemotePlaybackQualitySettings";
 import { ActionRow } from "./rows/ActionRow";
 import { InfoRow } from "./rows/InfoRow";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage, useIsOwnScreen } from "./SettingsPage";
 import { SubtitlePreview } from "./SubtitlePreview";
 import {
   bitrateChoices,
@@ -76,7 +76,7 @@ export const QualitySettingsPage = () => {
 
 export const AudioSubtitlesSettingsPage = () => {
   // The OpenSubtitles key is typed here: leaving the page puts the keyboard away.
-  useDismissKeyboardOnLeave();
+  useDismissKeyboardOnLeave(useIsOwnScreen());
   const { t } = useTranslation();
   const sources = useMemo(
     () => ({

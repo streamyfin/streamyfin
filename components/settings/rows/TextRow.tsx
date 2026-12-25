@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type KeyboardTypeOptions, StyleSheet, TextInput } from "react-native";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame } from "./RowFrame";
@@ -37,6 +37,13 @@ export const TextRow = ({
     setDraft(null);
     if (draft !== (value ?? "")) onChange(draft);
   };
+  // Taken off the screen while typed in, it gets no end of editing: the cross
+  // of the settings' search clears its results without leaving the field.
+  const latestCommit = useRef(commit);
+  useLayoutEffect(() => {
+    latestCommit.current = commit;
+  });
+  useEffect(() => () => latestCommit.current(), []);
 
   return (
     <RowFrame

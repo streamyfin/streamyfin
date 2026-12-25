@@ -25,7 +25,7 @@ import { InfoRow } from "./rows/InfoRow";
 import { RowSeparator } from "./rows/SettingsGroup";
 import { TextRow, type TextRowProps } from "./rows/TextRow";
 import { SeerrSettings } from "./Seerr";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage, useIsOwnScreen } from "./SettingsPage";
 
 /** The address the server was added with, and the one the app reaches it at now. */
 const CurrentServer = () => {
@@ -129,6 +129,19 @@ const IntegrationUrlField = ({
     };
   }, []);
 
+  const writeAddress = (address: string) => {
+    onChange(address);
+    // The page asks its readers again itself, while it is there.
+    if (!left.current) return;
+    // Once the screens still mounted have rendered with the address: a query
+    // asked again before that reads the one its last render held.
+    setTimeout(() => {
+      for (const family of URLS[integration].readers) {
+        queryClient.invalidateQueries({ queryKey: [family] });
+      }
+    }, 0);
+  };
+
   const write = async (typed: string) => {
     const save = Symbol(integration);
     lastSave[integration] = save;
@@ -136,7 +149,7 @@ const IntegrationUrlField = ({
     if (!raw) {
       resolver.reset();
       setResolving(null);
-      onChange("");
+      writeAddress("");
       return;
     }
     // Read from the store, not this render: the page can be gone at the answer.
@@ -156,16 +169,7 @@ const IntegrationUrlField = ({
       resolver.reset();
       return;
     }
-    onChange(result.ok ? result.url : raw.replace(/\/$/, ""));
-    // The page asks its readers again itself, while it is there.
-    if (!left.current) return;
-    // Once the screens still mounted have rendered with the address: a query
-    // asked again before that reads the one its last render held.
-    setTimeout(() => {
-      for (const family of URLS[integration].readers) {
-        queryClient.invalidateQueries({ queryKey: [family] });
-      }
-    }, 0);
+    writeAddress(result.ok ? result.url : raw.replace(/\/$/, ""));
   };
 
   return (
@@ -283,7 +287,7 @@ export const IntegrationsSettingsPage = ({
   readonly firstGroup?: string;
 }) => {
   // Addresses, a key and a password are typed here.
-  useDismissKeyboardOnLeave();
+  useDismissKeyboardOnLeave(useIsOwnScreen());
   const { t } = useTranslation();
   const { settings } = useSettings();
   useAskAgainWhenChanged("search", [
