@@ -20,6 +20,7 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import { tvConfirmAtom } from "@/utils/atoms/tvConfirm";
 import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import {
   type CustomHeader,
@@ -158,9 +159,10 @@ afterEach(() => {
 
 const stored = (): Partial<Settings> =>
   JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+/** The rows of the layout: the reset under them is TVSettingsReset.test.tsx's. */
 const rows = () =>
   screen
-    .queryAllByTestId(/^setting-row-/)
+    .queryAllByTestId(/^setting-row-(?!reset-page$)/)
     .map((node) => node.props.testID.replace("setting-row-", ""));
 const row = (id: LayoutRow) => within(screen.getByTestId(`setting-row-${id}`));
 const control = (id: LayoutRow) => screen.getByTestId(`setting-${id}`);
@@ -571,10 +573,11 @@ describe("storage and cache", () => {
     alert.mockReset();
     mockClearAll.mockReset();
     store.set(cacheVersionAtom, 0);
+    store.set(tvConfirmAtom, null);
     disk.availableDiskSpace = 40e9;
   });
-  const confirm = () =>
-    act(async () => alert.mock.calls[0][2]?.at(-1)?.onPress?.());
+  /** The yes of the page the last press opened. */
+  const confirm = () => act(async () => store.get(tvConfirmAtom)?.onConfirm());
 
   it("says what the TV's storage has left", async () => {
     await open();

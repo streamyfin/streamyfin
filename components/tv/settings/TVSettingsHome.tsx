@@ -19,7 +19,10 @@ import {
   settingRowKey,
 } from "@/utils/settings/layout";
 import { shownGroups } from "@/utils/settings/pages";
-import { tvSettingsPageRoute } from "@/utils/settings/routes";
+import {
+  TV_SETTINGS_SEARCH_ROUTE,
+  tvSettingsPageRoute,
+} from "@/utils/settings/routes";
 import {
   platformFamilyOf,
   type RowContext,
@@ -28,6 +31,7 @@ import {
 import { armPressedOpener } from "@/utils/tvModalOpener";
 import { TVGroupHeader } from "./rows/TVGroupHeader";
 import { TVLinkRow } from "./rows/TVLinkRow";
+import { TVResetAllRow } from "./TVResetRows";
 import { TVSettingsSplit } from "./TVSettingsPanel";
 import { useTVRowsList } from "./useTVRowsList";
 
@@ -103,6 +107,16 @@ export const TVSettingsHome = () => {
       {isFocused && <ProfileReader />}
       <ScrollView {...rowsList}>
         {link(SETTINGS_LAYOUT.account, user?.Name ?? undefined)}
+        {/* Under the account, where the phone has its field. */}
+        <TVLinkRow
+          id='search'
+          title={t("tabs.search")}
+          panel={{ title: t("tabs.search") }}
+          onPress={() => {
+            armPressedOpener();
+            router.push(TV_SETTINGS_SEARCH_ROUTE);
+          }}
+        />
         {SETTINGS_LAYOUT.sections.map((section) => {
           const pages = section.pages.filter((page) => shown.has(page.id));
           if (pages.length === 0) return null;
@@ -113,6 +127,8 @@ export const TVSettingsHome = () => {
             </Fragment>
           );
         })}
+        {/* Under Advanced, the last section: it is no page. */}
+        <TVResetAllRow />
       </ScrollView>
     </TVSettingsSplit>
   );

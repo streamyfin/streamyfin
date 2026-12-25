@@ -119,6 +119,7 @@ describe("the root of the TV settings", () => {
 
     expect(rows()).toEqual([
       "page-account",
+      "search",
       "page-playback",
       "page-quality",
       "page-audio-subtitles",
@@ -131,6 +132,7 @@ describe("the root of the TV settings", () => {
       "page-storage",
       "page-logs",
       "page-about",
+      "reset-all",
     ]);
     for (const section of Object.values(en.home.settings.sections)) {
       expect(screen.getByText(section)).toBeOnTheScreen();

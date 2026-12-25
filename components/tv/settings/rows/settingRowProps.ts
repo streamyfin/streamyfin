@@ -27,6 +27,7 @@ export const settingRowProps = (
   | "accessibilityHint"
   | "locked"
   | "dimmed"
+  | "changed"
   | "preferred"
 > => ({
   rowTestID: look.rowTestID,
@@ -43,5 +44,6 @@ export const settingRowProps = (
   accessibilityHint: hintOf(look),
   locked: look.notice?.locked,
   dimmed: look.dimmed,
+  changed: look.changed,
   preferred,
 });

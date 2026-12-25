@@ -1,36 +1,18 @@
-import { atom, useAtomValue, useStore } from "jotai";
-import {
-  type Ref,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet } from "react-native";
 import { toast } from "sonner-native";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
-import { useMediaPreferences } from "@/hooks/useMediaPreferences";
-import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import {
   type ResetWriters,
   useErasedByReset,
   useResetSettings,
-  useSeerrReset,
 } from "@/hooks/useResetSettings";
-import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import type { PageId, SettingKey } from "@/utils/settings/types";
+import type { PageId } from "@/utils/settings/types";
+import { eraseSentences } from "./resetQuestion";
 import { ActionRow } from "./rows/ActionRow";
 import { RowText } from "./rows/RowFrame";
-
-/** What the question of a page says of each address and key it takes away. */
-const ERASES: Partial<Record<SettingKey, string>> = {
-  seerrServerUrl: "home.settings.reset.erases_seerr_address",
-  seerrApiKey: "home.settings.reset.erases_seerr_key",
-  streamyStatsServerUrl: "home.settings.reset.erases_streamystats_address",
-  marlinServerUrl: "home.settings.reset.erases_marlin_address",
-  openSubtitlesApiKey: "home.settings.reset.erases_opensubtitles_key",
-};
+import { useResetAll } from "./useResetAll";
 
 /**
  * The link at the bottom of a page, greyed while nothing on it was changed. It
@@ -62,13 +44,11 @@ export const ResetPageLink = ({
   };
   const ask = (erased: ReturnType<typeof erasedBy>) => {
     if (erased.length === 0) return resetPage();
-    const sentences = erased.flatMap((key) => ERASES[key] ?? []);
-    if (erased.includes("seerrServerUrl") || erased.includes("seerrApiKey")) {
-      sentences.push("home.settings.reset.seerr_sign_in_again");
-    }
     confirm({
       title: t("home.settings.reset.page_confirm_title"),
-      message: sentences.map((sentence) => t(sentence)).join("\n\n"),
+      message: eraseSentences(erased)
+        .map((sentence) => t(sentence))
+        .join("\n\n"),
       confirmLabel: t("library.filters.reset"),
       longMessage: true,
       onConfirm: () => {
@@ -96,56 +76,14 @@ export const ResetPageLink = ({
   );
 };
 
-interface AllResetWriters extends ResetWriters {
-  readonly askAgain: () => void;
-}
-
-/**
- * The writers of the settings home, which has none of its own: the Jellyfin
- * profile's asks the server, so it is mounted with the question and has its
- * answer by the time the user gives theirs.
- */
-const AllWriters = ({ ref }: { readonly ref: Ref<AllResetWriters> }) => {
-  const queryClient = useNetworkAwareQueryClient();
-  const { updateMediaSettings, serverVersion, isReady } = useMediaPreferences();
-  const { available: syncPlay } = useSyncPlay();
-  const resetSeerr = useSeerrReset();
-  useImperativeHandle(ref, () => ({
-    syncPlay,
-    serverVersion,
-    updateMediaSettings,
-    profileReady: isReady,
-    resetSeerr,
-    // The integrations' page does it for its readers, and is not there. After
-    // the screens still mounted have rendered with the new settings.
-    askAgain: () =>
-      setTimeout(() => {
-        for (const family of ["search", "streamystats"]) {
-          queryClient.invalidateQueries({ queryKey: [family] });
-        }
-      }, 0),
-  }));
-  return null;
-};
-
-/**
- * True until the server has answered for the profile. Outside the row, which
- * the user can leave and find again meanwhile.
- */
-const resetAllPendingAtom = atom(false);
-
 /** "Reset all settings", under the Advanced section, behind a question. */
 export const ResetAllRow = () => {
   const { t } = useTranslation();
   const confirm = useConfirmDelete();
-  const reset = useResetSettings();
-  const store = useStore();
-  const pending = useAtomValue(resetAllPendingAtom);
-  const [asked, setAsked] = useState(false);
-  const writers = useRef<AllResetWriters>(null);
+  const { prepare, resetAll, pending, writers } = useResetAll();
 
   const ask = () => {
-    setAsked(true);
+    prepare();
     confirm({
       title: t("home.settings.reset.all_confirm_title"),
       message: [
@@ -155,23 +93,7 @@ export const ResetAllRow = () => {
       ].join("\n\n"),
       confirmLabel: t("library.filters.reset"),
       longMessage: true,
-      onConfirm: async () => {
-        // Read at the press: two questions can be open. A second reset would
-        // find nothing left to send, and call done a write still refused.
-        if (!writers.current || store.get(resetAllPendingAtom)) return;
-        store.set(resetAllPendingAtom, true);
-        try {
-          const left = reset("all", writers.current);
-          writers.current.askAgain();
-          if (await left) {
-            toast.error(t("home.settings.reset.profile_left"));
-          } else {
-            toast.success(t("home.settings.reset.all_done"));
-          }
-        } finally {
-          store.set(resetAllPendingAtom, false);
-        }
-      },
+      onConfirm: resetAll,
     });
   };
 
@@ -185,7 +107,7 @@ export const ResetAllRow = () => {
         disabled={pending}
         onPress={ask}
       />
-      {asked ? <AllWriters ref={writers} /> : null}
+      {writers}
     </>
   );
 };

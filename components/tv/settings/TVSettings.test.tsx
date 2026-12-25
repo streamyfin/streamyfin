@@ -211,7 +211,9 @@ describe("the audio and subtitles page", () => {
   it("shows every row of the page with its value in words", async () => {
     await show();
 
-    expect(screen.queryAllByTestId(/^setting-row-/)).toHaveLength(20);
+    expect(
+      screen.queryAllByTestId(/^setting-row-(?!reset-page$)/),
+    ).toHaveLength(20);
     expect(row("subtitlesOnMute").getByText(ENABLED)).toBeOnTheScreen();
     expect(row("subtitleBackground").getByText(DISABLED)).toBeOnTheScreen();
     expect(row("subtitleMode").getByText("Default")).toBeOnTheScreen();
@@ -266,6 +268,51 @@ describe("the audio and subtitles page", () => {
   it("draws a page with no setting of the profile", async () => {
     await show(<TVSettingsPage page='segment-skip' />);
     expect(row("skipIntro").getByText("Ask to skip")).toBeOnTheScreen();
+  });
+});
+
+describe("a setting the user changed", () => {
+  const CHANGED = en.home.settings.reset.changed;
+  const dotted = () =>
+    screen
+      .queryAllByTestId(/^setting-row-/)
+      .filter((node) =>
+        within(node).queryByTestId("setting-changed", {
+          includeHiddenElements: true,
+        }),
+      )
+      .map((node) => node.props.testID.replace("setting-row-", ""));
+
+  it("has a dot in the margin, and says so to a screen reader", async () => {
+    keep({ subtitleSize: 1.5 });
+    await show();
+
+    expect(dotted()).toEqual(["subtitleSize"]);
+    expect(control("subtitleSize").props.accessibilityHint).toContain(CHANGED);
+    expect(control("subtitleMode").props.accessibilityHint ?? "").not.toContain(
+      CHANGED,
+    );
+    const dot = row("subtitleSize").getByTestId("setting-changed", {
+      includeHiddenElements: true,
+    });
+    // Out of the row's flow: no text moves as it comes and goes.
+    expect(StyleSheet.flatten(dot.props.style).position).toBe("absolute");
+  });
+
+  it("gets it as it changes, and loses it back at the default", async () => {
+    await show();
+    await focus("subtitleSize");
+    await remote("right");
+    expect(dotted()).toEqual(["subtitleSize"]);
+    await remote("left");
+    expect(dotted()).toEqual([]);
+  });
+
+  it("has none once an administrator locks it", async () => {
+    keep({ subtitleSize: 1.5 });
+    lock("subtitleSize", 2);
+    await show();
+    expect(dotted()).toEqual([]);
   });
 });
 

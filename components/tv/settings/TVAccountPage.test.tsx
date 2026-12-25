@@ -140,7 +140,7 @@ describe("the account page of a TV", () => {
     await render(page());
     expect(
       screen
-        .queryAllByTestId(/^setting-row-/)
+        .queryAllByTestId(/^setting-row-(?!reset-page$)/)
         .map((node) => node.props.testID.replace("setting-row-", "")),
     ).toEqual([
       "user",
