@@ -78,7 +78,9 @@ describe("the Auto settings' labels", () => {
 });
 
 describe("Auto in the technical info", () => {
-  const UP_TO = 'player.technical_info.auto_up_to {"bitrate":"4 Mb/s"}';
+  // Kept in one piece: a 360 dp phone cut it as "3.5 Mb/" then "s".
+  const FOUR = "4\u00A0Mb/\u2060s";
+  const UP_TO = `player.technical_info.auto_up_to {"bitrate":"${FOUR}"}`;
   const label = (
     reasons: string | null,
     stream: Partial<Parameters<typeof autoQualityLabel>[2]> = {},
@@ -102,7 +104,7 @@ describe("Auto in the technical info", () => {
 
   test("is the cause of a transcode made for the bitrate alone", () => {
     expect(label("ContainerBitrateExceedsLimit")).toBe(
-      'player.technical_info.auto_transcoded {"bitrate":"4 Mb/s"}',
+      `player.technical_info.auto_transcoded {"bitrate":"${FOUR}"}`,
     );
   });
 

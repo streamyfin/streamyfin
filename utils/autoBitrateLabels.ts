@@ -84,7 +84,11 @@ export const autoQualityLabel = (
     reasons.length === 1 &&
     reasons[0] === "ContainerBitrateExceedsLimit" &&
     (stream.mediaSource.Bitrate ?? 0) > limit;
-  const bitrate = megabitsLabel(limit, language);
+  // On a narrow panel the line wraps before the bitrate, never inside it: text
+  // can break at the space, and after the slash of its unit.
+  const bitrate = megabitsLabel(limit, language)
+    .replace(" ", "\u00A0")
+    .replace("/", "/\u2060");
   return isCause
     ? t("player.technical_info.auto_transcoded", { bitrate })
     : t("player.technical_info.auto_up_to", { bitrate });

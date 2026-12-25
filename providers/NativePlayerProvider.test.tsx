@@ -3171,13 +3171,13 @@ describe("Auto during playback", () => {
     await mount();
     await playAt("auto");
     expect(mockNative.autoQuality).toBe(
-      "player.technical_info.auto_up_to 12 Mb/s",
+      "player.technical_info.auto_up_to 12\u00A0Mb/\u2060s",
     );
 
     await stall();
 
     expect(mockNative.autoQuality).toBe(
-      "player.technical_info.auto_up_to 8 Mb/s",
+      "player.technical_info.auto_up_to 8\u00A0Mb/\u2060s",
     );
   });
 
