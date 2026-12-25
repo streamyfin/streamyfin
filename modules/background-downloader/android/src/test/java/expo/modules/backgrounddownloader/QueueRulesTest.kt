@@ -259,6 +259,21 @@ class QueueRulesTest {
   }
 
   @Test
+  fun `so is a last cut further away than the time it is given`() {
+    val last = failed(conversion().copy(attempts = 1), CUT)!!
+    assertFalse(QueueRules.isOver(last, NOW))
+    assertTrue(QueueRules.isOver(last, NOW - 1))
+  }
+
+  @Test
+  fun `a delay longer than the interval is waited for`() {
+    val patient = managed().copy(retry = policy().copy(delaysMs = listOf(120_000)))
+    val waiting = failed(patient, UNREACHABLE)!!
+    assertFalse(QueueRules.isDue(waiting, NOW))
+    assertTrue(QueueRules.isDue(waiting, NOW + 120_000))
+  }
+
+  @Test
   fun `a download without its address neither starts nor holds the others`() {
     val lost = managed("a").copy(access = null)
     assertEquals("b", next(lost, lost.copy(state = QueueState.WAITING_SPACE), managed("b")))

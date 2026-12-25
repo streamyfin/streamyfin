@@ -120,7 +120,7 @@ internal object QueueRules {
 
   /** Whether the network had its time to explain the last cut. */
   fun isOver(download: QueuedDownload, now: Long): Boolean =
-    download.failsAt?.let { now >= it } == true
+    isPast(download.failsAt, now, longest = download.retry?.networkLossGraceMs ?: 0)
 
   /** The room the rest of the file takes, or null when nothing tells its size. */
   fun spaceNeeded(download: QueuedDownload): Long? {
@@ -139,10 +139,15 @@ internal object QueueRules {
     }
   }
 
-  /** No wait is longer than the interval, unless the clock went back since it was set. */
   fun isDue(download: QueuedDownload, now: Long): Boolean {
-    val wait = (download.retryAt ?: return false) - now
-    return wait <= 0 || wait > (download.retry?.intervalMs ?: 0)
+    val waits = download.retry?.run { delaysMs + intervalMs }.orEmpty()
+    return isPast(download.retryAt, now, longest = waits.maxOrNull() ?: 0)
+  }
+
+  /** What is further away than the [longest] wait there is was set before the clock went back. */
+  private fun isPast(instant: Long?, now: Long, longest: Long): Boolean {
+    val wait = (instant ?: return false) - now
+    return wait <= 0 || wait > longest
   }
 
   /**

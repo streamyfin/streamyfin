@@ -23,6 +23,9 @@ internal class DirectDownloads(
   /** A cancelled one is not in here any more, even while its transfer still stops. */
   private val running = mutableMapOf<Int, Direct>()
 
+  /** The task whose files are at each destination: the last one asked for, until it is over. */
+  private val owners = mutableMapOf<String, Int>()
+
   /** @param download its access is known. */
   fun start(download: QueuedDownload, owner: QueueListener): Int = synchronized(lock) {
     val access = requireNotNull(download.access)
@@ -35,6 +38,7 @@ internal class DirectDownloads(
       synchronized(lock) { progressed(taskId, bytesWritten, totalBytes) }
     }
     running[taskId] = direct
+    owners[download.destinationPath] = taskId
     onCount(running.size)
     execute {
       val result = direct.transfer.runGuarded()
@@ -81,7 +85,8 @@ internal class DirectDownloads(
     val isWanted = running.remove(taskId) != null
     val path = download.destinationPath
     // Asked for again before this one was done stopping: the files are the other one's.
-    if (running.values.none { it.download.destinationPath == path }) {
+    if (owners[path] == taskId) {
+      owners.remove(path)
       // Too late to stop it: nobody wants that file any more.
       if (!isWanted && result == TransferResult.Completed) File(path).delete()
       if (result != TransferResult.Completed) PartialFile(File(path)).discard()

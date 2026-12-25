@@ -152,6 +152,19 @@ class DirectDownloadsTest {
     assertTrue(part.exists())
   }
 
+  @Test
+  fun `nor does it touch the file of one that is already done`() {
+    start()
+    direct.cancel(1)
+    start()
+    file.writeText("of the second")
+    end(1, TransferResult.Completed)
+    end(0, TransferResult.Completed)
+
+    assertTrue(file.exists())
+    assertEquals(listOf("completed 2"), app.events)
+  }
+
   // The JS can be loaded again before the module of the old one is gone.
   @Test
   fun `an app that goes only stops what it started`() {
