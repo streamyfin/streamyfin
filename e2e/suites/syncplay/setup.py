@@ -169,7 +169,7 @@ def main():
     ENV_FILE.write_text("".join(f"{key}={value}\n" for key, value in owned.items()))
     generate_media()
     # Docker creates a missing bind source as root, which the seed then cannot write into on Linux.
-    for folder in ("config", "config/plugins", "cache", "catalog/movies", "catalog/shows", "catalog/music", "seerr", "radarr", "radarr-media"):
+    for folder in ("config", "config/plugins", "cache", "catalog/movies", "catalog/shows", "catalog/music", "showcase", "seerr", "radarr", "radarr-media"):
         path = STATE / folder
         try:
             path.mkdir(parents=True, exist_ok=True)
