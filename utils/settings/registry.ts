@@ -61,6 +61,10 @@ import {
 export const PENDING_TV_PLAYER_PROOF =
   "Not yet proven that every TV player applies it";
 
+/** Why Seerr's address, key and automatic sign-in stay off the TV for now. */
+export const PENDING_TV_SEERR_SIGN_IN =
+  "No sign-in to Seerr in the TV settings yet; what the plugin sets applies";
+
 const EVERYWHERE: ShownOn = {
   ios: true,
   android: true,
@@ -117,6 +121,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: true,
     control: SWITCH,
     titleKey: "home.settings.other.auto_play_next_episode",
+    searchKey: "home.settings.search.words.auto_play",
     platforms: EVERYWHERE,
     scope: "account",
     lockable: true,
@@ -223,6 +228,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       },
     ),
     titleKey: "home.settings.other.video_orientation",
+    searchKey: "home.settings.search.words.orientation",
     platforms: phoneOnly("A TV screen does not rotate"),
     scope: "device",
     lockable: true,
@@ -278,6 +284,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: true,
     control: SWITCH,
     titleKey: "home.settings.gesture_controls.hold_to_speed",
+    searchKey: "home.settings.search.words.hold_to_speed",
     descriptionKey: "home.settings.gesture_controls.hold_to_speed_description",
     platforms: phoneOnly(NO_TOUCH),
     scope: "deviceType",
@@ -343,6 +350,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: false,
     control: SWITCH,
     titleKey: "home.settings.other.disable_haptic_feedback",
+    searchKey: "home.settings.search.words.haptics",
     platforms: phoneOnly("A TV remote does not vibrate"),
     scope: "device",
     lockable: true,
@@ -352,6 +360,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: true,
     control: SWITCH,
     titleKey: "home.settings.other.safe_area_in_controls",
+    searchKey: "home.settings.search.words.safe_area",
     platforms: phoneOnly("A TV screen has no notch or rounded corners"),
     visibleWhen: { kind: "player", is: "classic" },
     scope: "deviceType",
@@ -365,6 +374,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: AUTO_BITRATE,
     control: { kind: "select", source: "bitrates" },
     titleKey: "home.settings.other.default_quality",
+    searchKey: "home.settings.search.words.bitrate",
     descriptionKey: "home.settings.quality.description",
     platforms: EVERYWHERE,
     scope: "device",
@@ -445,6 +455,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: NO_REMOTE_QUALITY,
     control: { kind: "custom", component: "remotePlaybackQuality" },
     titleKey: "home.settings.remote_quality.title",
+    searchKey: "home.settings.search.words.remote_quality",
     descriptionKey: "home.settings.remote_quality.description",
     platforms: phoneOnly(NO_CAST_SENDER),
     scope: "device",
@@ -668,6 +679,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     control: { kind: "stepper", min: 0, max: 30, step: 1 },
     titleKey: "home.settings.subtitles.subtitle_background_padding",
     platforms: EVERYWHERE,
+    // ExoPlayer draws the background without one.
+    visibleWhen: MPV_ONLY,
     enabledWhen: { kind: "setting", key: "subtitleBackground", equals: true },
     scope: "deviceType",
     lockable: true,
@@ -983,6 +996,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: undefined,
     control: { kind: "select", source: "appLanguages" },
     titleKey: "home.settings.languages.app_language",
+    searchKey: "home.settings.search.words.language",
     platforms: EVERYWHERE,
     scope: "device",
     lockable: true,
@@ -1100,8 +1114,9 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       placeholderKey: "home.settings.plugins.seerr.server_url_placeholder",
     },
     titleKey: "home.settings.plugins.seerr.server_url",
+    searchKey: "home.settings.search.words.seerr",
     descriptionKey: "home.settings.plugins.seerr.server_url_hint",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(PENDING_TV_SEERR_SIGN_IN),
     scope: "account",
     lockable: true,
     plugin: { wireNames: ["jellyseerrServerUrl", "seerr.serverUrl"] },
@@ -1115,7 +1130,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     },
     titleKey: "home.settings.plugins.seerr.api_key",
     descriptionKey: "home.settings.plugins.seerr.api_key_hint",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(PENDING_TV_SEERR_SIGN_IN),
     secret: true,
     scope: "account",
     lockable: true,
@@ -1127,7 +1142,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     control: SWITCH,
     titleKey: "home.settings.plugins.seerr.auto_login_title",
     descriptionKey: "home.settings.plugins.seerr.auto_login_description",
-    platforms: EVERYWHERE,
+    platforms: phoneOnly(PENDING_TV_SEERR_SIGN_IN),
     scope: "account",
     lockable: true,
     plugin: { wireNames: ["autoLoginJellyseerr", "seerr.autoLogin"] },
@@ -1282,7 +1297,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     kind: "boolean",
     default: true,
     control: SWITCH,
-    titleKey: "home.settings.video_player.native_tv",
+    titleKey: "home.settings.video_player.native_apple_tv",
     descriptionKey: "home.settings.video_player.native_tv_note",
     platforms: {
       ios: "The phone picks its player with videoPlayer",
@@ -1412,10 +1427,12 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     default: true,
     control: SWITCH,
     titleKey: "home.settings.plugins.crash_reports",
+    searchKey: "home.settings.search.words.crash_reports",
     descriptionKey: "home.settings.plugins.crash_reports_hint",
     platforms: EVERYWHERE,
     scope: "device",
     lockable: true,
+    keptOnReset: "Turned off, a reset would turn them on without asking",
     plugin: {
       onlyLocked:
         "Crash reports are the user's consent: only the user or an admin lock changes it",

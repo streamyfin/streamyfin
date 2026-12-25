@@ -64,7 +64,7 @@ stubReactNative({ OS: "ios", isTV: false });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const AudiobookSettingsPage = (
-  require("@/app/(auth)/(tabs)/(more)/settings/audiobooks/page") as {
+  require("@/app/(auth)/(tabs)/(more)/settings/audiobooks/index") as {
     default: React.ComponentType;
   }
 ).default;
