@@ -10,7 +10,7 @@ import {
 } from "expo-router/testing-library";
 import { Provider } from "jotai";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import TVLibraryListModal from "@/app/(auth)/tv-library-list-modal";
 import TVLibrarySheetModal from "@/app/(auth)/tv-library-sheet-modal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
@@ -46,6 +46,9 @@ jest.mock("@/constants/TVTypography", () => ({
 const SHEET = "(auth)/tv-library-sheet-modal";
 const LIST = "(auth)/tv-library-list-modal";
 
+// More than a list draws at once.
+const TAGS = Array.from({ length: 60 }, (_, index) => `Tag ${index + 1}`);
+
 const mockSheetClosed = jest.fn();
 
 /** Stands for the library page: it owns the picks and keeps the sheet current. */
@@ -55,6 +58,7 @@ function LibraryPage() {
   const [picks, setPicks] = useState<Record<string, string[]>>({
     Order: ["Name"],
     Genres: ["Drama"],
+    Tags: ["Tag 60"],
   });
   const group = (
     key: string,
@@ -84,6 +88,7 @@ function LibraryPage() {
         : [
             group("Order", ["Name", "Date"]),
             group("Genres", ["Drama", "Comedy"], true),
+            group("Tags", TAGS, true),
           ],
     onReset: title === "Filters" ? () => setPicks({}) : undefined,
     onClose: () => {
@@ -133,6 +138,17 @@ const press = async (label: string) => {
   await fireEvent.press(screen.getByText(label));
   await act(async () => {});
 };
+
+/** The first tags drawn, in order. */
+const firstTags = (count: number) =>
+  screen
+    .getAllByText(/^Tag \d+$/)
+    .slice(0, count)
+    .map((label) => label.props.children);
+
+/** Whether a card without the focus is drawn as a pick. */
+const isPicked = (label: string) =>
+  StyleSheet.flatten(screen.getByText(label).props.style).fontWeight === "600";
 
 /** The options of the Order list that are drawn and can take the focus. */
 const canFocus = () =>
@@ -256,6 +272,62 @@ describe("the library sheet on Apple TV", () => {
 
     await pressMenu();
     expect(screen.getByText("Genres set to Drama and Comedy")).toBeTruthy();
+  });
+
+  test("several picks are marked in a list that keeps its opening order", async () => {
+    const app = await openSheetOn("ios", "Open filters");
+    await press("Tags");
+    const opened = ["Tag 60", "Tag 1", "Tag 2", "Tag 3"];
+    expect(firstTags(4)).toEqual(opened);
+
+    await press("Tag 3");
+    await press("Tag 2");
+    expect(openRoutes(app)).toEqual(["index", SHEET, LIST]);
+    expect(firstTags(4)).toEqual(opened);
+    expect(opened.filter(isPicked)).toEqual(["Tag 60", "Tag 2", "Tag 3"]);
+
+    await pressMenu();
+    expect(
+      screen.getByText("Tags set to Tag 60 and Tag 3 and Tag 2"),
+    ).toBeTruthy();
+    await press("Tags");
+    expect(firstTags(4)).toEqual(["Tag 2", "Tag 3", "Tag 60", "Tag 1"]);
+  });
+
+  // Only the pick can take the focus at first: it has to be drawn, however far
+  // down the server lists it.
+  test("the pick that takes the focus is drawn, at the top of its list", async () => {
+    await openSheetOn("ios", "Open filters");
+    await press("Tags");
+
+    expect(preferredCards().at(-1)).toBe("Tag 60");
+    expect(cardAround("Tag 60").props.focusable).toBe(true);
+    expect(cardAround("Tag 1").props.focusable).toBe(false);
+
+    await fireEvent(cardAround("Tag 60"), "focus");
+    expect(cardAround("Tag 1").props.focusable).toBe(true);
+  });
+
+  test("a set whose pick leaves the options keeps its card for the focus", async () => {
+    await openSheetOn("ios", "Open filters");
+    await press("Tags");
+
+    const sheet = store.get(tvLibrarySheetAtom);
+    if (!sheet) throw new Error("No sheet open");
+    await act(async () =>
+      store.set(tvLibrarySheetAtom, {
+        ...sheet,
+        groups: sheet.groups.map((group) => ({
+          ...group,
+          options: group.options.slice(0, 2),
+        })),
+      }),
+    );
+
+    expect(firstTags(3)).toEqual(["Tag 60", "Tag 1", "Tag 2"]);
+    expect(isPicked("Tag 60")).toBe(false);
+    expect(preferredCards().at(-1)).toBe("Tag 60");
+    expect(cardAround("Tag 60").props.focusable).toBe(true);
   });
 
   test("a list opens again after it was left", async () => {
