@@ -116,7 +116,7 @@ const NotConfiguredState: React.FC = () => {
       <Button
         onPress={() =>
           router.push({
-            pathname: "/settings/integrations/page",
+            pathname: "/settings/integrations",
             params: { group: "streamystats" },
           })
         }
