@@ -62,6 +62,8 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
     <TouchableOpacity
       onPress={onToggle}
       disabled={disabled || isLoading}
+      accessibilityRole='button'
+      accessibilityState={{ selected: isInWatchlist }}
       className={`bg-neutral-800 px-4 py-3 flex-row items-center justify-between ${disabled ? "opacity-40" : ""}`}
       activeOpacity={0.7}
     >

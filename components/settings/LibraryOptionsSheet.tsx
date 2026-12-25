@@ -61,6 +61,8 @@ const OptionItem: React.FC<{
     <TouchableOpacity
       onPress={onPress}
       disabled={itemDisabled}
+      accessibilityRole='button'
+      accessibilityState={{ selected }}
       className={`px-4 py-3 flex flex-row items-center justify-between ${
         itemDisabled ? "opacity-50" : ""
       }`}
@@ -94,6 +96,8 @@ const ToggleItem: React.FC<{
     <TouchableOpacity
       onPress={onToggle}
       disabled={itemDisabled}
+      accessibilityRole='switch'
+      accessibilityState={{ checked: value }}
       className={`px-4 py-3 flex flex-row items-center justify-between ${
         itemDisabled ? "opacity-50" : ""
       }`}

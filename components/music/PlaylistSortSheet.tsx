@@ -125,6 +125,17 @@ export const PlaylistSortSheet: React.FC<Props> = ({
                 {index > 0 && <View style={styles.separator} />}
                 <TouchableOpacity
                   onPress={() => handleSortSelect(option.key)}
+                  accessibilityRole='button'
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityValue={{
+                    text: isSelected
+                      ? t(
+                          sortOrder === "Ascending"
+                            ? "library.filters.asc"
+                            : "library.filters.desc",
+                        )
+                      : "",
+                  }}
                   className='flex-row items-center px-4 py-3.5'
                 >
                   <Ionicons

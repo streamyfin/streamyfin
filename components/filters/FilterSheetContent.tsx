@@ -151,6 +151,8 @@ export const FilterSheetContent = <T,>({
         return (
           <TouchableOpacity
             onPress={() => select(item)}
+            accessibilityRole='button'
+            accessibilityState={{ selected }}
             style={{
               borderTopLeftRadius: isFirst ? ROW_RADIUS : 0,
               borderTopRightRadius: isFirst ? ROW_RADIUS : 0,

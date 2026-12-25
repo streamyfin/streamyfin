@@ -74,6 +74,24 @@ describe("FilterSheetContent", () => {
     expect(set).toHaveBeenLastCalledWith(["Comedy"]);
   });
 
+  test("says which entries are selected", async () => {
+    await render(
+      <FilterSheetContent
+        title='Genres'
+        data={["Action", "Comedy"]}
+        initialValues={["Action"]}
+        set={noop}
+        renderItemLabel={(item) => item}
+        multiple
+        onClose={noop}
+      />,
+    );
+    const row = (name: string) => screen.getByRole("button", { name });
+
+    expect(row("Action")).toBeSelected();
+    expect(row("Comedy")).not.toBeSelected();
+  });
+
   // The sheet compares entries structurally, not by identity: an initial
   // value the caller built as a copy still counts as selected, and a press on
   // it deselects rather than adding a second copy.
