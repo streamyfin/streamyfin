@@ -543,6 +543,8 @@ export type Settings = {
   // How decoded frames reach the screen (Android phones only)
   mpvHwdecMode?: MpvHwdecMode;
   // Gesture controls
+  /** Master switch: false turns off every player gesture below; a tap still toggles the controls. */
+  enablePlayerGestures: boolean;
   enableHorizontalSwipeSkip: boolean;
   enableLeftSideBrightnessSwipe: boolean;
   enableRightSideVolumeSwipe: boolean;
@@ -760,6 +762,7 @@ export const defaultValues: Settings = {
   mpvVoDriver: "gpu-next",
   mpvHwdecMode: DEFAULT_MPV_HWDEC_MODE,
   // Gesture controls
+  enablePlayerGestures: true,
   enableHorizontalSwipeSkip: true,
   enableLeftSideBrightnessSwipe: true,
   enableRightSideVolumeSwipe: true,
