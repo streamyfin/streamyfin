@@ -77,8 +77,12 @@ const pendingWritesOf = (token: string, userId: string | undefined) => {
 
 export interface MediaPreferences {
   settings: Settings | null;
-  /** Writes locally *and* mirrors the change to the Jellyfin user profile. */
-  updateMediaSettings: (update: Partial<Settings>) => void;
+  /**
+   * Writes locally *and* mirrors the change to the Jellyfin user profile.
+   * Resolves false when it was refused, here or by the server: the profile's
+   * values come back.
+   */
+  updateMediaSettings: (update: Partial<Settings>) => Promise<boolean>;
   user: UserDto | undefined;
   cultures: CultureDto[];
   /** The server is new enough to resolve the original-language audio track. */
@@ -224,7 +228,7 @@ export function useMediaPreferences(): MediaPreferences {
   );
 
   const updateMediaSettings = useCallback(
-    (update: Partial<Settings>) => {
+    async (update: Partial<Settings>): Promise<boolean> => {
       // Admin-locked audio keys must reach neither local storage nor the server.
       if (
         ("defaultAudioLanguage" in update &&
@@ -233,13 +237,13 @@ export function useMediaPreferences(): MediaPreferences {
         ("playDefaultAudioTrack" in update &&
           pluginSettings?.playDefaultAudioTrack?.locked)
       ) {
-        return;
+        return false;
       }
 
       // The audio-language write depends on the cultures list and on the server
       // version gate, so it waits for them. Every other setting, including the
       // client-only subtitle appearance ones, stays writable meanwhile.
-      if ("defaultAudioLanguage" in update && !isReady) return;
+      if ("defaultAudioLanguage" in update && !isReady) return false;
 
       let nextUpdate = update;
       if ("defaultAudioLanguage" in update) {
@@ -263,15 +267,16 @@ export function useMediaPreferences(): MediaPreferences {
           // good. Switching straight to a real language keeps the flag off, since
           // turning it back on would send the server back to the default-flagged
           // stream and ignore the language that was just picked.
-          nextUpdate = { ...update, playDefaultAudioTrack: true };
+          // A reset says itself what the flag goes back to.
+          nextUpdate = { playDefaultAudioTrack: true, ...update };
         }
       }
 
       updateSettings(nextUpdate);
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
-      if (Object.keys(configuration).length === 0) return;
-      void updateUserConfiguration(configuration, { invalidateItems: true });
+      if (Object.keys(configuration).length === 0) return true;
+      return updateUserConfiguration(configuration, { invalidateItems: true });
     },
     [
       isReady,

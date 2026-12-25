@@ -198,6 +198,8 @@ export interface DisplayedEntry<K extends SettingKey> extends EntryBase<K> {
   /** Hidden until this holds. */
   readonly visibleWhen?: SettingCondition;
   readonly secret?: true;
+  /** Why a reset leaves it as the user set it, when it does. */
+  readonly keptOnReset?: string;
   /** The piece the phone draws it by, when its control says its choices but not what it shows. */
   readonly drawnBy?: CustomControl;
   /** `media`: written through the Jellyfin profile with updateMediaSettings. */

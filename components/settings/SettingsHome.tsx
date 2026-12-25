@@ -15,6 +15,7 @@ import { settingsPageRoute } from "@/utils/settings/routes";
 import { platformFamilyOf } from "@/utils/settings/rowModel";
 import { isSearchable } from "@/utils/settings/search";
 import type { PageId } from "@/utils/settings/types";
+import { ResetAllRow } from "./ResetSettings";
 import { LinkRow } from "./rows/LinkRow";
 import { SettingsGroup } from "./rows/SettingsGroup";
 import { SettingsHero } from "./SettingsHero";
@@ -119,6 +120,12 @@ export const SettingsHome = () => {
           </SettingsGroup>
         );
       })}
+      {/* Under Advanced, the last section, in a card of its own: it is no page. */}
+      {searching ? null : (
+        <SettingsGroup id='reset'>
+          <ResetAllRow />
+        </SettingsGroup>
+      )}
     </ScrollView>
   );
 };

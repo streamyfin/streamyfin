@@ -885,6 +885,24 @@ describe("the integrations page", () => {
     ).toBeTruthy();
   });
 
+  it.each([undefined, "https://other.example.com"])(
+    "forgets that answer once a reset brings back %p",
+    async (served) => {
+      store.set(pluginSettingsAtom, {
+        streamyStatsServerUrl: { locked: false, value: served },
+      } as never);
+      await renderPage("integrations");
+      await typeInto("streamyStatsServerUrl", "stats.example.com");
+      const answer = i18n.t("server_url.resolved", { url: STATS });
+      await screen.findByText(answer);
+
+      await fireEvent.press(screen.getByTestId("settings-reset-page"));
+
+      expect(stored().streamyStatsServerUrl).toBe(served ?? "");
+      expect(screen.queryByText(answer)).toBeNull();
+    },
+  );
+
   describe("while an address is being resolved", () => {
     const KEY = "streamyStatsServerUrl";
     const OLD = "https://old.example.com";
@@ -992,6 +1010,39 @@ describe("the integrations page", () => {
         screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
       ).toBeNull();
     });
+
+    // Pressed after the address was typed, the reset is what the user wants last.
+    it.each([
+      ["", ""],
+      ["the server's", OLD],
+    ])(
+      "drops it at a reset that leaves the address as it was: %s",
+      async (_what, address) => {
+        store.set(pluginSettingsAtom, {
+          [KEY]: { locked: false, value: address },
+        } as never);
+        storeSettings({
+          [KEY]: address,
+          marlinServerUrl: "https://m.example.com",
+        });
+        await renderPage("integrations");
+        await typeInto(KEY, "stats.example.com");
+
+        await fireEvent.press(screen.getByTestId("settings-reset-page"));
+        expect(field().props.value).toBe(address);
+        await answer("stats.example.com");
+
+        expect(stored()).toMatchObject({ [KEY]: address, marlinServerUrl: "" });
+        expect(field().props.value).toBe(address);
+        expect(
+          screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
+        ).toBeNull();
+
+        await typeInto(KEY, "stats.example.com");
+        await answer("stats.example.com");
+        expect(stored()[KEY]).toBe(STATS);
+      },
+    );
 
     it("leaves Streamystats off when it is turned off, then the page left", async () => {
       await renderPage("integrations");

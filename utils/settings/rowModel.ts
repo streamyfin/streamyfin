@@ -6,12 +6,17 @@
  * Pure, and free of React Native like the registry: `hooks/useSettingRow.ts`
  * plugs it into the settings, and the screens are two skins over it.
  */
+import { AUTO_BITRATE_KEY } from "@/constants/Bitrate";
 import type { PluginLockableSettings, Settings } from "@/utils/atoms/settings";
 import {
   hasMeaningfulSettingValue,
   type NormalizePluginValue,
 } from "@/utils/atoms/settingsOverrides";
-import { supportsOriginalAudioLanguage } from "@/utils/jellyfin/serverVersion";
+import type { RemotePlaybackQuality } from "@/utils/cast/remoteQuality";
+import {
+  ORIGINAL_LANGUAGE,
+  supportsOriginalAudioLanguage,
+} from "@/utils/jellyfin/serverVersion";
 import { defaultFor, isInternal, SETTINGS_REGISTRY } from "./registry";
 import type {
   DisplayedEntry,
@@ -68,7 +73,7 @@ export interface RowState<K extends SettingKey> {
   readonly closedChoices: readonly unknown[];
   /** What a reset brings the row back to. */
   readonly referenceValue: Settings[K];
-  /** The user has a value of their own, not the reference; never on a locked row, which a reset leaves alone. */
+  /** The user has a value of their own, not the reference; never on a row a reset leaves alone, locked or kept. */
   readonly changed: boolean;
   /** The audio language picker offers the original language (Jellyfin 12 and later). */
   readonly offersOriginalLanguage: boolean;
@@ -163,24 +168,29 @@ const closedChoicesOf = (
         .map(({ value }) => value)
     : [];
 
-/** Structural, with every empty value (none, null, "") the same. */
-const sameValue = (a: unknown, b: unknown): boolean => {
+const languageOf = (value: object): unknown =>
+  "ThreeLetterISOLanguageName" in value
+    ? value.ThreeLetterISOLanguageName
+    : undefined;
+
+/**
+ * Structural, with every empty value (none, null, "") the same, a missing key
+ * included: the storage drops one without a value. A language is its code: the
+ * plugin may describe it with other fields than the server.
+ */
+export const sameValue = (a: unknown, b: unknown): boolean => {
   if (!hasMeaningfulSettingValue(a) || !hasMeaningfulSettingValue(b)) {
     return !hasMeaningfulSettingValue(a) && !hasMeaningfulSettingValue(b);
   }
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object") return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aKeys = Object.keys(a as object);
-  const bKeys = Object.keys(b as object);
-  return (
-    aKeys.length === bKeys.length &&
-    aKeys.every((key) =>
-      sameValue(
-        (a as Record<string, unknown>)[key],
-        (b as Record<string, unknown>)[key],
-      ),
-    )
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const language = languageOf(left);
+  if (language !== undefined) return language === languageOf(right);
+  return Object.keys({ ...left, ...right }).every((key) =>
+    sameValue(left[key], right[key]),
   );
 };
 
@@ -197,12 +207,39 @@ const referenceFor = <K extends SettingKey>(
 ): Settings[K] => {
   if (entry.secret) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
+  // The receivers this device met are no choice: a reset keeps them, without their qualities.
+  if (key === "remotePlaybackQuality") {
+    const known = context.settings.remotePlaybackQuality?.known ?? [];
+    return { ...(appDefault as RemotePlaybackQuality), known } as Settings[K];
+  }
+  // Off with the original language, as its writer sets it: Jellyfin plays the
+  // default track over it. A locked language stays through a reset.
+  if (key === "playDefaultAudioTrack") {
+    const { defaultAudioLanguage } = SETTINGS_REGISTRY;
+    const language =
+      isInternal(defaultAudioLanguage) ||
+      context.plugin?.defaultAudioLanguage?.locked
+        ? context.settings.defaultAudioLanguage
+        : referenceFor("defaultAudioLanguage", defaultAudioLanguage, context);
+    if (language?.ThreeLetterISOLanguageName === ORIGINAL_LANGUAGE) {
+      return false as Settings[K];
+    }
+  }
   // A reset to the server's free default would seed it by another road.
   if (entry.plugin?.notDeclared || entry.plugin?.onlyLocked) return appDefault;
   const served = context.plugin?.[key];
   if (!served || served.locked) return appDefault;
   const value = context.normalize(key, served.value);
   return hasMeaningfulSettingValue(value) ? (value as Settings[K]) : appDefault;
+};
+
+/** Auto picked for Chromecast is what it plays at with nothing stored. */
+const withoutAutoCast = (key: SettingKey, value: unknown): unknown => {
+  if (key !== "remotePlaybackQuality") return value;
+  const quality = value as RemotePlaybackQuality | undefined;
+  return quality?.byKind.cast === AUTO_BITRATE_KEY
+    ? { ...quality, byKind: { ...quality.byKind, cast: undefined } }
+    : value;
 };
 
 export const resolveRow = <K extends SettingKey>(
@@ -238,7 +275,9 @@ export const resolveRow = <K extends SettingKey>(
   const applied = APPLIED[key];
   // A secret the server offers shows with nothing stored: only a stored one,
   // the same key included, is the user's to reset.
-  const resettable = entry.secret ? context.stored?.[key] : value;
+  const resettable = entry.secret
+    ? context.stored?.[key]
+    : withoutAutoCast(key, value);
 
   return {
     key,
@@ -254,7 +293,10 @@ export const resolveRow = <K extends SettingKey>(
     canOpen: visible && !locked && !waiting,
     closedChoices: closedChoicesOf(control as SettingControl<unknown>, context),
     referenceValue,
-    changed: !locked && !sameValue(resettable, referenceValue),
+    changed:
+      !locked &&
+      entry.keptOnReset === undefined &&
+      !sameValue(resettable, referenceValue),
     offersOriginalLanguage:
       key === "defaultAudioLanguage" &&
       supportsOriginalAudioLanguage(context.serverVersion),

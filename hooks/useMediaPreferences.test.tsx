@@ -66,7 +66,9 @@ type Page = Awaited<ReturnType<typeof open>>;
 // Changes a setting, and waits for its write to reach the server.
 const change = async (page: Page, update: Partial<Settings>) => {
   const writes = answer.length;
-  await act(async () => page.result.current.updateMediaSettings(update));
+  await act(async () => {
+    void page.result.current.updateMediaSettings(update);
+  });
   await waitFor(() => expect(answer).toHaveLength(writes + 1));
 };
 // Opening the page reads the profile again: waits for that read to land.
@@ -129,11 +131,11 @@ describe("a setting of the Jellyfin profile", () => {
   // The search of the settings mounts the writer again on nearly every query.
   it("keeps the change made just before its screen closed, once opened again", async () => {
     const first = await open();
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await first.unmount();
     await waitFor(() => expect(answer).toHaveLength(1));
     await act(async () => answer[0](204));
@@ -142,11 +144,11 @@ describe("a setting of the Jellyfin profile", () => {
     expect(store.get(settingsAtom)?.rememberSubtitleSelections).toBe(false);
 
     // The server replaces the whole profile: the next write must carry it too.
-    await act(async () =>
-      second.result.current.updateMediaSettings({
+    await act(async () => {
+      void second.result.current.updateMediaSettings({
         rememberAudioSelections: false,
-      }),
-    );
+      });
+    });
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toMatchObject({
       RememberSubtitleSelections: false,
@@ -157,11 +159,11 @@ describe("a setting of the Jellyfin profile", () => {
 
   it("keeps it with the write still on its way", async () => {
     const first = await open();
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await first.unmount();
 
     const second = await open();
@@ -171,11 +173,11 @@ describe("a setting of the Jellyfin profile", () => {
 
   it("goes back to the server's once the server refused it", async () => {
     const first = await open();
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await waitFor(() => expect(answer).toHaveLength(1));
     await act(async () => answer[0](500));
     await first.unmount();
@@ -183,6 +185,30 @@ describe("a setting of the Jellyfin profile", () => {
     const second = await open();
     expect(store.get(settingsAtom)?.rememberSubtitleSelections).toBe(true);
     await second.unmount();
+  });
+
+  // Clearing it turns the default track on, unless the same write says otherwise:
+  // a reset to a server's default that keeps it off.
+  it.each([
+    [{ defaultAudioLanguage: null }, true],
+    [{ defaultAudioLanguage: null, playDefaultAudioTrack: false }, false],
+  ])("clears the original language with %j", async (update, playsDefault) => {
+    profile = {
+      AudioLanguagePreference: "OriginalLanguage",
+      PlayDefaultAudioTrack: false,
+    };
+    mock.onGet(/\/System\/Info\/Public$/).reply(200, { Version: "12.4.0" });
+    const page = await open();
+    await act(async () => {
+      void page.result.current.updateMediaSettings(update);
+    });
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toEqual({
+      AudioLanguagePreference: "",
+      PlayDefaultAudioTrack: playsDefault,
+    });
+    await page.unmount();
   });
 
   it("sends a change still on its way along with the next one, after a read of the old profile", async () => {
@@ -308,16 +334,16 @@ describe("a setting of the Jellyfin profile", () => {
       land = resolve;
     });
     const page = await renderHook(() => useMediaPreferences(), { wrapper });
-    await act(async () =>
-      page.result.current.updateMediaSettings({
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
-    await act(async () =>
-      page.result.current.updateMediaSettings({
+      });
+    });
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
         rememberAudioSelections: false,
-      }),
-    );
+      });
+    });
     await act(async () => land());
     await waitFor(() => expect(answer).toHaveLength(2));
     await waitFor(() => expect(page.result.current.isReady).toBe(true));
@@ -339,11 +365,11 @@ describe("a setting of the Jellyfin profile", () => {
       land = resolve;
     });
     const first = await renderHook(() => useMediaPreferences(), { wrapper });
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await first.unmount();
 
     client.clear();
@@ -364,11 +390,11 @@ describe("a setting of the Jellyfin profile", () => {
   it("sends nothing when the profile cannot be read", async () => {
     mock.onGet(/\/Users\/Me$/).reply(500);
     const page = await renderHook(() => useMediaPreferences(), { wrapper });
-    await act(async () =>
-      page.result.current.updateMediaSettings({
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await waitFor(() =>
       expect(client.getQueryState(["authUser"])).toMatchObject({
         status: "error",

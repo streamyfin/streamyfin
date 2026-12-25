@@ -144,6 +144,7 @@ const lock = (settings: Record<string, unknown>) =>
       ]),
     ) as never,
   );
+const HIDDEN = { includeHiddenElements: true };
 const setting = (key: keyof Settings) => store.get(settingsAtom)?.[key];
 
 describe("the search field of the settings home", () => {
@@ -368,6 +369,42 @@ describe("what the search shows of a setting", () => {
   });
 
   // The row model hides it, on its page as here.
+  // The row is its page's, dot included; the page's reset is not a result.
+  it("marks a changed one, without the reset of its page", async () => {
+    store.set(settingsAtom, { ...defaultValues, disableHapticFeedback: true });
+    await search("haptic");
+
+    expect(screen.getAllByTestId("setting-changed", HIDDEN)).toHaveLength(1);
+    expect(screen.queryByTestId("settings-reset-page")).toBeNull();
+    expect(row("reset-all")).toBeNull();
+  });
+
+  // Drawn by hand on their pages: here they are links, which have the dot too.
+  it.each<[string, keyof Settings, unknown]>([
+    ["jellyseerr", "seerrServerUrl", "https://seerr.example.com"],
+    [
+      "chromecast quality",
+      "remotePlaybackQuality",
+      { ...defaultValues.remotePlaybackQuality, byKind: { cast: "4000000" } },
+    ],
+  ])(
+    "marks a changed one that only opens its page: %s",
+    async (text, key, value) => {
+      await search(text);
+      expect(
+        within(row(key)!).queryByTestId("setting-changed", HIDDEN),
+      ).toBeNull();
+
+      await act(async () =>
+        store.set(settingsAtom, { ...defaultValues, [key]: value } as never),
+      );
+
+      expect(
+        within(row(key)!).getByTestId("setting-changed", HIDDEN),
+      ).toBeTruthy();
+    },
+  );
+
   it("leaves out a row its page hides", async () => {
     store.set(settingsAtom, { ...defaultValues, videoPlayer: 2 } as never);
     await search("safe area");

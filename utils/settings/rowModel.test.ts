@@ -643,6 +643,22 @@ describe("the remote playback quality", () => {
       changed: true,
     });
   });
+
+  // Auto is what a Chromecast plays at with nothing stored.
+  it.each([
+    ["Auto picked for Chromecast", { byKind: { cast: "Auto" } }, false],
+    [
+      "Auto picked for one receiver, which no longer follows Chromecast",
+      { byTarget: { tv: "Auto" } },
+      true,
+    ],
+  ])("tells whether %s is a change", (_label, own, changed) => {
+    const row = rowOf("remotePlaybackQuality", {
+      stored: { remotePlaybackQuality: { ...NO_REMOTE_QUALITY, ...own } },
+    });
+
+    expect(row.changed).toBe(changed);
+  });
 });
 
 // A value stored by an older build, or set before a list or a bound changed,
