@@ -115,7 +115,7 @@ describe("the settings layout", () => {
     ["notifications", 0, 0],
     ["downloads", 1, 0],
     ["network", 0, 0],
-    ["integrations", 11, 11],
+    ["integrations", 11, 8],
     ["video-player", 6, 9],
     ["storage", 0, 0],
     ["logs", 1, 1],
@@ -126,11 +126,11 @@ describe("the settings layout", () => {
     expect(keysOn(page, TV).size).toBe(tv);
   });
 
-  it("shows 92 settings on a phone and 69 on a TV", () => {
+  it("shows 92 settings on a phone and 66 on a TV", () => {
     const count = (family: readonly PlatformFamily[]) =>
       new Set(allPages.flatMap((page) => [...keysOn(page.id, family)])).size;
     expect(count(PHONE)).toBe(92);
-    expect(count(TV)).toBe(69);
+    expect(count(TV)).toBe(66);
   });
 
   // Twelve of the seventeen pages, then the account.
