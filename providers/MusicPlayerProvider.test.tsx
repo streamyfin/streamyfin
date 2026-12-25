@@ -5506,3 +5506,37 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     expect(mockNative.options).toEqual([]);
   });
 });
+
+// CodeRabbit on #2265: Play all asks the server first, and its late answer
+// replaced a song tapped meanwhile.
+describe("a play that waits for its queue", () => {
+  test("stays the latest one until something else plays", async () => {
+    await mount();
+    let isLatestPlay = player.claimPlay();
+    expect(isLatestPlay()).toBe(true);
+
+    await run((p) => p.playTrack(ALBUM[1], ALBUM));
+    expect(isLatestPlay()).toBe(false);
+
+    isLatestPlay = player.claimPlay();
+    await run((p) => p.playQueue(ALBUM));
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  test("gives way to a later press that waits too", async () => {
+    await mount();
+    const first = player.claimPlay();
+    const second = player.claimPlay();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+  });
+
+  test("still starts after the phone was paused or skipped", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM));
+    const isLatestPlay = player.claimPlay();
+    await run((p) => p.pause());
+    await run((p) => p.next());
+    expect(isLatestPlay()).toBe(true);
+  });
+});

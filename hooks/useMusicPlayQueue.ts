@@ -19,7 +19,7 @@ import {
 export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
   const api = useAtomValue(apiAtom);
   const { t } = useTranslation();
-  const { playQueue } = useMusicPlayer();
+  const { playQueue, claimPlay } = useMusicPlayer();
   const navigation = useContext(NavigationContext);
   const [isStarting, setIsStarting] = useState(false);
   // The state above lags a render behind, which is long enough for a second
@@ -31,13 +31,14 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
       if (!api || !source || startingRef.current) return;
       startingRef.current = true;
       setIsStarting(true);
+      const isLatestPlay = claimPlay();
       try {
         const response = await getLibraryApi(api).getItems(
           buildMusicQueueQuery(source, { shuffle }),
         );
-        // The answer can arrive after the user left the page; swapping the
-        // queue then would replace whatever they started in the meantime.
-        if (navigation?.isFocused?.() === false) return;
+        // The answer can arrive after the user left the page or tapped a song;
+        // swapping the queue then would replace what they started meanwhile.
+        if (navigation?.isFocused?.() === false || !isLatestPlay()) return;
         const tracks = response.data.Items ?? [];
         if (tracks.length === 0) {
           toast(t("music.no_songs"));
@@ -52,7 +53,7 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
         setIsStarting(false);
       }
     },
-    [api, source, playQueue, t, navigation],
+    [api, source, playQueue, claimPlay, t, navigation],
   );
 
   const playAll = useCallback(() => start(false), [start]);

@@ -11,9 +11,13 @@ import type { MusicQueueSource } from "@/utils/music/musicQueries";
 import { useMusicPlayQueue } from "./useMusicPlayQueue";
 
 const mockPlayQueue = jest.fn();
+let mockLatestPlay = true;
 
 jest.mock("@/providers/MusicPlayerProvider", () => ({
-  useMusicPlayer: () => ({ playQueue: mockPlayQueue }),
+  useMusicPlayer: () => ({
+    playQueue: mockPlayQueue,
+    claimPlay: () => () => mockLatestPlay,
+  }),
 }));
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
@@ -60,6 +64,7 @@ const request = (api: ReturnType<typeof makeApi>) =>
 describe("music Play all and Shuffle", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockLatestPlay = true;
   });
 
   test("Shuffle on a folder plays a random sample of every song below it", async () => {
@@ -129,6 +134,26 @@ describe("music Play all and Shuffle", () => {
     await act(() => result.current.shuffle());
 
     expect(mockPlayQueue).not.toHaveBeenCalled();
+  });
+
+  // The rows stay tappable while the request is out, and the page is focused
+  // again when the user left, played something and came back.
+  test("leaves the queue alone when something else was played meanwhile", async () => {
+    const { api, wrapper } = setup([song("a")]);
+    api.mock.onGet(/\/Items/).reply(() => {
+      mockLatestPlay = false;
+      return [200, { Items: [song("a")] }];
+    });
+    const { result } = await renderHook(
+      () => useMusicPlayQueue(playlistFolder),
+      { wrapper },
+    );
+
+    await act(() => result.current.playAll());
+
+    expect(api.mock.history.get).toHaveLength(1);
+    expect(mockPlayQueue).not.toHaveBeenCalled();
+    expect(result.current.isStarting).toBe(false);
   });
 
   test("asks for nothing before it knows the user and the folder", async () => {

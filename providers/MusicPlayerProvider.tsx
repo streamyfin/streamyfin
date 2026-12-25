@@ -166,6 +166,12 @@ interface MusicPlayerContextType extends MusicPlayerState {
   playQueue: (queue: BaseItemDto[], startIndex?: number) => void;
   playAlbum: (albumId: string, startIndex?: number) => void;
   playPlaylist: (playlistId: string, startIndex?: number) => void;
+  /**
+   * For a play that has to ask the server for its queue first. Claimed at the
+   * press, it returns whether that press is still the latest one: `playTrack`,
+   * `playQueue` and a later claim all supersede it.
+   */
+  claimPlay: () => () => boolean;
   pause: () => void;
   resume: () => void;
   togglePlayPause: () => void;
@@ -254,6 +260,7 @@ const TVMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     playQueue: noop,
     playAlbum: noop,
     playPlaylist: noop,
+    claimPlay: () => () => false,
     pause: noop,
     resume: noop,
     togglePlayPause: noop,
@@ -1918,8 +1925,17 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [castOnReceiver],
   );
 
+  // Its own count, not the start sequence or the cast picks: those also move
+  // when a session ends or the phone lets go, which supersedes no press.
+  const playClaimRef = useRef(0);
+  const claimPlay = useCallback(() => {
+    const claim = ++playClaimRef.current;
+    return () => claim === playClaimRef.current;
+  }, []);
+
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
+      claimPlay();
       const newQueue = queue || [track];
       const queueIndex = newQueue.findIndex((t) => t.Id === track.Id);
       // Ready, not just connected: iOS reads connected before the session has
@@ -1931,12 +1947,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       loadAndPlayQueue(newQueue, Math.max(queueIndex, 0));
     },
-    [loadAndPlayQueue, castReady, castTapped],
+    [loadAndPlayQueue, castReady, castTapped, claimPlay],
   );
 
   const playQueue = useCallback(
     (queue: BaseItemDto[], startIndex = 0) => {
       if (queue.length === 0) return;
+      claimPlay();
 
       let finalQueue = queue;
       let finalIndex = startIndex;
@@ -1967,7 +1984,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       loadAndPlayQueue(finalQueue, finalIndex);
     },
-    [state.shuffleEnabled, loadAndPlayQueue, isOffline, castReady, castTapped],
+    [
+      state.shuffleEnabled,
+      loadAndPlayQueue,
+      isOffline,
+      castReady,
+      castTapped,
+      claimPlay,
+    ],
   );
 
   const playAlbum = useCallback(
@@ -3262,6 +3286,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       playQueue,
       playAlbum,
       playPlaylist,
+      claimPlay,
       pause: remoteView ? pauseRemote : pause,
       resume: remoteView ? resumeRemote : resume,
       togglePlayPause: remoteView ? togglePlayPauseRemote : togglePlayPause,
@@ -3295,6 +3320,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       playQueue,
       playAlbum,
       playPlaylist,
+      claimPlay,
       pause,
       resume,
       togglePlayPause,
