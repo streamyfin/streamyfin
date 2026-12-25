@@ -482,7 +482,7 @@ final class NativePlayerViewController: UIViewController {
 				|| viewModel.controlsLocked || viewModel.errorMessage != nil,
 			subtitleScaleShown: viewModel.showSubtitleScaleControl,
 			isScrubbing: viewModel.isScrubbing,
-			canSeek: viewModel.isReadyToSeek && viewModel.duration > 0,
+			canSeek: viewModel.isReadyToSeek && viewModel.canSeek,
 			syncPlayActive: viewModel.isSyncPlayActive
 		)
 	}
@@ -752,7 +752,7 @@ final class NativePlayerViewController: UIViewController {
 			}
 			// Horizontal pan with the chrome hidden arms a scrub.
 			guard viewModel.isReadyToSeek,
-				viewModel.duration > 0, viewModel.errorMessage == nil
+				viewModel.canSeek, viewModel.errorMessage == nil
 			else {
 				panIsScrubbing = false
 				return
