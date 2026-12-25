@@ -384,6 +384,26 @@ describe("a title native does not have", () => {
     expect(getRecord(ID)?.state).toBe("done");
   });
 
+  // The token can have changed since: a first refusal only puts the title back in line.
+  test("is told as failed once it is, and not at a first refusal of its address", async () => {
+    given("queued");
+    deleteTransfer(ID);
+    mockStreamUrl.mockRejectedValue(
+      Object.assign(new Error("Forbidden"), {
+        isAxiosError: true,
+        response: { status: 403 },
+      }),
+    );
+
+    const first = await reconcile(context);
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(first?.failed).toEqual([]);
+
+    const second = await reconcile(context);
+    expect(getRecord(ID)?.state).toBe("failed");
+    expect(second?.failed.map(({ id }) => id)).toEqual([ID]);
+  });
+
   test("does not hold the next ones back when it cannot be handed over", async () => {
     given("queued", { itemId: "one" });
     given("queued", { itemId: "two" });

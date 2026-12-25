@@ -194,8 +194,13 @@ export async function giveToNative(
     const status = isAxiosError(error) ? error.response?.status : undefined;
     // Not a 401: that is the session, and the title goes on once signed in again.
     if (status === 403 || status === 404) {
-      noteFailure(record, { kind: "http", status }, context.network);
-      return { outcome: "failed", error };
+      const { state } = noteFailure(
+        record,
+        { kind: "http", status },
+        context.network,
+      );
+      // A first refusal leaves it in line, for a new address at the next opening.
+      if (state === "failed") return { outcome: "failed", error };
     }
     return { outcome: "started" };
   }
