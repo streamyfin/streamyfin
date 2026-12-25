@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
+import type { TextStyle } from "react-native";
 import { StyleSheet, View } from "react-native";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
@@ -41,7 +42,7 @@ export const LinkRow = ({
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityHint={notice?.text ?? description}
       leading={
-        icon ? <Ionicons name={icon} size={20} color='white' /> : undefined
+        icon ? <Ionicons name={icon} size={20} color={Colors.foreground} /> : undefined
       }
       accessory={
         <View style={VALUE_AND_CHEVRON}>
@@ -58,5 +59,9 @@ export const LinkRow = ({
 };
 
 const styles = StyleSheet.create({
-  value: { color: Colors.foregroundMuted, flexShrink: 1, textAlign: "right" },
+  value: {
+    color: Colors.foregroundMuted,
+    flexShrink: 1,
+    textAlign: "right",
+  } satisfies TextStyle,
 });

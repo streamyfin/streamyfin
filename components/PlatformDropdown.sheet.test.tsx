@@ -54,8 +54,7 @@ const { default: LibrariesLayout } =
   require("@/app/(auth)/(tabs)/(libraries)/_layout") as typeof import("@/app/(auth)/(tabs)/(libraries)/_layout");
 
 const store = getDefaultStore();
-// bg-primary, the track of a switch that is on.
-const ON = Colors.primary;
+
 const ENV = {
   syncPlay: false,
   serverVersion: null,
@@ -88,7 +87,9 @@ const optionOf = (label: string) => {
 const isOn = (label: string) => {
   const row = optionOf(label).parent;
   const track = row?.children[1] as unknown as { props: ViewProps };
-  return StyleSheet.flatten(track.props.style)?.backgroundColor === ON;
+  return (
+    StyleSheet.flatten(track.props.style)?.backgroundColor === Colors.primary
+  );
 };
 
 // The sheet held the options of the render that opened it: a switch pressed

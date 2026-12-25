@@ -42,7 +42,6 @@ interface Props {
   onDragActiveChange?: (active: boolean) => void;
 }
 
-const ACCENT = Colors.accent;
 /**
  * A drag starts on the handle at once: the rest of a row stays free to
  * scroll the sheet around the list and to be pressed.
@@ -213,7 +212,9 @@ export const DraggableQueueList: React.FC<Props> = ({
                 )}
               </View>
 
-              {isCurrent && <Ionicons name={icon} size={16} color={ACCENT} />}
+              {isCurrent && (
+                <Ionicons name={icon} size={16} color={Colors.accent} />
+              )}
 
               <TouchableOpacity
                 testID={testID ? `${testID}-remove-${item.key}` : undefined}
