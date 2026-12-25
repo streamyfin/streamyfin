@@ -14,7 +14,10 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
 | `utils/settings/rowModel.ts`, `hooks/useSettingRow.ts` | One row's state (value, lock, why it is greyed, whether it opens) and its write, for the phone and the TV |
 | `components/settings/rows/` | The phone's rows, one per kind of control, and a group's header and footer |
-| `components/settings/SettingsPage.tsx` | A phone page drawn from the layout |
+| `components/settings/SettingsPage.tsx` | A phone page drawn from the layout, with the Jellyfin profile writer when one of its rows writes to the profile |
+| `components/settings/sources.ts` | The choices a page builds at run time, for the selects that name a source |
+| `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
+| `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
 
 ## Adding a setting
 
@@ -29,6 +32,8 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    logged or seeded. Write `tsType`, the member's text in `type Settings`, when the kind
    does not say it: an enum, a list or an object. Choices go through `selectOf` and
    `multiselectOf`, which make the compiler ask for every member of the type.
+   A setting with declared choices whose row is drawn by hand names its piece in
+   `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
 4. **The texts.** Add the title, the description and the labels of the choices to
    `translations/en.json`, one key per whole sentence. The other catalogues come from
@@ -37,8 +42,9 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 6. **The plugin.** See the order below.
 
 A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is the segment skip page. Until every screen is drawn that way, a setting on
-another page also needs its row on the settings screens of the platforms it shows on.
+far those are the pages of Video and audio and the video player page. Until every screen
+is drawn that way, a setting on another page also needs its row on the settings screens
+of the platforms it shows on.
 
 ## What fails when a step is missing
 

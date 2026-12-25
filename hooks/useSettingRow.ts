@@ -33,6 +33,8 @@ export interface SettingRowEnv {
    * called per row: each call seeds the profile and runs its own queries.
    */
   readonly updateMediaSettings: (update: Partial<Settings>) => void;
+  /** Rows whose choices are still loading: greyed and closed until they come. */
+  readonly loading?: ReadonlySet<SettingKey>;
 }
 
 export interface SettingRow<K extends SettingKey> extends RowState<K> {
@@ -92,6 +94,7 @@ export const useSettingRow = <K extends SettingKey>(
   useLayoutEffect(() => {
     latestEnv.current = env;
   }, [env]);
+  const loading = env.loading?.has(key) === true;
 
   const state = useMemo(
     () =>
@@ -117,11 +120,14 @@ export const useSettingRow = <K extends SettingKey>(
         page.serverVersion,
       ),
     );
-    if (!now.canOpen) return;
+    if (!now.canOpen || page.loading?.has(key)) return;
     const update = { [key]: value } as Partial<Settings>;
     if (writesToProfile(key)) page.updateMediaSettings(update);
     else updateSettings(update);
   };
 
-  return { ...state, set };
+  // The model knows no loading: a row waiting on its choices greys, without a reason to give.
+  return loading
+    ? { ...state, disabled: true, canOpen: false, set }
+    : { ...state, set };
 };

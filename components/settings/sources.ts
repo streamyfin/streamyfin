@@ -1,0 +1,73 @@
+/**
+ * The choices of the selects that name a source: built at run time, from the
+ * server (the languages) or from lists that live outside the registry.
+ */
+import type { CultureDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type { TFunction } from "i18next";
+import { PLAYBACK_SPEEDS } from "@/components/PlaybackSpeedSelector";
+import { MUSIC_CACHE_SIZES_MB } from "@/constants/Music";
+import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
+import { formatUnit, type ResolvedOption } from "./rows/options";
+
+export const playbackSpeedChoices = (
+  t: TFunction,
+  language: string,
+): ResolvedOption[] =>
+  PLAYBACK_SPEEDS.map(({ value }) => ({
+    value,
+    label: formatUnit(t, "speed", value, language),
+  }));
+
+/** Auto first, then the caps, named as the player names them. */
+export const bitrateChoices = (t: TFunction): ResolvedOption[] =>
+  PLAYBACK_BITRATES.map((bitrate) => ({
+    value: bitrate,
+    label: bitrateLabel(t, bitrate),
+  }));
+
+/** None first, then the server's languages. */
+export const cultureChoices = (
+  cultures: readonly CultureDto[],
+  t: TFunction,
+): ResolvedOption[] => [
+  { value: null, label: t("common.none") },
+  ...cultures.map((culture) => ({
+    value: culture,
+    label:
+      culture.DisplayName ||
+      culture.ThreeLetterISOLanguageName ||
+      t("home.settings.subtitles.unknown_language"),
+  })),
+];
+
+const SUBTITLE_FONTS = [
+  ["System", "home.settings.subtitles.fonts.system"],
+  ["sans-serif", "home.settings.subtitles.fonts.sans_serif"],
+  ["serif", "home.settings.subtitles.fonts.serif"],
+  ["monospace", "home.settings.subtitles.fonts.monospace"],
+  ["opendyslexic", "home.settings.subtitles.fonts.dyslexic"],
+] as const;
+
+export const subtitleFontChoices = (t: TFunction): ResolvedOption[] =>
+  SUBTITLE_FONTS.map(([value, key]) => ({ value, label: t(key) }));
+
+const SUBTITLE_COLORS = [
+  ["#FFFFFF", "home.settings.subtitles.colors.white"],
+  ["#FFFF00", "home.settings.subtitles.colors.yellow"],
+  ["#00FFFF", "home.settings.subtitles.colors.cyan"],
+  ["#00FF00", "home.settings.subtitles.colors.green"],
+  ["#FF00FF", "home.settings.subtitles.colors.magenta"],
+  ["#FF0000", "home.settings.subtitles.colors.red"],
+] as const;
+
+export const subtitleColorChoices = (t: TFunction): ResolvedOption[] =>
+  SUBTITLE_COLORS.map(([value, key]) => ({ value, label: t(key) }));
+
+export const musicCacheSizeChoices = (
+  t: TFunction,
+  language: string,
+): ResolvedOption[] =>
+  MUSIC_CACHE_SIZES_MB.map((value) => ({
+    value,
+    label: formatUnit(t, "megabytes", value, language),
+  }));

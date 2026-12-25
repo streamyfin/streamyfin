@@ -93,9 +93,29 @@ export default function MoreLayout() {
         }}
       />
       <Stack.Screen
-        name='settings/playback-controls/page'
+        name='settings/playback/page'
         options={{
-          title: t("home.settings.playback_controls.title"),
+          title: t("home.settings.pages.playback"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/gestures/page'
+        options={{
+          title: t("home.settings.pages.gestures"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/quality/page'
+        options={{
+          title: t("home.settings.quality.title"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",
@@ -146,6 +166,16 @@ export default function MoreLayout() {
         name='settings/audiobooks/page'
         options={{
           title: t("audiobooks.title"),
+          headerShown: !Platform.isTV,
+          headerBlurEffect: "none",
+          headerTransparent: Platform.OS === "ios",
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name='settings/video-player/page'
+        options={{
+          title: t("home.settings.video_player.title"),
           headerShown: !Platform.isTV,
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",

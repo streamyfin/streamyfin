@@ -1,7 +1,13 @@
 import i18n from "i18next";
 import en from "@/translations/en.json";
 import type { SettingControl, SettingUnit } from "@/utils/settings/types";
-import { formatUnit, labelOf, optionsOf, UNIT_KEYS } from "./options";
+import {
+  formatUnit,
+  labelOf,
+  optionsOf,
+  sameChoice,
+  UNIT_KEYS,
+} from "./options";
 
 // The real catalogue, and French for a Crowdin one: a unit written in the code
 // would read the same in both languages.
@@ -153,5 +159,48 @@ describe("the choices of a select", () => {
     ["no value", SKIP as SettingControl<unknown>, undefined, "None"],
   ])("labels %s", (_label, control, value, text) => {
     expect(labelOf(control, value, env())).toBe(text);
+  });
+
+  // A language stored from another list of cultures, or sent by the plugin,
+  // carries other fields than the server's: the old screens matched it by its
+  // code, a quality by its key.
+  const CULTURES: SettingControl<unknown> = {
+    kind: "select",
+    source: "cultures",
+  };
+  const BITRATES: SettingControl<unknown> = {
+    kind: "select",
+    source: "bitrates",
+  };
+  it.each<[string, SettingControl<unknown>, unknown, unknown, string]>([
+    [
+      "a language by its code",
+      CULTURES,
+      { DisplayName: "French", ThreeLetterISOLanguageName: "fre" },
+      { ThreeLetterISOLanguageName: "fre" },
+      "French",
+    ],
+    [
+      "a quality by its key",
+      BITRATES,
+      { key: "8 Mb/s", value: 8_000_000, height: 1080 },
+      { key: "8 Mb/s", value: 8_000_000 },
+      "8 Mb/s",
+    ],
+  ])("finds %s", (_label, control, offered, stored, text) => {
+    const source = "source" in control ? control.source : "cultures";
+    const sources = { [source]: [{ value: offered, label: text }] };
+
+    expect(sameChoice(offered, stored)).toBe(true);
+    expect(labelOf(control, stored, env(sources))).toBe(text);
+  });
+
+  it("tells two languages apart", () => {
+    expect(
+      sameChoice(
+        { ThreeLetterISOLanguageName: "fre" },
+        { ThreeLetterISOLanguageName: "eng" },
+      ),
+    ).toBe(false);
   });
 });

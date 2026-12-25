@@ -26,6 +26,10 @@ jest.mock("@/utils/atoms/api", () => ({
   apiAtom: jest.requireActual("jotai").atom(null),
   userAtom: jest.requireActual("jotai").atom(null),
 }));
+// The Jellyfin profile writer reaches the provider at import; no page here writes to the profile.
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/jellyfinProvider").makeJellyfinAtomsModule(),
+);
 
 // The menus are iOS's here: Android's sheet never opens.
 jest.mock("@/providers/GlobalModalProvider", () => ({
@@ -176,16 +180,6 @@ describe("any page", () => {
     await expect(render(<SettingsPage page='storage' />)).rejects.toThrow(
       "storage-usage",
     );
-  });
-
-  // The six profile settings need the page's one Jellyfin profile writer:
-  // no page may draw one before it is wired.
-  it("refuses a page that writes to the Jellyfin profile without its writer", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => undefined);
-
-    await expect(
-      render(<SettingsPage page='audio-subtitles' />),
-    ).rejects.toThrow("Jellyfin profile");
   });
 });
 

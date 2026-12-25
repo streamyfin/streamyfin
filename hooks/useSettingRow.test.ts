@@ -140,6 +140,25 @@ describe("a set kept from an earlier render", () => {
     expect(updateMediaSettings).not.toHaveBeenCalled();
   });
 
+  // The choices load again (another server, a new profile), or have just come.
+  it.each([
+    ["nothing while the choices load again", false, 0],
+    ["once the choices have come", true, 1],
+  ])("writes %s", async (_what, loadingFirst, writes) => {
+    const waiting: SettingRowEnv = {
+      ...ENV,
+      loading: new Set<SettingKey>(["subtitleMode"]),
+    };
+    const [first, then] = loadingFirst ? [waiting, ENV] : [ENV, waiting];
+    const { result, rerender } = await rowUnder("subtitleMode", first);
+    const staleSet = result.current.set;
+
+    await rerender(then);
+    await act(async () => staleSet("Always" as never));
+
+    expect(updateMediaSettings).toHaveBeenCalledTimes(writes);
+  });
+
   // React can run a render and drop it, here because it suspends: the page on
   // screen is still the one before, with its row hidden.
   it("ignores a render that never reached the screen", async () => {
