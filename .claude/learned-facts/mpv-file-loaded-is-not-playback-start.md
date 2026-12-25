@@ -46,4 +46,5 @@ buffered stretch on the scrubber over the new stream's open. Nothing in mpv's
 restart waits for the player to be unpaused, so a paused load (a SyncPlay late
 join) ends its loading there too, as a paused seek does.
 
-The Android renderer still ends its loading at FILE_LOADED.
+The Android renderer waits for that restart too (`MPV_EVENT_PLAYBACK_RESTART` in
+its `MPVLayerRenderer.kt`).

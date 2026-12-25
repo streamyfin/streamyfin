@@ -216,11 +216,18 @@ describe("the native player's video output driver", () => {
 });
 
 describe("the native player's item length", () => {
-  const metadataFor = async (runTimeTicks: number | undefined) => {
+  const metadataFor = async (
+    runTimeTicks: number | undefined,
+    versionRunTimeTicks?: number,
+  ) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/1/stream.mkv`,
       sessionId: "session-1",
-      mediaSource: { Id: "source-1", MediaStreams: [] },
+      mediaSource: {
+        Id: "source-1",
+        MediaStreams: [],
+        RunTimeTicks: versionRunTimeTicks,
+      },
     } as Awaited<ReturnType<typeof getStreamUrl>>);
 
     const built = await buildNativePlayerConfig({
@@ -248,6 +255,12 @@ describe("the native player's item length", () => {
 
   test("is the server's, for the scrubber while the stream opens", async () => {
     expect((await metadataFor(72_000_000_000)).durationSec).toBe(7200);
+  });
+
+  // The item's own length is its primary version's.
+  test("is the one of the version played", async () => {
+    const metadata = await metadataFor(72_000_000_000, 94_800_000_000);
+    expect(metadata.durationSec).toBe(9480);
   });
 
   test("is left out when the server does not know it", async () => {

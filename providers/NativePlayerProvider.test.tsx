@@ -3162,6 +3162,45 @@ describe("Auto during playback", () => {
     );
   });
 
+  // Its stall can end while the server is told it stops: taken for the new
+  // stream's start, the open that follows read as a stall and lowered it again.
+  test("asks once when the stream it replaces plays again meanwhile", async () => {
+    let stopReported = () => {};
+    api.mock.resetHandlers();
+    api.mock
+      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+      .reply(
+        () =>
+          new Promise((resolve) => {
+            stopReported = () => resolve([200, {}]);
+          }),
+      );
+    api.mock.onAny().reply(200, {});
+    mockNegotiation.transcoding = true;
+    await mount();
+    await playAt("auto");
+    await stall();
+    expect(mockNegotiation.params).toHaveLength(2);
+    expect(mockNative.loaded).toHaveLength(0);
+
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isLoading: false }),
+    );
+    await act(async () => stopReported());
+    await settle();
+    expect(mockNative.loaded).toHaveLength(1);
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.loaded[0], isPlaying: true }),
+    );
+    await act(async () =>
+      mockNative.emit("onPlaybackStateChange", { isLoading: true }),
+    );
+    await wait(10_000);
+    await settle();
+
+    expect(mockNegotiation.params).toHaveLength(2);
+  });
+
   // The link carried nothing: the cache emptied as fast as the file played.
   test("keeps the lowest cap, never nothing, when the link carried nothing", async () => {
     mockNegotiation.bitrate = 10_000_000;

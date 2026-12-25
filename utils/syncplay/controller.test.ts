@@ -1964,6 +1964,98 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(controller.getSnapshot().group).not.toBeNull();
     });
 
+    /** The first frame, `positionTicks` into the file. */
+    const pictureAt = async (positionTicks: number) => {
+      state.positionTicks = positionTicks;
+      state.isBuffering = false;
+      controller.notifyBuffering(false);
+      await settle();
+    };
+
+    // A recording can start later than the start asked for, out of tolerance.
+    test("is ready at the start asked for, wherever its first frame is", async () => {
+      await opened();
+      await pictureAt(JELLYFIN_TICKS_PER_SECOND);
+      expect(transport.ready).toHaveBeenCalledTimes(1);
+      expect(transport.ready).toHaveBeenCalledWith(
+        expect.objectContaining({ PositionTicks: 0 }),
+      );
+      await tick(60_000);
+      expect(controller.getSnapshot().group).not.toBeNull();
+    });
+
+    // A restart of the queue on the same title: the outgoing file still plays.
+    test("does not take the file it replaces for the one it waits for", async () => {
+      state.isReady = true;
+      await pictureAt(JELLYFIN_TICKS_PER_SECOND);
+      expect(transport.ready).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["on a timer", false],
+      ["on the decoder", true],
+    ])(
+      "is ready only at the target of a Seek applied %s",
+      async (_name, native) => {
+        const target = 600 * JELLYFIN_TICKS_PER_SECOND;
+        // mpv has the seek, its position has not moved yet.
+        player.seek.mockImplementation(() => {});
+        if (native) player.scheduleCommand = jest.fn(async () => {});
+        await opened();
+        command("Seek", 0, target);
+        await tick(0);
+        await pictureAt(JELLYFIN_TICKS_PER_SECOND);
+        expect(transport.ready).not.toHaveBeenCalled();
+        await pictureAt(target);
+        expect(transport.ready).toHaveBeenCalledTimes(1);
+        expect(transport.ready).toHaveBeenCalledWith(
+          expect.objectContaining({ PositionTicks: target }),
+        );
+      },
+    );
+
+    test.each([
+      ["on a timer", false],
+      ["on the decoder", true],
+    ])(
+      "is ready where it plays after an Unpause applied %s",
+      async (_name, native) => {
+        const landed = 20 * JELLYFIN_TICKS_PER_SECOND;
+        if (native) player.scheduleCommand = jest.fn(async () => {});
+        await opened();
+        command("Unpause", 0, landed);
+        await tick(0);
+        await pictureAt(landed);
+        expect(transport.ready).toHaveBeenCalledWith(
+          expect.objectContaining({ PositionTicks: landed }),
+        );
+      },
+    );
+
+    test("applies a group's Seek as it opens, not at its first frame", async () => {
+      player.scheduleCommand = jest.fn(async () => {});
+      command("Seek", 0, 600 * JELLYFIN_TICKS_PER_SECOND);
+      await tick(0);
+      expect(player.scheduleCommand).not.toHaveBeenCalled();
+      await opened();
+      expect(player.scheduleCommand).toHaveBeenCalledTimes(1);
+      expect(player.scheduleCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          Command: "Seek",
+          PositionTicks: 600 * JELLYFIN_TICKS_PER_SECOND,
+        }),
+        expect.any(Number),
+      );
+    });
+
+    test("applies nothing for a member who stopped watching", async () => {
+      player.scheduleCommand = jest.fn(async () => {});
+      command("Seek", 0, 600 * JELLYFIN_TICKS_PER_SECOND);
+      await controller.stopWatching();
+      await opened();
+      expect(player.scheduleCommand).not.toHaveBeenCalled();
+    });
+
     // The group's title changed while away, then the member opens it alone.
     test("starts no wait for a member who stopped watching", async () => {
       await controller.stopWatching();

@@ -86,6 +86,12 @@ export class SyncPlayController {
   private readyPlaylistId: string | null = null;
   private endedPlaylistId: string | null = null;
   private expectedSeek: number | null = null;
+  /**
+   * Where the file being launched starts, until a command moves the member.
+   * Once it has opened, the member is there wherever its first frame is: a
+   * recording can begin later than the start asked for, out of tolerance.
+   */
+  private launchStart: { positionTicks: number; opened: boolean } | null = null;
   private reportedBuffering = false;
   private lastCorrectionAt = 0;
   private commandAppliedAt = 0;
@@ -834,6 +840,7 @@ export class SyncPlayController {
     const queueGeneration = this.queueGeneration;
     const startPositionTicks = ticks(this.queue?.StartPositionTicks);
     this.expectedSeek = startPositionTicks;
+    this.launchStart = null;
     this.readyPending = true;
     this.startReadyTimeout();
     try {
@@ -852,6 +859,7 @@ export class SyncPlayController {
         await this.player?.seek(startPositionTicks);
         this.notifyReady();
       } else {
+        this.launchStart = { positionTicks: startPositionTicks, opened: false };
         await this.launcher({
           itemId: item.ItemId,
           playlistItemId: item.PlaylistItemId,
@@ -1095,6 +1103,7 @@ export class SyncPlayController {
       this.nativeScheduled === command;
     if (command.Command === "Seek") {
       this.expectedSeek = ticks(command.PositionTicks);
+      this.launchStart = null;
       this.readyPending = true;
       this.readyPlaylistId = null;
       this.startReadyTimeout();
@@ -1126,7 +1135,7 @@ export class SyncPlayController {
       } else if (command.Command === "Seek") {
         this.notifyReady();
       } else if (command.Command === "Unpause") {
-        this.expectedSeek = null;
+        this.expectedSeek = this.launchStart = null;
       }
     } catch {
       // A cancelled native promise belongs to superseded work; its successor
@@ -1166,7 +1175,7 @@ export class SyncPlayController {
           break;
         case "Unpause": {
           const position = this.estimatePosition(command);
-          this.expectedSeek = null;
+          this.expectedSeek = this.launchStart = null;
           if (
             Math.abs(player.getState().positionTicks - position) >
             SYNCPLAY_SEEK_TOLERANCE_TICKS
@@ -1187,6 +1196,7 @@ export class SyncPlayController {
           break;
         case "Seek":
           this.expectedSeek = ticks(command.PositionTicks);
+          this.launchStart = null;
           this.readyPending = true;
           this.readyPlaylistId = null;
           this.startReadyTimeout();
@@ -1270,6 +1280,8 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
+    if (this.launchStart?.opened)
+      request.PositionTicks = this.launchStart.positionTicks;
     // Jellyfin can accept an off-target Ready over HTTP and still send another
     // Seek, so let the readiness timeout withdraw members that cannot reach the
     // target. A channel has no runtime: Jellyfin clamps its Ready to 0, which
@@ -1291,7 +1303,7 @@ export class SyncPlayController {
       return;
     this.readyPending = this.reportedBuffering = false;
     this.readyPlaylistId = request.PlaylistItemId;
-    this.expectedSeek = null;
+    this.expectedSeek = this.launchStart = null;
     this.readyReportPending = true;
     const reportId = ++this.readyReportId;
     this.startReadyTimeout();
@@ -1325,18 +1337,16 @@ export class SyncPlayController {
    * The decoder opened its file and its first frame is still to come. The
    * member is loading, not stuck, so the wait starts over: once, or a stream
    * that keeps being opened again would hold the group for good. Nothing is
-   * sent, so an unmeasured clock does not matter.
+   * sent, so an unmeasured clock does not matter. A command held for the open
+   * runs now: after the first frame, a Seek would load twice.
    */
   notifyOpened = () => {
     const item = this.currentItem();
-    if (
-      !this.readyPending ||
-      this.readyExtended ||
-      this.away ||
-      !item ||
-      this.player?.getState().itemId !== item.ItemId
-    )
+    if (this.away || !item || this.player?.getState().itemId !== item.ItemId)
       return;
+    if (this.launchStart) this.launchStart.opened = true;
+    this.flushCommand();
+    if (!this.readyPending || this.readyExtended) return;
     this.startReadyTimeout();
     this.readyExtended = true;
   };

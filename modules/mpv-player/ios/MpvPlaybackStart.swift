@@ -21,11 +21,14 @@ struct MpvPlaybackStart {
     /// From load() until the load's first playback restart, then during a
     /// seek and while mpv waits for its cache.
     private(set) var isLoading = false
+    /// Between a seek and its playback restart.
+    private var isSeeking = false
 
     /// A load was asked for: its file opens from the beginning.
     mutating func loadRequested() {
         hasStarted = false
         isLoading = true
+        isSeeking = false
     }
 
     /// The load failed: nothing will play.
@@ -35,7 +38,8 @@ struct MpvPlaybackStart {
 
     /// MPV_EVENT_SEEK: loading until the seek's playback restart.
     mutating func seekStarted() -> Bool? {
-        setLoading(true)
+        isSeeking = true
+        return setLoading(true)
     }
 
     /// MPV_EVENT_PLAYBACK_RESTART, `loadPending` while mpv has not started the
@@ -44,6 +48,7 @@ struct MpvPlaybackStart {
     /// the restart that starts the current load's playback, where the renderer
     /// reports mpv's position; false for one that ends a later seek.
     mutating func playbackRestarted(loadPending: Bool) -> (startsPlayback: Bool, loading: Bool?) {
+        isSeeking = false
         let startsPlayback = !loadPending && !hasStarted
         if startsPlayback {
             hasStarted = true
@@ -52,9 +57,10 @@ struct MpvPlaybackStart {
     }
 
     /// `paused-for-cache`: a stall of a load that plays. Before that, a "no",
-    /// or one from the file being replaced, would end the opening's loading.
+    /// or one from the file being replaced, would end the opening's loading. A
+    /// seek ends the stall it interrupts, but its picture is still to come.
     mutating func pausedForCacheChanged(_ paused: Bool) -> Bool? {
-        guard hasStarted else { return nil }
+        guard hasStarted, paused || !isSeeking else { return nil }
         return setLoading(paused)
     }
 

@@ -1625,12 +1625,17 @@ const NativePlayerProviderInner: React.FC<{
         releaseLiveStream(session);
         return true;
       }
-      session.adaptive = adaptiveAutoFor(
-        built.seed,
-        currentSettings,
-        options.adaptive,
-        syncRef.current.enabled,
-      );
+      // Auto follows the new stream from here, not before: the old one still
+      // sends its events while its stop is reported below.
+      const showSession = () => {
+        session.adaptive = adaptiveAutoFor(
+          built.seed,
+          currentSettings,
+          options.adaptive,
+          syncRef.current.enabled,
+        );
+        setSession(session);
+      };
 
       const previous = sessionRef.current;
 
@@ -1770,7 +1775,7 @@ const NativePlayerProviderInner: React.FC<{
           if (options.byAuto && !previous.isPlaying) {
             built.config.stream.autoplay = false;
           }
-          setSession(session);
+          showSession();
           const load = loadNativePlayerStream(built.config);
           if (session.pendingPresentation) {
             // Android can acknowledge load before setup, then cancel without onDismiss.
@@ -1805,7 +1810,7 @@ const NativePlayerProviderInner: React.FC<{
           }
           screenAwayRef.current = false;
           returnForItemRef.current = null;
-          setSession(session);
+          showSession();
           session.pendingPresentation = presentNativePlayer(built.config);
           await session.pendingPresentation;
         }

@@ -20,6 +20,7 @@ enum MpvPlaybackStartTests {
     static func main() {
         resumeHoldsUntilTheFirstFrame()
         seeksAndStallsAfterTheStart()
+        seekDuringAStallWaitsForItsPicture()
         swappedStreamWaitsForItsOwnStart()
         failedLoadEndsTheLoading()
         print("MpvPlaybackStartTests passed")
@@ -63,6 +64,22 @@ enum MpvPlaybackStartTests {
         expect(start.pausedForCacheChanged(true), true, "a stall of a playing load reads as loading")
         expect(start.pausedForCacheChanged(true), nil, "a repeated stall changes nothing")
         expect(start.pausedForCacheChanged(false), false, "the stall's end ends the loading")
+    }
+
+    /// mpv drops its cache pause as a seek begins (reset_playback_state in
+    /// player/playloop.c) and says so right after the SEEK event, seconds
+    /// before the picture on a slow server.
+    static func seekDuringAStallWaitsForItsPicture() {
+        var start = MpvPlaybackStart()
+        start.loadRequested()
+        _ = start.playbackRestarted(loadPending: false)
+        _ = start.pausedForCacheChanged(true)
+
+        expect(start.seekStarted(), nil, "a seek during a stall keeps the loading")
+        expect(start.pausedForCacheChanged(false), nil, "the stall the seek ended leaves the seek's loading")
+        expect(start.playbackRestarted(loadPending: false).loading, false, "the seek's restart ends the loading")
+        expect(start.pausedForCacheChanged(true), true, "a stall after it reads as loading")
+        expect(start.pausedForCacheChanged(false), false, "and its end ends the loading")
     }
 
     /// An in-place swap (Auto quality, a track or subtitle change): the new
