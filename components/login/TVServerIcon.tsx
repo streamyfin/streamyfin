@@ -13,6 +13,7 @@ import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
+// biome-ignore-start lint/plugin: gradients that tell servers apart, not palette colors
 // Sci-fi gradient color pairs (from, to) - cyberpunk/neon vibes
 const SERVER_GRADIENTS: [ColorValue, ColorValue][] = [
   ["#00D4FF", "#0066FF"], // Cyan to Blue
@@ -66,6 +67,7 @@ const SERVER_GRADIENTS: [ColorValue, ColorValue][] = [
   ["#F953C6", "#B91D73"], // Pink to Magenta
   ["#B24592", "#F15F79"], // Purple to Coral
 ];
+// biome-ignore-end lint/plugin: gradients that tell servers apart, not palette colors
 
 // Generate a consistent gradient index based on URL (deterministic hash)
 // Uses cyrb53 hash - fast and good distribution
@@ -155,7 +157,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
               overflow: "hidden",
               marginBottom: scaleSize(14),
               borderWidth: focused ? scaleSize(3) : 0,
-              borderColor: "#fff",
+              borderColor: Colors.white,
             }}
           >
             <LinearGradient
@@ -175,8 +177,8 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
                   // biome-ignore lint/plugin: glyph, not text
                   fontSize: scaleSize(48),
                   fontWeight: "bold",
-                  color: "#fff",
-                  textShadowColor: "rgba(0,0,0,0.3)",
+                  color: Colors.foreground,
+                  textShadowColor: Colors.black30,
                   textShadowOffset: { width: 0, height: 2 },
                   textShadowRadius: 4,
                 }}

@@ -108,6 +108,16 @@ Never type a color that React Native draws as `string`:
 `string` stays right for a color that code reads as text: one it parses or appends an
 alpha to, saves in settings, or sends to a native player as JSON.
 
+## What stops a literal
+
+The lint rule `biome-plugins/no-color-literal.grit` flags a hex, `rgb()` or named color
+and a Tailwind color outside the palette. Tailwind has no other colors either: such a
+class renders nothing. Colors that are data carry a `biome-ignore lint/plugin` comment
+with the reason, or sit in a file that `biome.json` leaves out of the rule.
+
+The rule does not see `color='white'` on an element that has children: our `Button` takes
+color names, and the rule cannot tell it from an icon there.
+
 ## When nothing fits
 
 Use the nearest token. Add one only for a job that no token does, with a row in the

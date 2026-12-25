@@ -1,0 +1,95 @@
+import { pluginLines, pluginScope } from "./lintProbes";
+
+const PLUGIN = "./biome-plugins/no-color-literal.grit";
+
+const FLAGGED = [
+  '{ color: "#fff" }',
+  "{ color: '#FFFFFF80' }",
+  '{ backgroundColor: "rgba(0, 0, 0, 0.5)" }',
+  '{ borderColor: "hsl(0, 0%, 50%)" }',
+  '["#000000", "transparent"]',
+  '{ color: "white" }',
+  '{ shadowColor: focused ? "gray" : Colors.black }',
+  `\`rgba(255, 255, 255, \${alpha})\``,
+  "<Ionicons color='#fff' />",
+  "<Ionicons color='white' />",
+  '<Ionicons color={disabled ? "gray" : Colors.foreground} />',
+  "<Image tintColor='black' />",
+  "<Path fill='red' />",
+  "<View className='bg-neutral-900' />",
+  "<View className='flex text-red-500 p-2' />",
+  "<View className='bg-[#121212]' />",
+  "<View className='border-t-purple-600/40' />",
+  '<View className={on ? "bg-green-600" : "bg-surface"} />',
+  `<View className={\`p-2 text-gray-400 \${size}\`} />`,
+];
+
+const ALLOWED = [
+  "{ color: Colors.foreground }",
+  '{ backgroundColor: "transparent" }',
+  '{ name: "white" }',
+  '{ alignItems: "center" }',
+  '{ backgroundColor: variant === "purple" ? Colors.primary : Colors.surface }',
+  "<Path fill='none' />",
+  "<Button color='purple' />",
+  "<Button color='white'>{label}</Button>",
+  "<ListItem textColor='red' />",
+  '<ListItem subtitleColor={locked ? "red" : undefined} />',
+  "<View className='bg-surface text-foreground-muted' />",
+  "<View className='bg-white/10 border-primary-dark bg-transparent' />",
+  "<View className='rounded-lg border-2 text-xs' />",
+  '"#hashtag is not a color"',
+  '"/watch/#123-episode"',
+];
+
+// One case per line, so a diagnostic's line number names its case.
+const ALL = [...FLAGGED, ...ALLOWED];
+const content = `export const cases = [\n${ALL.map((source) => `  ${source},`).join("\n")}\n];\n`;
+const LITERAL = 'export const tint = "#123456";\n';
+
+const lines = pluginLines(
+  [
+    { dir: "components", name: "ColorProbe.tsx", content },
+    { dir: "components", name: "ColorProbe.test.tsx", content: LITERAL },
+    { dir: "hooks", name: "useColorProbe.ts", content: LITERAL },
+    { dir: "providers", name: "ColorProbeProvider.tsx", content: LITERAL },
+    { dir: "utils", name: "colorProbe.ts", content: LITERAL },
+    { dir: "utils/subtitles", name: "subtitleProbe.ts", content: LITERAL },
+  ],
+  ["components/login/TVServerIcon.tsx", "utils/atoms/primaryColor.ts"],
+);
+
+const lineOf = (source: string) => ALL.indexOf(source) + 2;
+
+describe("no-color-literal", () => {
+  it.each(FLAGGED)("flags %s", (source) => {
+    expect(lines["ColorProbe.tsx"]).toContain(lineOf(source));
+  });
+
+  it.each(ALLOWED)("allows %s", (source) => {
+    expect(lines["ColorProbe.tsx"]).not.toContain(lineOf(source));
+  });
+
+  it.each(["useColorProbe.ts", "ColorProbeProvider.tsx", "colorProbe.ts"])(
+    "covers %s",
+    (name) => {
+      expect(lines[name]).toEqual([1]);
+    },
+  );
+
+  it("leaves specs and colors that are data alone", () => {
+    expect(lines["ColorProbe.test.tsx"]).toEqual([]);
+    expect(lines["subtitleProbe.ts"]).toEqual([]);
+    expect(lines["primaryColor.ts"]).toEqual([]);
+    expect(lines["TVServerIcon.tsx"]).toEqual([]);
+  });
+
+  // Read from the config, since a probe cannot go in app/.
+  it("covers app/ too", () => {
+    const { files, entry } = pluginScope(PLUGIN);
+    expect(files).toContain(
+      "{app,components,hooks,providers,utils,services}/**/*.{ts,tsx}",
+    );
+    expect(entry.includes[0]).toBe("**");
+  });
+});

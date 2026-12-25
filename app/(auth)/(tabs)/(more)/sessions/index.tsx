@@ -337,7 +337,11 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 <Ionicons
                   name='volume-mute'
                   size={24}
-                  color={session.PlayState?.IsMuted ? "red" : Colors.foreground}
+                  color={
+                    session.PlayState?.IsMuted
+                      ? Colors.danger
+                      : Colors.foreground
+                  }
                 />
               </TouchableOpacity>
 

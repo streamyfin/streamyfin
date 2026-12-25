@@ -1,0 +1,44 @@
+language js
+
+or {
+  or {
+    JsStringLiteralExpression() as $literal where {
+      $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
+    },
+    JsxString() as $literal where {
+      $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
+    },
+    JsTemplateChunkElement() as $literal where {
+      $literal <: r"^(?:rgb|hsl)a?\(.*$"
+    }
+  } where {
+    register_diagnostic(span=$literal, message="Never write a color literal. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="error")
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $classes where {
+    $classes <: r"(?s)^(?:.*[^A-Za-z0-9_-])?(?:bg|text|border|ring|divide|from|to|via|shadow|fill|stroke|outline|placeholder|decoration)(?:-[tblrxyse])?-(?:\[(?:#|rgb|hsl)|(?:neutral|gray|zinc|slate|stone|purple|red|green|yellow|amber|blue|indigo|violet|pink|orange|emerald|teal|cyan|sky|lime|rose|fuchsia)-[0-9]).*$",
+    register_diagnostic(span=$classes, message="Tailwind has only the palette, so this class renders nothing. Use one such as bg-surface or text-foreground-muted, see docs/conventions/colors.md.", severity="error")
+  },
+  or {
+    `$key: $value` where { $key <: r"^(?:color|[A-Za-z]*Color|fill|stroke)$" },
+    JsxAttribute(name=r"^(?:[A-Za-z]*Color|fill|stroke)$", initializer=$value) as $attribute where {
+      $attribute <: not r"(?s)^(?:text|subtitle)Color=.*"
+    },
+    JsxSelfClosingElement(name=$element, attributes=$attributes) where {
+      $element <: not r"^Button$",
+      $attributes <: some JsxAttribute(name=r"^color$", initializer=$value)
+    }
+  } where {
+    $value <: contains or {
+      JsStringLiteralExpression(),
+      JsxString()
+    } as $name where {
+      $name <: r"^.(?:white|black|gr[ae]y|silver|red|green|blue|yellow|orange|purple|pink|gold|brown|cyan|magenta|tomato).$",
+      $name <: not within JsBinaryExpression()
+    },
+    register_diagnostic(span=$name, message="Never write a named color. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="error")
+  }
+}

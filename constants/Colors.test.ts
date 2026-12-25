@@ -2,8 +2,8 @@ import resolveConfig from "tailwindcss/resolveConfig";
 import tailwindConfig from "../tailwind.config";
 import { Colors } from "./Colors";
 
-/** Tailwind has these itself: `white`, and `white/10` for `white10`. */
-const TAILWIND_OWN = /^(white|black)(\d\d)?$/;
+/** Tailwind writes these as an opacity: `white/10` for `white10`. */
+const TRANSLUCENT = /^(?:white|black)(\d\d)$/;
 const kebab = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
@@ -21,18 +21,21 @@ const flatten = (colors: Record<string, string | Record<string, string>>) =>
   );
 
 describe("the palette", () => {
-  test("Tailwind has every token, with the same value", () => {
+  test("Tailwind has every token, with the same value, and no other color", () => {
     const expected = Object.fromEntries(
       Object.entries(Colors)
-        .filter(([name]) => !TAILWIND_OWN.test(name))
+        .filter(([name]) => !TRANSLUCENT.test(name))
         .map(([name, value]) => [kebab(name), value]),
     );
 
-    const colors = tailwindConfig.theme?.extend?.colors as Parameters<
+    const colors = tailwindConfig.theme?.colors as Parameters<
       typeof flatten
     >[0];
 
-    expect(flatten(colors)).toEqual(expected);
+    expect(flatten(colors)).toEqual({
+      ...expected,
+      transparent: "transparent",
+    });
   });
 
   test("every translucent white and black has its Tailwind opacity", () => {
@@ -40,7 +43,7 @@ describe("the palette", () => {
       opacity: Record<string, string>;
     };
     const steps = Object.keys(Colors)
-      .map((name) => TAILWIND_OWN.exec(name)?.[2])
+      .map((name) => TRANSLUCENT.exec(name)?.[1])
       .filter((step) => step !== undefined)
       .map((step) => String(Number(step)));
 
