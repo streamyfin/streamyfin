@@ -64,6 +64,8 @@ import type {
   OutputEvent,
   OutputFeatures,
   SessionEntry,
+  SleepMode,
+  SleepTimerState,
 } from "./output";
 import { createPhoneOutput } from "./phoneOutput";
 import { sendPlaybackReport } from "./reports";
@@ -80,7 +82,6 @@ import { sendPlaybackReport } from "./reports";
  */
 
 type AudioKind = "music" | "book";
-type SleepMode = "off" | "duration" | "endOfTrack" | "stopAt";
 
 export interface AudioAccount {
   api: Api;
@@ -108,7 +109,7 @@ export interface AudioSessionSnapshot {
   loadingKey: string | null;
   durationSeconds: number;
   rate: number;
-  sleepTimer: { mode: SleepMode; remainingMs: number | null };
+  sleepTimer: SleepTimerState;
   output: "phone" | "cast";
   /** The output has the queue since a start: false for a session restored at launch and left alone. */
   live: boolean;
@@ -251,7 +252,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let durationSeconds = 0;
   let rate = 1;
   let position = 0;
-  let sleep: { mode: SleepMode; remainingMs: number | null } = {
+  let sleep: SleepTimerState = {
     mode: "off",
     remainingMs: null,
   };
@@ -476,9 +477,18 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   const currentKey = () => currentEntry(queue)?.key ?? null;
 
+  /** The output keeps the sleep timer itself (the TV), its end of the entry included. */
+  const keepsSleepTimer = () => output.setSleepAtEnd !== undefined;
+
   /** What the output gets after the current entry: nothing when it must stop at its end. */
   const upcomingList = (): SessionEntry[] => {
-    if (sleep.mode === "endOfTrack" || stopAfterCurrent) return [];
+    // An output that keeps the timer stops at the end of the entry itself.
+    if (
+      (sleep.mode === "endOfTrack" && !keepsSleepTimer()) ||
+      stopAfterCurrent
+    ) {
+      return [];
+    }
     const limit = output.upcomingLimit ?? AUDIO_UPCOMING_LIMIT;
     return upcomingEntries(queue, limit + failedKeys.size)
       .filter((entry) => !failedKeys.has(entry.key))
@@ -535,13 +545,20 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearm();
   };
 
-  /** The engine drops its stop point with the entry it was set on. */
+  /** The engine drops its stop point with the entry it was set on; a TV says when its own goes. */
   const dropStopPoint = () => {
-    if (sleep.mode === "stopAt") sleep = { mode: "off", remainingMs: null };
+    if (sleep.mode === "stopAt" && !keepsSleepTimer()) {
+      sleep = { mode: "off", remainingMs: null };
+    }
   };
 
   /** A stop takes the engine's stop point and timer; the end of the track is the session's own. */
   const dropEngineSleep = () => {
+    // A TV let go clears the timer it runs, whichever it is.
+    if (keepsSleepTimer()) {
+      sleep = { mode: "off", remainingMs: null };
+      return;
+    }
     dropStopPoint();
     if (sleep.mode !== "duration") return;
     sleep = { mode: "off", remainingMs: null };
@@ -896,6 +913,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         sleep = { mode: "off", remainingMs: null };
         notify();
         break;
+      case "sleepTimerState":
+        sleep = event.timer;
+        notify();
+        break;
       case "error":
         handleError(event.key, event.slot);
         break;
@@ -960,6 +981,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   /** Undoes on the output what a sleep mode left there; `sleep` already holds the new mode. */
   const leaveSleepMode = async (was: SleepMode) => {
+    // An output that keeps the timer replaces it with the next one: only off clears it.
+    if (keepsSleepTimer()) {
+      if (sleep.mode === "off") await output.setSleepTimer(null);
+      return;
+    }
     if (was === "duration") await output.setSleepTimer(null);
     else if (was === "stopAt") await output.setStopAt(null);
     else if (was === "endOfTrack") rearm();
@@ -1255,7 +1281,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       notify();
       if (was !== sleep.mode) await leaveSleepMode(was);
       if (timer === "endOfTrack") {
-        if (started) {
+        if (output.setSleepAtEnd) {
+          await output.setSleepAtEnd();
+        } else if (started) {
           // The next slot is emptied, so the output ends instead of advancing.
           armedNextKey = null;
           await output.setUpcoming([]);
@@ -1282,8 +1310,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       const previous = output;
       output = next;
       unsubscribeOutput = next.subscribe(onOutputEvent);
-      // A timer the new output cannot keep would show and never fire.
-      if (!next.features().sleepTimer && sleep.mode !== "off") {
+      // Each output keeps its own timer, which stays behind with it: shown
+      // on the new one, it would never fire, or start over at its full time.
+      if (sleep.mode !== "off") {
         sleep = { mode: "off", remainingMs: null };
       }
       started = false;

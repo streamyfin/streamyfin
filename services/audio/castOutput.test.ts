@@ -940,9 +940,10 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(0);
   });
 
-  // The output sends the queue edits only: on the receiver's word alone, the
-  // screens would show other controls that do nothing on the TV.
-  test("turns on the queue edits it announces, and no other feature", async () => {
+  // The output sends the queue edits and the sleep timer only: on the
+  // receiver's word alone, the screens would show other controls that do
+  // nothing on the TV.
+  test("turns on the queue edits and the sleep timer it announces, and no other feature", async () => {
     const output = makeOutput();
     await startOn(output, entries("a"));
     receiveOnChannel(mockCast, lastCastChannel(mockCast), {
@@ -963,7 +964,7 @@ describe("what the receiver can do", () => {
     expect(output.features()).toEqual({
       rate: null,
       queueEdit: true,
-      sleepTimer: false,
+      sleepTimer: true,
     });
   });
 });
@@ -1616,5 +1617,282 @@ describe("the queue on a TV that edits it", () => {
     } finally {
       session.setRepeat("off");
     }
+  });
+});
+
+describe("the sleep timer on a TV that keeps it", () => {
+  const announce = (features: Record<string, unknown> = { sleepTimer: {} }) =>
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { features, protocol: 1, version: "1a2b3c4" },
+      type: "capabilities",
+    });
+  const timerOnTv = async (data: {
+    mode: string;
+    remainingSeconds: number | null;
+    expired: boolean;
+  }) => {
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data,
+      type: "sleepTimer",
+    });
+    await flush();
+  };
+  const timerCommands = () =>
+    allSent()
+      .filter((sent) => sent.command === "SetSleepTimer")
+      .map((sent) => sent.options);
+  const playingOnTv = async (features?: Record<string, unknown>) => {
+    const output = makeOutput();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b")], {
+      index: 0,
+    });
+    await flush();
+    if (features) announce(features);
+    await receiverStatus("a", "ps-1", "playing", 10);
+    const events: OutputEvent[] = [];
+    session.subscribeEvents((event) => events.push(event));
+    return { output, session, events };
+  };
+
+  test("the timer set on the phone is sent to the TV with the feature, and the entry is hidden without it", async () => {
+    const without = await playingOnTv();
+    expect(without.session.getSnapshot().features.sleepTimer).toBe(false);
+    await without.session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    expect(timerCommands()).toEqual([]);
+
+    announce({ sleepTimer: {}, queueEdit: {} });
+    await flush();
+    expect(without.session.getSnapshot().features.sleepTimer).toBe(true);
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { version: 1, index: 0, items: [{ id: "a" }, { id: "b" }] },
+      type: "queue",
+    });
+    await flush();
+    const session = without.session;
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await session.setSleepTimer("endOfTrack");
+    await session.setStopAt(95);
+    await session.setStopAt(null);
+    await flush();
+    expect(timerCommands()).toEqual([
+      { mode: "duration", seconds: 600 },
+      { mode: "endOfItem" },
+      { mode: "position", positionSeconds: 95 },
+      { mode: "off" },
+    ]);
+    // The TV stops at the end of the track itself: what follows stays on it.
+    expect(
+      allSent().filter((sent) => sent.command.startsWith("Queue")),
+    ).toEqual([]);
+  });
+
+  test("a phone that reconnects shows the time left", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
+    await flush();
+    // The phone loses the TV, which plays on and keeps its timer.
+    emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, state: "none" });
+    await flush();
+    expect(timerCommands()).toEqual([{ mode: "duration", seconds: 1_800 }]);
+
+    // Back on the same Cast session, the queue started there again.
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    await session.play();
+    await flush();
+    expect(
+      allSent().filter((sent) => sent.command === "GetCapabilities"),
+    ).toHaveLength(2);
+    await timerOnTv({
+      mode: "duration",
+      remainingSeconds: 1_200,
+      expired: false,
+    });
+
+    expect(session.getSnapshot().sleepTimer).toEqual({
+      mode: "duration",
+      remainingMs: 1_200_000,
+    });
+  });
+
+  test.each([
+    ["the TV's word first", true],
+    ["the TV's stop first", false],
+  ])(
+    "the expiry leaves the session stopped on the TV output, at the position: %s",
+    async (_name, wordFirst) => {
+      const { session, events } = await playingOnTv({ sleepTimer: {} });
+      await session.setSleepTimer({ durationMs: 60_000, fadeMs: 5_000 });
+      await timerOnTv({
+        mode: "duration",
+        remainingSeconds: 60,
+        expired: false,
+      });
+      await receiverStatus("a", "ps-1", "playing", 70);
+      const expired = () =>
+        timerOnTv({ mode: "duration", remainingSeconds: 0, expired: true });
+      const stoppedThere = () =>
+        receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+      if (wordFirst) {
+        await expired();
+        await stoppedThere();
+      } else {
+        await stoppedThere();
+        await expired();
+      }
+
+      const snapshot = session.getSnapshot();
+      expect(snapshot.output).toBe("cast");
+      expect(snapshot.state).toBe("paused");
+      expect(snapshot.playWhenReady).toBe(false);
+      expect(session.getPosition()).toBeCloseTo(70, 0);
+      expect(snapshot.sleepTimer).toEqual({ mode: "off", remainingMs: null });
+      const ended = events.filter((event) => event.type === "sleepTimer");
+      expect(ended).toEqual([
+        {
+          type: "sleepTimer",
+          reason: "elapsed",
+          positionSeconds: expect.closeTo(70, 0),
+        },
+      ]);
+      // The TV stopped itself and reported its stop: the phone sends nothing.
+      expect(castNative().stop).not.toHaveBeenCalled();
+      expect(sentCommands().map((sent) => sent.command)).toEqual([
+        "SetSleepTimer",
+      ]);
+    },
+  );
+
+  test.each([
+    ["the TV's word first", true],
+    ["the TV's end first", false],
+  ])(
+    "the end of the track ends there, the session waiting on the next one: %s",
+    async (_name, wordFirst) => {
+      const { session, events } = await playingOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await timerOnTv({
+        mode: "endOfItem",
+        remainingSeconds: null,
+        expired: false,
+      });
+      await receiverStatus("a", "ps-1", "playing", 148);
+      const expired = () =>
+        timerOnTv({ mode: "endOfItem", remainingSeconds: null, expired: true });
+      const endedThere = () =>
+        receiverStatus("a", "ps-1", "idle", 0, "finished");
+      if (wordFirst) {
+        await expired();
+        await endedThere();
+      } else {
+        await endedThere();
+        await expired();
+      }
+
+      const snapshot = session.getSnapshot();
+      expect(snapshot.index).toBe(1);
+      expect(snapshot.playWhenReady).toBe(false);
+      expect(snapshot.state).toBe("paused");
+      expect(snapshot.sleepTimer.mode).toBe("off");
+      expect(events.filter((event) => event.type === "sleepTimer")).toEqual([
+        expect.objectContaining({ reason: "elapsed" }),
+      ]);
+    },
+  );
+
+  test("a stop on the phone leaves no timer on the TV", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    await session.stop();
+    await flush();
+    expect(timerCommands()).toEqual([
+      { mode: "duration", seconds: 600 },
+      { mode: "off" },
+    ]);
+  });
+
+  test("a timer another phone set shows on this one", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await timerOnTv({
+      mode: "endOfItem",
+      remainingSeconds: null,
+      expired: false,
+    });
+    expect(session.getSnapshot().sleepTimer).toEqual({
+      mode: "endOfTrack",
+      remainingMs: null,
+    });
+    await timerOnTv({ mode: "off", remainingSeconds: null, expired: false });
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+  });
+
+  // Every message signs the receiver in with its sender's account.
+  test("another account signing in sends the TV nothing with its token", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    castAccount = { api: apiB, userId: "user-b" };
+    session.configure({ api: apiB, userId: "user-b" });
+    await flush();
+    expect(allSent().filter((sent) => sent.accessToken === "token-b")).toEqual(
+      [],
+    );
+  });
+
+  test("a play right after a stop with a timer on the TV plays", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    const stopping = session.stop();
+    const playing = session.playEntries("music", [track("c"), track("d")], {
+      index: 0,
+    });
+    await Promise.all([stopping, playing]);
+    await flush();
+    await receiverStatus("c", "ps-2", "playing", 1);
+
+    expect(loads.at(-1)?.items).toEqual(["c", "d"]);
+    expect(session.getSnapshot().output).toBe("cast");
+    expect(session.getSnapshot().state).toBe("playing");
+    expect(timerCommands()).toEqual([
+      { mode: "duration", seconds: 600 },
+      { mode: "off" },
+    ]);
+  });
+
+  test("a timer set while another sender holds the TV goes to it with the next play", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    // Another sender's media: the queue waits on the TV for a play.
+    await rawStatus({
+      playerState: "PLAYING",
+      streamPosition: 5,
+      playbackRate: 1,
+      mediaInfo: { contentId: "other", customData: {} },
+    });
+    await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
+    await flush();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("duration");
+
+    await session.play();
+    await flush();
+    expect(timerCommands()).toEqual([{ mode: "duration", seconds: 1_800 }]);
+  });
+
+  test("a timer set then turned off while another sender holds the TV goes nowhere", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await rawStatus({
+      playerState: "PLAYING",
+      streamPosition: 5,
+      playbackRate: 1,
+      mediaInfo: { contentId: "other", customData: {} },
+    });
+    await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
+    await session.setSleepTimer(null);
+    await session.play();
+    await flush();
+    expect(timerCommands()).toEqual([]);
   });
 });

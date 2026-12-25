@@ -536,7 +536,7 @@ describe("SessionMusicPlayerProvider", () => {
   });
 
   describe("while the TV plays the queue", () => {
-    const onTv = async () => {
+    const onTv = async (sleepTimer = false) => {
       const hook = await render();
       await act(async () =>
         hook.result.current.playQueue(items("a", "b", "c"), 0),
@@ -547,13 +547,22 @@ describe("SessionMusicPlayerProvider", () => {
           fakeAudioOutput({
             id: "cast",
             reportsItself: true,
-            features: { rate: null, queueEdit: false, sleepTimer: false },
+            features: { rate: null, queueEdit: false, sleepTimer },
           }),
         ),
       );
       await flush();
       return hook;
     };
+
+    // The entry of the sleep timer shows on a TV that keeps the timer itself.
+    it.each([
+      ["hidden on a TV without it", false, null],
+      ["shown on a TV that keeps it", true, { mode: "off" }],
+    ])("the sleep timer is %s", async (_name, sleepTimer, shown) => {
+      const { result } = await onTv(sleepTimer);
+      expect(result.current.sleepTimer).toEqual(shown);
+    });
 
     // The receiver appends what it is sent at the end of its queue, PlayNext included.
     it("play next puts the tracks at the end of the queue, as the TV does", async () => {
