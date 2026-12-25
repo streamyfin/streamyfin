@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react-native";
 import i18n from "i18next";
 import { getDefaultStore } from "jotai";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
@@ -794,6 +794,73 @@ describe("the reset of every setting", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
   });
+
+  // A screen opened meanwhile reads the profile with the reset in it, and
+  // writes "no language" its own way: undefined where the reset wrote null.
+  it.each([
+    ["brings the languages back", undefined, "fre"],
+    ["keeps the language picked", "eng", "eng"],
+  ])(
+    "%s when the server refuses after another screen opened",
+    async (_what, picked, subtitles) => {
+      mock.onGet(/\/Users\/Me$/).reply(200, {
+        Id: "user-1",
+        Configuration: { ...PROFILE, SubtitleLanguagePreference: "fre" },
+      });
+      let refuse = () => {};
+      const answered = new Promise<void>((resolve) => {
+        refuse = resolve;
+      });
+      mock.onPost(/\/Configuration/).reply(async () => {
+        await answered;
+        return [500];
+      });
+      let openAudio = () => {};
+      const Screens = () => {
+        const [opened, setOpened] = useState(false);
+        openAudio = () => setOpened(true);
+        return (
+          <>
+            <SettingsHome />
+            {opened ? <AudioSubtitlesSettingsPage /> : null}
+          </>
+        );
+      };
+      const languages = () => {
+        const now = store.get(settingsAtom);
+        return [now?.defaultAudioLanguage, now?.defaultSubtitleLanguage];
+      };
+      const language = (code: string) =>
+        expect.objectContaining({ ThreeLetterISOLanguageName: code });
+      await show(<Screens />);
+      await fireEvent.press(screen.getByTestId("setting-reset-all"));
+      await waitFor(() =>
+        expect(languages()).toEqual([language("fre"), language("fre")]),
+      );
+
+      await act(async () => {
+        void alert.mock.calls[0][2]?.at(-1)?.onPress?.();
+      });
+      await waitFor(() => expect(profileWrites()).toHaveLength(1));
+      expect(languages()).toEqual([null, null]);
+      await act(async () => openAudio());
+      await waitFor(() => expect(languages()).toEqual([undefined, undefined]));
+      if (picked) {
+        await act(async () =>
+          store.set(settingsAtom, (now) => ({
+            ...now,
+            defaultSubtitleLanguage: { ThreeLetterISOLanguageName: picked },
+          })),
+        );
+      }
+      await act(async () => refuse());
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+      );
+      expect(languages()).toEqual([language("fre"), language(subtitles)]);
+    },
+  );
 
   it("says when the server refused the profile's settings", async () => {
     await ask();
