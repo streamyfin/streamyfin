@@ -1,4 +1,5 @@
 import { AxiosError, type AxiosResponse } from "axios";
+import { isGatewayPageError } from "@/utils/errors";
 
 /**
  * The items of a Jellyfin query result, read off the response an SDK call
@@ -29,4 +30,20 @@ export const queryResultItems = <T>(
     response.request,
     response,
   );
+};
+
+/**
+ * The response itself, unless a gateway sent a page in the server's place
+ * under a success status: that one is thrown, for a call with no list to check.
+ */
+export const serverAnswer = <T>(response: AxiosResponse<T>) => {
+  const error = new AxiosError(
+    "Response is a page, not the server's answer",
+    AxiosError.ERR_BAD_RESPONSE,
+    response.config,
+    response.request,
+    response,
+  );
+  if (isGatewayPageError(error)) throw error;
+  return response;
 };

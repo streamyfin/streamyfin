@@ -28,6 +28,7 @@ import {
   useSettings,
 } from "@/utils/atoms/settings";
 import { isEnvironmentError } from "@/utils/errors";
+import { serverAnswer } from "@/utils/jellyfin/queryResult";
 import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
@@ -71,9 +72,8 @@ const PROFILE_KEY = ["authUser"];
 
 /**
  * What became of a write. `unanswered` is a server out of reach, or a gateway
- * that answered in its place: the change
- * holds on this device, where it still picks the tracks of a download, until
- * the profile is read again.
+ * that answered in its place: the change holds on this device, where it still
+ * picks the tracks of a download, until the profile is read again.
  */
 type WriteOutcome = "saved" | "refused" | "unanswered";
 
@@ -83,6 +83,8 @@ const outcomeOf = (error: unknown): WriteOutcome =>
 interface PendingWrite {
   readonly changes: Partial<UserConfiguration>;
   outcome?: Promise<WriteOutcome>;
+  /** While it waits for a read of the profile: when it stops waiting. */
+  readDeadline?: number;
 }
 
 /**
@@ -169,7 +171,7 @@ export function useMediaPreferences(): MediaPreferences {
   const readProfile = useCallback(async () => {
     if (!api) return;
     const res = await getUserApi(api).getCurrentUser();
-    return res.data;
+    return serverAnswer(res).data;
   }, [api]);
   const {
     data: user,
@@ -231,31 +233,34 @@ export function useMediaPreferences(): MediaPreferences {
   /**
    * Waits for the reads of the profile under way: the cached one may miss what
    * another device changed. One that fails leaves the profile already known,
-   * and one that takes too long is not waited for.
+   * and none is waited for past the deadline.
    */
-  const profileReads = useCallback(async () => {
-    let late = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reads = async () => {
-      // More than one: an accepted write cancels a read and asks for another.
-      while (
-        !late &&
-        queryClient.getQueryState(PROFILE_KEY)?.fetchStatus === "fetching"
-      ) {
-        await queryClient
-          .fetchQuery({ queryKey: PROFILE_KEY, queryFn: readProfile })
-          .catch(() => undefined);
-      }
-    };
-    await Promise.race([
-      reads(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, PROFILE_READ_WAIT_MS);
-      }),
-    ]);
-    late = true;
-    clearTimeout(timer);
-  }, [queryClient, readProfile]);
+  const profileReads = useCallback(
+    async (deadline: number) => {
+      let late = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const reads = async () => {
+        // More than one: an accepted write cancels a read and asks for another.
+        while (
+          !late &&
+          queryClient.getQueryState(PROFILE_KEY)?.fetchStatus === "fetching"
+        ) {
+          await queryClient
+            .fetchQuery({ queryKey: PROFILE_KEY, queryFn: readProfile })
+            .catch(() => undefined);
+        }
+      };
+      await Promise.race([
+        reads(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, deadline - Date.now());
+        }),
+      ]);
+      late = true;
+      clearTimeout(timer);
+    },
+    [queryClient, readProfile],
+  );
 
   /**
    * Apply a partial configuration on top of the server's own copy, so
@@ -285,12 +290,17 @@ export function useMediaPreferences(): MediaPreferences {
       }
       if (!profile) return "unanswered";
       const writes = pendingWritesOf(api.accessToken, profile.Id);
+      // The changes it takes along do not wait longer for it.
+      const readDeadline =
+        writes.at(-1)?.readDeadline ?? Date.now() + PROFILE_READ_WAIT_MS;
       const write: PendingWrite = {
         changes: { ...writes.at(-1)?.changes, ...configuration },
+        readDeadline,
       };
       writes.push(write);
-      const send = async (): Promise<WriteOutcome> => {
-        await profileReads();
+      const send = async (deadline: number): Promise<WriteOutcome> => {
+        await profileReads(deadline);
+        write.readDeadline = undefined;
         // Changes that waited together leave in the last one's write: sent side
         // by side, the server could take the older one last.
         const last = writes.at(-1);
@@ -300,12 +310,14 @@ export function useMediaPreferences(): MediaPreferences {
         }
         const latest = cachedProfileOf(profile.Id) ?? profile;
         try {
-          await getUserApi(api).updateUserConfiguration({
-            userConfiguration: {
-              ...latest.Configuration,
-              ...write.changes,
-            } as UserConfiguration,
-          });
+          serverAnswer(
+            await getUserApi(api).updateUserConfiguration({
+              userConfiguration: {
+                ...latest.Configuration,
+                ...write.changes,
+              } as UserConfiguration,
+            }),
+          );
           return "saved";
         } catch (error) {
           // A later write carried these changes: accepted, it saved them.
@@ -316,7 +328,7 @@ export function useMediaPreferences(): MediaPreferences {
           return next && next !== "unanswered" ? next : outcomeOf(error);
         }
       };
-      write.outcome = send();
+      write.outcome = send(readDeadline);
       const outcome = await write.outcome;
       if (outcome !== "saved") return outcome;
 

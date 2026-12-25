@@ -749,6 +749,35 @@ describe("a setting of the Jellyfin profile", () => {
       }
     });
 
+    // Each change in turn would otherwise hold the ones before it back.
+    it("does not wait longer for a change made meanwhile", async () => {
+      jest.useFakeTimers();
+      try {
+        const { page } = await openOverOldProfile();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(PROFILE_READ_WAIT_MS - 1_000);
+        });
+        await act(async () => {
+          void page.result.current.updateMediaSettings({
+            rememberAudioSelections: false,
+          });
+        });
+        expect(sent()).toEqual([]);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1_000);
+        });
+        expect(sent()).toEqual([
+          expect.objectContaining({
+            RememberSubtitleSelections: false,
+            RememberAudioSelections: false,
+          }),
+        ]);
+        await page.unmount();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("sends it over the known profile when that read fails", async () => {
       const first = await reopen();
       await first.unmount();
@@ -1041,6 +1070,49 @@ describe("a change the profile did not take", () => {
     await waitFor(() => expect(accepted).toBe(false));
     expect(shown().RememberSubtitleSelections).toBe(false);
     expect(refusals()).toBe(0);
+    await page.unmount();
+  });
+
+  // A captive portal, a proxy whose session ran out: axios resolves these.
+  it("does not take a sign-in page for a saved change", async () => {
+    const results: boolean[] = [];
+    const page = await reopen();
+    mock.onPost(/\/Configuration/).reply(200, "<!doctype html><p>Sign in</p>", {
+      "content-type": "text/html",
+    });
+    const write = (isReset: boolean) =>
+      act(async () => {
+        results.push(
+          await page.result.current.updateMediaSettings(
+            { rememberSubtitleSelections: false },
+            { isReset },
+          ),
+        );
+      });
+    await write(true);
+    expect(shown().RememberSubtitleSelections).toBe(true);
+    await write(false);
+    expect(shown().RememberSubtitleSelections).toBe(false);
+
+    expect(results).toEqual([false, false]);
+    expect(refusals()).toBe(0);
+    await page.unmount();
+  });
+
+  it("does not take a sign-in page for the profile", async () => {
+    const first = await reopen();
+    await first.unmount();
+    mock.onGet(/\/Users\/Me$/).reply(200, "<!doctype html><p>Sign in</p>", {
+      "content-type": "text/html",
+    });
+    const page = await open();
+    await waitFor(() =>
+      expect(client.getQueryState(["authUser"])?.fetchStatus).toBe("idle"),
+    );
+
+    expect(client.getQueryData(["authUser"])).toMatchObject({
+      Configuration: { RememberSubtitleSelections: true },
+    });
     await page.unmount();
   });
 
