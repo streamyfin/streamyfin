@@ -2390,3 +2390,79 @@ describe("the review of the book on the session", () => {
     expect(context.session.getSnapshot().index).toBe(0);
   });
 });
+
+// Task 24: the TV plays the book and reports to the server itself; the phone keeps its own copy of the place.
+describe("a book on the TV", () => {
+  const onTv = async () => {
+    const context = started(setup());
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await context.session.setOutput(tv);
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    tv.emit({
+      type: "state",
+      key: "k0",
+      state: "playing",
+      playWhenReady: true,
+      positionSeconds: 100,
+      durationSeconds: 1000,
+      cause: "app",
+    });
+    await flush();
+    return { ...context, tv };
+  };
+
+  // Review: the session drops its timer on a change of output; the book showed one that no longer ran.
+  it("a timer set on the phone ends when the book moves to the TV", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    await flush();
+    expect(context.content.getState().sleepTimer.mode).toBe("chapter");
+
+    await context.session.setOutput(
+      fakeAudioOutput({ id: "cast", reportsItself: true }),
+    );
+    await flush();
+    expect(context.content.getState().sleepTimer.mode).toBe("off");
+  });
+
+  it("the local copy follows the TV's position", async () => {
+    const context = await onTv();
+    expect(context.tv.argsOf("start")).toHaveLength(1);
+    context.advance(6_000);
+    context.tv.emit(progress("k0", 400));
+    await flush();
+    expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
+      partIndex: 0,
+      partPosition: 400,
+    });
+  });
+
+  it("losing the TV brings the book back paused, and the next play rewinds as usual", async () => {
+    const context = await onTv();
+    context.advance(6_000);
+    context.tv.emit(progress("k0", 300));
+    await flush();
+    // What the output switch does when the TV goes away.
+    context.tv.emit({
+      type: "lost",
+      key: "k0",
+      positionSeconds: 300,
+      playing: true,
+    });
+    await context.session.setOutput(context.output);
+    await flush();
+    expect(isPlayingOf(context.session.getSnapshot())).toBe(false);
+    expect(context.starts()).toEqual([]);
+
+    context.advance(15 * 60_000);
+    await context.content.play();
+    await flush();
+    expect(context.starts()).toEqual([
+      expect.objectContaining({ startSeconds: 285, play: true }),
+    ]);
+  });
+});

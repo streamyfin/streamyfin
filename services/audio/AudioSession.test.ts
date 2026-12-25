@@ -1020,6 +1020,28 @@ describe("the audio session", () => {
     expect(session.getSnapshot().output).toBe("cast");
   });
 
+  // A press that sends the queue to the TV opens the music player once the TV takes it (#2531): the output hears it
+  // with the start. A move asks for it, a queue carried to the next TV does not.
+  it("a start the user pressed for tells the output, a move only when asked", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), {
+      index: 0,
+      reveal: true,
+    });
+    output.emit(state("k0", "playing", 30));
+    await flush();
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(tv, { reveal: true });
+    await flush();
+    const other = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(other, { play: true });
+    await flush();
+
+    expect(startsOf(output).map((start) => start.reveal)).toEqual([true]);
+    expect(startsOf(tv).map((start) => start.reveal)).toEqual([true]);
+    expect(startsOf(other).map((start) => start.reveal)).toEqual([undefined]);
+  });
+
   // A TV plays what it loads: a paused queue sent there would start on its own.
   it("a paused queue moves to a new output without starting there, and a play starts it at the position", async () => {
     const { session, output, reset } = setup();

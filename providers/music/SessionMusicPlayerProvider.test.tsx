@@ -17,6 +17,7 @@ import {
   fakeAudioOutput,
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
@@ -57,6 +58,14 @@ jest.mock("@/services/audio/AudioSession", () => {
     mockSession.current = { output, sent, session };
   };
   mockSession.renew();
+  // The TV's word that it took a queue a press sent: the test says it.
+  const mockRevealed = new Set<() => void>();
+  const onCastRevealed = (listener: () => void) => {
+    mockRevealed.add(listener);
+    return () => {
+      mockRevealed.delete(listener);
+    };
+  };
   const audioSession = new Proxy(
     {},
     {
@@ -66,7 +75,7 @@ jest.mock("@/services/audio/AudioSession", () => {
         ],
     },
   );
-  return { ...actual, audioSession, mockSession };
+  return { ...actual, audioSession, mockSession, mockRevealed, onCastRevealed };
 });
 // Music's rules are attached once for the life of the app: one content per
 // test session, so a test's session is the one they listen to.
@@ -97,6 +106,21 @@ const mockSession = (
     mockSession: SessionHolder;
   }
 ).mockSession;
+
+const mockRevealed = (
+  jest.requireMock("@/services/audio/AudioSession") as {
+    mockRevealed: Set<() => void>;
+  }
+).mockRevealed;
+const mockDismissOutputPicker = jest.fn(async () => {});
+jest.mock("@/modules/mpv-player/src/cast", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/cast"),
+  dismissOutputPicker: () => mockDismissOutputPicker(),
+}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => require("@/test-utils/stubModules").appRouterModule,
+);
 
 const mockUnwatch = jest.fn();
 jest.mock("@/services/audio/outputSwitch", () => ({
@@ -216,6 +240,26 @@ describe("SessionMusicPlayerProvider", () => {
     expect(test$().output.argsOf("start")).toHaveLength(1);
     expect(result.current.currentTrack?.Id).toBe("b");
     expect(idsOf(result.current.queue)).toEqual(["a", "b"]);
+  });
+
+  // #2531: the queue a press sent to the TV shows in the app's music player once the TV took it. Moved from the
+  // output sheet, the sheet goes first, or the player opens under it (Android) and its discovery runs on (iOS).
+  it("music the TV took opens the music player, after the output sheet closes", async () => {
+    const order: string[] = [];
+    mockDismissOutputPicker.mockImplementationOnce(async () => {
+      order.push("sheet closed");
+    });
+    appRouter.push.mockClear();
+    appRouter.push.mockImplementationOnce(() => {
+      order.push("music player");
+    });
+    await render();
+    await act(async () => {
+      for (const listener of mockRevealed) listener();
+    });
+    await flush();
+    expect(order).toEqual(["sheet closed", "music player"]);
+    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
   });
 
   // D-M5: the button showed play while the next track loaded.

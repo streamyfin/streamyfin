@@ -50,6 +50,7 @@ jobs:
               - 'components/JellyfinCastSwitchCarry.tsx'
               - 'components/PlayButton.tsx'
               - 'providers/MusicPlayerProvider.tsx'
+              - 'providers/music/SessionMusicPlayerProvider.tsx'
               - 'services/audio/castOutput.ts'
               - 'services/audio/outputSwitch.ts'
               - 'providers/NativePlayerProvider.tsx'

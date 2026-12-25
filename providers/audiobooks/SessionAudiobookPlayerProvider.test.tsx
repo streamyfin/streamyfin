@@ -7,7 +7,10 @@ import { toast } from "sonner-native";
 import { AudiobookSleepMenu } from "@/components/audiobooks/AudiobookPlayerMenus";
 import type { createAudioSession } from "@/services/audio/AudioSession";
 import type { OutputEvent } from "@/services/audio/output";
-import type { FakeAudioOutput } from "@/test-utils/fakeAudioOutput";
+import {
+  type FakeAudioOutput,
+  fakeAudioOutput,
+} from "@/test-utils/fakeAudioOutput";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -647,5 +650,39 @@ describe("the review of the book provider", () => {
     await flush();
 
     expect(hook.result.current.book).toBeNull();
+  });
+});
+
+describe("the sleep timer entry", () => {
+  const playing = async () => {
+    const hook = await mount();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    await playingAt("k0", 100);
+    return hook;
+  };
+
+  test("shows on the phone", async () => {
+    const hook = await playing();
+    expect(hook.result.current.sleepTimer).toEqual({ mode: "off" });
+  });
+
+  // Cast bench of 21/12: on a TV without the timer, "End of chapter" was
+  // taken and the book went on into the next part.
+  test.each([
+    ["hidden on a TV without it", false, null],
+    ["shown on a TV that keeps it", true, { mode: "off" }],
+  ])("is %s", async (_name, sleepTimer, shown) => {
+    const hook = await playing();
+    await act(async () =>
+      mockSession.current.session.setOutput(
+        fakeAudioOutput({
+          id: "cast",
+          reportsItself: true,
+          features: { rate: null, queueEdit: false, sleepTimer },
+        }),
+      ),
+    );
+    await flush();
+    expect(hook.result.current.sleepTimer).toEqual(shown);
   });
 });

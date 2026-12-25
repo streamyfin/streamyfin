@@ -47,7 +47,10 @@ import {
   secondsToTicksExact,
   ticksToSecondsExact,
 } from "@/utils/audiobooks/books";
-import { castNotStartedMessage } from "@/utils/cast/receiverLoadErrorMessage";
+import {
+  castBookKeptMessage,
+  castNotStartedMessage,
+} from "@/utils/cast/receiverLoadErrorMessage";
 import { retainInBackground as retainSocketInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { storage } from "@/utils/mmkv";
 import {
@@ -147,6 +150,8 @@ export interface AudioSession {
       /** Music: the modes to start with; repeat defaults to the one in effect. */
       repeat?: RepeatMode;
       shuffled?: boolean;
+      /** A press sent it: see `OutputStart.reveal`. */
+      reveal?: boolean;
     },
   ): Promise<void>;
   play(): Promise<void>;
@@ -178,9 +183,13 @@ export interface AudioSession {
   /**
    * Moves the queue to another output: one that plays goes on there at the
    * position, a paused one waits there for a play. `play` starts it whatever
-   * it did before (a queue carried to the next TV).
+   * it did before (a queue carried to the next TV). `reveal`: a press moved
+   * it, see `OutputStart.reveal`.
    */
-  setOutput(output: AudioOutput, options?: { play?: boolean }): Promise<void>;
+  setOutput(
+    output: AudioOutput,
+    options?: { play?: boolean; reveal?: boolean },
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -566,7 +575,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     output.setSleepTimer(null).catch(ignore);
   };
 
-  const startCurrent = async (startSeconds: number, play: boolean) => {
+  const startCurrent = async (
+    startSeconds: number,
+    play: boolean,
+    reveal = false,
+  ) => {
     const entry = currentEntry(queue);
     if (!entry) return;
     startGeneration += 1;
@@ -601,6 +614,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           nowPlaying?.key === entry.key ? nowPlaying.info : undefined,
         play,
         rate,
+        ...(reveal ? { reveal } : {}),
       });
     } catch (error) {
       if (generation === startGeneration) {
@@ -1117,7 +1131,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (options.shuffled) queue = setQueueShuffled(queue, true);
       rate = options.rate ?? 1;
       persistQueue();
-      await startCurrent(options.startSeconds ?? 0, options.play ?? true);
+      await startCurrent(
+        options.startSeconds ?? 0,
+        options.play ?? true,
+        options.reveal,
+      );
     },
 
     async play() {
@@ -1322,7 +1340,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       notify();
       await previous.stop().catch(ignore);
       // A paused queue waits on the new output for a play: a TV would start what it loads.
-      if (wasStarted && play) await startCurrent(from, true);
+      if (wasStarted && play) await startCurrent(from, true, options?.reveal);
       else if (wasStarted) {
         playWhenReady = false;
         updateLease();
@@ -1382,6 +1400,16 @@ const appOutput = createPhoneOutput({
   },
 });
 
+const castRevealed = new Set<() => void>();
+
+/** The TV took a queue a press sent it: the music player opens on it (#2531). */
+export const onCastRevealed = (listener: () => void): (() => void) => {
+  castRevealed.add(listener);
+  return () => {
+    castRevealed.delete(listener);
+  };
+};
+
 const appCastOutput = createCastOutput({
   session: () =>
     appAccount
@@ -1394,6 +1422,13 @@ const appCastOutput = createCastOutput({
   onNotStarted: (outcome) => {
     const message = castNotStartedMessage(i18next.t, outcome);
     if (message) Alert.alert(i18next.t("player.client_error"), message);
+  },
+  onRevealed: () => {
+    for (const listener of castRevealed) listener();
+  },
+  onBookKept: () => {
+    const { title, message } = castBookKeptMessage(i18next.t);
+    Alert.alert(title, message);
   },
 });
 

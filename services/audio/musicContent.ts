@@ -157,6 +157,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       repeat: savedRepeat(),
       shuffled: options.shuffled ?? savedShuffle(),
       rate: 1,
+      // A Play on a list: on the TV, the music player opens once it plays.
+      reveal: true,
     });
     triggerLookahead();
   };

@@ -7,6 +7,7 @@ import {
   RECEIVER_NEXT_ITEM_WAIT_MS,
 } from "@/constants/Cast";
 import {
+  CAST_DOUBLE_DEVICE_ID,
   type CastDoubleState,
   castDoubleTarget,
   createCastDoubleState,
@@ -65,6 +66,8 @@ let loads: {
 }[];
 let loadAnswer: ReceiverLoadOutcome;
 let notStarted: ReceiverLoadOutcome[];
+let revealed: number;
+let kept: number;
 
 beforeEach(() => {
   sessions += 1;
@@ -78,6 +81,8 @@ beforeEach(() => {
   loads = [];
   loadAnswer = { status: "loaded" };
   notStarted = [];
+  revealed = 0;
+  kept = 0;
 });
 
 // One native subscription per event is shared by every listener: an output
@@ -106,6 +111,12 @@ const makeOutput = (maxItems?: number) => {
       return loadAnswer;
     },
     onNotStarted: (outcome) => notStarted.push(outcome),
+    onRevealed: () => {
+      revealed += 1;
+    },
+    onBookKept: () => {
+      kept += 1;
+    },
   });
   made.push(output);
   return output;
@@ -171,6 +182,7 @@ const startOn = async (
   queue: SessionEntry[],
   index = 0,
   startSeconds = 0,
+  reveal = false,
 ) => {
   await output.start({
     previous: queue.slice(0, index),
@@ -179,6 +191,7 @@ const startOn = async (
     startSeconds,
     play: true,
     rate: 1,
+    ...(reveal ? { reveal } : {}),
   });
   await flush();
 };
@@ -692,6 +705,45 @@ test("a load that went stale shows nothing and sends nothing more", async () => 
   expect(events.filter((event) => event.type === "lost")).toEqual([]);
 });
 
+// #2531: the SDK's controls are gone, the queue the TV took shows in the app's music player. Only for a press: a pick
+// in the queue or a resume comes from that player already.
+describe("a queue the user sent to the TV", () => {
+  test("says so once the TV took it, and a start nothing pressed for does not", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue, 0, 0, true);
+    expect(revealed).toBe(1);
+
+    await startOn(output, queue, 2);
+    expect(loads).toHaveLength(2);
+    expect(revealed).toBe(1);
+  });
+
+  test("says nothing when the TV refused it or the load went stale", async () => {
+    const output = makeOutput();
+    loadAnswer = { status: "timed_out" };
+    await startOn(output, entries("a"), 0, 0, true);
+    loadAnswer = { status: "superseded" };
+    await startOn(output, entries("b"), 0, 0, true);
+    expect(loads).toHaveLength(2);
+    expect(revealed).toBe(0);
+  });
+});
+
+// The receiver takes the Cast device's id as its DeviceId, for music as for video: one device per TV on the server.
+test("every command carries the Cast device's id", async () => {
+  const output = makeOutput();
+  const queue = entries("a", "b");
+  await startOn(output, queue);
+  await receiverStatus("a", "ps-1", "playing", 30);
+  await startOn(output, queue, 1);
+  const sent = allSent() as { command: string; receiverId?: string }[];
+  expect(sent.map((message) => message.command)).toContain("NextTrack");
+  expect(sent.map((message) => message.receiverId)).toEqual(
+    sent.map(() => CAST_DOUBLE_DEVICE_ID),
+  );
+});
+
 test("a start with Play Services out of date shows their dialog and gives the queue back", async () => {
   mockCast.playServicesState = "updateRequired";
   const output = makeOutput();
@@ -817,39 +869,115 @@ test("with repeat one on the TV, a pick of the next entry loads it", async () =>
   expect(loads).toHaveLength(2);
 });
 
-test("a book is given back to the phone as it was asked to play", async () => {
-  const output = makeOutput();
-  const events = recordEvents(output);
-  const [chapter] = entries("book");
-  await output.start({
-    kind: "book",
-    current: chapter,
-    upcoming: [],
-    startSeconds: 12,
-    play: true,
-    rate: 1,
-  });
-  expect(loads).toEqual([]);
-  expect(events).toEqual([
-    { type: "lost", key: chapter.key, positionSeconds: 12, playing: true },
-  ]);
-});
+describe("a book on the TV", () => {
+  /** A book's parts, in the container the server names (`m4b` as it gives it, none when it says nothing). */
+  const bookParts = (container: string | null, ...ids: string[]) =>
+    entries(...ids).map((entry) => ({
+      ...entry,
+      item: {
+        ...entry.item,
+        Type: "AudioBook",
+        MediaType: "Audio",
+        ...(container ? { Container: container } : {}),
+      } as BaseItemDto,
+    }));
+  const startBook = (
+    output: AudioOutput,
+    parts: SessionEntry[],
+    index: number,
+    startSeconds: number,
+  ) =>
+    output.start({
+      kind: "book",
+      previous: parts.slice(0, index),
+      current: parts[index],
+      upcoming: parts.slice(index + 1),
+      startSeconds,
+      play: true,
+      rate: 1,
+    });
+  const announce = (features: Record<string, unknown>) =>
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { features, protocol: 1, version: "1a2b3c4" },
+      type: "capabilities",
+    });
 
-test("a book started while the TV plays the queue stops the TV", async () => {
-  const output = makeOutput();
-  const queue = entries("a", "b");
-  await startOn(output, queue);
-  await receiverStatus("a", "ps-1", "playing", 10);
-  const [chapter] = entries("book");
-  await output.start({
-    kind: "book",
-    current: chapter,
-    upcoming: [],
-    startSeconds: 0,
-    play: true,
-    rate: 1,
+  test("a book goes to the TV as a queue of its parts, at the part and position resumed", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const parts = bookParts("mp3", "p1", "p2", "p3");
+    await startBook(output, parts, 1, 42);
+    await flush();
+    expect(loads).toEqual([
+      {
+        items: ["p1", "p2", "p3"],
+        startIndex: 1,
+        startPositionTicks: 42 * TICKS,
+      },
+    ]);
+    expect(events.filter((event) => event.type === "lost")).toEqual([]);
+    expect(kept).toBe(0);
   });
-  expect(castNative().stop).toHaveBeenCalledTimes(1);
+
+  test("a chapter in another part is a jump to that part at the chapter", async () => {
+    const output = makeOutput();
+    const parts = bookParts("mp3", "p1", "p2", "p3");
+    await startBook(output, parts, 0, 0);
+    await receiverStatus("p1", "ps-1", "playing", 30);
+    await startBook(output, parts, 2, 95);
+    await flush();
+    expect(loads).toEqual([
+      { items: ["p1", "p2", "p3"], startIndex: 0, startPositionTicks: 0 },
+      {
+        items: ["p1", "p2", "p3"],
+        startIndex: 2,
+        startPositionTicks: 95 * TICKS,
+      },
+    ]);
+    expect(sentCommands()).toEqual([]);
+  });
+
+  // The TV took AAC straight only in an m4a file: an m4b went as a stream it could not play. Our receiver plays m4b
+  // once it says so; until then the book plays here, and the user is told why.
+  test("an m4b book stays on the phone, with its sentence, until the receiver says m4b", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const parts = bookParts("m4b", "p1", "p2");
+    const asking = startBook(output, parts, 1, 12);
+    await flush();
+    announce({ sleepTimer: {} });
+    await asking;
+    await flush();
+    expect(loads).toEqual([]);
+    expect(kept).toBe(1);
+    expect(events.filter((event) => event.type === "lost")).toEqual([
+      {
+        type: "lost",
+        key: parts[1].key,
+        positionSeconds: 12,
+        playing: true,
+        handedBack: true,
+      },
+    ]);
+
+    announce({ m4b: {}, sleepTimer: {} });
+    await startBook(output, parts, 1, 12);
+    await flush();
+    expect(loads).toEqual([
+      { items: ["p1", "p2"], startIndex: 1, startPositionTicks: 12 * TICKS },
+    ]);
+    expect(kept).toBe(1);
+  });
+
+  test("an m4b book started while the TV plays the queue stops the TV", async () => {
+    const output = makeOutput();
+    await startOn(output, entries("a", "b"));
+    announce({});
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await startBook(output, bookParts("m4b", "p1"), 0, 0);
+    expect(castNative().stop).toHaveBeenCalledTimes(1);
+    expect(kept).toBe(1);
+  });
 });
 
 test("the next TV refusing the queue gives back the position it was asked for", async () => {

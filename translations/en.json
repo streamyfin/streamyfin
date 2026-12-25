@@ -1413,7 +1413,9 @@
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…",
-      "airplay_caption": "Sound only for videos. Use Screen Mirroring for the picture."
+      "airplay_caption": "Sound only for videos. Use Screen Mirroring for the picture.",
+      "book_stays_here_title": "Playing on this phone",
+      "book_stays_here": "This TV cannot play this audiobook's files yet, so it plays here."
     }
   },
   "not_found": {
