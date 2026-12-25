@@ -133,6 +133,9 @@ function MyComponent() {
   conversion then ends short, it gets one more
 - A cut stays counted when the app is not told in time that the network went, as when iOS has it
   suspended. That conversion has no new try left if it is handed over again, or ends short
+- When the server stops in the middle of a conversion, the title can stay in line without a message:
+  its new try needs an address the server is not there to give. It starts again when the app is
+  opened or comes back to the front
 - No screen lists a failed or paused download. "Delete all" and "delete by type" take them along
 - A card shows a title that waits for the network, the server or room on the device as in line
 - A title waiting on one server fails once the user signs in to another. Its own server refuses the
