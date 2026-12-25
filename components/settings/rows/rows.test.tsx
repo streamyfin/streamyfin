@@ -11,6 +11,7 @@ import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
 import { Dimensions, Platform, StyleSheet } from "react-native";
+import { drawnOpacity } from "@/test-utils/drawnOpacity";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -379,6 +380,28 @@ describe("a row's writes", () => {
 
     expect(stored().forwardSkipTime).toBe(60);
   });
+
+  // The row greys its control already: the buttons greyed again came out at a fifth.
+  it("greys the buttons of a locked stepper once, and keeps them off", async () => {
+    lock("forwardSkipTime", 60);
+    await renderRow("forwardSkipTime");
+
+    for (const side of ["decrease", "increase"]) {
+      const button = screen.getByTestId(`setting-forwardSkipTime-${side}`);
+      expect(drawnOpacity(button)).toBe(0.5);
+      expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    }
+  });
+
+  it("greys only the button at its bound on an open stepper", async () => {
+    store.set(settingsAtom, { ...defaultValues, forwardSkipTime: 60 });
+    await renderRow("forwardSkipTime");
+
+    const opacityOf = (side: string) =>
+      drawnOpacity(screen.getByTestId(`setting-forwardSkipTime-${side}`));
+    expect(opacityOf("increase")).toBe(0.4);
+    expect(opacityOf("decrease")).toBe(1);
+  });
 });
 
 describe("a text field", () => {
@@ -683,13 +706,13 @@ describe("at the largest text size of the system", () => {
 describe("rows without a setting", () => {
   it("opens its screen from a link row, and says what it holds", async () => {
     await render(
-      <LinkRow id='logs' title='Logs' value='12' href='/settings/logs/page' />,
+      <LinkRow id='logs' title='Logs' value='12' href='/settings/logs' />,
     );
     const link = screen.getByRole("button", { name: "Logs" });
 
     await fireEvent.press(link);
 
-    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/page");
+    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs");
     expect(link.props.accessibilityValue).toEqual({ text: "12" });
   });
 
