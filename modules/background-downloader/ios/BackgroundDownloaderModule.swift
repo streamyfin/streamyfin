@@ -184,9 +184,6 @@ public class BackgroundDownloaderModule: Module {
         self.initializeSessionLocked()
         self.goOnAfterReadLocked()
       }
-      self.stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
-        self.lookForLostTransfersLocked()
-      }
     }
 
     OnAppEntersForeground {
@@ -393,7 +390,7 @@ public class BackgroundDownloaderModule: Module {
   private static let progressLogInterval: TimeInterval = 10
   /// How often a title short of space looks for room.
   private static let roomInterval: TimeInterval = 60
-  /// How long the session gets, after a launch, to report what ended while the app was away.
+  /// How long the session gets, once the queue is read, to report what ended while the app was away.
   private static let lostTransferDelay: TimeInterval = 15
   /// How long a pause that got no bytes waits for the error of its transfer.
   private static let lateErrorDelay: TimeInterval = 0.5
@@ -415,6 +412,10 @@ public class BackgroundDownloaderModule: Module {
     // transfers), the session says so shortly after reconnecting and the queue goes on from there.
     advanceLocked()
     cancelUnknownTransfersLocked()
+    // From here and not from the launch: what ended before a late read found no title to end.
+    stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
+      self.lookForLostTransfersLocked()
+    }
   }
 
   private func addLocked(

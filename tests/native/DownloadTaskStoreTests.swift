@@ -30,12 +30,13 @@ enum DownloadTaskStoreTests {
         let metadata = """
             {"itemId":"i1","title":"T","subtitle":"","estimatedTotalBytes":5,"labels":{"queued":"Q"}}
             """
-        defaults.set(Data("""
+        let formerTasks = Data("""
             {"12":{"url":"https://a.example/1","destinationPath":"/containers/old/Documents/1.mp4",\
             "metadata":\(metadata),"createdAt":\(date)},
             "3":{"url":"https://a.example/0","destinationPath":"/containers/old/Documents/0.mp4",\
             "createdAt":\(old.timeIntervalSinceReferenceDate)}}
-            """.utf8), forKey: prefix + "tasks")
+            """.utf8)
+        defaults.set(formerTasks, forKey: prefix + "tasks")
         defaults.set(Data("""
             [{"url":"https://a.example/2","destinationPath":"/containers/old/Documents/2.mp4",\
             "createdAt":\(date)},{"url":"https://a.example/3","createdAt":\(date)}]
@@ -54,6 +55,11 @@ enum DownloadTaskStoreTests {
         // Once only, or a finished download would come back at the next launch.
         precondition(defaults.object(forKey: prefix + "tasks") == nil)
         precondition(defaults.object(forKey: prefix + "queue") == nil)
+
+        // The app can end before the former lists go. Adopted again, the title would be there twice,
+        // and the second one would wait for good for a transfer that has ended.
+        defaults.set(formerTasks, forKey: prefix + "tasks")
+        precondition(store().load(now: now)!.entries.map(\.url) == queue.entries.map(\.url))
 
         queue.remove(running)
         store().save(queue)
