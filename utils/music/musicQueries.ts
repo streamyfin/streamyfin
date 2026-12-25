@@ -10,6 +10,12 @@ export interface MusicQueueSource {
   recursive: boolean;
 }
 
+/** Which part of a song list to ask for. */
+export interface SongListPage {
+  startIndex: number;
+  limit: number;
+}
+
 /**
  * The order of a song list. Play all queues in the same order, so the queue
  * starts with the song at the top of the list the user is looking at.
@@ -23,7 +29,7 @@ const SONG_ORDER: Pick<LibraryApiGetItemsRequest, "sortBy" | "sortOrder"> = {
 export const buildSongsPageQuery = (
   userId: string,
   libraryId: string,
-  page: { startIndex: number; limit: number },
+  page: SongListPage,
 ): LibraryApiGetItemsRequest => ({
   userId,
   parentId: libraryId,
@@ -54,7 +60,7 @@ export const buildSubfoldersQuery = (
 export const buildFolderSongsPageQuery = (
   userId: string,
   folderId: string,
-  page: { startIndex: number; limit: number },
+  page: SongListPage,
 ): LibraryApiGetItemsRequest => ({
   userId,
   parentId: folderId,

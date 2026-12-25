@@ -9,14 +9,19 @@ import { RefreshControl, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
+import { MusicListFooter } from "@/components/music/MusicListFooter";
 import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
+import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { buildSongsPageQuery } from "@/utils/music/musicQueries";
+import {
+  buildSongsPageQuery,
+  type SongListPage,
+} from "@/utils/music/musicQueries";
 
 const ITEMS_PER_PAGE = 100;
 
@@ -36,6 +41,7 @@ export default function SongsScreen() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     refetch,
   } = useInfiniteQuery({
     queryKey: ["music-songs", libraryId, user?.Id],
@@ -75,14 +81,23 @@ export default function SongsScreen() {
   );
   const { playAll, shuffle, isStarting } = useMusicPlayQueue(source);
 
+  const buildPage = useCallback(
+    (page: SongListPage) => buildSongsPageQuery(user!.Id!, libraryId!, page),
+    [user?.Id, libraryId],
+  );
+  const playFromList = usePlayFromSongList(songs, hasNextPage, buildPage);
+
   const handleTrackOptionsPress = useCallback((track: BaseItemDto) => {
     setSelectedTrack(track);
     setTrackOptionsOpen(true);
   }, []);
 
   const handleEndReached = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    // A failed page waits for its Retry button: the footer changes the height
+    // of the list, which can report its end again and ask in a loop.
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+      fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   if (isLoading) {
     return (
@@ -132,18 +147,18 @@ export default function SongsScreen() {
         renderItem={({ item }) => (
           <MusicTrackItem
             track={item}
-            queue={songs}
+            onPlay={playFromList}
             onOptionsPress={handleTrackOptionsPress}
           />
         )}
         keyExtractor={(item) => item.Id!}
         ListFooterComponent={
           <>
-            {isFetchingNextPage && (
-              <View className='py-4'>
-                <Loader />
-              </View>
-            )}
+            <MusicListFooter
+              isFetchingNextPage={isFetchingNextPage}
+              isFetchNextPageError={isFetchNextPageError}
+              fetchNextPage={fetchNextPage}
+            />
             <TrackOptionsSheets
               track={selectedTrack}
               open={trackOptionsOpen}

@@ -10,18 +10,21 @@ import { RefreshControl, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { MusicFolderRow } from "@/components/music/MusicFolderRow";
+import { MusicListFooter } from "@/components/music/MusicListFooter";
 import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
+import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { sortMusicFolders } from "@/utils/music/musicFolders";
 import {
   buildFolderSongsPageQuery,
   buildSubfoldersQuery,
+  type SongListPage,
 } from "@/utils/music/musicQueries";
 
 const ITEMS_PER_PAGE = 100;
@@ -66,6 +69,7 @@ export const MusicFolderContents: React.FC<Props> = ({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     refetch: refetchSongs,
   } = useInfiniteQuery({
     queryKey: ["music-folder-songs", folderId, user?.Id],
@@ -91,7 +95,6 @@ export const MusicFolderContents: React.FC<Props> = ({
   });
 
   const subfolders = subfoldersQuery.data ?? [];
-  // Tapping a song plays on through the songs of this folder.
   const tracks = useMemo(
     () => data?.pages.flatMap((page) => page.items) || [],
     [data],
@@ -124,14 +127,25 @@ export const MusicFolderContents: React.FC<Props> = ({
   );
   const { playAll, shuffle, isStarting } = useMusicPlayQueue(source);
 
+  // Tapping a song plays on through the songs of this folder.
+  const buildPage = useCallback(
+    (page: SongListPage) =>
+      buildFolderSongsPageQuery(user!.Id!, folderId!, page),
+    [user?.Id, folderId],
+  );
+  const playFromList = usePlayFromSongList(tracks, hasNextPage, buildPage);
+
   const handleTrackOptionsPress = useCallback((track: BaseItemDto) => {
     setSelectedTrack(track);
     setTrackOptionsOpen(true);
   }, []);
 
   const handleEndReached = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    // A failed page waits for its Retry button: the footer changes the height
+    // of the list, which can report its end again and ask in a loop.
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+      fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   if (isLoading) {
     return (
@@ -185,7 +199,7 @@ export const MusicFolderContents: React.FC<Props> = ({
           ) : (
             <MusicTrackItem
               track={item}
-              queue={tracks}
+              onPlay={playFromList}
               onOptionsPress={handleTrackOptionsPress}
             />
           )
@@ -193,11 +207,11 @@ export const MusicFolderContents: React.FC<Props> = ({
         keyExtractor={(item) => item.Id!}
         ListFooterComponent={
           <>
-            {isFetchingNextPage && (
-              <View className='py-4'>
-                <Loader />
-              </View>
-            )}
+            <MusicListFooter
+              isFetchingNextPage={isFetchingNextPage}
+              isFetchNextPageError={isFetchNextPageError}
+              fetchNextPage={fetchNextPage}
+            />
             <TrackOptionsSheets
               track={selectedTrack}
               open={trackOptionsOpen}

@@ -28,6 +28,9 @@ jest.mock("@/hooks/useMusicPlayQueue", () => ({
     isStarting: false,
   }),
 }));
+jest.mock("@/hooks/usePlayFromSongList", () => ({
+  usePlayFromSongList: () => jest.fn(),
+}));
 jest.mock("@/hooks/useIncludeSubfolders", () => ({
   useIncludeSubfolders: () => ({ value: true, setValue: jest.fn() }),
 }));
