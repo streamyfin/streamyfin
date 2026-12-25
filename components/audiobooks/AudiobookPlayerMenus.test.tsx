@@ -6,7 +6,11 @@ import {
 
 // What each menu hands the dropdown: its name for screen readers is the part
 // under test (translations are their keys here).
-let mockMenu: { accessibilityLabel?: string; accessibilityValue?: string } = {};
+let mockMenu: {
+  accessibilityLabel?: string;
+  accessibilityValue?: string;
+  groups?: { options: { label: string }[] }[];
+} = {};
 jest.mock("@/components/PlatformDropdown", () => ({
   PlatformDropdown: (props: typeof mockMenu) => {
     mockMenu = props;
@@ -53,5 +57,24 @@ describe("the book player's menus", () => {
 
     expect(mockMenu.accessibilityLabel).toBe(name);
     expect(mockMenu.accessibilityValue).toBe(value);
+  });
+});
+
+// #2488: music reuses the book's sleep menu, its end is the track's.
+describe("the sleep menu on the music player", () => {
+  test("offers the end of the track in place of the end of the chapter", async () => {
+    await render(
+      <AudiobookSleepMenu
+        timer={{ mode: "chapter" }}
+        onSelect={noop}
+        accent='#a78bfa'
+        endOf='track'
+      />,
+    );
+
+    const labels = mockMenu.groups?.[0].options.map((option) => option.label);
+    expect(labels).toContain("audiobooks.sleep.end_of_track");
+    expect(labels).not.toContain("audiobooks.sleep.end_of_chapter");
+    expect(mockMenu.accessibilityValue).toBe("audiobooks.sleep.end_of_track");
   });
 });

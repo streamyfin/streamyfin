@@ -8,6 +8,11 @@
  * scenarios measure the real modules.
  */
 
+// Jest runs with __DEV__ true, which opens the audio session gate: the suites
+// of the old music player run as a store build does, with the gate closed. A
+// spec of the session renders its provider directly.
+process.env.EXPO_PUBLIC_AUDIO_SESSION ??= "0";
+
 // FlashList measures natively; the library's Jest setup stubs only that.
 require("@shopify/flash-list/jestSetup");
 
