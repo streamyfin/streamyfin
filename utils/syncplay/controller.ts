@@ -91,8 +91,13 @@ export class SyncPlayController {
    * Ready or a command moves the member.
    * Once it has opened, the member is there wherever its first frame is: a
    * recording can begin later than the start asked for, out of tolerance.
+   * `moved` is true while a Pause takes the member elsewhere.
    */
-  private launchStart: { positionTicks: number; opened: boolean } | null = null;
+  private launchStart: {
+    positionTicks: number;
+    opened: boolean;
+    moved: boolean;
+  } | null = null;
   private reportedBuffering = false;
   private lastCorrectionAt = 0;
   private commandAppliedAt = 0;
@@ -860,7 +865,11 @@ export class SyncPlayController {
         await this.player?.seek(startPositionTicks);
         this.notifyReady();
       } else {
-        this.launchStart = { positionTicks: startPositionTicks, opened: false };
+        this.launchStart = {
+          positionTicks: startPositionTicks,
+          opened: false,
+          moved: false,
+        };
         await this.launcher({
           itemId: item.ItemId,
           playlistItemId: item.PlaylistItemId,
@@ -1222,19 +1231,18 @@ export class SyncPlayController {
   /**
    * A Pause away from the launch's start moves the member, as a Seek does.
    * One at that start, which Jellyfin sends to whoever opens a file in a
-   * paused group, leaves it there, and a channel never moves.
+   * paused group, leaves it there, or brings it back when it replaces one
+   * elsewhere. A channel never moves.
    */
   private pauseDuringLaunch(command: SyncPlayCommand) {
+    const start = this.launchStart;
+    if (!start || this.player?.getState().canSeek === false) return;
     const target = ticks(command.PositionTicks);
-    if (
-      !this.launchStart ||
-      this.player?.getState().canSeek === false ||
-      Math.abs(target - this.launchStart.positionTicks) <=
-        SYNCPLAY_READY_TOLERANCE_TICKS
-    )
-      return;
+    const moved =
+      Math.abs(target - start.positionTicks) > SYNCPLAY_READY_TOLERANCE_TICKS;
+    if (!moved && !start.moved) return;
+    start.moved = moved;
     this.expectedSeek = target;
-    this.launchStart = null;
   }
 
   private estimatePosition(command: SyncPlayCommand) {
@@ -1302,8 +1310,9 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
-    if (this.launchStart?.opened)
-      request.PositionTicks = this.launchStart.positionTicks;
+    const start = this.launchStart;
+    if (start?.opened && !start.moved)
+      request.PositionTicks = start.positionTicks;
     // Jellyfin can accept an off-target Ready over HTTP and still send another
     // Seek, so let the readiness timeout withdraw members that cannot reach the
     // target. A channel has no runtime: Jellyfin clamps its Ready to 0, which
@@ -1340,7 +1349,8 @@ export class SyncPlayController {
       .then(() => {
         if (!current()) return;
         // Not before: a Ready that failed is sent again with the same start.
-        this.launchStart = null;
+        // A launch made since then keeps its own.
+        if (this.launchStart === start) this.launchStart = null;
         this.readyReportPending = false;
         if (!this.readyPending) {
           if (this.readyTimer) clearTimeout(this.readyTimer);

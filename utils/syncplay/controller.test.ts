@@ -2078,6 +2078,19 @@ describe("SyncPlay server-coordinated playback", () => {
       },
     );
 
+    // The decoder never ran the first one, so the member has not moved.
+    test("is ready at the start when a Pause there replaces one elsewhere", async () => {
+      player.scheduleCommand = jest.fn(() => new Promise<void>(() => {}));
+      await opened();
+      command("Pause", 1_000, 30 * JELLYFIN_TICKS_PER_SECOND);
+      command("Pause", 1_000, 0);
+      await pictureAt(JELLYFIN_TICKS_PER_SECOND);
+      expect(transport.ready).toHaveBeenCalledTimes(1);
+      expect(transport.ready).toHaveBeenCalledWith(
+        expect.objectContaining({ PositionTicks: 0 }),
+      );
+    });
+
     // A channel stays where it is, and its group's clock counts on.
     test("is ready on a channel wherever the group paused", async () => {
       state.canSeek = false;
@@ -2107,6 +2120,37 @@ describe("SyncPlay server-coordinated playback", () => {
           PositionTicks: 90 * JELLYFIN_TICKS_PER_SECOND,
         }),
       );
+    });
+
+    // The player was closed and opened again while the first Ready was sent.
+    test("keeps a new launch's start when the previous Ready lands", async () => {
+      let land!: () => void;
+      transport.ready.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            land = () => resolve(undefined);
+          }),
+      );
+      await opened();
+      await pictureAt(JELLYFIN_TICKS_PER_SECOND);
+      expect(transport.ready).toHaveBeenCalledTimes(1);
+
+      await controller.stopWatching();
+      state.itemId = null;
+      state.isReady = false;
+      state.isBuffering = true;
+      await controller.playItems(["movie-1"]);
+      controller.registerLauncher(launch);
+      await settle();
+      expect(launch).toHaveBeenCalledTimes(2);
+
+      land();
+      await settle();
+      await opened();
+      await pictureAt(JELLYFIN_TICKS_PER_SECOND);
+      expect(
+        transport.ready.mock.calls.map(([{ PositionTicks }]) => PositionTicks),
+      ).toEqual([0, 0]);
     });
 
     test("applies a group's Seek as it opens, not at its first frame", async () => {
