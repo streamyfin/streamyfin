@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { redactCredentials } from "@/utils/redactCredentials";
 import { withDownloadAuthorization } from "../downloadHeaders";
 import type { DownloadRecord, DownloadRequest } from "../store/types";
 import type { DoorContext } from "./context";
@@ -33,6 +34,21 @@ export function transferHeaders(
     api && !isOfAnotherAccount(url, api) ? api : null,
     proxyHeaders,
   );
+}
+
+/**
+ * The record without the token its links have, as the server gave them: the one of a conversion and
+ * those of the subtitles. The same object when there is none. The links are not used again.
+ */
+export function withoutToken(record: DownloadRecord): DownloadRecord {
+  if (!record.media) return record;
+  const saved = JSON.stringify(record.media.mediaSource);
+  const redacted = redactCredentials(saved);
+  if (redacted === saved) return record;
+  return {
+    ...record,
+    media: { ...record.media, mediaSource: JSON.parse(redacted) },
+  };
 }
 
 /** The index of a stream the source still has, or -1 for the server to choose. */

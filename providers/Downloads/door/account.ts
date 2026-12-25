@@ -6,11 +6,12 @@ import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { getServerLocalConfig } from "@/utils/secureCredentials";
 import { isFinished } from "../store/downloadedItem";
-import { listRecords, putRequest } from "../store/store";
-import type { DownloadRequest } from "../store/types";
+import { listRecords, putRecord, putRequest } from "../store/store";
+import type { DownloadRecord, DownloadRequest } from "../store/types";
+import { withoutToken } from "./address";
 import { carryOverPending } from "./carryPending";
 import { type DoorContext, requestsOf } from "./context";
-import { cancelDownload } from "./door";
+import { cancelEach } from "./door";
 import {
   isInQueue,
   leaveNative,
@@ -44,11 +45,20 @@ export async function stopDownloads(): Promise<void> {
   }
   // All of them before the first wait: the app can be closed at any time after a sign-out.
   for (const id of listTransferIds()) deleteTransfer(id);
-
   const stopped = listRecords().filter(
     (record) => !isInQueue(record) && !isFinished(record),
   );
-  for (const { id } of [...queueFromItsEnd(), ...stopped]) {
+  const leaving = [...queueFromItsEnd(), ...stopped];
+  for (const record of leaving) {
+    const next = withoutToken(record);
+    try {
+      if (next !== record) putRecord(next);
+    } catch (error) {
+      writeErrorLog("Could not drop the token of a download", error);
+    }
+  }
+
+  for (const { id } of leaving) {
     try {
       await leaveNative(id);
     } catch (error) {
@@ -102,16 +112,12 @@ export function noteAccounts(context: Account): void {
 /** Gives up what is not finished of a server the user removes. Finished titles stay. */
 export function cancelForServer(serverUrl: string): void {
   if (Platform.isTV) return;
-  for (const record of listRecords()) {
-    const isThere = requestsOf(record).some(
+  const isThere = (record: DownloadRecord) =>
+    requestsOf(record).some(
       (request) =>
         request.serverUrl && isOnServer(request.serverUrl, serverUrl),
     );
-    if (!isThere || isFinished(record)) continue;
-    try {
-      cancelDownload(record.id);
-    } catch (error) {
-      writeErrorLog("Could not remove a download of a removed server", error);
-    }
-  }
+  cancelEach(
+    listRecords().filter((record) => isThere(record) && !isFinished(record)),
+  );
 }

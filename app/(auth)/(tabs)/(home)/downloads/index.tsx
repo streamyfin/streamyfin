@@ -23,6 +23,7 @@ import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
+import { OtherAccountDownloads } from "@/components/downloads/OtherAccountDownloads";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
@@ -381,6 +382,8 @@ export default function DownloadsPage() {
               </Text>
             </View>
           )}
+
+          <OtherAccountDownloads />
         </View>
       </ScrollView>
       <BottomSheetModal

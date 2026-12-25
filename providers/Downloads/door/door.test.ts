@@ -377,8 +377,13 @@ describe("asking for a title", () => {
       account.abort();
       return { updatedMediaSource: mediaSource };
     });
-    await requestDownload(input(), { ...context, signal: account.signal });
+    const TranscodingUrl = "/videos/film/stream.mp4?ApiKey=SECRET";
+    await requestDownload(
+      input({ mediaSource: { ...original, TranscodingUrl } }),
+      { ...context, signal: account.signal },
+    );
     expect(getRecord(ID)?.state).toBe("queued");
+    expect(JSON.stringify(getRecord(ID))).not.toContain("SECRET");
     expect(getRequest(REQUEST)?.userId).toBe("user-1");
     expect(getTransfer(ID)).toBeUndefined();
     expect(nativeDownloads.calls()).toEqual([]);

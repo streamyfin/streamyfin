@@ -10,6 +10,7 @@ is the only code that talks to both. The hooks show what the door answers and te
 - **`door/`** - The one way in. `door.ts` asks for a title, cancels, removes, pauses, resumes and
   tries again. `nativeEvents.ts` reads what native reports, `reconcile.ts` compares the store with
   native, `openings.ts` does so at launch, at each return to the front and at each sign-in.
+  `account.ts` stops the downloads of an account that leaves, and those of a removed server.
   `processes.ts` turns the records into the cards on screen. `transferStore.ts` keeps the address
   of each transfer, which holds the user's token, until the title is over
 - **`engine/`** - The rules, without side effects: what a failure calls for (`retryPolicy.ts`) and
@@ -124,14 +125,21 @@ function MyComponent() {
    - The transfer is stopped, then the files, the address and the record go
    - A file another download uses stays
 
+5. **Its account leaves**: signed out, refused by the server, or replaced by another
+   - Every title leaves native and stays in line, without its address, its token or the proxy's
+     headers. On iOS the bytes go too, as they are kept with the whole request
+   - Back on the same account, each gets a new address and goes on. Another account does not see
+     them, but for one line on the downloads page that counts them and can delete them. Asking for
+     one of them makes it a title of that account
+   - A server removed from the list gives up what is not finished there
+   - Finished titles stay, for every account
+
 ## Known limits
 
 - No screen lists a failed or paused download. "Delete all" and "delete by type" take them along
 - A card shows a title that waits for the network, the server or room on the device as in line
-- A title waiting on one server fails once the user signs in to another. Its own server refuses the
-  old token, and the new address is asked of the connected server, which answers 404. There is one
-  notification per title, and asking for it again on its own server starts from the beginning.
-  Nothing of one server is sent to the other (`door/otherServer.test.ts`)
+- Failed titles are not in the count of the titles that wait for another account
+- Nothing of one server is sent to another (`door/otherServer.test.ts`)
 
 ## Tests
 

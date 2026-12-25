@@ -32,6 +32,7 @@ import {
 } from "../store/wants";
 import type { DownloadedItem } from "../types";
 import { mediaFileName } from "../utils";
+import { withoutToken } from "./address";
 import { type DoorContext, isOfAccount, recordContext } from "./context";
 import { isTranscoded } from "./handOver";
 import {
@@ -249,12 +250,13 @@ export async function requestDownload(
     const isNewRequest = !isRequestSaved(request.id);
     try {
       putRequest(request);
-      // Signed out meanwhile: the title waits for its account, without its address.
-      if (!context.signal?.aborted) putTransfer(id, transfer);
+      // Signed out meanwhile: the title waits for its account, without its address nor its token.
+      const hasLeft = context.signal?.aborted;
+      if (!hasLeft) putTransfer(id, transfer);
       putRecord(
         settleNetwork(
           {
-            ...record,
+            ...(hasLeft ? withoutToken(record) : record),
             state: isPaused ? "paused" : "queued",
             wantedBy: [
               ...new Set([...(known?.wantedBy ?? []), ...record.wantedBy]),
@@ -357,6 +359,17 @@ export function cancelItem(itemId: string): void {
   }
 }
 
+/** Gives up several. One the storage refuses does not keep the others. */
+export function cancelEach(records: DownloadRecord[]): void {
+  for (const { id } of records) {
+    try {
+      cancelDownload(id);
+    } catch (error) {
+      writeErrorLog("Could not remove a download with others", error);
+    }
+  }
+}
+
 /**
  * Gives up the titles that failed or are paused, with the bytes they kept: no screen lists them,
  * so they go with the finished ones.
@@ -364,15 +377,14 @@ export function cancelItem(itemId: string): void {
 export function cancelStopped(
   isConcerned: (record: DownloadRecord) => boolean = () => true,
 ): void {
-  for (const record of listRecords()) {
-    const isStopped = record.state === "failed" || record.state === "paused";
-    if (!isStopped || isFinished(record) || !isConcerned(record)) continue;
-    try {
-      cancelDownload(record.id);
-    } catch (error) {
-      writeErrorLog("Could not remove a download that had stopped", error);
-    }
-  }
+  const isStopped = ({ state }: DownloadRecord) =>
+    state === "failed" || state === "paused";
+  cancelEach(
+    listRecords().filter(
+      (record) =>
+        isStopped(record) && !isFinished(record) && isConcerned(record),
+    ),
+  );
 }
 
 /** Finishes the removals the app was closed in the middle of. */

@@ -3,6 +3,7 @@ import type { ActiveDownload } from "@/modules/background-downloader";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import {
   context,
+  conversion,
   enqueued,
   FILE,
   film,
@@ -182,6 +183,39 @@ describe("signing out", () => {
 
     expect(listTransferIds()).toEqual([]);
     expect(everythingStored()).not.toContain("/Download");
+  });
+
+  // The server's answer is saved with the title, and its links have the token too.
+  test("drops the token from what is saved of a title, at once", async () => {
+    const source = {
+      ...conversion,
+      TranscodingUrl: "/videos/film/stream.mp4?mediaSourceId=src&ApiKey=SECRET",
+      MediaStreams: [
+        {
+          Type: "Subtitle" as const,
+          Index: 2,
+          DeliveryUrl: "/subs/2.srt?api_key=SECRET",
+        },
+      ],
+    };
+    given("running", { taskId: 7, source });
+    given("failed", {
+      itemId: "second",
+      source,
+      lastError: { code: "http_500", at: 1 },
+    });
+    inNative([listed()]);
+    watch();
+    await settle();
+
+    signOut();
+    expect(everythingStored()).not.toContain("SECRET");
+    await settle();
+    expect(everythingStored()).not.toContain("SECRET");
+    // Still told as a conversion, which starts over.
+    expect(getRecord(ID)?.media?.mediaSource.TranscodingUrl).toContain(
+      "mediaSourceId=src",
+    );
   });
 
   // Its resume data holds the whole request: the address, the token and the proxy's headers.
