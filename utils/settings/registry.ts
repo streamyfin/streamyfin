@@ -675,6 +675,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     control: { kind: "stepper", min: 0, max: 30, step: 1 },
     titleKey: "home.settings.subtitles.subtitle_background_padding",
     platforms: EVERYWHERE,
+    // ExoPlayer draws the background without one.
+    visibleWhen: MPV_ONLY,
     enabledWhen: { kind: "setting", key: "subtitleBackground", equals: true },
     scope: "deviceType",
     lockable: true,

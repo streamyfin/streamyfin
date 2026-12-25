@@ -203,6 +203,24 @@ Gate it to iOS, where it is annotation only, or drop it. The learned facts
 `.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md`
 explain both failures.
 
+## Settings rows
+
+A row of a settings page (`components/tv/settings/rows/TVRow.tsx`) never takes
+`disabled`. Locked or waiting on another setting, it stays reachable and dimmed, its press
+does nothing, and the panel on the left says why.
+
+A number changes in place with left and right, through `useTVStepKeys`. It listens to the
+`left` and `right` presses only: the Apple TV remote names a swipe `swipeLeft` and
+`swipeRight`, and a thumb moving down a list is never quite vertical. Both platforms send a
+press once, on its release (`eventKeyAction` 1), and a held key as `longLeft` or
+`longRight`; `test-utils/tvRemote.ts` sends the same. The page's focus
+guide traps both directions, or Android TV's tab bar catches the press. Give a row one
+focus stop: a text field is mounted while it is typed in, and no longer.
+
+A list of rows takes its scroll props from `useTVRowsList`. Android TV scrolls a focused row
+just into view, flush with the bottom of the screen, whatever `paddingBottom` says: only the
+last row gets that room. `fadingEdgeLength` is the distance it keeps for every row.
+
 ## Focus guides for non adjacent sections
 
 When focus has to travel between sections that are not geometrically aligned (left

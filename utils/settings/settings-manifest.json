@@ -4964,7 +4964,10 @@
           "key": "subtitleBackground",
           "equals": true
         },
-        "visibleWhen": null
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
       },
       "internal": null,
       "scope": "deviceType"

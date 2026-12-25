@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type KeyboardTypeOptions, StyleSheet, TextInput } from "react-native";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame } from "./RowFrame";
+import { useTextDraft } from "./useTextDraft";
 
 /**
  * A text the user types, written when the field is left. A secret is masked
@@ -25,25 +25,11 @@ export const TextRow = ({
   keyboardType,
   onChange,
 }: TextRowProps) => {
-  // Null until the user types: the field shows the value that holds, and
-  // leaving it writes nothing.
-  const [draft, setDraft] = useState<string | null>(null);
-  // A lock landing while typing drops the draft: it must not come back with
-  // the lock lifted.
-  if (draft !== null && !look.canOpen) setDraft(null);
-
-  const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (draft !== (value ?? "")) onChange(draft);
-  };
-  // Taken off the screen while typed in, it gets no end of editing: the cross
-  // of the settings' search clears its results without leaving the field.
-  const latestCommit = useRef(commit);
-  useLayoutEffect(() => {
-    latestCommit.current = commit;
+  const { text, setDraft, commit } = useTextDraft({
+    value,
+    canOpen: look.canOpen,
+    onChange,
   });
-  useEffect(() => () => latestCommit.current(), []);
 
   return (
     <RowFrame
@@ -56,7 +42,7 @@ export const TextRow = ({
       accessory={
         <TextInput
           testID={look.testID}
-          value={draft ?? value ?? ""}
+          value={text}
           onChangeText={setDraft}
           onEndEditing={commit}
           editable={look.canOpen}

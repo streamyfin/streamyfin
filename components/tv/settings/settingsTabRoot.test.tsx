@@ -1,9 +1,11 @@
-import { act, fireEvent, render } from "@testing-library/react-native";
-import { Provider } from "jotai";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { createStore, Provider } from "jotai";
 import { Platform } from "react-native";
 import { TVSheetTiming } from "@/constants/TVSheet";
+import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
+import { apiAtom } from "@/utils/atoms/api";
 import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import type { SavedServer } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
@@ -44,6 +46,7 @@ let mockFocused = true;
 const mockRequestTVFocus = jest.fn();
 const mockSavedLogin = jest.fn();
 const mockPasswordLogin = jest.fn();
+const mockUpdateSettings = jest.fn();
 
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual("react");
@@ -70,6 +73,11 @@ jest.mock("@/components/BitrateSelector", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   ...jest.requireActual("@/utils/atoms/settings"),
   ...jest.requireActual("@/test-utils/settings").makeSettingsModule(),
+  useSettings: () => ({
+    settings: jest.requireActual("@/utils/atoms/settings").defaultValues,
+    updateSettings: mockUpdateSettings,
+    pluginSettings: undefined,
+  }),
 }));
 jest.mock(
   "@/utils/atoms/api",
@@ -91,9 +99,6 @@ jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: mockSyncPlayAvailable }),
 }));
 jest.mock("@/providers/AudioStorage", () => ({ clearCache: jest.fn() }));
-jest.mock("@/hooks/useMediaPreferences", () => ({
-  useMediaPreferences: () => ({ cultures: [] }),
-}));
 jest.mock("@/hooks/useTVOptionModal", () => ({
   useTVOptionModal: () => ({ showOptions: jest.fn() }),
 }));
@@ -156,6 +161,7 @@ beforeEach(() => {
   mockSyncPlayAvailable = true;
   mockFocused = true;
   mockRequestTVFocus.mockReset();
+  mockUpdateSettings.mockReset();
 });
 
 afterEach(() => {
@@ -193,6 +199,59 @@ describe("TV settings tab", () => {
     getByText("home.settings.security.inactivity_timeout.title");
 
     expect(preferredFocusNodes(container)).toHaveLength(0);
+  });
+
+  test("opens the audio and subtitles page, and takes the focus back from it", async () => {
+    const page = () => <SettingsTV />;
+    const { getByText, queryByText, rerender } = await render(page(), {
+      wrapper: QueryWrapper,
+    });
+    expect(queryByText("home.settings.subtitles.subtitle_size")).toBeNull();
+
+    await fireEvent.press(getByText("home.settings.audio_subtitles.title"));
+    expect(appRouter.push).toHaveBeenCalledWith(
+      "/(auth)/(tabs)/(tv-settings)/audio-subtitles",
+    );
+
+    mockFocused = false;
+    await rerender(page());
+    mockFocused = true;
+    await rerender(page());
+    await act(
+      () => new Promise<void>((done) => requestAnimationFrame(() => done())),
+    );
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+    expect(
+      textsOf(mockRequestTVFocus.mock.calls[0][0]?.props?.children),
+    ).toContain("home.settings.audio_subtitles.title");
+  });
+
+  // Another client may have changed it, and playback reads the app's copy.
+  test("takes the languages of the Jellyfin profile as it opens", async () => {
+    const french = { ThreeLetterISOLanguageName: "fra" };
+    const jotai = createStore();
+    const { mock } = jotai.get(apiAtom) as unknown as ReturnType<
+      typeof makeApi
+    >;
+    mock.onGet(/\/Users\/Me$/).reply(200, {
+      Id: "user-1",
+      Configuration: { SubtitleLanguagePreference: "fra" },
+    });
+    mock.onGet(/\/System\/Info\/Public$/).reply(200, { Version: "10.11.0" });
+    mock.onGet(/\/Localization\/Cultures$/).reply(200, [french]);
+    await render(
+      <Provider store={jotai}>
+        <SettingsTV />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateSettings).toHaveBeenCalledWith({
+        defaultSubtitleLanguage: french,
+      }),
+    );
+    mock.reset();
   });
 
   test("blocks Settings behind the picker and restores the Switch user row only after the pop", async () => {

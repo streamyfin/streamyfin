@@ -8,10 +8,12 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom } from "@/utils/atoms/api";
 import {
   defaultValues,
+  type PluginLockableSettings,
   pluginSettingsAtom,
   type Settings,
   settingsAtom,
 } from "@/utils/atoms/settings";
+import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { useMediaPreferences } from "./useMediaPreferences";
 
 jest.mock(
@@ -127,7 +129,77 @@ afterEach(async () => {
   });
 });
 
+// The TV's page of choices keeps the writer its row had when it opened.
+describe("a writer kept from an earlier render", () => {
+  const FRENCH = { ThreeLetterISOLanguageName: "fra" };
+  beforeEach(() => {
+    profile = {
+      AudioLanguagePreference: ORIGINAL_LANGUAGE,
+      PlayDefaultAudioTrack: false,
+    };
+    mock.onGet(/\/System\/Info\/Public$/).reply(200, { Version: "12.4.0" });
+    mock.onGet(/\/Localization\/Cultures$/).reply(200, [FRENCH]);
+  });
+
+  it("goes by the language as it is at the write", async () => {
+    const page = await open();
+    const kept = page.result.current.updateMediaSettings;
+    expect(store.get(settingsAtom)?.defaultAudioLanguage).toEqual({
+      ThreeLetterISOLanguageName: ORIGINAL_LANGUAGE,
+    });
+    await act(async () =>
+      store.set(settingsAtom, (now) => ({
+        ...(now as Settings),
+        defaultAudioLanguage: FRENCH,
+      })),
+    );
+
+    await act(async () => {
+      void kept({ defaultAudioLanguage: null });
+    });
+    await waitFor(() => expect(answer).toHaveLength(1));
+    // Only leaving the original language turns the default track back on.
+    expect(sent()[0].PlayDefaultAudioTrack).toBe(false);
+    expect(store.get(settingsAtom)?.playDefaultAudioTrack).toBe(false);
+  });
+
+  it("goes by the locks as they are at the write", async () => {
+    const page = await open();
+    const kept = page.result.current.updateMediaSettings;
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        playDefaultAudioTrack: { locked: true, value: false },
+      } as PluginLockableSettings),
+    );
+
+    let accepted: boolean | undefined;
+    await act(async () => {
+      void kept({ defaultAudioLanguage: null }).then((done) => {
+        accepted = done;
+      });
+    });
+    expect(accepted).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+});
+
 describe("a setting of the Jellyfin profile", () => {
+  // On the TV the settings screen stays mounted under the page it opened.
+  it("keeps a change made on a page over another screen that read the profile", async () => {
+    const root = await open();
+    const page = await reopen();
+    await change(page, { rememberSubtitleSelections: false });
+    expect(shown().RememberSubtitleSelections).toBe(false);
+
+    await act(async () => answer[0](200));
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+      expect(root.result.current.user).toBe(client.getQueryData(["authUser"]));
+    });
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    expect(sent()).toHaveLength(1);
+  });
+
   // The search of the settings mounts the writer again on nearly every query.
   it("keeps the change made just before its screen closed, once opened again", async () => {
     const first = await open();
