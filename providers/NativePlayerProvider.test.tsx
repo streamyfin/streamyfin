@@ -13,7 +13,10 @@ import {
 import { getDefaultStore } from "jotai";
 import { AppState } from "react-native";
 import { ADAPTIVE_START_BUDGET_MS } from "@/constants/Bitrate";
-import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
+import {
+  PLAYER_AUDIO_INDEX_BASE,
+  REMOTE_SEEK_SETTLE_MS,
+} from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
@@ -289,6 +292,7 @@ const mockSeed = {
   forcedSubtitleIndices: [] as number[],
   /** `file://` DeliveryUrls the mocked streams carry (sidecars on disk). */
   subtitleDeliveryUrls: {} as Record<number, string>,
+  runTimeTicks: undefined as number | undefined,
   /**
    * The stream is a transcoded download that burned its image subtitle,
    * `subtitleIndex`, into the video.
@@ -403,6 +407,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
               mockNegotiation.tunerSourceId ??
               req.mediaSourceId ??
               `source-${req.itemId}`,
+            RunTimeTicks: mockSeed.runTimeTicks,
             // A download keeps the transcode URL it was fetched from.
             ...(mockSeed.burnedInDownload && {
               TranscodingUrl: `/Videos/${req.itemId}/stream.mp4`,
@@ -506,6 +511,8 @@ const mockSettings: {
   autoPlayNextEpisode?: boolean;
   neverTranscodeAtMax?: boolean;
   defaultVideoOrientation?: number;
+  forwardSkipTime?: number;
+  rewindSkipTime?: number;
 } = {};
 let mockEngine: "mpv" | "exoplayer" = "mpv";
 const mockDefaultPlaySettings = jest.fn(
@@ -585,6 +592,7 @@ const mockSyncPlay = {
   resolveVideos: async () => [],
   registerPlayer: (_player: SyncPlayPlayerAdapter) => mockNoop,
   notifyBuffering: mockNoop,
+  notifyProgress: mockNoop,
   playItems: jest.fn(async (..._args: unknown[]) => undefined),
   requestSeek: jest.fn(async (_ticks: number) => undefined),
   stopWatching: jest.fn(async () => undefined),
@@ -949,6 +957,7 @@ beforeEach(() => {
   mockSeed.extraSubtitleIndices = [];
   mockSeed.forcedSubtitleIndices = [];
   mockSeed.subtitleDeliveryUrls = {};
+  mockSeed.runTimeTicks = undefined;
   mockSeed.burnedInDownload = false;
   mockSeed.unlisted = false;
   mockSeed.forceOriginal = false;
@@ -4410,6 +4419,145 @@ describe("remote control in the background", () => {
     },
   );
 
+  // The server relays both to any session. They were let through in PiP and
+  // dropped: the picture never moved.
+  describe.each([
+    { command: "Rewind", from: 60, to: 45 },
+    { command: "Rewind", from: 5, to: 0 },
+    { command: "FastForward", from: 60, to: 80 },
+    { command: "FastForward", from: 1795, to: 1800 },
+  ])("a remote $command at $from s", ({ command, from, to }) => {
+    beforeEach(async () => {
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockSeed.runTimeTicks = 18_000_000_000;
+      await mount();
+    });
+    afterEach(() => {
+      mockSyncPlay.enabled = false;
+      delete mockSettings.forwardSkipTime;
+      delete mockSettings.rewindSkipTime;
+    });
+
+    const send = async (inGroup = false) => {
+      await act(async () =>
+        mockNative.emit("onProgress", {
+          position: from,
+          duration: 1800,
+          progress: from / 1800,
+          cacheSeconds: 0,
+        }),
+      );
+      mockSyncPlay.enabled = inGroup;
+      AppState.currentState = "background";
+      await act(async () =>
+        mockSocketHandlers.get("Playstate")?.({ Command: command }),
+      );
+    };
+
+    test("moves the video by the user's skip setting in PiP", async () => {
+      await open("item-1");
+      await send();
+      expect(nativePlayerMock.nativePlayerSeekTo).toHaveBeenCalledWith(to);
+    });
+
+    test("moves the whole SyncPlay group", async () => {
+      await open("item-1");
+      await send(true);
+      expect(mockSyncPlay.requestSeek).toHaveBeenCalledWith(to * 10_000_000);
+      expect(nativePlayerMock.nativePlayerSeekTo).not.toHaveBeenCalled();
+    });
+  });
+
+  // The position only moves with the player's next report: three presses in a
+  // row all asked for the same place.
+  describe("remote skips faster than the player's reports", () => {
+    beforeEach(async () => {
+      mockSyncPlay.requestSeek.mockClear();
+      Object.assign(mockSettings, { forwardSkipTime: 20, rewindSkipTime: 15 });
+      mockSeed.runTimeTicks = 18_000_000_000;
+      await mount();
+      await open("item-1");
+      await at(60);
+    });
+    afterEach(() => {
+      mockSyncPlay.enabled = false;
+      delete mockSettings.forwardSkipTime;
+      delete mockSettings.rewindSkipTime;
+    });
+
+    const at = (position: number) =>
+      act(async () =>
+        mockNative.emit("onProgress", {
+          position,
+          duration: 1800,
+          progress: position / 1800,
+          cacheSeconds: 0,
+        }),
+      );
+    const send = (Command: string, SeekPositionTicks?: number) =>
+      act(async () =>
+        mockSocketHandlers.get("Playstate")?.({ Command, SeekPositionTicks }),
+      );
+    const seeks = () =>
+      (nativePlayerMock.nativePlayerSeekTo as jest.Mock).mock.calls.flat();
+
+    test("each move the video further", async () => {
+      await send("FastForward");
+      await send("FastForward");
+      await send("Rewind");
+      expect(seeks()).toEqual([80, 100, 85]);
+    });
+
+    test("each move the group further, whatever it still plays", async () => {
+      mockSyncPlay.enabled = true;
+      await send("FastForward");
+      await at(60.5);
+      await send("FastForward");
+      await send("FastForward");
+      expect(mockSyncPlay.requestSeek.mock.calls.flat()).toEqual([
+        800_000_000, 1_000_000_000, 1_200_000_000,
+      ]);
+    });
+
+    test("start from the place a Seek just asked for", async () => {
+      await send("Seek", 6_000_000_000);
+      await send("FastForward");
+      expect(seeks()).toEqual([600, 620]);
+    });
+
+    test("start from the end after a Seek past it", async () => {
+      await send("Seek", 19_950_000_000);
+      await send("Rewind");
+      expect(seeks()).toEqual([1995, 1785]);
+    });
+
+    test("start from the player's own position once it had time to move", async () => {
+      await send("FastForward");
+      const later = Date.now() + REMOTE_SEEK_SETTLE_MS;
+      const clock = jest.spyOn(Date, "now").mockReturnValue(later);
+      try {
+        await at(300);
+        await send("FastForward");
+        expect(seeks()).toEqual([80, 320]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    test("start from the new video's own position after a swap", async () => {
+      await send("FastForward");
+      await open("item-2");
+      await act(async () =>
+        mockNative.emit("onLoad", {
+          url: mockNative.loaded[mockNative.loaded.length - 1],
+        }),
+      );
+      await at(10);
+      await send("FastForward");
+      expect(seeks()).toEqual([80, 30]);
+    });
+  });
+
   test("mute in PiP does not trigger an automatic subtitle notice", async () => {
     await mount();
     await open("item-1");
@@ -5077,6 +5225,79 @@ describe("a player whose screen closed for picture in picture", () => {
 
     expect(mockNative.loaded).toHaveLength(1);
     expect(showNativePlayer).not.toHaveBeenCalled();
+  });
+
+  describe("a film the viewer picks in its group", () => {
+    const launch = (itemId: string) =>
+      act(async () => {
+        await player.presentFromRequest(
+          { itemId, offline: false },
+          { staysInWindow: true },
+        );
+      });
+
+    // The server answers a play in a group before the group starts it: the
+    // window came back with the film it was already playing.
+    test("comes back once that film is loaded, not one already on its way", async () => {
+      await mount();
+      await openInWindow();
+      holdNegotiations();
+      const earlier = await start(() =>
+        player.presentFromRequest(
+          { itemId: "item-4", offline: false },
+          { staysInWindow: true },
+        ),
+      );
+      player.returnToPlayer("item-3", { whenLoaded: true });
+      await releaseNegotiations();
+      await act(async () => void (await earlier.done));
+      expect(showNativePlayer).not.toHaveBeenCalled();
+      await launch("item-3");
+      expect(showNativePlayer).toHaveBeenCalledTimes(1);
+
+      // Asked for once: another member starting it later leaves the window be.
+      await screenIs(true);
+      await screenIs(false);
+      await launch("item-4");
+      await launch("item-3");
+      expect(showNativePlayer).toHaveBeenCalledTimes(1);
+    });
+
+    // Another member picked right after: the player took the whole screen
+    // much later, when the queue came to the film given up on.
+    test("is given up once the group starts another one", async () => {
+      await mount();
+      await openInWindow();
+      player.returnToPlayer("item-3", { whenLoaded: true });
+      await launch("item-4");
+      await launch("item-3");
+      expect(mockNative.loaded).toHaveLength(2);
+      expect(showNativePlayer).not.toHaveBeenCalled();
+    });
+
+    test("is given up with the group", async () => {
+      const inGroup = async (enabled: boolean) => {
+        mockSyncPlay.enabled = enabled;
+        await view.rerender(
+          <NativePlayerProvider>
+            <Probe />
+          </NativePlayerProvider>,
+        );
+      };
+      const view = await mount();
+      try {
+        await openInWindow();
+        await inGroup(true);
+        player.returnToPlayer("item-3", { whenLoaded: true });
+        await inGroup(false);
+        await inGroup(true);
+        await launch("item-3");
+        expect(mockNative.loaded).toHaveLength(1);
+        expect(showNativePlayer).not.toHaveBeenCalled();
+      } finally {
+        mockSyncPlay.enabled = false;
+      }
+    });
   });
 
   // Loading it again would start it over from the page's saved position.
