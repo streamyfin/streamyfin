@@ -49,6 +49,7 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -451,7 +452,11 @@ export const buildTrackMenus = (options: {
 };
 
 /** What a player screen shows of the item, the remote one included. */
-export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
+export const buildMetadata = (
+  item: BaseItemDto,
+  api: Api | null,
+  mediaSource?: MediaSourceInfo | null,
+) => {
   const isEpisode = item.Type === "Episode";
   let subtitle: string | undefined;
   if (isEpisode) {
@@ -465,6 +470,8 @@ export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
     pixels: true,
   });
 
+  const runTimeTicks = getPlayingRunTimeTicks(item, mediaSource);
+
   return {
     itemId: item.Id ?? undefined,
     title: item.Name ?? undefined,
@@ -473,6 +480,7 @@ export const buildMetadata = (item: BaseItemDto, api: Api | null) => {
     // Fetched natively for the Control Center, so it needs the headers too.
     artworkHeaders: getJellyfinHeadersForUrl(artworkUri, api?.basePath),
     isEpisode,
+    durationSec: runTimeTicks ? ticksToSeconds(runTimeTicks) : undefined,
   };
 };
 
@@ -769,7 +777,7 @@ export async function buildNativePlayerConfig(params: {
       Platform.OS === "android" && engine === "mpv"
         ? settings.mpvVoDriver
         : undefined,
-    metadata: buildMetadata(item, api),
+    metadata: buildMetadata(item, api, mediaSource),
     // Episode-list and next-episode thumbnails are fetched natively, so they
     // need the headers as well. Offline URLs are local and match nothing.
     imageHeaders: offline
