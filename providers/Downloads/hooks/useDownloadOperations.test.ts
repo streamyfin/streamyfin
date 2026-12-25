@@ -1392,6 +1392,59 @@ describe("deleting on a phone with no room left", () => {
     },
   );
 
+  // The list shows the episode once, so nothing else in the app leads to the second file.
+  it.each([
+    ["the title", "deleteFile", "twice"],
+    ["all the episodes", "deleteFileByType", "Episode"],
+    ["everything", "deleteAllFiles", ""],
+  ] as const)(
+    "deletes both files of an episode saved under two numbers, with %s",
+    async (_, action, argument) => {
+      const numbered = (IndexNumber: number): DownloadedItem => ({
+        ...film("twice"),
+        item: { Id: "twice", Name: "Twice", Type: "Episode", IndexNumber },
+        videoFilePath: `${DOCUMENTS}/show_s01e0${IndexNumber}.mp4`,
+        videoFileName: `show_s01e0${IndexNumber}.mp4`,
+      });
+      const entries = { 6: numbered(6), 7: numbered(7) };
+      storage.set(
+        LEGACY_DOWNLOADS_KEY,
+        JSON.stringify({
+          series: { show: { seasons: { 1: { episodes: entries } } } },
+        }),
+      );
+      fakeFiles.clear();
+      fakeFiles.add(entries[6].videoFilePath, entries[7].videoFilePath);
+      jest.spyOn(storage, "set").mockImplementation(() => {
+        throw new Error("disk full");
+      });
+      const { operations } = await renderOperations();
+      expect(getAllDownloadedItems()).toHaveLength(1);
+
+      await operations[action](argument);
+      expect(getAllDownloadedItems()).toEqual([]);
+      expect(fakeFiles.remaining()).toEqual([]);
+    },
+  );
+
+  it("deletes them too when the title before them finishes the carry-over", async () => {
+    const copy = { ...film("kept"), videoFileName: "copy.mp4" };
+    copy.videoFilePath = `${DOCUMENTS}/copy.mp4`;
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({
+        movies: { gone: film("gone"), kept: film("kept"), copy },
+      }),
+    );
+    fakeFiles.add(copy.videoFilePath);
+    makeRoomFor(() => true);
+    const { operations } = await renderOperations();
+    await operations.deleteFileByType("Movie");
+    expect(storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+    expect(getAllDownloadedItems()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
   it("finishes the carry-over with the room a deletion makes", async () => {
     const room = makeRoomFor(() => true);
     const { operations } = await renderOperations();

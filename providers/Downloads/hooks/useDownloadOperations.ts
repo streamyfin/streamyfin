@@ -22,6 +22,7 @@ import {
   ensureCarriedOver,
   getAllDownloadedItems,
   getDownloadedItemById,
+  getUnlistedCopies,
   removeDownloadedItem,
 } from "../database";
 import { withDownloadAuthorization } from "../downloadHeaders";
@@ -476,8 +477,12 @@ export function useDownloadOperations({
       );
 
       // By title: taking one off the list takes all its versions, so their files go first.
+      // The copies are read now: the first title removed can finish the carry-over, which drops them.
+      const copies = getUnlistedCopies().filter(
+        ({ item }) => item.Type === itemType,
+      );
       const titles = new Map<string, DownloadedItem[]>();
-      for (const download of itemsToDelete) {
+      for (const download of [...itemsToDelete, ...copies]) {
         const id = download.item.Id || "";
         titles.set(id, [...(titles.get(id) ?? []), download]);
       }

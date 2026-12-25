@@ -117,14 +117,21 @@ function convertLegacyDownloads(): ReturnType<typeof toRecord>[] {
   });
 }
 
-/** What the store has, and the titles the carry-over has not reached as it will give them. */
-function withNotCarriedOver(carried: DownloadRecord[]): DownloadedItem[] {
+/**
+ * What the store has, and the titles the carry-over has not reached as it will give them. The
+ * entries it will not keep are not listed, but one with a file of its own is told apart: that
+ * file has to go with the title.
+ */
+function withNotCarriedOver(
+  carried: DownloadRecord[],
+): Pick<Listed, "items" | "unlisted"> {
   const ids = new Set(
     carried.flatMap(({ itemId, media }) => (media ? [itemId] : [])),
   );
   // By record: of the entries of one episode, the carry-over keeps the first that has its file.
   const late = new Map<string, DownloadRecord>();
-  for (const { record } of convertLegacyDownloads()) {
+  const entries = convertLegacyDownloads();
+  for (const { record } of entries) {
     // Another version of a title the store has is listed too, or its file would look unused and
     // go with a title that shares it. Without a file, it is one that a new download replaced.
     const isNews =
@@ -137,7 +144,13 @@ function withNotCarriedOver(carried: DownloadRecord[]): DownloadedItem[] {
   }
   // The carry-over replaces a record without its file by the entry that has it.
   const kept = carried.filter(({ id }) => late.get(id)?.state !== "done");
-  return [...kept, ...late.values()].flatMap(downloadedItemOf);
+  const items = [...kept, ...late.values()].flatMap(downloadedItemOf);
+  const names = new Set(items.map(({ videoFileName }) => videoFileName));
+  const unlisted = entries
+    .filter(({ record }) => record.state === "done")
+    .flatMap(({ record }) => downloadedItemOf(record))
+    .filter(({ videoFileName }) => !names.has(videoFileName));
+  return { items, unlisted };
 }
 
 /**
@@ -182,6 +195,8 @@ function inListOrder(items: DownloadedItem[]): DownloadedItem[] {
 interface Listed {
   version: number;
   items: DownloadedItem[];
+  /** Other entries of the titles above, each with a video that no title in the list has. */
+  unlisted: DownloadedItem[];
   byId: Map<string, DownloadedItem>;
 }
 
@@ -193,22 +208,29 @@ function readListed(): Listed {
 
   const isComplete = ensureCarriedOver();
   const records = listRecords();
-  const items = inListOrder(
-    isComplete
-      ? records.flatMap(downloadedItemOf)
-      : withNotCarriedOver(records),
-  );
+  const read = isComplete
+    ? { items: records.flatMap(downloadedItemOf), unlisted: [] }
+    : withNotCarriedOver(records);
+  const items = inListOrder(read.items);
   const byId = new Map<string, DownloadedItem>();
   for (const download of items) {
     if (download.item.Id) byId.set(download.item.Id, download);
   }
-  listed = { version: storeVersion(), items, byId };
+  listed = { version: storeVersion(), items, unlisted: read.unlisted, byId };
   return listed;
 }
 
 /** Every finished download. The list is shared: do not mutate it, nor what it holds. */
 export function getAllDownloadedItems(): DownloadedItem[] {
   return readListed().items;
+}
+
+/**
+ * The entries of a listed title that the list leaves out, for a caller that deletes its files
+ * before the title: nothing else leads to theirs.
+ */
+export function getUnlistedCopies(): DownloadedItem[] {
+  return readListed().unlisted;
 }
 
 export function getDownloadedItemById(id: string): DownloadedItem | undefined {
@@ -275,10 +297,14 @@ export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
 export function removeDownloadedItem(id: string): DownloadedItem[] {
   const isComplete = ensureCarriedOver();
   // Read first: a title the carry-over could not reach is only in this list.
-  const versions = getAllDownloadedItems().filter(({ item }) => item.Id === id);
+  const { items, unlisted } = readListed();
+  const isVersion = ({ item }: DownloadedItem) => item.Id === id;
   const refused = forgetAll(listRecords().filter((old) => old.itemId === id));
   if (!isComplete) settleBeforeCarryOver(id);
-  return versions.filter((version) => !refused.has(version));
+  return [
+    ...items.filter((old) => isVersion(old) && !refused.has(old)),
+    ...unlisted.filter(isVersion),
+  ];
 }
 
 /** Drops the requests for this very title. One for more than it, a season or a rule, stays. */
@@ -353,7 +379,7 @@ export function updateDownloadedItem(
  * delete. A title the storage refuses to remove stays listed, and another call finishes it.
  */
 export function clearAllDownloadedItems(): DownloadedItem[] {
-  const titles = getAllDownloadedItems();
+  const { items, unlisted } = readListed();
   // Whatever is still in the previous database is to go too, so there is nothing to carry over.
   let isMarked = true;
   try {
@@ -365,7 +391,7 @@ export function clearAllDownloadedItems(): DownloadedItem[] {
 
   // By record: a title can have two versions, and only one of them be refused.
   const refused = forgetAll(listRecords());
-  const removed = titles.filter((title) => !refused.has(title));
+  const removed = [...items.filter((old) => !refused.has(old)), ...unlisted];
   if (!isMarked) settleBeforeCarryOver(...removed.map(({ item }) => item.Id));
   listed = null;
   return removed;
