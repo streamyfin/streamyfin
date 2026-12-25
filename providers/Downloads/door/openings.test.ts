@@ -182,6 +182,19 @@ describe("an opening of the app", () => {
     expect(settled).toEqual([{ finished: [], failed: [] }]);
   });
 
+  test("stops there when the user signs out meanwhile", async () => {
+    leavePending();
+    jest.mocked(NetInfo.fetch).mockImplementationOnce(async () => {
+      signOut();
+      throw new Error("no answer");
+    });
+    const onSettled = jest.fn();
+    stop = watchOpenings(onSettled);
+    await settle();
+    expect(getRecord(ID)).toBeUndefined();
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
   test("asks for the network first: it can have changed while the app was away", async () => {
     given("running", { taskId: 7 });
     nativeDownloads.setActive([]);
