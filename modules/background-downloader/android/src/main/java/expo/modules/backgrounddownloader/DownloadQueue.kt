@@ -434,7 +434,7 @@ internal class DownloadQueue(
         // process that turn out to be worth nothing.
         val mayGoOn = download.retry != null || current.download.keptBytes > 0
         val waiting = if (!mayGoOn) null else QueueRules.afterFailure(
-          download, result.failure, result.keptBytes, network, host.now()
+          download, result.failure, result.keptBytes, network, host.now(), current.bytesWritten
         )
         if (waiting == null) return fail(download, result.failure, result.keptBytes, result.message)
         waitAgain(current, waiting, result.failure)

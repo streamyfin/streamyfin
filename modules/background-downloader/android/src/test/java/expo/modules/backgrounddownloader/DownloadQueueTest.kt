@@ -198,6 +198,24 @@ class DownloadQueueTest {
     assertEquals(QueueState.RUNNING, host.status.shown?.state)
   }
 
+  // Its bytes are given back, so there is room for the estimate again, and again it does not fit.
+  @Test
+  fun `a conversion larger than its estimate waits for the app once the disk is full`() {
+    val queue = open()
+    queue.enqueue(title("a").copy(transcoded = true, details = DownloadDetails(estimatedTotalBytes = 400)))
+    transfers.last().progress(399, -1)
+    fail(NO_SPACE)
+    assertEquals(host.time + 60_000, host.wake)
+
+    host.time = host.wake!!
+    host.free = 400
+    queue.advance()
+    transfers.last().progress(400, -1)
+    fail(NO_SPACE)
+    assertEquals(null, host.wake)
+    assertEquals(false, host.status.goesOnAlone)
+  }
+
   @Test
   fun `each try says that it started at its first byte, under the same task`() {
     val queue = open()
