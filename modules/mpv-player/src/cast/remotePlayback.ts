@@ -4,6 +4,7 @@ import type {
   ReceiverPlayRequest,
   ReceiverServerRecord,
   RemoteLoadResult,
+  RemotePlaybackFailure,
   RemotePlaybackState,
 } from "./Cast.types";
 import { NO_REMOTE_PLAYBACK } from "./Cast.types";
@@ -22,6 +23,12 @@ export const onRemotePlaybackChanged = (
   listener: (state: RemotePlaybackState) => void,
 ): CastSubscription =>
   subscribeToCast("onRemotePlaybackChanged", (state) => listener(state));
+
+/** Each failure of the TV while no remote player is up, with the state it came in. */
+export const onRemotePlaybackFailed = (
+  listener: (failure: RemotePlaybackFailure) => void,
+): CastSubscription =>
+  subscribeToCast("onRemotePlaybackFailed", (failure) => listener(failure));
 
 /**
  * The account's server, which the remote engine plays from and names in every
@@ -42,31 +49,35 @@ const NO_MODULE_LOAD: RemoteLoadResult = Object.freeze({
 /**
  * Loads on the TV through the remote engine of the Cast session, under this server;
  * resolves when the load settles: loaded, replaced by a later one, timed out, failed,
- * or not sent at all.
+ * or not sent at all. `sessionId` is the session the caller checked: native sends nothing
+ * once another is current, not sent with `CAST_OTHER_SESSION_ERROR_CODE`.
  */
 export const loadOnReceiver = async (
   server: ReceiverServerRecord,
   request: ReceiverPlayRequest,
+  sessionId: string,
 ): Promise<RemoteLoadResult> => {
   if (!CastNative) return { ...NO_MODULE_LOAD };
-  return CastNative.loadOnReceiver(server, request);
+  return CastNative.loadOnReceiver(server, request, sessionId);
 };
 
 /**
  * Reloads what the TV plays under this server, from where it is: a new bitrate cap, or a subtitle the server just
- * downloaded, which plays checked. A server without a cap keeps the TV's for a subtitle. Resolves once the reload
- * settles, as a load does: not sent when the TV has nothing of ours loaded. A cap asked for while a load or a reload
- * is on its way, or before the TV plays the stream one started, goes once that one has settled and the TV plays; a
- * later cap replaces it, which then settles as superseded.
+ * downloaded, which plays checked. A server without a cap keeps the TV's for a subtitle. With the subtitle, an audio
+ * index names the track the TV plays as the server numbers it now; without one the TV keeps the index it plays.
+ * Resolves once the reload settles, as a load does: not sent when the TV has nothing of ours loaded. A cap asked for
+ * while a load or a reload is on its way, or before the TV plays the stream one started, goes once that one has
+ * settled and the TV plays; a later cap replaces it, which then settles as superseded.
  */
 export const reloadOnReceiver = async (
   server: ReceiverServerRecord,
-  options?: { subtitleStreamIndex?: number },
+  options?: { subtitleStreamIndex?: number; audioStreamIndex?: number },
 ): Promise<RemoteLoadResult> => {
   if (!CastNative) return { ...NO_MODULE_LOAD };
   return CastNative.reloadOnReceiver(
     server,
     options?.subtitleStreamIndex ?? null,
+    options?.audioStreamIndex ?? null,
   );
 };
 

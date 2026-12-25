@@ -42,7 +42,7 @@ This is how Netflix, Infuse, and the TV app work - they signal "I'm playing HDR1
 
 ## MPVKit vo_avfoundation Analysis
 
-**Location:** `/MPVKit/Sources/BuildScripts/patch/libmpv/0004-avfoundation-video-output.patch`
+**Location:** `/MPVKit/Sources/BuildScripts/patch/libmpv/0100-vo-avfoundation.patch`
 
 ### Existing HDR Infrastructure
 
@@ -224,7 +224,7 @@ bool is_wide_gamut = (prim == PL_COLOR_PRIM_BT_2020);
 
 ### Required Changes in vo_avfoundation
 
-**File:** `MPVKit/Sources/BuildScripts/patch/libmpv/0004-avfoundation-video-output.patch`
+**File:** `MPVKit/Sources/BuildScripts/patch/libmpv/0100-vo-avfoundation.patch`
 
 **Location:** After line 821 in `draw_frame()`, before the sample buffer is created.
 
@@ -362,7 +362,7 @@ Use AVPlayer for HDR content, mpv for everything else. This is what Swiftfin doe
 ## Implementation Checklist
 
 - [ ] Clone MPVKit fork
-- [ ] Modify `0004-avfoundation-video-output.patch`:
+- [ ] Modify `0100-vo-avfoundation.patch`:
   - [ ] Add `attach_hdr_metadata()` function
   - [ ] Call it in `draw_frame()` after getting pixbuf
   - [ ] Add necessary includes if needed
@@ -425,7 +425,7 @@ Use AVPlayer for HDR content, mpv for everything else. This is what Swiftfin doe
 ### mpv/libplacebo Source
 - mp_image struct: `video/mp_image.h`
 - Colorspace enums: libplacebo `pl_color.h`
-- vo_avfoundation: `MPVKit/Sources/BuildScripts/patch/libmpv/0004-avfoundation-video-output.patch`
+- vo_avfoundation: `MPVKit/Sources/BuildScripts/patch/libmpv/0100-vo-avfoundation.patch`
 
 ### Key Functions in vo_avfoundation
 | Function | Line | Purpose |

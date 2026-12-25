@@ -223,6 +223,7 @@ export type NativePlayerStrings = Partial<
     | "segmentSkippedCommercial"
     | "segmentSkippedPreview"
     | "nextEpisode"
+    | "previousEpisode"
     | "playNow"
     | "cancel"
     | "episodes"
@@ -253,6 +254,7 @@ export type NativePlayerStrings = Partial<
     | "live"
     | "zoomToFill"
     | "pictureInPicture"
+    | "playingOnExternalDisplay"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"
@@ -456,7 +458,9 @@ export type NativePlayerDismissReason =
   | "playbackEnded"
   | "error"
   /** The remote player only: the connection to the TV is over. */
-  | "remoteEnded";
+  | "remoteEnded"
+  /** The remote player only: the TV was stopped, from its remote or a sender. */
+  | "remoteStopped";
 
 export type NativePlayerDismissPayload = {
   positionSec: number;
@@ -477,7 +481,8 @@ export type NativePlayerEvents = {
   }) => void;
   onProgress: (payload: NativePlayerProgressPayload) => void;
   onPlaybackStateChange: (payload: NativePlayerStateChangePayload) => void;
-  onError: (payload: { error: string }) => void;
+  /** `failureMark`: the remote player's, which the failure shown for this error carries back. */
+  onError: (payload: { error: string; failureMark?: number }) => void;
   /**
    * Fired after embedded track enumeration AND again after each external
    * sub-add — re-run the subtitle identity resolution on every fire.

@@ -4,16 +4,18 @@ import {
   castDevices,
   castState,
   connectToCastDevice,
+  consumePendingRemotePlayerRequest,
   currentCastSession,
   disconnectRemoteTarget,
   isCastAvailable,
   onCastSessionEvent,
+  onReceiverStopping,
   onRemoteTargetChanged,
   presentOutputPicker,
   remoteTarget,
+  reportReceiverStopped,
   setRemoteTargetMuted,
   setRemoteTargetVolume,
-  showExpandedControls,
 } from "./cast";
 
 // A bundle without the native module (web, a build that left it out): the
@@ -30,7 +32,7 @@ test("every call is a no-op when the native module is missing", async () => {
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
-  await expect(showExpandedControls()).resolves.toBe(false);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
 
   const channel = await addCastChannel("urn:x-cast:com.connectsdk", () => {});
   expect(channel.connected).toBe(false);
@@ -45,6 +47,8 @@ test("no remote target can exist when the native module is missing", async () =>
   await expect(connectToCastDevice("device-a")).resolves.toBe(false);
   await expect(disconnectRemoteTarget()).resolves.toBeUndefined();
   expect(onRemoteTargetChanged(() => {}).remove).toBeInstanceOf(Function);
+  await expect(reportReceiverStopped("device-a")).resolves.toBeUndefined();
+  expect(onReceiverStopping(() => {}).remove).toBeInstanceOf(Function);
 });
 
 test("setRemoteTargetVolume and setRemoteTargetMuted both do nothing without the module", async () => {

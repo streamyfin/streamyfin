@@ -168,6 +168,9 @@ protocol RenderingEngine: AnyObject {
 
 	func syncSubtitleLayerFrame()
 	func setPictureInPictureAutoStartEnabled(_ enabled: Bool)
+	/// Whether picture in picture is possible at all: not while an external
+	/// display shows the video.
+	func setPictureInPictureAvailable(_ available: Bool)
 	func setPictureInPictureHostVisible(_ visible: Bool)
 	func startPictureInPicture()
 	func stopPictureInPicture()
@@ -235,6 +238,12 @@ enum RemotePhase: String {
 /// A chrome engine that plays on a TV: the state the remote screen and the JS read besides the position.
 protocol RemoteEngine: TransportEngine, QueueEngine {
 	var phase: RemotePhase { get }
+	/// Idle on a Stop, from the TV's remote or a sender, not on an error: `phase` is `stopped`, or `none` once nothing
+	/// is left (iOS drops a foreign item's media).
+	var stopRequested: Bool { get }
+	/// What the TV shows is from before a load of ours that failed (refused, or never started): its stop or its end is
+	/// not that load's. Until the next load or the TV playing.
+	var afterFailedLoad: Bool { get }
 	/// True from a suspension of the session to its resume: what the engine holds may be stale.
 	var reconnecting: Bool { get }
 	/// The list the engine cast, and where in it the TV plays, -1 when nowhere in it.
@@ -254,11 +263,20 @@ protocol RemoteEngine: TransportEngine, QueueEngine {
 	/// at a send): the cap stays the one the last load or reload named.
 	func useServer(_ server: ReceiverServer)
 	/// Plays `request` on the TV under `server`, which the commands that follow carry; a newer load supersedes it.
-	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void)
+	/// `sessionId`: the Cast session the caller checked, nothing sent once the engine is another one's; nil for its own.
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	)
 	/// The item again where it is, under `server`: how a quality change applies its new cap. With
 	/// `subtitleStreamIndex`, that subtitle instead (one the server just downloaded), and a server that names no cap
-	/// keeps the TV's, as `useServer` does. `completion` hears how the receiver answered, or why nothing left.
-	func reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, completion: @escaping (CastLoadResult) -> Void)
+	/// keeps the TV's, as `useServer` does. With the subtitle, `audioStreamIndex` names the audio the TV plays as the
+	/// server numbers it now; nil keeps the index it plays. `completion` hears how the receiver answered, or why
+	/// nothing left.
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	)
 }
 
 /// Whether the chrome offers picture in picture: only an engine with a screen that can float.
@@ -277,4 +295,16 @@ func isRemoteEngine(_ engine: ChromeEngine?) -> Bool {
 func readTechnicalInfo(from engine: ChromeEngine?, completion: @escaping ([String: Any]) -> Void) {
 	guard let rendering = engine as? RenderingEngine else { return completion([:]) }
 	rendering.getTechnicalInfo(completion: completion)
+}
+
+extension RemoteEngine {
+	/// An engine with no receiver of its own to refuse a load (the fake TV) never shows what one left.
+	var afterFailedLoad: Bool { false }
+}
+
+extension RemoteEngine {
+	/// A load for the session the engine is bound to, whichever it is.
+	func load(server: ReceiverServer, request: ReceiverPlayRequest, completion: @escaping (CastLoadResult) -> Void) {
+		load(server: server, request: request, sessionId: nil, completion: completion)
+	}
 }
