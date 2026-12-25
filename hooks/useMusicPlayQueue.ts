@@ -20,6 +20,10 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
   const api = useAtomValue(apiAtom);
   const { t } = useTranslation();
   const { playQueue, claimPlay } = useMusicPlayer();
+  // A receiver can come or go while the songs are fetched: the answer goes to
+  // the player of that moment, not to the one of the press.
+  const playQueueRef = useRef(playQueue);
+  playQueueRef.current = playQueue;
   const navigation = useContext(NavigationContext);
   const [isStarting, setIsStarting] = useState(false);
   // The state above lags a render behind, which is long enough for a second
@@ -44,7 +48,7 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
           toast(t("music.no_songs"));
           return;
         }
-        playQueue(tracks, 0);
+        playQueueRef.current(tracks, 0);
       } catch (error) {
         writeErrorLog("Music play queue failed to start", error);
         toast.error(t("common.something_went_wrong"));
@@ -53,7 +57,7 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
         setIsStarting(false);
       }
     },
-    [api, source, playQueue, claimPlay, t, navigation],
+    [api, source, claimPlay, t, navigation],
   );
 
   const playAll = useCallback(() => start(false), [start]);

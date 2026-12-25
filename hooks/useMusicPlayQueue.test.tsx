@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, renderHook } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { NavigationContext } from "expo-router/react-navigation";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { PropsWithChildren } from "react";
@@ -11,11 +11,12 @@ import type { MusicQueueSource } from "@/utils/music/musicQueries";
 import { useMusicPlayQueue } from "./useMusicPlayQueue";
 
 const mockPlayQueue = jest.fn();
+let mockCurrentPlayQueue = mockPlayQueue;
 let mockLatestPlay = true;
 
 jest.mock("@/providers/MusicPlayerProvider", () => ({
   useMusicPlayer: () => ({
-    playQueue: mockPlayQueue,
+    playQueue: mockCurrentPlayQueue,
     claimPlay: () => () => mockLatestPlay,
   }),
 }));
@@ -65,6 +66,7 @@ describe("music Play all and Shuffle", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLatestPlay = true;
+    mockCurrentPlayQueue = mockPlayQueue;
   });
 
   test("Shuffle on a folder plays a random sample of every song below it", async () => {
@@ -154,6 +156,39 @@ describe("music Play all and Shuffle", () => {
     expect(api.mock.history.get).toHaveLength(1);
     expect(mockPlayQueue).not.toHaveBeenCalled();
     expect(result.current.isStarting).toBe(false);
+  });
+
+  // CodeRabbit on #2265: a receiver that came or went during the wait changes
+  // where `playQueue` sends the queue.
+  test("plays where the player plays once the answer arrives", async () => {
+    const { api, wrapper } = setup([song("a")]);
+    let answer = () => {};
+    api.mock.onGet(/\/Items/).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([200, { Items: [song("a")] }]);
+        }),
+    );
+    const { result, rerender } = await renderHook(
+      () => useMusicPlayQueue(playlistFolder),
+      { wrapper },
+    );
+    let pending: Promise<void> | undefined;
+    await act(async () => {
+      pending = result.current.playAll();
+    });
+    await waitFor(() => expect(api.mock.history.get).toHaveLength(1));
+
+    const playQueueNow = jest.fn();
+    mockCurrentPlayQueue = playQueueNow;
+    await rerender(undefined);
+    await act(async () => {
+      answer();
+      await pending;
+    });
+
+    expect(playQueueNow).toHaveBeenCalledWith([song("a")], 0);
+    expect(mockPlayQueue).not.toHaveBeenCalled();
   });
 
   test("asks for nothing before it knows the user and the folder", async () => {

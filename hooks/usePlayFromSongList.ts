@@ -2,7 +2,7 @@ import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-clie
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtomValue } from "jotai";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import {
   MUSIC_PLAY_QUEUE_MAX_ITEMS,
   MUSIC_TAP_QUEUE_TIMEOUT_MS,
@@ -36,6 +36,10 @@ export const usePlayFromSongList = (
 ) => {
   const api = useAtomValue(apiAtom);
   const { playTrack, claimPlay } = useMusicPlayer();
+  // A receiver can come or go while the songs are fetched: the answer goes to
+  // the player of that moment, not to the one of the tap.
+  const playTrackRef = useRef(playTrack);
+  playTrackRef.current = playTrack;
   const { isConnected, serverConnected } = useNetworkStatus();
   const isOffline = !isConnected || serverConnected === false;
 
@@ -70,7 +74,7 @@ export const usePlayFromSongList = (
         clearTimeout(timer);
       }
       if (!isLatestPlay()) return;
-      playTrack(track, queueAround([...songs, ...rest], first));
+      playTrackRef.current(track, queueAround([...songs, ...rest], first));
     },
     [api, songs, hasMore, buildPage, isOffline, playTrack, claimPlay],
   );

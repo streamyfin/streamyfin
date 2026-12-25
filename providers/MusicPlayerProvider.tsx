@@ -3249,10 +3249,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [remotePlaying, pauseRemote, resumeRemote],
   );
   const stopRemote = useCallback(async () => {
-    // `stop` drops a waiting play too, but only once the receiver answered.
-    claimPlay();
+    // `stop` drops a waiting play too, but only once the receiver answered: by
+    // then a newer press may own the player, and it is not this stop's to end.
+    const isLatestPress = claimPlay();
     await stopOnReceiver();
-    await stop();
+    if (isLatestPress()) await stop();
   }, [stopOnReceiver, stop, claimPlay]);
   // The mode shows once the receiver has it: a command held back or lost
   // would leave the player showing one the receiver does not play in.

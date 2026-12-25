@@ -5567,6 +5567,61 @@ describe("a play that waits for its queue", () => {
     });
   });
 
+  /** Stop pressed on the receiver, `meanwhile` before it answers, then its answer. */
+  const stopReceiverWith = async (meanwhile: () => void) => {
+    let answer = () => {};
+    castNative().stop.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    // Not awaited: the stop ends only with that answer.
+    await act(async () => {
+      player.stop();
+    });
+    await act(async () => meanwhile());
+    await settle();
+    await act(async () => answer());
+    await settle();
+  };
+
+  // CodeRabbit on #2265: the stop went on to end whatever was pressed since.
+  test("starts when it was pressed after a stop the receiver answers late", async () => {
+    await castAlbum();
+    let isLatestPlay = () => false;
+    await stopReceiverWith(() => {
+      isLatestPlay = player.claimPlay();
+    });
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  test("a song tapped before the receiver answers a stop stays in the player", async () => {
+    await castAlbum();
+    await stopReceiverWith(() => player.playTrack(TRACK));
+    expect(
+      playNows()
+        .at(-1)
+        ?.options.items.map((item) => item.Id),
+    ).toEqual([TRACK.Id]);
+    expect(player.currentTrack?.Id).toBe(TRACK.Id);
+    expect(player.queue.map((item) => item.Id)).toEqual([TRACK.Id]);
+  });
+
+  test("a stop the receiver answers late still empties the player and the saved queue", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    expect(storage.getString("music_player_queue")).toBeDefined();
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await receiverStatus("t0", "playing", 5);
+    await stopReceiverWith(() => {});
+    expect(player.currentTrack).toBeNull();
+    expect(player.queue).toEqual([]);
+    expect(storage.getString("music_player_queue")).toBeUndefined();
+  });
+
   test("does not start after Stop on the lock screen", async () => {
     await mount();
     await run((p) => p.playQueue(ALBUM));

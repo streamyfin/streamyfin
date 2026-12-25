@@ -550,7 +550,10 @@ export const useMusicCastRemote = ({
     [transport, session, staleOnSwitch],
   );
   const stop = useCallback(async () => {
+    const stopped = sentRef.current?.id;
     await transport("stop", () => client?.stop());
+    // A queue cast before the receiver answered is not this stop's to drop.
+    if (sentRef.current?.id !== stopped) return;
     lastView.current = null;
     setSent(null);
   }, [transport, client]);

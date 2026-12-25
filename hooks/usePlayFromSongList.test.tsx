@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, renderHook } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { PropsWithChildren } from "react";
 import {
@@ -12,12 +12,13 @@ import { buildSongsPageQuery } from "@/utils/music/musicQueries";
 import { usePlayFromSongList } from "./usePlayFromSongList";
 
 const mockPlayTrack = jest.fn<void, [BaseItemDto, BaseItemDto[]]>();
+let mockCurrentPlayTrack = mockPlayTrack;
 let mockClaims = 0;
 let mockNetwork = { isConnected: true, serverConnected: true };
 
 jest.mock("@/providers/MusicPlayerProvider", () => ({
   useMusicPlayer: () => ({
-    playTrack: mockPlayTrack,
+    playTrack: mockCurrentPlayTrack,
     claimPlay: () => {
       const claim = ++mockClaims;
       return () => claim === mockClaims;
@@ -42,6 +43,7 @@ const buildPage = (page: { startIndex: number; limit: number }) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockNetwork = { isConnected: true, serverConnected: true };
+  mockCurrentPlayTrack = mockPlayTrack;
 });
 afterEach(() => jest.useRealTimers());
 
@@ -56,7 +58,7 @@ const setup = async (loaded: number, hasMore = true) => {
   const store = createStore();
   store.set(apiAtom, api);
   const songs = library.slice(0, loaded);
-  const { result } = await renderHook(
+  const { result, rerender } = await renderHook(
     () => usePlayFromSongList(songs, hasMore, buildPage),
     {
       wrapper: ({ children }: PropsWithChildren) => (
@@ -67,6 +69,8 @@ const setup = async (loaded: number, hasMore = true) => {
   return {
     api,
     songs,
+    rerender: () => rerender(undefined),
+    press: (index: number) => result.current(library[index]),
     tap: (index: number) => act(async () => result.current(library[index])),
   };
 };
@@ -184,5 +188,37 @@ test("gives way to something played while it waited", async () => {
   });
   await tap(3);
   expect(api.mock.history.get).toHaveLength(1);
+  expect(mockPlayTrack).not.toHaveBeenCalled();
+});
+
+// CodeRabbit on #2265: a receiver that came or went during the wait changes
+// where `playTrack` sends the queue.
+test("plays where the player plays once the answer arrives", async () => {
+  const { api, press, rerender } = await setup(100);
+  let answer = () => {};
+  api.mock.onGet(/\/Items/).reply(
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve([200, { Items: library.slice(100, 500) }]);
+      }),
+  );
+  let pending: Promise<void> | undefined;
+  await act(async () => {
+    pending = press(3);
+  });
+  await waitFor(() => expect(api.mock.history.get).toHaveLength(1));
+
+  const playTrackNow = jest.fn<void, [BaseItemDto, BaseItemDto[]]>();
+  mockCurrentPlayTrack = playTrackNow;
+  await rerender();
+  await act(async () => {
+    answer();
+    await pending;
+  });
+
+  expect(playTrackNow).toHaveBeenCalledWith(
+    library[3],
+    library.slice(0, MUSIC_PLAY_QUEUE_MAX_ITEMS),
+  );
   expect(mockPlayTrack).not.toHaveBeenCalled();
 });
