@@ -66,6 +66,16 @@ IDENTIFY_ANSWER_TYPES = frozenset({"playbackstart", "playbackstop"})
 # How long the summary waits for that answer once the status says one comes, polling every step.
 IDENTIFY_ANSWER_WAIT_SECONDS = 5.0
 IDENTIFY_ANSWER_POLL_SECONDS = 0.1
+# How the receiver begins its answer to a command it does not know, the command's name after it: a
+# receiver older than GetCapabilities answers it so (RECEIVER_UNKNOWN_COMMAND in constants/Cast.ts).
+UNKNOWN_COMMAND = "Unknown command: "
+# The features whose details this sender reads as they come; a newer receiver's others are left out,
+# and the speed range is checked on its own.
+DETAIL_FEATURES = ("queueEdit", "sleepTimer", "m4b")
+# How long an answer to GetCapabilities may take, as the app waits for it (RECEIVER_STATUS_TIMEOUT_MS),
+# polling every step.
+CAPABILITIES_TIMEOUT_SECONDS = 2.0
+CAPABILITIES_POLL_SECONDS = 0.1
 # What the receiver plays through children it picks itself when handed one first, as it does any folder.
 CONTAINER_TYPES = frozenset({"Playlist", "MusicArtist", "MusicGenre"})
 # The token each receiver was handed and the bitrate cap of its session, kept between runs. It holds
@@ -126,6 +136,44 @@ def parse_bus_message(raw: str) -> BusMessage:
     if not isinstance(payload, dict):
         return BusMessage(type="invalid", message=raw)
     return BusMessage(type=str(payload.get("type", "unknown")), message=payload.get("message"), data=payload.get("data"))
+
+
+def _is_speed(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def read_capabilities(message: BusMessage) -> dict | None:
+    """What the receiver says it can do, as the app reads it: its capabilities answer with the features
+    this sender knows, no feature for its Unknown command answer to GetCapabilities, None for any other
+    message."""
+    if message.type == "error" and message.message == f"{UNKNOWN_COMMAND}GetCapabilities":
+        return {"version": None, "features": {}}
+    if message.type != "capabilities" or not isinstance(message.data, dict):
+        return None
+    given = message.data.get("features")
+    given = given if isinstance(given, dict) else {}
+    features = {name: given[name] for name in DETAIL_FEATURES if isinstance(given.get(name), dict)}
+    rate = given.get("playbackRate")
+    if isinstance(rate, dict) and _is_speed(rate.get("min")) and _is_speed(rate.get("max")) and rate["min"] <= rate["max"]:
+        features["playbackRate"] = {"min": rate["min"], "max": rate["max"]}
+    version = message.data.get("version")
+    return {"version": version if isinstance(version, str) else None, "features": features}
+
+
+def wait_for_capabilities(
+    bus: list[BusMessage], since: int, timeout: float = CAPABILITIES_TIMEOUT_SECONDS, every: float = CAPABILITIES_POLL_SECONDS
+) -> dict:
+    """The answer to a GetCapabilities sent when the bus held `since` messages; no feature once the wait
+    runs out."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for message in bus[since:]:
+            read = read_capabilities(message)
+            if read is not None:
+                return read
+        if time.monotonic() >= deadline:
+            return {"version": None, "features": {}}
+        time.sleep(every)
 
 
 def build_message(

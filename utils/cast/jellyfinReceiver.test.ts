@@ -472,6 +472,27 @@ describe("watchReceiverLoadErrors", () => {
     expect(errors).toEqual([]);
   });
 
+  // A receiver from before GetCapabilities answers it so, while the load sent
+  // right after it is on its way: that load still plays.
+  test("an Unknown command answer to GetCapabilities is never a load error", async () => {
+    await openChannel();
+    const errors: string[] = [];
+    watchReceiverLoadErrors((error) => errors.push(error), 1_000);
+
+    receiveOnChannel(mockCast, lastChannel(), {
+      type: "error",
+      message: "Unknown command: GetCapabilities",
+    });
+    expect(errors).toEqual([]);
+
+    // Still watching: a rejected message after it fails the load.
+    receiveOnChannel(mockCast, lastChannel(), {
+      type: "error",
+      message: "Missing params",
+    });
+    expect(errors).toEqual(["rejected"]);
+  });
+
   test("stops listening when the command could not be sent", async () => {
     await openChannel();
     const errors: string[] = [];

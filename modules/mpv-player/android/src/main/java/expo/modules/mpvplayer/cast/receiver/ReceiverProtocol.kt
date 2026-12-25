@@ -75,7 +75,7 @@ enum class ReceiverLoadError(val wireName: String) {
     /** playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded. */
     PLAYBACK_FAILED("playback_failed"),
 
-    /** error: the message lacked a required field, or named a command the receiver does not know. */
+    /** error: the message lacked a required field. An answer to a command it does not know is none of them. */
     REJECTED("rejected"),
 }
 
@@ -111,6 +111,12 @@ object ReceiverProtocol {
      */
     const val UNCAPPED_BITRATE = 120_000_000L
     const val TICKS_PER_SECOND = 10_000_000L
+
+    /**
+     * How the receiver begins its answer to a command it does not know, the command's name after it.
+     * Same text as RECEIVER_UNKNOWN_COMMAND in constants/Cast.ts.
+     */
+    const val UNKNOWN_COMMAND = "Unknown command: "
 
     /**
      * A whole count JS sent as a number (a cap, ticks): none for no number, an infinity or one below zero, which a
@@ -250,9 +256,16 @@ object ReceiverProtocol {
     fun loadErrorOf(message: ReceiverMessage): ReceiverLoadError? = when ((message as? ReceiverMessage.Parsed)?.type) {
         "connectionerror" -> ReceiverLoadError.PLAYBACK_INFO_FAILED
         "playbackerror" -> ReceiverLoadError.PLAYBACK_FAILED
-        "error" -> ReceiverLoadError.REJECTED
+        // A receiver older than a command answers it so, maybe while a load is on its way: that load still plays.
+        "error" -> if (isUnknownCommandAnswer(message)) null else ReceiverLoadError.REJECTED
         else -> null
     }
+
+    /** The receiver's answer to a command it does not know: never about a load, as every receiver knows PlayNow. */
+    fun isUnknownCommandAnswer(message: ReceiverMessage): Boolean =
+        message is ReceiverMessage.Parsed &&
+            message.type == "error" &&
+            (message.json.opt("message") as? String)?.startsWith(UNKNOWN_COMMAND) == true
 
     private fun stringOrNull(value: Any?) = value as? String
 

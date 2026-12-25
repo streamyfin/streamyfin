@@ -99,6 +99,26 @@ class SharedVectorTests(unittest.TestCase):
                     expected = case["expected"]
                     self.assertEqual(parsed, BusMessage(type=expected["type"], message=expected.get("message"), data=expected.get("data")))
 
+    def test_capabilities_match_shared_vector(self):
+        data = vector("capabilities.json")
+        request = data["request"]
+        built = build_message(request["command"], "https://a.example", "token", "user", request["options"])
+        self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+        self.assertEqual(sender.CAPABILITIES_TIMEOUT_SECONDS * 1000, data["timeoutMs"])
+        for case in data["cases"]:
+            with self.subTest(case["name"]):
+                # A null input is no answer at all: the wait, cut to nothing here, runs out.
+                bus = [] if case["input"] is None else [parse_bus_message(json.dumps(case["input"]))]
+                self.assertEqual(sender.wait_for_capabilities(bus, 0, timeout=0), case["expected"])
+
+    def test_only_an_answer_after_the_request_is_its_answer(self):
+        answer = {"data": {"features": {"queueEdit": {}}, "protocol": 1, "version": "1a2b3c4"}, "type": "capabilities"}
+        bus = [
+            parse_bus_message(json.dumps(answer)),
+            parse_bus_message(json.dumps({"message": "Unknown command: SetPlaybackRate", "type": "error"})),
+        ]
+        self.assertEqual(sender.wait_for_capabilities(bus, 1, timeout=0), {"version": None, "features": {}})
+
     def test_summarize_bus_reads_the_position_of_every_status_message(self):
         # Every status message carries the receiver's state, not only the progress reports: after a
         # pause or a stop, the last position is the one that message gave.
