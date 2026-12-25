@@ -46,6 +46,14 @@ export default function TVUserSwitchModalPage() {
   const accounts = modalState?.accounts;
   // "Forgot PIN?" can take the last card away.
   const focusedCard = Math.min(focusIndex, (accounts?.length ?? 1) - 1);
+  // Apple TV drops a focus request made inside a modal route, and gives the
+  // focus of a card that went to the first one left. Until the right card has
+  // it, no other can take it.
+  const [focusedUserId, setFocusedUserId] = useState<string>();
+  const isFocusedCardGone =
+    Platform.OS === "ios" &&
+    focusedUserId !== undefined &&
+    !accounts?.some(({ userId }) => userId === focusedUserId);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -206,6 +214,8 @@ export default function TVUserSwitchModalPage() {
                       securityType={account.securityType}
                       hasTVPreferredFocus={index === focusedCard}
                       isCurrent={isCurrent}
+                      focusable={!isFocusedCardGone || index === focusedCard}
+                      onFocus={() => setFocusedUserId(account.userId)}
                       onPress={() => handleSelect(account, index)}
                     />
                   );

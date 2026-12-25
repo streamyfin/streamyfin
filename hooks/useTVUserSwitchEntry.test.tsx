@@ -20,6 +20,7 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { pressTVBack } from "@/test-utils/tvBackPress";
 import {
   backdropCount,
+  cardAround,
   openRoutes,
   preferredCards,
   pressMenu,
@@ -317,6 +318,21 @@ describe("the user switch sheet on Apple TV", () => {
       expect(JSON.stringify(kept)).not.toContain(TYPED);
     }
   });
+});
+
+// Apple TV drops a focus request made inside a modal route. It gave the focus
+// to the first card left, the account in use, which cannot be picked.
+test("on Apple TV only the card after a forgotten one takes the focus back", async () => {
+  onAccountRemove.mockResolvedValueOnce();
+  await openSheetOn("ios");
+  await fireEvent(cardAround("Bea"), "focus");
+  await forgetPIN("Bea", "common.continue");
+  const selectable = () =>
+    cards().filter((name) => cardAround(name).props.focusable !== false);
+  expect(selectable()).toEqual(["Cyd"]);
+
+  await fireEvent(cardAround("Cyd"), "focus");
+  expect(selectable()).toEqual(["Ada", "Cyd"]);
 });
 
 // Back reaches JavaScript there, and a closed modal route leaves nothing
