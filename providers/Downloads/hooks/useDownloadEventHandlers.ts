@@ -120,6 +120,8 @@ export function useDownloadEventHandlers({
       (event: DownloadStartedEvent) => {
         const itemId = event.itemId;
         if (!itemId) return;
+        // The record can be a new start's by now.
+        if (isCancelledTransfer(event.taskId)) return;
 
         if (!getPendingDownload(itemId)) {
           // The record is saved before the download is handed to native, so a video download
@@ -361,6 +363,9 @@ export function useDownloadEventHandlers({
 
         const record = getPendingDownload(itemId);
         if (!record || isFromOtherTransfer(record, event.taskId)) return;
+        // Native reports a start before any error, so this one is from the transfer of a previous
+        // session, reported after the download was handed back.
+        if (record.status === "queued") return;
 
         // User-environment failures stay in the local log; the rest is
         // reported once per distinct error per session, however many queued

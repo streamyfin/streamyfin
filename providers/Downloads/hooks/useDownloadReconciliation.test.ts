@@ -21,12 +21,16 @@ jest.mock("@/modules", () => ({
   },
 }));
 const mockHeaders = { "X-Proxy-Auth": "token" };
+/** What the settings hold now: a function that throws is a read iOS refuses. */
+let mockReadHeaders = (): Record<string, string> | undefined => mockHeaders;
 jest.mock("@/utils/customHeaders", () => ({
   ...jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
   getHeadersForUrl: (url: string) => {
     // iOS refuses the read while the phone has not been unlocked since it started.
     if (url.startsWith("https://locked.example/")) throw new Error("locked");
-    return url.startsWith("https://proxied.example/") ? mockHeaders : undefined;
+    return url.startsWith("https://proxied.example/")
+      ? mockReadHeaders()
+      : undefined;
   },
 }));
 
@@ -444,6 +448,7 @@ describe("a download that was running when the app was killed", () => {
     mockGetActiveDownloads.mockReset().mockResolvedValue([]);
     mockCancelQueuedDownload.mockReset();
     mockCancelDownload.mockReset();
+    mockReadHeaders = () => mockHeaders;
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -485,6 +490,45 @@ describe("a download that was running when the app was killed", () => {
     ]);
 
     expect(app.enqueued).toMatchObject([{ headers: mockHeaders }]);
+  });
+
+  // The headers can be edited in the settings while an earlier download is handed back.
+  describe("when the proxy headers change before its turn", () => {
+    const changeDuringFirst = (read: typeof mockReadHeaders) =>
+      relaunch(
+        [
+          lost("first"),
+          lost("movie", { inputUrl: "https://proxied.example/movie" }),
+        ],
+        {
+          enqueue: () => {
+            mockReadHeaders = read;
+            return -1;
+          },
+        },
+      );
+
+    it.each([
+      ["the new ones", { "X-Proxy-Auth": "rotated" }],
+      ["none once they are removed", undefined],
+    ])("is sent with %s", async (_label, headers) => {
+      const app = await changeDuringFirst(() => headers);
+
+      expect(app.enqueued[1]).toEqual({
+        destination: "/documents/movie.source-1.mp4",
+        headers,
+      });
+    });
+
+    it("waits for the next launch when they can no longer be read", async () => {
+      const app = await changeDuringFirst(() => {
+        throw new Error("locked");
+      });
+
+      expect(app.enqueued).toHaveLength(1);
+      expect(app.record("movie")).toMatchObject({ taskId: 3 });
+      expect(app.cards).toContainEqual(["movie", "downloading"]);
+    });
   });
 
   // A cancel goes by the task id when there is one: with the dead transfer's, it would miss the

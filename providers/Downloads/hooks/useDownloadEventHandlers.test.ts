@@ -439,6 +439,19 @@ describe("a download that starts", () => {
     });
   });
 
+  // Its start can still be on its way when it is cancelled and the item handed to native again.
+  // Taken for the new download's, it showed it as running and aimed its cancel at the old task.
+  it("does not mark a new download as running when it was cancelled", async () => {
+    await start({ ...started, taskId: 29 });
+    expect(mockCancelDownload).toHaveBeenCalledWith(29);
+    const again = { ...record, status: "queued", taskId: undefined } as const;
+    savePendingDownload(again);
+
+    await start({ ...started, taskId: 29 });
+
+    expect(getPendingDownload("item-1")).toEqual(again);
+  });
+
   // Music downloads go through the same native module without an item id.
   it("is left alone when it is not a video download", async () => {
     await start({ ...started, itemId: undefined });
@@ -563,6 +576,21 @@ describe("a download that fails", () => {
     await error(failed("HTTP error: 500"));
 
     expect(getPendingDownload("item-1")).toMatchObject({ taskId: 8 });
+    expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+  });
+
+  // Handed back to native after a relaunch: iOS can report the transfer of the previous session
+  // after that. It removed the record, and the new transfer was then cancelled as it started.
+  it("leaves a download that has not started alone when its earlier transfer reports an error", async () => {
+    const again = { ...record, status: "queued", taskId: undefined } as const;
+    savePendingDownload(again);
+    fakeFiles.add(VIDEO);
+    const error = await listenerFor("error");
+
+    await error(failed("HTTP error: 500"));
+
+    expect(getPendingDownload("item-1")).toEqual(again);
+    expect(fakeFiles.deleted()).toEqual([]);
     expect(mockSendDownloadNotification).not.toHaveBeenCalled();
   });
 

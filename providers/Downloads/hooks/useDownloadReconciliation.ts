@@ -296,7 +296,9 @@ export function useDownloadReconciliation({
           continue;
         }
 
-        if (!sending || (isTakenOut && !canSendAgain)) {
+        // Read again: they can have been changed while an earlier download was handed back.
+        const sendingNow = sending && sendingFor(record, active, nativeTask);
+        if (!sendingNow || (isTakenOut && !canSendAgain)) {
           console.log(
             `[RECONCILE] Left for the next launch: ${record.item.Name}`,
           );
@@ -305,7 +307,7 @@ export function useDownloadReconciliation({
         }
 
         console.log(`[RECONCILE] Re-enqueueing: ${record.item.Name}`);
-        if (await reEnqueue(record, sending.headers)) {
+        if (await reEnqueue(record, sendingNow.headers)) {
           restored.push(record.itemId);
         }
       }
