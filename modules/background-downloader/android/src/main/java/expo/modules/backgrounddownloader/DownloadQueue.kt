@@ -176,18 +176,12 @@ internal class DownloadQueue(
    * the file is settled, on any thread.
    */
   fun pause(taskId: Int, onPaused: (Long?) -> Unit): Unit = synchronized(lock) {
-    val download = find(taskId)
-    if (download == null) {
-      onPaused(null)
-      return
-    }
-    if (download.state == QueueState.RUNNING) {
-      stopRunning(Stop.PAUSED, onPaused)
-    } else {
-      onPaused(download.keptBytes)
-    }
-    remove(download.destinationPath)
-    settle()
+    pause(find(taskId), onPaused)
+  }
+
+  /** The same for the download that writes to [path], which has no task while it is in line. */
+  fun pauseTo(path: String, onPaused: (Long?) -> Unit): Unit = synchronized(lock) {
+    pause(find(path), onPaused)
   }
 
   /** @return false when the task is not one of the queue. */
@@ -264,6 +258,20 @@ internal class DownloadQueue(
   private fun find(path: String) = downloads.find { it.destinationPath == path }
 
   private fun find(taskId: Int) = downloads.find { taskIds[it.destinationPath] == taskId }
+
+  private fun pause(download: QueuedDownload?, onPaused: (Long?) -> Unit) {
+    if (download == null) {
+      onPaused(null)
+      return
+    }
+    if (download.state == QueueState.RUNNING) {
+      stopRunning(Stop.PAUSED, onPaused)
+    } else {
+      onPaused(download.keptBytes)
+    }
+    remove(download.destinationPath)
+    settle()
+  }
 
   private fun replace(download: QueuedDownload) {
     downloads = downloads.map {

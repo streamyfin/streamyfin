@@ -368,6 +368,43 @@ class DownloadQueueTest {
   }
 
   @Test
+  fun `a download still in line is paused by its file, and nothing else moves`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    queue.enqueue(title("b").copy(keptBytes = 40))
+    leavePart("b", 40)
+    val paused = mutableListOf<Long?>()
+    queue.pauseTo(path("b")) { paused += it }
+    queue.pauseTo(path("b")) { paused += it }
+
+    assertEquals(listOf<Long?>(40, null), paused)
+    assertTrue(hasPart("b"))
+    assertFalse(transfers.single().stopped)
+    assertEquals(listOf("a 1 running"), queue.states())
+    assertEquals(listOf(path("a")), saved().downloads.map { it.destinationPath })
+  }
+
+  @Test
+  fun `a download that runs or waits is paused by its file too`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    val paused = mutableListOf<Long?>()
+    queue.pauseTo(path("a")) { paused += it }
+    assertTrue(transfers.single().stopped)
+    assertEquals(emptyList<Long?>(), paused)
+    end(TransferResult.Stopped(40))
+
+    queue.enqueue(title("b"))
+    leavePart("b", 70)
+    fail(UNREACHABLE, 70)
+    queue.pauseTo(path("b")) { paused += it }
+
+    assertEquals(listOf<Long?>(40, 70), paused)
+    assertTrue(hasPart("b"))
+    assertEquals(SavedQueue(), saved())
+  }
+
+  @Test
   fun `a cancelled download leaves nothing, even finished in the meantime`() {
     val queue = open()
     queue.enqueue(title("a"))

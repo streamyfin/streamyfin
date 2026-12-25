@@ -243,16 +243,16 @@ struct DownloadQueue: Codable {
   }
 
   /// - Returns: the title, unless it has no transfer to pause.
-  mutating func pausing(taskId: Int) -> UUID? {
-    guard let index = entries.firstIndex(where: { $0.taskId == taskId }), entries[index].hasTransfer
+  mutating func pausing(where isPaused: (DownloadEntry) -> Bool) -> UUID? {
+    guard let index = entries.firstIndex(where: isPaused), entries[index].hasTransfer
     else { return nil }
     entries[index].state = .pausing
     return entries[index].id
   }
 
-  /// Takes out a title that is between two tries, with no transfer to ask for its bytes.
-  mutating func removeWaiting(taskId: Int) -> DownloadEntry? {
-    entries.firstIndex { $0.taskId == taskId && !$0.hasTransfer }.map { entries.remove(at: $0) }
+  /// Takes out a title in line or between two tries, with no transfer to ask for its bytes.
+  mutating func removeWaiting(where isPaused: (DownloadEntry) -> Bool) -> DownloadEntry? {
+    entries.firstIndex { isPaused($0) && !$0.hasTransfer }.map { entries.remove(at: $0) }
   }
 
   @discardableResult

@@ -61,6 +61,7 @@ enum DownloadQueueTests {
         withoutOptions()
         interruptedAgainAndAgain()
         pauses()
+        pausesByFile()
         try storage()
         print("DownloadQueue checks passed")
     }
@@ -453,8 +454,8 @@ enum DownloadQueueTests {
         // It holds its turn until iOS hands the bytes over, and can still finish meanwhile.
         var queue = filled(title("a"), title("b"))
         let a = begin(&queue)
-        precondition(queue.pausing(taskId: 99) == nil)
-        precondition(queue.pausing(taskId: 1) == a)
+        precondition(queue.pausing(where: { $0.taskId == 99 }) == nil)
+        precondition(queue.pausing(where: { $0.taskId == 1 }) == a)
         precondition(next(queue) == nil && queue[a]!.reportedState == "running")
         precondition(queue.id(attempt: queue[a]!.attempt, sessionTaskId: 0) == a)
         // The app was swiped away in between: the user paused it, so it does not start again.
@@ -463,10 +464,26 @@ enum DownloadQueueTests {
         // Between two tries there is nothing to wait for: it leaves with what it kept.
         var waiting = filled(title("a"), title("b"))
         let c = begin(&waiting)
-        precondition(waiting.removeWaiting(taskId: 1) == nil, "a transfer has to be asked for its bytes")
+        precondition(waiting.removeWaiting(where: { $0.taskId == 1 }) == nil, "a transfer has to be asked for its bytes")
         _ = waiting.fail(c, .cut, keptBytes: 700, now: start)
-        precondition(waiting.removeWaiting(taskId: 99) == nil)
-        precondition(waiting.removeWaiting(taskId: 1)?.keptBytes == 700 && next(waiting) == "b")
+        precondition(waiting.removeWaiting(where: { $0.taskId == 99 }) == nil)
+        precondition(waiting.removeWaiting(where: { $0.taskId == 1 })?.keptBytes == 700 && next(waiting) == "b")
+    }
+
+    static func pausesByFile() {
+        // One still in line has no number to be paused by.
+        var kept = title("b")
+        kept.keptBytes = 700
+        var queue = filled(title("a"), kept)
+        let a = begin(&queue)
+        precondition(queue.removeWaiting(where: { $0.destinationPath == "/d/none" }) == nil)
+        precondition(queue.removeWaiting(where: { $0.destinationPath == "/d/a" }) == nil, "a transfer has to be asked for its bytes")
+        let left = queue.removeWaiting(where: { $0.destinationPath == "/d/b" })
+        precondition(left?.taskId == nil && left?.keptBytes == 700)
+        precondition(queue.entries.map(\.id) == [a] && queue[a]!.state == .running)
+
+        precondition(queue.pausing(where: { $0.destinationPath == "/d/b" }) == nil)
+        precondition(queue.pausing(where: { $0.destinationPath == "/d/a" }) == a && queue[a]!.state == .pausing)
     }
 
     static func storage() throws {

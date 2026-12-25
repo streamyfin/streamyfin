@@ -90,6 +90,12 @@ class BackgroundDownloaderModule : Module() {
       downloads.queue.pause(taskId) { keptBytes -> promise.resolve(keptBytes?.toDouble()) }
     }
 
+    AsyncFunction("pauseDownloadTo") { destinationPath: String, promise: Promise ->
+      downloads.queue.pauseTo(destinationPath) { keptBytes ->
+        promise.resolve(keptBytes?.toDouble())
+      }
+    }
+
     AsyncFunction("takeFailedDownloads") {
       downloads.queue.takeFailed().map(DownloadEvents::kept)
     }

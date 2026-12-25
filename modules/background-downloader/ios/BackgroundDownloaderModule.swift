@@ -285,7 +285,19 @@ public class BackgroundDownloaderModule: Module {
 
     AsyncFunction("pauseDownload") { (taskId: Int) -> Double? in
       await withCheckedContinuation { continuation in
-        self.pause(taskId: taskId) { continuation.resume(returning: $0.map(Double.init)) }
+        self.pause(where: { $0.taskId == taskId }) {
+          continuation.resume(returning: $0.map(Double.init))
+        }
+      }
+    }
+
+    AsyncFunction("pauseDownloadTo") { (destinationPath: String) -> Double? in
+      // A path saved before an app update names a container that has moved since.
+      let path = AppContainerPath.current(destinationPath, documents: self.documents)
+      return await withCheckedContinuation { continuation in
+        self.pause(where: { $0.destinationPath == path }) {
+          continuation.resume(returning: $0.map(Double.init))
+        }
       }
     }
 
@@ -545,16 +557,18 @@ public class BackgroundDownloaderModule: Module {
 
   /// Takes the title out of the queue and calls back with the bytes kept, or nil when it is not
   /// there any more.
-  private func pause(taskId: Int, completion: @escaping (Int64?) -> Void) {
+  private func pause(
+    where isPaused: @escaping (DownloadEntry) -> Bool, completion: @escaping (Int64?) -> Void
+  ) {
     stateQueue.async {
-      if let entry = self.queue.removeWaiting(taskId: taskId) {
+      if let entry = self.queue.removeWaiting(where: isPaused) {
         self.forgetProgressLocked(of: entry)
         self.advanceLocked()
         completion(entry.keptBytes)
         return
       }
       // Asked twice, the second would find no transfer and give up what the first is getting.
-      guard let session = self.session, let id = self.queue.pausing(taskId: taskId),
+      guard let session = self.session, let id = self.queue.pausing(where: isPaused),
         self.pausing[id] == nil
       else {
         completion(nil)
