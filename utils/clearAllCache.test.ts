@@ -1,5 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
+import {
+  DOWNLOAD_RECORD_KEY_PREFIX,
+  DOWNLOAD_REQUEST_KEY_PREFIX,
+  DOWNLOAD_STORE_INDEX_KEY,
+  DOWNLOAD_STORE_KEY_PREFIX,
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+  LEGACY_DOWNLOADS_KEY,
+} from "@/constants/Downloads";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearAllCache } from "@/utils/clearAllCache";
 import { storage } from "@/utils/mmkv";
@@ -53,8 +62,16 @@ const KEPT = [
   "seriesTrackMemory.v1",
   "INACTIVITY_LAST_ACTIVITY",
   "sortByPreference",
-  "downloads.v2.json",
+  // Without its entry a download's files stay on the disk with nothing to delete
+  // them, and without the carry-over's mark the deleted ones come back.
+  LEGACY_DOWNLOADS_KEY,
   "downloads.pending.v1.json",
+  DOWNLOAD_STORE_INDEX_KEY,
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+  `${DOWNLOAD_RECORD_KEY_PREFIX}item.source`,
+  `${DOWNLOAD_REQUEST_KEY_PREFIX}movie:item`,
+  `${DOWNLOAD_STORE_KEY_PREFIX}added later`,
   "offlineProgressPending",
   "audio_storage.v1.json",
   "audiobooks.progress.v1",
