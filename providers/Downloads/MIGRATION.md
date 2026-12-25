@@ -13,8 +13,9 @@ downloads in flight:
 | Finished downloads, one JSON under `downloads.v2.json` | One record and one request each, under `downloads.v3.` | `store/migrateLegacy.ts` |
 | Downloads in flight, under `downloads.pending.v1.json` | The same records, and a transfer each | `door/carryPending.ts` |
 
-Both are only read, but for a title in flight that is over since, and stay as a backup. A phone too
-full to save the new entries keeps the old ones, and tries again later.
+Both stay as a backup. The first is only read. A title in flight leaves the second when the user
+cancels or deletes it, and stays there when it finishes. A phone too full to save the new entries
+keeps the old ones, and tries again later.
 
 The previous database looked like this:
 
