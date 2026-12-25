@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   ScrollView,
   StyleSheet,
+  TVFocusGuideView,
   View,
   type ViewInstance,
 } from "react-native";
@@ -84,27 +85,35 @@ export const TVChannelsGrid: React.FC = () => {
       )
     : lastKnownTotalPages;
 
+  const hasChannels = channels.length > 0;
+
+  // The lineup can shrink between two pages, leaving this one past the end.
+  const lastPage = Math.max(totalPages, 1);
+  if (data && !isPlaceholderData && page > lastPage) {
+    if (!retryFocused) setRetryStarted(false);
+    setPagination({ page: lastPage, lastKnownTotalPages: totalPages });
+  }
+
   const changePage = (nextPage: number) => {
-    if (!isPlaceholderData) {
-      setRetryStarted(false);
-      setRetryFocused(false);
-      setPagination({ page: nextPage, lastKnownTotalPages: totalPages });
-    }
+    setRetryStarted(false);
+    setRetryFocused(false);
+    setPagination({ page: nextPage, lastKnownTotalPages: totalPages });
   };
 
   const retryPage = () => {
-    if (fetchStatus !== "idle" || retrySucceeded) return;
+    // An empty result keeps Retry on screen, so it has to ask again.
+    if (fetchStatus !== "idle" || (retrySucceeded && hasChannels)) return;
     setRetryStarted(true);
     void refetch({ cancelRefetch: false });
   };
 
   useEffect(() => {
-    if (!retrySucceeded || !retryFocused) return;
+    if (!retrySucceeded || !retryFocused || !hasChannels) return;
     const frame = requestAnimationFrame(() =>
       requestTVFocus(retryDestination.current),
     );
     return () => cancelAnimationFrame(frame);
-  }, [retrySucceeded, retryFocused]);
+  }, [retrySucceeded, retryFocused, hasChannels]);
 
   const setRetryDestination = useCallback((view: ViewInstance | null) => {
     retryDestination.current = view;
@@ -148,11 +157,7 @@ export const TVChannelsGrid: React.FC = () => {
             <ActivityIndicator size='large' color='#FFFFFF' />
           </View>
         ) : channels.length === 0 ? (
-          <View
-            ref={setRetryDestination}
-            focusable={retrySucceeded}
-            style={styles.emptyContainer}
-          >
+          <View style={styles.emptyContainer}>
             <Text style={[styles.emptyText, { fontSize: typography.body }]}>
               {t("live_tv.no_channels")}
             </Text>
@@ -196,16 +201,19 @@ export const TVChannelsGrid: React.FC = () => {
               },
             ]}
           >
-            <TVButton
-              variant='secondary'
-              onPress={retryPage}
-              onFocus={() => setRetryFocused(true)}
-              onBlur={() => setRetryFocused(false)}
-            >
-              <Text style={{ fontSize: typography.body }}>
-                {t("home.retry")}
-              </Text>
-            </TVButton>
+            {/* The centered button is under neither the tabs nor the paging row. */}
+            <TVFocusGuideView autoFocus style={styles.retryFocusArea}>
+              <TVButton
+                variant='secondary'
+                onPress={retryPage}
+                onFocus={() => setRetryFocused(true)}
+                onBlur={() => setRetryFocused(false)}
+              >
+                <Text style={{ fontSize: typography.body }}>
+                  {t("home.retry")}
+                </Text>
+              </TVButton>
+            </TVFocusGuideView>
             {retryInProgress && (
               <ActivityIndicator
                 accessible
@@ -248,6 +256,9 @@ const styles = StyleSheet.create({
   },
   retryContainer: {
     gap: 12,
+  },
+  retryFocusArea: {
+    alignItems: "center",
   },
   emptyText: {
     color: "rgba(255, 255, 255, 0.6)",

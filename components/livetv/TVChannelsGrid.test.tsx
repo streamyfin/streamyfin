@@ -181,63 +181,103 @@ test("keeps a cached page visible and playable when a background refresh fails",
   );
 });
 
-test.each([
-  {
-    result: "populated",
-    items: [
+test("takes a paging press while the next page is still loading", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(200, firstPage);
+  channels.reply(() => new Promise(() => {}));
+  await renderChannelsGrid(api);
+  await screen.findByText("Cached channel");
+
+  await fireEvent.press(screen.getByText("live_tv.next"));
+  expect(screen.queryByText("Cached channel")).toBeNull();
+  await fireEvent.press(screen.getByText("live_tv.previous"));
+
+  await screen.findByText("Cached channel");
+});
+
+test("goes back to the last page when the lineup shrinks", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(200, firstPage);
+  channels.reply(200, {
+    Items: [],
+    TotalRecordCount: TV_CHANNEL_GRID_PAGE_SIZE,
+  });
+  await renderChannelsGrid(api);
+  await screen.findByText("Cached channel");
+
+  await fireEvent.press(screen.getByText("live_tv.next"));
+
+  await screen.findByText("Cached channel");
+  expect(screen.queryByText("live_tv.no_channels")).toBeNull();
+});
+
+test("keeps Retry usable when the retried page comes back empty", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(503);
+  channels.replyOnce(200, { Items: [], TotalRecordCount: 0 });
+  channels.reply(200, firstPage);
+  await renderChannelsGrid(api);
+  const retry = await screen.findByRole("button", { name: "home.retry" });
+  await fireEvent(retry, "focus");
+  await fireEvent.press(retry);
+  await screen.findByText("live_tv.no_channels");
+  expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+  expect(requestTVFocus).not.toHaveBeenCalled();
+
+  await fireEvent.press(retry);
+
+  await screen.findByText("Cached channel");
+  await waitFor(() => expect(requestTVFocus).toHaveBeenCalledTimes(1));
+});
+
+test("hands Retry focus to the first card after recovery", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(200, firstPage);
+  channels.replyOnce(503);
+  const response = {
+    Items: [
       { Id: "channel-25", Name: "First retried channel", Type: "TvChannel" },
       { Id: "channel-26", Name: "Second retried channel", Type: "TvChannel" },
     ] satisfies BaseItemDto[],
-    destinationLabel: "First retried channel",
-  },
-  { result: "empty", items: [], destinationLabel: "live_tv.no_channels" },
-])(
-  "hands Retry focus to the $result page after recovery",
-  async ({ items, destinationLabel }) => {
-    const api = makeApi();
-    const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
-    channels.replyOnce(200, firstPage);
-    channels.replyOnce(503);
-    const response = {
-      Items: items,
-      TotalRecordCount: firstPage.TotalRecordCount,
-    };
-    let finishRetry!: (value: [number, typeof response]) => void;
-    channels.reply(
-      () =>
-        new Promise((resolve) => {
-          finishRetry = resolve;
-        }),
-    );
-    await renderChannelsGrid(api);
-    await screen.findByText("Cached channel");
-    await fireEvent.press(screen.getByText("live_tv.next"));
-    const retry = await screen.findByRole("button", { name: "home.retry" });
-    await fireEvent(retry, "focus");
-    await fireEvent.press(retry);
-    await screen.findByRole("progressbar", { busy: true });
-    expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
-    expect(requestTVFocus).not.toHaveBeenCalled();
+    TotalRecordCount: firstPage.TotalRecordCount,
+  };
+  let finishRetry!: (value: [number, typeof response]) => void;
+  channels.reply(
+    () =>
+      new Promise((resolve) => {
+        finishRetry = resolve;
+      }),
+  );
+  await renderChannelsGrid(api);
+  await screen.findByText("Cached channel");
+  await fireEvent.press(screen.getByText("live_tv.next"));
+  const retry = await screen.findByRole("button", { name: "home.retry" });
+  await fireEvent(retry, "focus");
+  await fireEvent.press(retry);
+  await screen.findByRole("progressbar", { busy: true });
+  expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+  expect(requestTVFocus).not.toHaveBeenCalled();
 
-    await act(async () => finishRetry([200, response]));
-    const label = await screen.findByText(destinationLabel);
-    await waitFor(() => expect(requestTVFocus).toHaveBeenCalledTimes(1));
-    const target = jest.mocked(requestTVFocus).mock.calls[0][0] as unknown as {
-      props: ViewProps;
-    };
-    let focusableParent = label.parent;
-    while (focusableParent && !focusableParent.props.focusable) {
-      focusableParent = focusableParent.parent;
-    }
-    expect(focusableParent).not.toBeNull();
-    expect(target.props.focusable).toBe(true);
-    expect(target.props.children === focusableParent?.props.children).toBe(
-      true,
-    );
-    expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+  await act(async () => finishRetry([200, response]));
+  const label = await screen.findByText("First retried channel");
+  await waitFor(() => expect(requestTVFocus).toHaveBeenCalledTimes(1));
+  const target = jest.mocked(requestTVFocus).mock.calls[0][0] as unknown as {
+    props: ViewProps;
+  };
+  let focusableParent = label.parent;
+  while (focusableParent && !focusableParent.props.focusable) {
+    focusableParent = focusableParent.parent;
+  }
+  expect(focusableParent).not.toBeNull();
+  expect(target.props.focusable).toBe(true);
+  expect(target.props.children === focusableParent?.props.children).toBe(true);
+  expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
 
-    await fireEvent(retry, "blur");
-    expect(screen.queryByRole("button", { name: "home.retry" })).toBeNull();
-    expect(label).toBeOnTheScreen();
-  },
-);
+  await fireEvent(retry, "blur");
+  expect(screen.queryByRole("button", { name: "home.retry" })).toBeNull();
+  expect(label).toBeOnTheScreen();
+});
