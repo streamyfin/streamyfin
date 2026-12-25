@@ -531,6 +531,20 @@ describe("cancelling a title", () => {
   test.each([
     ["queued", undefined, ["cancelQueuedDownload", urlOf("film")]],
     ["running", 7, ["cancelDownload", 7]],
+  test("in another version leaves it when that one cannot be saved", async () => {
+    leftBy({ userId: "user-2" });
+    const { freeSpace } = fillDisk();
+    const { outcome } = await requestDownload(
+      input({ mediaSource: { ...original, Id: "hd" } }),
+      context,
+    );
+    freeSpace();
+    expect(outcome).toBe("failed");
+    expect(listRecords().map(({ id }) => id)).toEqual([ID]);
+    expect(kept()).toBe(512);
+    expect(fakeFiles.remaining()).toEqual([`${DOCUMENTS}/film.src.mkv.part`]);
+  });
+
     ["waiting", 7, ["cancelDownload", 7]],
     // Restored by a relaunch: native has it, under no task.
     ["waiting", undefined, ["cancelQueuedDownload", urlOf("film")]],

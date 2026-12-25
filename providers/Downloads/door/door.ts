@@ -210,7 +210,6 @@ export async function requestDownload(
     ) {
       return { outcome: "already" };
     }
-    for (const other of others) cancelDownload(other.id);
 
     const resumed = resumableFrom(known, mediaSource);
     // An older download is named .mp4 whatever it holds, and native knows its bytes by that name.
@@ -293,6 +292,8 @@ export async function requestDownload(
     }
     isSaved = true;
     starts.delete(itemId);
+    // Only now: they can be of another account, which would lose them for a title never saved.
+    cancelEach(others);
     input.onSaved?.();
     return isPaused ? { outcome: "paused" } : await giveToNative(id, context);
     if (hasLeft) return { outcome: "left" };
