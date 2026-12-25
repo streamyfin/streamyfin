@@ -35,12 +35,15 @@ jobs:
       contents: read
       actions: read # the run and its attempt's jobs
       checks: read # job annotations prove an acquisition failure
+    env:
+      # The workflows retry-runner-acquisition.yml follows.
+      RETRIED_WORKFLOW: ${{ contains(fromJSON('["🏗️ Build Apps", "🧪 Native tests"]'), github.event.workflow_run.name) }}
     steps:
-      # retry-runner-acquisition.yml re-runs a Build Apps attempt that only lost
+      # retry-runner-acquisition.yml re-runs an attempt of these that only lost
       # its runner. That attempt is not a failure worth a ping: the retry reports
       # its own result. Code comes from the default branch, never the triggering ref.
       - name: 📥 Checkout default branch
-        if: github.event.workflow_run.name == '🏗️ Build Apps'
+        if: env.RETRIED_WORKFLOW == 'true'
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +52,7 @@ jobs:
           persist-credentials: false
 
       - name: 🍞 Setup Bun
-        if: github.event.workflow_run.name == '🏗️ Build Apps'
+        if: env.RETRIED_WORKFLOW == 'true'
         continue-on-error: true
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -58,7 +61,7 @@ jobs:
 
       - name: 🔁 Check whether a retry will follow
         id: retry
-        if: github.event.workflow_run.name == '🏗️ Build Apps'
+        if: env.RETRIED_WORKFLOW == 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
