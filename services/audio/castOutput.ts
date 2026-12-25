@@ -1,3 +1,5 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   MUSIC_CAST_PROGRESS_TICK_MS,
   MUSIC_CAST_RESUME_END_MARGIN_SECONDS,
@@ -31,11 +33,25 @@ import {
   queueWindow,
   type ReceiverCustomData,
   type ReceiverLoadOutcome,
+  type ReceiverMessage,
   receiverNameFor,
   receiverPositionInItem,
   sendJellyfinCastCommand,
+  subscribeToJellyfinReceiverMessages,
 } from "@/utils/cast/jellyfinReceiver";
-import { requestReceiverCapabilities } from "@/utils/cast/receiverCapabilities";
+import {
+  onReceiverCapabilitiesChanged,
+  receiverCapabilities,
+  requestReceiverCapabilities,
+} from "@/utils/cast/receiverCapabilities";
+import {
+  parseReceiverQueue,
+  parseReceiverQueueRejection,
+  planReceiverQueueEdits,
+  type ReceiverQueue,
+  requestReceiverQueue,
+  sendReceiverQueueEdit,
+} from "@/utils/cast/receiverQueue";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import type {
   AudioOutput,
@@ -65,16 +81,33 @@ export interface CastOutputDeps {
   maxItems?: number;
   /** A load the TV did not start, for the user to hear why. */
   onNotStarted?: (outcome: ReceiverLoadOutcome) => void;
+  /** Items another sender put in the TV's queue, which this phone does not hold. */
+  fetchItems?: (
+    account: JellyfinCastSession,
+    ids: string[],
+  ) => Promise<BaseItemDto[]>;
 }
+
+const fetchItemsFromServer = async (
+  account: JellyfinCastSession,
+  ids: string[],
+): Promise<BaseItemDto[]> =>
+  (
+    await getLibraryApi(account.api).getItems({
+      userId: account.userId,
+      ids,
+    })
+  ).data.Items ?? [];
 
 type ReceiverRepeat = "RepeatNone" | "RepeatOne" | "RepeatAll";
 
 const TICKS_PER_SECOND = 10_000_000;
 
 /**
- * What the output offers: none of the receiver's functions, as it sends none
- * of their commands yet. Offered on the receiver's word alone, one would show a
- * control that does nothing on the TV.
+ * What the output offers beyond the queue edits, which it sends once the
+ * receiver announces them: none of the receiver's other functions, as it sends
+ * none of their commands yet. Offered on the receiver's word alone, one would
+ * show a control that does nothing on the TV.
  */
 const RECEIVER_FEATURES: OutputFeatures = {
   rate: null,
@@ -189,8 +222,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let lastMedia: ReceiverCustomData | null = null;
   /** Where a Next or Previous sent the receiver, until it gets there. */
   let skipTarget: number | null = null;
-  /** The index the receiver finished, and the one it fetches after it. */
-  let finished: { index: number; next: number } | null = null;
+  /**
+   * The index the receiver finished, the session's next after it (-1 for
+   * none), and whether the TV goes first to an entry the session removed.
+   */
+  let finished: { index: number; next: number; toRemoved: boolean } | null =
+    null;
+  /** The play of an entry removed that the session answered: its reports are not moves. */
+  let answeredPlaySession: string | null = null;
   /** The receiver reports idle while it fetches the next item or reloads a stream; past the wait, it stopped. */
   let goingOn: {
     index: number;
@@ -205,11 +244,37 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** What the last start or play asked for: where the queue is until the receiver reports. */
   let requested: { startSeconds: number; play: boolean } | null = null;
   let latestUpcoming: SessionEntry[] = [];
+  /** The session's entries before the current one: where its repeat all comes back to. */
+  let latestPrevious: SessionEntry[] = [];
   let pendingStart: OutputStart | null = null;
   // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
   let knownRepeat: ReceiverRepeat = "RepeatNone";
   let repeatSessionId: string | null = null;
   let progressTimer: ReturnType<typeof setInterval> | null = null;
+
+  // The queue as our receiver publishes it, when it announces the edits.
+  /** The queue it last published while it held ours. */
+  let published: ReceiverQueue | null = null;
+  /** The entries of the queue it last confirmed: an edit it refused leaves them there. */
+  let confirmed: SessionEntry[] = [];
+  /** Publications up to this version are about a queue before the last load. */
+  let floorVersion = -1;
+  /** The version the receiver publishes once it applied the edit on its way. */
+  let editing: number | null = null;
+  /** A refusal came: the queue published next is the receiver's word. */
+  let refused = false;
+  let askedQueue = false;
+  /** A queue of the receiver being followed (items fetched): no edit meanwhile. */
+  let following = false;
+  let followGeneration = 0;
+  /** Items another sender put on the TV, read from the server once per load. */
+  const fetchedItems = new Map<string, BaseItemDto>();
+  /** The version whose items could not be fetched: nothing is edited on it. */
+  let unfollowed: number | null = null;
+  let keyCount = 0;
+  const keyPrefix = `tv${Date.now().toString(36)}`;
+  const canEditQueue = () =>
+    receiverCapabilities().features.queueEdit !== undefined;
 
   const entryOf = (key: string | null) =>
     receiverQueue.find((entry) => entry.key === key);
@@ -245,12 +310,25 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     goingOn = null;
   };
 
+  const forgetPublished = () => {
+    floorVersion = published?.version ?? floorVersion;
+    published = null;
+    editing = null;
+    refused = false;
+    askedQueue = false;
+    following = false;
+    followGeneration += 1;
+    fetchedItems.clear();
+  };
+
   const detach = () => {
     active = false;
     generation += 1;
+    forgetPublished();
     for (const subscription of subscriptions) subscription.remove();
     subscriptions = [];
     clearGoingOn();
+    answeredPlaySession = null;
     stopProgress();
     pendingStart = null;
     load = null;
@@ -286,6 +364,17 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** A place of the last receiver queue still counts only while the queue sent since holds it. */
   const stillHeld = (key: string) =>
     receiverQueue.some((entry) => entry.key === key);
+
+  /**
+   * The entry after `key` in the queue the TV last confirmed, when the
+   * session removed it: a removal still on its way, or refused once the TV
+   * played the entry. The TV goes on to it all the same.
+   */
+  const removedAfter = (key: string) => {
+    const place = confirmed.findIndex((entry) => entry.key === key);
+    const next = place < 0 ? undefined : confirmed[place + 1];
+    return next && !stillHeld(next.key) ? next : null;
+  };
 
   /**
    * The output goes away and the session keeps the queue: where the receiver
@@ -335,6 +424,26 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     emitState(key, "paused", false, resume);
   };
 
+  /** The receiver finished `key` with nothing after it: the queue ended there. */
+  const endAt = (key: string) => {
+    clearGoingOn();
+    finished = null;
+    stopped = { key, position: 0 };
+    stopProgress();
+    emit({ type: "ended", key, positionSeconds: durationOf(key) });
+  };
+
+  /**
+   * The TV confirmed a queue without the entry removed it was to go on to:
+   * it goes on to the session's next instead, or, with none, ended there.
+   */
+  const settleRemovedNext = () => {
+    if (!finished?.toRemoved || !goingOn) return;
+    finished = { ...finished, toRemoved: false };
+    const key = receiverQueue[finished.index]?.key;
+    if (finished.next < 0 && key) endAt(key);
+  };
+
   // ------------------------------------------------------------ commands
 
   const castSession = (account: JellyfinCastSession): JellyfinCastSession => ({
@@ -377,12 +486,199 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
+  const sameItems = (queue: ReceiverQueue) =>
+    queue.ids.length === receiverQueue.length &&
+    queue.ids.every((id, at) => receiverQueue[at].item.Id === id);
+
+  /**
+   * Sends the next edit that brings what follows the entry playing on the TV
+   * in line with the plan, computed on the queue last published. One at a time:
+   * the next is computed on the queue the receiver publishes after it.
+   */
+  const editQueue = async (
+    plan: { repeat: ReceiverRepeat; linear: SessionEntry[] },
+    owner: string | null,
+  ) => {
+    // Repeat one plays the entry again: what follows stays for when it is off.
+    if (plan.repeat === "RepeatOne") return;
+    if (!active || !load?.reported || stopped || goingOn) return;
+    if (skipTarget !== null || editing !== null || following) return;
+    const account = deps.session();
+    if (!account || ownerOf(account) !== owner) return;
+    if (!published) {
+      if (askedQueue) return;
+      askedQueue = true;
+      await requestReceiverQueue(castSession(account), () => !active).catch(
+        (error) => logAndCaptureError("Cast music GetQueue failed", error),
+      );
+      return;
+    }
+    // Moved on, or edited by another sender: its next publication says so.
+    if (!sameItems(published) || published.index !== at) return;
+    const { edits, steps } = planReceiverQueueEdits(
+      receiverQueue,
+      at,
+      plan.linear,
+    );
+    if (edits.length === 0) return;
+    const before = receiverQueue;
+    const beforeAt = at;
+    const base = published.version;
+    editing = base + 1;
+    // An entry moved from before the one playing shifts its index.
+    at = steps[0].indexOf(receiverQueue[at]);
+    receiverQueue = steps[0];
+    let sent = false;
+    try {
+      sent = await sendReceiverQueueEdit(
+        castSession(account),
+        edits[0],
+        base,
+        () => !active || ownerOf(deps.session()) !== owner,
+      );
+    } catch (error) {
+      logAndCaptureError("Cast music queue edit failed", error);
+    }
+    if (!sent && editing === base + 1) {
+      editing = null;
+      receiverQueue = before;
+      at = beforeAt;
+    }
+  };
+
+  /**
+   * The session takes the queue the receiver holds: entries it knows keep
+   * their keys, the same track twice its copies in order, and items another
+   * sender added are fetched. Only while the receiver plays the session's entry.
+   */
+  const followReceiver = async (queue: ReceiverQueue) => {
+    if (!load?.reported || stopped || goingOn || following) return;
+    const current = entryOf(currentKey);
+    if (!current || queue.ids[queue.index] !== current.item.Id) return;
+    const pool = [...receiverQueue, ...confirmed, ...latestUpcoming];
+    const used = new Set([current.key]);
+    const slots = queue.ids.map((id, at): SessionEntry | string => {
+      if (at === queue.index) return current;
+      const same = receiverQueue[at];
+      const found =
+        same && same.item.Id === id && !used.has(same.key)
+          ? same
+          : pool.find((entry) => entry.item.Id === id && !used.has(entry.key));
+      if (!found) return id;
+      used.add(found.key);
+      return found;
+    });
+    const unknown = [
+      ...new Set(slots.filter((slot) => typeof slot === "string")),
+    ].filter((id) => !fetchedItems.has(id));
+    const gen = ++followGeneration;
+    if (unknown.length > 0) {
+      const account = deps.session();
+      if (!account) return;
+      following = true;
+      try {
+        const found = await (deps.fetchItems ?? fetchItemsFromServer)(
+          account,
+          unknown,
+        );
+        for (const item of found) {
+          if (item.Id) fetchedItems.set(item.Id, item);
+        }
+      } catch (error) {
+        logAndCaptureError("Cast music queue items failed", error);
+        if (gen === followGeneration) unfollowed = queue.version;
+        return;
+      } finally {
+        if (gen === followGeneration) following = false;
+      }
+      if (gen !== followGeneration || !active) return;
+      // The TV published again meanwhile: that queue is the one to follow.
+      if (published !== queue) {
+        void syncQueue();
+        return;
+      }
+    }
+    // An item the server no longer has stays on the TV until the next edit
+    // removes it: the session never shows it.
+    const gone = new Set<SessionEntry>();
+    const held = slots.map((slot) => {
+      if (typeof slot !== "string") return slot;
+      const item = fetchedItems.get(slot);
+      const entry = {
+        key: `${keyPrefix}-${keyCount++}`,
+        item: item ?? { Id: slot },
+      };
+      if (!item) gone.add(entry);
+      return entry;
+    });
+    const shown = held.filter((entry) => !gone.has(entry));
+    const replaced = [...receiverQueue, ...confirmed].map((entry) => entry.key);
+    receiverQueue = held;
+    confirmed = held;
+    at = queue.index;
+    emit({
+      type: "queue",
+      entries: shown,
+      index: shown.indexOf(current),
+      replaced,
+    });
+  };
+
+  /** What the receiver published since the last load: follow it, or send the next edit. */
+  const syncQueue = async () => {
+    if (!published || editing !== null || following) return;
+    if (unfollowed === published.version) return;
+    if (!sameItems(published)) {
+      await followReceiver(published);
+      return;
+    }
+    confirmed = receiverQueue;
+    settleRemovedNext();
+    await applyPlanOfLatest();
+  };
+
+  const onReceiverMessage = (message: ReceiverMessage) => {
+    if (!active || !canEditQueue()) return;
+    if (parseReceiverQueueRejection(message)) {
+      refused = true;
+      return;
+    }
+    const queue = parseReceiverQueue(message);
+    if (!queue || queue.version <= floorVersion) return;
+    if (published && queue.version < published.version) return;
+    published = queue;
+    if (editing !== null) {
+      if (queue.version < editing && !refused) return;
+      editing = null;
+    }
+    refused = false;
+    void syncQueue();
+  };
+
   /** Brings the receiver's repeat and its queue's end in line with the session's upcoming list. */
   const applyPlan = async (
     plan: { repeat: ReceiverRepeat; linear: SessionEntry[] },
     owner: string | null,
   ) => {
     if (!active) return;
+    if (canEditQueue()) await editQueue(plan, owner);
+    else await appendMissing(plan, owner);
+    if (plan.repeat !== knownRepeat) {
+      const was = knownRepeat;
+      knownRepeat = plan.repeat;
+      if (
+        !(await command("SetRepeatMode", { RepeatMode: plan.repeat }, owner))
+      ) {
+        if (knownRepeat === plan.repeat) knownRepeat = was;
+      }
+    }
+  };
+
+  /** Without the edits, the receiver's queue only grows: what it lacks goes at its end. */
+  const appendMissing = async (
+    plan: { repeat: ReceiverRepeat; linear: SessionEntry[] },
+    owner: string | null,
+  ) => {
     const held = new Set(receiverQueue.map((entry) => entry.key));
     // The receiver appends at the end of the queue it plays, once it plays ours: only what it lacks goes, once.
     // Its repeat is its own, whatever it plays.
@@ -413,27 +709,44 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         );
       }
     }
-    if (plan.repeat !== knownRepeat) {
-      const was = knownRepeat;
-      knownRepeat = plan.repeat;
-      if (
-        !(await command("SetRepeatMode", { RepeatMode: plan.repeat }, owner))
-      ) {
-        if (knownRepeat === plan.repeat) knownRepeat = was;
-      }
-    }
   };
 
+  // The session's order, not the receiver's: once shuffled, what the TV holds
+  // before the entry playing comes next, it is no way round the queue.
   const planFromReceiver = (upcoming: SessionEntry[]) => {
     if (currentKey === null) return null;
-    const index = receiverQueue.findIndex((entry) => entry.key === currentKey);
-    const behind = new Set(
-      receiverQueue.slice(0, Math.max(index, 0)).map((entry) => entry.key),
-    );
+    const behind = new Set(latestPrevious.map((entry) => entry.key));
     return receiverPlan(currentKey, upcoming, behind);
   };
 
   // ------------------------------------------------------------ the receiver
+
+  /**
+   * The TV went on to an entry the session removed, the removal too late to
+   * reach it: the session answers that move with its own next, or a stop.
+   * False when it did not answer.
+   */
+  const answerRemovedEntry = (media: ReceiverCustomData): boolean => {
+    const removed = confirmed.find(
+      (entry) => entry.item.Id === media.itemId && !stillHeld(entry.key),
+    );
+    if (!removed || currentKey === null) return false;
+    const fromPosition = report?.key === currentKey ? report.position : 0;
+    // On no entry of the session's queue: only a load brings the TV back to it,
+    // a skip would leave it the entry removed. Its wait for a next is over.
+    at = -1;
+    answeredPlaySession = media.playSessionId;
+    lastMedia = media;
+    clearGoingOn();
+    const gen = generation;
+    emit({
+      type: "advanced",
+      fromKey: currentKey,
+      fromPositionSeconds: fromPosition,
+      toKey: removed.key,
+    });
+    return gen !== generation;
+  };
 
   const onStatus = (status: CastMediaStatus | null) => {
     if (!active || !load) return;
@@ -445,6 +758,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       idleWithoutMedia && load.reported && lastMedia
         ? lastMedia
         : parseReceiverCustomData(status?.mediaInfo?.customData);
+    // The entry removed the session answered, reported again before its load reaches the TV.
+    if (
+      media.playSessionId !== null &&
+      media.playSessionId === answeredPlaySession
+    ) {
+      return;
+    }
     // A status of the media the load replaced says nothing about the queue yet.
     const fresh =
       media.playSessionId !== null &&
@@ -469,8 +789,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       ? (skipTarget ?? finished?.next ?? (at >= 0 ? at : load.startIndex))
       : at;
     const index = placeOf(receiverQueue, media.itemId, near);
-    // A film cast from its page, or another queue, took the TV.
     if (index < 0) {
+      // The session answers the TV's move to an entry it removed.
+      if (newLoad && answerRemovedEntry(media)) return;
+      // A film cast from its page, or another queue, took the TV.
       handBack(false);
       return;
     }
@@ -538,7 +860,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
 
     const reason = status?.idleReason;
-    const last = index === receiverQueue.length - 1;
+    // A removal the TV has not applied: it goes on to that entry, the end of the session's queue or not.
+    const toRemoved =
+      reason === CastIdleReason.FINISHED &&
+      knownRepeat !== "RepeatOne" &&
+      removedAfter(key) !== null;
+    const atEnd = index === receiverQueue.length - 1;
+    const last = atEnd && !toRemoved;
     const goesOn =
       reason === CastIdleReason.INTERRUPTED ||
       (reason === CastIdleReason.FINISHED &&
@@ -569,7 +897,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
             next:
               knownRepeat === "RepeatOne"
                 ? index
-                : (index + 1) % receiverQueue.length,
+                : atEnd && knownRepeat === "RepeatNone"
+                  ? -1
+                  : (index + 1) % receiverQueue.length,
+            toRemoved,
           };
         }
       }
@@ -581,9 +912,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     clearGoingOn();
     finished = null;
     if (reason === CastIdleReason.FINISHED) {
-      stopped = { key, position: 0 };
-      stopProgress();
-      emit({ type: "ended", key, positionSeconds: durationOf(key) });
+      endAt(key);
       return;
     }
     if (reason === CastIdleReason.ERROR) {
@@ -639,6 +968,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (repeatSessionId !== session.id) {
       knownRepeat = "RepeatNone";
       repeatSessionId = session.id;
+      // Another receiver, or ours started again: its versions start over.
+      floorVersion = -1;
+      unfollowed = null;
     }
     if (client?.sessionId !== session.id) client = castClientFor(session);
     if (active) return true;
@@ -646,6 +978,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     subscriptions = [
       onCastMediaStatusChanged(onStatus),
       onRemoteTargetChanged(onTarget),
+      { remove: subscribeToJellyfinReceiverMessages(onReceiverMessage) },
+      {
+        remove: onReceiverCapabilitiesChanged(() => emit({ type: "features" })),
+      },
     ];
     active = true;
     return true;
@@ -679,6 +1015,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       reported: false,
     };
     receiverQueue = window.items;
+    // The receiver publishes the queue it loads: what it said before is not it.
+    forgetPublished();
+    confirmed = window.items;
     load = sent;
     stopped = null;
     at = -1;
@@ -728,7 +1067,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     reportsItself: true,
     // The receiver moves through its queue with the phone asleep: it gets as much of it as one load holds.
     upcomingLimit: maxItems,
-    features: () => RECEIVER_FEATURES,
+    features: () => ({ ...RECEIVER_FEATURES, queueEdit: canEditQueue() }),
 
     async start(request) {
       const { current, upcoming, startSeconds, play } = request;
@@ -738,6 +1077,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       currentKey = current.key;
       requested = { startSeconds, play };
       latestUpcoming = upcoming;
+      latestPrevious = previous;
       pendingStart = null;
 
       // Books come to the TV later (task 24): the phone keeps them, and the music stops there.
@@ -806,7 +1146,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
             receiverQueue[target + 1 + offset].key === entry.key,
         );
         // Repeat one makes the receiver's NextTrack play the same item again.
+        // On no entry of the queue (an entry removed), only a load brings it back.
         if (
+          base >= 0 &&
           Math.abs(target - base) === 1 &&
           sameOrder &&
           knownRepeat !== "RepeatOne"
@@ -832,8 +1174,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       );
     },
 
-    async setUpcoming(upcoming) {
+    async setUpcoming(upcoming, previous) {
       latestUpcoming = upcoming;
+      if (previous) latestPrevious = previous;
       await applyPlanOfLatest();
     },
 

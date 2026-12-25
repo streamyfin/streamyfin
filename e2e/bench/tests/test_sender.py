@@ -111,6 +111,41 @@ class SharedVectorTests(unittest.TestCase):
                 bus = [] if case["input"] is None else [parse_bus_message(json.dumps(case["input"]))]
                 self.assertEqual(sender.wait_for_capabilities(bus, 0, timeout=0), case["expected"])
 
+    def test_queue_edits_match_shared_vector(self):
+        for case in vector("queue-edit.json")["cases"]:
+            with self.subTest(case["name"]):
+                request = case["input"]["request"]
+                options = request["options"]
+                if request["command"] == "GetQueue":
+                    built = build_message("GetQueue", "https://a.example", "token", "user", {})
+                elif request["command"] == "QueueInsertNext":
+                    built = build_message(request["command"], "https://a.example", "token", "user", sender.queue_insert_next_options(options["items"], options["baseVersion"]))
+                elif request["command"] == "QueueRemove":
+                    built = build_message(request["command"], "https://a.example", "token", "user", sender.queue_remove_options(options["index"], options["id"], options["baseVersion"]))
+                else:
+                    built = build_message(request["command"], "https://a.example", "token", "user", sender.queue_move_options(options["from"], options["to"], options["id"], options["baseVersion"]))
+                self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+
+                def read(data: dict) -> dict:
+                    return {"version": data["version"], "index": data["index"], "ids": [item["id"] for item in data["items"]]}
+
+                bus = [parse_bus_message(json.dumps(message)) for message in case["expected"]]
+                for message, expected in zip(bus, case["expected"]):
+                    if expected["type"] == "queue":
+                        self.assertEqual(sender.read_queue(message), read(expected["data"]))
+                        self.assertIsNone(sender.read_queue_rejected(message))
+                    else:
+                        self.assertEqual(sender.read_queue_rejected(message), expected["data"])
+                        self.assertIsNone(sender.read_queue(message))
+                # A refusal is followed by the queue: the last one published is the receiver's word.
+                self.assertEqual(sender.wait_for_queue(bus, 0, timeout=0), read(case["expected"][-1]["data"]))
+
+    def test_a_queue_that_does_not_read_is_no_queue(self):
+        for data in ({"version": "1", "index": 0, "items": []}, {"version": 1, "index": 1, "items": [{"id": "a"}]}, {"version": 1, "index": 0, "items": [{}]}):
+            with self.subTest(data=data):
+                self.assertIsNone(sender.read_queue(parse_bus_message(json.dumps({"data": data, "type": "queue"}))))
+        self.assertIsNone(sender.wait_for_queue([], 0, timeout=0))
+
     def test_only_an_answer_after_the_request_is_its_answer(self):
         answer = {"data": {"features": {"queueEdit": {}}, "protocol": 1, "version": "1a2b3c4"}, "type": "capabilities"}
         bus = [

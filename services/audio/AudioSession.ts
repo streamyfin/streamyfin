@@ -518,7 +518,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     }
     armedNextKey = first;
     armedUpcoming = all;
-    output.setUpcoming(upcoming).catch(ignore);
+    output
+      .setUpcoming(upcoming, queue.entries.slice(0, queue.index))
+      .catch(ignore);
   };
 
   /**
@@ -920,6 +922,34 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         notify();
         notifyPosition();
         break;
+      case "queue":
+        // The TV owns the queue it plays: the session shows it as it is, as
+        // long as it plays the entry the session plays.
+        if (started && event.entries[event.index]?.key === currentKey()) {
+          // The TV holds a window of a long queue: around it, the session's
+          // entries stay.
+          const held = new Set([
+            ...event.replaced,
+            ...event.entries.map((entry) => entry.key),
+          ]);
+          const first = queue.entries.findIndex((entry) => held.has(entry.key));
+          const last = queue.entries.findLastIndex((entry) =>
+            held.has(entry.key),
+          );
+          const before = queue.entries.slice(0, Math.max(first, 0));
+          const after = last < 0 ? [] : queue.entries.slice(last + 1);
+          const entries = [...before, ...event.entries, ...after];
+          edit({
+            ...queue,
+            entries,
+            original: entries,
+            index: before.length + event.index,
+          });
+        }
+        break;
+      case "features":
+        notify();
+        break;
       case "remoteRequest":
         break;
     }
@@ -1177,7 +1207,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (started) reportProgress(position);
     },
     setShuffled(shuffled) {
-      // An output that holds the queue in its own order (the TV) keeps it.
+      // An output that holds the queue in its own order and cannot edit it (a
+      // TV whose receiver does not announce the edits) keeps it.
       if (!output.features().queueEdit) return;
       edit(setQueueShuffled(queue, shuffled));
       if (started) reportProgress(position);

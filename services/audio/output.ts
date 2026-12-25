@@ -82,7 +82,21 @@ export type OutputEvent =
       key: string | null;
       positionSeconds: number;
       playing?: boolean;
-    };
+    }
+  /**
+   * An output that holds the queue itself (the TV) holds another one than the
+   * session sent: another sender edited it, or it refused an edit. The session
+   * takes it as it is in place of the entries the output held (`replaced`,
+   * keys), `index` being the entry playing; what the TV never held stays.
+   */
+  | {
+      type: "queue";
+      entries: SessionEntry[];
+      index: number;
+      replaced: string[];
+    }
+  /** What `features()` returns changed. */
+  | { type: "features" };
 
 export interface OutputStart {
   /** What the queue holds: an output that cannot play books yet gives them back. */
@@ -122,8 +136,15 @@ export interface AudioOutput {
   readonly upcomingLimit?: number;
   features(): OutputFeatures;
   start(request: OutputStart): Promise<void>;
-  /** What follows the current entry, in order; an output arms what it can of it. */
-  setUpcoming(upcoming: SessionEntry[]): Promise<void>;
+  /**
+   * What follows the current entry, in order; an output arms what it can of it.
+   * `previous`, the entries before the current one, tells a TV where repeat all
+   * comes back to.
+   */
+  setUpcoming(
+    upcoming: SessionEntry[],
+    previous?: SessionEntry[],
+  ): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(seconds: number): Promise<void>;
