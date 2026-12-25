@@ -64,6 +64,8 @@
       label: "com.fredrikburmester.streamyfin.downloadliveactivity"
     )
     private var tracker: Tracker?
+    /// A wait is said once: a former progress that came after it would stay for all of it.
+    private let updates = SerialTasks()
     /// The activities asked to end. ActivityKit takes a moment to do it.
     private var endingIds: Set<String> = []
     private var isEnabled = true
@@ -495,7 +497,7 @@
         })
       else { return }
 
-      Task {
+      updates.add {
         await activity.update(ActivityContent(state: state, staleDate: staleDate))
       }
     }
