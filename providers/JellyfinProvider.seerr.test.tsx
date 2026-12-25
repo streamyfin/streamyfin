@@ -1,0 +1,560 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, waitFor } from "@testing-library/react-native";
+import axios from "axios";
+import MockAdapter from "axios-mock-adapter";
+import * as SecureStore from "expo-secure-store";
+import { Provider as JotaiProvider } from "jotai";
+import type { ReactNode } from "react";
+import {
+  SEERR_COOKIES_STORAGE_KEY,
+  SEERR_USER_STORAGE_KEY,
+} from "@/constants/Seerr";
+import { useSeerr } from "@/hooks/useSeerr";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import { storage } from "@/utils/mmkv";
+import { saveAccountCredential } from "@/utils/secureCredentials";
+import { saveSeerrPassword } from "@/utils/seerrPassword";
+import { store } from "@/utils/store";
+import { JellyfinProvider, useJellyfin } from "./JellyfinProvider";
+
+// The settings and the Seerr client stay real: which of them the provider
+// waits for, and what it then sends to Seerr, is what this spec is about.
+// The TV home screen tiles live in native modules.
+jest.mock("@/utils/tvDiscovery/sync", () => ({
+  clearTVDiscoverySafely: () => {},
+}));
+
+const JELLYFIN = "https://jellyfin.example.com";
+const SEERR = "https://seerr.example.com";
+const OWN_SEERR = "https://own-seerr.example.com";
+const USER = { Id: "user-1", Name: "alice", ServerId: "server-1" };
+const TOKEN = "0123456789abcdef0123456789abcdef";
+
+let server: MockAdapter;
+
+// What reached a Seerr, by address, in the order it was sent.
+const askedOfSeerr = () =>
+  [...server.history.get, ...server.history.post]
+    .filter(({ baseURL }) => baseURL === SEERR || baseURL === OWN_SEERR)
+    .map(({ baseURL, url }) => `${baseURL}${url ?? ""}`);
+
+// Without the public settings, which the app reads once signed in.
+const signInsAskedOfSeerr = () =>
+  askedOfSeerr().filter((url) => !url.endsWith("/settings/public"));
+
+const keySent = ({ headers }: { headers?: unknown }) =>
+  (headers as Record<string, unknown> | undefined)?.["X-Api-Key"];
+
+const seerrPasswords = () =>
+  [...secureStoreValues.keys()].filter((key) => /seerr/i.test(key));
+
+const pluginGives = (settings: Record<string, unknown>) => {
+  store.set(pluginSettingsAtom, settings as never);
+  server.onGet(/streamyfin\/config/i).reply(200, { settings });
+};
+
+/** The settings as they are before their first read from storage. */
+const storedSettings = (settings: Record<string, unknown>) => {
+  storage.set("settings", JSON.stringify(settings));
+  store.set(settingsAtom, null);
+};
+
+const signedInAtLaunch = () => {
+  storage.set("serverUrl", JELLYFIN);
+  storage.set("token", TOKEN);
+  storage.set("user", JSON.stringify(USER));
+  store.set(userAtom, USER as never);
+};
+
+// The signed-in Seerr user outlives a test, and with one there is nothing to
+// sign in.
+let leaveSeerr: (() => void) | undefined;
+let enterSeerr: ReturnType<typeof useSeerr>["setSeerrUser"] | undefined;
+let seerr: ReturnType<typeof useSeerr> | undefined;
+
+const renderProvider = async () => {
+  const handle: { current?: ReturnType<typeof useJellyfin> } = {};
+  const Probe = () => {
+    handle.current = useJellyfin();
+    seerr = useSeerr();
+    const { setSeerrUser } = seerr;
+    leaveSeerr = () => setSeerrUser(undefined);
+    enterSeerr = setSeerrUser;
+    return null;
+  };
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      mutations: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <JotaiProvider store={store}>
+      <QueryClientProvider client={client}>
+        <JellyfinProvider>{children}</JellyfinProvider>
+      </QueryClientProvider>
+    </JotaiProvider>
+  );
+  await render(<Probe />, { wrapper: Wrapper });
+  return () => {
+    if (!handle.current) throw new Error("provider not mounted");
+    return handle.current;
+  };
+};
+
+/** Lets what an effect started reach the network, or not. */
+const settle = () =>
+  act(async () => {
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  });
+
+beforeEach(() => {
+  clearMmkv();
+  clearSecureStore();
+  store.set(apiAtom, null);
+  store.set(userAtom, null);
+  store.set(settingsAtom, null);
+  store.set(pluginSettingsAtom, undefined);
+  server = new MockAdapter(axios);
+  server.onGet(`${JELLYFIN}/Users/Me`).reply(200, USER);
+  // A Jellyfin without Quick Connect: the sign-ins go to their second way in.
+  server.onGet(/QuickConnect\/Enabled/).reply(200, false);
+  server.onGet(/\/api\/v1\/status$/).reply(200, { version: "3.4.0" });
+  server.onGet(/\/api\/v1\/user\/jellyfin\//).reply(200, { id: 7 });
+  server.onPost(/\/api\/v1\/auth\/jellyfin$/).reply(200, { id: 7 });
+});
+
+afterEach(async () => {
+  await act(async () => leaveSeerr?.());
+  server.restore();
+});
+
+describe("the Seerr sign-in with the plugin's API key", () => {
+  const withKey = {
+    seerrServerUrl: { locked: false, value: SEERR },
+    seerrApiKey: { locked: false, value: "key" },
+  };
+
+  beforeEach(() => {
+    signedInAtLaunch();
+    pluginGives(withKey);
+  });
+
+  test("runs once at launch when the automatic sign-in is on", async () => {
+    storedSettings({ autoLoginSeerr: true });
+
+    await renderProvider();
+    await settle();
+
+    expect(signInsAskedOfSeerr()).toEqual([
+      `${SEERR}/api/v1/user/jellyfin/user-1`,
+    ]);
+  });
+
+  // Off means nothing reaches Seerr until the user asks for it.
+  test("asks nothing of Seerr when the user turned the automatic sign-in off", async () => {
+    storedSettings({ autoLoginSeerr: false });
+
+    await renderProvider();
+    await settle();
+
+    expect(askedOfSeerr()).toEqual([]);
+  });
+
+  test("asks nothing of Seerr when the admin turned it off for everyone", async () => {
+    pluginGives({ ...withKey, autoLoginSeerr: { locked: true, value: false } });
+    storedSettings({ autoLoginSeerr: true });
+
+    await renderProvider();
+    await settle();
+
+    expect(askedOfSeerr()).toEqual([]);
+  });
+
+  // The key opens the whole of the admin's Seerr. The stored settings load just
+  // after the first render, and until then the plugin's address stands in for
+  // the user's own: nothing leaves for that one either.
+  test("gives the plugin's key to no other Seerr", async () => {
+    storedSettings({ autoLoginSeerr: true, seerrServerUrl: OWN_SEERR });
+
+    await renderProvider();
+    await settle();
+
+    expect(askedOfSeerr()).toEqual([]);
+  });
+
+  test("goes to the user's own Seerr with the key they typed", async () => {
+    storedSettings({
+      autoLoginSeerr: true,
+      seerrServerUrl: OWN_SEERR,
+      seerrApiKey: "my-key",
+    });
+
+    await renderProvider();
+    await settle();
+
+    expect(signInsAskedOfSeerr()).toEqual([
+      `${OWN_SEERR}/api/v1/user/jellyfin/user-1`,
+    ]);
+    expect(server.history.get.map(keySent)).not.toContain("key");
+  });
+
+  test("goes to the plugin's Seerr however its address was saved", async () => {
+    storedSettings({ autoLoginSeerr: true, seerrServerUrl: `${SEERR}/` });
+
+    await renderProvider();
+    await settle();
+
+    expect(server.history.get.map(keySent)).toContain("key");
+  });
+
+  // Signed in there with their password: the session is the cookie's.
+  test("sends no key with the requests of a session on the user's own Seerr", async () => {
+    storedSettings({ autoLoginSeerr: true, seerrServerUrl: OWN_SEERR });
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=own"]);
+    await renderProvider();
+
+    await act(async () => enterSeerr?.({ id: 7 } as never));
+    await settle();
+
+    const sent = server.history.get.filter(
+      ({ baseURL }) => baseURL === OWN_SEERR,
+    );
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.map(keySent)).toEqual(sent.map(() => undefined));
+  });
+});
+
+// The system keeps the cookie of every answer it reads, and Seerr sends one
+// with each. The request is cut, so that a late answer is not read at all.
+describe("a Seerr sign-in on its way when its account leaves", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+  const NEXT_TOKEN = "fedcba9876543210fedcba9876543210";
+  let answerPrevious: () => void;
+
+  const signInFor = (userId: string) =>
+    server.history.get.filter(({ url }) =>
+      url?.endsWith(`/jellyfin/${userId}`),
+    );
+
+  const leaving = async () => {
+    signedInAtLaunch();
+    storedSettings({ autoLoginSeerr: true });
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      seerrApiKey: { locked: false, value: "key" },
+    });
+    const { promise, resolve } = Promise.withResolvers<[number, unknown]>();
+    answerPrevious = () => resolve([200, { id: 7 }]);
+    server
+      .onGet(/\/api\/v1\/user\/jellyfin\//)
+      .reply(({ url }) =>
+        url?.endsWith(USER.Id) ? promise : [200, { id: 9 }],
+      );
+    const provider = await renderProvider();
+    await waitFor(() => expect(signInFor(USER.Id)).toHaveLength(1));
+    await settle();
+    expect(seerr?.seerrUser).toBeUndefined();
+    return provider;
+  };
+
+  const previousAnswersLate = async () => {
+    expect(signInFor(USER.Id)[0].signal?.aborted).toBe(true);
+    answerPrevious();
+    await settle();
+  };
+
+  test("is cut by a Jellyfin sign-out", async () => {
+    const provider = await leaving();
+
+    await act(() => provider().logout());
+
+    await previousAnswersLate();
+    expect(seerr?.seerrUser).toBeUndefined();
+  });
+
+  test("is cut by a reset of the Seerr settings", async () => {
+    await leaving();
+
+    await act(async () => seerr?.clearAllSeerrData());
+
+    await previousAnswersLate();
+    expect(seerr?.seerrUser).toBeUndefined();
+  });
+
+  test("is cut by a switch of account, whose own sign-in goes through", async () => {
+    const provider = await leaving();
+    await saveAccountCredential({
+      serverUrl: JELLYFIN,
+      serverName: "",
+      token: NEXT_TOKEN,
+      userId: NEXT_USER.Id,
+      username: NEXT_USER.Name,
+      savedAt: Date.now(),
+      securityType: "none",
+    });
+    server.onGet(`${JELLYFIN}/Users/Me`).reply(200, NEXT_USER);
+
+    await act(() =>
+      provider().loginWithSavedCredential(JELLYFIN, NEXT_USER.Id),
+    );
+    await settle();
+
+    await previousAnswersLate();
+    expect(signInFor(NEXT_USER.Id)).toHaveLength(1);
+    expect(signInFor(NEXT_USER.Id)[0].signal?.aborted).toBe(false);
+    expect(seerr?.seerrUser).toEqual({ id: 9 });
+  });
+
+  // Same user id, new session: its Seerr sign-in was cut with the old one.
+  test.each([
+    [
+      "its password",
+      (provider: ReturnType<typeof useJellyfin>) =>
+        provider.loginWithPassword(JELLYFIN, "alice", "secret"),
+    ],
+    [
+      "its saved token",
+      (provider: ReturnType<typeof useJellyfin>) =>
+        provider.loginWithSavedCredential(JELLYFIN, USER.Id),
+    ],
+  ])(
+    "runs again when the same account comes back in with %s",
+    async (_with, comeBack) => {
+      const provider = await leaving();
+      await saveAccountCredential({
+        serverUrl: JELLYFIN,
+        serverName: "",
+        token: TOKEN,
+        userId: USER.Id,
+        username: USER.Name,
+        savedAt: Date.now(),
+        securityType: "none",
+      });
+      server.onPost(/AuthenticateByName/).reply(200, {
+        AccessToken: NEXT_TOKEN,
+        User: USER,
+      });
+
+      await act(() => comeBack(provider()));
+      await settle();
+
+      await previousAnswersLate();
+      expect(signInFor(USER.Id)).toHaveLength(2);
+      expect(seerr?.seerrUser).toEqual({ id: 7 });
+    },
+  );
+});
+
+// The plugin gives its key to administrators only, so the account in between
+// may have no sign-in of its own to run.
+describe("an account switched back to", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+
+  test("signs in to Seerr with the plugin's key again", async () => {
+    signedInAtLaunch();
+    storedSettings({ autoLoginSeerr: true });
+    const address = { seerrServerUrl: { locked: false, value: SEERR } };
+    const withKey = {
+      ...address,
+      seerrApiKey: { locked: false, value: "key" },
+    };
+    pluginGives(withKey);
+    const provider = await renderProvider();
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    const switchTo = async (user: typeof NEXT_USER, token: string) => {
+      await saveAccountCredential({
+        serverUrl: JELLYFIN,
+        serverName: "",
+        token,
+        userId: user.Id,
+        username: user.Name,
+        savedAt: Date.now(),
+        securityType: "none",
+      });
+      server.onGet(`${JELLYFIN}/Users/Me`).reply(200, user);
+      server
+        .onGet(/streamyfin\/config/i)
+        .reply(200, { settings: user === NEXT_USER ? address : withKey });
+      await act(() => provider().loginWithSavedCredential(JELLYFIN, user.Id));
+      await settle();
+    };
+
+    await switchTo(NEXT_USER, "fedcba9876543210fedcba9876543210");
+    expect(seerr?.seerrUser).toBeUndefined();
+    await switchTo(USER as typeof NEXT_USER, TOKEN);
+
+    expect(seerr?.seerrUser).toEqual({ id: 7 });
+  });
+});
+
+describe("the Seerr sign-in that follows a Jellyfin password sign-in", () => {
+  const signIn = async () => {
+    const provider = await renderProvider();
+    await act(() => provider().setServer({ address: JELLYFIN }));
+    await act(() => provider().login("alice", "secret"));
+    await settle();
+  };
+
+  beforeEach(() => {
+    pluginGives({ seerrServerUrl: { locked: false, value: SEERR } });
+    server.onPost(/AuthenticateByName/).reply(200, {
+      AccessToken: TOKEN,
+      User: USER,
+    });
+  });
+
+  test("signs in and keeps the password when the automatic sign-in is on", async () => {
+    storedSettings({ autoLoginSeerr: true });
+
+    await signIn();
+
+    await waitFor(() =>
+      expect(askedOfSeerr()).toContain(`${SEERR}/api/v1/auth/jellyfin`),
+    );
+    await waitFor(() => expect(seerrPasswords()).toHaveLength(1));
+  });
+
+  // Seerr can take a while to answer, and the setting is the user's to change
+  // meanwhile, or the admin's.
+  test("keeps no password when the setting is turned off during the sign-in", async () => {
+    storedSettings({ autoLoginSeerr: true });
+    const { promise, resolve } = Promise.withResolvers<[number, unknown]>();
+    server.onPost(/\/api\/v1\/auth\/jellyfin$/).reply(() => promise);
+    await signIn();
+    await waitFor(() =>
+      expect(askedOfSeerr()).toContain(`${SEERR}/api/v1/auth/jellyfin`),
+    );
+
+    await act(async () => {
+      const settings = store.get(settingsAtom);
+      store.set(settingsAtom, { ...settings, autoLoginSeerr: false } as never);
+    });
+    resolve([200, { id: 7 }]);
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    await settle();
+
+    expect(seerrPasswords()).toEqual([]);
+  });
+
+  test("asks nothing of Seerr and keeps no password when it is off", async () => {
+    storedSettings({ autoLoginSeerr: false });
+
+    await signIn();
+
+    expect(store.get(userAtom)?.Id).toBe(USER.Id);
+    expect(askedOfSeerr()).toEqual([]);
+    expect(seerrPasswords()).toEqual([]);
+  });
+
+  test("asks nothing of Seerr and keeps no password when the admin turned it off", async () => {
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      autoLoginSeerr: { locked: true, value: false },
+    });
+    storedSettings({ autoLoginSeerr: true });
+
+    await signIn();
+
+    expect(askedOfSeerr()).toEqual([]);
+    expect(seerrPasswords()).toEqual([]);
+  });
+
+  // The lock signs in without asking. Keeping the password on the device is
+  // another matter, which the switch names, and the user had said no.
+  test("signs in but keeps no password when the admin locked it on over the user's off", async () => {
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      autoLoginSeerr: { locked: true, value: true },
+    });
+    storedSettings({ autoLoginSeerr: false });
+
+    await signIn();
+
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    await settle();
+    expect(seerrPasswords()).toEqual([]);
+  });
+
+  test("keeps the password when the admin locked it on and the user never turned it off", async () => {
+    pluginGives({
+      seerrServerUrl: { locked: false, value: SEERR },
+      autoLoginSeerr: { locked: true, value: true },
+    });
+    storedSettings({});
+
+    await signIn();
+
+    await waitFor(() => expect(seerrPasswords()).toHaveLength(1));
+  });
+});
+
+// The sign-out clears the account first, then what it left in Seerr. The
+// keychain can be slow, and the next account can be in by the time it answers.
+describe("a sign-out whose password is still being dropped", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+
+  beforeEach(() => {
+    signedInAtLaunch();
+    storedSettings({ autoLoginSeerr: true });
+    pluginGives({ seerrServerUrl: { locked: false, value: SEERR } });
+    server.onPost(/AuthenticateByName/).reply(200, {
+      AccessToken: "fedcba9876543210fedcba9876543210",
+      User: NEXT_USER,
+    });
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test("leaves the next account's Seerr sign-in alone", async () => {
+    const provider = await renderProvider();
+    const { promise: keychain, resolve: keychainAnswers } =
+      Promise.withResolvers<void>();
+    const dropping = jest
+      .spyOn(SecureStore, "deleteItemAsync")
+      .mockImplementationOnce(() => keychain);
+    const { promise: answer, resolve: seerrAnswers } =
+      Promise.withResolvers<[number, unknown]>();
+    server.onPost(/\/api\/v1\/auth\/jellyfin$/).reply(() => answer);
+
+    let signedOut: Promise<unknown> | undefined;
+    await act(async () => {
+      signedOut = provider().logout();
+    });
+    await waitFor(() => expect(dropping).toHaveBeenCalled());
+    expect(store.get(userAtom)).toBeNull();
+    await act(() => provider().setServer({ address: JELLYFIN }));
+    await act(() => provider().login("bob", "secret"));
+    const signIn = () =>
+      server.history.post.find(({ url }) => url?.endsWith("/auth/jellyfin"));
+    await waitFor(() => expect(signIn()).toBeDefined());
+
+    await act(async () => {
+      keychainAnswers();
+      await signedOut;
+    });
+
+    expect(signIn()?.signal?.aborted).toBe(false);
+    seerrAnswers([200, { id: 9 }]);
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 9 }));
+  });
+
+  test("still drops the password when the Seerr data cannot be cleared", async () => {
+    await saveSeerrPassword(JELLYFIN, USER.Id, "secret");
+    const provider = await renderProvider();
+    const remove = storage.remove.bind(storage);
+    jest.spyOn(storage, "remove").mockImplementation((key) => {
+      if (key === SEERR_USER_STORAGE_KEY) throw new Error("storage failed");
+      return remove(key);
+    });
+
+    await act(() => provider().logout());
+
+    expect(seerrPasswords()).toEqual([]);
+  });
+});

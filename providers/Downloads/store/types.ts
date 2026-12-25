@@ -73,7 +73,10 @@ export interface DownloadRecord {
   lastError?: { code: string; at: number };
   /** Ids of the requests that want this title. It stays as long as there is one. */
   wantedBy: string[];
-  /** What offline playback reads. Where the video is comes from {@link files}. */
+  /**
+   * What offline playback reads. Where the video is comes from {@link files}. The locations in
+   * here, of the subtitles and the trickplay sheets, are absolute: rebase them on every read.
+   */
   media?: Omit<
     DownloadedItem,
     "videoFilePath" | "videoFileSize" | "videoFileName"
