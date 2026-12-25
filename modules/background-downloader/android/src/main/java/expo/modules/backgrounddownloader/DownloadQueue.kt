@@ -134,11 +134,11 @@ internal class DownloadQueue(
       return null
     }
     val keptBytes = if (download.transcoded) 0 else partial.kept()?.bytes ?: 0
-    return if (wasRunning) {
-      QueueRules.interrupted(download, keptBytes)
-    } else {
-      download.copy(keptBytes = keptBytes)
-    }
+    if (wasRunning) return QueueRules.interrupted(download, keptBytes)
+    // Nothing says so later: only a change of network does, and the app for a lost address.
+    val cannotRun = download.access == null || QueueRules.missesNetwork(download, network)
+    val waiting = if (cannotRun) QueueRules.withoutNetwork(download, host.now()) else download
+    return waiting.copy(keptBytes = keptBytes)
   }
 
   /** Starts what can start. For any moment where that may have changed. */
