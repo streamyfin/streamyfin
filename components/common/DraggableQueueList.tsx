@@ -159,9 +159,7 @@ export const DraggableQueueList: React.FC<Props> = ({
             className='flex-row items-center'
             style={{
               opacity: isPast ? 0.5 : 1,
-              backgroundColor: isCurrent
-                ? "rgba(147, 52, 233, 0.3)"
-                : "#121212",
+              backgroundColor: isCurrent ? Colors.primarySubtle : "#121212",
             }}
           >
             <QueueHandle />

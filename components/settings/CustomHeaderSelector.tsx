@@ -175,7 +175,7 @@ function SourceButton({
       disabled={disabled}
       className={`flex-1 rounded-lg py-2 px-1 items-center justify-center ${
         selected
-          ? "bg-purple-600"
+          ? "bg-primary"
           : disabled
             ? "bg-surface-raised opacity-50"
             : "bg-surface-raised"

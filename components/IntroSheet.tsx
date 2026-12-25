@@ -188,7 +188,7 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
                       );
                     }}
                   >
-                    <Text className='text-xs text-purple-400 underline'>
+                    <Text className='text-xs text-accent underline'>
                       {t("home.intro.read_more")}
                     </Text>
                   </TouchableOpacity>
@@ -258,7 +258,7 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
               {t("home.intro.done_button")}
             </Button>
             <TouchableOpacity onPress={handleGoToSettings} className='mt-4'>
-              <Text className='text-purple-400 text-center'>
+              <Text className='text-accent text-center'>
                 {t("home.intro.go_to_settings_button")}
               </Text>
             </TouchableOpacity>

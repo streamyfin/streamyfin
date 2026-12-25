@@ -137,7 +137,7 @@ export const MusicTrackItem: React.FC<Props> = ({
       onLongPress={handleLongPress}
       delayLongPress={300}
       disabled={isUnavailableOffline}
-      className={`flex-row items-center py-1.5 pl-4 pr-3 ${isCurrentTrack ? "bg-purple-600/10" : ""}`}
+      className={`flex-row items-center py-1.5 pl-4 pr-3 ${isCurrentTrack ? "bg-primary/10" : ""}`}
       style={isUnavailableOffline ? { opacity: 0.5 } : undefined}
     >
       {/* Album artwork */}

@@ -138,7 +138,7 @@ export const CreatePlaylistModal: React.FC<Props> = ({
         <Button
           onPress={handleCreate}
           disabled={!isValid || createPlaylist.isPending}
-          className={`py-4 rounded-xl ${isValid ? "bg-purple-600" : "bg-surface-high"}`}
+          className={`py-4 rounded-xl ${isValid ? "bg-primary" : "bg-surface-high"}`}
         >
           {createPlaylist.isPending ? (
             <ActivityIndicator color={Colors.foreground} />

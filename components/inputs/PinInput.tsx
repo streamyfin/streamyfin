@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1F2937",
   },
   activeCell: {
-    borderColor: "#6366F1",
+    borderColor: Colors.primary,
   },
   filledCell: {
     borderColor: "#4B5563",
@@ -210,6 +210,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: 2,
     height: 24,
-    backgroundColor: "#6366F1",
+    backgroundColor: Colors.primary,
   },
 });

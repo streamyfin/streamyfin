@@ -159,9 +159,9 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
         {/* Create New Playlist Button */}
         <TouchableOpacity
           onPress={handleCreateNew}
-          className='flex-row items-center bg-purple-600/20 rounded-xl px-4 py-3.5 mb-4'
+          className='flex-row items-center bg-primary-subtle rounded-xl px-4 py-3.5 mb-4'
         >
-          <View className='w-12 h-12 rounded-lg bg-purple-600 items-center justify-center mr-3'>
+          <View className='w-12 h-12 rounded-lg bg-primary items-center justify-center mr-3'>
             <Ionicons name='add' size={28} color={Colors.foreground} />
           </View>
           <Text className='text-accent font-semibold text-base'>

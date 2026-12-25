@@ -191,7 +191,7 @@ export default function EditWatchlistScreen() {
               <TouchableOpacity
                 key={type.value ?? "all"}
                 onPress={() => setAllowedItemType(type.value)}
-                className={`px-4 py-2 rounded-lg ${allowedItemType === type.value ? "bg-purple-600" : "bg-surface-raised"}`}
+                className={`px-4 py-2 rounded-lg ${allowedItemType === type.value ? "bg-primary" : "bg-surface-raised"}`}
               >
                 <Text
                   className={
@@ -217,7 +217,7 @@ export default function EditWatchlistScreen() {
               <TouchableOpacity
                 key={sort.value}
                 onPress={() => setDefaultSortOrder(sort.value)}
-                className={`px-4 py-2 rounded-lg ${defaultSortOrder === sort.value ? "bg-purple-600" : "bg-surface-raised"}`}
+                className={`px-4 py-2 rounded-lg ${defaultSortOrder === sort.value ? "bg-primary" : "bg-surface-raised"}`}
               >
                 <Text
                   className={

@@ -73,7 +73,7 @@ export const AudiobookCover: React.FC<Props> = ({
           <Ionicons
             name='book'
             size={Math.max(16, size * 0.22)}
-            color={Colors.icon}
+            color={Colors.foregroundMuted}
           />
           {size >= 90 && (
             <Text

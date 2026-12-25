@@ -198,7 +198,7 @@ export default function AudiobookScreen() {
         <View className='mt-5'>
           <View className='h-1.5 rounded-full bg-surface-raised overflow-hidden'>
             <View
-              className='h-full bg-purple-600'
+              className='h-full bg-primary'
               style={{
                 width: `${duration > 0 ? Math.min(position / duration, 1) * 100 : 0}%`,
               }}
@@ -220,7 +220,7 @@ export default function AudiobookScreen() {
         <TouchableOpacity
           onPress={onPlay}
           disabled={isCurrent && player.isLoading}
-          className='flex-1 flex-row items-center justify-center bg-purple-600 rounded-full py-3.5'
+          className='flex-1 flex-row items-center justify-center bg-primary rounded-full py-3.5'
           accessibilityRole='button'
         >
           {isCurrent && player.isLoading ? (
@@ -370,7 +370,7 @@ export default function AudiobookScreen() {
                 <Ionicons
                   name={isPlayingThis ? "volume-high" : "bookmark"}
                   size={15}
-                  color={Colors.primaryLightRGB}
+                  color={Colors.accent}
                 />
               ) : (
                 <Text className='text-foreground-disabled text-sm'>

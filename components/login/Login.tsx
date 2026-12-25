@@ -232,10 +232,10 @@ export const Login: React.FC = () => {
           >
             <HeaderIcon
               name='back'
-              tintColor={Colors.primaryLightRGB}
+              tintColor={Colors.accent}
               size={18}
             />
-            <Text className='text-purple-400'>{t("login.change_server")}</Text>
+            <Text className='text-accent'>{t("login.change_server")}</Text>
           </HeaderButton>
         ) : null,
     });
@@ -491,7 +491,7 @@ export const Login: React.FC = () => {
                   {serverName ? (
                     <>
                       {`${t("login.login_to_title")} `}
-                      <Text className='text-purple-400'>{serverName}</Text>
+                      <Text className='text-accent'>{serverName}</Text>
                     </>
                   ) : (
                     t("login.login_title")
@@ -595,7 +595,7 @@ export const Login: React.FC = () => {
                       size={18}
                       color={Colors.primaryLightRGB}
                     />
-                    <Text className='ml-2 text-purple-400'>
+                    <Text className='ml-2 text-accent'>
                       {t("login.login_with_browser")}
                     </Text>
                   </TouchableOpacity>
@@ -652,7 +652,7 @@ export const Login: React.FC = () => {
                 className='flex flex-row items-center justify-between py-3'
                 activeOpacity={0.7}
               >
-                <Text className='text-purple-400'>
+                <Text className='text-accent'>
                   {t("custom_headers.advanced_title")}
                 </Text>
                 <View className='flex flex-row items-center'>

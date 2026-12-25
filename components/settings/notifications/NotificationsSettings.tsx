@@ -199,7 +199,7 @@ export const NotificationsSettings: React.FC = () => {
                 title={show.name}
                 onPress={() => unmute(show.id)}
               >
-                <Text className='text-purple-400'>
+                <Text className='text-accent'>
                   {t("home.settings.notifications.muted.turn_back_on")}
                 </Text>
               </ListItem>
@@ -230,7 +230,7 @@ export const NotificationsSettings: React.FC = () => {
                 }
                 onPress={() => awaited.remove(title.mediaType, title.tmdbId)}
               >
-                <Text className='text-purple-400'>
+                <Text className='text-accent'>
                   {t("home.settings.notifications.awaited.stop")}
                 </Text>
               </ListItem>

@@ -1092,7 +1092,7 @@ export default function SearchPage() {
               <Text className='text-center text-lg font-bold mt-4'>
                 {t("search.no_results_found_for")}
               </Text>
-              <Text className='text-xs text-neutral-400 text-center'>
+              <Text className='text-xs text-foreground-muted text-center'>
                 "{debouncedSearch}"
               </Text>
             </View>
@@ -1107,7 +1107,7 @@ export default function SearchPage() {
                   key={e}
                   className='mb-2'
                 >
-                  <Text className='text-purple-400'>{e}</Text>
+                  <Text className='text-accent'>{e}</Text>
                 </TouchableOpacity>
               ))}
             </View>

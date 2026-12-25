@@ -101,7 +101,7 @@ export const FilterButton = <T,>({
       >
         <Text
           className={`
-            ${values.length > 0 ? "text-white" : "text-neutral-100"}
+            ${values.length > 0 ? "text-foreground" : "text-neutral-100"}
             text-xs font-semibold`}
         >
           {title}

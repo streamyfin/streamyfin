@@ -29,7 +29,7 @@ const getColorClasses = (
       case "purple":
         return focused
           ? "bg-transparent border-2 border-accent"
-          : "bg-transparent border-2 border-purple-600";
+          : "bg-transparent border-2 border-primary";
       case "red":
         return focused
           ? "bg-transparent border-2 border-danger-light"

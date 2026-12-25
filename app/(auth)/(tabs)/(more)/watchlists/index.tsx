@@ -43,7 +43,7 @@ const WatchlistCard: React.FC<WatchlistCardProps> = ({
         </Text>
         <View className='flex-row items-center gap-2'>
           {isOwner && (
-            <View className='bg-purple-600/20 px-2 py-1 rounded'>
+            <View className='bg-primary-subtle px-2 py-1 rounded'>
               <Text className='text-accent text-xs'>{t("watchlists.you")}</Text>
             </View>
           )}

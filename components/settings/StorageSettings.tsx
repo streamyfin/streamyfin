@@ -71,7 +71,7 @@ export const StorageUsage = () => {
           {size && (
             <View className='flex flex-row gap-x-2'>
               <View className='flex flex-row items-center'>
-                <View className='w-3 h-3 rounded-full bg-purple-600 mr-1' />
+                <View className='w-3 h-3 rounded-full bg-primary mr-1' />
                 <Text className='text-foreground text-xs'>
                   {t("home.settings.storage.app_usage", {
                     usedSpace: calculatePercentage(size.appSize, size.total),

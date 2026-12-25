@@ -161,7 +161,7 @@ const TVPosterCardContentComponent: React.FC<
   resolvedWidth,
   resolvedCalloutFontSize,
   style,
-  glowColor = Colors.white,
+  glowColor = "white",
   scaleAmount = 1.05,
   imageUrlGetter,
   preferEpisodeImage = false,
@@ -237,7 +237,7 @@ const TVPosterCardContentComponent: React.FC<
     onBlurProp?.(item);
   }, [animateTo, onBlurProp, item]);
 
-  const shadowColor = glowColor === "white" ? "#ffffff" : Colors.primary;
+  const shadowColor = glowColor === "white" ? Colors.white : Colors.primary;
 
   // Text rendering helpers
   const renderSubtitle = () => {

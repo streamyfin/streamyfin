@@ -30,7 +30,7 @@ export const TVFocusablePoster: React.FC<TVFocusablePosterProps> = ({
   onPress,
   onLongPress,
   hasTVPreferredFocus = false,
-  glowColor = Colors.white,
+  glowColor = "white",
   scaleAmount = 1.05,
   style,
   onFocus: onFocusProp,
@@ -50,7 +50,7 @@ export const TVFocusablePoster: React.FC<TVFocusablePosterProps> = ({
       useNativeDriver: true,
     }).start();
 
-  const shadowColor = glowColor === "white" ? "#ffffff" : Colors.primary;
+  const shadowColor = glowColor === "white" ? Colors.white : Colors.primary;
 
   return (
     <Pressable
