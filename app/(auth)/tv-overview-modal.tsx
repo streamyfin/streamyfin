@@ -16,6 +16,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import {
   TV_OVERVIEW_MODAL_MAX_HEIGHT_RATIO,
   TV_OVERVIEW_MODAL_WIDTH_RATIO,
@@ -107,7 +108,7 @@ export default function TVOverviewModal() {
         style={{
           width: windowWidth * TV_OVERVIEW_MODAL_WIDTH_RATIO,
           maxHeight: windowHeight * TV_OVERVIEW_MODAL_MAX_HEIGHT_RATIO,
-          backgroundColor: "rgba(24,24,24,0.95)",
+          backgroundColor: Colors.surfaceTranslucent,
           padding: scaleSize(28),
           borderRadius: scaleSize(16),
           gap: scaleSize(16),

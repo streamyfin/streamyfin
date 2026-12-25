@@ -61,7 +61,7 @@ const TVSubmitButton: React.FC<{
             backgroundColor: focused
               ? Colors.white
               : isDisabled
-                ? "#4a4a4a"
+                ? Colors.surfaceHigh
                 : "rgba(255,255,255,0.15)",
             paddingHorizontal: scaleSize(24),
             paddingVertical: scaleSize(14),
@@ -141,10 +141,10 @@ const TVPasswordInput: React.FC<{
         style={[
           animatedStyle,
           {
-            backgroundColor: "#1F2937",
+            backgroundColor: Colors.surfaceRaised,
             borderRadius: scaleSize(12),
             borderWidth: scaleSize(2),
-            borderColor: focused ? Colors.white : "#374151",
+            borderColor: focused ? Colors.white : Colors.outline,
             paddingHorizontal: scaleSize(16),
             paddingVertical: scaleSize(14),
           },

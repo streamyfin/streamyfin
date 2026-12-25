@@ -151,7 +151,7 @@ export const DraggableQueueList: React.FC<Props> = ({
           index={slot}
           dragHandle
           draggable={!disabled}
-          hoverDraggingStyle={{ backgroundColor: "#2a2a2a" }}
+          hoverDraggingStyle={{ backgroundColor: Colors.surfaceRaised }}
           onDragEnd={endDrag}
           onDragDrop={endDrag}
         >
@@ -159,7 +159,9 @@ export const DraggableQueueList: React.FC<Props> = ({
             className='flex-row items-center'
             style={{
               opacity: isPast ? 0.5 : 1,
-              backgroundColor: isCurrent ? Colors.primarySubtle : "#121212",
+              backgroundColor: isCurrent
+                ? Colors.primarySubtle
+                : Colors.surface,
             }}
           >
             <QueueHandle />

@@ -923,7 +923,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTIST_ARTWORK_SIZE,
                         borderRadius: SEARCH_ARTIST_ARTWORK_SIZE / 2,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -964,7 +964,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTWORK_SIZE,
                         borderRadius: 8,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -1008,7 +1008,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTWORK_SIZE,
                         borderRadius: 8,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -1052,7 +1052,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTWORK_SIZE,
                         borderRadius: 8,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (

@@ -266,7 +266,7 @@ export function TVLibraryContent({
                   aspectRatio: 1,
                   borderRadius: 16,
                   overflow: "hidden",
-                  backgroundColor: "#1a1a1a",
+                  backgroundColor: Colors.surface,
                 }}
               >
                 <Image

@@ -240,7 +240,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 {formatTimeString(remainingTicks, "tick")} left
               </Text>
             </View>
-            <View className='align-bottom bg-gray-800 h-1'>
+            <View className='align-bottom bg-surface-raised h-1'>
               <View
                 className={"bg-primary h-full"}
                 style={{

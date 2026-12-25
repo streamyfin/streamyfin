@@ -328,7 +328,7 @@ const persistOptions = {
 const toastOptions = {
   style: {
     backgroundColor: Colors.surfaceRaised,
-    borderColor: "#363639",
+    borderColor: Colors.outline,
     borderWidth: 1,
   },
   titleStyle: {

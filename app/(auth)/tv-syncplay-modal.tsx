@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
     // Android has no blur behind this, only a tint, and three rows of cards
     // over a page of text cannot be read through a tint.
     backgroundColor:
-      Platform.OS === "android" ? "rgba(18, 18, 18, 0.92)" : undefined,
+      Platform.OS === "android" ? Colors.surfaceTranslucent : undefined,
   },
   content: {
     paddingTop: scaleSize(32),

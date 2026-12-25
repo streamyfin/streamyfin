@@ -189,11 +189,11 @@ const styles = StyleSheet.create({
     width: 40,
     height: 48,
     borderWidth: 1,
-    borderColor: "#374151",
+    borderColor: Colors.outline,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#1F2937",
+    backgroundColor: Colors.surfaceRaised,
   },
   activeCell: {
     borderColor: Colors.primary,

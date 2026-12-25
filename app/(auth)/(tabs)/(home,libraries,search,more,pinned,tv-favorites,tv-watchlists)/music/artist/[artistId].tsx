@@ -194,7 +194,7 @@ export default function ArtistDetailScreen() {
               height: artworkSize,
               borderRadius: artworkSize / 2,
               overflow: "hidden",
-              backgroundColor: "#1a1a1a",
+              backgroundColor: Colors.surface,
               shadowColor: Colors.black,
               shadowOffset: { width: 0, height: 8 },
               shadowOpacity: 0.3,

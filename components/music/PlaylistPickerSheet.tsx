@@ -199,7 +199,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
                         height: ARTWORK_SIZE,
                         borderRadius: 6,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                         marginRight: 12,
                       }}
                     >

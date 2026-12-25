@@ -520,7 +520,7 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     minWidth: 360,
     borderRadius: 16,
-    backgroundColor: "rgba(23,23,23,0.94)",
+    backgroundColor: Colors.surfaceTranslucent,
     elevation: 12,
   },
 });

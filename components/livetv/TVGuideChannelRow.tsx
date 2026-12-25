@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     position: "relative",
     borderBottomWidth: 1,
     borderBottomColor: Colors.white20,
-    backgroundColor: "rgba(20, 20, 20, 1)",
+    backgroundColor: Colors.surface,
   },
   programCellWrapper: {
     position: "absolute",

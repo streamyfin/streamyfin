@@ -142,7 +142,7 @@ const TVLibraryRow: React.FC<{
           height: CARD_HEIGHT,
           borderRadius: scaleSize(20),
           overflow: "hidden",
-          backgroundColor: "#1a1a1a",
+          backgroundColor: Colors.surface,
           borderWidth: focused ? scaleSize(4) : 0,
           borderColor: Colors.white,
           shadowColor: Colors.white,

@@ -481,7 +481,7 @@ const TVPosterCardContentComponent: React.FC<
             width,
             aspectRatio,
             borderRadius: scaleSize(24),
-            backgroundColor: "#1a1a1a",
+            backgroundColor: Colors.surface,
             borderWidth: scaleSize(2),
             borderColor: focused ? Colors.white : "transparent",
           }}
@@ -502,7 +502,7 @@ const TVPosterCardContentComponent: React.FC<
           aspectRatio,
           borderRadius: scaleSize(24),
           overflow: "hidden",
-          backgroundColor: "#1a1a1a",
+          backgroundColor: Colors.surface,
           borderWidth: scaleSize(2),
           borderColor: focused ? Colors.white : "transparent",
         }}

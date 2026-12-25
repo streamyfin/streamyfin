@@ -98,7 +98,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
       >
         <View
           style={{
-            backgroundColor: isFocused ? "#2a2a2a" : Colors.surfaceRaised,
+            backgroundColor: Colors.surfaceRaised,
             borderWidth: 2,
             borderColor: isFocused ? Colors.white : "transparent",
             borderRadius: scaleSize(16),

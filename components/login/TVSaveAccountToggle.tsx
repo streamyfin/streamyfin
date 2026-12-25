@@ -75,7 +75,7 @@ export const TVSaveAccountToggle: React.FC<TVSaveAccountToggleProps> = ({
       >
         <View
           style={{
-            backgroundColor: isFocused ? "#2a2a2a" : "#1a1a1a",
+            backgroundColor: isFocused ? Colors.surfaceRaised : Colors.surface,
             borderWidth: 2,
             borderColor: isFocused ? Colors.white : "transparent",
             borderRadius: scaleSize(16),
@@ -100,7 +100,7 @@ export const TVSaveAccountToggle: React.FC<TVSaveAccountToggleProps> = ({
               width: scaleSize(60),
               height: scaleSize(34),
               borderRadius: scaleSize(17),
-              backgroundColor: value ? Colors.white : "#3f3f46",
+              backgroundColor: value ? Colors.white : Colors.surfaceHigh,
               justifyContent: "center",
               paddingHorizontal: scaleSize(3),
             }}

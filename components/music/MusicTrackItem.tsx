@@ -148,7 +148,7 @@ export const MusicTrackItem: React.FC<Props> = ({
             height: ARTWORK_SIZE,
             borderRadius: 4,
             overflow: "hidden",
-            backgroundColor: "#1a1a1a",
+            backgroundColor: Colors.surface,
             marginRight: 12,
           }}
         >

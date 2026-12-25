@@ -95,7 +95,7 @@ const TVSaveButton: React.FC<{
             backgroundColor: focused
               ? Colors.white
               : disabled
-                ? "#4a4a4a"
+                ? Colors.surfaceHigh
                 : "rgba(255,255,255,0.15)",
             paddingHorizontal: scaleSize(24),
             paddingVertical: scaleSize(14),

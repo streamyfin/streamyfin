@@ -350,7 +350,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
               contentFit='cover'
             />
           ) : (
-            <View style={{ flex: 1, backgroundColor: "#1a1a1a" }} />
+            <View style={{ flex: 1, backgroundColor: Colors.surface }} />
           )}
         </Animated.View>
         {/* Layer 1 */}
@@ -369,7 +369,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
               contentFit='cover'
             />
           ) : (
-            <View style={{ flex: 1, backgroundColor: "#1a1a1a" }} />
+            <View style={{ flex: 1, backgroundColor: Colors.surface }} />
           )}
         </Animated.View>
         {/* Gradient overlay for readability */}

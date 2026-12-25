@@ -144,7 +144,7 @@ export const PasswordEntryModal: React.FC<PasswordEntryModalProps> = ({
               autoCapitalize='none'
               autoCorrect={false}
               style={{
-                backgroundColor: "#1F2937",
+                backgroundColor: Colors.surfaceRaised,
                 borderRadius: 8,
                 padding: 12,
                 color: Colors.foreground,

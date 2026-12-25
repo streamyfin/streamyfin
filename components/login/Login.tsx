@@ -555,7 +555,10 @@ export const Login: React.FC = () => {
                   <Switch
                     value={saveAccount}
                     onValueChange={setSaveAccount}
-                    trackColor={{ false: "#3f3f46", true: Colors.primary }}
+                    trackColor={{
+                      false: Colors.surfaceHigh,
+                      true: Colors.primary,
+                    }}
                     thumbColor={Colors.white}
                   />
                   <Text className='ml-3 text-neutral-300'>

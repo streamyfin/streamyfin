@@ -377,7 +377,7 @@ const SeerrSeasons: React.FC<{
             </View>
             <SeerrStatusIcon
               onPress={() => requestSeason(canRequest, season.seasonNumber)}
-              className={canRequest ? "bg-gray-700/40" : undefined}
+              className={canRequest ? "bg-surface-high/40" : undefined}
               mediaStatus={season.status}
               showRequestIcon={canRequest}
             />

@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
   modalView: {
     width: "90%",
     maxHeight: "80%",
-    backgroundColor: "#1c1c1c",
+    backgroundColor: Colors.surface,
     borderRadius: 20,
     overflow: "hidden",
     display: "flex",
@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#333",
+    borderBottomColor: Colors.outline,
   },
   modalContent: {
     flex: 1,
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#333",
+    borderBottomColor: Colors.outline,
   },
   sessionInfo: {
     flex: 1,

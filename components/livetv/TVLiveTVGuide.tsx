@@ -398,7 +398,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   channelColumn: {
-    backgroundColor: "rgba(40, 40, 40, 1)",
+    backgroundColor: Colors.surfaceRaised,
     borderRightWidth: 1,
     borderRightColor: Colors.white20,
   },

@@ -120,7 +120,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
           style={{
             width: sizes.posters.episode,
             aspectRatio: 16 / 9,
-            backgroundColor: "#1a1a1a",
+            backgroundColor: Colors.surface,
             borderRadius: scaleSize(24),
             overflow: "hidden",
             transform: [{ scale }],
@@ -192,7 +192,7 @@ export const TVHeroCarouselSkeleton = () => {
       style={{
         height: heroBoxHeight,
         width: "100%",
-        backgroundColor: "#1a1a1a",
+        backgroundColor: Colors.surface,
       }}
     />
   );

@@ -150,7 +150,7 @@ export const AlphabetRail: React.FC<Props> = ({
             width: BUBBLE_SIZE,
             height: BUBBLE_SIZE,
             borderRadius: BUBBLE_SIZE / 2,
-            backgroundColor: "rgba(38,38,38,0.95)",
+            backgroundColor: Colors.surfaceRaised,
             alignItems: "center",
             justifyContent: "center",
           }}

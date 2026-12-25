@@ -117,7 +117,7 @@ export const AudiobookCover: React.FC<Props> = ({
 const styles = StyleSheet.create({
   cover: {
     overflow: "hidden",
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
   },
   placeholder: {
     flex: 1,
@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 10,
     gap: 6,
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
   },
   placeholderTitle: {
     color: "#e5e5e5",

@@ -16,6 +16,7 @@ import {
   ParallaxScrollView,
 } from "@/components/ParallaxPage";
 import { TVActorPage } from "@/components/persons/TVActorPage";
+import { Colors } from "@/constants/Colors";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -118,7 +119,7 @@ const MobileActorPage: React.FC<{ personId: string }> = ({ personId }) => {
             style={{
               width: "100%",
               height: "100%",
-              backgroundColor: "#1a1a1a",
+              backgroundColor: Colors.surface,
             }}
           />
         )

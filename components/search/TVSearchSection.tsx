@@ -99,7 +99,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                   height: 160,
                   borderRadius: 80,
                   overflow: "hidden",
-                  backgroundColor: "#1a1a1a",
+                  backgroundColor: Colors.surface,
                 }}
               >
                 {imageUrl ? (
@@ -166,7 +166,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
                   height: posterSizes.poster,
                   borderRadius: 12,
                   overflow: "hidden",
-                  backgroundColor: "#1a1a1a",
+                  backgroundColor: Colors.surface,
                 }}
               >
                 {imageUrl ? (

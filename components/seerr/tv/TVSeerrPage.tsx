@@ -500,7 +500,7 @@ export const TVSeerrPage: React.FC = () => {
             transition={BACKGROUND_IMAGE_TRANSITION}
           />
         ) : (
-          <View style={{ flex: 1, backgroundColor: "#1a1a1a" }} />
+          <View style={{ flex: 1, backgroundColor: Colors.surface }} />
         )}
         {/* Bottom gradient */}
         <LinearGradient
