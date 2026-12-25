@@ -107,7 +107,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
   const renderRightActions = (account: SavedServerAccount) => (
     <TouchableOpacity
       onPress={() => handleDeleteAccount(account)}
-      className='bg-danger justify-center items-center px-5'
+      className='bg-danger-dark justify-center items-center px-5'
     >
       <Ionicons name='trash' size={20} color={Colors.foreground} />
     </TouchableOpacity>
@@ -190,7 +190,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
                   <Ionicons
                     name={getSecurityIcon(account.securityType)}
                     size={18}
-                    color={Colors.icon}
+                    color={Colors.foregroundMuted}
                   />
                 </TouchableOpacity>
               </ReanimatedSwipeable>

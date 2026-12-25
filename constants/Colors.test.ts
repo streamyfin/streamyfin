@@ -4,19 +4,6 @@ import { Colors } from "./Colors";
 
 /** Tailwind has these itself: `white`, and `white/10` for `white10`. */
 const TAILWIND_OWN = /^(white|black)(\d\d)?$/;
-/** Names from before the palette, which no class uses. */
-const OLDER_NAMES = [
-  "primaryRGB",
-  "primaryLightRGB",
-  "text",
-  "background",
-  "tint",
-  "icon",
-  "tabIconDefault",
-  "tabIconSelected",
-  "live",
-];
-
 const kebab = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
@@ -37,9 +24,7 @@ describe("the palette", () => {
   test("Tailwind has every token, with the same value", () => {
     const expected = Object.fromEntries(
       Object.entries(Colors)
-        .filter(
-          ([name]) => !TAILWIND_OWN.test(name) && !OLDER_NAMES.includes(name),
-        )
+        .filter(([name]) => !TAILWIND_OWN.test(name))
         .map(([name, value]) => [kebab(name), value]),
     );
 

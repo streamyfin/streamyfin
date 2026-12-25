@@ -337,7 +337,15 @@ const SubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text style={[styles.flagText, { fontSize: scaleSize(10) }]}>
+              <Text
+                style={[
+                  styles.flagText,
+                  {
+                    fontSize: scaleSize(10),
+                    color: focused ? Colors.black : Colors.foreground,
+                  },
+                ]}
+              >
                 {t("player.hash_match")}
               </Text>
             </View>
@@ -367,7 +375,15 @@ const SubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text style={[styles.flagText, { fontSize: scaleSize(10) }]}>
+              <Text
+                style={[
+                  styles.flagText,
+                  {
+                    fontSize: scaleSize(10),
+                    color: focused ? Colors.black : Colors.foreground,
+                  },
+                ]}
+              >
                 AI
               </Text>
             </View>
@@ -1338,7 +1354,6 @@ const styles = StyleSheet.create({
   },
   flagText: {
     fontWeight: "600",
-    color: Colors.foreground,
   },
   downloadingOverlay: {
     ...StyleSheet.absoluteFill,

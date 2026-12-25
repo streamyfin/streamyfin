@@ -7,7 +7,6 @@ import {
   Colors,
   type SeerrStatusColor,
   SeerrStatusColors,
-  SheetColors,
 } from "@/constants/Colors";
 import {
   SEERR_BLOCKED_OPACITY,
@@ -71,7 +70,7 @@ export const SeasonPicker: React.FC<Props> = ({
   return (
     <View
       style={{
-        backgroundColor: SheetColors.group,
+        backgroundColor: Colors.surfaceRaised,
         borderRadius: 14,
         overflow: "hidden",
       }}
@@ -105,7 +104,7 @@ export const SeasonPicker: React.FC<Props> = ({
                 style={{
                   height: 1,
                   marginLeft: 14 + CIRCLE + 14,
-                  backgroundColor: SheetColors.separator,
+                  backgroundColor: Colors.outline,
                 }}
               />
             )}

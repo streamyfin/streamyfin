@@ -40,6 +40,8 @@ export const Colors = {
 
   /** Errors, destructive actions. */
   danger: "#ef4444",
+  /** A danger fill with white text or an icon on it, such as a red button. */
+  dangerDark: "#dc2626",
   /** Error text and icons on a dark surface, borders on a danger fill. */
   dangerLight: "#f87171",
   /** Success and available states. */
@@ -77,14 +79,6 @@ export const Colors = {
   infoSubtle: "rgba(59, 130, 246, 0.2)",
   /** The backing of a sheet drawn over a page. */
   surfaceTranslucent: "rgba(23, 23, 23, 0.9)",
-
-  // Older names. New code uses the tokens above.
-  primaryLightRGB: "rgb(192 132 252)",
-  background: "#151718",
-  tint: "#fff",
-  tabIconDefault: "#9BA1A6",
-  // The LIVE badge of a Live TV program, on the cards and in the TV guide.
-  live: "#EF4444",
 } as const satisfies Record<string, ColorValue>;
 
 /**
@@ -169,13 +163,6 @@ export const SeerrIssueColors = {
   border: "#facc15",
   /** The TV button with the focus on it. */
   focused: "rgba(234, 179, 8, 0.8)",
-} as const;
-
-/** A sheet: its background, a group of rows, their lines, a field, its text. */
-export const SheetColors = {
-  background: Colors.surface,
-  group: "#212121",
-  separator: "#303030",
 } as const;
 
 /** The background of a page drawn under a parallax header (ParallaxPage). */

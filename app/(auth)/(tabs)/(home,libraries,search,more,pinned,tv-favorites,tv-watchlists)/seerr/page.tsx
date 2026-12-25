@@ -35,7 +35,7 @@ import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrPage } from "@/components/seerr/tv";
 import SeerrSeasons from "@/components/series/SeerrSeasons";
 import { ItemActions } from "@/components/series/SeriesActions";
-import { Colors, SeerrIssueColors, SheetColors } from "@/constants/Colors";
+import { Colors, SeerrIssueColors } from "@/constants/Colors";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
 import {
   BACKGROUND_IMAGE_TRANSITION,
@@ -609,7 +609,7 @@ const MobilePage: React.FC = () => {
             backgroundColor: Colors.white,
           }}
           backgroundStyle={{
-            backgroundColor: SheetColors.background,
+            backgroundColor: Colors.surface,
           }}
           backdropComponent={renderBackdrop}
           stackBehavior='push'

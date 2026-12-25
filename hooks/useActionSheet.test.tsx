@@ -49,7 +49,7 @@ describe("useActionSheet", () => {
         textStyle: { color: Colors.foreground },
         titleTextStyle: { color: Colors.foregroundMuted },
         messageTextStyle: { color: Colors.foregroundMuted },
-        destructiveColor: "#EF4444",
+        destructiveColor: Colors.danger,
       },
       callback,
     );

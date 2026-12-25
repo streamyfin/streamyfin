@@ -24,7 +24,7 @@ import { Text } from "@/components/common/Text";
 import { ParallaxScrollContext } from "@/components/ParallaxPage";
 import SeerrStatusIcon from "@/components/seerr/SeerrStatusIcon";
 import { SeerrEpisodeRow } from "@/components/series/SeerrEpisodeRow";
-import { Colors, ParallaxPageColors, SheetColors } from "@/constants/Colors";
+import { Colors, ParallaxPageColors } from "@/constants/Colors";
 import {
   SEERR_SEASON_BAND_FADE,
   SEERR_SEASON_FADE_HEIGHT,
@@ -76,9 +76,7 @@ const SeasonEpisodes: React.FC<{
       {(seasonWithEpisodes?.episodes ?? []).map((episode, index) => (
         <View key={episode.id}>
           {index > 0 && (
-            <View
-              style={{ height: 1, backgroundColor: SheetColors.separator }}
-            />
+            <View style={{ height: 1, backgroundColor: Colors.outline }} />
           )}
           <SeerrEpisodeRow
             episode={episode}
@@ -335,7 +333,7 @@ const SeerrSeasons: React.FC<{
               paddingHorizontal: 16,
               borderRadius: 12,
               // Opaque, so the episodes it passes over do not show through.
-              backgroundColor: SheetColors.group,
+              backgroundColor: Colors.surfaceRaised,
             }}
           >
             <View

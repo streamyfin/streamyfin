@@ -149,7 +149,14 @@ export const TVSubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text style={styles.flagText}>{t("player.hash_match")}</Text>
+              <Text
+                style={[
+                  styles.flagText,
+                  { color: focused ? Colors.black : Colors.foreground },
+                ]}
+              >
+                {t("player.hash_match")}
+              </Text>
             </View>
           )}
           {result.hearingImpaired && (
@@ -177,7 +184,14 @@ export const TVSubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text style={styles.flagText}>AI</Text>
+              <Text
+                style={[
+                  styles.flagText,
+                  { color: focused ? Colors.black : Colors.foreground },
+                ]}
+              >
+                AI
+              </Text>
             </View>
           )}
         </View>
@@ -253,7 +267,6 @@ const createStyles = (typography: ReturnType<typeof useScaledTVTypography>) =>
     flagText: {
       fontSize: typography.callout,
       fontWeight: "600",
-      color: Colors.foreground,
     },
     downloadingOverlay: {
       ...StyleSheet.absoluteFill,

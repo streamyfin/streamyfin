@@ -4,7 +4,7 @@ import {
 } from "@expo/react-native-action-sheet";
 import { useCallback, useEffect } from "react";
 import { type EdgeInsets } from "react-native-safe-area-context";
-import { Colors, SheetColors } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
@@ -39,7 +39,7 @@ export const useActionSheet = (): ActionSheetProps => {
         {
           ...options,
           containerStyle: {
-            backgroundColor: SheetColors.background,
+            backgroundColor: Colors.surface,
             paddingBottom: currentInsets.bottom,
             ...sideInsetPadding(currentInsets),
             ...options.containerStyle,
@@ -53,8 +53,7 @@ export const useActionSheet = (): ActionSheetProps => {
             color: Colors.foregroundMuted,
             ...options.messageTextStyle,
           },
-          // Colors.live is the app's red, used here for destructive rows.
-          destructiveColor: options.destructiveColor ?? Colors.live,
+          destructiveColor: options.destructiveColor ?? Colors.danger,
         },
         callback,
       ),

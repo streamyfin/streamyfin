@@ -33,7 +33,7 @@ const getColorClasses = (
       case "red":
         return focused
           ? "bg-transparent border-2 border-danger-light"
-          : "bg-transparent border-2 border-danger";
+          : "bg-transparent border-2 border-danger-dark";
       case "black":
         return focused
           ? "bg-transparent border-2 border-outline"
@@ -54,7 +54,7 @@ const getColorClasses = (
           ? "bg-primary border-2 border-white"
           : "bg-primary border border-primary";
       case "red":
-        return "bg-danger";
+        return "bg-danger-dark";
       case "black":
         return "bg-surface";
       case "white":

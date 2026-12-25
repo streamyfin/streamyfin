@@ -151,7 +151,7 @@ export const Favorites = () => {
             width: 64,
             height: 64,
             marginBottom: 16,
-            tintColor: Colors.icon,
+            tintColor: Colors.foregroundMuted,
           }}
           contentFit='contain'
           source={heart}

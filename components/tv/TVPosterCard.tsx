@@ -433,7 +433,7 @@ const TVPosterCardContentComponent: React.FC<
         position: "absolute",
         top: scaleSize(12),
         right: scaleSize(12),
-        backgroundColor: Colors.live,
+        backgroundColor: Colors.danger,
         borderRadius: scaleSize(8),
         paddingHorizontal: scaleSize(12),
         paddingVertical: scaleSize(6),

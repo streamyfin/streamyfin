@@ -27,6 +27,7 @@ module.exports = {
         outline: "#404040",
         danger: {
           DEFAULT: "#ef4444",
+          dark: "#dc2626",
           light: "#f87171",
           subtle: "rgba(239, 68, 68, 0.2)",
         },

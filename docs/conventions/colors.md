@@ -73,6 +73,7 @@ every purple, so review for the rest.
 | `white` | `bg-white` | White fills such as a focused TV button, their borders and glows |
 | `black` | `bg-black` | Page background, text on white, shadows |
 | `danger`, `dangerLight` | `text-danger`, `text-danger-light` | Errors and destructive actions |
+| `dangerDark` | `bg-danger-dark` | A danger fill with white text or an icon on it, such as a red button |
 | `success`, `successLight` | `text-success`, `text-success-light` | Success and available states |
 | `warning`, `warningLight` | `bg-warning`, `text-warning-light` | Warnings, pending states, ratings |
 | `info`, `infoLight` | `text-info`, `text-info-light` | Links, informational badges, processing states |
