@@ -1,9 +1,24 @@
-# Purple
+# Colors
+
+New code takes its colors from the palette, `Colors` in `constants/Colors.ts`. The same
+tokens are Tailwind classes under kebab-case names: `Colors.foregroundMuted` is
+`text-foreground-muted`.
+
+```typescript
+import { Colors } from "@/constants/Colors";
+
+<View style={{ backgroundColor: Colors.surface }} />
+<View className='bg-surface' />
+```
+
+`tailwind.config.js` cannot import TypeScript, so it repeats the values. Change a color
+in both files. `constants/Colors.test.ts` fails when they differ. Restart Metro with
+`--clear` after editing `tailwind.config.js`, or the old classes stay in its cache.
+
+## Purple
 
 Purple says something: a state, or a thing to press. Everything else is white or grey.
 This is for phones and tablets. A TV has no purple accent, see [tv.md](tv.md).
-
-## When
 
 - **A state**: on, selected, playing, progress, watched, downloaded, the server you are on.
 - **A thing to press**: a button, a link.
@@ -15,14 +30,11 @@ are grey.
 Two fades are decoration and stay purple on purpose: the account card in the settings
 (`SettingsHero`) and the studio cards of Seerr (`GenericSlideCard`).
 
-## Which
-
 There are two purples. Dark is for shapes, light is for text.
 
-| | Dark, the primary | Light |
+| | Dark | Light |
 | --- | --- | --- |
-| Constant | `Colors.primary` | `Colors.primaryLightRGB` |
-| Class | `purple-600` | `purple-400` |
+| Token | `primary` | `accent` |
 | For | Buttons, switches, selected chips, checkmarks, progress bars, badges, filled icons that are on | Links, text that shows a state, thin icons beside that text |
 
 The reason is contrast. White on the dark one is about 5.4 to 1, on the light one only 2.6,
@@ -30,8 +42,57 @@ so a button is dark. As small text on black the dark one is about 3.9 to 1, unde
 that text needs, and the light one is 7.9.
 
 The selected tab is the exception: the tab bar takes one colour for its icon and its label,
-and that is the primary.
+and that is `primary`.
 
-A see-through tint of either, like `bg-purple-600/20` behind a tag, is fine. A third purple
-is not: `constants/purple.test.ts` looks for Tailwind's other purples in `app/` and
-`components/`, as a class, hex or `rgb()`. It can't know every purple, so review for the rest.
+A see-through tint of either, like `primarySubtle` behind a tag, is fine. A third purple
+is not: `constants/purple.test.ts` fails on one in `app/` or `components/`. It can't know
+every purple, so review for the rest.
+
+## Which token
+
+| Token | Tailwind | Use it for |
+| --- | --- | --- |
+| `primary` | `bg-primary` | Brand color: primary buttons, selection, progress |
+| `primaryDark` | `border-primary-dark` | Borders on a primary fill |
+| `accent` | `text-accent` | Lighter brand color for text, icons and switches on a dark surface |
+| `foreground` | `text-foreground` | Text and icons |
+| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, inactive icons |
+| `foregroundDisabled` | `text-foreground-disabled` | Disabled and placeholder text, empty state icons |
+| `surface` | `bg-surface` | Sheets, cards and panels |
+| `surfaceRaised` | `bg-surface-raised` | Rows, inputs and anything sitting on a surface |
+| `outline` | `border-outline` | Separators and outlines |
+| `white` | `bg-white` | White fills such as a focused TV button, their borders and glows |
+| `black` | `bg-black` | Page background, text on white, shadows |
+| `danger`, `dangerLight` | `text-danger`, `text-danger-light` | Errors and destructive actions |
+| `success`, `successLight` | `text-success`, `text-success-light` | Success and available states |
+| `warning`, `warningLight` | `bg-warning`, `text-warning-light` | Warnings, pending states, ratings |
+| `info`, `infoLight` | `text-info`, `text-info-light` | Links, informational badges, processing states |
+| `favorite` | `text-favorite` | The favorite heart |
+
+A `Light` shade is for text and icons on a dark surface, and for the border of a fill in
+the main shade.
+
+Translucent colors have tokens too:
+
+- `white05`, `white10`, `white20`, `white30`, `white50`, `white60`, `white80` (`bg-white/10`)
+- `black10`, `black30`, `black50`, `black60`, `black80` (`bg-black/60`)
+- `primarySubtle`, `dangerSubtle`, `successSubtle`, `warningSubtle`, `infoSubtle`: a tint
+  behind text or an icon of the same color (`bg-danger-subtle`)
+- `surfaceTranslucent`: the backing of a sheet drawn over a page
+
+## White
+
+`foreground` and `white` have the same value and different jobs. Text and icons are
+`foreground`. A fill, a border or a glow is `white`, and the text on a white fill is
+`black`.
+
+## When nothing fits
+
+Use the nearest token. Add one only for a job that no token does, with a row in the
+table above. Colors that are data, such as the subtitle colors a user picks or the
+gradients of the TV server icons, are not palette colors.
+
+## Replacing a literal
+
+A token with the same value is safe to swap in. A token with a different value changes
+how the app looks: it goes in a PR of its own, with before and after images.

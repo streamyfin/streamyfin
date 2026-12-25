@@ -7,6 +7,7 @@ import {
   type TextInputInstance,
   type TextInputProps,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -67,7 +68,7 @@ export const TVInput: React.FC<TVInputProps> = ({
             ? "rgba(255,255,255,0.15)"
             : "rgba(255,255,255,0.08)",
           borderWidth: 2,
-          borderColor: isFocused ? "#FFFFFF" : "transparent",
+          borderColor: isFocused ? Colors.white : "transparent",
         }}
       >
         <TextInput
@@ -81,7 +82,7 @@ export const TVInput: React.FC<TVInputProps> = ({
               // its height, which cut the top off the larger text sizes.
               minHeight: scaleSize(64),
               fontSize: typography.heading,
-              color: "#FFFFFF",
+              color: Colors.foreground,
               paddingHorizontal: scaleSize(20),
             },
             style,

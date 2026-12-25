@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { Colors } from "@/constants/Colors";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { Button } from "../Button";
@@ -108,8 +109,8 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
       ref={bottomSheetModalRef}
       snapPoints={snapPoints}
       onChange={handleSheetChanges}
-      handleIndicatorStyle={{ backgroundColor: "white" }}
-      backgroundStyle={{ backgroundColor: "#171717" }}
+      handleIndicatorStyle={{ backgroundColor: Colors.white }}
+      backgroundStyle={{ backgroundColor: Colors.surface }}
       backdropComponent={renderBackdrop}
     >
       <BottomSheetView
@@ -127,7 +128,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
           {showCode ? (
             <>
               <TouchableOpacity
-                className='mt-6 p-6 border border-neutral-800 rounded-xl bg-neutral-900 flex flex-row items-center justify-center'
+                className='mt-6 p-6 border border-surface-raised rounded-xl bg-surface flex flex-row items-center justify-center'
                 onPress={copyCode}
               >
                 <Text
@@ -139,19 +140,19 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                 <Ionicons
                   name='copy-outline'
                   size={22}
-                  color='white'
+                  color={Colors.foreground}
                   style={{ opacity: 0.4, marginLeft: 16 }}
                 />
               </TouchableOpacity>
-              <Text className='mt-2 text-neutral-500 text-center text-xs'>
+              <Text className='mt-2 text-foreground-disabled text-center text-xs'>
                 {t("login.tap_code_to_copy")}
               </Text>
-              <Text className='mt-3 mb-5 text-neutral-400 text-center px-4'>
+              <Text className='mt-3 mb-5 text-foreground-muted text-center px-4'>
                 {t("login.quick_connect_instructions")}
               </Text>
             </>
           ) : (
-            <Text className='mt-6 mb-5 text-neutral-400 text-center px-4'>
+            <Text className='mt-6 mb-5 text-foreground-muted text-center px-4'>
               {disabled
                 ? t("companion_login.error_quick_connect_disabled", {
                     server: serverName,

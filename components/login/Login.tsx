@@ -497,7 +497,7 @@ export const Login: React.FC = () => {
                     t("login.login_title")
                   )}
                 </Text>
-                <Text className='text-xs text-purple-400'>{api.basePath}</Text>
+                <Text className='text-xs text-accent'>{api.basePath}</Text>
                 <Input
                   testID='login-username'
                   placeholder={t("login.username_placeholder")}
@@ -556,7 +556,7 @@ export const Login: React.FC = () => {
                     value={saveAccount}
                     onValueChange={setSaveAccount}
                     trackColor={{ false: "#3f3f46", true: Colors.primary }}
-                    thumbColor='white'
+                    thumbColor={Colors.white}
                   />
                   <Text className='ml-3 text-neutral-300'>
                     {t("save_account.save_for_later")}
@@ -574,12 +574,12 @@ export const Login: React.FC = () => {
                   </Button>
                   <TouchableOpacity
                     onPress={() => handleQuickConnect("code")}
-                    className='p-2 bg-neutral-900 rounded-xl h-12 w-12 flex items-center justify-center'
+                    className='p-2 bg-surface rounded-xl h-12 w-12 flex items-center justify-center'
                   >
                     <MaterialCommunityIcons
                       name='cellphone-lock'
                       size={24}
-                      color='white'
+                      color={Colors.foreground}
                     />
                   </TouchableOpacity>
                 </View>
@@ -618,7 +618,7 @@ export const Login: React.FC = () => {
                 source={require("@/assets/images/icon-ios-plain.png")}
               />
               <Text className='text-3xl font-bold'>Streamyfin</Text>
-              <Text className='text-neutral-500'>
+              <Text className='text-foreground-disabled'>
                 {t("server.enter_url_to_jellyfin_server")}
               </Text>
               <Input
@@ -656,7 +656,7 @@ export const Login: React.FC = () => {
                   {t("custom_headers.advanced_title")}
                 </Text>
                 <View className='flex flex-row items-center'>
-                  <Text className='text-xs text-neutral-400 mr-1'>
+                  <Text className='text-xs text-foreground-muted mr-1'>
                     {usableHeaders.length > 0
                       ? t("custom_headers.header_count", {
                           count: usableHeaders.length,

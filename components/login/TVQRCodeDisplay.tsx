@@ -9,6 +9,7 @@ import {
 import QRCode from "react-native-qrcode-svg";
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv/TVButton";
+import { Colors } from "@/constants/Colors";
 import { QUICK_CONNECT_CODE_LIFETIME_MS } from "@/constants/QuickConnect";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
@@ -50,7 +51,7 @@ const CardButton: React.FC<{ onPress: () => void; label: string }> = ({
           fontWeight: "600",
           // The default TV button turns white when focused, and this
           // one is focused from the start.
-          color: "#000000",
+          color: Colors.black,
         }}
       >
         {label}
@@ -76,7 +77,7 @@ const QRPanel: React.FC<{
         style={{
           padding: cardPadding,
           borderRadius: scaleSize(12),
-          backgroundColor: "#FFFFFF",
+          backgroundColor: Colors.white,
         }}
       >
         {qrPending ? (
@@ -90,7 +91,7 @@ const QRPanel: React.FC<{
           >
             <ActivityIndicator
               testID='quick-connect-qr-loading'
-              color='#000000'
+              color={Colors.black}
               size='large'
             />
           </View>
@@ -98,8 +99,8 @@ const QRPanel: React.FC<{
           <QRCode
             value={qrData}
             size={qrSize}
-            color='#000000'
-            backgroundColor='#FFFFFF'
+            color={Colors.black}
+            backgroundColor={Colors.white}
           />
         )}
       </View>
@@ -108,7 +109,7 @@ const QRPanel: React.FC<{
         style={{
           fontSize: typography.heading,
           fontWeight: "bold",
-          color: "#FFFFFF",
+          color: Colors.foreground,
           letterSpacing: scaleSize(8),
           marginTop: scaleSize(16),
         }}
@@ -218,14 +219,14 @@ export const TVQRCodeDisplay: React.FC<TVQRCodeDisplayProps> = ({
             paddingVertical: sectionPadding,
             paddingHorizontal: cardPadding,
             borderRadius: scaleSize(16),
-            backgroundColor: "rgba(255, 255, 255, 0.05)",
+            backgroundColor: Colors.white05,
           }}
         >
           <Text
             style={{
               fontSize: typography.heading,
               fontWeight: "bold",
-              color: "#FFFFFF",
+              color: Colors.foreground,
               marginBottom: scaleSize(8),
             }}
           >
