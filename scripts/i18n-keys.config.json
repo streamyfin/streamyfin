@@ -22,7 +22,7 @@
     "build",
     "translations"
   ],
-  "_ignoreUnusedNote": "Keys present in en.json but referenced by no t() call — allow-listed so the unused-key cleanup keeps them. Two kinds: (1) ORPHANS of features that already exist but render hardcoded strings or use other keys — watchlists.* (add/remove, handled by WatchlistSheet via hooks), pin.* (confirm step of the existing PIN setup flow), player.* (in-player subtitle search, swipe-down hint, stop-playback confirm); these should be wired to the live UI or removed in a follow-up i18n pass, not assumed to be future work. (2) GENUINELY PLANNED, tracked by issues: home.settings.other.show_large_home_carousel (#1702 media-bar), home.settings.logs.delete_all_logs (#1703 iOS logs fix), home.suggested_episodes (#1704).",
+  "_ignoreUnusedNote": "Keys present in en.json but referenced by no t() call — allow-listed so the unused-key cleanup keeps them. Two kinds: (1) ORPHANS of features that already exist but render hardcoded strings or use other keys — watchlists.* (add/remove, handled by WatchlistSheet via hooks), pin.* (confirm step of the existing PIN setup flow), player.* (in-player subtitle search, swipe-down hint, stop-playback confirm); these should be wired to the live UI or removed in a follow-up i18n pass, not assumed to be future work. (2) GENUINELY PLANNED, tracked by issues: home.settings.other.show_large_home_carousel (#1702 media-bar), home.suggested_episodes (#1704).",
   "ignoreUnused": [
     "watchlists.add_to_watchlist",
     "watchlists.remove_from_watchlist",
@@ -39,10 +39,11 @@
     "player.stopPlayingTitle",
     "player.stopPlayingConfirm",
     "home.settings.other.show_large_home_carousel",
-    "home.settings.logs.delete_all_logs",
     "home.suggested_episodes",
     "home.settings.music.lookahead_songs_one",
     "home.settings.music.lookahead_songs_other",
+    "home.settings.search.results_one",
+    "home.settings.search.results_other",
     "watchlists.item_count_one",
     "watchlists.item_count_other",
     "custom_headers.header_count_one",
@@ -62,6 +63,14 @@
     "seerr.quota.season_limit_total_one",
     "seerr.quota.season_limit_total_other",
     "seerr.request_card_seasons_one",
-    "seerr.request_card_seasons_other"
+    "seerr.request_card_seasons_other",
+    "audiobooks.book_count_one",
+    "audiobooks.book_count_other",
+    "audiobooks.chapter_count_one",
+    "audiobooks.chapter_count_other",
+    "audiobooks.sleep.minutes_one",
+    "audiobooks.sleep.minutes_other",
+    "audiobooks.settings.seconds_one",
+    "audiobooks.settings.seconds_other"
   ]
 }

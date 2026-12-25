@@ -386,7 +386,8 @@ describe("refreshing the plugin settings", () => {
   });
 
   // The default store outlives the test: hand it back the way it was found.
-  afterEach(() => {
+  afterEach(async () => {
+    await cleanup();
     store.set(apiAtom, null);
     store.set(pluginSettingsAtom, undefined);
   });
@@ -461,6 +462,19 @@ describe("refreshing the plugin settings", () => {
       expect(mockLogAndCaptureError).not.toHaveBeenCalled();
     },
   );
+
+  test("keeps the atom reference only while the plugin settings are unchanged", async () => {
+    const before = store.get(pluginSettingsAtom);
+    await refreshAgainst(async () => ({
+      showCustomMenuLinks: { locked: true, value: true },
+    }));
+    expect(store.get(pluginSettingsAtom)).toBe(before);
+
+    const changed = { showCustomMenuLinks: { locked: true, value: false } };
+    await refreshAgainst(async () => changed);
+    expect(store.get(pluginSettingsAtom)).not.toBe(before);
+    expect(store.get(pluginSettingsAtom)).toEqual(changed);
+  });
 
   test("forgets what is stored when the server has no plugin", async () => {
     await refreshAgainst(async () => undefined);
@@ -785,6 +799,72 @@ describe("loading the settings", () => {
     });
     expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({});
   });
+
+  // Five settings nothing in the app read. Every earlier build wrote their
+  // defaults to storage, so they must leave it, and never come back.
+  test("drops the five settings nothing reads and keeps the rest", async () => {
+    const unread = [
+      "downloadQuality",
+      "deviceProfile",
+      "mediaListCollectionIds",
+      "showHomeTitles",
+      "usePopularPlugin",
+    ];
+    const unreadIn = (settings: object) =>
+      Object.keys(settings).filter((key) => unread.includes(key));
+    const stored = () => JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+    storage.set(
+      SETTINGS_KEY,
+      JSON.stringify({
+        downloadQuality: { label: "Original quality", value: "original" },
+        deviceProfile: "Expo",
+        mediaListCollectionIds: [],
+        showHomeTitles: true,
+        usePopularPlugin: true,
+        forwardSkipTime: 15,
+      }),
+    );
+
+    const { result } = await renderHook(() => useSettings());
+
+    expect(unreadIn(result.current.settings)).toEqual([]);
+    expect(result.current.settings.forwardSkipTime).toBe(15);
+    expect(stored()).toEqual({ forwardSkipTime: 15 });
+
+    await act(async () =>
+      result.current.updateSettings({ forwardSkipTime: 20 }),
+    );
+
+    expect(stored().forwardSkipTime).toBe(20);
+    expect(unreadIn(stored())).toEqual([]);
+  });
+
+  // A develop build seeded the plugin's remote quality with its values unchecked: one that is not a key stayed in the
+  // settings and threw on the quality page (review of #2580).
+  test("keeps only the keys of a stored remote quality", async () => {
+    storage.set(
+      SETTINGS_KEY,
+      JSON.stringify({
+        remotePlaybackQuality: {
+          byKind: { cast: { key: "8 Mb/s" } },
+          byTarget: { "device-a": "4 Mb/s", "device-b": 8 },
+          known: [{ id: "device-a", name: "Living room", kind: "cast" }],
+        },
+      }),
+    );
+
+    await renderHook(() => useSettings());
+
+    const expected = {
+      byKind: {},
+      byTarget: { "device-a": "4 Mb/s" },
+      known: [{ id: "device-a", name: "Living room", kind: "cast" }],
+    };
+    expect(store.get(settingsAtom)?.remotePlaybackQuality).toEqual(expected);
+    expect(
+      JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}").remotePlaybackQuality,
+    ).toEqual(expected);
+  });
 });
 
 describe("the stop playback confirmation", () => {
@@ -792,6 +872,12 @@ describe("the stop playback confirmation", () => {
     // Jellyfin's Android TV app, Wholphin, Swiftfin and Plex all leave
     // playback on Back without asking.
     expect(defaultValues.confirmBeforeStoppingPlayback).toBe(false);
+  });
+});
+
+describe("the Cast receiver channel", () => {
+  test("is no choice until the user makes one: the build decides", () => {
+    expect(defaultValues.castReceiverChannel).toBeNull();
   });
 });
 
@@ -876,6 +962,27 @@ describe("the default quality", () => {
   });
 });
 
+describe("never transcoding at Max", () => {
+  const store = getDefaultStore();
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+
+  test("is off until it is turned on", () => {
+    expect(defaultValues.neverTranscodeAtMax).toBe(false);
+  });
+
+  test.each([true, false])("is %s when the admin locks it so", (value) => {
+    store.set(settingsAtom, { neverTranscodeAtMax: !value });
+    store.set(pluginSettingsAtom, {
+      neverTranscodeAtMax: { locked: true, value },
+    } as unknown as PluginLockableSettings);
+
+    expect(store.get(effectiveSettingsAtom).neverTranscodeAtMax).toBe(value);
+  });
+});
+
 describe("a setting the admin locked meanwhile", () => {
   const store = getDefaultStore();
   afterEach(() => store.set(pluginSettingsAtom, undefined));
@@ -948,6 +1055,17 @@ describe("a remote quality the admin locked", () => {
       "wrong-typed subfields",
       { byKind: ["cast"], byTarget: "4 Mb/s", known: { cast: "4 Mb/s" } },
       { byKind: {}, byTarget: {}, known: [] },
+    ],
+    // The settings page shows a quality it does not offer by its key: a value
+    // that is not a string reached a <Text> as its child and threw.
+    [
+      "entries of byKind and byTarget",
+      {
+        byKind: { cast: { key: "8 Mb/s", value: 8_000_000 } },
+        byTarget: { "device-a": "4 Mb/s", "device-b": 4_000_000 },
+        known: [],
+      },
+      { byKind: {}, byTarget: { "device-a": "4 Mb/s" }, known: [] },
     ],
     // The settings page reads every entry's id and shows its name: one null, or
     // a name React cannot render, hid the whole section.

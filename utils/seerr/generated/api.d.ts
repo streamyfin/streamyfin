@@ -1,4 +1,4 @@
-// Generated from seerr-team/seerr@v3.4.1, sha256 9c2acc0d508a1a9d6cef0c78db0923879ce50ca78a528e3d8f9e5eb26bb8a4f5.
+// Generated from seerr-team/seerr@v3.5.2, sha256 12a8cbd41d83be4a08a5d1c2fcc320899750daf6698d6aa4762e20e8c8d49b8f.
 // Run `bun run seerr:types` rather than editing this file.
 export interface paths {
     "/status": {
@@ -349,12 +349,7 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    /** @description Syncs the current libraries with the current Jellyfin server */
-                    sync?: string | null;
-                    /** @description Comma separated list of libraries to enable. Any libraries not passed will be disabled! */
-                    enable?: string | null;
-                };
+                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -374,6 +369,121 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/jellyfin/library/{libraryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update a single Jellyfin library
+         * @description Updates a single Jellyfin library with the provided values.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    libraryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @example true */
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Jellyfin library returned */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JellyfinLibrary"];
+                    };
+                };
+                /** @description Invalid request body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Library does not exist */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/jellyfin/library/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Jellyfin libraries
+         * @description Syncs the current libraries with the current Jellyfin server. Enabled flags are preserved.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Jellyfin libraries returned */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JellyfinLibrary"][];
+                    };
+                };
+                /** @description No libraries found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Automatic library grouping is not supported */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -592,12 +702,7 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    /** @description Syncs the current libraries with the current Plex server */
-                    sync?: string | null;
-                    /** @description Comma separated list of libraries to enable. Any libraries not passed will be disabled! */
-                    enable?: string | null;
-                };
+                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -617,6 +722,107 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/plex/library/{libraryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update a single Plex library
+         * @description Updates a single Plex library with the provided values.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    libraryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @example true */
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Plex library returned */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlexLibrary"];
+                    };
+                };
+                /** @description Invalid request body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Library does not exist */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/plex/library/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Plex libraries
+         * @description Syncs the current libraries with the current Plex server. Enabled flags are preserved.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Plex libraries returned */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlexLibrary"][];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -4815,12 +5021,12 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["Watchlist"];
+                    "application/json": components["schemas"]["WatchlistRequest"];
                 };
             };
             responses: {
                 /** @description Watchlist data returned */
-                200: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6743,6 +6949,13 @@ export interface paths {
                         "application/json": components["schemas"]["MediaRequest"];
                     };
                 };
+                /** @description Only pending requests can be modified */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -6815,6 +7028,13 @@ export interface paths {
                         "application/json": components["schemas"]["MediaRequest"];
                     };
                 };
+                /** @description Only failed requests can be retried */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -6860,6 +7080,20 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["MediaRequest"];
                     };
+                };
+                /** @description Status must be approve or decline */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Only pending requests can be approved or declined */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -9080,6 +9314,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/overrideRule/advancedRequest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Advanced override rule request
+         * @description Processes an advanced override rule request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        mediaType: string;
+                        /** @example 1 */
+                        tmdbId: number;
+                        /** @example false */
+                        is4k?: boolean;
+                        requestId?: number | null;
+                        requestUser?: number | null;
+                        tags?: number[] | null;
+                        serviceId?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Advanced override rule request processed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            rootFolder?: string | null;
+                            profileId?: number | null;
+                            tags?: number[] | null;
+                        };
+                    };
+                };
+                /** @description User does not have permission to modify the request user */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description User, media or request not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unable to evaluate override rules */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -9091,6 +9403,14 @@ export interface components {
             media?: components["schemas"]["MediaInfo"];
             /** @example 1 */
             userId?: number;
+        };
+        WatchlistRequest: {
+            /** @example 1 */
+            tmdbId: number;
+            /** @enum {string} */
+            mediaType: "movie" | "tv";
+            ratingKey?: string;
+            title?: string;
         };
         Watchlist: {
             /** @example 1 */
@@ -9202,6 +9522,8 @@ export interface components {
             applicationUrl?: string;
             /** @example false */
             hideAvailable?: boolean;
+            /** @example false */
+            hideRequested?: boolean;
             /** @example false */
             partialRequestsEnabled?: boolean;
             /** @example true */
@@ -9903,6 +10225,7 @@ export interface components {
             options?: {
                 url?: string;
                 topic?: string;
+                tags?: string;
                 authMethodUsernamePassword?: boolean;
                 username?: string;
                 password?: string;

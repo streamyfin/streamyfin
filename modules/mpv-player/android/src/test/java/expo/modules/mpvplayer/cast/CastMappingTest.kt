@@ -127,4 +127,15 @@ class CastMappingTest {
         assertNotNull(lost)
         assertTrue(lost!!.endsWith("(2155)"))
     }
+
+    // A status request the receiver did not answer, or answered on the client a resume replaced, says nothing about
+    // its media: JS stopped the TV when that came back as null (no media), with nothing played on the phone.
+    @Test
+    fun onlyAnAnswerFromTheCurrentClientSaysThereIsNoMedia() {
+        assertNull(CastMapping.requestedStatus(null, answered = true))
+        assertEquals(mapOf("fresh" to false), CastMapping.requestedStatus(null, answered = false))
+        val held = mapOf<String, Any?>("playerState" to "playing")
+        assertEquals(held + ("fresh" to true), CastMapping.requestedStatus(held, answered = true))
+        assertEquals(held + ("fresh" to false), CastMapping.requestedStatus(held, answered = false))
+    }
 }

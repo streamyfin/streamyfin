@@ -93,21 +93,23 @@ describe("native-tests.yml", () => {
   });
 
   // The standalone Swift checks (scripts/ios/test-*.sh) need swiftc, so only
-  // a macOS runner can run them: the one every build-ios-* job in
+  // a macOS runner can run them: the one every macOS build-ios-* job in
   // build-apps.yml uses, so a runner bump there fails here until the checks
-  // follow. The runner script picks up every check, a new one included.
+  // follow. The phone signing job runs on Linux because it compiles nothing;
+  // the macOS runners that remain are the ones compiling iOS and tvOS. The
+  // runner script picks up every check, a new one included.
   test("runs every standalone Swift check on the iOS build runner", () => {
     const workflow = withoutComments(readWorkflow("native-tests.yml"));
     const builds = withoutComments(readWorkflow("build-apps.yml"));
     const iosBuildRunners = [
       ...new Set(
-        [...builds.matchAll(/^ {2}(build-ios-[\w-]+):\s*$/gm)].map((match) =>
-          runnerOf(builds, match[1]),
-        ),
+        [...builds.matchAll(/^ {2}(build-ios-[\w-]+):\s*$/gm)]
+          .map((match) => runnerOf(builds, match[1]))
+          .filter((runner) => runner && !runner.startsWith("ubuntu")),
       ),
     ];
-    // One runner for every iOS and tvOS build; more than one means they
-    // drifted apart.
+    // One macOS runner for every iOS and tvOS build; more than one means
+    // they drifted apart, and none means the checks lost their build image.
     expect(iosBuildRunners).toHaveLength(1);
     expect(iosBuildRunners[0]).toBeDefined();
     expect(runnerOf(workflow, "ios-checks")).toBe(iosBuildRunners[0]);
@@ -312,12 +314,19 @@ describe("e2e-tier1-android.yml", () => {
 
     test("covers the screens the flows drive", () => {
       // The flows find their screens by test ids: a change to one of those
-      // screens would otherwise skip the flows that depend on it.
-      const flows = join(root, "e2e/suites/cast/flows");
-      const ids = readdirSync(flows)
-        .filter((name) => name.endsWith(".yml"))
-        .flatMap((name) => [
-          ...readFileSync(join(flows, name), "utf8").matchAll(/id: "([^"]+)"/g),
+      // screens would otherwise skip the flows that depend on it. The flows
+      // are the ones the emulator steps run, whatever suite they belong to.
+      const flows = [
+        ...new Set(
+          [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
+            (match) => match[1],
+          ),
+        ),
+      ];
+      expect(flows).not.toEqual([]);
+      const ids = flows
+        .flatMap((flow) => [
+          ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
         ])
         .map((match) => match[1]);
       // A non-empty list here names ids no screen has: a typo, or a test id
@@ -465,18 +474,93 @@ const runOf = (text: string, name: string, key: "run" | "script" = "run") => {
   return body.join("\n");
 };
 
+test("validates the signed iOS repack before the signed branch exits", () => {
+  const action = readFileSync(
+    join(root, ".github/actions/repack/action.yml"),
+    "utf8",
+  );
+  const script = runOf(
+    withoutComments(action),
+    "📦 Repack with this commit's JS",
+  );
+  const signed = script.match(
+    /if \[ "\$SIGNED" = "true" \]; then([\s\S]*?)\n\s*fi\b/,
+  )?.[1];
+  expect(signed?.trim().split(/\n\s*/)).toEqual([
+    expect.stringMatching(/^bun scripts\/ci\/repack-signed-ios\.ts /),
+    'bun scripts/ci/assert-signed-ios.ts "$OUTPUT" "$RUNNER_TEMP/signing"',
+    "exit 0",
+  ]);
+});
+
 // The two jobs that comment run on workflow_run, with a token that can write,
 // on an artifact the PR's own run made and could fill with anything, links
 // included. unzip writes every entry it is given, so each job lists the zip
 // first, stops on anything but the files it reads, and unpacks only those.
-describe.each([
-  [
-    "plugin-parity-comment.yml",
-    "📂 Unpack the report",
-    ["pr-number", "report.json"],
-  ],
-  ["perf-comment.yml", "📂 Unpack results", ["output.json", "pr-number"]],
-])("%s", (name, step, files) => {
+type UnpackShape = {
+  entries: string[];
+  files: string[];
+  skip?: string;
+};
+
+const permutations = (items: string[]): string[][] =>
+  items.length === 1
+    ? [items]
+    : items.flatMap((item, index) =>
+        permutations(items.filter((_, i) => i !== index)).map((rest) => [
+          item,
+          ...rest,
+        ]),
+      );
+
+const unpackCases: {
+  name: string;
+  step: string;
+  shapes: UnpackShape[];
+  invalid: [string, string[]][];
+}[] = [
+  {
+    name: "plugin-parity-comment.yml",
+    step: "📂 Unpack the report",
+    shapes: [
+      {
+        entries: ["pr-number", "report.json"],
+        files: ["pr-number", "report.json"],
+      },
+    ],
+    invalid: [
+      ["an extra entry", ["pr-number", "report.json", "node_modules/.bin/bun"]],
+      ["one of them missing", ["pr-number"]],
+      ["one of them twice", ["pr-number", "report.json", "pr-number"]],
+    ],
+  },
+  {
+    name: "perf-comment.yml",
+    step: "📂 Unpack results",
+    shapes: [
+      {
+        entries: ["control.json", "output.json", "pr-number"],
+        files: ["control.json", "output.json", "pr-number"],
+        skip: "false",
+      },
+      { entries: ["pr-number"], files: ["pr-number"], skip: "true" },
+    ],
+    invalid: [
+      [
+        "an extra entry",
+        ["control.json", "output.json", "pr-number", "node_modules/.bin/bun"],
+      ],
+      ["the legacy shape", ["output.json", "pr-number"]],
+      ["pr-number missing", ["control.json", "output.json"]],
+      [
+        "one file twice",
+        ["control.json", "output.json", "pr-number", "control.json"],
+      ],
+    ],
+  },
+];
+
+describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
   const script = runOf(readWorkflow(name), step);
 
   // The step as GitHub runs it, with unzip standing in: -Z1 lists the entries
@@ -497,39 +581,45 @@ describe.each([
           ...process.env,
           PATH: `${join(dir, "bin")}:${process.env.PATH}`,
           RUNNER_TEMP: dir,
+          GITHUB_OUTPUT: join(dir, "github-output"),
           ENTRIES: entries.join(" "),
           LOG: join(dir, "log"),
         },
       });
       const log = join(dir, "log");
+      const output = join(dir, "github-output");
       return {
         code: result.status,
         asked: existsSync(log) ? readFileSync(log, "utf8").trim() : "",
+        output: existsSync(output) ? readFileSync(output, "utf8") : "",
       };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
 
-  test("unpacks the two files it reads, flat, in whatever order the zip has them", () => {
-    const { code, asked } = unpack([...files].reverse());
+  test.each(shapes)(
+    "unpacks an accepted artifact shape, flat",
+    ({ entries, files, skip }) => {
+      const orders = entries.length === 1 ? [entries] : permutations(entries);
+      for (const order of orders) {
+        const { code, asked, output } = unpack(order);
 
-    expect(code).toBe(0);
-    expect(asked.split(/\s+/)).toEqual([
-      "-o",
-      "-j",
-      expect.stringMatching(/\.zip$/),
-      ...files,
-      "-d",
-      expect.any(String),
-    ]);
-  });
+        expect(code).toBe(0);
+        expect(asked.split(/\s+/)).toEqual([
+          "-o",
+          "-j",
+          expect.stringMatching(/\.zip$/),
+          ...files,
+          "-d",
+          expect.any(String),
+        ]);
+        expect(output).toBe(skip === undefined ? "" : `skip=${skip}\n`);
+      }
+    },
+  );
 
-  test.each([
-    ["an extra entry", [...files, "node_modules/.bin/bun"]],
-    ["one of them missing", files.slice(0, 1)],
-    ["one of them twice", [...files, files[0]]],
-  ])(
+  test.each(invalid)(
     "stops on an artifact with %s, before unpacking anything",
     (_, entries) => {
       const { code, asked } = unpack(entries);
@@ -543,15 +633,53 @@ describe.each([
 describe("perf.yml", () => {
   const workflow = withoutComments(readWorkflow("perf.yml"));
 
-  test("triggers on native modules, i18n initialization, and dependency patches", () => {
-    const paths = listUnder(readWorkflow("perf.yml"), "paths");
-    expect(paths).toEqual(
-      expect.arrayContaining([
-        "modules/**",
-        "i18n*",
-        "jest.perf.config.js",
-        "patches/**/*.patch",
-      ]),
+  test("gates measurement on performance-relevant changes or the perf label", () => {
+    const gate = runOf(
+      readWorkflow("perf.yml"),
+      "🚦 Check whether performance measurement is needed",
+    );
+    const list = gate.match(/pathspecs=\(\n([\s\S]*?)\n\s*\)/)?.[1];
+    expect(list).toBeDefined();
+    const pathspecs = (list ?? "")
+      .split("\n")
+      .map((line) => line.trim().replace(/^'(.*)'$/, "$1"))
+      .map((pathspec) => pathspec.replace(/^:\(glob\)/, ""));
+    expect(pathspecs).toEqual([
+      "app/**",
+      "components/**",
+      "hooks/**",
+      "providers/**",
+      "services/**",
+      "utils/**",
+      "constants/**",
+      "modules/**",
+      "i18n*",
+      "test-utils/**",
+      "**/*.perf-test.*",
+      "jest.config.js",
+      "jest.perf.config.js",
+      "babel.config.js",
+      "tsconfig*.json",
+      "scripts/reassure-*.ts",
+      "package.json",
+      "bun.lock",
+      "patches/**/*.patch",
+      ".github/workflows/perf*.yml",
+    ]);
+    expect(workflow).toContain(
+      "types: [opened, synchronize, reopened, labeled]",
+    );
+    expect(workflow).toContain(
+      "contains(github.event.pull_request.labels.*.name, 'perf')",
+    );
+  });
+
+  test("does not let another label cancel or start a perf measurement", () => {
+    expect(workflow).toContain(
+      "if: github.event.action != 'labeled' || github.event.label.name == 'perf'",
+    );
+    expect(workflow).toContain(
+      "github.event.action == 'labeled' && github.event.label.name != 'perf' && format('-{0}', github.run_id)",
     );
   });
 
@@ -562,8 +690,9 @@ describe("perf.yml", () => {
     expect(workflow).toContain("bun run perf:stability");
   });
 
-  test("uploads raw output.json and pr-number instead of pre-rendered markdown", () => {
+  test("uploads raw output.json, control.json and pr-number instead of pre-rendered markdown", () => {
     expect(workflow).toContain(".reassure/output.json");
+    expect(workflow).toContain(".reassure/control.json");
     expect(workflow).toContain(".reassure/pr-number");
     expect(workflow).not.toContain(".reassure/comment.md");
     expect(workflow).not.toContain("scripts/reassure-report.ts");
@@ -601,6 +730,20 @@ describe("perf-comment.yml contract", () => {
     expect(workflow).toContain("sparse-checkout: scripts/reassure-report.ts");
     expect(workflow).toContain("sparse-checkout-cone-mode: false");
     expect(workflow).toContain("persist-credentials: false");
+  });
+
+  test("skips checkout, rendering and commenting for a measurement-free artifact", () => {
+    const condition =
+      "if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'";
+    for (const name of [
+      "🛒 Checkout default branch",
+      "🍞 Setup Bun",
+      "✍️ Render the comment",
+      "🏷️ Adopt legacy performance comment",
+      "💬 Comment on the PR",
+    ]) {
+      expect(workflow).toContain(`- name: ${name}\n        ${condition}`);
+    }
   });
 
   test("renders success and failure comments with the head SHA and workflow run URL", () => {
@@ -643,6 +786,7 @@ describe("perf-comment.yml contract", () => {
       const notice = jest.fn();
       await runInNewContext(`(async () => {\n${script}\n})()`, {
         github: { rest: { pulls: { list, get } } },
+        process: { env: {} },
         context: {
           repo: { owner: "streamyfin", repo: "streamyfin" },
           payload: {
@@ -800,5 +944,114 @@ describe("linting.yml", () => {
         (command) => !CI_ONLY.includes(command) && !localGate.includes(command),
       ),
     ).toEqual([]);
+  });
+});
+
+const workflowFiles = readdirSync(join(root, ".github/workflows")).filter(
+  (name) => /\.ya?ml$/.test(name),
+);
+
+describe("every workflow", () => {
+  // GitHub blocks pull_request_target by default on public repositories since
+  // 2026-12-02. A blocked run ends in startup_failure before any job starts,
+  // so the workflow looks wired and does nothing: the merge conflict labeler
+  // lost its pull request trigger that way.
+  test("starts on no event GitHub blocks by default", () => {
+    expect(
+      workflowFiles.filter((name) =>
+        /\bpull_request_target\b/.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("conflict.yml", () => {
+  /**
+   * Whether a push to a pull request into develop starts the workflow. A
+   * filter this cannot read counts as one that stops it.
+   */
+  const runsOnEveryPush = (workflow: string) => {
+    const trigger = workflow.match(
+      /^ {2}pull_request:\s*\n((?: {4}.*\n)*)/m,
+    )?.[1];
+    if (trigger === undefined) return false;
+    // The list under a key, inline or one item a line; undefined without it.
+    const listOf = (key: string) =>
+      trigger.match(new RegExp(`^ {4}${key}:(.*(?:\\n {4,}- .*)*)`, "m"))?.[1];
+    const [types, branches] = [listOf("types"), listOf("branches")];
+    return (
+      !/^ {4}(paths|paths-ignore|branches-ignore):/m.test(trigger) &&
+      // Without a list, the default types include synchronize.
+      (types === undefined || /\bsynchronize\b/.test(types)) &&
+      (branches === undefined || /\bdevelop\b/.test(branches))
+    );
+  };
+
+  // workflow_run names the workflow it follows by its display name, and a name
+  // no workflow answers to never fires: no error, no run. The label is only
+  // refreshed after a push if that workflow runs on every one of them.
+  test("follows a workflow that runs on every push to a pull request", () => {
+    const followed = (
+      withoutComments(readWorkflow("conflict.yml")).match(
+        /^ {2}workflow_run:\s*\n {4}workflows:\s*\[(.+)\]\s*$/m,
+      )?.[1] ?? ""
+    )
+      .split(",")
+      .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2"))
+      .filter(Boolean);
+    const onEveryPush = workflowFiles
+      .map((file) => withoutComments(readWorkflow(file)))
+      .filter(runsOnEveryPush)
+      .map((text) => text.match(/^name:\s*(.+?)\s*$/m)?.[1]);
+    expect(followed).not.toEqual([]);
+    expect(followed.filter((name) => !onEveryPush.includes(name))).toEqual([]);
+  });
+
+  const conflict = withoutComments(readWorkflow("conflict.yml"));
+
+  // Five labelers ran at once on 2026-12-22, each asleep on its runner. A run
+  // already going is left to finish: stopped between the label and the
+  // comment, it would never post the comment.
+  test("runs one at a time and lets the current run finish", () => {
+    expect(conflict).toMatch(/^concurrency:$/m);
+    expect(conflict).toMatch(/^ {2}cancel-in-progress: false$/m);
+  });
+
+  // A new run cancels the one waiting in its group. A run the job's `if` skips
+  // has a group of its own, so it never cancels one that had work to do.
+  test("keeps the runs it skips out of the shared group", () => {
+    const condition = conflict.match(/^ {4}if: \$\{\{ (.+) \}\}$/m)?.[1];
+    const group = conflict.match(/^ {2}group: \$\{\{ (.+) \}\}$/m)?.[1];
+    expect(condition).toBeDefined();
+    expect(group).toBeDefined();
+    const evaluate = (expression: string | undefined, event: object) =>
+      runInNewContext(expression ?? "", {
+        github: {
+          repository: "streamyfin/streamyfin",
+          run_id: 42,
+          event: {},
+          ...event,
+        },
+      });
+    const follows = (event: string) => ({
+      event_name: "workflow_run",
+      event: { workflow_run: { event } },
+    });
+    const push = { event_name: "push" };
+    expect(evaluate(condition, push)).toBe(true);
+    expect(evaluate(condition, follows("pull_request"))).toBe(true);
+    expect(evaluate(condition, follows("merge_group"))).toBe(false);
+
+    // The literal name: a group of `github.run_id` alone would also be equal on
+    // both events here, and never shared on GitHub.
+    const shared = "merge-conflict-labeler";
+    expect(evaluate(group, push)).toBe(shared);
+    expect(evaluate(group, follows("pull_request"))).toBe(shared);
+    expect(evaluate(group, follows("merge_group"))).toBe(42);
+  });
+
+  test("cannot hold its runner for long", () => {
+    const minutes = conflict.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1];
+    expect(Number(minutes)).toBeLessThanOrEqual(5);
   });
 });

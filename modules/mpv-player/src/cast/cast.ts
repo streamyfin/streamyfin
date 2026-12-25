@@ -89,8 +89,13 @@ export const setRemoteTargetVolume = (level: number): Promise<void> =>
 export const setRemoteTargetMuted = (muted: boolean): Promise<void> =>
   native()?.setTargetMuted(muted) ?? Promise.resolve();
 
-export const showExpandedControls = (): Promise<boolean> =>
-  native()?.showExpandedControls() ?? Promise.resolve(false);
+/**
+ * Takes the remote player request native kept while JS did not listen (the app started from the Cast
+ * notification): how long ago it was made, in ms, once, then null. The event and the mount both take it, so one
+ * opens the player.
+ */
+export const consumePendingRemotePlayerRequest = (): number | null =>
+  native()?.consumePendingRemotePlayerRequest() ?? null;
 
 /**
  * Opens the output sheet: this device, the Cast receivers, and AirPlay on iOS.
@@ -103,6 +108,13 @@ export const presentOutputPicker = (
 ): Promise<boolean> =>
   CastNative?.presentOutputPicker(options) ?? Promise.resolve(false);
 
+/**
+ * Closes the output sheet at once, letting go of its discovery: a player about to open over it (the music player
+ * after a queue moved from it) is presented from the screen under it. Nothing to do when it is not up.
+ */
+export const dismissOutputPicker = (): Promise<void> =>
+  CastNative?.dismissOutputPicker() ?? Promise.resolve();
+
 type EventName = keyof CastNativeEvents;
 type Listener<K extends EventName> = CastNativeEvents[K];
 
@@ -113,7 +125,11 @@ const listeners: { [K in EventName]: Set<Listener<K>> } = {
   onMediaStatusChanged: new Set(),
   onReceiverMessage: new Set(),
   onRemoteTargetChanged: new Set(),
+  onRemotePlaybackChanged: new Set(),
+  onRemotePlaybackFailed: new Set(),
   onOutputPickerAction: new Set(),
+  onRemotePlayerRequested: new Set(),
+  onReceiverStopping: new Set(),
 };
 const nativeSubscriptions: Partial<Record<EventName, CastSubscription>> = {};
 
@@ -154,6 +170,9 @@ const subscribe = <K extends EventName>(
   };
 };
 
+/** The shared subscription, for the module's other files (remotePlayback.ts). */
+export { subscribe as subscribeToCast };
+
 export const onCastStateChanged = (
   listener: (state: CastStateValue) => void,
 ): CastSubscription =>
@@ -181,6 +200,20 @@ export const onRemoteTargetChanged = (
   subscribe("onRemoteTargetChanged", (state) => listener(state));
 
 /**
+ * The output sheet's Stop stopped this receiver's media and waits for the server to have the receiver's own stop
+ * before it closes the receiver app: on the Google TV Streamer, closing it first drops that stop. The wait is
+ * bounded natively; reportReceiverStopped ends it sooner.
+ */
+export const onReceiverStopping = (
+  listener: (deviceId: string) => void,
+): CastSubscription =>
+  subscribe("onReceiverStopping", ({ deviceId }) => listener(deviceId));
+
+/** The server has the stop of that receiver: a Stop waiting for it closes the receiver app now. */
+export const reportReceiverStopped = (deviceId: string): Promise<void> =>
+  native()?.reportReceiverStopped(deviceId) ?? Promise.resolve();
+
+/**
  * What the sheet asked of the app: the remote (its connected panel), or this device's video while the receiver
  * plays (Continue here). The sheet has closed by then.
  */
@@ -188,6 +221,11 @@ export const onOutputPickerAction = (
   listener: (action: OutputPickerAction) => void,
 ): CastSubscription =>
   subscribe("onOutputPickerAction", ({ action }) => listener(action));
+
+/** The remote player asked from native: the Cast notification, the local player's Remote. */
+export const onRemotePlayerRequested = (
+  listener: () => void,
+): CastSubscription => subscribe("onRemotePlayerRequested", () => listener());
 
 /**
  * Opens a custom channel on the current session and hands every message the
@@ -253,8 +291,10 @@ export const castClientFor = (session: CastSessionInfo): CastClient => {
     sessionId: session.id,
     getMediaStatus: () =>
       own()?.getMediaStatus(session.id) ?? Promise.resolve(null),
+    // Another session by then: the one asked can no longer answer, which is not the receiver saying it has no media.
     requestMediaStatus: (timeoutMs) =>
-      own()?.requestMediaStatus(session.id, timeoutMs) ?? Promise.resolve(null),
+      own()?.requestMediaStatus(session.id, timeoutMs) ??
+      Promise.resolve({ fresh: false }),
     onMediaStatusUpdated: (listener) =>
       onCastMediaStatusChanged((status) => {
         if (own()) listener(status);

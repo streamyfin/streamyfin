@@ -1,7 +1,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import axios from "axios";
 import { Image } from "expo-image";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
 import { t } from "i18next";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +29,7 @@ import { PreviousServersList } from "@/components/PreviousServersList";
 import { CustomHeaderSheet } from "@/components/settings/CustomHeaderSheet";
 import { Colors } from "@/constants/Colors";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
+import { useLoginLink } from "@/hooks/useLoginLink";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import {
   apiAtom,
@@ -38,7 +39,9 @@ import {
 } from "@/providers/JellyfinProvider";
 import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
 import {
+  type CheckedServer,
   checkJellyfinServer,
+  HttpNotTriedError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
@@ -84,7 +87,6 @@ export const Login: React.FC = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const navigation = useNavigation();
-  const params = useLocalSearchParams();
   const {
     setServer,
     login,
@@ -98,22 +100,16 @@ export const Login: React.FC = () => {
   } = useJellyfin();
   const setPendingAccountSave = useSetAtom(pendingAccountSaveAtom);
 
-  const {
-    apiUrl: _apiUrl,
-    username: _username,
-    password: _password,
-  } = params as { apiUrl: string; username: string; password: string };
-
   const [loadingServerCheck, setLoadingServerCheck] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
-  const [serverURL, setServerURL] = useState<string>(_apiUrl || "");
+  const [serverURL, setServerURL] = useState<string>("");
   const [serverName, setServerName] = useState<string>("");
   const [credentials, setCredentials] = useState<{
     username: string;
     password: string;
   }>({
-    username: _username || "",
-    password: _password || "",
+    username: "",
+    password: "",
   });
 
   // Custom proxy auth headers entered before connecting. Passing `undefined`
@@ -125,12 +121,18 @@ export const Login: React.FC = () => {
   const usableHeaders = usableCustomHeaders(pendingHeaders);
   const connectHeaders = usableHeaders.length > 0 ? usableHeaders : undefined;
 
-  const { showModal, hideModal } = useGlobalModal();
+  const { showModal, hideModal, isVisible: sheetVisible } = useGlobalModal();
+  // A sheet opened before a link still writes its rows as it closes, once the
+  // link has cleared them.
+  const headerDraftRef = useRef(0);
   const openHeaderSheet = useCallback(() => {
+    const draft = headerDraftRef.current;
     showModal(
       <CustomHeaderSheet
         initialHeaders={pendingHeaders}
-        onChange={setPendingHeaders}
+        onChange={(headers) => {
+          if (draft === headerDraftRef.current) setPendingHeaders(headers);
+        }}
         onClose={hideModal}
       />,
     );
@@ -191,24 +193,28 @@ export const Login: React.FC = () => {
     }
   }, [user]);
 
-  // Handle URL params for server connection
-  useEffect(() => {
-    (async () => {
-      if (_apiUrl) {
-        await setServer({
-          address: _apiUrl,
-        });
-      }
-    })();
-  }, [_apiUrl]);
+  // Only the latest server choice counts: a check still running when the
+  // user picks another server, or goes back to change it, is dropped.
+  const connectAttemptRef = useRef(0);
+  const dropPendingConnect = () => {
+    connectAttemptRef.current++;
+    setLoadingServerCheck(false);
+  };
 
-  // Handle auto-login when api is ready and credentials are provided via URL params
+  // A user signed in, another way than the link, has the server they signed
+  // in to: a check finishing later would select another one without their
+  // token. The same once the screen is gone. Dropped as a sign-in starts too
+  // (see the sign-in handlers): one landing during it selects another server,
+  // and the provider then refuses the sign-in.
   useEffect(() => {
-    if (api?.basePath && _apiUrl && _username && _password) {
-      setCredentials({ username: _username, password: _password });
-      login(_username, _password);
-    }
-  }, [api?.basePath, _apiUrl, _username, _password]);
+    if (user) dropPendingConnect();
+  }, [user]);
+  useEffect(
+    () => () => {
+      connectAttemptRef.current++;
+    },
+    [],
+  );
 
   useEffect(() => {
     navigation.setOptions({
@@ -219,6 +225,7 @@ export const Login: React.FC = () => {
             placement='left'
             variant='text'
             onPress={() => {
+              dropPendingConnect();
               removeServer();
             }}
             style={{ flexDirection: "row", gap: 4 }}
@@ -248,6 +255,7 @@ export const Login: React.FC = () => {
     username: string,
     password: string,
   ): Promise<boolean> => {
+    dropPendingConnect();
     setLoading(true);
     try {
       await login(username, password, serverName);
@@ -271,6 +279,7 @@ export const Login: React.FC = () => {
     serverUrl: string,
     userId: string,
   ) => {
+    dropPendingConnect();
     await loginWithSavedCredential(serverUrl, userId);
   };
 
@@ -279,24 +288,40 @@ export const Login: React.FC = () => {
     username: string,
     password: string,
   ) => {
+    dropPendingConnect();
     await loginWithPassword(serverUrl, username, password);
   };
 
   const handleAddAccount = (server: SavedServer) => {
+    dropPendingConnect();
     setServer({ address: server.address });
     if (server.name) {
       setServerName(server.name);
     }
   };
 
+  /**
+   * Connects to the server at `url` once it answers. Resolves to the server
+   * it selected, or undefined when it did not answer or a later choice took
+   * its place.
+   */
   const handleConnect = useCallback(
-    async (url: string, headers?: CustomHeader[]) => {
+    async (
+      url: string,
+      headers?: CustomHeader[],
+      typedFirst?: boolean,
+    ): Promise<CheckedServer | undefined> => {
+      const attempt = ++connectAttemptRef.current;
+      const isCurrent = () => attempt === connectAttemptRef.current;
       setLoadingServerCheck(true);
       try {
         const result = await checkJellyfinServer(
           url.trim().replace(/\/$/, ""),
           headers,
+          undefined,
+          { isWanted: isCurrent, typedFirst },
         );
+        if (!isCurrent()) return;
         if (!result) {
           Alert.alert(
             t("login.connection_failed"),
@@ -306,19 +331,45 @@ export const Login: React.FC = () => {
         }
         setServerName(result.name);
         await setServer({ address: result.url });
+        // A later choice may have been made meanwhile.
+        return isCurrent() ? result : undefined;
       } catch (e) {
+        if (!isCurrent()) return;
         if (e instanceof ServerTooOldError) {
           Alert.alert(
             t("login.too_old_server_text"),
             t("login.too_old_server_description"),
           );
+        } else if (e instanceof HttpNotTriedError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.https_answered_http_not_tried"),
+          );
         }
       } finally {
-        setLoadingServerCheck(false);
+        if (isCurrent()) setLoadingServerCheck(false);
       }
     },
     [setServer],
   );
+
+  // A login link connects as the Connect button does. The server selected
+  // before it is left first: its sign-in form would hide the check's progress,
+  // and take what the user types for the link's server. The address and the
+  // credentials go in their fields, to correct when nothing answers.
+  useLoginLink({
+    connect: ({ server, username, password }) => {
+      removeServer();
+      setServerURL(server);
+      // Typed for the address the link replaces.
+      headerDraftRef.current++;
+      setPendingHeaders([]);
+      if (sheetVisible) hideModal();
+      setCredentials({ username: username ?? "", password: password ?? "" });
+      return handleConnect(server, undefined, true);
+    },
+    signIn: performLogin,
+  });
 
   // One start at a time, and only the latest counts, as on TV: closing the
   // sheet while a new code is on its way leaves that start behind.
@@ -531,6 +582,7 @@ export const Login: React.FC = () => {
                 {WebBrowser && (
                   <TouchableOpacity
                     onPress={() => handleQuickConnect("browser")}
+                    testID='login-browser'
                     className='flex flex-row items-center justify-center py-3 mr-14'
                     activeOpacity={0.7}
                   >

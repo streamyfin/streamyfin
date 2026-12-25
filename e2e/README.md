@@ -10,7 +10,7 @@ server log, the session the server records, the receiver on the TV.
 | --- | --- |
 | `bench/` | Shared tooling: configuration, Jellyfin client, sessions observer, device inventory, Cast sender, Maestro runner, reports |
 | `fixtures/` | Shared test data: receiver protocol vectors (replayed by Jest and the Python sender, later by JUnit and XCTest), media cases for the playback matrix |
-| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`), each with its own README |
+| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`, `login`), each with its own README |
 | `reports/` | Local run output, ignored by git |
 
 ## Tiers
@@ -31,12 +31,22 @@ server log, the session the server records, the receiver on the TV.
   data. In CI on pull requests that touch cast code, the bench (`e2e/**`) or a screen the
   flows find by test id, and on demand (`.github/workflows/e2e-tier1-android.yml`): the smoke
   flow, then the output sheet on the fake receivers, signed in to a throwaway server
-  (`e2e/suites/cast/README.md`). For local browsing flows, seed the optional throwaway catalog
+  (`e2e/suites/cast/README.md`), then the login through the server's web page
+  (`e2e/suites/login/README.md`). For local browsing flows, seed the optional throwaway catalog
   with `bun run e2e:seed` after the SyncPlay server setup (see `suites/syncplay/README.md`), pass
   `--syncplay` to the bench to hand the flow its sign-in, and remove it with `bun run e2e:down`.
+  On iOS under Xcode 27.2, Maestro 2.8.0's driver takes over 30 minutes to come up: the runner
+  plays six internal tests before the one that serves Maestro, and each waits 300 s for the
+  crash reporter, past the startup timeout. Start the runner yourself, from the driver packed in
+  `~/.maestro/lib/maestro-ios-driver.jar` under `driver-iPhoneSimulator/` (the two apps are
+  zipped there) with `SwipeRouteHandlerV2ClassificationTests` added to the `SkipTestIdentifiers`
+  of its `.xctestrun`:
+  `TEST_RUNNER_PORT=22087 xcodebuild test-without-building -xctestrun <file> -destination id=<udid>`.
+  Then run Maestro itself, as the bench runner does not pass the port:
+  `USE_XCODE_TEST_RUNNER=1 maestro --device <udid> test --driver-host-port 22087 <flow>`.
 - **Tier 2, real devices.** Driven from a developer machine against the test server:
   Chromecast, Google TV, Apple TV, phones and tablets. The Python sender talks to the
-  Jellyfin receiver directly, so the receiver and the server can be tested without the
+  Streamyfin receiver directly, so the receiver and the server can be tested without the
   app, and the sessions observer reads what the server recorded.
 
 ## Maestro flows
@@ -54,9 +64,14 @@ Do not rename or remove a `testID` used by a flow without updating that flow in 
 Tier 1 has no Chromecast, so a build can ask for two fake receivers in place of the Cast SDK's:
 "Bench TV" and "Bench Speaker". They list on discovery, connect 600 ms after a request and end
 300 ms after a disconnection (`RemoteTargetConstants`), and a switch ends one session before
-the next starts. Only the target the module publishes (`getRemoteTarget`, `connectToDevice`,
-`onRemoteTargetChanged`) and the output sheet, which reads it, go through them: no media
-plays, so the sheet's end action reads Disconnect.
+the next starts. The target the module publishes (`getRemoteTarget`, `connectToDevice`,
+`onRemoteTargetChanged`) and the output sheet, which reads it, go through them, and a connected
+one drives a fake TV (`FakeRemoteEngine`) in place of the Cast engine. The Cast SDK has no
+session for a fake receiver and sees no media: the sheet's end action reads Disconnect and
+offers no Remote, and Play does not reach the fake TV, since the remote player's play waits
+for the Cast session of the TV and says "The connection failed" without one. The remote player
+on the fake TV is proven by the unit tests (`openRemotePlayer.test.ts`, `FakeRemoteEngineTest`
+and its Swift twin), not by a flow (`.claude/learned-facts/fake-cast-receivers-have-no-sdk-media.md`).
 
 - **Android**: `./gradlew … -PstreamyfinFakeCastDevices=true`, or the variable as a prefix of
   one command, for example
@@ -76,6 +91,74 @@ phase `Refuse fake Cast receivers in an archive`: tier 1 runs on simulators, whi
 starts. In a debug build, the remote target probe (`e2e/suites/cast/README.md`) shows which
 receivers it has: `--es device "'Bench TV'"` connects in a fake build, and ends with
 `failed: no device named "Bench TV"` in any other.
+
+## Audio engine probe
+
+Debug builds carry a probe for the audio engine of the native module (`modules/mpv-player`, the
+`StreamyfinAudio` module), so what mpv does between two tracks is read from the device log rather
+than inferred. It needs no sign-in in the app: it takes two stream URLs and one header, runs a
+fixed script on an engine of its own, and logs what the engine did. Nothing it logs carries a URL
+or a header.
+
+The script: track 1 loads paused, then plays from 20 s before its end with track 2 set as next;
+after the advance, `pause` (5 s), `play` (8 s), `seek-30` (12 s), `seek-end-5s` (16 s); after the
+end, `play-after-end` (2 s, from the start), then `stop` once `playSeconds` have played (6 s
+unless given), and `done`. The whole run plays at `rate` (1 unless given), which the first
+load of a fresh engine sets: at 1.5, the positions move 1.5 s per second from the first line.
+Give a track 2 of a minute or more: the script seeks it to 30 s twelve seconds after the advance,
+and a shorter track ends before its steps run, logging `done` with seeks left unplayed.
+
+The URLs are the server's static streams, `<server>/Audio/<item id>/stream?static=true`, and the
+header carries a token of a bench account (`X-Emby-Token: <token>`). Sign that account out after
+the run: the token is what the probe streams with.
+
+**Android.** Bring the app to the foreground first: from the background, Android refuses the
+engine its playback service and the audio focus, and the probe pauses at once
+(`Audio focus refused — pausing`). Then clear the log, arm the probe, read the log:
+
+```sh
+adb shell monkey -p com.fredrikburmester.streamyfin -c android.intent.category.LAUNCHER 1
+```
+
+
+```sh
+adb logcat -c
+adb shell am broadcast -n com.fredrikburmester.streamyfin/expo.modules.mpvplayer.audio.AudioEngineProbeReceiver -a expo.modules.mpvplayer.AUDIO_ENGINE_PROBE --es url1 "'<url 1>'" --es url2 "'<url 2>'" --es header "'X-Emby-Token: <token>'"
+adb logcat -v time -s AudioEngineProbe:I AudioEngine:I
+```
+
+Each option goes at the end of the broadcast: `--es playSeconds 600`, `--es rate 1.5`,
+`--es mpvLog on`. The broadcast needs the `DUMP` permission, which `adb shell` has. By default the probe leaves
+mpv's log as the app has it (none reaches logcat) and logs `aoReinit=unknown`; that is the run to
+read logcat for headers, and `adb logcat -d | grep -c http-header-fields` must give 0.
+`mpvLog on` raises mpv's log to info to see an audio output reopen (`aoReinit=yes|no`); libmpv
+then prints mpv's info lines to logcat, the stream URL among them (never a header), so use it
+against a test server only. One run at a time: a broadcast
+during a run logs `already running`, and a run that stalls keeps the probe until
+`adb shell am force-stop com.fredrikburmester.streamyfin`.
+
+**iOS.** Pass the URLs and the header as launch arguments, on a simulator with
+`xcrun simctl launch --console-pty --terminate-running-process <simulator> com.fredrikburmester.streamyfin
+-AudioEngineProbe YES -AudioEngineProbeUrl1 '<url 1>' -AudioEngineProbeUrl2 '<url 2>'
+-AudioEngineProbeHeader 'X-Emby-Token: <token>'`, and read the `[AudioEngineProbe]` lines on the
+console. The URLs stay in quotes: a `?` or a `&` in them is the shell's otherwise. Each option goes
+at the end: `-AudioEngineProbePlaySeconds 600`, `-AudioEngineProbeRate 1.5`. The module, and the probe with it, starts with the
+app's JavaScript, so a debug build needs Metro running: without it the development client
+stays on its server list and nothing is logged. tvOS builds have no probe: the engine is not
+exposed there.
+
+The log then reads:
+
+- `armed, playSeconds=<s> rate=<rate>`, then `state loading 0.0` and `state paused 0.0` for track 1, and
+  `step start-20s`.
+- `state playing <s>` every second while it plays, `seeked <s> cause=app` after each seek.
+- `advanced gapMs=<n> aoReinit=<yes|no>` once track 2 plays: the wall time between the last
+  position of track 1 and the first of track 2, less the audio both say was played. Under 100 ms
+  with `aoReinit=no` is a gapless advance (Android says `unknown` without `mpvLog on`); `aoReinit=yes` means mpv reopened the audio output
+  between the tracks (its `AO:` line is logged as `mpv[<module>] AO: …`).
+- One `ended <s>` at the end of track 2, then `state playing` from 0 after `play-after-end`.
+- `cpu <percent>` every 10 s: the process's CPU time over that wall time.
+- `done` after the stop.
 
 ## Configuration
 
@@ -118,8 +201,9 @@ Each bench client signs in with its own device id and signs out when it is done,
 never log each other out and leave no device behind on the server. The one exception is the
 token the sender hands a receiver: the receiver keeps using it for its progress reports and
 its stream, so it is kept in `e2e/bench/receiver-tokens.local.json` (ignored by git and Biome)
-per server, profile and target, reused by the next command to that receiver, and revoked by
-`stop` or by a later run that finds the receiver idle. Idle means the receiver answered so: a
+per server, profile and target with the receiver app it was handed to, reused by the next
+command to that receiver, and revoked by `stop`, by a later run that finds the receiver idle,
+or once that app no longer runs on the device. Idle means the receiver answered so: a
 status request left unanswered keeps the token, and a `stop` the receiver does not obey within
 10 s exits with 1. A token whose sign-out fails waits in the same file, as an orphan, for the
 next run to retry it. One run at a time drives a receiver: a second one, the matrix
@@ -129,7 +213,10 @@ later command states it again, since the receiver applies the cap of each messag
 after it. A later command given `--max-bitrate` changes it for the rest of the session. A
 session whose cap is unknown, one the bench did not start or one kept with no cap on record,
 needs `--max-bitrate` on every command but `stop` and `status`. Only `play-now` starts the
-receiver; the other actions leave whatever the TV shows alone.
+receiver; the other actions leave whatever the TV shows alone. Both tools drive the Streamyfin
+stable receiver (`RECEIVER_APP_ID` in `bench/sender.py`) unless `--app-id` names another Cast
+receiver app, eight hexadecimal digits given before the sender's action: a receiver build under
+test, on a device registered for it.
 
 ## Where results go
 

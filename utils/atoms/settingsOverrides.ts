@@ -38,9 +38,14 @@ export const SENSITIVE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set([
  * Nor the secrets: the settings belong to the device, so a seeded key stayed
  * for every account signed in after the one it was served to. They apply at
  * read time instead, while the plugin serves them to whoever is signed in.
+ *
+ * Nor the remote quality: it also holds the receivers this device met and
+ * their own qualities, which a seed written over it dropped. It applies only
+ * when the admin locks it.
  */
 const NEVER_SEED_KEYS: ReadonlySet<keyof Settings> = new Set([
   "sentryEnabled",
+  "remotePlaybackQuality",
   ...SENSITIVE_SETTING_KEYS,
 ]);
 
@@ -160,6 +165,28 @@ export const pluginRefreshOverlay = (
     overlay: pending,
     applied: { ...applied, ...pending },
   };
+};
+
+/**
+ * The applied-defaults record once these settings are back to their reference:
+ * the defaults the server gives now count as applied, and any other is
+ * forgotten, so one the admin sets later applies as on a new install. Without
+ * the first half, the next refresh would seed over what the user picks since.
+ */
+export const appliedAfterReset = (
+  keys: readonly (keyof Settings)[],
+  plugin: PluginLockableSettings | undefined,
+  recorded: AppliedPluginDefaults,
+  normalize: NormalizePluginValue,
+): AppliedPluginDefaults => {
+  const applied = { ...recorded } as Record<string, unknown>;
+  renameLegacySeerrSettings(applied);
+  const inForce = pendingPluginDefaults(plugin, {}, normalize);
+  for (const key of keys) {
+    if (key in inForce) applied[key] = inForce[key];
+    else delete applied[key];
+  }
+  return applied as AppliedPluginDefaults;
 };
 
 /**

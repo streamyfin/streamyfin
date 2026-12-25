@@ -1,7 +1,4 @@
-import {
-  type CollectionType,
-  ItemFilter,
-} from "@jellyfin/sdk/lib/generated-client/models";
+import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { useMemo } from "react";
@@ -75,43 +72,6 @@ export const sortOptions: SortOption[] = [
   { key: SortByOption.Random, value: "Random" },
 ];
 
-// The server keeps DateLastContentAdded on containers only, and what it means
-// depends on the container. For a playlist it is the last time an item went in,
-// for a series the date of its newest episode. Each reading needs its own
-// label, so the option is offered only in those libraries, worded for each.
-const withDateLastContentAdded = (
-  label: string,
-  dateCreatedLabel?: string,
-): SortOption[] =>
-  sortOptions.flatMap((option) =>
-    option.key === SortByOption.DateCreated
-      ? [
-          dateCreatedLabel ? { ...option, value: dateCreatedLabel } : option,
-          { key: SortByOption.DateLastContentAdded, value: label },
-        ]
-      : [option],
-  );
-
-const playlistSortOptions = withDateLastContentAdded("Date Playlist Updated");
-// Right above the episode date, the series' own date says whose it is, as in
-// jellyfin-web.
-const tvShowSortOptions = withDateLastContentAdded(
-  "Date Episode Added",
-  "Date Show Added",
-);
-
-/**
- * The sort options a library of this type offers. Every list is built once,
- * so the result is safe to use as a hook dependency.
- */
-export const sortOptionsFor = (
-  collectionType: CollectionType | null | undefined,
-): SortOption[] => {
-  if (collectionType === "playlists") return playlistSortOptions;
-  if (collectionType === "tvshows") return tvShowSortOptions;
-  return sortOptions;
-};
-
 export const useFilterOptions = () => {
   const { settings } = useSettings();
   // Memoized so the array identity stays stable across renders: a fresh array
@@ -170,9 +130,9 @@ export const filterByAtom = atom<FilterByOption[]>([]);
 
 // The filter atoms above are shared by every library and collection screen, and
 // the stack keeps several of those mounted at once. This names the screen
-// whose selection they hold right now: a screen writes its id here together
-// with its filters, and reads them back through useLibraryFilters, which hands
-// them out to that screen only.
+// whose selection they hold right now: a screen writes its id here, then its
+// filters through useScreenFilter, which takes them from that screen only, and
+// reads them back through useLibraryFilters, which hands them out to it only.
 export const filterOwnerAtom = atom<string | null>(null);
 
 export interface SortPreference {

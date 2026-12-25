@@ -8,12 +8,15 @@ The downloads module is structured with a clean separation of concerns:
 
 ### Core Files
 
-- **`database.ts`** - Pure functions for MMKV database operations
+- **`database.ts`** - The finished downloads, as the screens and the players read them, served from `store/`
+- **`store/`** - What was asked for (requests) and what is on the disk (records), one MMKV key each. `migrateLegacy.ts` carries the downloads of the previous single JSON over, once
 - **`fileOperations.ts`** - Pure functions for file system operations
+- **`finishDownload.ts`** - Records a finished download and removes the files of the one it replaces
 - **`utils.ts`** - Pure utility functions (filename generation, URI conversion)
 - **`additionalDownloads.ts`** - Pure functions for downloading additional assets
 - **`notifications.ts`** - Pure functions for notification handling
 - **`types.ts`** - TypeScript type definitions
+- **`downloadHeaders.ts`** - Headers a video is downloaded with
 
 ### Hooks
 
@@ -36,7 +39,7 @@ The downloads module is structured with a clean separation of concerns:
 When a video download completes, the following are automatically downloaded:
 
 1. **Trickplay Images** - Preview thumbnail sheets for video scrubbing
-2. **Subtitles** - External subtitle files (for non-transcoded content)
+2. **Subtitles** - The server's text subtitle files: those kept next to the source, and, for a transcoded download, the ones the transcode cannot hold. An original file keeps its embedded subtitles inside it
 3. **Cover Images** - Primary item images and series images
 4. **Segments** - Intro and credit skip timestamps
 
@@ -128,12 +131,14 @@ function MyComponent() {
 ```
 providers/Downloads/
 ├── additionalDownloads.ts    # Trickplay, subtitles, cover images
-├── database.ts                # MMKV operations
+├── database.ts                # Finished downloads, served from the store
 ├── fileOperations.ts          # File system operations
 ├── notifications.ts           # Notification helpers
+├── downloadHeaders.ts         # Headers a video is downloaded with
 ├── types.ts                   # TypeScript types
 ├── utils.ts                   # Utility functions
 ├── index.ts                   # Module exports
+├── store/                     # Requests and records, and the carry-over
 ├── hooks/
 │   ├── useDownloadEventHandlers.ts
 │   └── useDownloadOperations.ts

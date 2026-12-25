@@ -11,20 +11,23 @@ import { scaleSize } from "@/utils/scaleSize";
 import { TVInput } from "./TVInput";
 
 interface TVAddServerFormProps {
-  onConnect: (url: string, headers?: CustomHeader[]) => Promise<void>;
+  /** What the field starts with. */
+  initialServerURL?: string;
+  onConnect: (url: string, headers?: CustomHeader[]) => Promise<unknown>;
   onBack: () => void;
   loading?: boolean;
   disabled?: boolean;
 }
 
 export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
+  initialServerURL = "",
   onConnect,
   onBack,
   loading = false,
   disabled = false,
 }) => {
   const typography = useScaledTVTypography();
-  const [serverURL, setServerURL] = useState("");
+  const [serverURL, setServerURL] = useState(initialServerURL);
   // An editor with nothing usable in it passes `undefined` so it keeps whatever
   // is already saved for the server instead of clearing it (see
   // checkJellyfinServer).
@@ -43,11 +46,13 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
 
   const isDisabled = disabled || loading;
 
+  // Taken during a check too: a back press left unhandled closes the app on
+  // Android TV.
   const handleBack = useCallback(() => {
-    if (isDisabled) return false;
+    if (disabled) return false;
     onBack();
     return true;
-  }, [isDisabled, onBack]);
+  }, [disabled, onBack]);
 
   useTVBackPress(() => handleBack(), [handleBack]);
 
@@ -99,7 +104,10 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
             textContentType='URL'
             returnKeyType='done'
             hasTVPreferredFocus
-            disabled={isDisabled}
+            // Not while loading: a link opens the form with its check already
+            // running, and a field enabled only as the check fails never gets
+            // the focus it asks for.
+            disabled={disabled}
           />
         </View>
 

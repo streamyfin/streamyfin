@@ -1,3 +1,4 @@
+import { JELLYFIN_TICKS_PER_MS } from "@/constants/Jellyfin";
 import {
   SYNCPLAY_CLOCK_FAST_INTERVAL_MS,
   SYNCPLAY_CLOCK_FAST_SAMPLES,
@@ -25,8 +26,6 @@ import type {
   SyncPlaySnapshot,
   SyncPlayTransport,
 } from "./types";
-
-const TICKS_PER_MS = 10_000;
 
 const time = (value: unknown): number =>
   typeof value === "string" ? Date.parse(value) : Number.NaN;
@@ -87,11 +86,25 @@ export class SyncPlayController {
   private readyPlaylistId: string | null = null;
   private endedPlaylistId: string | null = null;
   private expectedSeek: number | null = null;
+  /**
+   * Where the file being launched starts, until the server has the member's
+   * Ready or a command moves the member.
+   * Once it has opened, the member is there wherever its first frame is: a
+   * recording can begin later than the start asked for, out of tolerance.
+   * `moved` is true while a Pause takes the member elsewhere.
+   */
+  private launchStart: {
+    positionTicks: number;
+    opened: boolean;
+    moved: boolean;
+  } | null = null;
   private reportedBuffering = false;
   private lastCorrectionAt = 0;
   private commandAppliedAt = 0;
   private readyPending = false;
   private readyReportPending = false;
+  /** This wait was already given its second timeout; see notifyOpened. */
+  private readyExtended = false;
   private readyReportId = 0;
   private readinessReports: Promise<void> = Promise.resolve();
   private playbackRequests: Promise<void> = Promise.resolve();
@@ -311,7 +324,14 @@ export class SyncPlayController {
       this.leaveOwed = true;
       return;
     }
-    await this.sendLeave();
+    try {
+      await this.sendLeave();
+    } catch (error) {
+      // PiP can keep the socket connected for the rest of the movie. Retry
+      // once now so the group need not wait for our return to the app.
+      if (this.connected && !this.disposed) await this.settleLeave();
+      if (this.leaveOwed) throw error;
+    }
   };
 
   /** Call when the app is in front and connected again. */
@@ -423,7 +443,13 @@ export class SyncPlayController {
     // the join would wait for only one of them.
     this.settling ??= (async () => {
       await this.leaving;
-      if (this.leaveOwed && !this.snapshot.group && !this.expectedGroupId)
+      if (
+        this.leaveOwed &&
+        this.connected &&
+        !this.disposed &&
+        !this.snapshot.group &&
+        !this.expectedGroupId
+      )
         await this.sendLeave().catch(() => {});
     })().finally(() => {
       this.settling = null;
@@ -820,6 +846,7 @@ export class SyncPlayController {
     const queueGeneration = this.queueGeneration;
     const startPositionTicks = ticks(this.queue?.StartPositionTicks);
     this.expectedSeek = startPositionTicks;
+    this.launchStart = null;
     this.readyPending = true;
     this.startReadyTimeout();
     try {
@@ -838,6 +865,11 @@ export class SyncPlayController {
         await this.player?.seek(startPositionTicks);
         this.notifyReady();
       } else {
+        this.launchStart = {
+          positionTicks: startPositionTicks,
+          opened: false,
+          moved: false,
+        };
         await this.launcher({
           itemId: item.ItemId,
           playlistItemId: item.PlaylistItemId,
@@ -872,6 +904,7 @@ export class SyncPlayController {
 
   private startReadyTimeout() {
     if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyExtended = false;
     const generation = this.generation;
     this.readyTimer = setTimeout(() => {
       if (
@@ -1080,9 +1113,12 @@ export class SyncPlayController {
       this.nativeScheduled === command;
     if (command.Command === "Seek") {
       this.expectedSeek = ticks(command.PositionTicks);
+      this.launchStart = null;
       this.readyPending = true;
       this.readyPlaylistId = null;
       this.startReadyTimeout();
+    } else if (command.Command === "Pause") {
+      this.pauseDuringLaunch(command);
     } else if (command.Command === "Stop") {
       if (this.stopped) {
         this.nativeScheduled = null;
@@ -1111,7 +1147,7 @@ export class SyncPlayController {
       } else if (command.Command === "Seek") {
         this.notifyReady();
       } else if (command.Command === "Unpause") {
-        this.expectedSeek = null;
+        this.expectedSeek = this.launchStart = null;
       }
     } catch {
       // A cancelled native promise belongs to superseded work; its successor
@@ -1151,7 +1187,7 @@ export class SyncPlayController {
           break;
         case "Unpause": {
           const position = this.estimatePosition(command);
-          this.expectedSeek = null;
+          this.expectedSeek = this.launchStart = null;
           if (
             Math.abs(player.getState().positionTicks - position) >
             SYNCPLAY_SEEK_TOLERANCE_TICKS
@@ -1161,6 +1197,7 @@ export class SyncPlayController {
           break;
         }
         case "Pause":
+          this.pauseDuringLaunch(command);
           await player.pause();
           if (
             current() &&
@@ -1172,6 +1209,7 @@ export class SyncPlayController {
           break;
         case "Seek":
           this.expectedSeek = ticks(command.PositionTicks);
+          this.launchStart = null;
           this.readyPending = true;
           this.readyPlaylistId = null;
           this.startReadyTimeout();
@@ -1190,6 +1228,23 @@ export class SyncPlayController {
     }
   }
 
+  /**
+   * A Pause away from the launch's start moves the member, as a Seek does.
+   * One at that start, which Jellyfin sends to whoever opens a file in a
+   * paused group, leaves it there, or brings it back when it replaces one
+   * elsewhere. A channel never moves.
+   */
+  private pauseDuringLaunch(command: SyncPlayCommand) {
+    const start = this.launchStart;
+    if (!start || this.player?.getState().canSeek === false) return;
+    const target = ticks(command.PositionTicks);
+    const moved =
+      Math.abs(target - start.positionTicks) > SYNCPLAY_READY_TOLERANCE_TICKS;
+    if (!moved && !start.moved) return;
+    start.moved = moved;
+    this.expectedSeek = target;
+  }
+
   private estimatePosition(command: SyncPlayCommand) {
     return (
       ticks(command.PositionTicks) +
@@ -1197,7 +1252,7 @@ export class SyncPlayController {
         ? Math.max(
             0,
             Date.now() + this.snapshot.clockOffsetMs - time(command.When),
-          ) * TICKS_PER_MS
+          ) * JELLYFIN_TICKS_PER_MS
         : 0)
     );
   }
@@ -1255,8 +1310,17 @@ export class SyncPlayController {
     if (!request || !state?.isReady || state.isBuffering) return;
     this.flushCommand();
     if (this.nativeScheduled?.Command === "Seek") return;
+    const start = this.launchStart;
+    if (start?.opened && !start.moved)
+      request.PositionTicks = start.positionTicks;
+    // Jellyfin can accept an off-target Ready over HTTP and still send another
+    // Seek, so let the readiness timeout withdraw members that cannot reach the
+    // target. A channel has no runtime: Jellyfin clamps its Ready to 0, which
+    // answers a target of 0 from any position.
     if (
       this.expectedSeek !== null &&
+      (state.canSeek !== false ||
+        this.expectedSeek > SYNCPLAY_READY_TOLERANCE_TICKS) &&
       Math.abs(request.PositionTicks - this.expectedSeek) >
         SYNCPLAY_READY_TOLERANCE_TICKS
     )
@@ -1284,6 +1348,9 @@ export class SyncPlayController {
     void this.sendReadinessReport("ready", request)
       .then(() => {
         if (!current()) return;
+        // Not before: a Ready that failed is sent again with the same start.
+        // A launch made since then keeps its own.
+        if (this.launchStart === start) this.launchStart = null;
         this.readyReportPending = false;
         if (!this.readyPending) {
           if (this.readyTimer) clearTimeout(this.readyTimer);
@@ -1298,6 +1365,24 @@ export class SyncPlayController {
           this.fail("request_failed");
         }
       });
+  };
+
+  /**
+   * The decoder opened its file and its first frame is still to come. The
+   * member is loading, not stuck, so the wait starts over: once, or a stream
+   * that keeps being opened again would hold the group for good. Nothing is
+   * sent, so an unmeasured clock does not matter. A command held for the open
+   * runs now: after the first frame, a Seek would load twice.
+   */
+  notifyOpened = () => {
+    const item = this.currentItem();
+    if (this.away || !item || this.player?.getState().itemId !== item.ItemId)
+      return;
+    if (this.launchStart) this.launchStart.opened = true;
+    this.flushCommand();
+    if (!this.readyPending || this.readyExtended) return;
+    this.startReadyTimeout();
+    this.readyExtended = true;
   };
 
   notifyBuffering = (isBuffering: boolean) => {
@@ -1345,6 +1430,7 @@ export class SyncPlayController {
     const command = this.command;
     if (
       !state ||
+      state.canSeek === false ||
       !command ||
       command.Command !== "Unpause" ||
       command === this.staleDriftCommand ||

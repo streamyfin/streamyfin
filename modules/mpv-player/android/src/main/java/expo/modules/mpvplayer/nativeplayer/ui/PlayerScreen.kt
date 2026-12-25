@@ -34,6 +34,8 @@ fun PlayerScreen(
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompact = maxWidth < 500.dp
+        // Upright, the sliders stand closer to the edges: the transport between them needs the width.
+        val sliderInset = if (isCompact) 12.dp else 20.dp
 
         // Layer 1: Gesture plane (full screen touch and gesture handling)
         GesturePlane(viewModel = viewModel)
@@ -91,14 +93,17 @@ fun PlayerScreen(
                         )
                 )
 
+                val hasSliders = viewModel.uiOptions.showVolumeSlider || viewModel.uiOptions.showBrightnessSlider
                 CenterControls(
                     viewModel = viewModel,
+                    style = if (isCompact && viewModel.hasEpisodeTransport) CompactEpisodeTransport else TransportStyle(),
                     modifier = Modifier
                         .align(Alignment.Center)
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
                         )
-                        .padding(horizontal = if (viewModel.uiOptions.showVolumeSlider || viewModel.uiOptions.showBrightnessSlider) 62.dp else 24.dp)
+                        // A slider is 36 dp wide, with 6 dp left between it and the row.
+                        .padding(horizontal = if (hasSliders) sliderInset + 42.dp else 24.dp)
                 )
 
                 PlayerBottomBar(
@@ -137,7 +142,7 @@ fun PlayerScreen(
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
                 )
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = sliderInset),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (viewModel.uiOptions.showBrightnessSlider && viewModel.capabilities.brightness &&
@@ -257,20 +262,7 @@ fun PlayerScreen(
         }
 
         // Layer 10: Technical Info Overlay
-        if (viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                TechnicalInfoOverlay(
-                    viewModel = viewModel,
-                    onDismiss = { viewModel.showTechnicalInfo = false }
-                )
-            }
-        }
+        TechnicalInfoLayer(viewModel = viewModel)
 
         // Layer 11: Still Watching Overlay
         if (viewModel.showStillWatching) {
@@ -305,5 +297,8 @@ fun PlayerScreen(
         if (viewModel.showSyncPlayQueue) {
             SyncPlayQueuePhoneSheet(viewModel)
         }
+
+        // Layer 13: Playback error, above everything (iOS parity)
+        PlayerErrorOverlay(viewModel = viewModel)
     }
 }

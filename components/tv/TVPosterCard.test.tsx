@@ -21,6 +21,26 @@ jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20, body: 20, heading: 30 }),
 }));
 
+// A shelf resolves callout once and hands every card the same number, so the
+// card skips the settings hooks and draws that size exactly.
+test("a caller-supplied calloutFontSize wins over the scaled typography", async () => {
+  const callout = 14;
+  await render(
+    <TVPosterCard
+      item={{ Id: "m1", Name: "Arrival", Type: "Movie" }}
+      imageUrlGetter={() =>
+        "https://jellyfin.example.com/Items/m1/Images/Primary"
+      }
+      width={200}
+      calloutFontSize={callout}
+      onPress={() => {}}
+    />,
+  );
+
+  const title = screen.getByText("Arrival");
+  expect(title).toHaveStyle({ fontSize: callout });
+});
+
 // The badge on the episode a page is about read "Now Playing" in English
 // whatever the language (seen in French on an Android TV, 2026-11-03).
 test("the badge of the current item speaks the user's language", async () => {
@@ -174,4 +194,101 @@ test("showProgress={false} hides the progress bar", async () => {
     />,
   );
   expect(bars(hidden.root!)).toHaveLength(0);
+});
+
+// The number was left out for an episode of a "Season Unknown", which has no
+// season number, and read "Snull:E1100" when the server sent null.
+describe("the episode number of a card", () => {
+  const renderEpisode = (
+    ParentIndexNumber: number | null | undefined,
+    IndexNumber: number | null | undefined,
+  ) =>
+    render(
+      <TVPosterCard
+        item={{
+          Id: "e1",
+          Name: "Pilot",
+          Type: "Episode",
+          ParentIndexNumber,
+          IndexNumber,
+        }}
+        orientation='horizontal'
+        onPress={() => {}}
+      />,
+    );
+
+  test.each([
+    ["both numbers", 1, 2, "S1:E2"],
+    ["a special", 0, 2, "S0:E2"],
+    ["no season", undefined, 1100, "E1100"],
+    ["a null season", null, 1100, "E1100"],
+  ])("with %s", async (_name, season, episode, expected) => {
+    await renderEpisode(season, episode);
+
+    expect(screen.getByText(expected)).toBeTruthy();
+  });
+
+  test.each([
+    ["no episode", 1, undefined],
+    ["a null episode", 1, null],
+    ["neither", undefined, undefined],
+  ])("is left out with %s", async (_name, season, episode) => {
+    await renderEpisode(season, episode);
+
+    expect(screen.getByText("Pilot")).toBeTruthy();
+    expect(screen.queryByText(/^S/)).toBeNull();
+    expect(screen.queryByText(/E\d/)).toBeNull();
+    expect(screen.queryByText(/null|undefined/)).toBeNull();
+  });
+});
+
+// With no number before it, the bullet led the line: "• 1m".
+describe("the bullet between the episode number and the text after it", () => {
+  const renderEpisode = (
+    IndexNumber: number | null,
+    displayShowName: boolean,
+  ) =>
+    render(
+      <TVPosterCard
+        item={{
+          Id: "e1",
+          Name: "Pilot",
+          SeriesName: "One Piece",
+          Type: "Episode",
+          ParentIndexNumber: 1,
+          IndexNumber,
+          RunTimeTicks: 600_000_000,
+        }}
+        orientation='horizontal'
+        displayShowName={displayShowName}
+        onPress={() => {}}
+      />,
+    );
+
+  test.each([
+    ["duration", false, "1m"],
+    ["episode name", true, "Pilot"],
+  ])(
+    "is left out before the %s without a number",
+    async (_name, displayShowName, trailing) => {
+      await renderEpisode(null, displayShowName);
+
+      expect(screen.getByText(trailing)).toBeTruthy();
+      expect(screen.queryByText("•")).toBeNull();
+    },
+  );
+
+  test.each([
+    ["duration", false, "1m"],
+    ["episode name", true, "Pilot"],
+  ])(
+    "stays between the number and the %s",
+    async (_name, displayShowName, trailing) => {
+      await renderEpisode(2, displayShowName);
+
+      expect(screen.getByText("S1:E2")).toBeTruthy();
+      expect(screen.getByText("•")).toBeTruthy();
+      expect(screen.getByText(trailing)).toBeTruthy();
+    },
+  );
 });

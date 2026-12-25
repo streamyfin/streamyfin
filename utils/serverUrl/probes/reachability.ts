@@ -1,5 +1,5 @@
-import axios from "axios";
 import type { ServerProbe } from "../types";
+import { fetchProbe } from "./fetchProbe";
 
 /**
  * Minimal probe for services without a known/unauthenticated health endpoint
@@ -9,16 +9,9 @@ import type { ServerProbe } from "../types";
  */
 export const reachabilityProbe: ServerProbe = async (url, signal, headers) => {
   try {
-    await axios.get(url, {
-      signal,
-      timeout: 8000,
-      validateStatus: () => true, // any status = the server answered
-      headers,
-    });
+    await fetchProbe(url, signal, headers);
     return { status: "ok" };
-  } catch (error) {
-    // A delivered response that still threw counts as reachable.
-    if ((error as { response?: unknown })?.response) return { status: "ok" };
+  } catch {
     return { status: "unreachable" };
   }
 };

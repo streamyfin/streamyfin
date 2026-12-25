@@ -19,6 +19,7 @@ import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
@@ -62,6 +63,10 @@ export interface TVPosterCardProps {
   /** Custom width - overrides default based on orientation */
   width?: number;
 
+  /** Optional pre-resolved callout size from a parent shelf so each card does
+      not subscribe to settings hooks. */
+  calloutFontSize?: number;
+
   /** Custom style for the outer container */
   style?: ViewStyle;
 
@@ -84,6 +89,41 @@ export interface TVPosterCardProps {
   titleLines?: number;
 }
 
+const POSTER_IMAGE_STYLE = { width: "100%", height: "100%" } as const;
+
+/**
+ * The artwork a card draws. Memoized so focus border and glow changes never
+ * re-render ServerImage or useHeadersForUrl.
+ */
+const TVPosterArtwork = React.memo(
+  ({
+    itemId,
+    imageUrl,
+    blurhash,
+  }: {
+    itemId?: string;
+    imageUrl: string;
+    blurhash?: string;
+  }) => {
+    const source = useMemo(() => ({ uri: imageUrl }), [imageUrl]);
+    const placeholder = useMemo(
+      () => (blurhash ? { blurhash } : undefined),
+      [blurhash],
+    );
+    return (
+      <Image
+        key={itemId}
+        source={source}
+        placeholder={placeholder}
+        recyclingKey={itemId}
+        cachePolicy='memory-disk'
+        contentFit='cover'
+        style={POSTER_IMAGE_STYLE}
+      />
+    );
+  },
+);
+
 /**
  * TVPosterCard - Unified poster component for TV interface.
  *
@@ -96,7 +136,12 @@ export interface TVPosterCardProps {
  * - Smart subtitle text based on item type
  * - "Now Playing" badge for current items
  */
-const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
+const TVPosterCardContentComponent: React.FC<
+  TVPosterCardProps & {
+    resolvedWidth: number;
+    resolvedCalloutFontSize: number;
+  }
+> = ({
   item,
   orientation = "vertical",
   showText = true,
@@ -113,7 +158,8 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
   onFocus: onFocusProp,
   onBlur: onBlurProp,
   refSetter,
-  width: customWidth,
+  resolvedWidth,
+  resolvedCalloutFontSize,
   style,
   glowColor = "white",
   scaleAmount = 1.05,
@@ -123,20 +169,12 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
   titleLines = 3,
 }) => {
   const api = useAtomValue(apiAtom);
-  const posterSizes = useScaledTVPosterSizes();
-  const typography = useScaledTVTypography();
   const { t } = useTranslation();
 
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
 
-  // Determine width based on orientation
-  const width = useMemo(() => {
-    if (customWidth) return customWidth;
-    return orientation === "horizontal"
-      ? posterSizes.episode
-      : posterSizes.poster;
-  }, [customWidth, orientation, posterSizes]);
+  const width = resolvedWidth;
 
   const aspectRatio = orientation === "horizontal" ? 16 / 9 : 10 / 15;
 
@@ -207,10 +245,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
 
     // Episode: S#:E# • duration
     if (item.Type === "Episode") {
-      const season = item.ParentIndexNumber;
-      const ep = item.IndexNumber;
-      const episodeLabel =
-        season !== undefined && ep !== undefined ? `S${season}:E${ep}` : null;
+      const episodeLabel = episodeCode(item, ":");
       const duration = item.RunTimeTicks
         ? runtimeTicksToMinutes(item.RunTimeTicks)
         : null;
@@ -231,10 +266,10 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
             gap: scaleSize(8),
           }}
         >
-          {episodeLabel && (
+          {!!episodeLabel && (
             <Text
               style={{
-                fontSize: typography.callout,
+                fontSize: resolvedCalloutFontSize,
                 color: textColor,
                 fontWeight: "500",
               }}
@@ -244,13 +279,20 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           )}
           {trailingText && (
             <>
-              <Text style={{ fontSize: typography.callout, color: textColor }}>
-                •
-              </Text>
+              {!!episodeLabel && (
+                <Text
+                  style={{
+                    fontSize: resolvedCalloutFontSize,
+                    color: textColor,
+                  }}
+                >
+                  •
+                </Text>
+              )}
               <Text
                 numberOfLines={1}
                 style={{
-                  fontSize: typography.callout,
+                  fontSize: resolvedCalloutFontSize,
                   color: textColor,
                   flexShrink: 1,
                 }}
@@ -269,7 +311,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={1}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#9CA3AF",
             marginTop: scaleSize(4),
           }}
@@ -287,7 +329,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           <Text
             numberOfLines={1}
             style={{
-              fontSize: typography.callout,
+              fontSize: resolvedCalloutFontSize,
               color: "#9CA3AF",
               marginTop: scaleSize(4),
             }}
@@ -306,7 +348,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           <Text
             numberOfLines={1}
             style={{
-              fontSize: typography.callout,
+              fontSize: resolvedCalloutFontSize,
               color: "#9CA3AF",
               marginTop: scaleSize(4),
             }}
@@ -322,7 +364,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       return (
         <Text
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#9CA3AF",
             marginTop: scaleSize(4),
           }}
@@ -338,7 +380,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={1}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#9CA3AF",
             marginTop: scaleSize(4),
           }}
@@ -372,7 +414,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       <Text
         style={{
           color: "#000000",
-          fontSize: typography.callout,
+          fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}
       >
@@ -399,7 +441,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       <Text
         style={{
           color: "#FFFFFF",
-          fontSize: typography.callout,
+          fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}
       >
@@ -461,17 +503,10 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           borderColor: focused ? "#FFFFFF" : "transparent",
         }}
       >
-        <Image
-          placeholder={{ blurhash: image.blurhash }}
-          key={item.Id}
-          source={{ uri: imageUrl }}
-          recyclingKey={item.Id}
-          cachePolicy='memory-disk'
-          contentFit='cover'
-          style={{
-            width: "100%",
-            height: "100%",
-          }}
+        <TVPosterArtwork
+          itemId={item.Id}
+          imageUrl={imageUrl}
+          blurhash={image.blurhash}
         />
         {PlayButtonOverlay}
         {NowPlayingBadge}
@@ -496,7 +531,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={displayShowName ? 1 : 2}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#FFFFFF",
             marginTop: scaleSize(4),
             fontWeight: "500",
@@ -513,7 +548,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={2}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#FFFFFF",
             textAlign: "center",
           }}
@@ -528,7 +563,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       <Text
         numberOfLines={titleLines}
         style={{
-          fontSize: typography.callout,
+          fontSize: resolvedCalloutFontSize,
           color: "#FFFFFF",
           marginTop: scaleSize(4),
           fontWeight: "500",
@@ -598,6 +633,35 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
   );
 };
 
+const TVPosterCardContent = React.memo(TVPosterCardContentComponent);
+
+/** Resolves the settings-driven sizes for callers that did not pass them. */
+const TVPosterCardWithDefaults: React.FC<TVPosterCardProps> = (props) => {
+  const posterSizes = useScaledTVPosterSizes();
+  const typography = useScaledTVTypography();
+  const resolvedWidth =
+    props.width ??
+    (props.orientation === "horizontal"
+      ? posterSizes.episode
+      : posterSizes.poster);
+  return (
+    <TVPosterCardContent
+      {...props}
+      resolvedWidth={resolvedWidth}
+      resolvedCalloutFontSize={props.calloutFontSize ?? typography.callout}
+    />
+  );
+};
+
 export const TVPosterCard: React.FC<TVPosterCardProps> = React.memo(
-  TVPosterCardComponent,
+  (props: TVPosterCardProps) =>
+    props.width !== undefined && props.calloutFontSize !== undefined ? (
+      <TVPosterCardContent
+        {...props}
+        resolvedWidth={props.width}
+        resolvedCalloutFontSize={props.calloutFontSize}
+      />
+    ) : (
+      <TVPosterCardWithDefaults {...props} />
+    ),
 );

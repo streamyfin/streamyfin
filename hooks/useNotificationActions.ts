@@ -1,9 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type * as NotificationsType from "expo-notifications";
 import { useAtomValue } from "jotai";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform } from "react-native";
 import { toast } from "sonner-native";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { handleNotificationAction } from "@/utils/notificationActions";
@@ -12,11 +10,7 @@ import {
   myNotificationsKey,
 } from "@/utils/notificationPreferences";
 import { isPlainTap } from "@/utils/notificationRoute";
-
-// Left out of TV builds (react-native.config.js), where loading it fails as the app starts.
-const Notifications = Platform.isTV
-  ? null
-  : (require("expo-notifications") as typeof NotificationsType);
+import { Notifications } from "@/utils/notifications";
 
 type Response = Parameters<typeof handleNotificationAction>[0];
 

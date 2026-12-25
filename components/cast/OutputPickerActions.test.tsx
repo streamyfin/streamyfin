@@ -6,6 +6,7 @@ import type {
   CastMediaStatus,
   OutputPickerAction,
 } from "@/modules/mpv-player/src/cast";
+import { NO_REMOTE_PLAYBACK } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
   type CastDoubleState,
@@ -13,7 +14,14 @@ import {
   createCastDoubleState,
   emitCastEvent,
 } from "@/test-utils/cast";
-import { userAtom } from "@/utils/atoms/api";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import {
+  createNativePlayerDoubleState,
+  type NativePlayerDoubleState,
+} from "@/test-utils/nativePlayer";
+import { appRouter } from "@/test-utils/stubModules";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
@@ -24,6 +32,18 @@ jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
 }));
+let mockPlayer: NativePlayerDoubleState = createNativePlayerDoubleState();
+jest.mock("@/modules/mpv-player/src/NativePlayerModule", () => ({
+  __esModule: true,
+  NativePlayerNativeModule:
+    require("@/test-utils/nativePlayer").nativePlayerDoubleModule(
+      () => mockPlayer,
+    ),
+}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => require("@/test-utils/stubModules").appRouterModule,
+);
 jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return {
@@ -31,6 +51,10 @@ jest.mock("@/utils/atoms/api", () => {
     userAtom: atom({ Id: "user-1" }),
   };
 });
+// The remote player's tint reads the artwork natively.
+jest.mock("@/utils/imageColors", () => ({
+  extractImageColor: jest.fn(async () => null),
+}));
 // The user's own settings, and the effective ones with the admin's locks: two values, so a test can tell them apart.
 jest.mock("@/utils/atoms/settings", () => {
   const { atom } = jest.requireActual("jotai");
@@ -51,6 +75,9 @@ jest.mock("@/utils/jellyfin/user-library/getUserItemData", () => ({
 
 beforeEach(() => {
   mockCast = createCastDoubleState();
+  mockPlayer = createNativePlayerDoubleState();
+  mockPlayer.remoteUpdateAnswer = false;
+  appRouter.push.mockClear();
   mockSyncPlayEnabled = false;
   getDefaultStore().set(settingsAtom, null);
   getDefaultStore().set(effectiveSettingsAtom as never, {} as never);
@@ -100,11 +127,147 @@ const continueHereFromTheSheet = async () => {
   await sheetAnswers("playHere");
 };
 
-// Mounted once for the app, it answers each action once, whichever button opened the sheet.
-test("remote opens the expanded controls", async () => {
+// Mounted once for the app, it answers each action once, whichever button opened the sheet. A release build too:
+// the SDK's controls are gone.
+test("Remote opens the remote player", async () => {
+  mockCast.remoteTarget = castDoubleTarget("connected");
+  mockCast.remotePlayback = {
+    ...NO_REMOTE_PLAYBACK,
+    connected: true,
+    phase: "playing",
+    foreign: true,
+    title: "Clip",
+  };
   await render(<OutputPickerActions />);
+
   await sheetAnswers("remote");
-  expect(mockCast.dialogs).toEqual(["expandedControls"]);
+
+  expect(mockCast.dialogs).toEqual([]);
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(mockPlayer.remotePresented[0]).toMatchObject({
+    reduced: true,
+    metadata: { title: "Clip" },
+  });
+});
+
+describe("Remote on a connected TV", () => {
+  beforeEach(() => {
+    mockCast.remoteTarget = castDoubleTarget("connected");
+    // A screen an earlier test opened left its play in the store.
+    getDefaultStore().set(remotePlayAtom, null);
+    getDefaultStore().set(remoteForeignAtom, null);
+  });
+  afterEach(() => {
+    getDefaultStore().set(apiAtom, { basePath: "http://server" } as never);
+  });
+
+  test("Remote on music opens the app's music player", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Items\/track-1/)
+      .reply(200, { Id: "track-1", Type: "Audio", MediaType: "Audio" });
+    getDefaultStore().set(apiAtom, api as never);
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      itemId: "track-1",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(mockCast.dialogs).toEqual([]);
+  });
+
+  test("a second Remote while one opens asks nothing more", async () => {
+    const api = makeApi();
+    let answer: () => void = () => undefined;
+    api.mock.onGet(/\/Items\/film-1/).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve([200, { Id: "film-1", Type: "Movie", MediaType: "Video" }]);
+        }),
+    );
+    // Read with the item for the intro button, once the screen opens.
+    api.mock.onGet(/\/MediaSegments\//).reply(200, { Items: [] });
+    getDefaultStore().set(apiAtom, api as never);
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      itemId: "film-1",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+    await sheetAnswers("remote");
+    await act(async () => answer());
+
+    expect(
+      api.mock.history.get.filter(({ url }) => url?.includes("/Items/film-1")),
+    ).toHaveLength(1);
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+  });
+
+  // The local player in picture in picture, say: native refuses the remote player over it, which only went to the log.
+  test("Remote while another player is up says so", async () => {
+    mockPlayer.presentedAnswer = true;
+    mockPlayer.remoteRefusal = new Error("A player is already presented");
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      foreign: true,
+      title: "Clip",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.remote",
+      "cast.output.remote_player_busy",
+    );
+    expect(mockPlayer.remotePresented).toEqual([]);
+    expect(jest.mocked(logAndCaptureError)).not.toHaveBeenCalled();
+  });
+
+  // The player up is the remote one: it shows the TV already.
+  test("Remote while the remote player is up says nothing", async () => {
+    mockPlayer.presentedAnswer = true;
+    getDefaultStore().set(remoteForeignAtom, {
+      itemId: null,
+      title: "Clip",
+      imageUrl: null,
+    });
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
+  test("Remote on a TV that plays nothing says so", async () => {
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "none",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.remote",
+      "cast.output.remote_nothing_playing",
+    );
+    expect(mockPlayer.remotePresented).toEqual([]);
+  });
 });
 
 // An action this build does not know (a later sheet's, or none) is left alone rather than taken for the remote.
@@ -274,6 +437,8 @@ describe("a receiver that changed during the lookup", () => {
   test("to no status while reconnecting plays on there", async () => {
     mockGetUserItemData.mockImplementation(async () => {
       mockCast.mediaStatus = null;
+      // Asked again, a receiver the session is reconnecting to does not answer.
+      mockCast.statusRequestAnswered = false;
       mockCast.remoteTarget = {
         ...castDoubleTarget("connecting"),
         reconnecting: true,
@@ -493,6 +658,86 @@ test("a receiver that did not answer plays on", async () => {
     "cast.output.continue_here",
     "cast.output.continue_here_failed",
   );
+});
+
+// Unanswered with no report held, as after a resume that handed the session a new client: nothing says the media
+// ended, so it plays on. Read as "no media", the connected receiver was stopped with nothing played here.
+test("a receiver that did not answer and holds no status plays on", async () => {
+  mockCast.mediaStatus = null;
+  mockCast.statusRequestAnswered = false;
+  mockCast.remoteTarget = castDoubleTarget("connected");
+
+  await continueHereFromTheSheet();
+
+  expect(mockCast.disconnectCalls).toEqual([]);
+  expect(mockPlayMedia).not.toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith(
+    "cast.output.continue_here",
+    "cast.output.continue_here_failed",
+  );
+});
+
+// A resume during the lookup hands the session a new client that holds no status yet: the receiver is asked again
+// before that is read as its media gone.
+describe("a resume during the lookup that leaves no status held", () => {
+  beforeEach(() => {
+    mockCast.freshMediaStatus = receiverPlaying({
+      itemId: "item-1",
+      canClientSeek: true,
+    });
+    mockCast.remoteTarget = castDoubleTarget("connected");
+  });
+
+  const resumedDuringLookup = (asked: {
+    answered: boolean;
+    status: CastMediaStatus | null;
+  }) =>
+    mockGetUserItemData.mockImplementation(async () => {
+      mockCast.mediaStatus = null;
+      mockCast.statusRequestAnswered = asked.answered;
+      mockCast.freshMediaStatus = asked.status;
+      return episode;
+    });
+
+  test("goes on from where the receiver says it is", async () => {
+    resumedDuringLookup({
+      answered: true,
+      status: {
+        ...receiverPlaying({ itemId: "item-1", canClientSeek: true }),
+        streamPosition: 300,
+      },
+    });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ playbackPositionTicks: 3_000_000_000 }),
+      expect.anything(),
+    );
+  });
+
+  test("plays on there when the receiver does not answer", async () => {
+    resumedDuringLookup({ answered: false, status: null });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  test("only stops a receiver that answers with no media", async () => {
+    resumedDuringLookup({ answered: true, status: null });
+
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
 });
 
 // A Play pressed while the receiver is asked is the last choice: the receiver keeps what that Play sent.

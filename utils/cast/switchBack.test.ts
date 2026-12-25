@@ -5,6 +5,7 @@ import {
   type RemoteTarget,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast";
+import { choosePlay, currentPlayChoice } from "./playTarget";
 import {
   currentSwitchBack,
   markSwitchCarried,
@@ -19,6 +20,8 @@ const tv = (id: string, name: string): RemoteTarget => ({
   capabilities: { volume: true },
 });
 const LIVING_ROOM = tv("living-room", "Living room");
+// The item the TV left was playing, which a switch carrier takes to the next one.
+const CARRIED = "film";
 const BEDROOM = tv("bedroom", "Bedroom");
 
 const on = (
@@ -50,9 +53,16 @@ const publish = (...states: RemoteTargetState[]) => {
   }
 };
 
-const media = (playerState: CastMediaStatus["playerState"]) => {
+// A status of the Jellyfin receiver, which names the item it plays.
+const media = (
+  playerState: CastMediaStatus["playerState"],
+  itemId = CARRIED,
+) => {
   for (const listener of [...mediaListeners])
-    listener({ playerState } as CastMediaStatus);
+    listener({
+      playerState,
+      mediaInfo: { contentId: null, customData: { itemId }, metadata: null },
+    } as unknown as CastMediaStatus);
 };
 
 const watch = (initial: RemoteTargetState = on("connected", LIVING_ROOM)) => {
@@ -223,7 +233,7 @@ test("a connection that fails with nothing held before does not go back", () => 
 test("a next TV lost while it loads goes back to the TV left, once, and says so", async () => {
   watch();
   change();
-  markSwitchCarried();
+  markSwitchCarried(CARRIED);
   publish(on("connected", BEDROOM));
   media("buffering");
   // A receiver lost comes with an error that names it, as a connection that failed does.
@@ -239,9 +249,17 @@ test("a next TV lost while it loads goes back to the TV left, once, and says so"
   });
 });
 
-// A next TV that played and drops later was lost (correctifs 6): the user hears so, and nothing goes back.
+// A next TV that played and drops later was lost (correctifs 6): the user hears so, and nothing goes back. A Play
+// chosen since the carry won over it (review of #2580): the TV left has nothing to go back with either.
 test.each([
   ["once it played", () => media("playing")],
+  [
+    "once a Play chosen since plays another item",
+    () => {
+      choosePlay();
+      media("playing", "film-2");
+    },
+  ],
   [
     "past the bound of a load",
     () => {
@@ -252,7 +270,7 @@ test.each([
 ])("a next TV lost %s does not go back", (_name, meanwhile) => {
   watch();
   change();
-  markSwitchCarried();
+  markSwitchCarried(CARRIED, currentPlayChoice());
   publish(on("connected", BEDROOM));
   meanwhile();
   publish(failed(BEDROOM));
@@ -262,10 +280,25 @@ test.each([
   expect(switchBackInFlight()).toBeNull();
 });
 
+// A next TV already playing something else (another phone's cast) has not taken the Change until it plays what was
+// carried: lost before, it still goes back.
+test("a next TV lost while it plays another item goes back to the TV left", async () => {
+  watch();
+  change();
+  markSwitchCarried(CARRIED);
+  publish(on("connected", BEDROOM));
+  media("playing", "another-phone's-film");
+  publish(failed(BEDROOM));
+  await Promise.resolve();
+
+  expect(connect.mock.calls).toEqual([[LIVING_ROOM.id]]);
+  expect(tell.mock.calls).toEqual([[LIVING_ROOM]]);
+});
+
 test("a next TV the user stops while it loads does not go back", () => {
   watch();
   change();
-  markSwitchCarried();
+  markSwitchCarried(CARRIED);
   publish(on("connected", BEDROOM), on("ending", BEDROOM), NO_REMOTE_TARGET);
 
   expect(connect).not.toHaveBeenCalled();
@@ -285,7 +318,7 @@ test("a next TV lost while it loads, with nothing carried from the TV left, does
 test("a next TV this phone loses while it loads does not go back", () => {
   watch();
   change();
-  markSwitchCarried();
+  markSwitchCarried(CARRIED);
   publish(
     on("connected", BEDROOM),
     { ...on("connecting", BEDROOM), reconnecting: true },
@@ -300,7 +333,7 @@ test("a next TV this phone loses while it loads does not go back", () => {
 test("the TV left lost while it loads on the way back does not go back again", async () => {
   watch();
   change();
-  markSwitchCarried();
+  markSwitchCarried(CARRIED);
   publish(failed(BEDROOM));
   publish(on("connecting", LIVING_ROOM), on("connected", LIVING_ROOM));
   publish(failed(LIVING_ROOM));

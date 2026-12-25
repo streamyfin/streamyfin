@@ -18,7 +18,6 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
 import { Image } from "@/components/common/ServerImage";
@@ -44,9 +43,11 @@ import {
 } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
+import { isAbortLikeError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
@@ -160,6 +161,8 @@ const MobilePage: React.FC = () => {
       refetch();
       refreshAfterRequest();
     } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_approve_request"));
       console.error("Failed to approve request:", error);
     }
@@ -174,6 +177,8 @@ const MobilePage: React.FC = () => {
       refetch();
       refreshAfterRequest();
     } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_decline_request"));
       console.error("Failed to decline request:", error);
     }

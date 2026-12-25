@@ -27,6 +27,10 @@ export const PLAY_QUEUE_MAX_ITEMS = 100;
  */
 export const REMOTE_MODE_CONFIRM_TIMEOUT = 10_000;
 
+// Bridge the gap between pushing the JS player route and mounting it.
+// An old Stop must expire before it can close an unrelated player.
+export const PENDING_STOP_TTL_MS = 3_000;
+
 /**
  * How often, in ms, the stats overlay asks the server how far its transcode
  * has come. The player's own numbers refresh faster, but these cost a request
@@ -116,6 +120,9 @@ export const NATIVE_PLAYER_CLOSE_POLL_MS = 50;
 export const SUBTITLE_PREFETCH_CACHE_DIR = "subtitles";
 export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
 
+/** Where the TV keeps the subtitles downloaded from OpenSubtitles, under Paths.cache. */
+export const SAVED_SUBTITLES_CACHE_DIR = "streamyfin-subtitles";
+
 /**
  * Budgets, in ms, for background sidecar subtitle downloads. The total budget
  * bounds the next-episode warm's run. The per-subtitle cap bounds each
@@ -126,6 +133,13 @@ export const SUBTITLE_PREFETCH_LATE_SWEEP_MS = 60_000;
  */
 export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
 export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;
+
+/**
+ * How long a remote skip starts from the place the last seek asked for rather
+ * than from the position the player reports. Long enough for a SyncPlay
+ * group's round trip, short enough that what played since does not show.
+ */
+export const REMOTE_SEEK_SETTLE_MS = 3_000;
 
 /**
  * The query families that show watch progress, refetched after the server's
@@ -146,3 +160,30 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
   // never goes stale by itself.
   ["similarItems"],
 ];
+
+/**
+ * First index given to an audio track only the player found, far above any
+ * index a server gives its streams. withPlayerAudioTracks numbers such tracks
+ * from here, and serverAudioIndex keeps every index from here up out of what
+ * the server is asked for.
+ */
+export const PLAYER_AUDIO_INDEX_BASE = 1000;
+
+/**
+ * How long, in ms, a Play press may take before the button shows it is starting. Auto quality's speed test, the
+ * server's PlaybackInfo and the player's present take from a tenth of a second to several seconds; a start under
+ * this looks the same as before.
+ */
+export const PLAY_STARTING_DELAY = 250;
+
+/**
+ * How long, in ms, a Play press waits for the page's complete item before the player fetches it itself. A slow
+ * server answers in 2 to 4 s; past this the page's request is failing and retrying, or stuck.
+ */
+export const PLAY_ITEM_WAIT_LIMIT = 5000;
+
+/** How dim the Play button is while its press is starting. */
+export const PLAY_STARTING_OPACITY = 0.6;
+
+/** How long, in ms, the light band takes to cross the Play button and come back while its press is starting. */
+export const PLAY_STARTING_SWEEP_DURATION = 1400;

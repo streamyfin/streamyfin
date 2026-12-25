@@ -15,6 +15,17 @@ export const Colors = {
 };
 
 /**
+ * The settings switch: a white knob on the app's purple, on both platforms.
+ * Android's own knob takes the system accent, a blue that read poorly on the
+ * dark rows (#1017).
+ */
+export const SwitchColors = {
+  thumb: "#FFFFFF",
+  trackOn: Colors.primary,
+  trackOff: "#3A3A44",
+};
+
+/**
  * Behind the content of a TV sheet or panel drawn over a page. Android TV does
  * not blur what is behind a BlurView, it only tints it: without a backing of
  * its own, the page shows through the sheet.
@@ -68,6 +79,17 @@ export const SeerrCardColors = {
   label: "#9ca3af",
 } as const;
 
+/**
+ * The notice an item page shows in place of Play when the item cannot be
+ * played: Seerr's warning yellow, its fill lighter than the report issue
+ * button's so the sentence on it stays readable.
+ */
+export const UnplayableNoticeColors = {
+  background: "rgba(234, 179, 8, 0.15)",
+  border: "rgba(250, 204, 21, 0.5)",
+  icon: "#facc15",
+} as const;
+
 /** The report issue button of a Seerr page, Seerr's warning yellow. */
 export const SeerrIssueColors = {
   background: "rgba(234, 179, 8, 0.5)",
@@ -76,11 +98,13 @@ export const SeerrIssueColors = {
   focused: "rgba(234, 179, 8, 0.8)",
 } as const;
 
-/** The surfaces of a sheet: its background, a group of rows, their lines. */
+/** A sheet: its background, a group of rows, their lines, a field, its text. */
 export const SheetColors = {
   background: "#171717",
   group: "#212121",
   separator: "#303030",
+  field: "#262626",
+  text: "#dcdde0",
   secondaryText: "#9ba1a6",
   idle: "#5a5a5a",
 } as const;
