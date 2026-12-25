@@ -131,8 +131,8 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 // The button the sheet was opened from left the page while the sheet closed,
-// for a spinner or because the title is now requested. tvOS then closed the
-// page as well.
+// for a spinner or because the title is now requested. tvOS then gave the focus
+// to the tab bar, not to the page.
 test.each([
   ["request", MediaType.MOVIE, true, "seerr.quality_profile", REQUEST],
   ["season", MediaType.TV, false, "seerr.request_series", SEASONS],

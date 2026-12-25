@@ -5,10 +5,11 @@ import { Platform } from "react-native";
  * What a TV page shows, held still from the moment a sheet opens over it until
  * the page has the focus back.
  *
- * tvOS closes the page along with the sheet when the button that had the focus
- * leaves the page while the sheet is still closing. The route is gone from the
- * navigation state well before that ends, and the focus coming back is the only
- * sign of it that reaches JS. Android TV has no such closing to wait for.
+ * When the button that had the focus leaves the page while tvOS is still closing
+ * the sheet, the focus goes to the tab bar instead of coming back to the page.
+ * The route is gone from the navigation state well before that ends, and the
+ * focus coming back is the only sign of it that reaches JS. Android TV has no
+ * such closing to wait for.
  *
  * Give `onFocus` and `onBlur` to the page's outermost view: focus events bubble
  * up to it.

@@ -1,6 +1,6 @@
-# tvOS Closes the Page Under a Sheet When Its Focused Button Leaves Meanwhile
+# tvOS Sends the Focus to the Tab Bar When a Page Loses Its Focused Button Under a Closing Sheet
 
-**Date**: 2026-12-23
+**Date**: 2026-12-23, measured again 2026-12-25
 **Category**: tv
 **Key files**: `hooks/useTVHeldUnderSheet.ts`,
 `components/seerr/tv/TVSeerrPage.tsx`,
@@ -10,20 +10,24 @@
 
 On tvOS, a modal route is gone from the navigation state as soon as JavaScript
 pops it, but UIKit goes on closing it for about 0.7 s. If the button the sheet
-was opened from is removed from the page during that time, the page below gets a
-native `onDismissed` about 2 s later and is popped as well, with nothing
-focused.
+was opened from is removed from the page during that time, the focus does not come
+back to the page: it goes to the tab bar.
 
 Read on a simulated Apple TV 4K (tvOS 27.3), on the Seerr title page, which
 reloads when a request is accepted:
 
-- page swapped for a spinner during the reload: popped, 6 of 6;
-- same, with a focusable view in the spinner: popped, 1 of 1;
-- page kept, but its Request button gone with the new details: popped, 4 of 4;
-- page kept but invisible during the reload, nothing removed: stays, 2 of 2;
-- page held as it was until it has the focus back: stays, 8 of 8.
+- before #2810, the page was popped as well, by a native `onDismissed` about 2 s
+  later: 2 of 2;
+- since #2810 (`disablePopToTop` on the TV tabs), the page stays, but the focus
+  is on the tab bar: 8 of 8. Select pressed while the page was still loading left
+  the page, 2 of 2;
+- page kept during the reload, but its Request button gone with a fast answer:
+  focus on the tab bar, 6 of 6;
+- page swapped for a spinner during a slow reload: focus on the tab bar, 1 of 1;
+- page kept, and held as it was until it has the focus back: the focus comes back
+  to the page, 8 of 8.
 
-So it is the removal, not the missing focus. Why UIKit does it was not found.
+See `tvos-tab-reselect-pops-the-page` for what #2810 changed.
 
 ## How to apply
 
