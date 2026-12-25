@@ -84,3 +84,23 @@ export const DOWNLOAD_VIDEO_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.v
 // The ids of the titles deleted or downloaded again before those videos were all carried over.
 // Only there while a phone without room refuses the carry-over.
 export const DOWNLOAD_VIDEO_SETTLED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}settled.video`;
+
+// How many downloads run at once in each lane (providers/Downloads/engine/lanes.ts), so that a
+// long film does not hold back the music. One video at a time is what the native queue has always
+// done. Three audio files is a starting point, not a measurement.
+export const DOWNLOAD_LANE_LIMITS = { video: 1, audio: 3, cache: 1 } as const;
+
+// How long a download waits before each new try when the network is there: quick at first, for a
+// server that hiccuped, then at the steady interval below, for one that is down.
+export const DOWNLOAD_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+export const DOWNLOAD_RETRY_INTERVAL_MS = 60_000;
+
+// New tries in a row a cut transfer gets before it shows as failed. An original resumes where it
+// stopped, so a try costs next to nothing.
+export const DOWNLOAD_ORIGINAL_RETRY_LIMIT = 5;
+// A conversion starts over each time: one that always breaks at the same place would download
+// hundreds of megabytes, and make the server work, once per try.
+export const DOWNLOAD_CONVERSION_RETRY_LIMIT = 1;
+// A transfer breaks before the system says the network is gone. A cut this recent is put down to
+// the network when that news comes, and costs the download nothing. An estimate, not measured.
+export const DOWNLOAD_NETWORK_LOSS_GRACE_MS = 10_000;
