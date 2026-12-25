@@ -43,6 +43,8 @@ export const downloadDecisionQueryKey = (
   request: DownloadRequestParams,
 ): QueryKey => [
   DOWNLOAD_DECISION_QUERY_KEY,
+  // The answer can differ by address: a server may cap remote clients only.
+  request.api?.basePath,
   request.item?.Id,
   request.mediaSourceId,
   request.audioStreamIndex,

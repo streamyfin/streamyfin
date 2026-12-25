@@ -5,8 +5,10 @@ import {
   render as renderScreen,
   screen,
 } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import type { ReactElement } from "react";
 import { toast } from "sonner-native";
+import { userAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import type { Settings } from "@/utils/atoms/settings";
@@ -1081,6 +1083,26 @@ const pendingUntilAborted = (signal?: AbortSignal) =>
   });
 
 describe("direct or transcode", () => {
+  // Download is refused for this account, so there is nothing to preview.
+  test("asks nothing for an account that may not download", async () => {
+    const store = getDefaultStore();
+    const allowed = store.get(userAtom);
+    store.set(userAtom, {
+      Id: "user-1",
+      Policy: { EnableContentDownloading: false },
+    } as typeof allowed);
+    try {
+      await render(<DownloadSingleItem item={MOVIE} />);
+
+      await openSheet();
+
+      expect(getDownloadDecision).not.toHaveBeenCalled();
+      expect(screen.queryByText(/item_card.download.decision/)).toBeNull();
+    } finally {
+      store.set(userAtom, allowed);
+    }
+  });
+
   test("shows the decision for a single item before downloading", async () => {
     jest.mocked(getDownloadDecision).mockResolvedValue({
       kind: "transcode",

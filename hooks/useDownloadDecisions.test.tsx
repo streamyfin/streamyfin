@@ -32,6 +32,17 @@ const request = (
   audioMode: "auto",
 });
 
+/**
+ * A check the server never answers, settled by its abort as the real request
+ * is. One that ignored it would hold a slot of the app-wide limiter.
+ */
+const pendingUntilAborted = (signal?: AbortSignal) =>
+  new Promise<never>((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
+
 describe("useDownloadDecisions", () => {
   beforeEach(() => {
     jest.mocked(getDownloadDecision).mockReset();
@@ -70,13 +81,13 @@ describe("useDownloadDecisions", () => {
   it("shows only answers for the current choices", async () => {
     jest
       .mocked(getDownloadDecision)
-      .mockImplementation((params) =>
+      .mockImplementation((params, signal) =>
         params.maxStreamingBitrate === undefined
           ? Promise.resolve({ kind: "direct" })
-          : new Promise(() => {}),
+          : pendingUntilAborted(signal),
       );
 
-    const { result, rerender } = await renderHook(
+    const { result, rerender, unmount } = await renderHook(
       ({ bitrate }: { bitrate?: number }) =>
         useDownloadDecisions([request("a", bitrate)], true),
       { wrapper: QueryWrapper, initialProps: { bitrate: undefined } },
@@ -87,6 +98,33 @@ describe("useDownloadDecisions", () => {
 
     expect(result.current).toMatchObject({ checked: 0, direct: 0 });
     expect(result.current.items[0].status).toBe("checking");
+    // Settles the check left waiting, which frees its slot of the limiter.
+    await unmount();
+  });
+
+  // The app moves between its local and remote address on its own, and a
+  // server can cap the bitrate of remote clients only.
+  it("asks again when the server is reached at another address", async () => {
+    const remote = { ...api, basePath: "https://remote.example.com" };
+    jest
+      .mocked(getDownloadDecision)
+      .mockImplementation(async (params) =>
+        params.api?.basePath === remote.basePath
+          ? { kind: "transcode", reasons: ["ContainerBitrateExceedsLimit"] }
+          : { kind: "direct" },
+      );
+
+    const { result, rerender } = await renderHook(
+      (props: { server: typeof api }) =>
+        useDownloadDecisions([{ ...request("a"), api: props.server }], true),
+      { wrapper: QueryWrapper, initialProps: { server: api } },
+    );
+    await waitFor(() => expect(result.current.direct).toBe(1));
+
+    await rerender({ server: remote as typeof api });
+
+    await waitFor(() => expect(result.current.transcode).toBe(1));
+    expect(result.current.direct).toBe(0);
   });
 
   it("sends nothing while disabled", async () => {

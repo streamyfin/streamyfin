@@ -111,23 +111,31 @@ export function DownloadDecisionSummary({
   const notDirect = decisions.items.filter(
     (item) => item.status === "failed" || item.decision?.kind === "transcode",
   );
+  const expandable = notDirect.length > 0;
+  // Neutral when every check failed: green would read as all original files.
+  const countColor =
+    decisions.transcode > 0
+      ? "text-yellow-400"
+      : decisions.direct > 0
+        ? "text-green-400"
+        : "text-neutral-400";
 
   return (
     <View style={style}>
       <TouchableOpacity
-        disabled={notDirect.length === 0}
+        accessibilityRole={expandable ? "button" : undefined}
+        accessibilityState={expandable ? { expanded } : undefined}
+        disabled={!expandable}
         onPress={() => setExpanded((open) => !open)}
       >
         <View className='flex flex-row items-center'>
-          <Text
-            className={`text-sm ${decisions.transcode > 0 ? "text-yellow-400" : "text-green-400"}`}
-          >
+          <Text className={`text-sm ${countColor}`}>
             {t("item_card.download.decisions_summary", {
               direct: decisions.direct,
               transcode: decisions.transcode,
             })}
           </Text>
-          {notDirect.length > 0 && (
+          {expandable && (
             <Text className='text-sm text-neutral-400 ml-2'>
               {expanded ? "▾" : "›"}
             </Text>

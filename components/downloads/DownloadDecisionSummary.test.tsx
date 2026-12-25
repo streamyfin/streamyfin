@@ -149,6 +149,39 @@ describe("DownloadDecisionSummary", () => {
     expect(screen.getByText("S01E03 Will be transcoded")).toBeTruthy();
   });
 
+  it("is announced as a button that says whether the list is open", async () => {
+    await render(
+      <DownloadDecisionSummary
+        decisions={decisionsOf([
+          transcode(episode(1, 3), []),
+          direct(episode(1, 4)),
+        ])}
+      />,
+    );
+    expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button"));
+
+    expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
+  });
+
+  // Green reads as "all original files", which nothing here has shown.
+  it("does not colour the count green when no check answered", async () => {
+    const failed = (item: BaseItemDto): ItemDecision => ({
+      item,
+      status: "failed",
+    });
+    await render(
+      <DownloadDecisionSummary
+        decisions={decisionsOf([failed(episode(1, 1)), failed(episode(1, 2))])}
+      />,
+    );
+
+    const count = screen.getByText("0 direct · 0 transcoded");
+    // What NativeWind makes of text-green-400.
+    expect(StyleSheet.flatten(count.props.style).color).not.toBe("#4ade80");
+  });
+
   // A series lists every transcoded episode; on the phone 19 rows already
   // pushed the sheet to the top, and more would push Download off screen.
   it("scrolls a long list instead of growing the sheet", async () => {

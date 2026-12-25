@@ -214,6 +214,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     // episode that finishes would otherwise cost each of them a commit.
     if (!sheetOpen) return [];
     if (!api || !user?.Id || !selectedOptions) return [];
+    // Download is refused for this account, so there is nothing to preview.
+    if (userCanDownload !== true) return [];
     // Turned down when confirmed, so there is nothing to ask the server about.
     if (
       lacksMediaSource(itemsNotDownloaded.length, selectedOptions.mediaSource)
@@ -235,6 +237,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     sheetOpen,
     api,
     user?.Id,
+    userCanDownload,
     selectedOptions,
     itemsNotDownloaded.length,
     itemsToDownload,
