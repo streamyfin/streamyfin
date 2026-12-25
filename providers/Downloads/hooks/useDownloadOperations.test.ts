@@ -67,7 +67,8 @@ import {
   removePendingDownload,
   savePendingDownload,
 } from "../pendingDownloads";
-import { resetStoreCache } from "../store/store";
+import { toRecord } from "../store/downloadedItem";
+import { putRecord, resetStoreCache } from "../store/store";
 import type { DownloadedItem, JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadOperations } from "./useDownloadOperations";
@@ -1250,6 +1251,80 @@ describe("deleteFileByType", () => {
       expect(onDataChange).toHaveBeenCalled();
     },
   );
+
+  describe("with a title in two versions", () => {
+    const version = (source: string, fileName: string): DownloadedItem => ({
+      ...film("first"),
+      mediaSource: { Id: source },
+      videoFilePath: `${DOCUMENTS}/${fileName}`,
+      videoFileName: fileName,
+    });
+    const sources = () =>
+      getAllDownloadedItems().map(({ mediaSource }) => mediaSource.Id);
+
+    // Once off the list, nothing in the app leads to the file that stayed.
+    it.each([
+      ["share a file", "shared.mp4", "shared.mp4", "shared.mp4"],
+      ["have a file each", "hd.mp4", "4k.mp4", "hd.mp4"],
+      ["have a file each, in the other order", "hd.mp4", "4k.mp4", "4k.mp4"],
+    ])(
+      "keeps the title until every file is deleted, when they %s",
+      async (_, hd, uhd, locked) => {
+        // As the carry-over leaves them: a new download would replace the other version.
+        for (const video of [version("hd", hd), version("4k", uhd)]) {
+          fakeFiles.add(video.videoFilePath);
+          putRecord(toRecord(video, "first", Date.now()).record);
+        }
+        fakeFiles.lock(`${DOCUMENTS}/${locked}`);
+        const { operations } = await renderOperations();
+
+        await expect(operations.deleteFileByType("Movie")).rejects.toThrow();
+        expect(sources()).toEqual(["hd", "4k"]);
+        expect(fakeFiles.remaining()).toEqual([`${DOCUMENTS}/${locked}`]);
+
+        // Unlocked.
+        fakeFiles.clear();
+        fakeFiles.add(`${DOCUMENTS}/${locked}`);
+        await operations.deleteFileByType("Movie");
+        expect(sources()).toEqual([]);
+        expect(fakeFiles.remaining()).toEqual([]);
+      },
+    );
+  });
+});
+
+describe("deleteFile and deleteItems", () => {
+  // The title is off the list by then: the error is all that says the file is still there.
+  it("fails when a file could not be deleted, after the titles that follow", async () => {
+    const ids = ["first", "second", "third"];
+    const pathOf = (id: string) => `${DOCUMENTS}/${id}.mp4`;
+    for (const Id of ids) {
+      fakeFiles.add(pathOf(Id));
+      addDownloadedItem({
+        item: { Id, Name: Id, Type: "Movie" },
+        mediaSource: { Id: `${Id}-source` },
+        videoFilePath: pathOf(Id),
+        videoFileName: `${Id}.mp4`,
+        videoFileSize: 100,
+        userData: {
+          subtitleStreamIndex: -1,
+          audioStreamIndex: 1,
+          isTranscoded: false,
+        },
+      });
+    }
+    fakeFiles.lock(pathOf("first"));
+    fakeFiles.lock(pathOf("second"));
+    const { operations } = await renderOperations();
+
+    await expect(operations.deleteFile("first")).rejects.toThrow();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+
+    await expect(operations.deleteItems(["second", "third"])).rejects.toThrow();
+    expect(fakeFiles.remaining()).toEqual([pathOf("first"), pathOf("second")]);
+    expect(getAllDownloadedItems()).toEqual([]);
+  });
 });
 
 describe("deleting on a phone with no room left", () => {

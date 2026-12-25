@@ -28,6 +28,7 @@ import { withDownloadAuthorization } from "../downloadHeaders";
 import {
   calculateTotalDownloadedSize,
   deleteAllAssociatedFiles,
+  deleteFilesOfVersions,
   deletePendingDownloadFiles,
 } from "../fileOperations";
 import { buildDownloadActivityMetadata } from "../liveActivity";
@@ -404,8 +405,9 @@ export function useDownloadOperations({
   const deleteFile = useCallback(
     async (id: string) => {
       const removed = removeDownloadedItem(id);
+      let failed = 0;
       if (removed.length > 0) {
-        const failed = deleteFilesOf(removed);
+        failed = deleteFilesOf(removed);
         // A version the storage refused to remove leaves the title in the list.
         if (failed === 0 && !getDownloadedItemById(id)) {
           toast.success(
@@ -416,8 +418,10 @@ export function useDownloadOperations({
         }
         onDataChange?.();
       }
-      if (getDownloadedItemById(id)) {
-        throw new Error("The storage could not remove a download");
+      if (failed > 0 || getDownloadedItemById(id)) {
+        // The screens that call this do not show an error of their own.
+        toast.error(t("home.settings.toasts.error_deleting_files"));
+        throw new Error("A download or its files could not be deleted");
       }
     },
     [t, onDataChange],
@@ -425,8 +429,13 @@ export function useDownloadOperations({
 
   const deleteItems = useCallback(
     async (ids: string[]) => {
+      let failed = 0;
       for (const id of ids) {
-        await deleteFile(id);
+        // One that stays must not keep the others from being deleted.
+        await deleteFile(id).catch(() => failed++);
+      }
+      if (failed > 0) {
+        throw new Error(`${failed} downloads could not be deleted`);
       }
     },
     [deleteFile],
@@ -466,17 +475,23 @@ export function useDownloadOperations({
         `[DELETE] Deleting ${itemsToDelete.length} items of type: ${itemType}`,
       );
 
+      // By title: taking one off the list takes all its versions, so their files go first.
+      const titles = new Map<string, DownloadedItem[]>();
+      for (const download of itemsToDelete) {
+        const id = download.item.Id || "";
+        titles.set(id, [...(titles.get(id) ?? []), download]);
+      }
+
       let failed = 0;
-      for (const item of itemsToDelete) {
-        const id = item.item.Id || "";
+      for (const [id, versions] of titles) {
         try {
-          deleteAllAssociatedFiles(item);
+          deleteFilesOfVersions(versions);
           removeDownloadedItem(id);
           if (getDownloadedItemById(id)) failed++;
         } catch (error) {
           failed++;
           console.error(
-            `Failed to delete ${itemType} file ${item.item.Name}:`,
+            `Failed to delete ${itemType} file ${versions[0].item.Name}:`,
             error,
           );
         }

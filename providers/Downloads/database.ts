@@ -122,19 +122,22 @@ function withNotCarriedOver(carried: DownloadRecord[]): DownloadedItem[] {
   const ids = new Set(
     carried.flatMap(({ itemId, media }) => (media ? [itemId] : [])),
   );
-  const found = new Set<string>();
-  const late = convertLegacyDownloads().flatMap(({ record }) => {
+  // By record: of the entries of one episode, the carry-over keeps the first that has its file.
+  const late = new Map<string, DownloadRecord>();
+  for (const { record } of convertLegacyDownloads()) {
     // Another version of a title the store has is listed too, or its file would look unused and
     // go with a title that shares it. Without a file, it is one that a new download replaced.
     const isNews =
       record.state === "done" && getRecord(record.id)?.state !== "done";
-    if (ids.has(record.itemId) && !isNews) return [];
-    if (isNews) found.add(record.id);
-    return toDownloadedItem(record) ?? [];
-  });
+    if (ids.has(record.itemId) && !isNews) continue;
+    const picked = late.get(record.id);
+    if (!picked || (picked.state !== "done" && isNews)) {
+      late.set(record.id, record);
+    }
+  }
   // The carry-over replaces a record without its file by the entry that has it.
-  const kept = carried.filter(({ id }) => !found.has(id));
-  return [...kept.flatMap(downloadedItemOf), ...late];
+  const kept = carried.filter(({ id }) => late.get(id)?.state !== "done");
+  return [...kept, ...late.values()].flatMap(downloadedItemOf);
 }
 
 /**
@@ -275,7 +278,7 @@ export function removeDownloadedItem(id: string): DownloadedItem[] {
   const versions = getAllDownloadedItems().filter(({ item }) => item.Id === id);
   const refused = forgetAll(listRecords().filter((old) => old.itemId === id));
   if (!isComplete) settleBeforeCarryOver(id);
-  return versions.filter((version) => !refused.has(recordIdOf(version, id)));
+  return versions.filter((version) => !refused.has(version));
 }
 
 /** Drops the requests for this very title. One for more than it, a season or a rule, stays. */
@@ -293,15 +296,19 @@ function forget(record: DownloadRecord): void {
   deleteRecord(record.id);
 }
 
-/** Forgets the finished downloads among these, and returns the ids of those the storage kept. */
-function forgetAll(records: DownloadRecord[]): Set<string> {
-  const refused = new Set<string>();
+/**
+ * Forgets the finished downloads among these, and returns those the storage kept, as the list has
+ * them. An entry of the previous database listed in place of one without its file is not among
+ * them: the record that stays does not hold its file.
+ */
+function forgetAll(records: DownloadRecord[]): Set<DownloadedItem> {
+  const refused = new Set<DownloadedItem>();
   for (const record of records) {
     if (!record.media) continue;
     try {
       forget(record);
     } catch (error) {
-      refused.add(record.id);
+      for (const kept of downloadedItemOf(record)) refused.add(kept);
       writeErrorLog("Could not remove a download", error);
     }
   }
@@ -358,9 +365,7 @@ export function clearAllDownloadedItems(): DownloadedItem[] {
 
   // By record: a title can have two versions, and only one of them be refused.
   const refused = forgetAll(listRecords());
-  const removed = titles.filter(
-    (title) => title.item.Id && !refused.has(recordIdOf(title, title.item.Id)),
-  );
+  const removed = titles.filter((title) => !refused.has(title));
   if (!isMarked) settleBeforeCarryOver(...removed.map(({ item }) => item.Id));
   listed = null;
   return removed;

@@ -44,17 +44,17 @@ function ownedNames(owner: FileOwner): OwnedNames {
 
 /**
  * Names in use by every download other than the one being cleaned up: `pending` is the item id of
- * a pending record, `finished` a finished download, left out by its version too, as the storage
- * can have kept another version of the title.
+ * a pending record, `finished` the finished downloads that go together, left out by their version
+ * too, as the storage can have kept another version of the title.
  * Two downloads made by an older version can share files: it named them after the title, which is
  * the same for movies of one title and year or for episodes without a number.
  */
 function namesUsedByOthers({
   pending: pendingId,
-  finished,
+  finished = [],
 }: {
   pending?: string;
-  finished?: DownloadedItem;
+  finished?: DownloadedItem[];
 }): Set<string> {
   const used = new Set<string>();
   const add = (owner: FileOwner) => {
@@ -64,14 +64,12 @@ function namesUsedByOthers({
     }
   };
   for (const download of getAllDownloadedItems()) {
-    if (
-      finished &&
-      download.item.Id === finished.item.Id &&
-      download.mediaSource?.Id === finished.mediaSource?.Id
-    ) {
-      continue;
-    }
-    add(download);
+    const isGoing = finished.some(
+      ({ item, mediaSource }) =>
+        download.item.Id === item.Id &&
+        download.mediaSource?.Id === mediaSource?.Id,
+    );
+    if (!isGoing) add(download);
   }
   for (const pending of getPendingDownloads()) {
     if (pending.itemId !== pendingId) add(pending);
@@ -132,21 +130,33 @@ export function deleteVideoFile(filePath: string): void {
  * it is left out of that check.
  */
 export function deleteAllAssociatedFiles(item: DownloadedItem): void {
-  try {
-    const names = ownedNames(item);
-    const usedElsewhere = namesUsedByOthers({ finished: item });
+  deleteFilesOfVersions([item]);
+}
 
-    if (
-      item.videoFilePath &&
-      !(names.video && usedElsewhere.has(names.video))
-    ) {
-      deleteVideoFile(item.videoFilePath);
+/**
+ * The same for every version of a title at once: a file they share goes too, which each of them
+ * alone would leave to the other. One that cannot be deleted does not stop the rest, and throws
+ * at the end.
+ */
+export function deleteFilesOfVersions(versions: DownloadedItem[]): void {
+  const usedElsewhere = namesUsedByOthers({ finished: versions });
+  const failures: unknown[] = [];
+  for (const version of versions) {
+    try {
+      const names = ownedNames(version);
+      if (
+        version.videoFilePath &&
+        !(names.video && usedElsewhere.has(names.video))
+      ) {
+        deleteVideoFile(version.videoFilePath);
+      }
+      deleteSidecars(names, usedElsewhere);
+    } catch (error) {
+      console.error("[DELETE] Error deleting associated files:", error);
+      failures.push(error);
     }
-    deleteSidecars(names, usedElsewhere);
-  } catch (error) {
-    console.error("[DELETE] Error deleting associated files:", error);
-    throw error;
   }
+  if (failures.length > 0) throw failures[0];
 }
 
 /**

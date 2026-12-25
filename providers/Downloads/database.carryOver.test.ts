@@ -456,6 +456,92 @@ describe("a carry-over the storage refuses", () => {
       set.mockRestore();
     });
 
+    describe("numbered three times, with the first file gone", () => {
+      const [found, later] = [version(6, "version-a"), version(7, "version-a")];
+      beforeEach(() => {
+        storage.set(
+          LEGACY_DOWNLOADS_KEY,
+          JSON.stringify({
+            series: {
+              series: {
+                seasons: { 1: { episodes: { 5: first, 6: found, 7: later } } },
+              },
+            },
+          }),
+        );
+        fakeFiles.clear();
+        fakeFiles.add(found.videoFilePath, later.videoFilePath);
+      });
+
+      // The entry shown has to be the one the progress goes to, and the one carried over.
+      it.each([
+        ["reached the first", "series_s01e06"],
+        ["reached none", "series_s01e0"],
+      ])("lists one entry when the carry-over %s", (_, refused) => {
+        const write = storage.set;
+        const set = jest
+          .spyOn(storage, "set")
+          .mockImplementation((key, value) => {
+            if (String(value).includes(refused)) throw new Error("full");
+            write.call(storage, key, value);
+          });
+        expect(getAllDownloadedItems()).toEqual([found]);
+        set.mockRestore();
+
+        updateDownloadedItem("twice", watched(found));
+        relaunch();
+        expect(getAllDownloadedItems()).toEqual([watched(found)]);
+      });
+    });
+
+    // The entry the storage keeps has no file, and the one listed in its place has: once the
+    // title is noted as deleted, nothing would lead to that file any more.
+    it.each([
+      ["the title", () => removeDownloadedItem("twice")],
+      ["everything", () => clearAllDownloadedItems()],
+    ])(
+      "hands over the file found when the entry without one is refused, for %s",
+      (_, removeIt) => {
+        const found = version(6, "version-a");
+        storage.set(
+          LEGACY_DOWNLOADS_KEY,
+          JSON.stringify({
+            series: {
+              series: { seasons: { 1: { episodes: { 5: first, 6: found } } } },
+            },
+          }),
+        );
+        fakeFiles.clear();
+        fakeFiles.add(found.videoFilePath);
+        const write = storage.set;
+        const set = jest
+          .spyOn(storage, "set")
+          .mockImplementation((key, value) => {
+            if (String(value).includes("series_s01e06")) {
+              throw new Error("full");
+            }
+            write.call(storage, key, value);
+          });
+        const remove = storage.remove;
+        const refusal = jest
+          .spyOn(storage, "remove")
+          .mockImplementation((key) =>
+            key.startsWith(DOWNLOAD_RECORD_KEY_PREFIX)
+              ? false
+              : remove.call(storage, key),
+          );
+        expect(getAllDownloadedItems()).toEqual([found]);
+        const removed = removeIt();
+        expect(removed).toEqual([found]);
+        removed.forEach(deleteAllAssociatedFiles);
+        expect(fakeFiles.remaining()).toEqual([]);
+        // The entry it kept is still there to be deleted again.
+        expect(listedIds()).toEqual(["twice"]);
+        set.mockRestore();
+        refusal.mockRestore();
+      },
+    );
+
     // The carry-over stops at a title in between, which leaves room for the smaller save.
     it("keeps the progress of the entry that has the file", () => {
       const found = version(7, "version-a");
