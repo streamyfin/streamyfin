@@ -18,6 +18,7 @@ import {
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { transcodedMp4 } from "@/test-utils/mp4";
+import * as log from "@/utils/log";
 
 // The pending records and the downloads database are real, over the MMKV double: together they
 // are what says whether a completed file belongs to anything.
@@ -28,6 +29,7 @@ const mockListeners: {
   error?: (event: DownloadErrorEvent) => Promise<void>;
   retrying?: (event: DownloadRetryingEvent) => void;
 } = {};
+const mockRemoved = jest.fn();
 const mockCancelDownload = jest.fn();
 const mockRejectLiveActivity = jest.fn();
 jest.mock("@/modules/background-downloader", () => ({
@@ -40,23 +42,23 @@ jest.mock("@/modules/background-downloader", () => ({
     forgetPausedDownload: () => {},
     addRetryingListener: (listener: typeof mockListeners.retrying) => {
       mockListeners.retrying = listener;
-      return { remove: () => {} };
+      return { remove: () => mockRemoved("retrying") };
     },
     addStartedListener: (listener: typeof mockListeners.started) => {
       mockListeners.started = listener;
-      return { remove: () => {} };
+      return { remove: () => mockRemoved("started") };
     },
     addProgressListener: (listener: typeof mockListeners.progress) => {
       mockListeners.progress = listener;
-      return { remove: () => {} };
+      return { remove: () => mockRemoved("progress") };
     },
     addErrorListener: (listener: typeof mockListeners.error) => {
       mockListeners.error = listener;
-      return { remove: () => {} };
+      return { remove: () => mockRemoved("error") };
     },
     addCompleteListener: (listener: typeof mockListeners.complete) => {
       mockListeners.complete = listener;
-      return { remove: () => {} };
+      return { remove: () => mockRemoved("complete") };
     },
   },
 }));
@@ -84,11 +86,17 @@ import {
   FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS,
 } from "@/constants/Downloads";
 import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
+import * as nativeEvents from "../door/nativeEvents";
+import { getTransfer } from "../door/transferStore";
 import { resetStoreCache } from "../store/store";
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
 import { useDownloadOperations } from "./useDownloadOperations";
+import {
+  addSpeedDataPoint,
+  getSpeedDataDebug,
+} from "./useDownloadSpeedCalculator";
 
 const VIDEO = `${DOCUMENTS}/show_s01e01.mp4`;
 // One hour, in ticks: the runtime of every item below that carries one.
@@ -458,6 +466,106 @@ describe("a download that starts", () => {
   });
 });
 
+it("hears nothing any more once the screens are gone", async () => {
+  const { unmount } = await renderHook(() =>
+    useDownloadEventHandlers({
+      processes: [],
+      setProcesses: jest.fn(),
+      updateProcess: jest.fn(),
+      removeProcess: jest.fn(),
+    }),
+  );
+  mockRemoved.mockClear();
+
+  await unmount();
+
+  expect(mockRemoved.mock.calls.flat().sort()).toEqual([
+    "complete",
+    "error",
+    "progress",
+    "retrying",
+    "started",
+  ]);
+});
+
+describe("the length of a response", () => {
+  const progress = (taskId: number, totalBytes: number) =>
+    mockListeners.progress?.({
+      taskId,
+      itemId: "item-1",
+      bytesWritten: 10,
+      totalBytes,
+      progress: 0,
+    });
+  const noted = () => getTransfer("item-1.item-1")?.hasContentLength;
+
+  it("is noted once for each try, which has a response of its own", async () => {
+    putOnItsWay({ ...record, taskId: 43 });
+    await listenerFor("progress");
+    const applyLength = jest.spyOn(nativeEvents, "applyLength");
+
+    progress(43, 1024);
+    progress(43, 1024);
+    expect(noted()).toBe(true);
+    expect(applyLength).toHaveBeenCalledTimes(1);
+
+    mockListeners.started?.({ ...started, taskId: 43 });
+    progress(43, -1);
+    expect(noted()).toBe(false);
+  });
+
+  it("is noted later when the record did not know its transfer yet", async () => {
+    putOnItsWay({ ...record, taskId: undefined });
+    await listenerFor("progress");
+
+    progress(44, 1024);
+    expect(noted()).toBeUndefined();
+    putOnItsWay({ ...record, taskId: 44 });
+    progress(44, 1024);
+    expect(noted()).toBe(true);
+  });
+});
+
+describe("a download that ends well", () => {
+  it("says so, refreshes the lists and leaves the screen after a moment", async () => {
+    jest.useFakeTimers();
+    mockSendDownloadNotification.mockClear();
+    fakeFiles.add(VIDEO);
+    fakeFiles.setSize(VIDEO, 1024);
+    putOnItsWay(record);
+    addSpeedDataPoint("item-1", 512);
+    const updateProcess = jest.fn();
+    const removeProcess = jest.fn();
+    const onSuccess = jest.fn();
+    const onDataChange = jest.fn();
+    await renderHook(() =>
+      useDownloadEventHandlers({
+        processes: [],
+        setProcesses: jest.fn(),
+        updateProcess,
+        removeProcess,
+        onSuccess,
+        onDataChange,
+      }),
+    );
+
+    await mockListeners.complete?.(completed);
+
+    expect(updateProcess).toHaveBeenCalledWith("item-1", {
+      status: "completed",
+      progress: 100,
+    });
+    expect(getSpeedDataDebug("item-1")).toBeUndefined();
+    expect(mockSendDownloadNotification).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onDataChange).toHaveBeenCalledTimes(1);
+    expect(removeProcess).not.toHaveBeenCalled();
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+    expect(removeProcess).toHaveBeenCalledWith("item-1");
+  });
+});
+
 describe("the card of a download", () => {
   /** Mounts the hook over real cards, as the provider does. */
   const showCards = async () => {
@@ -549,6 +657,32 @@ describe("a download that fails", () => {
     jest.advanceTimersByTime(1);
     expect(removeProcess).toHaveBeenCalledTimes(1);
     expect(removeProcess).toHaveBeenCalledWith("item-1");
+  });
+
+  it("forgets how fast it went", async () => {
+    putOnItsWay(record);
+    addSpeedDataPoint("item-1", 512);
+    const error = await listenerFor("error");
+
+    await error(failed("HTTP error: 404"));
+
+    expect(getSpeedDataDebug("item-1")).toBeUndefined();
+  });
+
+  // The words after a status differ from one server to the next, and each would be another issue.
+  it("is reported by its status alone, and not at all when the network is to blame", async () => {
+    const reported = jest.spyOn(log, "logAndCaptureError").mockImplementation();
+    const error = await listenerFor("error");
+
+    putOnItsWay(record);
+    await error(failed("Unable to connect to 192.0.2.1"));
+    expect(reported).not.toHaveBeenCalled();
+
+    putOnItsWay(record);
+    await error(failed("HTTP error: 500 Internal Server Error"));
+    expect(reported.mock.calls).toEqual([
+      ["Download failed", "HTTP error: 500", { itemType: "Episode" }],
+    ]);
   });
 
   // Its card can be dismissed and the item started again before the delay is over. The timer

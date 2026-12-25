@@ -36,7 +36,7 @@ import {
   resetStoreCache,
 } from "../store/store";
 import { cancelDownload } from "./door";
-import { applyCompleted } from "./nativeEvents";
+import { applyCompleted, applyStarted } from "./nativeEvents";
 import { giveToNative } from "./nativeQueue";
 import { reconcile } from "./reconcile";
 import {
@@ -263,6 +263,19 @@ describe("a title in line behind a proxy", () => {
       "X-Proxy-Auth": "token",
     });
     expect(enqueued()[0]?.keptBytes).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  // It can have a task and still wait for its next try.
+  test("is not said to run because native has a task for it", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    given("queued");
+    nativeDownloads.setActive([listed("queued")]);
+    nativeDownloads.answerEnqueue(() => 7);
+
+    await reconcile(context);
+
+    expect(enqueued()).toHaveLength(1);
+    expect(getRecord(ID)?.state).toBe("queued");
   });
 
   test("is left alone on Android, which keeps them", async () => {
@@ -619,6 +632,31 @@ describe("a failure nobody heard", () => {
     await reconcile(context);
 
     expect(getRecord(ID)?.state).toBe("queued");
+  });
+});
+
+describe("a title native starts at once", () => {
+  const giveAnswering = (answer: () => void) => {
+    given("queued");
+    nativeDownloads.answerEnqueue(() => {
+      answer();
+      return 7;
+    });
+    return giveToNative(ID, context);
+  };
+
+  test("runs, and is not written again when its start was heard first", async () => {
+    const written = jest.spyOn(storage, "set");
+    await giveAnswering(() => {
+      applyStarted({ itemId: "film", taskId: 7, url: urlOf("film") }, context);
+      written.mockClear();
+    });
+    expect(getRecord(ID)?.state).toBe("running");
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  test("is started all the same when the disk is full", async () => {
+    expect(await giveAnswering(fillDisk)).toEqual({ outcome: "started" });
   });
 });
 

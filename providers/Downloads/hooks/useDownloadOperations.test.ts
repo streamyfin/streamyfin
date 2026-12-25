@@ -225,6 +225,9 @@ describe("cancelDownload", () => {
     expect(findOnItsWay("item-1")).toBeUndefined();
     expect(removeProcess).toHaveBeenCalledWith("item-1");
     expect(fakeFiles.remaining()).toEqual([]);
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.downloads.toasts.download_cancelled",
+    );
   });
 
   // A download that already finished has no pending record. Its card lingers for a moment, and
@@ -406,6 +409,26 @@ describe("cancelDownload", () => {
       expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
       expect(findOnItsWay("item-1")).toMatchObject({ taskId: 7 });
       expect(fakeFiles.remaining()).toEqual(SIDECARS);
+    });
+
+    it("says once that the item started when it was cancelled and asked for again", async () => {
+      const staging = hold<undefined>();
+      mockBuildDownloadActivityMetadata.mockReturnValueOnce(staging.promise);
+      const { operations } = await renderOperations();
+      const ask = () =>
+        operations.startBackgroundDownload(url, item, mediaSource, maxBitrate);
+      const cancelled = ask();
+      await waitFor(() =>
+        expect(mockBuildDownloadActivityMetadata).toHaveBeenCalled(),
+      );
+      await act(() => operations.cancelDownload("item-1"));
+      await act(ask);
+      expect(toast.success).toHaveBeenCalledTimes(1);
+
+      staging.release(undefined);
+      await act(() => cancelled);
+
+      expect(toast.success).toHaveBeenCalledTimes(1);
     });
 
     // Another version has other names, so nothing would come back for what this one wrote.
@@ -683,18 +706,52 @@ describe("startBackgroundDownload", () => {
   // Native can report a failure before enqueueDownload's answer comes back: the error handler
   // then removed the record and put the reason under the item's toast id, which a "started"
   // toast would take over.
-  it("does not say a download started once it has failed", async () => {
-    mockDownloader.enqueueDownload.mockImplementationOnce(async () => {
-      forgetOnItsWay("item-1");
-      return 7;
-    });
-    const { operations } = await renderOperations();
+  it.each<[string, () => void]>([
+    [
+      "has failed",
+      () => putRecord({ ...getRecord("item-1.source-1")!, state: "failed" }),
+    ],
+    ["is gone", () => forgetOnItsWay("item-1")],
+  ])(
+    "does not say a download started once it %s",
+    async (_label, meanwhile) => {
+      mockDownloader.enqueueDownload.mockImplementationOnce(async () => {
+        meanwhile();
+        return 7;
+      });
+      const { operations } = await renderOperations();
 
-    await act(() =>
-      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+      await act(() =>
+        operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+      );
+
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["the server", { api: undefined }],
+    ["the session", { authHeader: undefined }],
+  ])("starts nothing without %s", async (_label, missing) => {
+    const { result } = await renderHook(() =>
+      useDownloadOperations({
+        setProcesses: jest.fn(),
+        removeProcess: jest.fn(),
+        api,
+        authHeader: "token",
+        ...missing,
+      }),
     );
 
-    expect(toast.success).not.toHaveBeenCalled();
+    await expect(
+      result.current.startBackgroundDownload(
+        url,
+        item,
+        mediaSource,
+        maxBitrate,
+      ),
+    ).rejects.toThrow("Missing required params");
+    expect(mockDownloadAdditionalAssets).not.toHaveBeenCalled();
   });
 
   it("names the toast that says the download started after the item", async () => {
@@ -1046,6 +1103,12 @@ describe("appSizeUsage", () => {
         { id: "item-1", item } as JobStatus,
       ]);
 
+      expect((await operations.appSizeUsage()).appSize).toBe(100);
+
+      // Finished, it is counted with the others, and no longer here as well.
+      forgetOnItsWay("item-1");
+      given("done", { itemId: "finished" });
+      fakeFiles.add(`${DOCUMENTS}/finished.src.mkv`);
       expect((await operations.appSizeUsage()).appSize).toBe(100);
     } finally {
       Reflect.deleteProperty(File.prototype, "size");

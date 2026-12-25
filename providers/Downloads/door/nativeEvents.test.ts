@@ -170,6 +170,7 @@ describe("the length of a response", () => {
 
   test.each([
     [1024, true],
+    [0, false],
     [-1, false],
     [Number.POSITIVE_INFINITY, false],
   ])("is noted from the transfer: %d", (totalBytes, hasContentLength) => {
@@ -184,6 +185,23 @@ describe("the length of a response", () => {
     given("running");
     expect(applyLength(progress(7, 1024))).toBe(false);
     expect(getTransfer(ID)?.hasContentLength).toBeUndefined();
+  });
+
+  test("is not taken for a paused title", () => {
+    given("paused", { taskId: 7 });
+    expect(applyLength(progress(7, 1024))).toBe(false);
+    expect(getTransfer(ID)?.hasContentLength).toBeUndefined();
+  });
+
+  test("is written once, and a full disk does not stop the events", () => {
+    given("running", { taskId: 7 });
+    applyLength(progress(7, 1024));
+    const written = jest.spyOn(storage, "set");
+    applyLength(progress(7, 1024));
+    expect(written).not.toHaveBeenCalled();
+    written.mockRestore();
+    fillDisk();
+    expect(() => applyLength(progress(7, -1))).not.toThrow();
   });
 });
 

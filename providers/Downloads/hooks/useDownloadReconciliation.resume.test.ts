@@ -5,6 +5,7 @@ import type {
   ActiveDownload,
   FailedDownload,
 } from "@/modules/background-downloader";
+import { given } from "@/test-utils/downloadDoor";
 import {
   type AskedDownload,
   findOnItsWay,
@@ -17,7 +18,7 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { store } from "@/utils/store";
 import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
-import { resetStoreCache } from "../store/store";
+import { getRecord, resetStoreCache } from "../store/store";
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadReconciliation } from "./useDownloadReconciliation";
@@ -151,6 +152,8 @@ describe("the screens come back in the same JS", () => {
     const props = { setProcesses, onDataChange };
     const first = await renderHook(() => useDownloadReconciliation(props));
     await waitFor(() => expect(processes).toHaveLength(1));
+    // Nothing ended, so there is no list to refresh.
+    expect(onDataChange).not.toHaveBeenCalled();
     await first.unmount();
     whileAway();
     mockEnqueue.mockClear();
@@ -197,7 +200,10 @@ describe("the screens come back in the same JS", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ id: getDownloadToastId("item-1") }),
+        expect.objectContaining({
+          id: getDownloadToastId("item-1"),
+          description: "home.downloads.failure.connection",
+        }),
       ),
     );
   });
@@ -236,6 +242,41 @@ describe("the screens come back in the same JS", () => {
         expect.objectContaining({ id: getDownloadToastId("item-1") }),
       ),
     );
+  });
+
+  // A record does not have to say what it downloads.
+  test("a failure that cannot be named does not hide the next one", async () => {
+    const failure = { kind: "http", status: 404 } as const;
+    await openTwice(() => {
+      mockActive = [];
+      given("running", { itemId: "nameless", media: undefined });
+      // Put again, as they are told in the order of the store.
+      putOnItsWay(record);
+      mockFailed = [
+        {
+          itemId: "nameless",
+          destinationPath: "/documents/nameless.src.mkv",
+          failure,
+          keptBytes: 0,
+          failedAt: Date.now(),
+        },
+        {
+          itemId: "item-1",
+          destinationPath: `/documents/${record.videoFileName}`,
+          failure,
+          keptBytes: 0,
+          failedAt: Date.now(),
+        },
+      ];
+    });
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ id: getDownloadToastId("item-1") }),
+      ),
+    );
+    expect(getRecord("nameless.src")?.state).toBe("failed");
   });
 
   // Swiped away on iOS, or its queue unreadable: it used to be given up without a word.

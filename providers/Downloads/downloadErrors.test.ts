@@ -271,4 +271,12 @@ describe("recordFailureReason", () => {
     const record = given("failed", { source, lastError: { code, at: 1 } });
     expect(recordFailureReason(record)).toEqual(reason);
   });
+
+  test("reads it off a record that does not say what it downloads", () => {
+    const record = given("failed", {
+      media: undefined,
+      lastError: { code: "incomplete", at: 1 },
+    });
+    expect(recordFailureReason(record)).toEqual({ kind: "connection" });
+  });
 });

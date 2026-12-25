@@ -21,6 +21,7 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import * as log from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { resolveFileUri } from "../store/files";
 import {
@@ -449,6 +450,22 @@ describe("cancelling by item", () => {
     expect(nativeDownloads.calls()).toEqual([["cancelDownload", 71]]);
   });
 
+  test("stops every version of it that is not finished, and no other item", () => {
+    given("running", { taskId: 72 });
+    putRequest(request("film", { id: "movie:film:hd", mediaSourceId: "hd" }));
+    given("failed", {
+      id: "film.hd",
+      mediaSourceId: "hd",
+      wantedBy: ["movie:film:hd"],
+    });
+    given("running", { itemId: "other", taskId: 73 });
+    cancelItem("film");
+    expect(listRecords().map(({ id }) => id)).toEqual(["other.src"]);
+    expect(nativeDownloads.callsTo("cancelDownload")).toEqual([
+      ["cancelDownload", 72],
+    ]);
+  });
+
   test("keeps a finished title whose file is gone", () => {
     given("failed", { lastError: { code: "file_missing", at: 1 } });
     cancelItem("film");
@@ -470,6 +487,37 @@ describe("cancelling by item", () => {
     expect(await asked).toEqual({ outcome: "cancelled" });
     expect(listRecords()).toEqual([]);
     expect(nativeDownloads.calls()).toEqual([]);
+  });
+
+  test("leaves another item that is still being prepared alone", async () => {
+    const asked = requestDownload(input(), context);
+    const other = requestDownload(
+      input({ item: { ...film, Id: "other" }, url: urlOf("other") }),
+      context,
+    );
+    cancelItem("other");
+    expect(await asked).toEqual({ outcome: "started" });
+    expect(await other).toEqual({ outcome: "cancelled" });
+    expect(listRecords().map(({ id }) => id)).toEqual([ID]);
+  });
+});
+
+describe("cancelling what has stopped", () => {
+  test("goes on past a title the storage refuses to remove", () => {
+    const logged = jest.spyOn(log, "writeErrorLog").mockImplementation();
+    given("failed", { itemId: "stuck" });
+    given("failed");
+    const remove = storage.remove;
+    const refusal = jest
+      .spyOn(storage, "remove")
+      .mockImplementation((key) =>
+        key.includes("stuck") ? false : remove.call(storage, key),
+      );
+    cancelStopped();
+    refusal.mockRestore();
+    expect(listRecords().map(({ itemId }) => itemId)).toEqual(["stuck"]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });
 
