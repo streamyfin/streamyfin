@@ -71,3 +71,22 @@ export const DOWNLOAD_DECISION_STALE_MS = 5 * 60_000;
 // pixels at 2x and 576 at 3x by its log, however small it is drawn. 150 stays under that once
 // rounded up to the next IMAGE_SIZE_STEP_PX, and is sharp at the 90 points it is drawn at.
 export const DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT = 150;
+
+// Storage keys of the downloads store (providers/Downloads/store). Each record and each request
+// has a key of its own, the prefix followed by its id, so a change writes that one entry instead
+// of every download.
+export const DOWNLOAD_STORE_KEY_PREFIX = "downloads.v3.";
+export const DOWNLOAD_RECORD_KEY_PREFIX = `${DOWNLOAD_STORE_KEY_PREFIX}record.`;
+export const DOWNLOAD_REQUEST_KEY_PREFIX = `${DOWNLOAD_STORE_KEY_PREFIX}request.`;
+// The ids in the store, in the order they were added.
+export const DOWNLOAD_STORE_INDEX_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}index`;
+// The single JSON every finished download was kept in before the store. It is read to carry them
+// over, and never written: it stays as the backup.
+export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
+// Set once the finished videos of that JSON are all in the store. One key per source: the pending
+// downloads and the audio index are carried over on their own, each when the store starts to serve
+// them.
+export const DOWNLOAD_VIDEO_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.video`;
+// The ids of the titles deleted or downloaded again before those videos were all carried over.
+// Only there while a phone without room refuses the carry-over.
+export const DOWNLOAD_VIDEO_SETTLED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}settled.video`;
