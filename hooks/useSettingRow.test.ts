@@ -94,6 +94,20 @@ it.each<[SettingKey, unknown]>([
   },
 );
 
+// The server would refuse it anyway: a language can turn the locked switch off.
+it("sends no audio language while the default track is locked", async () => {
+  store.set(pluginSettingsAtom, {
+    playDefaultAudioTrack: { locked: true, value: true },
+  } as never);
+  const { result } = await rowFor("defaultAudioLanguage");
+
+  await act(async () =>
+    result.current.set({ ThreeLetterISOLanguageName: "fra" } as never),
+  );
+
+  expect(updateMediaSettings).not.toHaveBeenCalled();
+});
+
 // The page's side of the row moves too: the server stops offering SyncPlay, or
 // the profile writer is rebuilt on the locks and queries that have answered.
 describe("a set kept from an earlier render", () => {
