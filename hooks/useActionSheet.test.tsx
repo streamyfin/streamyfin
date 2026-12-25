@@ -1,5 +1,6 @@
 import { render, renderHook } from "@testing-library/react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Colors } from "@/constants/Colors";
 import { ActionSheetInsets, useActionSheet } from "./useActionSheet";
 
 type Insets = { top: number; right: number; bottom: number; left: number };
@@ -45,7 +46,7 @@ describe("useActionSheet", () => {
           paddingLeft: 0,
           paddingRight: 0,
         },
-        textStyle: { color: "#ECEDEE" },
+        textStyle: { color: Colors.foreground },
         titleTextStyle: { color: "#9ba1a6" },
         messageTextStyle: { color: "#9ba1a6" },
         destructiveColor: "#EF4444",
@@ -134,7 +135,7 @@ describe("useActionSheet", () => {
     );
 
     expect(openedOptions().textStyle).toEqual({
-      color: "#ECEDEE",
+      color: Colors.foreground,
       fontWeight: "600",
     });
   });

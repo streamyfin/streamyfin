@@ -75,7 +75,7 @@ export const TVChannelCard: React.FC<TVChannelCardProps> = ({
               style={[
                 styles.numberFallback,
                 {
-                  backgroundColor: focused ? "#E5E5E5" : Colors.white20,
+                  backgroundColor: focused ? Colors.black10 : Colors.white20,
                 },
               ]}
             >

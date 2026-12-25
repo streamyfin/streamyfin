@@ -39,9 +39,7 @@ const getColorClasses = (
           ? "bg-transparent border-2 border-outline"
           : "bg-transparent border-2 border-surface";
       case "white":
-        return focused
-          ? "bg-transparent border-2 border-gray-100"
-          : "bg-transparent border-2 border-white";
+        return "bg-transparent border-2 border-white";
       case "transparent":
         return focused
           ? "bg-transparent border-2 border-gray-400"
@@ -61,8 +59,8 @@ const getColorClasses = (
         return "bg-surface";
       case "white":
         return focused
-          ? "bg-gray-100 border-2 border-gray-300"
-          : "bg-white border border-gray-200";
+          ? "bg-white border-2 border-black/10"
+          : "bg-white border border-black/10";
       case "transparent":
         return "bg-transparent";
       default:
@@ -200,7 +198,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
           <Text
             className={`
           ${textColorClass} font-bold text-base
-          ${disabled ? "text-gray-300" : ""}
           ${textClassName}
           ${iconRight ? "mr-2" : ""}
           ${iconLeft ? "ml-2" : ""}

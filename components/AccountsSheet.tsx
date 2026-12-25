@@ -136,7 +136,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
         <View className='flex-1'>
           {/* Header */}
           <View className='mb-4'>
-            <Text className='font-bold text-2xl text-neutral-100'>
+            <Text className='font-bold text-2xl text-foreground'>
               {t("server.select_account")}
             </Text>
             <Text className='text-foreground-muted mt-1'>
@@ -174,7 +174,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
 
                   {/* Account Info */}
                   <View className='flex-1'>
-                    <Text className='text-neutral-100 font-medium'>
+                    <Text className='text-foreground font-medium'>
                       {account.username}
                     </Text>
                     <Text className='text-foreground-disabled text-sm'>

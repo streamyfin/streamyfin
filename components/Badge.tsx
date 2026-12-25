@@ -71,7 +71,7 @@ export const Badge: React.FC<Props> = ({
           <Text
             style={{
               fontSize: typography.callout,
-              color: "#E5E7EB",
+              color: Colors.foreground,
             }}
           >
             {text}

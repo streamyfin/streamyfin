@@ -118,7 +118,7 @@ export const PasswordEntryModal: React.FC<PasswordEntryModalProps> = ({
         <View className='flex-1'>
           {/* Header */}
           <View className='mb-6'>
-            <Text className='font-bold text-2xl text-neutral-100'>
+            <Text className='font-bold text-2xl text-foreground'>
               {t("password.enter_password")}
             </Text>
             <Text className='text-foreground-muted mt-1'>

@@ -61,7 +61,7 @@ export const TVFilterButton: React.FC<TVFilterButtonProps> = ({
             <Text
               style={{
                 fontSize: typography.callout,
-                color: focused ? "#444" : "#bbb",
+                color: focused ? "#444" : Colors.white80,
               }}
             >
               {label}

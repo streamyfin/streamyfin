@@ -80,7 +80,7 @@ const SubtitleScaleControl = ({
         </Text>
         <View className='flex-row items-center gap-3'>
           {Platform.OS === "android" && (
-            <Text className='text-base text-neutral-300'>
+            <Text className='text-base text-white/80'>
               {settings.subtitleSize.toFixed(1)}×
             </Text>
           )}
@@ -90,7 +90,7 @@ const SubtitleScaleControl = ({
               className='h-8 w-8 items-center justify-center'
               accessibilityLabel={t("common.close")}
             >
-              <Ionicons name='close-circle' size={24} color='#d4d4d4' />
+              <Ionicons name='close-circle' size={24} color={Colors.white80} />
             </TouchableOpacity>
           )}
         </View>

@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceRaised,
   },
   placeholderTitle: {
-    color: "#e5e5e5",
+    color: Colors.foreground,
     textAlign: "center",
     fontWeight: "600",
   },

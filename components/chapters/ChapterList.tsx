@@ -100,7 +100,7 @@ function ChapterListComponent({
               accessibilityRole='button'
               accessibilityLabel={t("chapters.close")}
             >
-              <Ionicons name='close' size={24} color={Colors.text} />
+              <Ionicons name='close' size={24} color={Colors.foreground} />
             </Pressable>
           </View>
           <FlatList
@@ -147,7 +147,7 @@ function ChapterListComponent({
                     style={[
                       styles.rowText,
                       {
-                        color: isActive ? Colors.primaryLightRGB : Colors.text,
+                        color: isActive ? Colors.accent : Colors.foreground,
                       },
                     ]}
                     numberOfLines={1}
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   title: {
-    color: Colors.text,
+    color: Colors.foreground,
     fontSize: 17,
     fontWeight: "700",
   },

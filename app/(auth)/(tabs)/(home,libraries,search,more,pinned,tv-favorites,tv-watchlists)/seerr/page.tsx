@@ -614,7 +614,7 @@ const MobilePage: React.FC = () => {
           <BottomSheetView>
             <View className='flex flex-col px-4 pb-8 pt-2' style={{ gap: 16 }}>
               <View>
-                <Text className='font-bold text-2xl text-neutral-100'>
+                <Text className='font-bold text-2xl text-foreground'>
                   {t("seerr.whats_wrong")}
                 </Text>
               </View>

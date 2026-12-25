@@ -49,7 +49,7 @@ export const StorageUsage = () => {
             </Text>
           )}
         </View>
-        <View className='h-3 w-full bg-gray-100/10 rounded-md overflow-hidden flex flex-row'>
+        <View className='h-3 w-full bg-white/10 rounded-md overflow-hidden flex flex-row'>
           {size && (
             <View className='flex flex-row'>
               <View

@@ -863,7 +863,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 <Text
                   style={{
                     fontSize: typography.callout,
-                    color: "#E5E7EB",
+                    color: Colors.foreground,
                     marginBottom: scaleSize(20),
                   }}
                 >

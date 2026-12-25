@@ -122,7 +122,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
         }}
       >
         <View className='flex-1'>
-          <Text className='font-bold text-2xl text-neutral-100'>
+          <Text className='font-bold text-2xl text-foreground'>
             {t("login.quick_connect")}
           </Text>
           {showCode ? (
@@ -132,7 +132,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                 onPress={copyCode}
               >
                 <Text
-                  className='text-center font-bold text-5xl text-neutral-100'
+                  className='text-center font-bold text-5xl text-foreground'
                   style={{ letterSpacing: 10 }}
                 >
                   {code ?? lastCodeRef.current}

@@ -414,16 +414,16 @@ const RequestModal = forwardRef<
               }}
             >
               <View style={{ flex: 1 }}>
-                <Text className='font-bold text-2xl text-neutral-100'>
+                <Text className='font-bold text-2xl text-foreground'>
                   {isSeries ? t("seerr.request_series") : t("seerr.advanced")}
                 </Text>
                 {isSeries ? (
-                  <Text className='text-neutral-300' style={{ marginTop: 2 }}>
+                  <Text className='text-white/80' style={{ marginTop: 2 }}>
                     {title}
                   </Text>
                 ) : (
                   seasonTitle && (
-                    <Text className='text-neutral-300'>{seasonTitle}</Text>
+                    <Text className='text-white/80'>{seasonTitle}</Text>
                   )
                 )}
               </View>
@@ -452,7 +452,7 @@ const RequestModal = forwardRef<
             </View>
             {approvedAutomatically && (
               <View className='rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3 py-2'>
-                <Text className='text-sm text-neutral-100'>
+                <Text className='text-sm text-foreground'>
                   {t("seerr.request_approved_automatically")}
                 </Text>
               </View>

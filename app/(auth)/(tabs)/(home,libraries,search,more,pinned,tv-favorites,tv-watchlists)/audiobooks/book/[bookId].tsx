@@ -258,7 +258,7 @@ export default function AudiobookScreen() {
               <View className='items-center'>
                 <ActivityIndicator size='small' color={Colors.foreground} />
                 {download.progress > 0 && (
-                  <Text className='text-[9px] text-neutral-300'>
+                  <Text className='text-[9px] text-white/80'>
                     {Math.round(download.progress * 100)}%
                   </Text>
                 )}
@@ -302,7 +302,7 @@ export default function AudiobookScreen() {
           onPress={() => setOverviewOpen((open) => !open)}
         >
           <Text
-            className='text-neutral-300 text-sm leading-5'
+            className='text-white/80 text-sm leading-5'
             numberOfLines={overviewOpen ? undefined : OVERVIEW_LINES}
           >
             {book.overview}

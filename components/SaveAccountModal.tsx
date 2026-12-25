@@ -167,7 +167,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
         <DismissKeyboardArea style={{ flex: 1 }}>
           {/* Header */}
           <View className='mb-4'>
-            <Text className='font-bold text-2xl text-neutral-100'>
+            <Text className='font-bold text-2xl text-foreground'>
               {t("save_account.title")}
             </Text>
             <Text className='text-foreground-muted mt-1'>{username}</Text>
@@ -177,7 +177,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
           {selectedType === "pin" ? (
             <View className='flex-1'>
               <View className='p-4 border border-surface-raised rounded-xl bg-surface mb-4'>
-                <Text className='text-neutral-100 text-center text-lg mb-4'>
+                <Text className='text-foreground text-center text-lg mb-4'>
                   {t("pin.setup_pin")}
                 </Text>
                 <PinInput
@@ -220,7 +220,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
                       />
                     </View>
                     <View className='flex-1'>
-                      <Text className='text-neutral-100 font-medium'>
+                      <Text className='text-foreground font-medium'>
                         {t(option.titleKey)}
                       </Text>
                       <Text className='text-foreground-muted text-sm'>

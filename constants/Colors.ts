@@ -80,7 +80,6 @@ export const Colors = {
 
   // Older names. New code uses the tokens above.
   primaryLightRGB: "rgb(192 132 252)",
-  text: "#ECEDEE",
   background: "#151718",
   tint: "#fff",
   icon: "#9BA1A6",

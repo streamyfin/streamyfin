@@ -185,7 +185,7 @@ export const PINEntryModal: React.FC<PINEntryModalProps> = ({
         <DismissKeyboardArea style={{ flex: 1 }}>
           {/* Header */}
           <View className='mb-6'>
-            <Text className='font-bold text-2xl text-neutral-100'>
+            <Text className='font-bold text-2xl text-foreground'>
               {t("pin.enter_pin")}
             </Text>
             <Text className='text-foreground-muted mt-1'>

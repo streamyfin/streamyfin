@@ -64,7 +64,9 @@ export const Tag: React.FC<
             backgroundColor: Colors.black30,
           }}
         >
-          <Text style={{ fontSize: typography.callout, color: "#E5E7EB" }}>
+          <Text
+            style={{ fontSize: typography.callout, color: Colors.foreground }}
+          >
             {text}
           </Text>
         </View>

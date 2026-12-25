@@ -44,7 +44,7 @@ export const useActionSheet = (): ActionSheetProps => {
             ...sideInsetPadding(currentInsets),
             ...options.containerStyle,
           },
-          textStyle: { color: Colors.text, ...options.textStyle },
+          textStyle: { color: Colors.foreground, ...options.textStyle },
           titleTextStyle: {
             color: SheetColors.secondaryText,
             ...options.titleTextStyle,

@@ -197,7 +197,7 @@ export default function EditWatchlistScreen() {
                   className={
                     allowedItemType === type.value
                       ? "text-foreground font-medium"
-                      : "text-neutral-300"
+                      : "text-white/80"
                   }
                 >
                   {type.label}
@@ -223,7 +223,7 @@ export default function EditWatchlistScreen() {
                   className={
                     defaultSortOrder === sort.value
                       ? "text-foreground font-medium"
-                      : "text-neutral-300"
+                      : "text-white/80"
                   }
                 >
                   {sort.label}
