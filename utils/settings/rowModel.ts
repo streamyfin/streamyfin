@@ -178,7 +178,7 @@ const languageOf = (value: object): unknown =>
  * included: the storage drops one without a value. A language is its code: the
  * plugin may describe it with other fields than the server.
  */
-const sameValue = (a: unknown, b: unknown): boolean => {
+export const sameValue = (a: unknown, b: unknown): boolean => {
   if (!hasMeaningfulSettingValue(a) || !hasMeaningfulSettingValue(b)) {
     return !hasMeaningfulSettingValue(a) && !hasMeaningfulSettingValue(b);
   }
