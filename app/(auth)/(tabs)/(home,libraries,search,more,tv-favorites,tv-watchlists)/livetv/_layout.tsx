@@ -29,9 +29,8 @@ const Layout = () => {
         screenOptions={{
           tabBarBounces: true,
           tabBarLabelStyle: { fontSize: 10 },
-          tabBarItemStyle: {
-            width: 100,
-          },
+          // A long name widens its tab instead of breaking in the middle.
+          tabBarItemStyle: { width: "auto", minWidth: 100 },
           tabBarStyle: { backgroundColor: "black" },
           animationEnabled: true,
           lazy: true,

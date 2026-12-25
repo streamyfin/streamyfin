@@ -12,8 +12,16 @@ jest.mock("expo-router", () => ({
 // The real tabs name a tab after its route when it has no title.
 jest.mock("expo-router/js-top-tabs", () => {
   const { Text, View } = jest.requireActual("react-native");
-  const Tabs = ({ children }: { children: React.ReactNode }) => (
-    <View>{children}</View>
+  const Tabs = ({
+    children,
+    screenOptions,
+  }: {
+    children: React.ReactNode;
+    screenOptions: { tabBarItemStyle: object };
+  }) => (
+    <View testID='tab-item' style={screenOptions.tabBarItemStyle}>
+      {children}
+    </View>
   );
   Tabs.Screen = ({
     name,
@@ -35,3 +43,12 @@ test.each(["programs", "guide", "channels", "recordings"])(
     expect(englishText(key)).toBeTruthy();
   },
 );
+
+// "Enregistrements" does not fit in 100: a fixed width broke it before its last letter.
+test("a tab grows with a long name and never gets narrower than before", async () => {
+  await render(<Layout />);
+  expect(screen.getByTestId("tab-item")).toHaveStyle({
+    width: "auto",
+    minWidth: 100,
+  });
+});
