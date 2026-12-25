@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { ReactNode } from "react";
+import { toast } from "sonner-native";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom } from "@/utils/atoms/api";
@@ -210,10 +211,9 @@ describe("a setting of the Jellyfin profile", () => {
 
   // The read asked for by the screen that opens leaves before the change.
   it.each([
-    ["before the write is answered", "read first", 204],
-    ["after the write is answered", "write first", 204],
-    ["after the write is refused", "write first", 500],
-  ])("keeps a change when an older read lands %s", async (_, order, status) => {
+    ["before the write is answered", "read first"],
+    ["after the write is answered", "write first"],
+  ])("keeps a change when an older read lands %s", async (_, order) => {
     const first = await open();
     await first.unmount();
     profile = { ...profile, RememberAudioSelections: false };
@@ -224,7 +224,7 @@ describe("a setting of the Jellyfin profile", () => {
     const page = await open();
     await change(page, { rememberSubtitleSelections: false });
 
-    const steps = [async () => land(), async () => answer[0](status)];
+    const steps = [async () => land(), async () => answer[0](204)];
     for (const step of order === "read first" ? steps : steps.reverse()) {
       await act(step);
       expect(shown().RememberSubtitleSelections).toBe(false);
@@ -658,5 +658,140 @@ describe("a setting of the Jellyfin profile", () => {
 
     expect(sent()).toHaveLength(1);
     await page.unmount();
+  });
+});
+
+describe("a change the profile did not take", () => {
+  const NOT_SAVED = "home.settings.profile_not_saved";
+  const refusals = () =>
+    jest
+      .mocked(toast.error)
+      .mock.calls.filter(([message]) => message === NOT_SAVED).length;
+  const mode = () => store.get(settingsAtom)?.subtitleMode;
+
+  it.each([403, 500])(
+    "goes back to the server's value and says so when the write gets a %i",
+    async (status) => {
+      const page = await reopen();
+      await change(page, { rememberSubtitleSelections: false });
+      expect(shown().RememberSubtitleSelections).toBe(false);
+      expect(refusals()).toBe(0);
+
+      await act(async () => answer[0](status));
+      expect(shown().RememberSubtitleSelections).toBe(true);
+      expect(refusals()).toBe(1);
+      await page.unmount();
+    },
+  );
+
+  // It showed on the device and was never sent, without a word.
+  it("goes back and says so when the server refuses the first read", async () => {
+    mock.onGet(/\/Users\/Me$/).reply(403);
+    const page = await renderHook(() => useMediaPreferences(), { wrapper });
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
+        rememberSubtitleSelections: false,
+      });
+      void page.result.current.updateMediaSettings({
+        rememberSubtitleSelections: true,
+      });
+      void page.result.current.updateMediaSettings({
+        rememberSubtitleSelections: false,
+      });
+    });
+
+    await waitFor(() => expect(refusals()).toBeGreaterThan(0));
+    expect(shown().RememberSubtitleSelections).toBe(
+      defaultValues.rememberSubtitleSelections,
+    );
+    expect(sent()).toEqual([]);
+    await page.unmount();
+  });
+
+  // Offline, the setting still decides the tracks of a downloaded film.
+  it.each([
+    ["with a profile already read", true],
+    ["with no profile read yet", false],
+  ])("stays on the device without an answer, %s", async (_, known) => {
+    let accepted: boolean | undefined;
+    if (known) await (await reopen()).unmount();
+    mock.onGet(/\/Users\/Me$/).networkError();
+    mock.onPost(/\/Configuration/).networkError();
+    const page = await renderHook(() => useMediaPreferences(), { wrapper });
+    await act(async () => {
+      void page.result.current
+        .updateMediaSettings({ rememberSubtitleSelections: false })
+        .then((done) => {
+          accepted = done;
+        });
+    });
+
+    await waitFor(() => expect(accepted).toBe(false));
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    expect(refusals()).toBe(0);
+    await page.unmount();
+  });
+
+  it("takes the value another device gave it, not the one it had here", async () => {
+    profile = { ...profile, SubtitleMode: "Default" };
+    const page = await reopen();
+    await change(page, { subtitleMode: "Always" as Settings["subtitleMode"] });
+    profile = { ...profile, SubtitleMode: "Smart" };
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["authUser"] });
+    });
+
+    await act(async () => answer[0](403));
+    expect(mode()).toBe("Smart");
+    await page.unmount();
+  });
+
+  it("leaves another setting still waiting for its answer", async () => {
+    const page = await reopen();
+    await change(page, { rememberSubtitleSelections: false });
+    await change(page, { rememberAudioSelections: false });
+
+    await act(async () => answer[1](403));
+    expect(shown()).toEqual({
+      RememberSubtitleSelections: false,
+      RememberAudioSelections: true,
+    });
+    await page.unmount();
+  });
+
+  it("goes back to the choice before it while that one still waits", async () => {
+    profile = { ...profile, SubtitleMode: "Default" };
+    const page = await reopen();
+    await change(page, { subtitleMode: "Always" as Settings["subtitleMode"] });
+    await change(page, { subtitleMode: "Smart" as Settings["subtitleMode"] });
+
+    await act(async () => answer[1](403));
+    expect(mode()).toBe("Always");
+    await act(async () => answer[0](403));
+    expect(mode()).toBe("Default");
+    await page.unmount();
+  });
+
+  it("brings a language back whole", async () => {
+    const FRENCH = { ThreeLetterISOLanguageName: "fra", Name: "French" };
+    mock.onGet(/\/Localization\/Cultures$/).reply(200, [FRENCH]);
+    profile = { ...profile, SubtitleLanguagePreference: "fra" };
+    const page = await reopen();
+    await change(page, { defaultSubtitleLanguage: null });
+
+    await act(async () => answer[0](403));
+    expect(store.get(settingsAtom)?.defaultSubtitleLanguage).toEqual(FRENCH);
+    await page.unmount();
+  });
+
+  it("touches nothing of the account signed in since", async () => {
+    const page = await reopen();
+    await change(page, { rememberSubtitleSelections: false });
+    await page.unmount();
+    connectTo("https://jellyfin.example.com", "OTHER_TOKEN");
+
+    await act(async () => answer[0](403));
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    expect(refusals()).toBe(0);
   });
 });

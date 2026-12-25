@@ -12,6 +12,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
 import { SERVER_INFO_STALE_TIME_MS } from "@/constants/Jellyfin";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -19,13 +21,19 @@ import {
   effectiveSettingsAtom,
   pluginSettingsAtom,
   type Settings,
+  settingsAtom,
   useSettings,
 } from "@/utils/atoms/settings";
+import { isConnectivityError } from "@/utils/errors";
 import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
 } from "@/utils/jellyfin/serverVersion";
-import { buildUserConfigurationPayload } from "@/utils/jellyfin/userConfiguration";
+import {
+  buildUserConfigurationPayload,
+  settingsOfUserConfiguration,
+} from "@/utils/jellyfin/userConfiguration";
+import { sameValue } from "@/utils/settings/rowModel";
 
 /**
  * The settings that are not really Streamyfin's own: they mirror fields of the
@@ -80,14 +88,33 @@ const pendingWritesOf = (token: string, userId: string | undefined) => {
   return writes;
 };
 
+/**
+ * What became of a write. `unanswered` is a server out of reach: the change
+ * holds on this device, where it still picks the tracks of a download, until
+ * the profile is read again.
+ */
+type WriteOutcome = "saved" | "refused" | "unanswered";
+
+const outcomeOf = (error: unknown): WriteOutcome =>
+  isConnectivityError(error) ? "unanswered" : "refused";
+
+/** One message for several changes refused together, not one each. */
+const NOT_SAVED_TOAST_ID = "jellyfin-profile-not-saved";
+
 export interface MediaPreferences {
   settings: Settings | null;
   /**
    * Writes locally *and* mirrors the change to the Jellyfin user profile.
-   * Resolves false when it was refused, here or by the server: the profile's
-   * values come back.
+   * Resolves false when the profile did not take it. A change the server
+   * refused goes back to the server's value, and a message says so.
+   *
+   * A reset has a message of its own, and goes back without an answer too:
+   * the next one would find nothing left to send.
    */
-  updateMediaSettings: (update: Partial<Settings>) => Promise<boolean>;
+  updateMediaSettings: (
+    update: Partial<Settings>,
+    options?: { isReset?: boolean },
+  ) => Promise<boolean>;
   user: UserDto | undefined;
   cultures: CultureDto[];
   /** The languages are still to come: false once they came, or failed to. */
@@ -118,6 +145,10 @@ export function useMediaPreferences(): MediaPreferences {
   // What the user changed since this mount: a read of the profile, which may
   // have left before the change, never puts these back.
   const changedHere = useRef(new Set<keyof Settings>());
+  // What those settings were before the changes the server has not taken yet:
+  // the way back when its profile was never read.
+  const beforeChanges = useRef<Partial<Settings>>({});
+  const { t } = useTranslation();
 
   const readProfile = useCallback(async () => {
     if (!api) return;
@@ -177,21 +208,25 @@ export function useMediaPreferences(): MediaPreferences {
    * carries the changes still waiting for an answer: without them, two quick
    * edits would both start from the same profile and the second would revert
    * the first.
-   *
-   * Resolves true when the server accepted the write.
    */
   const updateUserConfiguration = useCallback(
     async (
       configuration: Partial<UserConfiguration>,
       { invalidateItems = false }: { invalidateItems?: boolean } = {},
-    ): Promise<boolean> => {
-      if (!api) return false;
+    ): Promise<WriteOutcome> => {
+      if (!api) return "unanswered";
       // Waits for the first read when it has not landed: a write sent without
       // the rest of the profile would reset it.
-      const profile = await queryClient
-        .ensureQueryData({ queryKey: PROFILE_KEY, queryFn: readProfile })
-        .catch(() => undefined);
-      if (!profile) return false;
+      let profile: UserDto | undefined;
+      try {
+        profile = await queryClient.ensureQueryData({
+          queryKey: PROFILE_KEY,
+          queryFn: readProfile,
+        });
+      } catch (error) {
+        return outcomeOf(error);
+      }
+      if (!profile) return "unanswered";
       const writes = pendingWritesOf(api.accessToken, profile.Id);
       const write = { ...writes.at(-1), ...configuration };
       writes.push(write);
@@ -203,11 +238,9 @@ export function useMediaPreferences(): MediaPreferences {
         await getUserApi(api).updateUserConfiguration({
           userConfiguration: merged,
         });
-      } catch {
-        // Offline or a server that rejects the write: the local copy still
-        // applies, and the next mount re-seeds from whatever the server has.
+      } catch (error) {
         if (writes.includes(write)) writes.splice(writes.indexOf(write), 1);
-        return false;
+        return outcomeOf(error);
       }
 
       // Gone already when a later write, which carried this one, was answered
@@ -239,13 +272,74 @@ export function useMediaPreferences(): MediaPreferences {
         // DefaultAudio/SubtitleStreamIndex carried by each item's MediaSources.
         queryClient.invalidateQueries({ queryKey: ["item"] });
       }
-      return true;
+      return "saved";
     },
     [api, queryClient, readProfile, store],
   );
 
+  const playDefaultAudioTrackLocked =
+    pluginSettings?.playDefaultAudioTrack?.locked;
+
+  /** What the settings show of a profile, and whether that corrects it. */
+  const settingsOf = useCallback(
+    (config: Partial<UserConfiguration>, languages: readonly CultureDto[]) => {
+      const shown = settingsOfUserConfiguration(
+        config,
+        languages,
+        supportsOriginalLanguage,
+      );
+      // A server carrying both the original-language preference and
+      // PlayDefaultAudioTrack keeps falling back to the default-flagged stream.
+      const corrected =
+        supportsOriginalLanguage &&
+        config.AudioLanguagePreference === ORIGINAL_LANGUAGE &&
+        config.PlayDefaultAudioTrack === true &&
+        !playDefaultAudioTrackLocked;
+      // Shown corrected, not as the server has it: track resolution reads this
+      // local copy and cannot wait for the round trip, so the uncorrected
+      // `true` would pick the default-flagged stream for as long as the PATCH
+      // is in flight.
+      if (corrected) shown.playDefaultAudioTrack = false;
+      return { shown, corrected };
+    },
+    [supportsOriginalLanguage, playDefaultAudioTrackLocked],
+  );
+
+  /** Takes a refused change off the screen, but not what was picked since. */
+  const putBack = useCallback(
+    (refused: Partial<Settings>) => {
+      const profile = queryClient.getQueryData<UserDto>(PROFILE_KEY);
+      const { shown } = settingsOf(
+        {
+          ...profile?.Configuration,
+          ...(api && pendingWritesOf(api.accessToken, profile?.Id).at(-1)),
+        },
+        // From the cache: they may have come since this screen last rendered.
+        queryClient.getQueryData<CultureDto[]>(["cultures"]) ?? EMPTY_CULTURES,
+      );
+      const server = { ...beforeChanges.current, ...shown };
+      const now = store.get(settingsAtom);
+      const keys = SERVER_BACKED_KEYS.filter(
+        (key) =>
+          key in refused &&
+          key in server &&
+          sameValue(now?.[key], refused[key]),
+      );
+      for (const key of keys) {
+        // A read of the profile still to come decides again.
+        changedHere.current.delete(key);
+        delete beforeChanges.current[key];
+      }
+      updateSettings(Object.fromEntries(keys.map((key) => [key, server[key]])));
+    },
+    [api, queryClient, settingsOf, store, updateSettings],
+  );
+
   const updateMediaSettings = useCallback(
-    async (update: Partial<Settings>): Promise<boolean> => {
+    async (
+      update: Partial<Settings>,
+      { isReset = false }: { isReset?: boolean } = {},
+    ): Promise<boolean> => {
       // Read at the write: the TV's page of choices keeps the writer its row
       // had when it opened, and a plugin refresh may have landed since.
       const current = store.get(effectiveSettingsAtom);
@@ -294,18 +388,42 @@ export function useMediaPreferences(): MediaPreferences {
         }
       }
 
-      for (const key of Object.keys(nextUpdate)) {
-        changedHere.current.add(key as keyof Settings);
-      }
+      const changed = Object.keys(nextUpdate) as (keyof Settings)[];
+      for (const key of changed) changedHere.current.add(key);
+      const stored = store.get(settingsAtom);
+      beforeChanges.current = {
+        ...Object.fromEntries(changed.map((key) => [key, stored?.[key]])),
+        ...beforeChanges.current,
+      };
       updateSettings(nextUpdate);
 
       const configuration = buildUserConfigurationPayload(nextUpdate);
       if (Object.keys(configuration).length === 0) return true;
-      return updateUserConfiguration(configuration, { invalidateItems: true });
+      const outcome = await updateUserConfiguration(configuration, {
+        invalidateItems: true,
+      });
+      if (outcome === "saved") {
+        for (const key of changed) delete beforeChanges.current[key];
+        return true;
+      }
+      // Another session signed in since read its own values from its server.
+      if (store.get(apiAtom)?.accessToken !== api?.accessToken) return false;
+      if (isReset) {
+        putBack(nextUpdate);
+      } else if (outcome === "refused") {
+        putBack(nextUpdate);
+        toast.error(t("home.settings.profile_not_saved"), {
+          id: NOT_SAVED_TOAST_ID,
+        });
+      }
+      return false;
     },
     [
+      api,
       isReady,
+      putBack,
       store,
+      t,
       supportsOriginalLanguage,
       updateSettings,
       updateUserConfiguration,
@@ -332,8 +450,6 @@ export function useMediaPreferences(): MediaPreferences {
   // refetch that flips `supportsOriginalLanguage` on — which any of the five
   // other consumers of that query key can trigger — would re-run this effect,
   // hit the unchanged key, and return before the correction was even evaluated.
-  const playDefaultAudioTrackLocked =
-    pluginSettings?.playDefaultAudioTrack?.locked;
   const isProfileFresh = isFetchedAfterMount && isProfileRead;
   const seededFrom = useRef<{ userId: string; fresh: boolean } | null>(null);
   const correctedForUserId = useRef<string | null>(null);
@@ -344,62 +460,16 @@ export function useMediaPreferences(): MediaPreferences {
       ...user.Configuration,
       ...pendingWritesOf(api.accessToken, user.Id).at(-1),
     };
-    const userAudioPreference = config.AudioLanguagePreference;
-    const findCulture = (code: string | null | undefined) =>
-      code
-        ? cultures.find((c) => c.ThreeLetterISOLanguageName === code)
-        : undefined;
 
-    // A server carrying both the original-language preference and
-    // PlayDefaultAudioTrack keeps falling back to the default-flagged stream.
-    // Correct it server-side, but never at the cost of the other preferences:
-    // the write below only carries that single field.
-    const correctsPlayDefaultAudioTrack =
-      supportsOriginalLanguage &&
-      userAudioPreference === ORIGINAL_LANGUAGE &&
-      config.PlayDefaultAudioTrack === true &&
-      !playDefaultAudioTrackLocked;
+    const { shown: seed, corrected } = settingsOf(config, cultures);
 
     const seeded = seededFrom.current;
     if (seeded?.userId !== user.Id || (isProfileFresh && !seeded.fresh)) {
-      if (seeded && seeded.userId !== user.Id) changedHere.current.clear();
+      if (seeded && seeded.userId !== user.Id) {
+        changedHere.current.clear();
+        beforeChanges.current = {};
+      }
       seededFrom.current = { userId: user.Id, fresh: isProfileFresh };
-
-      // Only keys the server actually sent. Spreading an absent field in as
-      // `undefined` would blank a perfectly good local value — and a toggle
-      // whose value is `undefined` renders off and refuses to stay on.
-      const seed: Partial<Settings> = {};
-      if (config.SubtitleLanguagePreference !== undefined) {
-        seed.defaultSubtitleLanguage = findCulture(
-          config.SubtitleLanguagePreference,
-        );
-      }
-      if (userAudioPreference !== undefined) {
-        // The original-language sentinel is not an ISO code and so is absent
-        // from the cultures list — it has to be carried through as-is.
-        seed.defaultAudioLanguage =
-          userAudioPreference === ORIGINAL_LANGUAGE && supportsOriginalLanguage
-            ? ({ ThreeLetterISOLanguageName: ORIGINAL_LANGUAGE } as CultureDto)
-            : findCulture(userAudioPreference);
-      }
-      if (config.SubtitleMode !== undefined) {
-        seed.subtitleMode = config.SubtitleMode;
-      }
-      if (config.PlayDefaultAudioTrack !== undefined) {
-        // Seeded from the correction decision, not the raw server field: track
-        // resolution reads this local copy and cannot wait for the round trip,
-        // so seeding the uncorrected `true` would pick the default-flagged
-        // stream for as long as the PATCH is in flight.
-        seed.playDefaultAudioTrack = correctsPlayDefaultAudioTrack
-          ? false
-          : config.PlayDefaultAudioTrack;
-      }
-      if (config.RememberAudioSelections !== undefined) {
-        seed.rememberAudioSelections = config.RememberAudioSelections;
-      }
-      if (config.RememberSubtitleSelections !== undefined) {
-        seed.rememberSubtitleSelections = config.RememberSubtitleSelections;
-      }
 
       for (const key of changedHere.current) delete seed[key];
 
@@ -411,10 +481,8 @@ export function useMediaPreferences(): MediaPreferences {
     // de-duplicator, not a lifetime guard: the write is fire-and-forget, so
     // without it a re-run before the refetch lands would PATCH twice. Cleared
     // on failure so a rejected write is retried rather than lost.
-    if (
-      correctsPlayDefaultAudioTrack &&
-      correctedForUserId.current !== user.Id
-    ) {
+    // The write only carries that single field, never at the cost of the others.
+    if (corrected && correctedForUserId.current !== user.Id) {
       correctedForUserId.current = user.Id;
       // Keep the local copy in step immediately, for the same reason the seed
       // above does — the round trip is not something track resolution can wait on.
@@ -422,8 +490,8 @@ export function useMediaPreferences(): MediaPreferences {
       void updateUserConfiguration(
         { PlayDefaultAudioTrack: false },
         { invalidateItems: true },
-      ).then((ok) => {
-        if (!ok) correctedForUserId.current = null;
+      ).then((outcome) => {
+        if (outcome !== "saved") correctedForUserId.current = null;
       });
     }
     // updateSettings is intentionally omitted: it is recreated on every settings
@@ -434,8 +502,7 @@ export function useMediaPreferences(): MediaPreferences {
     isProfileFresh,
     isReady,
     cultures,
-    supportsOriginalLanguage,
-    playDefaultAudioTrackLocked,
+    settingsOf,
     updateUserConfiguration,
   ]);
 

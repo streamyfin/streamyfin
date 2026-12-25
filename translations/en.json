@@ -145,6 +145,7 @@
     "settings": {
       "settings_title": "Settings",
       "disabled_by_admin": "Disabled by admin",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Turn on Auto-play next episode to change this.",
         "hold_to_speed_off": "Turn on Hold to change speed to change this.",
