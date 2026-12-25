@@ -18,7 +18,7 @@ export const AddToFavorites: FC<Props> = ({ item, ...props }) => {
       <RoundButton size='large' onPress={toggleFavorite}>
         <HeaderIcon
           name={isFavorite ? "favorited" : "favorite"}
-          tintColor={isFavorite ? Colors.primary : Colors.foreground}
+          tintColor={isFavorite ? Colors.accent : Colors.foreground}
         />
       </RoundButton>
     </View>

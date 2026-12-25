@@ -171,7 +171,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
 
         {isLoading ? (
           <View className='py-8 items-center'>
-            <ActivityIndicator color={Colors.primary} />
+            <ActivityIndicator color={Colors.accent} />
           </View>
         ) : filteredPlaylists.length === 0 ? (
           <View className='py-8 items-center'>
@@ -232,7 +232,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
                       </Text>
                     </View>
                     {addToPlaylist.isPending && (
-                      <ActivityIndicator size='small' color={Colors.primary} />
+                      <ActivityIndicator size='small' color={Colors.accent} />
                     )}
                   </TouchableOpacity>
                   {index < filteredPlaylists.length - 1 && (

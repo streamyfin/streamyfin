@@ -596,7 +596,7 @@ export const Login: React.FC = () => {
                     <MaterialCommunityIcons
                       name='web'
                       size={18}
-                      color={Colors.primaryLightRGB}
+                      color={Colors.accent}
                     />
                     <Text className='ml-2 text-accent'>
                       {t("login.login_with_browser")}
@@ -669,7 +669,7 @@ export const Login: React.FC = () => {
                   <Ionicons
                     name='chevron-forward'
                     size={18}
-                    color={Colors.primaryLightRGB}
+                    color={Colors.accent}
                   />
                 </View>
               </TouchableOpacity>

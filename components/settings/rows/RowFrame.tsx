@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     width: DOT_SIZE,
     height: DOT_SIZE,
     borderRadius: DOT_SIZE / 2,
-    backgroundColor: Colors.primaryLightRGB,
+    backgroundColor: Colors.accent,
   },
   // In the row's own margin, of 16.
   rowDot: { left: -11 },

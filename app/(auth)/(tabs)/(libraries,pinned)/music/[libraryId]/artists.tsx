@@ -136,7 +136,7 @@ export default function ArtistsScreen() {
             onRefresh={() => {
               refetch();
             }}
-            tintColor={Colors.primary}
+            tintColor={Colors.accent}
           />
         }
         onEndReached={handleEndReached}

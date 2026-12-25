@@ -126,7 +126,7 @@ export function CustomHeaderSelector({
                 <Ionicons
                   name='checkmark-circle'
                   size={14}
-                  color={Colors.primary}
+                  color={Colors.accent}
                 />
                 <Text className='text-xs text-white/80'>{name}</Text>
               </View>

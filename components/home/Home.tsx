@@ -160,7 +160,7 @@ const HomeMobile = () => {
         >
           <HeaderIcon
             name='downloads'
-            tintColor={hasDownloads ? Colors.primary : Colors.foreground}
+            tintColor={hasDownloads ? Colors.accent : Colors.foreground}
           />
         </HeaderButton>
       ),

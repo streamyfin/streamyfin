@@ -179,7 +179,7 @@ test("tinted and labelled when connected", async () => {
   await render(<OutputButton />);
   expect(mockIcons.at(-1)).toEqual({
     name: "castConnected",
-    tintColor: Colors.primary,
+    tintColor: Colors.accent,
   });
   expect(screen.getByLabelText(LABEL).props.accessibilityValue).toEqual({
     text: "accessibility.cast_connected",

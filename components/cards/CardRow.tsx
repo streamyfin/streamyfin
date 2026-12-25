@@ -232,7 +232,7 @@ export const CardRow: React.FC<Props> = ({
                     justifyContent: "center",
                   }}
                 >
-                  <ActivityIndicator size='small' color={Colors.primary} />
+                  <ActivityIndicator size='small' color={Colors.accent} />
                 </View>
               ) : null
             }

@@ -60,9 +60,9 @@ every purple, so review for the rest.
 
 | Token | Tailwind | Use it for |
 | --- | --- | --- |
-| `primary` | `bg-primary` | Brand color: primary buttons, selection, progress |
+| `primary` | `bg-primary` | Brand color for fills: primary buttons, selection, progress. Too dark for text and icons |
 | `primaryDark` | `border-primary-dark` | Borders on a primary fill |
-| `accent` | `text-accent` | Lighter brand color for text, icons and switches on a dark surface |
+| `accent` | `text-accent` | Lighter brand color for text, icons, spinners and switches on a dark surface |
 | `foreground` | `text-foreground` | Text and icons |
 | `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, inactive icons |
 | `foregroundDisabled` | `text-foreground-disabled` | Disabled and placeholder text, chevrons, controls that are off, empty state icons |

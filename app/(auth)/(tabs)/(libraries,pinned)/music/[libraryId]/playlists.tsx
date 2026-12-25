@@ -269,7 +269,7 @@ export default function PlaylistsScreen() {
                 <Ionicons
                   name='swap-vertical'
                   size={18}
-                  color={Colors.primaryLightRGB}
+                  color={Colors.accent}
                 />
                 <Text className='text-purple-400 text-sm ml-1.5'>
                   {t(playlistSortChoice(sort.by).label)}
@@ -280,7 +280,7 @@ export default function PlaylistsScreen() {
                       sort.order === "Ascending" ? "arrow-up" : "arrow-down"
                     }
                     size={14}
-                    color={Colors.primaryLightRGB}
+                    color={Colors.accent}
                     style={{ marginLeft: 4 }}
                   />
                 )}

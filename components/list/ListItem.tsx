@@ -103,7 +103,7 @@ const ListItemContent = ({
       <View className='flex flex-row items-center w-full'>
         {icon && (
           <View className='mr-3'>
-            <Ionicons name={icon} size={20} color='white' />
+            <Ionicons name={icon} size={20} color={Colors.foreground} />
           </View>
         )}
         {/* The label sizes to its content and only shrinks if it alone

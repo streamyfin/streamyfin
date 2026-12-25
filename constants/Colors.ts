@@ -14,7 +14,7 @@ export const Colors = {
   primary: "#9334E9",
   /** Borders on a primary fill. */
   primaryDark: "#7e22ce",
-  /** Lighter brand color for text, icons and switches on a dark surface. */
+  /** Lighter brand color for text, icons, spinners and switches on a dark surface. */
   accent: "#c084fc",
 
   /** Text and icons. */

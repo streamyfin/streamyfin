@@ -93,12 +93,12 @@ export function OutputButton({
       <ActivityIndicator
         testID='output-button-connecting'
         size='small'
-        color={Colors.primary}
+        color={Colors.accent}
       />
     ) : (
       <HeaderIcon
         name={connected ? "castConnected" : "cast"}
-        tintColor={connected ? Colors.primary : idleTint}
+        tintColor={connected ? Colors.accent : idleTint}
       />
     );
   const accessibility = {
