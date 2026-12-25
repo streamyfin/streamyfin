@@ -43,14 +43,18 @@ function ownedNames(owner: FileOwner): OwnedNames {
 }
 
 /**
- * Names in use by every download other than the one being cleaned up, which is left out by its
- * item id: `pending` when it is a pending record, `finished` when it is a finished download.
+ * Names in use by every download other than the one being cleaned up: `pending` is the item id of
+ * a pending record, `finished` a finished download, left out by its version too, as the storage
+ * can have kept another version of the title.
  * Two downloads made by an older version can share files: it named them after the title, which is
  * the same for movies of one title and year or for episodes without a number.
  */
-function namesUsedByOthers(self: {
+function namesUsedByOthers({
+  pending: pendingId,
+  finished,
+}: {
   pending?: string;
-  finished?: string | null;
+  finished?: DownloadedItem;
 }): Set<string> {
   const used = new Set<string>();
   const add = (owner: FileOwner) => {
@@ -60,11 +64,17 @@ function namesUsedByOthers(self: {
     }
   };
   for (const download of getAllDownloadedItems()) {
-    if (self.finished && download.item.Id === self.finished) continue;
+    if (
+      finished &&
+      download.item.Id === finished.item.Id &&
+      download.mediaSource?.Id === finished.mediaSource?.Id
+    ) {
+      continue;
+    }
     add(download);
   }
   for (const pending of getPendingDownloads()) {
-    if (pending.itemId !== self.pending) add(pending);
+    if (pending.itemId !== pendingId) add(pending);
   }
   return used;
 }
@@ -119,12 +129,12 @@ export function deleteVideoFile(filePath: string): void {
  * Includes: video, subtitles, trickplay images
  *
  * Files another download uses are left alone. The item itself may still be in the database, so
- * it is left out of that check by its id.
+ * it is left out of that check.
  */
 export function deleteAllAssociatedFiles(item: DownloadedItem): void {
   try {
     const names = ownedNames(item);
-    const usedElsewhere = namesUsedByOthers({ finished: item.item.Id });
+    const usedElsewhere = namesUsedByOthers({ finished: item });
 
     if (
       item.videoFilePath &&

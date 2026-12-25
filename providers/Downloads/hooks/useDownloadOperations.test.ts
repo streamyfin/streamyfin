@@ -7,6 +7,7 @@ import {
   DOWNLOAD_RECORD_KEY_PREFIX,
   DOWNLOAD_SPEED_MIN_ELAPSED_MS,
   DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
@@ -1140,5 +1141,172 @@ describe("deleteAllFiles", () => {
     resetStoreCache();
     expect(listedIds()).toEqual([]);
     expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  // Two versions of one title are two entries: only the one the storage refused may stay.
+  it("deletes the version it could remove when the storage refuses the other", async () => {
+    const version = (source: string): DownloadedItem => ({
+      ...film("first", `first.${source}.mp4`),
+      mediaSource: { Id: source },
+    });
+    const path = (source: string) => pathOf(`first.${source}`);
+    fakeFiles.clear();
+    fakeFiles.add(path("hd"), path("4k"));
+    const refusal = refuseRemoving("first.hd");
+    addDownloadedItem(version("hd"));
+    addDownloadedItem(version("4k"));
+    expect(listedIds()).toEqual(["first", "first"]);
+    const { operations } = await renderOperations();
+
+    await expect(operations.deleteAllFiles()).rejects.toThrow();
+    expect(fakeFiles.remaining()).toEqual([path("hd")]);
+    expect(getDownloadedItemById("first")?.mediaSource.Id).toBe("hd");
+    refusal.mockRestore();
+
+    await operations.deleteAllFiles();
+    expect(listedIds()).toEqual([]);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
+  it("does not announce a success when a file could not be deleted", async () => {
+    for (const id of FILMS) addDownloadedItem(film(id));
+    fakeFiles.lock(pathOf("second"));
+    const onDataChange = jest.fn();
+    const { operations } = await renderOperations([], onDataChange);
+
+    await expect(operations.deleteAllFiles()).rejects.toThrow();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(onDataChange).toHaveBeenCalled();
+    expect(fakeFiles.remaining()).toEqual([pathOf("second")]);
+  });
+});
+
+// The Downloads page deletes by type, and shows an error only when this rejects.
+describe("deleteFileByType", () => {
+  const film = (Id: string): DownloadedItem => ({
+    item: { Id, Name: Id, Type: "Movie" },
+    mediaSource: { Id: `${Id}-source` },
+    videoFilePath: `${DOCUMENTS}/${Id}.mp4`,
+    videoFileName: `${Id}.mp4`,
+    videoFileSize: 100,
+    userData: {
+      subtitleStreamIndex: -1,
+      audioStreamIndex: 1,
+      isTranscoded: false,
+    },
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    [
+      "its file cannot be deleted",
+      () => fakeFiles.lock("file:///documents/second.mp4"),
+    ],
+    [
+      "the storage refuses to remove it",
+      () => {
+        const remove = storage.remove;
+        jest
+          .spyOn(storage, "remove")
+          .mockImplementation((key) =>
+            key.startsWith(DOWNLOAD_RECORD_KEY_PREFIX) && key.includes("second")
+              ? false
+              : remove.call(storage, key),
+          );
+      },
+    ],
+  ])(
+    "does not announce a success for a title that stays because %s",
+    async (_, refuse) => {
+      for (const id of ["first", "second", "third"]) {
+        fakeFiles.add(film(id).videoFilePath);
+        addDownloadedItem(film(id));
+      }
+      refuse();
+      const onDataChange = jest.fn();
+      const { operations } = await renderOperations([], onDataChange);
+
+      await expect(operations.deleteFileByType("Movie")).rejects.toThrow();
+      expect(getAllDownloadedItems().map(({ item }) => item.Id)).toEqual([
+        "second",
+      ]);
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(onDataChange).toHaveBeenCalled();
+    },
+  );
+});
+
+describe("deleting on a phone with no room left", () => {
+  const film = (Id: string): DownloadedItem => ({
+    item: { Id, Name: Id, Type: "Movie" },
+    mediaSource: { Id: `${Id}-source` },
+    videoFilePath: `${DOCUMENTS}/${Id}.mp4`,
+    videoFileName: `${Id}.mp4`,
+    videoFileSize: 100,
+    userData: {
+      subtitleStreamIndex: -1,
+      audioStreamIndex: 1,
+      isTranscoded: false,
+    },
+  });
+  /** The titles a new launch lists: only the storage is left. */
+  const idsAfterRestart = () => {
+    let ids: unknown[] = [];
+    jest.isolateModules(() => {
+      jest.doMock("@/utils/mmkv", () => ({ storage }));
+      const database: typeof import("../database") = require("../database");
+      ids = database.getAllDownloadedItems().map(({ item }) => item.Id);
+    });
+    jest.dontMock("@/utils/mmkv");
+    return ids;
+  };
+
+  beforeEach(() => {
+    clearMmkv();
+    resetStoreCache();
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({ movies: { gone: film("gone"), kept: film("kept") } }),
+    );
+    fakeFiles.add(film("gone").videoFilePath, film("kept").videoFilePath);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  /** Refuses every write while the deleted title's video is there, then all but `allowed`. */
+  const makeRoomFor = (allowed: (key: string) => boolean) => {
+    const write = storage.set;
+    return jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const isGone = !fakeFiles
+        .remaining()
+        .includes(film("gone").videoFilePath);
+      if (!isGone || !allowed(key)) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+  };
+
+  // Nothing was noted when the title was removed: its video was still taking the room.
+  it.each([
+    ["one title", "deleteFile", "gone", ["kept"]],
+    ["all the films", "deleteFileByType", "Movie", []],
+    ["everything", "deleteAllFiles", "", []],
+  ] as const)(
+    "notes it once the files are gone, for %s",
+    async (_, action, argument, left) => {
+      const room = makeRoomFor((key) => key === DOWNLOAD_VIDEO_SETTLED_KEY);
+      const { operations } = await renderOperations();
+      await operations[action](argument);
+      expect(idsAfterRestart()).toEqual(left);
+      room.mockRestore();
+      expect(idsAfterRestart()).toEqual(left);
+    },
+  );
+
+  it("finishes the carry-over with the room a deletion makes", async () => {
+    const room = makeRoomFor(() => true);
+    const { operations } = await renderOperations();
+    await operations.deleteFile("gone");
+    expect(storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+    room.mockRestore();
+    expect(idsAfterRestart()).toEqual(["kept"]);
   });
 });
