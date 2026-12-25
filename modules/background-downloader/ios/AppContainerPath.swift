@@ -34,6 +34,15 @@ enum AppContainerPath {
     return moved
   }
 
+  /// The same destination without its container, for a name that survives an app update. Whatever
+  /// is not in the container comes back whole.
+  static func place(of path: String, documents: URL) -> String {
+    let container = withoutPrivate(documents.standardizedFileURL.deletingLastPathComponent().path)
+    let stored = withoutPrivate(current(path, documents: documents))
+    guard stored.hasPrefix(container + "/") else { return path }
+    return String(stored.dropFirst(container.count + 1))
+  }
+
   private static let minimumContainerComponents = 3
 
   /// "/private/var" is the same directory as "/var" on iOS, and a path can name either.

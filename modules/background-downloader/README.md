@@ -199,8 +199,22 @@ interface ActiveDownload {
 
 - Uses `NSURLSession` with background configuration
 - Session identifier: `com.fredrikburmester.streamyfin.backgrounddownloader`
-- Downloads continue when app is backgrounded or suspended
-- System may terminate downloads if app is force-quit
+- Downloads continue when app is backgrounded or suspended, and iOS relaunches the app when one ends
+- The queue (`DownloadQueue.swift`) runs one title at a time and is saved after every change. A title
+  is known by its `destinationPath`, and each try carries a name of its own: an event of a try that
+  was replaced or cancelled is ignored
+- A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
+  reach, a full disk, or a force-quit, which makes iOS cancel its transfers. Without options, the
+  first failure is final and a force-quit forgets the download
+- An original resumes from the byte it stopped at when iOS gives the data for it. That data holds
+  the whole request, so it is kept encrypted (`ResumeDataStore.swift`), and never used after seven
+  days. It is only used for the same address, headers and networks; giving up a download that is
+  paused, or that failed for good with `keptBytes` above 0, needs
+  `forgetPausedDownload(destinationPath)`, since no queue holds it any more
+- Custom proxy headers are never written with the queue: after a relaunch such a title waits, as
+  `queued`, for the app to enqueue it again with them. `Authorization` is made again from the address
+- The pure files have checks that run on a Mac without a simulator: `scripts/ios/test-download-*.sh`,
+  `test-transfer-failure.sh` and `test-resume-data-store.sh`
 
 ### Android Background Downloads
 
@@ -278,7 +292,7 @@ npx expo prebuild -p android
 
 ## Notes
 
-- Background downloads may be cancelled if the user force-quits the app (iOS)
+- iOS cancels the running transfers when the user force-quits the app. A managed download starts again at the next launch
 - The OS manages download priority and may pause downloads to save battery
 - Android shows a system notification for ongoing downloads
 - Downloads over cellular are allowed by default on both platforms

@@ -16,6 +16,15 @@ const refusals = (status: number, reason: string): [string][] => [
   [`Server responded with HTTP ${status}`],
 ];
 
+// A proxy's sign-in or the portal of a hotel's Wi-Fi, sent as a success in place of the file.
+const webPages = [
+  ...refusals(200, "OK"),
+  ...refusals(206, "Partial Content"),
+  ["Server responded with HTTP 200 and no file"],
+  // Android, which gives no status.
+  ["The server sent a web page instead of the file"],
+];
+
 describe("classifyDownloadError — the user's environment", () => {
   test("walking out of Wi-Fi range", () => {
     expect(
@@ -93,6 +102,13 @@ describe("classifyDownloadError — HTTP statuses", () => {
 
   test.each(refusals(502, "Bad Gateway"))(
     "a gateway status is the server being unreachable: %j",
+    (error) => {
+      expect(classifyDownloadError(error)).toEqual(environment);
+    },
+  );
+
+  test.each(webPages)(
+    "a web page sent as a success is the network's: %j",
     (error) => {
       expect(classifyDownloadError(error)).toEqual(environment);
     },
@@ -215,6 +231,16 @@ describe("downloadFailureReason", () => {
       expect(
         downloadFailureReason("HTTP error: 502 Bad Gateway", transcoded),
       ).toEqual({ kind: "connection" });
+    }
+  });
+
+  it("takes a web page sent as a success for a lost connection, transcoded or not", () => {
+    for (const [error] of webPages) {
+      for (const transcoded of [true, false]) {
+        expect(downloadFailureReason(error, transcoded)).toEqual({
+          kind: "connection",
+        });
+      }
     }
   });
 

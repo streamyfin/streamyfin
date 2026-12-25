@@ -258,6 +258,8 @@ describe("errors and new tries", () => {
     ["HTTP 429", http(429)],
     ["HTTP 500", http(500)],
     ["HTTP 503", http(503)],
+    ["a web page sent as a success", http(200)],
+    ["a web page sent for a resume", http(206)],
   ])("%s: waits for the server and tries again after a second", (_, event) => {
     const waiting = nextRecord(running, event, original);
 

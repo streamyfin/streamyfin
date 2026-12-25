@@ -49,6 +49,7 @@ export interface BackgroundDownloader {
   /**
    * Adds a download to the queue, which runs one at a time. A destination already waiting in it
    * keeps its place and takes the new address and headers; one already running is left alone.
+   * Rejects when another item already has that destination.
    *
    * @param headers Custom proxy auth headers for a server behind an access gateway. Android keeps
    * them with the queue, encrypted, in a private file that is never backed up, until the download
@@ -76,6 +77,13 @@ export interface BackgroundDownloader {
    * returned once.
    */
   takeFailedDownloads(): Promise<FailedDownload[]>;
+  /**
+   * iOS only; no-op elsewhere. Deletes the bytes kept for a download the user gives up while it is
+   * paused, or after it failed for good with `keptBytes` above 0: it is in no native queue, so the
+   * cancel calls do not find it. On Android those bytes are a partial file the app can delete. Does
+   * nothing for a download still in the queue.
+   */
+  forgetPausedDownload(destinationPath: string): void;
   cancelDownload(taskId: number): void;
   /** Also takes out a download that waits. */
   cancelQueuedDownload(url: string): void;
@@ -158,11 +166,16 @@ const BackgroundDownloader: BackgroundDownloader = {
   },
 
   async pauseDownload(taskId: number): Promise<number | null> {
-    return (await BackgroundDownloaderModule.pauseDownload?.(taskId)) ?? null;
+    return (await BackgroundDownloaderModule.pauseDownload(taskId)) ?? null;
   },
 
   async takeFailedDownloads(): Promise<FailedDownload[]> {
-    return (await BackgroundDownloaderModule.takeFailedDownloads?.()) ?? [];
+    return await BackgroundDownloaderModule.takeFailedDownloads();
+  },
+
+  forgetPausedDownload(destinationPath: string): void {
+    if (Platform.OS !== "ios") return;
+    BackgroundDownloaderModule.forgetPausedDownload?.(destinationPath);
   },
 
   setLiveActivityEnabled(enabled: boolean): void {
