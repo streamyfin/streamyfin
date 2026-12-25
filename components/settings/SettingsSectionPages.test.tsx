@@ -22,6 +22,15 @@ import { initReactI18next } from "react-i18next";
 import { Text } from "react-native";
 import "@/augmentations/number";
 import { toast } from "sonner-native";
+import {
+  DOWNLOAD_RECORD_KEY_PREFIX,
+  DOWNLOAD_REQUEST_KEY_PREFIX,
+  DOWNLOAD_STORE_INDEX_KEY,
+  DOWNLOAD_STORE_KEY_PREFIX,
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+  LEGACY_DOWNLOADS_KEY,
+} from "@/constants/Downloads";
 import { APP_LANGUAGES } from "@/i18n";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -451,7 +460,14 @@ describe("clearing a phone's cache", () => {
     ["the session", "token"],
     ["the account", "user"],
     ["the other accounts", "previousServers"],
-    ["the downloads", "downloads.v2.json"],
+    ["the downloads of an older version", LEGACY_DOWNLOADS_KEY],
+    ["the pending downloads", "downloads.pending.v1.json"],
+    ["the list of downloads", DOWNLOAD_STORE_INDEX_KEY],
+    ["the mark of the carried downloads", DOWNLOAD_VIDEO_CARRIED_KEY],
+    ["the downloads settled before", DOWNLOAD_VIDEO_SETTLED_KEY],
+    ["a finished download", `${DOWNLOAD_RECORD_KEY_PREFIX}item.source`],
+    ["a requested download", `${DOWNLOAD_REQUEST_KEY_PREFIX}movie:item`],
+    ["a download key added later", `${DOWNLOAD_STORE_KEY_PREFIX}added later`],
     ["what the app shows offline", "REACT_QUERY_OFFLINE_CACHE"],
     ["the music queue", "music_player_queue"],
     ["an integration's headers", "custom_headers_config_seerr"],
