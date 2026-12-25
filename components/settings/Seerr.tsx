@@ -234,7 +234,7 @@ export const SeerrSettings = () => {
       <View>
         {seerrUser ? (
           <>
-            <ListGroup title={"Seerr"}>
+            <ListGroup>
               <ListItem
                 title={t("home.settings.plugins.seerr.total_media_requests")}
                 value={seerrUser?.requestCount?.toString()}
@@ -364,7 +364,6 @@ export const SeerrSettings = () => {
                       </Text>
                       <Input
                         className='border border-neutral-800'
-                        autoFocus={!apiKeyLocked}
                         focusable={true}
                         placeholder={t(
                           "home.settings.plugins.seerr.password_placeholder",
