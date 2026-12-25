@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getTvShowsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { atom, useAtom } from "jotai";
 import { useEffect, useMemo } from "react";
@@ -18,10 +18,11 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import {
+  buildOfflineSeasons,
   getDownloadedEpisodesForSeason,
-  getDownloadedSeasonNumbers,
 } from "@/utils/downloads/offline-series";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
+import { findRememberedSeason, seasonOfEpisode } from "@/utils/seasonSelection";
 import { runtimeTicksToSeconds } from "@/utils/time";
 import { HEADER_LAYOUT, ICON_SIZES } from "./constants";
 
@@ -51,7 +52,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     if (item.SeriesId) {
       setSeasonIndexState((prev) => ({
         ...prev,
-        [item.ParentId ?? ""]: item.ParentIndexNumber ?? 0,
+        [item.ParentId ?? ""]: seasonOfEpisode(item),
       }));
     }
   }, []);
@@ -70,21 +71,11 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     queryFn: async () => {
       if (isOffline) {
         if (!item.SeriesId) return [];
-        const seasonNumbers = getDownloadedSeasonNumbers(
-          getDownloadedItems(),
-          item.SeriesId,
-        );
-        // Create fake season objects
-        return seasonNumbers.map((seasonNumber) => ({
-          Id: seasonNumber?.toString(),
-          IndexNumber: seasonNumber,
-          Name: `Season ${seasonNumber}`,
-          SeriesId: item.SeriesId,
-        }));
+        return buildOfflineSeasons(getDownloadedItems(), item.SeriesId);
       }
 
       if (!api || !user?.Id || !item.SeriesId) return [];
-      const response = await getTvShowsApi(api).getSeasons({
+      const response = await getShowApi(api).getSeasons({
         seriesId: item.SeriesId,
         userId: user.Id,
         fields: [
@@ -102,10 +93,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
   });
 
   const selectedSeasonId: string | null = useMemo(
-    () =>
-      seasons
-        ?.find((season: any) => season.IndexNumber === seasonIndex)
-        ?.Id?.toString() || null,
+    () => findRememberedSeason(seasons, seasonIndex)?.Id ?? null,
     [seasons, seasonIndex],
   );
 
@@ -113,7 +101,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
     queryKey: ["episodes", item.SeriesId, selectedSeasonId],
     queryFn: async () => {
       if (isOffline) {
-        if (!item.SeriesId || typeof seasonIndex !== "number") return [];
+        if (!item.SeriesId || seasonIndex == null) return [];
         return getDownloadedEpisodesForSeason(
           getDownloadedItems(),
           item.SeriesId,
@@ -121,7 +109,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
         );
       }
       if (!api || !user?.Id || !item.Id || !selectedSeasonId) return [];
-      const res = await getTvShowsApi(api).getEpisodes({
+      const res = await getShowApi(api).getEpisodes({
         seriesId: item.SeriesId || "",
         userId: user.Id,
         seasonId: selectedSeasonId || undefined,
@@ -232,7 +220,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
             onSelect={(season) => {
               setSeasonIndexState((prev) => ({
                 ...prev,
-                [item.ParentId ?? ""]: season.IndexNumber,
+                [item.ParentId ?? ""]: season.IndexNumber ?? season.Name,
               }));
             }}
           />

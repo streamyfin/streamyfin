@@ -68,14 +68,25 @@ them.
 | Images | `<Image>` from `components/common/ServerImage` (it carries expo-image's statics, so it is the only import a screen needs) and `getItemImage`, whose source wins when it already resolved them |
 | Image prefetch | `prefetchServerImage` |
 | Video playback | `MpvVideoSource.headers` in `direct-player` |
+| Auto quality speed tests | `detectBitrate` (`utils/jellyfin/bitrateTest.ts`), which times the body with `expo/fetch` |
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
-| Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)` |
+| Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
 | Music streams and artwork | `itemToTrack` (TrackPlayer) |
 | Seerr / Streamystats / Marlin | `getIntegrationHeaders(key)` |
 
 ## Rules worth knowing
 
+- **https goes first when there are headers.** An address typed without a scheme
+  is tried over http only when https gives no answer at all (refused, timed out,
+  TLS error). A status is an answer, whatever it says and even if the body never
+  comes: a refusal, a login page, a 502. This holds for Seerr, Marlin and
+  Streamystats (`resolveServerUrl`) and for the Jellyfin sign-in
+  (`checkJellyfinServer`), which then says to type `http://` if that is what the
+  server uses, unless https is failing (a 5xx, or an answer that never ends):
+  that reads as a server that cannot be reached. Without headers,
+  `resolveServerUrl` tries both at once, and the sign-in goes on to http after
+  any https failure, a refusal included.
 - **`Authorization` is dropped.** Jellyfin and Streamystats authenticate with
   that header themselves; a custom one would replace the session token. It is
   filtered out in `normalizeCustomHeaders`, so no preset offers it.
@@ -108,3 +119,7 @@ them.
   waiting in the native queue is cancelled and re-queued with its headers. A
   transfer that native already restarted keeps the request URLSession stored
   for it, so it is unaffected.
+- **The system browser sends none.** *Log in with SSO / Passkey* opens
+  Jellyfin Web in it, so behind a gateway that needs headers Quick Connect
+  starts but the page answers `403`. Log in with a password there, or enter the
+  Quick Connect code on a device that is already signed in.

@@ -8,25 +8,20 @@ import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { useSettings } from "@/utils/atoms/settings";
 import { LibraryItemCard } from "./LibraryItemCard";
 
-jest.mock("@/providers/JellyfinProvider", () => {
-  const { atom } = jest.requireActual("jotai");
-  return {
-    apiAtom: atom(null),
-    userAtom: atom({ Id: "user-1" }),
-  };
-});
-jest.mock("@/utils/atoms/settings", () => ({
-  useSettings: () => ({
-    settings: { libraryOptions: { display: "row", showStats: true } },
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest
+    .requireActual("@/test-utils/jellyfinProvider")
+    .makeJellyfinAtomsModule(null, { Id: "user-1" }),
+);
+jest.mock("@/utils/atoms/settings", () =>
+  jest.requireActual("@/test-utils/settings").makeSettingsModule({
+    libraryOptions: { display: "row", showStats: true },
   }),
-}));
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-// The row layout these specs render draws no image.
-jest.mock("@/components/common/ServerImage", () => ({ Image: () => null }));
+);
+// The row layout most of these specs render draws no image.
 // Navigation is not what is under test; the card shows up as its content.
 jest.mock("../common/TouchableItemRouter", () => ({
   TouchableItemRouter: ({ children }: { children: React.ReactNode }) =>
@@ -40,7 +35,7 @@ const LIBRARY: BaseItemDto = {
   ImageTags: { Primary: "tag" },
 };
 
-const renderCard = async () => {
+const renderCard = async (library: BaseItemDto = LIBRARY) => {
   /** What the app's own query cache would have handed to Sentry. */
   const errors: Error[] = [];
   // No garbage collection timer nor retry: either keeps Jest from exiting.
@@ -54,7 +49,7 @@ const renderCard = async () => {
   await render(
     <QueryClientProvider client={client}>
       <JotaiProvider store={store}>
-        <LibraryItemCard library={LIBRARY} />
+        <LibraryItemCard library={library} />
       </JotaiProvider>
     </QueryClientProvider>,
   );
@@ -96,5 +91,72 @@ describe("LibraryItemCard", () => {
       includeItemTypes: "Movie",
     });
     expect(errors).toEqual([]);
+  });
+
+  test("counts the channels of the Live TV view", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/LiveTv\/Channels\?/)
+      .reply(200, { Items: [], TotalRecordCount: 42 });
+    const { store, errors } = await renderCard({
+      Id: "livetv-1",
+      Name: "Live TV",
+      CollectionType: "livetv",
+      ImageTags: { Primary: "tag" },
+    });
+
+    await act(async () => store.set(apiAtom, api));
+
+    await waitFor(() =>
+      expect(screen.getByText("42 live_tv.tabs.channels")).toBeTruthy(),
+    );
+    expect(api.mock.history.get).toHaveLength(1);
+    const query = new URL(api.mock.history.get[0].url ?? "").searchParams;
+    expect(Object.fromEntries(query)).toEqual({
+      userId: "user-1",
+      limit: "1",
+      addCurrentProgram: "false",
+    });
+    expect(errors).toEqual([]);
+  });
+
+  // getItemImageUrl answers null for a library without a Primary image, where
+  // the old helper built an untagged URL; the card hid itself on that null and
+  // the library dropped out of the list, in every layout.
+  describe.each([
+    ["row", { display: "row" }],
+    ["cover", { display: "list", imageStyle: "cover", showTitles: true }],
+    ["thumbnail", { display: "list", imageStyle: "poster" }],
+  ])("in the %s layout", (_layout, libraryOptions) => {
+    const options = useSettings().settings.libraryOptions;
+    const before = { ...options };
+    beforeEach(() => Object.assign(options, libraryOptions));
+    afterEach(() => Object.assign(options, before));
+
+    test("shows a library that has no image", async () => {
+      await renderCard({ ...LIBRARY, ImageTags: {} });
+
+      expect(screen.getByText("Movies")).toBeTruthy();
+    });
+  });
+
+  // With its titles off, a cover card is identified by its artwork alone; a
+  // library without an image drew an empty card.
+  test("names a library that has no image in the cover layout with titles off", async () => {
+    const options = useSettings().settings.libraryOptions;
+    const before = { ...options };
+    Object.assign(options, {
+      display: "list",
+      imageStyle: "cover",
+      showTitles: false,
+      showStats: false,
+    });
+    try {
+      await renderCard({ ...LIBRARY, ImageTags: {} });
+
+      expect(screen.getByText("Movies")).toBeTruthy();
+    } finally {
+      Object.assign(options, before);
+    }
   });
 });

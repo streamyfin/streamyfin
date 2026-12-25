@@ -1,5 +1,5 @@
-import { useSeerr } from "@/hooks/useSeerr";
-import { useSeerrPublicSettings } from "@/hooks/useSeerrPublicSettings";
+import { useQuery } from "@tanstack/react-query";
+import { seerrPublicSettingsQuery, useSeerr } from "@/hooks/useSeerr";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import { requestOffer } from "@/utils/seerr/requests";
 import type {
@@ -13,13 +13,17 @@ import type {
 /**
  * What a title's page offers to request, the phone's and the TV's from one
  * rule (requestOffer), with the server's settings the season lists read.
+ * Until those settings first answer, the offer is provisional — `specials`
+ * reads its default of false — and `isSettingsLoading` says so.
  */
 export const useSeerrRequestOffer = (
   details: MovieResult | TvResult | MovieDetails | TvDetails | undefined,
   mediaType: MediaType | undefined,
 ) => {
-  const { seerrUser } = useSeerr();
-  const publicSettings = useSeerrPublicSettings();
+  const { seerrApi, seerrUser } = useSeerr();
+  const { data: publicSettings, isLoading: isSettingsLoading } = useQuery(
+    seerrPublicSettingsQuery(seerrApi),
+  );
   const specials = publicSettings?.enableSpecialEpisodes === true;
   const partial = publicSettings?.partialRequestsEnabled !== false;
   const permissions = seerrUser?.permissions ?? 0;
@@ -35,5 +39,6 @@ export const useSeerrRequestOffer = (
       ),
     specials,
     partial,
+    isSettingsLoading,
   };
 };

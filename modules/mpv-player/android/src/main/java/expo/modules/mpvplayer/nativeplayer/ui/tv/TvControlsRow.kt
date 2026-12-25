@@ -13,15 +13,10 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -33,6 +28,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 // content color through the TV library's LocalContentColor, which the mobile
 // Icon never reads (it defaults to black).
 import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +54,7 @@ import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.Text
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.TvMenuScreen
+import expo.modules.mpvplayer.nativeplayer.ui.SeekIcon
 import kotlinx.coroutines.delay
 
 enum class TvControl {
@@ -96,20 +93,22 @@ fun TvControlsRow(
     val hasAudio = viewModel.audioMenu.isNotEmpty()
     val hasSubtitles = viewModel.subtitleMenu.isNotEmpty() || viewModel.uiOptions.subtitleSearchEnabled
     val activeSegment = viewModel.activeSegment
+    // A live stream has nowhere to skip to.
+    val canSkip = !viewModel.isLive
 
     fun isAvailable(control: TvControl): Boolean = when (control) {
         TvControl.PREV_EPISODE -> showPrevious
         TvControl.NEXT_EPISODE -> showNext
         TvControl.SYNCPLAY_QUEUE -> viewModel.syncPlayActive
-        TvControl.SPEED -> !viewModel.syncPlayActive
+        TvControl.SPEED -> viewModel.canChangeSpeed
         TvControl.PREV_CHAPTER, TvControl.NEXT_CHAPTER, TvControl.CHAPTERS -> hasChapters
         TvControl.EPISODES -> hasEpisodes
         TvControl.QUALITY -> hasQuality
         TvControl.AUDIO -> hasAudio
         TvControl.SUBTITLES -> hasSubtitles
         TvControl.SKIP_SEGMENT -> activeSegment != null
-        TvControl.MUTE, TvControl.SKIP_BACK, TvControl.SKIP_FORWARD, TvControl.PLAY_PAUSE,
-        TvControl.MORE -> true
+        TvControl.SKIP_BACK, TvControl.SKIP_FORWARD -> canSkip
+        TvControl.MUTE, TvControl.PLAY_PAUSE, TvControl.MORE -> true
     }
 
     val defaultFocusTarget = if (lastFocused != null && isAvailable(lastFocused)) {
@@ -141,12 +140,25 @@ fun TvControlsRow(
     }
 
     // Previous and Next follow the group's queue, the queue button and the
-    // speed button follow membership. One of them unmounting under the focus
-    // (Next pressed on the second to last item) leaves the remote dead.
-    LaunchedEffect(showPrevious, showNext, viewModel.syncPlayActive) {
+    // speed button follow membership, the skips follow the stream (a channel
+    // loaded over a film). One of them unmounting under the focus (Next
+    // pressed on the second to last item) leaves the remote dead.
+    LaunchedEffect(showPrevious, showNext, viewModel.syncPlayActive, canSkip) {
         if (viewModel.controlsVisible && lastFocused != null && !isAvailable(lastFocused)) {
             viewModel.restoreTvControlsFocus()
         }
+    }
+
+    // The same channel also swaps the bar below for the LIVE badge. The bar can
+    // hold the focus, which lastFocused does not follow, and Compose drops it
+    // with the bar: the next key went nowhere. Only on the change, not on mount.
+    val isLive = viewModel.isLive
+    var wasLive by remember { mutableStateOf(isLive) }
+    LaunchedEffect(isLive) {
+        if (isLive && !wasLive && viewModel.controlsVisible) {
+            viewModel.restoreTvControlsFocus()
+        }
+        wasLive = isLive
     }
 
     Row(
@@ -166,19 +178,22 @@ fun TvControlsRow(
             )
         }
 
-        val skipBackIcon = when (viewModel.uiOptions.seekBackwardSec.toInt()) {
-            10 -> Icons.Filled.Replay10
-            30 -> Icons.Filled.Replay30
-            else -> Icons.Filled.Replay
+        if (canSkip) {
+            TvIconButton(
+                control = TvControl.SKIP_BACK,
+                focusRequester = focusRequesters.getValue(TvControl.SKIP_BACK),
+                onFocused = onControlFocused,
+                onClick = { viewModel.seekBy(-viewModel.uiOptions.seekBackwardSec) }
+            ) {
+                SeekIcon(
+                    forward = false,
+                    seconds = viewModel.uiOptions.seekBackwardSec,
+                    tint = LocalContentColor.current,
+                    contentDescription = "Skip Back",
+                    modifier = Modifier.size(TvMetrics.ICON_SIZE)
+                )
+            }
         }
-        TvIconButton(
-            control = TvControl.SKIP_BACK,
-            icon = skipBackIcon,
-            contentDescription = "Skip Back",
-            focusRequester = focusRequesters.getValue(TvControl.SKIP_BACK),
-            onFocused = onControlFocused,
-            onClick = { viewModel.seekBy(-viewModel.uiOptions.seekBackwardSec) }
-        )
 
         if (hasChapters) {
             TvIconButton(
@@ -211,19 +226,22 @@ fun TvControlsRow(
             )
         }
 
-        val skipForwardIcon = when (viewModel.uiOptions.seekForwardSec.toInt()) {
-            10 -> Icons.Filled.Forward10
-            30 -> Icons.Filled.Forward30
-            else -> Icons.Filled.FastForward
+        if (canSkip) {
+            TvIconButton(
+                control = TvControl.SKIP_FORWARD,
+                focusRequester = focusRequesters.getValue(TvControl.SKIP_FORWARD),
+                onFocused = onControlFocused,
+                onClick = { viewModel.seekBy(viewModel.uiOptions.seekForwardSec) }
+            ) {
+                SeekIcon(
+                    forward = true,
+                    seconds = viewModel.uiOptions.seekForwardSec,
+                    tint = LocalContentColor.current,
+                    contentDescription = "Skip Forward",
+                    modifier = Modifier.size(TvMetrics.ICON_SIZE)
+                )
+            }
         }
-        TvIconButton(
-            control = TvControl.SKIP_FORWARD,
-            icon = skipForwardIcon,
-            contentDescription = "Skip Forward",
-            focusRequester = focusRequesters.getValue(TvControl.SKIP_FORWARD),
-            onFocused = onControlFocused,
-            onClick = { viewModel.seekBy(viewModel.uiOptions.seekForwardSec) }
-        )
 
         if (showNext) {
             TvIconButton(
@@ -252,11 +270,7 @@ fun TvControlsRow(
         )
 
         if (activeSegment != null) {
-            val segmentLabel = if (activeSegment.type == "Intro") {
-                viewModel.str("skipIntro", "Skip Intro")
-            } else {
-                viewModel.str("skipCredits", "Skip Credits")
-            }
+            val segmentLabel = viewModel.skipLabel(activeSegment.type)
             Button(
                 onClick = { viewModel.skipActiveSegment() },
                 modifier = Modifier
@@ -355,7 +369,7 @@ fun TvControlsRow(
             )
         }
 
-        if (!viewModel.syncPlayActive) TvIconButton(
+        if (viewModel.canChangeSpeed) TvIconButton(
             control = TvControl.SPEED,
             icon = Icons.Filled.Timer,
             contentDescription = "Speed",
@@ -385,6 +399,25 @@ private fun TvIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    TvIconButton(control, focusRequester, onFocused, onClick, modifier) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(TvMetrics.ICON_SIZE)
+        )
+    }
+}
+
+/** The round control with any glyph; the content reads its focus colour from LocalContentColor. */
+@Composable
+private fun TvIconButton(
+    control: TvControl,
+    focusRequester: FocusRequester,
+    onFocused: (TvControl) -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
     var isFocused by remember { mutableStateOf(false) }
     IconButton(
         onClick = onClick,
@@ -409,10 +442,6 @@ private fun TvIconButton(
             focusedContentColor = TvPalette.OnFocus
         )
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(TvMetrics.ICON_SIZE)
-        )
+        content()
     }
 }

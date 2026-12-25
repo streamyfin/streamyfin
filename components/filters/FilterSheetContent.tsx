@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
-import { isEqual } from "lodash";
+import isEqual from "lodash/isEqual";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Input } from "@/components/common/Input";
+import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
+import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
 
 interface Props<T> {
   title: string;
@@ -20,6 +21,30 @@ interface Props<T> {
 
 const SEARCH_THRESHOLD = 15;
 const ROW_RADIUS = 20;
+
+// Module level so the list does not see a new separator component each render.
+const RowSeparator = () => (
+  <View
+    style={{ height: StyleSheet.hairlineWidth }}
+    className='bg-neutral-700'
+  />
+);
+
+/**
+ * Same selection semantics as a deep `isEqual` scan, cheap first: a same-value
+ * check covers primitives and shared references, and only object items fall
+ * back to structural comparison.
+ */
+const sameEntry = <T,>(a: T, b: T): boolean => {
+  if (Object.is(a, b)) return true;
+  return (
+    a !== null &&
+    b !== null &&
+    typeof a === "object" &&
+    typeof b === "object" &&
+    isEqual(a, b)
+  );
+};
 
 /**
  * Sheet content for FilterButton, rendered inside the GlobalModal bottom
@@ -45,7 +70,7 @@ export const FilterSheetContent = <T,>({
   onClose,
 }: Props<T>) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const padding = useSheetContentPadding();
 
   const [values, setValues] = useState<T[]>(initialValues);
   const [search, setSearch] = useState("");
@@ -60,11 +85,21 @@ export const FilterSheetContent = <T,>({
     );
   }, [data, search, showSearch, renderItemLabel]);
 
+  const selectedSet = useMemo(() => new Set(values), [values]);
+
+  // O(1) for primitives and shared references; the deep scan only runs for
+  // object items the caller did not share a reference with.
+  const isSelected = (item: T) =>
+    selectedSet.has(item) ||
+    (item !== null &&
+      typeof item === "object" &&
+      values.some((v) => isEqual(v, item)));
+
   const select = (item: T) => {
-    const selected = values.some((v) => isEqual(v, item));
+    const selected = isSelected(item);
     if (multiple) {
       const next = selected
-        ? values.filter((v) => !isEqual(v, item))
+        ? values.filter((v) => !sameEntry(v, item))
         : values.concat(item);
       setValues(next);
       set(next);
@@ -73,9 +108,30 @@ export const FilterSheetContent = <T,>({
         setValues([item]);
         set([item]);
       }
-      setTimeout(() => onClose(), 250);
+      setTimeout(() => onClose(), FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS);
     }
   };
+
+  const header = useMemo(
+    () => (
+      <>
+        <Text className='font-bold text-2xl'>{title}</Text>
+        <Text className='mb-2 text-neutral-500'>
+          {t("search.x_items", { count: data.length })}
+        </Text>
+        {showSearch && (
+          <Input
+            placeholder={t("search.search")}
+            className='my-2 border-neutral-800 border'
+            value={search}
+            onChangeText={setSearch}
+            returnKeyType='done'
+          />
+        )}
+      </>
+    ),
+    [title, data.length, showSearch, search, t],
+  );
 
   return (
     <BottomSheetFlatList
@@ -83,36 +139,11 @@ export const FilterSheetContent = <T,>({
       keyExtractor={(item, index) => `${renderItemLabel(item)}-${index}`}
       keyboardShouldPersistTaps='handled'
       initialNumToRender={20}
-      style={{
-        paddingLeft: Math.max(16, insets.left),
-        paddingRight: Math.max(16, insets.right),
-      }}
-      contentContainerStyle={{ paddingBottom: Math.max(16, insets.bottom) }}
-      ListHeaderComponent={
-        <>
-          <Text className='font-bold text-2xl mt-2'>{title}</Text>
-          <Text className='mb-2 text-neutral-500'>
-            {t("search.x_items", { count: data.length })}
-          </Text>
-          {showSearch && (
-            <Input
-              placeholder={t("search.search")}
-              className='my-2 border-neutral-800 border'
-              value={search}
-              onChangeText={setSearch}
-              returnKeyType='done'
-            />
-          )}
-        </>
-      }
-      ItemSeparatorComponent={() => (
-        <View
-          style={{ height: StyleSheet.hairlineWidth }}
-          className='bg-neutral-700'
-        />
-      )}
+      contentContainerStyle={padding}
+      ListHeaderComponent={header}
+      ItemSeparatorComponent={RowSeparator}
       renderItem={({ item, index }) => {
-        const selected = values.some((v) => isEqual(v, item));
+        const selected = isSelected(item);
         // The rounded block used to come from a wrapper around the list; the
         // list now carries its own header, so the ends round themselves.
         const isFirst = index === 0;

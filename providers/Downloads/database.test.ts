@@ -1,10 +1,6 @@
 const mockDocuments =
   "file:///var/mobile/Containers/Data/Application/9F8E7D6C-0000-4000-8000-000000000002/Documents/";
 
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
 jest.mock("expo-file-system", () => ({
   Paths: { document: { uri: mockDocuments } },
 }));
@@ -78,18 +74,63 @@ describe("a download saved before an iOS update moved the app's container", () =
   });
 });
 
+// The store keeps the locations of the subtitles and the sheets whole, so they have to follow
+// every move of the container, not only the one before the carry-over.
+it("follows a container that moves again after the downloads were carried over", () => {
+  storage.set(
+    "downloads.v2.json",
+    JSON.stringify({ movies: { "movie-1": downloadedBefore(oldDocuments) } }),
+  );
+  database.getAllDownloadedItems();
+
+  const movedAgain = mockDocuments.replace("000000000002", "000000000003");
+  const { Paths } = jest.requireMock("expo-file-system");
+  Paths.document.uri = movedAgain;
+  try {
+    require("./store/store").resetStoreCache();
+    const item = database.getDownloadedItemById("movie-1");
+    expect(item?.videoFilePath).toBe(`${movedAgain}some_movie_1999.mp4`);
+    expect(item?.trickPlayData?.path).toBe(
+      `${movedAgain}some_movie_1999_trickplay/`,
+    );
+    expect(item?.mediaSource.MediaStreams?.map((s) => s.DeliveryUrl)).toEqual([
+      `${movedAgain}some_movie_1999.subtitle.2.srt`,
+      "https://jellyfin.example/Videos/movie-1/Subtitles/3",
+    ]);
+  } finally {
+    Paths.document.uri = mockDocuments;
+  }
+});
+
+// A full phone refuses the carry-over, and its downloads are then read from where they were.
+it("plays from the current container while the storage refuses the carry-over", () => {
+  storage.set(
+    "downloads.v2.json",
+    JSON.stringify({ movies: { "movie-1": downloadedBefore(oldDocuments) } }),
+  );
+  const set = jest.spyOn(storage, "set").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+  const item = database.getDownloadedItemById("movie-1");
+  set.mockRestore();
+  expect(item?.videoFilePath).toBe(`${mockDocuments}some_movie_1999.mp4`);
+  expect(item?.trickPlayData?.path).toBe(
+    `${mockDocuments}some_movie_1999_trickplay/`,
+  );
+});
+
 // A download started before the update and finished after it is added with the paths it was
 // started with.
 it("stores a download added with old container paths under the current one", () => {
   database.addDownloadedItem(downloadedBefore(oldDocuments));
-  const stored = JSON.parse(storage.getString("downloads.v2.json") ?? "{}");
-  expect(stored.movies["movie-1"].videoFilePath).toBe(
-    `${mockDocuments}some_movie_1999.mp4`,
+  const item = database.getDownloadedItemById("movie-1");
+  expect(item?.videoFilePath).toBe(`${mockDocuments}some_movie_1999.mp4`);
+  expect(item?.trickPlayData?.path).toBe(
+    `${mockDocuments}some_movie_1999_trickplay/`,
   );
 });
 
-// The paths are fixed up as the database is loaded, so a stored database that lacks one of
-// its sections must still load, with the downloads it does have moved over.
+// A previous database that lacks one of its sections must still give the downloads it does have.
 it.each([
   ["no series", { movies: { "movie-1": downloadedBefore(oldDocuments) } }],
   [
@@ -108,7 +149,7 @@ it.each([
   ],
 ])("loads a stored database with %s", (_label, stored) => {
   storage.set("downloads.v2.json", JSON.stringify(stored));
-  expect(database.getDownloadsDatabase().movies["movie-1"].videoFilePath).toBe(
+  expect(database.getDownloadedItemById("movie-1")?.videoFilePath).toBe(
     `${mockDocuments}some_movie_1999.mp4`,
   );
   expect(database.getAllDownloadedItems().map((i) => i.item.Id)).toEqual([
@@ -172,22 +213,25 @@ it("adds an episode to a stored database that lacks its series", () => {
 it("leaves every stored path alone on Android", () => {
   require("@/test-utils/reactNative").stubReactNative({ OS: "android" });
   const files = "file:///data/user/0/com.fredrikburmester.streamyfin/files/";
-  const other = "file:///data/user/0/com.other.app/files/some_movie_1999.mp4";
+  const other = "file:///data/user/0/com.other.app/files/sheets/";
   jest.requireMock("expo-file-system").Paths.document.uri = files;
   storage.set(
     "downloads.v2.json",
     JSON.stringify({
       movies: {
-        "movie-1": { ...downloadedBefore(files), videoFilePath: other },
+        "movie-1": {
+          ...downloadedBefore(files),
+          trickPlayData: { path: other, size: 1 },
+        },
       },
       series: {},
       other: {},
     }),
   );
   try {
-    expect(database.getDownloadedItemById("movie-1")?.videoFilePath).toBe(
-      other,
-    );
+    const item = database.getDownloadedItemById("movie-1");
+    expect(item?.videoFilePath).toBe(`${files}some_movie_1999.mp4`);
+    expect(item?.trickPlayData?.path).toBe(other);
   } finally {
     jest.requireMock("expo-file-system").Paths.document.uri = mockDocuments;
     require("@/test-utils/reactNative").stubReactNative({ OS: "ios" });
@@ -208,4 +252,130 @@ it("finds a download stored next to an entry with no item", () => {
   expect(database.getDownloadedItemById("movie-1")?.videoFilePath).toBe(
     `${mockDocuments}some_movie_1999.mp4`,
   );
+});
+
+// The save of another download used to write the refused one too, with a date the offline sync
+// no longer recognised.
+it("does not keep an update the full disk refused for the next save to write", () => {
+  const {
+    fillDisk,
+  }: typeof import("@/test-utils/mmkv") = require("@/test-utils/mmkv");
+  const watchedTo = (id: string, PlaybackPositionTicks: number) =>
+    ({
+      ...downloadedBefore(mockDocuments),
+      item: { Id: id, Type: "Movie", UserData: { PlaybackPositionTicks } },
+    }) as unknown as DownloadedItem;
+  const position = (id: string) =>
+    database.getDownloadedItemById(id)?.item.UserData?.PlaybackPositionTicks;
+  database.addDownloadedItem(watchedTo("movie-1", 10));
+  database.addDownloadedItem(watchedTo("movie-2", 10));
+  const disk = fillDisk();
+  expect(() =>
+    database.updateDownloadedItem("movie-1", watchedTo("movie-1", 20)),
+  ).toThrow();
+  disk.freeSpace();
+
+  database.updateDownloadedItem("movie-2", watchedTo("movie-2", 30));
+
+  expect([position("movie-1"), position("movie-2")]).toEqual([10, 30]);
+});
+
+// An original-file download holds every subtitle stream its source has inside it. Before the app
+// described the original file it chose, the download profile had the server label its embedded
+// image subtitles burned in ("Encode"), and the offline player never selected one. Records stored
+// then are read back as what the file holds.
+describe("an original-file download whose embedded subtitles were labelled burned in", () => {
+  const download = (
+    userData: Partial<DownloadedItem["userData"]>,
+  ): DownloadedItem =>
+    ({
+      item: { Id: "movie-1", Type: "Movie", Name: "Some Movie" },
+      mediaSource: {
+        MediaStreams: [
+          {
+            Type: "Subtitle",
+            Index: 3,
+            Codec: "PGSSUB",
+            IsExternal: false,
+            DeliveryMethod: "Encode",
+          },
+          // A .sup next to the source on the server: not in the downloaded file.
+          {
+            Type: "Subtitle",
+            Index: 4,
+            Codec: "PGSSUB",
+            IsExternal: true,
+            DeliveryMethod: "Encode",
+          },
+          {
+            Type: "Subtitle",
+            Index: 5,
+            Codec: "subrip",
+            IsExternal: false,
+            DeliveryMethod: "External",
+            DeliveryUrl: `${mockDocuments}some_movie_1999_subtitle_5.subrip`,
+          },
+        ],
+      },
+      videoFilePath: `${mockDocuments}some_movie_1999.mp4`,
+      videoFileName: "some_movie_1999.mp4",
+      videoFileSize: 1,
+      userData,
+    }) as unknown as DownloadedItem;
+
+  const store = (item: DownloadedItem) =>
+    storage.set(
+      "downloads.v2.json",
+      JSON.stringify({ movies: { "movie-1": item }, series: {}, other: {} }),
+    );
+
+  const deliveryMethods = () =>
+    database
+      .getDownloadedItemById("movie-1")
+      ?.mediaSource.MediaStreams?.map((stream) => stream.DeliveryMethod);
+
+  const textSubtitleFile = () =>
+    database.getDownloadedItemById("movie-1")?.mediaSource.MediaStreams?.[2]
+      .DeliveryUrl;
+  const keptFile = `${mockDocuments}some_movie_1999_subtitle_5.subrip`;
+
+  // The text subtitle too: the player counts the container's tracks among the streams labelled
+  // Embed, so leaving it External while the image one became Embed pointed a pick of the image
+  // subtitle at the text track before it.
+  it("reads every subtitle inside the file as embedded", () => {
+    store(download({ subtitleStreamIndex: 3, isTranscoded: false }));
+    expect(deliveryMethods()).toEqual(["Embed", "Encode", "Embed"]);
+    expect(textSubtitleFile()).toBeUndefined();
+  });
+
+  // A download started before the update and finished after it is added, not read back.
+  it("reads a download that finishes after the update the same way", () => {
+    database.addDownloadedItem(
+      download({ subtitleStreamIndex: 3, isTranscoded: false }),
+    );
+    expect(deliveryMethods()).toEqual(["Embed", "Encode", "Embed"]);
+  });
+
+  it("keeps the subtitle a transcoded download burned in", () => {
+    store(download({ subtitleStreamIndex: 3, isTranscoded: true }));
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
+  });
+
+  // isTranscoded comes from the response having no Content-Length, which a proxy that buffers
+  // the transcode adds back: the file is still the mp4, with its subtitles in files.
+  it("keeps the subtitle files of a transcode that came with a length", () => {
+    const item = download({ subtitleStreamIndex: 3, isTranscoded: false });
+    item.mediaSource.TranscodingUrl = "/videos/movie-1/stream.mp4";
+    database.addDownloadedItem(item);
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
+  });
+
+  // Records from before 0.51 never said whether they were transcoded: nothing to go by.
+  it("leaves a download that never recorded whether it was transcoded", () => {
+    store(download({}));
+    expect(deliveryMethods()).toEqual(["Encode", "Encode", "External"]);
+    expect(textSubtitleFile()).toBe(keptFile);
+  });
 });

@@ -3,7 +3,9 @@
  * Centralizes common filtering patterns to reduce duplication.
  */
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { hashKey, type QueryKey } from "@tanstack/react-query";
 import type { DownloadedItem } from "@/providers/Downloads/types";
+import { seasonOfEpisode } from "@/utils/seasonSelection";
 
 /** Sort episodes by season then episode number */
 const sortByEpisodeOrder = (a: BaseItemDto, b: BaseItemDto) =>
@@ -25,15 +27,16 @@ export function getDownloadedEpisodesForSeries(
 }
 
 /**
- * Get downloaded episodes for a specific season of a series.
+ * Get downloaded episodes for a specific season of a series, given by its
+ * number, or by its name when it has none.
  */
 export function getDownloadedEpisodesForSeason(
   downloadedItems: DownloadedItem[] | undefined,
   seriesId: string,
-  seasonNumber: number,
+  season: number | string,
 ): BaseItemDto[] {
   return getDownloadedEpisodesForSeries(downloadedItems, seriesId).filter(
-    (ep) => ep.ParentIndexNumber === seasonNumber,
+    (ep) => seasonOfEpisode(ep) === season,
   );
 }
 
@@ -52,44 +55,44 @@ export function getDownloadedEpisodesBySeasonId(
 }
 
 /**
- * Get unique season numbers from downloaded episodes for a series.
- */
-export function getDownloadedSeasonNumbers(
-  downloadedItems: DownloadedItem[] | undefined,
-  seriesId: string,
-): number[] {
-  const episodes = getDownloadedEpisodesForSeries(downloadedItems, seriesId);
-  return [
-    ...new Set(
-      episodes
-        .map((ep) => ep.ParentIndexNumber)
-        .filter((n): n is number => n != null),
-    ),
-  ].sort((a, b) => a - b);
-}
-
-/**
  * Build fake season objects from downloaded episodes.
  * Useful for offline mode where we don't have actual season data.
+ * Seasons without a number ("Season Unknown") come last, one per name.
  */
 export function buildOfflineSeasons(
   downloadedItems: DownloadedItem[] | undefined,
   seriesId: string,
 ): BaseItemDto[] {
   const episodes = getDownloadedEpisodesForSeries(downloadedItems, seriesId);
-  const seasonNumbers = getDownloadedSeasonNumbers(downloadedItems, seriesId);
+  const seen = new Set<number | string>();
+  const numbered: BaseItemDto[] = [];
+  const unnumbered: BaseItemDto[] = [];
 
-  return seasonNumbers.map((seasonNum) => {
-    const firstEpisode = episodes.find(
-      (ep) => ep.ParentIndexNumber === seasonNum,
-    );
-    return {
-      Id: `offline-season-${seasonNum}`,
-      IndexNumber: seasonNum,
-      Name: firstEpisode?.SeasonName || `Season ${seasonNum}`,
+  for (const episode of episodes) {
+    const season = seasonOfEpisode(episode);
+    if (seen.has(season)) continue;
+    seen.add(season);
+    if (typeof season === "string") {
+      unnumbered.push({
+        // Apart from the numbered ids: a season can be named "1".
+        Id: `offline-season-name-${season}`,
+        Name: season,
+        SeriesId: seriesId,
+      });
+      continue;
+    }
+    numbered.push({
+      Id: `offline-season-${season}`,
+      IndexNumber: season,
+      // The pages name a season without one at render time (seasonLabel), in
+      // the app's language: written here, it would outlive a language change in
+      // the seasons query's cache.
+      Name: episode.SeasonName,
       SeriesId: seriesId,
-    } as BaseItemDto;
-  });
+    } as BaseItemDto);
+  }
+
+  return [...numbered, ...unnumbered];
 }
 
 /**
@@ -111,4 +114,38 @@ export function buildOfflineSeriesFromEpisodes(
     ProductionYear: firstEpisode.ProductionYear,
     Overview: firstEpisode.SeriesName,
   } as BaseItemDto;
+}
+
+/**
+ * The part of a series query's key that follows the downloads. Offline, the
+ * page is built from the downloaded episodes, so it must refetch whenever they
+ * change. It follows the provider's `refreshKey`, not the item count: a delete
+ * and a finished download in one refresh leave the count unchanged. Online,
+ * the downloads play no part in the answer: a new key there blanks the page
+ * and fetches it again for every episode that finishes.
+ */
+export function downloadsKeyPart(
+  isOffline: boolean,
+  refreshKey: number,
+): number | null {
+  return isOffline ? refreshKey : null;
+}
+
+/**
+ * `placeholderData` for a series query whose key ends with downloadsKeyPart.
+ * Offline, a download refresh moves only that last part, and closing the
+ * player is one. The query keeps its previous answer while it reads the
+ * downloads again, so the page neither blanks nor remounts for a refresh that
+ * may change nothing on it. Any other change of key, another season for one,
+ * starts from nothing as before.
+ */
+export function keepThroughDownloadRefresh(queryKey: QueryKey) {
+  const head = hashKey(queryKey.slice(0, -1));
+  return <T>(
+    previous: T | undefined,
+    previousQuery?: { queryKey: QueryKey },
+  ): T | undefined =>
+    previousQuery && hashKey(previousQuery.queryKey.slice(0, -1)) === head
+      ? previous
+      : undefined;
 }

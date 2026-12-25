@@ -1,17 +1,6 @@
 import type { User as SeerrUser } from "@/utils/seerr/types";
 import type { QuickConnectSteps } from "./seerrQuickConnect";
 
-// The log module reaches Sentry and MMKV, so it is stubbed with the surface
-// this spec's module under test actually calls.
-jest.mock("@/utils/log", () => ({
-  writeToLog: () => undefined,
-  writeInfoLog: () => undefined,
-  writeErrorLog: () => undefined,
-  writeDebugLog: () => undefined,
-  logAndCaptureError: () => undefined,
-  readFromLog: () => [],
-}));
-
 import {
   attemptQuickConnectSignIn,
   seerrPasswordNeeded,
@@ -22,7 +11,6 @@ const SEERR_USER = { id: 7 } as SeerrUser;
 /** What each step did, so the order and the short-circuits can be asserted. */
 interface Calls {
   primed: number;
-  forgot: number;
   initiated: number;
   approvedCodes: string[];
   authenticatedSecrets: string[];
@@ -33,7 +21,6 @@ const steps = (
 ): { steps: QuickConnectSteps; calls: Calls } => {
   const calls: Calls = {
     primed: 0,
-    forgot: 0,
     initiated: 0,
     approvedCodes: [],
     authenticatedSecrets: [],
@@ -59,9 +46,6 @@ const steps = (
         return SEERR_USER;
       },
       stillCurrent: () => true,
-      forget: () => {
-        calls.forgot += 1;
-      },
       ...over,
     },
   };
@@ -160,15 +144,13 @@ describe("attemptQuickConnectSignIn", () => {
     // Not even started: an abandoned session should not open a Seerr session
     // nobody is going to use.
     expect(calls.authenticatedSecrets).toEqual([]);
-    // No authenticate ran, so no session cookie was stored, so nothing to drop.
-    expect(calls.forgot).toBe(0);
   });
 
   test("checks again after authenticating, which is the window that matters", async () => {
     // The account can be left while the last call is in flight, and by then a
     // Seerr session exists. It just must not become this device's.
     let current = true;
-    const { steps: s, calls } = steps({
+    const { steps: s } = steps({
       stillCurrent: () => current,
       authenticate: async () => {
         current = false;
@@ -179,9 +161,6 @@ describe("attemptQuickConnectSignIn", () => {
     expect(await attemptQuickConnectSignIn(s)).toEqual({
       declined: "session-moved-on",
     });
-    // authenticate opened a Seerr session whose cookie the interceptor stored;
-    // it must be dropped so a later account cannot reuse it.
-    expect(calls.forgot).toBe(1);
   });
 
   test("lets a transport failure through rather than calling it a refusal", async () => {

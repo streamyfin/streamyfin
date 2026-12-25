@@ -15,7 +15,8 @@ import type {
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
 import { SubtitlePlaybackMode } from "@jellyfin/sdk/lib/generated-client";
-import { BITRATES } from "@/components/BitrateSelector";
+import type { Bitrate } from "@/components/BitrateSelector";
+import { AUTO_BITRATE } from "@/utils/bitrate";
 import { closestLanguageMatches, langEq } from "@/utils/jellyfin/subtitleUtils";
 import { getSeriesTrackMemory } from "@/utils/seriesTrackMemory";
 import { type Settings } from "../atoms/settings";
@@ -29,10 +30,13 @@ import { ORIGINAL_LANGUAGE, supportsPerVersionUserData } from "./serverVersion";
 
 export interface PlaySettings {
   item: BaseItemDto;
-  bitrate: (typeof BITRATES)[0];
+  /** Auto stays Auto: the player measures it when it asks for the stream. */
+  bitrate: Bitrate;
   mediaSource?: MediaSourceInfo | null;
   audioIndex?: number;
   subtitleIndex?: number;
+  /** Which tracks a previous selection or the series memory decided. */
+  carried?: { audio: boolean; subtitle: boolean };
 }
 
 export interface PreviousIndexes {
@@ -54,21 +58,28 @@ export interface PreviousIndexes {
  * the "pt-BR" track over a bare "por" one, and the other way round. The
  * default-track rule then applies within that set.
  *
- * @param forcedOnly - If true, only match forced subtitles
+ * @param forced - "only" matches forced tracks alone; "last" keeps them as the
+ * last resort, since a forced track only covers foreign-language lines; "any"
+ * lets the default flag decide, forced or not.
  */
 function findTrackByLanguage(
   streams: MediaStream[],
   languageCode: string | undefined,
   streamType: "Audio" | "Subtitle",
-  forcedOnly = false,
+  forced: "only" | "last" | "any" = "any",
 ): number | undefined {
   if (!languageCode) return undefined;
 
-  const candidates = closestLanguageMatches(
-    streams.filter((s) => s.Type === streamType && (!forcedOnly || s.IsForced)),
-    languageCode,
-    (s) => s.Language,
+  const ofType = streams.filter(
+    (s) => s.Type === streamType && (forced !== "only" || s.IsForced),
   );
+  const match = (pool: MediaStream[]) =>
+    closestLanguageMatches(pool, languageCode, (s) => s.Language);
+  // Full tracks are ranked on their own, so a closer tag on a forced track
+  // ("fra" against "fr-FR") cannot shut them out.
+  const full =
+    forced === "last" ? match(ofType.filter((s) => !s.IsForced)) : [];
+  const candidates = full.length > 0 ? full : match(ofType);
 
   // Prefer default track if multiple match
   const defaultTrack = candidates.find((s) => s.IsDefault);
@@ -94,6 +105,10 @@ function applySubtitleMode(
 ): number {
   const subtitleStreams = streams.filter((s) => s.Type === "Subtitle");
   const mode = settings.subtitleMode ?? SubtitlePlaybackMode.Default;
+  // Always and Smart fall back to it when no track matches the preferred
+  // language, or none is set: a forced track only when there is no full one.
+  const firstFull =
+    subtitleStreams.find((s) => !s.IsForced) ?? subtitleStreams[0];
 
   switch (mode) {
     case SubtitlePlaybackMode.None:
@@ -106,7 +121,7 @@ function applySubtitleMode(
         streams,
         subtitleLanguageCode,
         "Subtitle",
-        true,
+        "only",
       );
       if (forcedMatch !== undefined) return forcedMatch;
       // Fallback to any forced subtitle
@@ -120,10 +135,10 @@ function applySubtitleMode(
         streams,
         subtitleLanguageCode,
         "Subtitle",
+        "last",
       );
       if (alwaysMatch !== undefined) return alwaysMatch;
-      // Fallback to first available or current default
-      return subtitleStreams[0]?.Index ?? defaultIndex;
+      return firstFull?.Index ?? defaultIndex;
     }
 
     case SubtitlePlaybackMode.Smart: {
@@ -139,8 +154,9 @@ function applySubtitleMode(
         streams,
         subtitleLanguageCode,
         "Subtitle",
+        "last",
       );
-      return smartMatch ?? subtitleStreams[0]?.Index ?? -1;
+      return smartMatch ?? firstFull?.Index ?? -1;
     }
     default:
       // Use language preference if set, else keep Jellyfin default
@@ -206,7 +222,8 @@ export function getAdjacentStartTicks(
  * @param item - The media item to play
  * @param settings - User settings (language preferences, bitrate, etc.)
  * @param previous - Optional previous track selections to carry over (for sequential play)
- *   and, online, the version to keep
+ *   and, online, the version to keep. With `pickedOn`, the indexes are picks made
+ *   for this same item on another of its versions, each on the version named.
  */
 export function getDefaultPlaySettings(
   item: BaseItemDto | null | undefined,
@@ -216,9 +233,13 @@ export function getDefaultPlaySettings(
     source?: MediaSourceInfo;
     // A downloaded item lists every server version, not only the one on disk.
     offline?: boolean;
+    // Picks for this same item: carried whatever the remember settings say,
+    // which carry a track to the next item, and from the version each was
+    // picked on. The series memory still follows the remember settings.
+    pickedOn?: { audio?: MediaSourceInfo; subtitle?: MediaSourceInfo };
   },
 ): PlaySettings {
-  const bitrate = settings?.defaultBitrate ?? BITRATES[0];
+  const bitrate = settings?.defaultBitrate ?? AUTO_BITRATE;
 
   // Handle undefined/null item
   if (!item) {
@@ -244,9 +265,13 @@ export function getDefaultPlaySettings(
   let matchedPreviousSubtitle = false;
 
   // Try to match previous selections (sequential play)
-  if (previous?.indexes && previous?.source && settings) {
+  const picked = previous?.pickedOn;
+  const subtitleSource = picked ? picked.subtitle : previous?.source;
+  const audioSource = picked ? picked.audio : previous?.source;
+  if (previous?.indexes && settings) {
     if (
-      settings.rememberSubtitleSelections &&
+      subtitleSource &&
+      (picked || settings.rememberSubtitleSelections) &&
       previous.indexes.subtitleIndex !== undefined
     ) {
       const ranker = new StreamRanker(new SubtitleStreamRanker());
@@ -256,7 +281,7 @@ export function getDefaultPlaySettings(
       };
       ranker.rankStream(
         previous.indexes.subtitleIndex,
-        previous.source,
+        subtitleSource,
         streams,
         result,
       );
@@ -269,14 +294,15 @@ export function getDefaultPlaySettings(
     }
 
     if (
-      settings.rememberAudioSelections &&
+      audioSource &&
+      (picked || settings.rememberAudioSelections) &&
       previous.indexes.audioIndex !== undefined
     ) {
       const ranker = new StreamRanker(new AudioStreamRanker());
       const result = { DefaultAudioStreamIndex: audioIndex, matched: false };
       ranker.rankStream(
         previous.indexes.audioIndex,
-        previous.source,
+        audioSource,
         streams,
         result,
       );
@@ -314,6 +340,7 @@ export function getDefaultPlaySettings(
             streams,
             memory.subtitleLang,
             "Subtitle",
+            memory.subtitleForced ? "only" : "last",
           );
           if (match !== undefined) {
             subtitleIndex = match;
@@ -389,5 +416,6 @@ export function getDefaultPlaySettings(
     mediaSource,
     audioIndex: audioIndex ?? undefined,
     subtitleIndex: subtitleIndex ?? undefined,
+    carried: { audio: matchedPreviousAudio, subtitle: matchedPreviousSubtitle },
   };
 }

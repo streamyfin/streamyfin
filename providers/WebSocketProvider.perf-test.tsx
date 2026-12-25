@@ -1,3 +1,4 @@
+import type { Api } from "@jellyfin/sdk";
 import { act, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { useEffect, useState } from "react";
@@ -8,7 +9,8 @@ import {
   useWebSocketContext,
   WebSocketProvider,
 } from "@/providers/WebSocketProvider";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 // The device id comes from native randomness, which Jest has none of.
 jest.mock("expo-crypto", () => ({ randomUUID: () => "test-device" }));
@@ -51,7 +53,8 @@ const originalWebSocket = globalThis.WebSocket;
 
 describe("WebSocketProvider Performance", () => {
   beforeEach(() => {
-    Object.assign(getDefaultStore().get(apiAtom) as object, {
+    // SDK 1.0 Api fields are read only: they change through update().
+    (getDefaultStore().get(apiAtom) as Api).update({
       basePath: "https://jellyfin.example.com",
       accessToken: "test-token",
     });
@@ -66,6 +69,8 @@ describe("WebSocketProvider Performance", () => {
   });
 
   test("socket messages re-render every consumer of the context", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(
       <WebSocketProvider>
         {Array.from({ length: CONSUMERS }, (_, index) => (
@@ -73,7 +78,8 @@ describe("WebSocketProvider Performance", () => {
         ))}
       </WebSocketProvider>,
       {
-        wrapper: QueryWrapper,
+        wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findByText("Listener 0: 0");
           await act(async () => {

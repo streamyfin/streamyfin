@@ -28,6 +28,7 @@ jobs:
       - name: 🔍 Get PR and Artifacts
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
+          retries: 3
           script: |
             // Check if we're running from a fork (more precise detection)
             const targetRepo = context.repo.owner + '/' + context.repo.repo;
@@ -187,20 +188,32 @@ jobs:
             // Map our build targets to their job display names. Exact name is
             // tried first so a signed target never collides with its
             // "(Unsigned)" sibling (whose name contains the signed name).
+            // Each target lists the repack job beside the build job: either may
+            // hold the artifact while the other sits skipped.
             const jobMappings = {
-              'Android Phone': ['🤖 Build Android APK (Phone)'],
-              'Android TV': ['🤖 Build Android APK (TV)'],
-              'iOS': ['🍎 Build iOS IPA (Phone)'],
-              'iOS Unsigned': ['🍎 Build iOS IPA (Phone - Unsigned)'],
-              'tvOS': ['🍎 Build tvOS IPA'],
-              'tvOS Unsigned': ['🍎 Build tvOS IPA (Unsigned)']
+              'Android Phone': ['🤖 Build Android APK (Phone)', '🤖 Repack Android APK (Phone)'],
+              'Android TV': ['🤖 Build Android APK (TV)', '🤖 Repack Android APK (TV)'],
+              'iOS': ['🍎 Build iOS IPA (Phone)', '🍎 Repack iOS IPA (Phone)'],
+              'iOS Unsigned': ['🍎 Build iOS IPA (Phone - Unsigned)', '🍎 Repack iOS IPA (Phone - Unsigned)'],
+              'tvOS Unsigned': ['🍎 Build tvOS IPA (Unsigned)', '🍎 Repack tvOS IPA (Unsigned)']
             };
 
             // Prefer an exact name match over a substring match so
-            // '...(Phone)' doesn't swallow '...(Phone - Unsigned)'.
-            const findJobForTarget = (jobs, jobNames) =>
-              jobs.find(j => jobNames.some(name => j.name === name)) ||
-              jobs.find(j => jobNames.some(name => j.name.includes(name)));
+            // '...(Phone)' doesn't swallow '...(Phone - Unsigned)'. A target
+            // with two jobs prefers the live one, then the successful one, so
+            // a skipped job never stands in for the repack that ran.
+            const findJobForTarget = (jobs, jobNames) => {
+              const exact = jobs.filter(j => jobNames.some(name => j.name === name));
+              const pool = exact.length
+                ? exact
+                : jobs.filter(j => jobNames.some(name => j.name.includes(name)));
+              return (
+                pool.find(j => j.status !== 'completed') ??
+                pool.find(j => j.conclusion === 'success') ??
+                pool.find(j => j.conclusion !== 'skipped') ??
+                pool[0]
+              );
+            };
 
             // Format a millisecond duration as "Xm Ys".
             const fmtDuration = (ms) => {
@@ -392,10 +405,13 @@ jobs:
                   run_id: refRun.id
                 });
 
-                for (const [platform, jobNames] of Object.entries(jobMappings)) {
-                  const job = findJobForTarget(refJobs.jobs, jobNames);
-                  if (job && job.conclusion === 'success' && job.started_at && job.completed_at) {
-                    referenceDurations[platform] = new Date(job.completed_at) - new Date(job.started_at);
+                // Keyed by job name, not platform: a repack takes minutes where
+                // a full build takes much longer, so an ETA must come from the
+                // same kind of job that is running.
+                const mappedNames = new Set(Object.values(jobMappings).flat());
+                for (const job of refJobs.jobs) {
+                  if (mappedNames.has(job.name) && job.conclusion === 'success' && job.started_at && job.completed_at) {
+                    referenceDurations[job.name] = new Date(job.completed_at) - new Date(job.started_at);
                   }
                 }
                 console.log(`Reference durations from develop run ${refRun.id}:`,
@@ -420,7 +436,6 @@ jobs:
               { name: 'Android TV', platform: '🤖', device: '📺 TV', statusKey: 'Android TV', artifactPattern: /android.*tv/i },
               { name: 'iOS', platform: '🍎', device: '📱 Phone', statusKey: 'iOS', artifactPattern: /^(?!.*unsigned).*ios.*phone.*ipa/i },
               { name: 'iOS Unsigned', platform: '🍎', device: '📱 Phone Unsigned', statusKey: 'iOS Unsigned', artifactPattern: /ios.*phone.*unsigned/i },
-              { name: 'tvOS', platform: '🍎', device: '📺 TV', statusKey: 'tvOS', artifactPattern: /^(?!.*unsigned).*ios.*tv.*ipa/i },
               { name: 'tvOS Unsigned', platform: '🍎', device: '📺 TV Unsigned', statusKey: 'tvOS Unsigned', artifactPattern: /ios.*tv.*unsigned/i }
             ];
 
@@ -436,13 +451,7 @@ jobs:
               let status = '⏳ Pending';
               let downloadLink = '*Waiting for build...*';
 
-              // Signed tvOS stays disabled until EAS has tvOS provisioning
-              // profiles (app + TopShelf targets); non-interactive builds can't
-              // create them. Unsigned tvOS builds, so it flows through normally.
-              if (target.name === 'tvOS') {
-                status = '💤 Disabled';
-                downloadLink = '*Disabled — signed tvOS needs EAS provisioning profiles*';
-              } else if (matchingStatus) {
+              if (matchingStatus) {
                 if (matchingStatus.conclusion === 'success' && matchingArtifact) {
                   status = '✅ Complete';
                   const directLink = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${matchingArtifact.workflow_run.id}/artifacts/${matchingArtifact.id}`;
@@ -468,13 +477,13 @@ jobs:
                   downloadLink = '*Build cancelled*';
                 } else if (matchingStatus.status === 'in_progress') {
                   status = `🔄 [Building...](${matchingStatus.url})`;
-                  const ref = referenceDurations[target.statusKey];
+                  const ref = referenceDurations[matchingStatus.name];
                   downloadLink = ref
                     ? `*Building… ~${fmtDuration(ref)} (avg on develop)*`
                     : '*Build in progress...*';
                 } else if (matchingStatus.status === 'queued') {
                   status = `⏳ [Queued](${matchingStatus.url})`;
-                  const ref = referenceDurations[target.statusKey];
+                  const ref = referenceDurations[matchingStatus.name];
                   downloadLink = ref
                     ? `*Waiting to start… ~${fmtDuration(ref)} once running (avg on develop)*`
                     : '*Waiting to start...*';
@@ -510,7 +519,7 @@ jobs:
             commentBody += `| 📺 Android TV APK | \`arm64-v8a\` + \`armeabi-v7a\` | Modern boxes **and** older / cheap 32-bit Android TV sticks. No x86_64. |\n`;
             commentBody += `| 🍎 iOS / tvOS IPA | \`arm64\` | iPhone / Apple TV (all current devices). |\n\n`;
             commentBody += `**Why no x86_64?** That slice only runs on Android emulators / Chromebooks, never a real phone or TV box — dropping it shrinks the APK and speeds up the build. Local \`bun run android\` is unaffected (it still builds x86_64 from \`app.json\`).\n\n`;
-            commentBody += `**Runners:** Android on \`ubuntu-26.04\`; iOS / tvOS on Apple Silicon (\`macos-26\`). The size/speed win comes from the ABI trim above, not the runner.\n`;
+            commentBody += `**Runners:** Android on \`ubuntu-26.04\`; iOS / tvOS on Apple Silicon (\`xcode-27\`, macOS 27 with Xcode 27). The size/speed win comes from the ABI trim above, not the runner.\n`;
             commentBody += `</details>\n\n`;
 
             // Installation instructions only matter once something is downloadable.
@@ -528,16 +537,22 @@ jobs:
 
             // Try to find existing bot comment to update (with permission check)
             try {
-              const { data: comments } = await github.rest.issues.listComments({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number
-              });
+              const findBotComment = async () => {
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  per_page: 100
+                });
+                return comments.find(comment =>
+                  comment.user.type === 'Bot' &&
+                  comment.body.includes('<!-- streamyfin-artifact-comment -->')
+                );
+              };
 
-              const botComment = comments.find(comment => 
-                comment.user.type === 'Bot' && 
-                comment.body.includes('<!-- streamyfin-artifact-comment -->')
-              );
+              const isTransient = error => !error.status || error.status >= 500;
+
+              const botComment = await findBotComment();
 
               if (botComment) {
                 // Update existing comment
@@ -549,14 +564,51 @@ jobs:
                 });
                 console.log(`✅ Updated comment ${botComment.id} on PR #${pr.number}`);
               } else {
-                // Create new comment
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: pr.number,
-                  body: commentBody
-                });
-                console.log(`✅ Created new comment on PR #${pr.number}`);
+                // Create new comment. The plugin's own retries would replay a create that
+                // already committed (502/504 after the write) and post a duplicate, so
+                // they are off here and the marker is checked again before each retry.
+                for (let attempt = 1; ; attempt++) {
+                  try {
+                    await github.rest.issues.createComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: pr.number,
+                      body: commentBody,
+                      request: { retries: 0 }
+                    });
+                    console.log(`✅ Created new comment on PR #${pr.number}`);
+                    break;
+                  } catch (createError) {
+                    if (!isTransient(createError)) throw createError;
+                    console.log(`⚠️ Comment creation failed (${createError.status ?? createError.message}), attempt ${attempt} of 3`);
+                    await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+                    // The failed create may have committed. Never create again until a lookup
+                    // succeeds and finds no marker.
+                    let created;
+                    for (let lookup = 1, looked = false; !looked; lookup++) {
+                      try {
+                        created = await findBotComment();
+                        looked = true;
+                      } catch (lookupError) {
+                        console.log(`⚠️ Marker lookup failed (${lookupError.status ?? lookupError.message}), lookup ${lookup} of 3`);
+                        // Not lookupError: the outer catch would swallow a 403 and pass the job.
+                        if (!isTransient(lookupError) || lookup === 3) throw createError;
+                        await new Promise(resolve => setTimeout(resolve, lookup * 2000));
+                      }
+                    }
+                    if (created) {
+                      console.log(`✅ Comment ${created.id} was already created on PR #${pr.number}`);
+                      await github.rest.issues.updateComment({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        comment_id: created.id,
+                        body: commentBody
+                      });
+                      break;
+                    }
+                    if (attempt === 3) throw createError;
+                  }
+                }
               }
             } catch (error) {
               if (error.status === 403) {

@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getItemsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
@@ -7,7 +7,6 @@ import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshControl, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { MusicFolderRow } from "@/components/music/MusicFolderRow";
@@ -17,6 +16,7 @@ import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { sortMusicFolders } from "@/utils/music/musicFolders";
 import {
@@ -51,7 +51,7 @@ export const MusicFolderContents: React.FC<Props> = ({
   const subfoldersQuery = useQuery({
     queryKey: ["music-folder-subfolders", folderId, user?.Id],
     queryFn: async () => {
-      const response = await getItemsApi(api!).getItems(
+      const response = await getLibraryApi(api!).getItems(
         buildSubfoldersQuery(user!.Id!, folderId!),
       );
       return sortMusicFolders(response.data.Items || []);
@@ -70,7 +70,7 @@ export const MusicFolderContents: React.FC<Props> = ({
   } = useInfiniteQuery({
     queryKey: ["music-folder-songs", folderId, user?.Id],
     queryFn: async ({ pageParam = 0 }) => {
-      const response = await getItemsApi(api!).getItems(
+      const response = await getLibraryApi(api!).getItems(
         buildFolderSongsPageQuery(user!.Id!, folderId!, {
           startIndex: pageParam,
           limit: ITEMS_PER_PAGE,

@@ -1,25 +1,18 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { pressTVBack } from "@/test-utils/tvBackPress";
 import type {
   TVLibrarySheetGroup,
   TVLibrarySheetState,
 } from "@/utils/atoms/tvLibrarySheet";
 import { TVLibrarySheet } from "./TVLibrarySheet";
 
-let mockBackPress: (() => boolean | null | undefined) | undefined;
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
 
-jest.mock("@/hooks/useTVBackPress", () => ({
-  useTVBackPress: (handler: () => boolean) => {
-    mockBackPress = handler;
-  },
-}));
-jest.mock("@/providers/InactivityProvider", () => ({
-  useInactivity: () => ({ resetInactivityTimer: () => {} }),
-}));
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 18 }),
-}));
-jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 const group = (
@@ -51,10 +44,6 @@ const renderSheet = async (
 describe.each(["bottom", "right"] as const)(
   "TVLibrarySheet at the %s",
   (placement) => {
-    beforeEach(() => {
-      mockBackPress = undefined;
-    });
-
     test("lists its groups with what each is set to", async () => {
       await renderSheet(
         {
@@ -132,13 +121,13 @@ describe.each(["bottom", "right"] as const)(
 
       const { act } = require("@testing-library/react-native");
       await act(async () => {
-        expect(mockBackPress?.()).toBe(true);
+        expect(pressTVBack()).toBe(true);
       });
       expect(screen.getByText("Years")).toBeTruthy();
       expect(onClose).not.toHaveBeenCalled();
 
       await act(async () => {
-        mockBackPress?.();
+        pressTVBack();
       });
       expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -168,3 +157,44 @@ describe.each(["bottom", "right"] as const)(
     });
   },
 );
+
+// On TV the list sits in a focus guide that takes no style, so what bounds it
+// is the view around that guide. Jest has no layout: the scroll itself is
+// checked with a remote.
+describe("the list on TV", () => {
+  beforeEach(() => stubReactNative({ OS: "android", isTV: true }));
+  afterEach(() => jest.restoreAllMocks());
+
+  const openSort = async (placement: "bottom" | "right") => {
+    await renderSheet(
+      { title: "Sort", groups: [group({ key: "Field" })] },
+      placement,
+    );
+    const [list] = screen.container.queryAll(
+      (node) => node.type === "RCTScrollView",
+    );
+    const guide = list.parent;
+    // The list's own guide, not the sheet's: it only traps past what is drawn.
+    expect(guide?.props).toMatchObject({ trapFocusUp: false });
+    return { list, frame: guide?.parent };
+  };
+
+  // In a column the guide grew to its content, and the thirteenth sort could
+  // not be reached. Stretched across a row, it takes the panel's height.
+  test("stops at the height of the right panel", async () => {
+    const { list, frame } = await openSort("right");
+
+    expect(list.props.horizontal).toBeFalsy();
+    expect(frame).toHaveStyle({ flex: 1, flexDirection: "row" });
+  });
+
+  // The bottom sheet is as tall as its cards: a frame that fills would not be,
+  // and a list that clips would cut the focused card.
+  test("keeps the bottom sheet at the height of its cards", async () => {
+    const { list, frame } = await openSort("bottom");
+
+    expect(list.props.horizontal).toBe(true);
+    expect(list).toHaveStyle({ overflow: "visible" });
+    expect(frame).not.toHaveStyle({ flex: 1 });
+  });
+});

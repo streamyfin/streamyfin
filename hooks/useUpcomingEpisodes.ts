@@ -1,35 +1,13 @@
-import type { Api } from "@jellyfin/sdk";
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getTvShowsApi } from "@jellyfin/sdk/lib/utils/api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { UPCOMING_PAGE_SIZE } from "@/constants/Upcoming";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
+  fetchUpcomingEpisodes,
   groupByAirDay,
   nextUpcomingStartIndex,
 } from "@/utils/upcomingEpisodes";
-
-/** One page of `/Shows/Upcoming`: episodes from yesterday on, soonest first. */
-export const fetchUpcomingEpisodes = async (
-  api: Api,
-  params: {
-    userId: string;
-    parentId?: string;
-    startIndex: number;
-    limit: number;
-  },
-): Promise<BaseItemDto[]> => {
-  const response = await getTvShowsApi(api).getUpcomingEpisodes({
-    ...params,
-    // The series' air time. The server only fills it in where it knows one.
-    fields: ["AirTime"],
-    imageTypeLimit: 1,
-    enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-  });
-  return response.data.Items ?? [];
-};
 
 /** Upcoming episodes of a library, or of every library, grouped by air day. */
 export const useUpcomingEpisodes = (parentId?: string) => {

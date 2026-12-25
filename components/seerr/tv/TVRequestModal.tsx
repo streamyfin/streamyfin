@@ -22,6 +22,8 @@ import { TVButton, TVOptionSelector } from "@/components/tv";
 import type { TVOptionItem } from "@/components/tv/TVOptionSelector";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSeerr } from "@/hooks/useSeerr";
+import { requestTagIds } from "@/utils/seerr/requests";
+import { rootFolderLabel } from "@/utils/seerr/rootFolder";
 import type {
   MediaRequestBody,
   MediaType,
@@ -176,9 +178,6 @@ export const TVRequestModal: React.FC<TVRequestModalProps> = ({
     );
   }, [defaultServiceDetails]);
 
-  const pathTitleExtractor = (item: RootFolder) =>
-    `${item.path} (${item.freeSpace.bytesToReadable()})`;
-
   // Option builders
   const qualityProfileOptions: TVOptionItem<number>[] = useMemo(
     () =>
@@ -198,7 +197,7 @@ export const TVRequestModal: React.FC<TVRequestModalProps> = ({
   const rootFolderOptions: TVOptionItem<string>[] = useMemo(
     () =>
       defaultServiceDetails?.rootFolders.map((folder) => ({
-        label: pathTitleExtractor(folder),
+        label: rootFolderLabel(folder),
         value: folder.path,
         selected:
           (requestOverrides.rootFolder || defaultFolder?.path) === folder.path,
@@ -225,9 +224,9 @@ export const TVRequestModal: React.FC<TVRequestModalProps> = ({
       defaultServiceDetails?.tags.map((tag) => ({
         id: tag.id,
         label: tag.label,
-        selected:
-          requestOverrides.tags?.includes(tag.id) ||
-          defaultTags.some((dt) => dt.id === tag.id),
+        selected: requestTagIds(requestOverrides.tags, defaultTags).includes(
+          tag.id,
+        ),
       })) ?? []
     );
   }, [defaultServiceDetails?.tags, defaultTags, requestOverrides.tags]);
@@ -250,9 +249,9 @@ export const TVRequestModal: React.FC<TVRequestModalProps> = ({
       (f) => f.path === (requestOverrides.rootFolder || defaultFolder?.path),
     );
     return folder
-      ? pathTitleExtractor(folder)
+      ? rootFolderLabel(folder)
       : defaultFolder
-        ? pathTitleExtractor(defaultFolder)
+        ? rootFolderLabel(defaultFolder)
         : t("seerr.select");
   }, [
     defaultServiceDetails?.rootFolders,
@@ -287,7 +286,7 @@ export const TVRequestModal: React.FC<TVRequestModalProps> = ({
   const handleTagToggle = useCallback(
     (tagId: number) => {
       setRequestOverrides((prev) => {
-        const currentTags = prev.tags || defaultTags.map((t) => t.id);
+        const currentTags = requestTagIds(prev.tags, defaultTags);
         const hasTag = currentTags.includes(tagId);
         return {
           ...prev,

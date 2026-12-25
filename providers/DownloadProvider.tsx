@@ -14,11 +14,11 @@ import { useSettings } from "@/utils/atoms/settings";
 import {
   getAllDownloadedItems,
   getDownloadedItemById,
-  getDownloadsDatabase,
   updateDownloadedItem,
 } from "./Downloads/database";
 import { getDownloadedItemSize } from "./Downloads/fileOperations";
 import { useDownloadEventHandlers } from "./Downloads/hooks/useDownloadEventHandlers";
+import { useDownloadedItems } from "./Downloads/hooks/useDownloadedItems";
 import { useDownloadOperations } from "./Downloads/hooks/useDownloadOperations";
 import { useDownloadReconciliation } from "./Downloads/hooks/useDownloadReconciliation";
 import { setDownloadLiveActivityEnabled } from "./Downloads/liveActivity";
@@ -46,10 +46,7 @@ function useDownloadProvider() {
     setDownloadLiveActivityEnabled(liveActivityEnabled);
   }, [liveActivityEnabled]);
 
-  // Reactive downloaded items that updates when refreshKey changes
-  const downloadedItems = useMemo(() => {
-    return getAllDownloadedItems();
-  }, [refreshKey]);
+  const downloadedItems = useDownloadedItems(refreshKey);
 
   // Trigger refresh of download lists
   const triggerRefresh = useCallback(() => {
@@ -60,9 +57,10 @@ function useDownloadProvider() {
     return api?.accessToken;
   }, [api]);
 
-  const APP_CACHE_DOWNLOAD_DIRECTORY = new Directory(
-    Paths.cache,
-    `${Application.applicationId}/Downloads/`,
+  // Once per mount, not at every progress update.
+  const APP_CACHE_DOWNLOAD_DIRECTORY = useMemo(
+    () => new Directory(Paths.cache, `${Application.applicationId}/Downloads/`),
+    [],
   );
 
   const updateProcess = useCallback(
@@ -143,8 +141,8 @@ function useDownloadProvider() {
     processes,
     startBackgroundDownload,
     downloadedItems, // Reactive value that auto-updates
+    refreshKey,
     getDownloadedItems: getAllDownloadedItems, // Keep for backward compatibility
-    getDownloadsDatabase,
     deleteAllFiles,
     deleteFile,
     deleteItems,
@@ -172,8 +170,8 @@ export function useDownload() {
       processes: [],
       startBackgroundDownload: async () => {},
       downloadedItems: [],
+      refreshKey: 0,
       getDownloadedItems: () => [],
-      getDownloadsDatabase: () => ({ movies: {}, series: {}, other: {} }),
       deleteAllFiles: async () => {},
       deleteFile: async () => {},
       deleteItems: async () => {},
@@ -200,6 +198,14 @@ export function useDownload() {
 }
 
 export function DownloadProvider({ children }: { children: React.ReactNode }) {
+  // useDownload() returns the TV stub without reading the context: do not
+  // register the native BackgroundDownloader listeners or allocate directories
+  // on TV.
+  if (Platform.isTV) return <>{children}</>;
+  return <DownloadProviderInner>{children}</DownloadProviderInner>;
+}
+
+function DownloadProviderInner({ children }: { children: React.ReactNode }) {
   const downloadUtils = useDownloadProvider();
 
   return (

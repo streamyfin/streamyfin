@@ -7,7 +7,6 @@
     "invalid_url": "Введіть коректну адресу"
   },
   "login": {
-    "username_required": "Імʼя користувача необхідне",
     "error_title": "Помилка",
     "login_title": "Вхід",
     "login_to_title": "Увійти в",
@@ -18,15 +17,19 @@
     "password_placeholder": "Пароль",
     "login_button": "Вхід",
     "quick_connect": "Швидке Зʼєднання",
+    "login_with_browser": "Увійти через SSO / ключ доступу",
+    "browser_not_finished": "Ще не ввійшли? Продовжте в браузері",
     "quick_connect_instructions": "Введіть цей код на пристрої, на якому ви вже увійшли в акаунт. Вхід відбудеться автоматично.",
     "tap_code_to_copy": "Торкніться коду, щоб скопіювати його",
     "code_copied": "Код скопійовано",
     "failed_to_initiate_quick_connect": "Не вдалося ініціалізувати Швидке Зʼєднання",
     "got_it": "Готово",
     "connection_failed": "Помилка зʼєднання",
-    "could_not_connect_to_server": "Неможливо підʼєднатися до серверу. Будь ласка перевірте URL і ваше зʼєднання з мережею",
+    "could_not_connect_to_server": "Неможливо підʼєднатися до сервера. Будь ласка, перевірте URL і ваше зʼєднання з мережею.",
+    "https_answered_http_not_tried": "Ця адреса відповіла через https, але не як сервер Jellyfin. Перевірте адресу та власні заголовки. Якщо ваш сервер використовує лише http, введіть http:// перед адресою: тоді власні заголовки надсилатимуться без шифрування.",
     "an_unexpected_error_occurred": "Сталася несподівана помилка",
     "change_server": "Змінити сервер",
+    "server_changed": "До завершення цього входу було вибрано інший сервер. Увійдіть знову.",
     "invalid_username_or_password": "Неправильні імʼя користувача або пароль",
     "user_does_not_have_permission_to_log_in": "Користувач не маю дозволу на вхід",
     "server_is_taking_too_long_to_respond_try_again_later": "Сервер відповідає занадто довго, будь-ласка спробуйте пізніше",
@@ -82,6 +85,7 @@
     "enter_pin": "Введіть PIN",
     "enter_pin_for": "Введіть PIN для {{username}}",
     "enter_4_digits": "Введіть 4 цифри",
+    "digits_entered": "Введено цифр: {{count}} з {{total}}",
     "invalid_pin": "Невірний PIN",
     "setup_pin": "Налаштувати PIN",
     "confirm_pin": "Підтвердьте PIN",
@@ -123,12 +127,12 @@
     },
     "intro": {
       "welcome_to_streamyfin": "Вітаємо у Streamyfin",
-      "a_free_and_open_source_client_for_jellyfin": "Вільний і open-source клієнт для Jellyfin.",
+      "a_free_and_open_source_client_for_jellyfin": "Вільний клієнт для Jellyfin із відкритим кодом.",
       "features_title": "Функції",
       "features_description": "Streamyfin має безліч функцій і працює з іншим програмним забезпеченням. Ви знайдете їх у меню налаштувань:",
       "seerr_feature_description": "Підключіться до свого сервера Seerr і запитуйте фільми безпосередньо в застосунку.",
       "downloads_feature_title": "Завантаження",
-      "downloads_feature_description": "Завантажуйте фільми і серіали для перегляду офлайн. Використовуйте або метод за замовчуванням або встановіть оптимізований сервер для завантаження файлів у фоні.",
+      "downloads_feature_description": "Завантажуйте фільми і серіали для перегляду офлайн.",
       "chromecast_feature_description": "Транслюйте фільми і серіали на ваші Chromecast прилади.",
       "centralised_settings_plugin_title": "Плагін централізованих налаштувань",
       "centralised_settings_plugin_description": "Налаштуйте параметри централізовано на вашому сервері Jellyfin. Клієнтські налаштування кожного користувача синхронізуються автоматично.",
@@ -140,7 +144,26 @@
     },
     "settings": {
       "settings_title": "Параметри",
-      "disabled_by_admin": "Disabled by admin",
+      "disabled_by_admin": "Вимкнено адміністратором",
+      "disabled_reasons": {
+        "autoplay_off": "Щоб змінити цей параметр, увімкніть «Автовідтворення наступного епізоду».",
+        "hold_to_speed_off": "Щоб змінити цей параметр, увімкніть «Утримувати, щоб змінити швидкість».",
+        "subtitles_on_mute_off": "Щоб змінити цей параметр, увімкніть «Вмикати субтитри при вимкненому звуці».",
+        "subtitle_background_off": "Щоб змінити цей параметр, увімкніть «Фон субтитрів».",
+        "lookahead_off": "Щоб змінити цей параметр, увімкніть «Увімкнути попереднє кешування».",
+        "no_streamystats_url": "Щоб змінити цей параметр, введіть URL вашого сервера Streamystats.",
+        "hero_carousel_off": "Щоб змінити цей параметр, увімкніть «Головна каруселя».",
+        "needs_tvos_26": "Потрібна tvOS 26. Оновіть Apple TV, щоб користуватися цією функцією."
+      },
+      "units": {
+        "seconds": "{{value}} с",
+        "minutes": "{{value}} хв",
+        "megabytes": "{{value}} МБ",
+        "gigabytes": "{{value}} ГБ",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Мбіт/с",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Вихід",
       "switch_user": {
         "title": "Змінити користувача",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Категорії"
       },
-      "playback_controls": {
-        "title": "Відтворення та керування"
+      "remote_quality": {
+        "title": "Якість на віддаленому пристрої",
+        "description": "Якість, у якій відтворює приймач. Якість, вибрана на сторінці елемента, діє лише на цьому пристрої.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Як на Chromecast",
+        "chromecast_stick_auto": "На Chromecast у вигляді HDMI-адаптера режим «Авто» не перевищує {{bitrate}}: адаптер зависає на важчих потоках, які сервер надіслав би йому без перетворення.",
+        "forget": "Забути цей пристрій"
+      },
+      "cast_receiver": {
+        "title": "Приймач Cast",
+        "version": "Версія",
+        "stable": "Стабільна",
+        "beta": "Бета",
+        "beta_warning": "Бета-версія першою отримує всі зміни й може працювати з помилками.",
+        "applies_next_launch": "Набуде чинності під час наступного відкриття Streamyfin.",
+        "ends_cast_in_progress": "Зміна завершить поточну трансляцію."
       },
       "audio_subtitles": {
         "title": "Аудіо та субтитри"
@@ -163,20 +200,24 @@
         "download_live_activity_hint": "Показувати перебіг завантаження на екрані блокування та в Dynamic Island.",
         "merge_next_up_continue_watching": "Об'єднати «Продовжити перегляд» і «Наступне»",
         "merge_next_up_continue_watching_hint": "Об'єднує «Продовжити перегляд» і «Наступне» в один рядок на головній.",
+        "show_upcoming_on_home": "Найближчі епізоди на головній",
+        "show_upcoming_on_home_hint": "Додає на головну рядок з епізодами, які незабаром вийдуть у ваших медіатеках серіалів.",
         "use_episode_images_next_up": "Використовувати зображення епізодів у «Наступне» та «Продовжити перегляд»",
         "use_episode_images_next_up_hint": "Показує власну мініатюру кожного епізоду в рядках «Наступне» та «Продовжити перегляд» замість зображення серіалу.",
         "hide_remote_session_button": "Приховати кнопку віддалених сеансів",
         "hide_remote_session_button_hint": "Приховує кнопку віддалених сеансів у заголовку головної сторінки.",
         "show_home_backdrop": "Динамічне тло головної сторінки",
         "show_hero_carousel": "Головна каруселя",
-        "show_hero_carousel_hint": "Показувати вгорі головного екрана велику карусель, яку можна гортати.",
+        "show_hero_carousel_hint": "Великий ряд угорі головного екрана, який можна гортати. У ньому зібрано вміст розділів «Продовжити перегляд», «Далі» і «Нещодавно додане».",
         "show_series_poster_on_episode": "Показувати постер серіалу на епізодах",
         "theme_music": "Музична тема",
         "display_size": "Розмір відображення",
         "display_size_small": "Малий",
         "display_size_default": "Стандартний",
         "display_size_large": "Великий",
-        "display_size_extra_large": "Дуже великий"
+        "display_size_extra_large": "Дуже великий",
+        "hero_sections": "Сховати розділи в головній каруселі",
+        "hero_media_types": "Сховати медіа в головній каруселі"
       },
       "network": {
         "title": "Мережа",
@@ -225,16 +266,18 @@
         "enter_the_quick_connect_code": "Введіть код для швидкого зʼєднання...",
         "success": "Успіх",
         "quick_connect_authorized": "Швидке Зʼєднання авторизовано",
+        "quick_connect_authorized_for": "Швидке зʼєднання дозволено для {{username}}",
+        "user": "Користувач",
+        "selected_user_unavailable": "Вибраний користувач більше недоступний",
         "invalid_code": "Не правильний код",
-        "disabled": "Quick Connect is turned off on this server. An administrator can turn it on in the server's dashboard.",
+        "disabled": "Швидке зʼєднання вимкнено на цьому сервері. Адміністратор може увімкнути його в панелі керування сервера.",
         "authorize": "Авторизувати",
         "paste_code": "Вставити код"
       },
       "media_controls": {
         "media_controls_title": "Керування Медіа",
         "forward_skip_length": "Довжина перемотування вперед",
-        "rewind_length": "Довжина перемотування назад",
-        "seconds_unit": "с"
+        "rewind_length": "Довжина перемотування назад"
       },
       "video_player": {
         "title": "Відеоплеєр",
@@ -247,7 +290,10 @@
         "mpv_note": "MPV на ТБ наразі не передає метадані HDR на екран, тому контент HDR10/HDR10+ перетворюється в SDR (тональне відображення). Перемкніться на ExoPlayer для виведення HDR.",
         "native_tv": "Нативний плеєр (експериментально)",
         "native_tv_note": "Використовувати новий повністю нативний плеєр Apple TV. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням.",
-        "native_android_tv_note": "Використовувати новий повністю нативний плеєр Android TV з тим самим рушієм MPV або ExoPlayer, який вибрано вище. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням."
+        "native_android_tv_note": "Використовувати новий повністю нативний плеєр Android TV з тим самим рушієм MPV або ExoPlayer, який вибрано вище. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням.",
+        "match_refresh_rate": "Узгоджувати частоту оновлення екрана",
+        "match_refresh_rate_note": "Перемикає телевізор на частоту оновлення, що відповідає частоті кадрів відео, наприклад 50 Гц для 25 кадрів/с, щоб рух був плавним, без ривків. Під час зміни частоти екран ненадовго блимає. Лише для Android TV.",
+        "engine": "Рушій відтворення"
       },
       "buffer": {
         "title": "Налаштування буфера",
@@ -304,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Субтитри",
-        "language_behavior_title": "Мова та поведінка",
-        "language_behavior_hint": "Виберіть бажані аудіодоріжки та субтитри, а також те, як запамʼятовується вибір.",
         "subtitle_appearance_title": "Вигляд субтитрів",
         "subtitle_appearance_hint": "Налаштуйте шрифт, колір, розмір, положення та фон субтитрів.",
         "subtitle_language": "Мова субтитрів",
@@ -326,8 +370,8 @@
         "subtitle_font": "Шрифт субтитрів",
         "subtitle_color": "Колір субтитрів",
         "unknown_language": "Невідома",
+        "preview_title": "Попередній перегляд субтитрів",
         "preview_load_error": "Не вдалося завантажити попередній перегляд",
-        "color_accessibility_label": "Колір субтитрів: {{color}}",
         "fonts": {
           "system": "Системний",
           "sans_serif": "Без зарубок",
@@ -389,10 +433,18 @@
         "select_libraries_you_want_to_hide": "Виберіть медіатеки, що бажаєте приховати з вкладки Медіатека і з секції на головній сторінці.",
         "disable_haptic_feedback": "Вимкнути тактильний зворотний зв'язок",
         "resume_dialog": "Запитувати, продовжити чи почати спочатку",
-        "default_quality": "Якість за замовченням",
+        "confirm_before_stopping_playback": "Підтверджувати зупинку відтворення",
+        "default_quality": "Якість за замовчуванням",
         "default_playback_speed": "Швидкість за замовчуванням",
         "auto_play_next_episode": "Автовідтворення наступного епізоду",
-        "max_auto_play_episode_count": "Максимум епізодів автовідтворення",
+        "still_watching": "Питати «Ви все ще дивитесь?»",
+        "still_watching_hint": "Після тривалого перегляду перевіряє, чи хтось ще дивиться, перш ніж автоматично ввімкнути наступний епізод.",
+        "still_watching_presets": {
+          "short": "Коротко",
+          "default": "За замовчуванням",
+          "long": "Довго",
+          "veryLong": "Дуже довго"
+        },
         "segment_skip_settings": "Пропуск сегментів",
         "segment_skip_settings_description": "Налаштуйте пропуск заставок, титрів та інших сегментів",
         "skip_intro": "Пропуск заставки",
@@ -415,10 +467,18 @@
         "playback_title": "Відтворення",
         "playback_description": "Налаштуйте, як відтворюється музика.",
         "prefer_downloaded": "Віддавати перевагу завантаженим пісням",
+        "normalization": "Нормалізація гучності",
+        "normalization_hint": "Відтворює пісні з вирівняною гучністю.",
+        "normalization_off": "Вимк.",
+        "normalization_track": "Доріжка",
+        "normalization_album": "Альбом",
         "caching_title": "Кешування",
         "caching_description": "Наступні пісні з черги зберігаються заздалегідь. Найстаріші з них видаляються після досягнення ліміту розміру.",
         "lookahead_enabled": "Увімкнути попереднє кешування",
         "lookahead_count": "Пісень для попереднього кешування",
+        "lookahead_songs_one": "{{count}} пісня",
+        "lookahead_songs_other": "Пісень: {{count}}",
+        "lookahead_songs": "Пісень: {{count}}",
         "max_cache_size": "Максимальний розмір кешу"
       },
       "plugins": {
@@ -458,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Увімкнути Marlin Search ",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Введіть URL-адресу сервера Marlin. Адреса повинна містити http або https і, за бажанням, порт.",
-          "read_more_about_marlin": "Дізнайтеся більше про Marlin.",
-          "save_button": "Зберегти",
-          "toasts": {
-            "saved": "Збережено"
-          }
+          "read_more_about_marlin": "Дізнайтеся більше про Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Вимкнути Streamystats",
-          "enable_search": "Використовувати для пошуку",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Введіть URL-адресу сервера Streamystats. Адреса має містити http або https і, за потреби, порт.",
           "read_more_about_streamystats": "Докладніше про Streamystats.",
-          "save": "Зберегти",
-          "features_title": "Можливості",
           "enable_movie_recommendations": "Рекомендації фільмів",
           "enable_series_recommendations": "Рекомендації серіалів",
           "enable_promoted_watchlists": "Рекомендовані списки перегляду",
@@ -485,7 +537,6 @@
           "recommended_movies": "Рекомендовані фільми",
           "recommended_series": "Рекомендовані серіали",
           "toasts": {
-            "saved": "Збережено",
             "refreshed": "Налаштування оновлено з сервера",
             "refresh_failed": "Не вдалося оновити налаштування з сервера",
             "disabled": "Streamystats вимкнено"
@@ -494,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Увімкнути інтеграцію списків перегляду"
-        }
+        },
+        "search_engine": "Пошукова система"
       },
       "storage": {
         "storage_title": "Сховище",
@@ -512,6 +564,9 @@
         "delete_all_downloaded_songs": "Видалити всі завантажені пісні",
         "downloaded_songs_size": "{{size}} завантажено",
         "downloaded_songs_deleted": "Завантажені пісні видалено",
+        "clear_cache": "Очистити кеш",
+        "clear_cache_description": "Постери, фони та взяті з них кольори знову завантажаться із сервера. Завантаження, акаунти, налаштування та історія залишаться.",
+        "cache_cleared": "Кеш очищено",
         "clear_all_cache": "Очистити весь кеш",
         "clear_all_cache_confirm": "Очистити весь кеш?",
         "clear_all_cache_confirm_desc": "Ви впевнені, що хочете очистити всі дані кешу? Буде очищено кешовані зображення, музичні файли, субтитри та кеші запитів. Ваші налаштування та сеанс входу збережуться.",
@@ -538,7 +593,24 @@
         "system": "Системна"
       },
       "toasts": {
-        "error_deleting_files": "Помилка при видалені файлів"
+        "error_deleting_files": "Помилка при видаленні файлів"
+      },
+      "quality": {
+        "title": "Якість",
+        "description": "У режимі «Авто» перед відтворенням вимірюється швидкість з’єднання із сервером і запитується відповідний потік. Під час відтворення якість знижується, якщо потік переривається, і знову підвищується, коли з’єднання це дозволяє. Рядки під першим перемикачем визначають спосіб вимірювання.",
+        "never_transcode_at_max": "Не транскодувати в якості Max",
+        "never_transcode_at_max_hint": "Відтворює оригінальний файл. Деякі файли можуть не відтворюватися.",
+        "share": "Частка виміряної швидкості",
+        "remeasure_after": "Вимірювати знову через",
+        "in_network_min": "Мінімум у мережі сервера",
+        "in_network_min_none": "Немає",
+        "adapt": "Підлаштовувати під час відтворення",
+        "last_measure": "Швидкість у режимі «Авто»",
+        "last_measure_none": "Ще не виміряно",
+        "last_measure_failed": "Не вдалося виміряти: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, останнє вимірювання не вдалося: {{cause}}",
+        "measure_now": "Виміряти зараз",
+        "measuring": "Вимірювання…"
       },
       "security": {
         "title": "Безпека",
@@ -553,13 +625,111 @@
           "4_hours": "4 години",
           "24_hours": "24 години"
         }
+      },
+      "notifications": {
+        "title": "Сповіщення",
+        "save_failed": "Не вдалося зберегти налаштування сповіщень. Спробуйте ще раз.",
+        "channels": {
+          "new_content": "Нове на сервері",
+          "requests": "Ваші запити",
+          "account": "Ваш акаунт",
+          "server_alerts": "Попередження сервера"
+        },
+        "actions": {
+          "pause": "Призупинити на 8 годин",
+          "mute_show": "Вимкнути для цього серіалу",
+          "paused": "Сповіщення призупинено на 8 годин",
+          "muted": "Сповіщення для цього серіалу вимкнено"
+        },
+        "unsupported": "Плагін Streamyfin на вашому сервері ще не підтримує налаштування сповіщень.",
+        "load_failed": "Не вдалося завантажити налаштування сповіщень.",
+        "try_again": "Спробувати ще раз",
+        "events": {
+          "item_added": "Нові фільми та епізоди",
+          "seerr_requests": "Ваші запити",
+          "seerr_requests_help": "Схвалені, відхилені або доступні",
+          "awaited_title": "Зʼявився тайтл, на який ви чекаєте",
+          "awaited_title_help": "Той, про який ви просили повідомити на його сторінці в Seerr",
+          "user_locked_out": "Блокування вашого акаунта",
+          "seerr_pending": "Нові запити",
+          "seerr_pending_help": "Очікують схвалення, схвалені автоматично або з помилкою",
+          "session_started": "Хтось входить у систему",
+          "playback_started": "Хтось починає відтворення",
+          "sign_in_failed": "Невдалий вхід",
+          "task_failed": "Збій запланованого завдання",
+          "plugin_changed": "Зміна плагіна",
+          "plugin_changed_help": "Встановлено, оновлено або видалено"
+        },
+        "groups": {
+          "new": "Нове на сервері",
+          "follow": "Серіали, які ви відстежуєте",
+          "muted": "Вимкнені серіали",
+          "yours": "Ваші запити та акаунт",
+          "awaited": "Тайтли, на які ви чекаєте",
+          "server": "Попередження сервера"
+        },
+        "libraries_footer": "Нові фільми та епізоди з цих медіатек.",
+        "follow": {
+          "favorites": "Улюблені серіали",
+          "favorites_help": "Новий епізод серіалу, позначеного як улюблений",
+          "started": "Розпочаті серіали",
+          "started_help": "Новий епізод серіалу, який ви почали дивитися",
+          "footer": "Ці сповіщення надходять, навіть якщо нові фільми та епізоди вимкнено."
+        },
+        "muted": {
+          "turn_back_on": "Увімкнути знову"
+        },
+        "awaited": {
+          "stop": "Більше не чекати",
+          "arrived": "Вже тут, ви отримаєте сповіщення після завершення паузи"
+        },
+        "pause": {
+          "title": "Призупинити сповіщення",
+          "off": "Ні",
+          "one_hour": "1 година",
+          "eight_hours": "8 годин",
+          "one_day": "24 години",
+          "until_on": "Доки я їх не ввімкну",
+          "until": "До {{when}}"
+        },
+        "blocked": {
+          "title": "Сповіщення Streamyfin вимкнено",
+          "body": "Ваш телефон блокує їх, хоч би що ви вибрали нижче.",
+          "open": "Відкрити налаштування"
+        },
+        "sound": {
+          "title": "Звук і вібрація",
+          "help": "Для кожного типу сповіщень, у налаштуваннях Android"
+        },
+        "account_footer": "Ці налаштування діють для вашого акаунта на всіх пристроях."
+      },
+      "sections": {
+        "video_audio": "Відео та звук",
+        "personalization": "Персоналізація",
+        "connections": "Підключення",
+        "advanced": "Розширені налаштування"
+      },
+      "pages": {
+        "playback": "Відтворення",
+        "gestures": "Жести та керування",
+        "segment_skip": "Пропуск сегментів",
+        "home": "Головна",
+        "interface": "Інтерфейс",
+        "downloads": "Завантаження",
+        "integrations": "Інтеграції",
+        "storage": "Сховище та кеш",
+        "logs": "Журнал і діагностика",
+        "about": "Про застосунок"
       }
     },
     "sessions": {
       "title": "Сесії",
       "no_active_sessions": "Нема активних сесій",
       "select_session": "Вибрати сесію",
-      "now_playing": "Зараз грає:"
+      "now_playing": "Зараз грає:",
+      "repeat_off": "Повтор вимкнено",
+      "repeat_all": "Повторювати все",
+      "repeat_one": "Повторювати одне"
     },
     "downloads": {
       "downloads_title": "Завантаження",
@@ -583,6 +753,7 @@
       "something_went_wrong": "Щось пішло не так",
       "could_not_get_stream_url_from_jellyfin": "Не вдалося отримати URL-адресу потоку від Jellyfin",
       "eta": "Залишилось {{eta}}",
+      "stalled": "Очікування даних",
       "live_activity": {
         "downloading": "Завантаження",
         "completed": "Завантажено",
@@ -601,7 +772,6 @@
         "could_not_delete_download": "Не вдалося видалити завантаження",
         "download_completed": "Завантаження завершено",
         "download_failed": "Помилка завантаження",
-        "download_failed_for_item": "Не вдалося завантажити {{item}} - {{error}}",
         "download_completed_for_item": "Завантаження завершено {{item}}",
         "download_started_for_item": "Почалося завантаження {{item}}",
         "failed_to_start_download": "Не вдалося почати завантаження",
@@ -609,8 +779,15 @@
         "all_files_deleted": "Усі завантаження успішно видалено",
         "files_deleted_by_type": "{{type}}: видалено {{count}}",
         "could_not_get_download_url_for_item": "Не вдалося отримати URL-адресу для завантаження {{itemName}}",
-        "no_media_source_to_download": "This item cannot be downloaded",
+        "no_media_source_to_download": "Цей елемент неможливо завантажити",
         "file_deleted": "{{item}} видалено"
+      },
+      "failure": {
+        "conversion": "Сервер не зміг перетворити {{item}} для завантаження. Спробуйте ще раз або завантажте в якості Max.",
+        "refused": "Сервер відмовився надіслати {{item}} (HTTP {{status}}).",
+        "no_space": "На цьому пристрої недостатньо вільного місця для {{item}}.",
+        "connection": "З’єднання із сервером обірвалося під час завантаження {{item}}.",
+        "other": "Під час завантаження {{item}} сталася помилка. Подробиці є в журналах застосунку."
       }
     }
   },
@@ -625,6 +802,10 @@
     "mark_as_not_played": "Позначити як непереглянуте",
     "none": "Немає",
     "track": "Доріжка",
+    "original_audio": "Оригінальне",
+    "track_forced": "Форсовані",
+    "track_default": "За замовчуванням",
+    "track_external": "Зовнішні",
     "cancel": "Скасувати",
     "stop": "Стоп",
     "open_menu": "Відкрити меню",
@@ -680,11 +861,27 @@
     "tmdb_studio": "TMDB Студії",
     "tmdb_network": "TMDB ТБ Канали",
     "tmdb_movie_streaming_services": "TMDB Стрімінгові Сервіси Фільмів",
-    "tmdb_tv_streaming_services": "TMDB Стрімінгові Сервіси Серіалів"
+    "tmdb_tv_streaming_services": "TMDB Стрімінгові Сервіси Серіалів",
+    "library_sort": {
+      "Relevance": "Релевантність",
+      "Name": "Назва",
+      "CommunityRating": "Рейтинг",
+      "ProductionYear": "Рік",
+      "DateCreated": "Дата додавання"
+    }
   },
   "library": {
     "no_results": "Без результатів",
     "no_libraries_found": "Не знайдено медіатек",
+    "jump_to_letter": "Перейти до літери",
+    "sort": "Сортування",
+    "letters": "A–Z",
+    "tabs": {
+      "items": "Елементи",
+      "collections": "Колекції",
+      "playlists": "Плейлисти"
+    },
+    "play_all": "Відтворити все",
     "item_types": {
       "movies": "фільми",
       "series": "серіали",
@@ -710,11 +907,24 @@
       "filter_by": "Фільтрувати за",
       "sort_order": "Порядок сортування",
       "tags": "Теги",
+      "official_ratings": "Вікові рейтинги",
+      "audio_languages": "Мови аудіо",
+      "subtitle_languages": "Мови субтитрів",
+      "selected_count": "Вибрано: {{count}}",
       "all": "Усе",
+      "title": "Фільтри",
+      "title_count": "Фільтри · {{count}}",
       "reset": "Скинути",
       "asc": "За зростанням",
       "desc": "За спаданням"
     }
+  },
+  "upcoming": {
+    "title": "Незабаром",
+    "no_episodes": "Немає найближчих епізодів",
+    "yesterday": "Учора",
+    "today": "Сьогодні",
+    "tomorrow": "Завтра"
   },
   "favorites": {
     "series": "Серіали",
@@ -727,8 +937,8 @@
     "noData": "Елементи, які ви позначаєте як улюблені, з'являються тут."
   },
   "custom_links": {
-    "no_links": "Немає посилань",
-    "could_not_open_link": "Could not open this link"
+    "could_not_open_link": "Не вдалося відкрити посилання",
+    "load_failed": "Не вдалося завантажити ваші посилання"
   },
   "player": {
     "live": "НАЖИВО",
@@ -746,7 +956,8 @@
       "speed": "Швидкість",
       "playback_options": "Параметри відтворення",
       "show_technical_info": "Показати технічну інформацію",
-      "hide_technical_info": "Приховати технічну інформацію"
+      "hide_technical_info": "Приховати технічну інформацію",
+      "subtitle_burned_in": "{{subtitle}} (вшиті)"
     },
     "technical_info": {
       "video": "Відео:",
@@ -757,6 +968,16 @@
       "buffer_seconds": "Буфер: {{seconds}}s",
       "vo": "VO:",
       "dropped_frames": "Пропущено кадрів: {{count}}",
+      "transcode_progress": "Транскодовано: {{percent}}%",
+      "transcode_speed": "Швидкість транскодування: {{fps}} к/с",
+      "transcode_hardware": "Апаратне прискорення: {{type}}",
+      "play_method": "Спосіб відтворення",
+      "container": "Контейнер",
+      "video_codec": "Відеокодек",
+      "audio_codec": "Аудіокодек",
+      "stream_bitrate": "Бітрейт",
+      "resolution": "Роздільна здатність",
+      "transcode_reasons": "Причини транскодування",
       "loading": "Завантаження..."
     },
     "mpv_player_title": "Плеєр MPV",
@@ -767,22 +988,37 @@
     "error": "Помилка",
     "failed_to_get_stream_url": "Не вдалося отримати URL-адресу потоку",
     "unsupported_item_type": "Streamyfin не може відтворювати елементи цього типу",
+    "no_playable_source": "Для цього елемента немає джерела, яке можна відтворити",
     "an_error_occurred_while_playing_the_video": "Під час відтворення відео сталася помилка. Перевірте журнал в налаштуваннях.",
     "client_error": "Помилка клієнту",
     "could_not_create_stream_for_chromecast": "Не вдалося створити потік для Chromecast",
     "chromecast_playback_failed": "Chromecast не зміг відтворити цей потік",
+    "chromecast_playback_request_failed": "Не вдалося виконати запит Chromecast на відтворення до вашого сервера Jellyfin",
+    "chromecast_did_not_start": "Chromecast не почав відтворення. Переконайтеся, що він може підключитися до вашого сервера Jellyfin.",
+    "remote_did_not_start": "Chromecast не почав відтворення. Підключіться до нього знову або переконайтеся, що йому доступний ваш сервер Jellyfin.",
+    "play_on": "Відтворити на {{name}}",
+    "connecting_to": "Підключення до {{name}}…",
+    "play_here": "Відтворити на цьому пристрої",
+    "download_plays_here": "Завантаження відтворюються на цьому пристрої",
     "message_from_server": "Повідомлення від серверу: {{message}}",
+    "untitled_message_from_server": "Повідомлення від сервера",
     "next_episode": "Наступний Епізод",
+    "previous_episode": "Попередній епізод",
+    "up_next": "Далі",
     "continue_watching": "Продовжити перегляд",
     "go_back": "Назад",
     "downloaded_file_title": "Цей файл уже завантажено",
     "downloaded_file_message": "Відтворити завантажений файл?",
     "downloaded_file_yes": "Так",
     "downloaded_file_no": "Ні",
+    "play_downloaded_file": "Відтворити завантажений файл",
+    "stream_file": "Дивитися із сервера",
     "downloaded_file_cancel": "Скасувати",
     "swipe_down_settings": "Проведіть вниз, щоб відкрити налаштування",
     "ends_at": "Завершиться о {{time}}",
     "zoom_to_fill": "Масштаб на весь екран",
+    "picture_in_picture": "Картинка в картинці",
+    "playing_on_external_display": "Відтворюється на зовнішньому екрані",
     "subtitle_sync": "Синхронізація субтитрів",
     "audio_sync": "Синхронізація звуку",
     "volume_boost": "Підсилення гучності",
@@ -837,21 +1073,26 @@
     "cast_and_crew": "Акторський склад та команда",
     "series": "Серіали",
     "seasons": "Сезони",
-    "season": "Сезон",
+    "episode_number": "Епізод {{episode_number}}",
     "from_this_series": "З цього серіалу",
     "more_from_this_season": "Більше з цього сезону",
     "view_series": "Переглянути серіал",
     "view_season": "Переглянути сезон",
     "select_season": "Обрати сезон",
     "no_episodes_for_this_season": "У цьому сезоні немає епізодів",
+    "episodes_load_failed": "Не вдалося завантажити список епізодів.",
+    "missing": "Відсутній",
+    "not_yet_aired": "Ще не вийшов",
     "overview": "Огляд",
     "more_with": "Більше з {{name}}",
     "similar_items": "Схожі елементи",
     "no_similar_items_found": "Не знайдено схожих елементів",
+    "collections": "Колекції",
     "video": "Відео",
     "more_details": "Більше деталей",
     "media_options": "Параметри медіа",
     "quality": "Якість",
+    "quality_auto": "Авто",
     "audio": "Аудіо",
     "subtitles": {
       "label": "Субтитри",
@@ -861,8 +1102,46 @@
     "show_more": "Показати більше",
     "show_less": "Показати менше",
     "left": "залишилось",
-    "director": "Режисер",
     "cast": "Актори",
+    "credits": {
+      "Director_one": "Режисер",
+      "Director_other": "Режисери",
+      "Writer_one": "Сценарист",
+      "Writer_other": "Сценаристи",
+      "Creator_one": "Творець",
+      "Creator_other": "Творці",
+      "Author_one": "Автор",
+      "Author_other": "Автори",
+      "Narrator_one": "Оповідач",
+      "Narrator_other": "Оповідачі"
+    },
+    "person_kind": {
+      "Actor": "Актор",
+      "Director": "Режисер",
+      "Composer": "Композитор",
+      "Writer": "Сценарист",
+      "GuestStar": "Запрошена зірка",
+      "Producer": "Продюсер",
+      "Conductor": "Диригент",
+      "Lyricist": "Автор тексту",
+      "Arranger": "Аранжувальник",
+      "Engineer": "Звукоінженер",
+      "Mixer": "Звукорежисер зведення",
+      "Remixer": "Реміксер",
+      "Creator": "Творець",
+      "Artist": "Виконавець",
+      "AlbumArtist": "Виконавець альбому",
+      "Author": "Автор",
+      "Illustrator": "Ілюстратор",
+      "Penciller": "Художник-олівцевик",
+      "Inker": "Контурник",
+      "Colorist": "Колорист",
+      "Letterer": "Леттерер",
+      "CoverArtist": "Художник обкладинки",
+      "Editor": "Редактор",
+      "Translator": "Перекладач",
+      "Narrator": "Оповідач"
+    },
     "technical_details": "Технічні дані",
     "appeared_in": "Зʼявлявся у",
     "movies": "Фільми",
@@ -909,6 +1188,14 @@
     }
   },
   "seerr": {
+    "awaited": {
+      "notify_me": "Повідомити, коли зʼявиться",
+      "waiting": "Ви отримаєте сповіщення",
+      "stop_hint": "Припиняє очікування цього тайтлу",
+      "already_here": "Цей тайтл уже є на сервері",
+      "too_many": "Ви вже чекаєте максимальну кількість тайтлів",
+      "failed": "Не вдалося змінити тайтли, на які ви чекаєте"
+    },
     "cancel": "Скасувати",
     "whats_wrong": "Що не так?",
     "issue_type": "Тип проблеми",
@@ -952,6 +1239,7 @@
     "advanced": "Розширені налаштування",
     "request_as": "Запитати як",
     "tags": "Теги",
+    "no_tags": "Немає тегів",
     "quality_profile": "Профіль якості",
     "root_folder": "Коренева тека",
     "season_all": "Сезон (всі)",
@@ -1031,8 +1319,52 @@
   "accessibility": {
     "play_button": "Кнопка відтворення",
     "play_hint": "Торкніться, щоб відтворити медіа",
+    "cast_button": "Кнопка Cast",
+    "cast_connected": "Підключено",
+    "cast_not_connected": "Не підключено",
+    "playback_position": "Позиція відтворення",
     "toggle_orientation": "Перемкнути орієнтацію екрана",
     "toggle_orientation_hint": "Перемикає орієнтацію екрана між портретною та альбомною"
+  },
+  "cast": {
+    "output": {
+      "title": "Відтворити на",
+      "this_phone": "Цей телефон",
+      "this_tablet": "Цей планшет",
+      "this_iphone": "Цей iPhone",
+      "this_ipad": "Цей iPad",
+      "playing": "Відтворюється",
+      "continue_here": "Продовжити тут",
+      "continue_here_failed": "Не вдалося продовжити це відео тут, тому воно й далі відтворюється на приймачі.",
+      "continue_here_stopped": "Це відео зупинилося на приймачі, але продовжити його тут не вдалося.",
+      "switch_failed_going_back": "Не вдалося перемкнутися на цей телевізор, тому відтворення повертається на {{name}}.",
+      "receiver_failed_title": "Відтворення на {{name}} зупинено",
+      "receiver_failed": "Не вдалося відтворити там {{title}}.",
+      "receiver_failed_play_here": "Ви можете продовжити тут із місця зупинки.",
+      "cast_caption": "Chromecast",
+      "searching": "Пошук пристроїв",
+      "no_devices": "Пристроїв не знайдено",
+      "play_services_missing": "Для трансляції потрібні сервіси Google Play",
+      "play_services_update": "Для трансляції потрібно оновити сервіси Google Play",
+      "play_services_action": "Отримати",
+      "connecting": "Підключення",
+      "connected": "Chromecast, підключено",
+      "reconnecting": "Повторне підключення",
+      "change": "Змінити",
+      "mute": "Вимкнути звук",
+      "unmute": "Увімкнути звук",
+      "volume": "Гучність",
+      "remote": "Пульт",
+      "remote_player_busy": "Пульт не можна відкрити, поки відкрито інший програвач.",
+      "remote_nothing_playing": "На {{name}} нічого не відтворюється.",
+      "disconnect": "Відключити",
+      "device_gone": "Цього пристрою більше немає в мережі",
+      "receiver_unavailable": "Не вдалося запустити приймач Streamyfin на цьому пристрої",
+      "network": "З’єднання із цим пристроєм втрачено",
+      "failed": "Не вдалося підключитися",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Для відео лише звук. Щоб передати зображення, скористайтеся функцією «Дублювання екрана»."
+    }
   },
   "not_found": {
     "title": "Цього екрана не існує.",
@@ -1044,7 +1376,11 @@
     "library": "Медіатека",
     "custom_links": "Ваші Посилання",
     "favorites": "Улюблене",
-    "settings": "Налаштування"
+    "settings": "Налаштування",
+    "more": "Більше"
+  },
+  "more": {
+    "your_media": "Ваша медіатека"
   },
   "music": {
     "title": "Музика",
@@ -1052,6 +1388,7 @@
     "queue_empty": "Черга порожня",
     "playing_from_queue": "Відтворення з черги",
     "up_next": "Далі",
+    "next_track": "Наступний трек",
     "now_playing": "Зараз грає",
     "missing_library_id": "Відсутній ID музичної медіатеки.",
     "tabs": {
@@ -1066,6 +1403,7 @@
     "frequently_played": "Часто відтворювані",
     "top_tracks": "Популярні пісні",
     "play": "Відтворити",
+    "pause": "Пауза",
     "shuffle": "Перемішати",
     "play_top_tracks": "Відтворити популярні пісні",
     "no_suggestions": "Немає рекомендацій",
@@ -1107,6 +1445,7 @@
       "failed_to_remove": "Не вдалося видалити з плейлиста",
       "failed_to_create": "Не вдалося створити плейлист",
       "delete_playlist": "Видалити плейлист",
+      "playlist_options": "Параметри плейлиста",
       "delete_confirm": "Ви впевнені, що хочете видалити «{{name}}»? Цю дію не можна скасувати.",
       "deleted": "Плейлист видалено",
       "failed_to_delete": "Не вдалося видалити плейлист"
@@ -1115,6 +1454,105 @@
       "title": "Сортувати за",
       "alphabetical": "За алфавітом",
       "date_created": "Дата створення"
+    }
+  },
+  "audiobooks": {
+    "title": "Аудіокниги",
+    "tabs": {
+      "listen_now": "Слухати",
+      "books": "Книги",
+      "authors": "Автори"
+    },
+    "continue_listening": "Продовжити прослуховування",
+    "recently_added": "Нещодавно додані",
+    "downloaded": "Завантажені",
+    "no_books": "У цій бібліотеці немає аудіокниг",
+    "no_downloaded_books": "Немає завантажених аудіокниг. Завантажте книгу, щоб слухати офлайн.",
+    "no_authors": "Авторів не знайдено. Автори беруться з тегу «виконавець альбому» у файлах.",
+    "failed_to_load_library": "Не вдалося завантажити бібліотеку",
+    "failed_to_load": "Не вдалося відкрити цю книгу",
+    "not_downloaded": "Цю книгу не завантажено",
+    "book_not_found": "Книгу не знайдено",
+    "search_placeholder": "Назва, автор або читець",
+    "sort": {
+      "title": "Відсортувати за",
+      "by_title": "Назва",
+      "by_author": "Автор",
+      "by_added": "Нещодавно додані",
+      "by_listened": "Нещодавно прослухані"
+    },
+    "filter": {
+      "title": "Показати",
+      "all": "Усі книги",
+      "unstarted": "Не розпочаті",
+      "started": "У процесі",
+      "finished": "Прослухані"
+    },
+    "book_count": "Книг: {{count}}",
+    "book_count_one": "{{count}} книга",
+    "book_count_other": "Книг: {{count}}",
+    "chapter_count": "Розділів: {{count}}",
+    "chapter_count_one": "{{count}} розділ",
+    "chapter_count_other": "Розділів: {{count}}",
+    "chapter_of": "{{current}} з {{total}}",
+    "length_hours": "{{hours}} год {{minutes}} хв",
+    "length_minutes": "{{minutes}} хв",
+    "time_left_hours": "Залишилося {{hours}} год {{minutes}} хв",
+    "time_left_minutes": "Залишилося {{minutes}} хв",
+    "book_left_percent": "{{left}} · {{percent}} %",
+    "read_by": "Читає: {{names}}",
+    "play": "Відтворити",
+    "pause": "Пауза",
+    "resume": "Продовжити",
+    "listen_again": "Слухати знову",
+    "play_from_start": "Слухати з початку",
+    "finished": "Прослухано",
+    "mark_finished": "Позначити як прослухане",
+    "mark_unfinished": "Позначити як непрослухане",
+    "download": "Завантажити",
+    "cancel_download": "Скасувати завантаження",
+    "delete_download": "Видалити завантаження",
+    "download_unavailable": "Деякі частини доступні лише в потоці з транскодуванням і не були завантажені",
+    "go_to_author": "Перейти до автора",
+    "more": "Більше",
+    "less": "Менше",
+    "now_playing": "Зараз грає",
+    "nothing_playing": "Жодна книга не відтворюється",
+    "up_next": "Далі",
+    "queue_empty": "У черзі немає книг. Додайте книгу з її меню.",
+    "previous_chapter": "Попередній розділ",
+    "next_chapter": "Наступний розділ",
+    "skip_back_seconds": "Назад на {{seconds}} с",
+    "skip_forward_seconds": "Вперед на {{seconds}} с",
+    "output": "Вивід",
+    "bookmark": "Закладка",
+    "bookmarks": "Закладки",
+    "add_bookmark": "Додати закладку тут",
+    "bookmark_added": "Закладку додано: {{time}}",
+    "no_bookmarks": "Закладок ще немає",
+    "sleep": {
+      "title": "Таймер сну",
+      "off": "Вимк.",
+      "minutes": "{{count}} хв",
+      "minutes_one": "{{count}} хвилина",
+      "minutes_other": "{{count}} хв",
+      "end_of_chapter": "Кінець розділу",
+      "chapter_short": "Розділ"
+    },
+    "settings": {
+      "playback_title": "Відтворення",
+      "playback_description": "Кнопки перемотування також визначають крок перемотування на екрані блокування та в навушниках.",
+      "skip_back": "Перемотування назад",
+      "skip_forward": "Перемотування вперед",
+      "auto_rewind": "Відмотувати під час відновлення",
+      "auto_rewind_hint": "Повертає на кілька секунд назад після паузи: що довша пауза, то більше.",
+      "storage_title": "Завантаження та кеш",
+      "storage_description": "Наступна частина книги з кількох файлів заздалегідь завантажується в аудіокеш, спільний із музикою.",
+      "cache_next_part": "Кешувати наступну частину",
+      "delete_downloads": "Видалити завантажені аудіокниги",
+      "delete_downloads_confirm": "Видалити всі завантажені аудіокниги з цього пристрою?",
+      "downloads_deleted": "Завантажені аудіокниги видалено",
+      "delete_downloads_failed": "Не вдалося видалити деякі завантажені аудіокниги"
     }
   },
   "watchlists": {
@@ -1135,7 +1573,15 @@
     "is_public_label": "Публічний список перегляду",
     "is_public_description": "Дозволити іншим переглядати цей список",
     "allowed_type_label": "Тип вмісту",
+    "all_types": "Усі типи",
+    "movies_only": "Лише фільми",
+    "series_only": "Лише серіали",
+    "episodes_only": "Лише епізоди",
     "sort_order_label": "Сортування за замовчуванням",
+    "sort_custom": "Власний порядок",
+    "sort_name": "Назва",
+    "sort_date_added": "Дата додавання",
+    "sort_release_date": "Дата виходу",
     "empty_title": "Немає списків перегляду",
     "empty_description": "Створіть список перегляду, щоб зібрати в одному місці все, що ви хочете подивитися",
     "empty_watchlist": "Цей список порожній",
@@ -1143,12 +1589,15 @@
     "not_configured_title": "Streamystats не налаштовано",
     "not_configured_description": "Налаштуйте Streamystats у налаштуваннях, щоб користуватися списками перегляду",
     "go_to_settings": "Перейти до налаштувань",
+    "load_failed_title": "Не вдалося завантажити ваші списки перегляду",
+    "load_failed_description": "Сервер Streamystats недоступний або повернув помилку. Спробуйте ще раз.",
     "add_to_watchlist": "Додати до списку перегляду",
     "remove_from_watchlist": "Прибрати зі списку перегляду",
     "select_watchlist": "Обрати список перегляду",
     "create_new": "Створити новий список перегляду",
-    "item": "елемент",
-    "items": "елементів",
+    "item_count_one": "{{count}} елемент",
+    "item_count_other": "Елементів: {{count}}",
+    "item_count": "Елементів: {{count}}",
     "public": "Публічний",
     "private": "Приватний",
     "you": "Ви",
@@ -1160,7 +1609,21 @@
     "remove_item_message": "Прибрати «{{name}}» з цього списку перегляду?",
     "loading": "Завантаження списків перегляду...",
     "no_compatible_watchlists": "Немає сумісних списків",
-    "create_one_first": "Створіть список, який приймає цей тип вмісту"
+    "create_one_first": "Створіть список, який приймає цей тип вмісту",
+    "toasts": {
+      "created": "Список перегляду створено",
+      "updated": "Список перегляду оновлено",
+      "deleted": "Список перегляду видалено",
+      "added_to": "Додано до {{name}}",
+      "added": "Додано до списку перегляду",
+      "removed_from": "Видалено з {{name}}",
+      "removed": "Видалено зі списку перегляду",
+      "create_failed": "Не вдалося створити список перегляду",
+      "update_failed": "Не вдалося зберегти список перегляду",
+      "delete_failed": "Не вдалося видалити список перегляду",
+      "add_failed": "Не вдалося додати до списку перегляду",
+      "remove_failed": "Не вдалося видалити зі списку перегляду"
+    }
   },
   "playback_speed": {
     "title": "Швидкість відтворення",
@@ -1185,10 +1648,10 @@
     "pairing_tv_connecting": "Телевізор підключається до вашого облікового запису",
     "error_title": "Авторизація не вдалася",
     "error_invalid_qr": "Недійсний QR-код. Відскануйте код підключення з телевізора.",
-    "error_old_tv": "This TV runs an older version of Streamyfin. Update it, then try again.",
-    "error_code_not_waiting": "This code is not waiting on {{server}}. Check that the TV uses the same server as this phone, then start Quick Connect again on the TV.",
-    "error_quick_connect_disabled": "Quick Connect is turned off on {{server}}. An administrator can turn it on in the server's dashboard.",
-    "error_other_server": "This TV is connecting to another server, {{server}}. Sign in to that server in this app, then scan again.",
+    "error_old_tv": "На цьому телевізорі встановлено стару версію Streamyfin. Оновіть її та спробуйте ще раз.",
+    "error_code_not_waiting": "Цей код не очікує підтвердження на {{server}}. Переконайтеся, що телевізор використовує той самий сервер, що й цей телефон, і знову запустіть швидке зʼєднання на телевізорі.",
+    "error_quick_connect_disabled": "Швидке зʼєднання вимкнено на {{server}}. Адміністратор може увімкнути його в панелі керування сервера.",
+    "error_other_server": "Цей телевізор підключається до іншого сервера: {{server}}. Увійдіть на цей сервер у застосунку та відскануйте код знову.",
     "error_generic": "Щось пішло не так. Спробуйте ще раз.",
     "error_permission_denied": "Для сканування QR-кодів потрібен доступ до камери.",
     "login_as": "Увійти як {{username}}?",
@@ -1198,11 +1661,11 @@
   "pairing": {
     "pair_with_phone": "Підключити телефон",
     "pair_with_phone_title": "Увійти на ТБ",
-    "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
-    "code_expired": "This code has expired.",
-    "get_new_code": "Get a new code",
-    "scan_with_app": "Scan the QR code with the Streamyfin app on your phone.",
-    "account_that_approves": "The account that approves the code",
+    "scan_quick_connect": "Відскануйте QR-код застосунком Streamyfin або камерою телефона.",
+    "code_expired": "Термін дії цього коду минув.",
+    "get_new_code": "Отримати новий код",
+    "scan_with_app": "Відскануйте QR-код застосунком Streamyfin на телефоні.",
+    "account_that_approves": "Акаунт, який підтверджує код",
     "logging_in": "Вхід...",
     "logging_in_description": "Підключення до вашого сервера"
   },
@@ -1234,5 +1697,82 @@
     "header_count_one": "{{count}} заголовок",
     "header_count_other": "Заголовків: {{count}}",
     "header_count": "Заголовків: {{count}}"
+  },
+  "syncplay": {
+    "pause": "Пауза",
+    "play": "Відтворити",
+    "online_video_only": "SyncPlay підтримує лише онлайн-відео. Покиньте групу, щоб дивитися завантажені відео або транслювати через Cast.",
+    "title": "SyncPlay",
+    "watch": "Дивитися",
+    "new_group": "Нова група",
+    "new_group_queues": "Додасть у чергу «{{title}}» · {{count}} відео",
+    "new_group_queues_one": "Додасть у чергу «{{title}}»",
+    "new_group_queues_other": "Додасть у чергу «{{title}}» · {{count}} відео",
+    "groups_on_server": "Групи на цьому сервері",
+    "join": "Приєднатися",
+    "play_for_everyone": "Відтворити для всіх",
+    "stop_for_everyone": "Зупинити для всіх",
+    "back_to_group": "Назад до {{name}}",
+    "how_to_play": "У групі натискання «Відтворити» на будь-якому відео вмикає його для всіх.",
+    "play_next": "Відтворити наступним",
+    "add_to_queue": "Додати до черги",
+    "added_to_queue": "Додано до черги групи",
+    "default_group_name": "Група {{name}}",
+    "switch_group": "Перейти до іншої групи",
+    "ignore_wait_setting_hint": "Групи, до яких ви приєднуєтеся, запускаються та відновлюються без очікування цього пристрою. Застосовується під час кожного приєднання; це можна змінити в плеєрі.",
+    "description": "Дивіться синхронно з друзями, які користуються Jellyfin на тому самому сервері.",
+    "current_group": "Ваша група",
+    "available_groups": "Доступні групи",
+    "leave": "Покинути групу",
+    "refresh": "Оновити",
+    "retry": "Повторити",
+    "no_groups": "Інших груп поки немає. Створіть групу та запросіть друзів.",
+    "no_participants": "Очікування учасників",
+    "unavailable": "SyncPlay недоступний для цього акаунта. Попросіть адміністратора сервера увімкнути його.",
+    "disconnected": "Підключіться до сервера, щоб користуватися SyncPlay. Групи стануть доступні, коли зʼєднання відновиться.",
+    "reconnecting": "Повторне підключення…",
+    "error": "SyncPlay не вдалося виконати запит",
+    "states": {
+      "Idle": "Готово до перегляду",
+      "Waiting": "Очікування всіх",
+      "Paused": "На паузі",
+      "Playing": "Відтворюється"
+    },
+    "errors": {
+      "disconnected": "Зʼєднання з сервером втрачено. Підключіться знову, щоб продовжити спільний перегляд.",
+      "request_failed": "Запит не виконано. Спробуйте ще раз.",
+      "create_denied": "Цей акаунт не має дозволу створювати групи SyncPlay.",
+      "join_denied": "Цей акаунт не має дозволу приєднуватися до цієї групи.",
+      "group_missing": "Ця група більше недоступна. Оновіть список груп.",
+      "library_denied": "Цей акаунт не має доступу до відео, вибраного групою.",
+      "disabled": "SyncPlay вимкнено для цього акаунта.",
+      "playback_failed": "Не вдалося відтворити відео групи. Виберіть інше відео або спробуйте ще раз.",
+      "invalid_name": "Введіть назву групи.",
+      "timeout": "Сервер не відповів вчасно. Спробуйте ще раз."
+    },
+    "queue": "Спільна черга",
+    "playback_options": "Параметри відтворення",
+    "repeat": "Повтор",
+    "repeat_modes": {
+      "RepeatNone": "Вимк.",
+      "RepeatAll": "Усі відео",
+      "RepeatOne": "Одне відео"
+    },
+    "shuffle": "Перемішати",
+    "ignore_wait": "Не чекати цей пристрій",
+    "ignore_wait_hint": "Група може почати або продовжити перегляд, не чекаючи, доки цей пристрій буде готовий. Налаштування діє лише в поточному сеансі.",
+    "on": "Увімк.",
+    "off": "Вимк.",
+    "empty_queue": "Черга порожня. Додайте відео нижче або ввімкніть щось із медіатеки.",
+    "unavailable_video": "Відео недоступне",
+    "now_playing": "Поточне відео",
+    "move_up": "Перемістити вгору",
+    "move_down": "Перемістити вниз",
+    "remove": "Прибрати",
+    "clear_upcoming": "Залишити лише поточне відео",
+    "clear_all": "Очистити чергу та зупинити",
+    "play_now": "Відтворити зараз",
+    "refresh_group": "Оновити групу",
+    "close": "Закрити"
   }
 }

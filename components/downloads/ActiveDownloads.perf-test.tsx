@@ -1,15 +1,13 @@
 import "@/augmentations/number";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act, screen } from "@testing-library/react-native";
-import { createStore, Provider as JotaiProvider } from "jotai";
-import { type ReactNode, useState } from "react";
 import { measureRenders } from "reassure";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
 import { DownloadProvider, processesAtom } from "@/providers/DownloadProvider";
 import type { JobStatus } from "@/providers/Downloads/types";
 import { makeItems } from "@/test-utils/baseItems";
-import { usePerfQueryClient } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 const makeJob = (id: string, progress = 0): JobStatus => ({
   id,
@@ -40,42 +38,24 @@ const activeJobs = [
   makeJob("5", 0),
 ];
 
-let activeStore: ReturnType<typeof createStore>;
-
-const createWrapper = (initialJobs: JobStatus[]) => {
-  return function TestWrapper({ children }: { children: ReactNode }) {
-    const [store] = useState(() => {
-      const s = createStore();
-      s.set(processesAtom, initialJobs);
-      activeStore = s;
-      return s;
-    });
-    const queryClient = usePerfQueryClient();
-
-    return (
-      <JotaiProvider store={store}>
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      </JotaiProvider>
-    );
-  };
-};
-
 describe("DownloadProvider Performance", () => {
   test("download progress updates re-render the active downloads list", async () => {
-    const Wrapper = createWrapper(activeJobs);
+    const { Wrapper, getStore } = createPerfWrapper((store) => {
+      store.set(processesAtom, activeJobs);
+    });
+
     await measureRenders(
       <DownloadProvider>
         <ActiveDownloads />
       </DownloadProvider>,
       {
         wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findByText("Movie 1");
           for (let i = 1; i <= 30; i++) {
             await act(async () => {
-              activeStore.set(
+              getStore().set(
                 processesAtom,
                 activeJobs.map((job) => ({
                   ...job,
@@ -92,7 +72,9 @@ describe("DownloadProvider Performance", () => {
 
   test("download progress updates re-render an unrelated useDownload consumer", async () => {
     const unrelatedJob = [makeJob("unrelated", 0)];
-    const Wrapper = createWrapper(unrelatedJob);
+    const { Wrapper, getStore } = createPerfWrapper((store) => {
+      store.set(processesAtom, unrelatedJob);
+    });
     const downloadedItem = makeItems(1, "Downloaded")[0];
 
     await measureRenders(
@@ -101,11 +83,12 @@ describe("DownloadProvider Performance", () => {
       </DownloadProvider>,
       {
         wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findByText("0 Bytes");
           for (let i = 1; i <= 30; i++) {
             await act(async () => {
-              activeStore.set(processesAtom, [
+              getStore().set(processesAtom, [
                 {
                   ...unrelatedJob[0],
                   progress: i,

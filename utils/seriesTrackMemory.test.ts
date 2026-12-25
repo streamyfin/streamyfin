@@ -1,26 +1,16 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { writeErrorLog } from "@/utils/log";
 import type { TrackMenuRow } from "@/utils/subtitles/trackMenu";
-
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
-// The log module reaches Sentry and MMKV, so it is stubbed with the surface
-// this spec's module under test actually calls.
-jest.mock("@/utils/log", () => ({
-  writeToLog: () => undefined,
-  writeInfoLog: () => undefined,
-  writeErrorLog: () => undefined,
-  writeDebugLog: () => undefined,
-  logAndCaptureError: () => undefined,
-  readFromLog: () => [],
-}));
-
-import { clearMmkv } from "@/test-utils/mmkv";
 import {
   getSeriesTrackMemory,
   rememberSeriesTrackFromRow,
 } from "./seriesTrackMemory";
+
+jest.mock("@/utils/log", () => ({
+  writeErrorLog: jest.fn(),
+  writeInfoLog: jest.fn(),
+}));
 
 const episode = { Id: "e1", Type: "Episode", SeriesId: "s1" } as BaseItemDto;
 const on = { rememberAudioSelections: true, rememberSubtitleSelections: true };
@@ -47,6 +37,21 @@ describe("rememberSeriesTrackFromRow", () => {
       settings: on,
     });
     expect(getSeriesTrackMemory("s1")?.subtitleLang).toBe("swe");
+  });
+
+  // A forced track and a full one share a language: the next episode can only
+  // pick the same kind if the memory says which one it was.
+  test.each([
+    [true, true],
+    [undefined, false],
+  ])("stores whether the subtitle row was forced (%s)", (forced, stored) => {
+    rememberSeriesTrackFromRow({
+      item: episode,
+      kind: "subtitle",
+      row: row({ language: "fra", forced }),
+      settings: on,
+    });
+    expect(getSeriesTrackMemory("s1")?.subtitleForced).toBe(stored);
   });
 
   test("stores an explicit off", () => {
@@ -127,5 +132,28 @@ describe("rememberSeriesTrackFromRow", () => {
       audioLang: "jpn",
       subtitleLang: "eng",
     });
+  });
+
+  // The pick is remembered before the player changes track: an error here kept
+  // the track from changing.
+  test("lets a pick through when the disk is too full to remember it", () => {
+    const pick = (language: string) =>
+      rememberSeriesTrackFromRow({
+        item: episode,
+        kind: "audio",
+        row: row({ language }),
+        settings: on,
+      });
+    pick("jpn");
+    const disk = fillDisk();
+
+    expect(() => pick("eng")).not.toThrow();
+    expect(() => pick("fra")).not.toThrow();
+    expect(getSeriesTrackMemory("s1")?.audioLang).toBe("jpn");
+    expect(writeErrorLog).toHaveBeenCalledTimes(1);
+
+    disk.freeSpace();
+    pick("fra");
+    expect(getSeriesTrackMemory("s1")?.audioLang).toBe("fra");
   });
 });

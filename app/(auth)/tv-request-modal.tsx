@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import {
   Animated,
   Easing,
+  Platform,
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
@@ -20,8 +21,10 @@ import type { TVOptionItem } from "@/components/tv/TVOptionSelector";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
-import { canRequestForOthers } from "@/utils/seerr/requests";
+import { canRequestForOthers, requestTagIds } from "@/utils/seerr/requests";
+import { rootFolderLabel } from "@/utils/seerr/rootFolder";
 import type {
   MediaRequestBody,
   QualityProfile,
@@ -31,6 +34,47 @@ import type {
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
 
+const REQUEST_ROUTE = "(auth)/tv-request-modal";
+// Wide enough for a path.
+const FOLDER_CARD_WIDTH = 280;
+
+type Selector = "profile" | "folder" | "user";
+
+/**
+ * The picks that hold for a service: what was picked from another one means
+ * nothing to it, only the user the request is for stays.
+ */
+const picksFor = (
+  picks: Partial<MediaRequestBody>,
+  serverId: number | undefined,
+): Partial<MediaRequestBody> =>
+  picks.serverId === serverId ? picks : { userId: picks.userId, serverId };
+
+/**
+ * The picks still on offer. A refresh can remove an entry already picked, or
+ * one an open list still shows: its row falls back to the default, and so does
+ * the request. A dropped key is left out, undefined would hide the default.
+ * Of picked tags, only those left are sent, as the row shows them.
+ */
+const stillOffered = (
+  { profileId, rootFolder, userId, tags, ...rest }: Partial<MediaRequestBody>,
+  service:
+    | { profiles: QualityProfile[]; rootFolders: RootFolder[]; tags: Tag[] }
+    | undefined,
+  users: { id: number }[] | undefined,
+): Partial<MediaRequestBody> => ({
+  ...rest,
+  ...(service?.profiles.some((p) => p.id === profileId) && { profileId }),
+  ...(service?.rootFolders.some((f) => f.path === rootFolder) && {
+    rootFolder,
+  }),
+  ...(users?.some((u) => u.id === userId) && { userId }),
+  ...(tags && {
+    tags: tags.filter((id) => service?.tags.some((tag) => tag.id === id)),
+  }),
+});
+
+// Its lists are covered by hooks/useTVRequestModal.test.tsx.
 export default function TVRequestModalPage() {
   const typography = useScaledTVTypography();
   const router = useRouter();
@@ -43,14 +87,13 @@ export default function TVRequestModalPage() {
   // the modal was opened with. No user named until one is picked: Seerr
   // refuses a request naming one, even the caller's own, from anyone who may
   // not request for others.
-  const [requestOverrides, setRequestOverrides] = useState<
-    Partial<MediaRequestBody>
-  >({});
+  const [picks, setPicks] = useState<Partial<MediaRequestBody>>({});
   const forOthers = canRequestForOthers(seerrUser?.permissions ?? 0);
 
-  const [activeSelector, setActiveSelector] = useState<
-    "profile" | "folder" | "user" | null
-  >(null);
+  const [activeSelector, setActiveSelector] = useState<Selector | null>(null);
+  // The row the focus comes back to once its list is gone.
+  const [focusRow, setFocusRow] = useState<Selector>("profile");
+  const { showOptions } = useTVOptionModal();
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -105,6 +148,8 @@ export default function TVRequestModalPage() {
     [serviceSettings],
   );
 
+  const serverId = defaultService?.id;
+
   const { data: defaultServiceDetails } = useQuery({
     queryKey: [
       "seerr",
@@ -114,18 +159,20 @@ export default function TVRequestModalPage() {
       "details",
       defaultService?.id,
     ],
-    queryFn: async () => {
-      setRequestOverrides((prev) => ({
-        ...prev,
-        serverId: defaultService?.id,
-      }));
-      return seerrApi?.serviceDetails(
+    queryFn: async () =>
+      seerrApi?.serviceDetails(
         modalState?.mediaType === "movie" ? "radarr" : "sonarr",
         defaultService!.id,
-      );
-    },
+      ),
     enabled: !!seerrApi && !!seerrUser && !!defaultService && !!modalState,
   });
+
+  // Read on each render, never stored when the service or its entries change:
+  // what is shown and what is sent always come from the same picks.
+  const requestOverrides = useMemo(
+    () => stillOffered(picksFor(picks, serverId), defaultServiceDetails, users),
+    [picks, serverId, defaultServiceDetails, users],
+  );
 
   const defaultProfile: QualityProfile | undefined = useMemo(
     () =>
@@ -151,9 +198,6 @@ export default function TVRequestModalPage() {
     );
   }, [defaultServiceDetails]);
 
-  const pathTitleExtractor = (item: RootFolder) =>
-    `${item.path} (${item.freeSpace.bytesToReadable()})`;
-
   // Option builders
   const qualityProfileOptions: TVOptionItem<number>[] = useMemo(
     () =>
@@ -173,7 +217,7 @@ export default function TVRequestModalPage() {
   const rootFolderOptions: TVOptionItem<string>[] = useMemo(
     () =>
       defaultServiceDetails?.rootFolders.map((folder) => ({
-        label: pathTitleExtractor(folder),
+        label: rootFolderLabel(folder),
         value: folder.path,
         selected:
           (requestOverrides.rootFolder || defaultFolder?.path) === folder.path,
@@ -200,9 +244,9 @@ export default function TVRequestModalPage() {
       defaultServiceDetails?.tags.map((tag) => ({
         id: tag.id,
         label: tag.label,
-        selected:
-          requestOverrides.tags?.includes(tag.id) ||
-          defaultTags.some((dt) => dt.id === tag.id),
+        selected: requestTagIds(requestOverrides.tags, defaultTags).includes(
+          tag.id,
+        ),
       })) ?? []
     );
   }, [defaultServiceDetails?.tags, defaultTags, requestOverrides.tags]);
@@ -225,9 +269,9 @@ export default function TVRequestModalPage() {
       (f) => f.path === (requestOverrides.rootFolder || defaultFolder?.path),
     );
     return folder
-      ? pathTitleExtractor(folder)
+      ? rootFolderLabel(folder)
       : defaultFolder
-        ? pathTitleExtractor(defaultFolder)
+        ? rootFolderLabel(defaultFolder)
         : t("seerr.select");
   }, [
     defaultServiceDetails?.rootFolders,
@@ -244,36 +288,86 @@ export default function TVRequestModalPage() {
   }, [users, requestOverrides.userId, seerrUser, t]);
 
   // Handlers
-  const handleProfileChange = useCallback((profileId: number) => {
-    setRequestOverrides((prev) => ({ ...prev, profileId }));
-    setActiveSelector(null);
-  }, []);
+  // A list on its own route keeps the handler it opened with, and so the
+  // service its choices came from: they only count while it is the default.
+  const pickFromService = useCallback(
+    (pick: Partial<MediaRequestBody>) => {
+      setPicks((prev) => ({ ...picksFor(prev, serverId), ...pick }));
+      setActiveSelector(null);
+    },
+    [serverId],
+  );
 
-  const handleFolderChange = useCallback((rootFolder: string) => {
-    setRequestOverrides((prev) => ({ ...prev, rootFolder }));
-    setActiveSelector(null);
-  }, []);
+  const handleProfileChange = useCallback(
+    (profileId: number) => pickFromService({ profileId }),
+    [pickFromService],
+  );
+
+  const handleFolderChange = useCallback(
+    (rootFolder: string) => pickFromService({ rootFolder }),
+    [pickFromService],
+  );
 
   const handleUserChange = useCallback((userId: number) => {
-    setRequestOverrides((prev) => ({ ...prev, userId }));
+    setPicks((prev) => ({ ...prev, userId }));
     setActiveSelector(null);
   }, []);
 
   const handleTagToggle = useCallback(
     (tagId: number) => {
-      setRequestOverrides((prev) => {
-        const currentTags = prev.tags || defaultTags.map((t) => t.id);
+      setPicks((prev) => {
+        const current = picksFor(prev, serverId);
+        const currentTags = requestTagIds(current.tags, defaultTags);
         const hasTag = currentTags.includes(tagId);
         return {
-          ...prev,
+          ...current,
           tags: hasTag
             ? currentTags.filter((id) => id !== tagId)
             : [...currentTags, tagId],
         };
       });
     },
-    [defaultTags],
+    [defaultTags, serverId],
   );
+
+  const openSelector = (selector: Selector) => {
+    // The answer to a request on its way closes the top route, this one only
+    // while no list lies over it.
+    if (!submission.start()) return;
+    submission.finish();
+    setFocusRow(selector);
+    // Back reaches JavaScript on Android TV, where a closed modal route would
+    // also leave nothing focused: the lists open inside the sheet there.
+    if (Platform.OS !== "ios") {
+      setActiveSelector(selector);
+      return;
+    }
+    // Menu closes the top route whole on Apple TV, without asking JavaScript,
+    // so a list takes a route of its own over this one.
+    if (selector === "profile") {
+      showOptions({
+        title: t("seerr.quality_profile"),
+        options: qualityProfileOptions,
+        onSelect: handleProfileChange,
+        over: REQUEST_ROUTE,
+      });
+    } else if (selector === "folder") {
+      showOptions({
+        title: t("seerr.root_folder"),
+        options: rootFolderOptions,
+        onSelect: handleFolderChange,
+        cardWidth: FOLDER_CARD_WIDTH,
+        over: REQUEST_ROUTE,
+      });
+    } else {
+      showOptions({
+        title: t("seerr.request_as"),
+        options: userOptions,
+        onSelect: handleUserChange,
+        over: REQUEST_ROUTE,
+      });
+    }
+  };
 
   // One request at a time, and none closing a screen once this sheet is gone.
   const handleRequest = useCallback(async () => {
@@ -363,19 +457,21 @@ export default function TVRequestModalPage() {
                   <TVRequestOptionRow
                     label={t("seerr.quality_profile")}
                     value={selectedProfileName}
-                    onPress={() => setActiveSelector("profile")}
-                    hasTVPreferredFocus
+                    onPress={() => openSelector("profile")}
+                    hasTVPreferredFocus={focusRow === "profile"}
                   />
                   <TVRequestOptionRow
                     label={t("seerr.root_folder")}
                     value={selectedFolderName}
-                    onPress={() => setActiveSelector("folder")}
+                    onPress={() => openSelector("folder")}
+                    hasTVPreferredFocus={focusRow === "folder"}
                   />
                   {forOthers && (
                     <TVRequestOptionRow
                       label={t("seerr.request_as")}
                       value={selectedUserName}
-                      onPress={() => setActiveSelector("user")}
+                      onPress={() => openSelector("user")}
+                      hasTVPreferredFocus={focusRow === "user"}
                     />
                   )}
 
@@ -438,7 +534,7 @@ export default function TVRequestModalPage() {
         onSelect={handleFolderChange}
         onClose={() => setActiveSelector(null)}
         cancelLabel={t("seerr.cancel")}
-        cardWidth={280}
+        cardWidth={FOLDER_CARD_WIDTH}
       />
       <TVOptionSelector
         visible={activeSelector === "user"}

@@ -1,23 +1,34 @@
-import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
   Animated,
+  BackHandler,
   Easing,
+  Keyboard,
   Pressable,
   StyleSheet,
   TVFocusGuideView,
   View,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { TVPinPad } from "@/components/inputs/TVPinPad";
+import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { verifyAccountPIN } from "@/utils/secureCredentials";
+import { createSubmission } from "@/utils/submission";
 
 interface TVPINEntryModalProps {
   visible: boolean;
+  asStep?: boolean;
   onClose: () => void;
   onSuccess: () => void;
   onForgotPIN?: () => void;
@@ -25,71 +36,6 @@ interface TVPINEntryModalProps {
   userId: string;
   username: string;
 }
-
-// Number pad button
-const NumberPadButton: React.FC<{
-  value: string;
-  onPress: () => void;
-  hasTVPreferredFocus?: boolean;
-  isBackspace?: boolean;
-  disabled?: boolean;
-}> = ({ value, onPress, hasTVPreferredFocus, isBackspace, disabled }) => {
-  const typography = useScaledTVTypography();
-  const [focused, setFocused] = useState(false);
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const animateTo = (v: number) =>
-    Animated.timing(scale, {
-      toValue: v,
-      duration: 100,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onFocus={() => {
-        setFocused(true);
-        animateTo(1.1);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        animateTo(1);
-      }}
-      hasTVPreferredFocus={hasTVPreferredFocus}
-      disabled={disabled}
-      focusable={!disabled}
-    >
-      <Animated.View
-        style={[
-          styles.numberButton,
-          {
-            transform: [{ scale }],
-            backgroundColor: focused ? "#fff" : "rgba(255,255,255,0.1)",
-          },
-        ]}
-      >
-        {isBackspace ? (
-          <Ionicons
-            name='backspace-outline'
-            size={28}
-            color={focused ? "#000" : "#fff"}
-          />
-        ) : (
-          <Text
-            style={[
-              styles.numberText,
-              { fontSize: typography.body, color: focused ? "#000" : "#fff" },
-            ]}
-          >
-            {value}
-          </Text>
-        )}
-      </Animated.View>
-    </Pressable>
-  );
-};
 
 // PIN dot indicator
 const PinDot: React.FC<{ filled: boolean; error: boolean }> = ({
@@ -158,6 +104,7 @@ const ForgotPINLink: React.FC<{
 
 export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
   visible,
+  asStep = false,
   onClose,
   onSuccess,
   onForgotPIN,
@@ -168,20 +115,43 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const [isReady, setIsReady] = useState(false);
+  const padReady = asStep || isReady;
   const [pinCode, setPinCode] = useState("");
   const [error, setError] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const verification = useRef<ReturnType<typeof createSubmission> | null>(null);
 
-  const overlayOpacity = useRef(new Animated.Value(0)).current;
-  const contentScale = useRef(new Animated.Value(0.9)).current;
+  // Login reuses the sheet. Reopening it must never revive a pending PIN check.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const submission = createSubmission();
+    verification.current = submission;
+    return () => {
+      submission.dismiss();
+      verification.current = null;
+    };
+  }, [visible]);
+
+  const close = useCallback(() => {
+    verification.current?.dismiss();
+    onClose();
+  }, [onClose]);
+
+  const overlayOpacity = useRef(new Animated.Value(asStep ? 1 : 0)).current;
+  const contentScale = useRef(new Animated.Value(asStep ? 1 : 0.9)).current;
   const shakeAnimation = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (visible) {
+      // The pad is remote-driven; an IME left open by the sign-in form only covers it.
+      Keyboard.dismiss();
       setPinCode("");
       setError(false);
       setIsVerifying(false);
 
+      // The picker has already laid out. Its first preferred digit must
+      // mount in a visible panel, outside the login overlay's fade-in.
+      if (asStep) return;
       overlayOpacity.setValue(0);
       contentScale.setValue(0.9);
 
@@ -204,7 +174,7 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
       return () => clearTimeout(timer);
     }
     setIsReady(false);
-  }, [visible, overlayOpacity, contentScale]);
+  }, [visible, overlayOpacity, contentScale, asStep]);
 
   const shake = () => {
     Animated.sequence([
@@ -240,23 +210,25 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
 
     // Auto-verify when 4 digits entered
     if (newPin.length === 4) {
+      const submission = verification.current;
+      if (!submission?.start()) return;
       setIsVerifying(true);
-      try {
-        const isValid = await verifyAccountPIN(serverUrl, userId, newPin);
-        if (isValid) {
-          onSuccess();
-          setPinCode("");
-        } else {
-          setError(true);
-          shake();
-          setTimeout(() => setPinCode(""), 300);
-        }
-      } catch {
+      const isValid = await verifyAccountPIN(serverUrl, userId, newPin).catch(
+        () => false,
+      );
+      if (!submission.finish()) return;
+      setIsVerifying(false);
+      if (isValid) {
+        onSuccess();
+        setPinCode("");
+      } else {
         setError(true);
         shake();
-        setTimeout(() => setPinCode(""), 300);
-      } finally {
-        setIsVerifying(false);
+        setTimeout(() => {
+          if (verification.current !== submission) return;
+          setPinCode("");
+          setError(false);
+        }, 300);
       }
     }
   };
@@ -274,12 +246,25 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
         text: t("common.continue"),
         style: "destructive",
         onPress: () => {
-          onClose();
+          close();
           onForgotPIN?.();
         },
       },
     ]);
   };
+
+  // Login owns its overlay's Back press. The switch-user route handles its steps.
+  useEffect(() => {
+    if (!visible || asStep) return;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        close();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [visible, close, asStep]);
 
   if (!visible) return null;
 
@@ -298,7 +283,8 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
             trapFocusDown
             trapFocusLeft
             trapFocusRight
-            style={styles.content}
+            testID='tv-pin-panel'
+            style={[styles.content, tvSheetBacking()]}
           >
             {/* Header */}
             <Text style={[styles.title, { fontSize: typography.body }]}>
@@ -321,83 +307,26 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
             </Animated.View>
 
             {/* Number Pad */}
-            {isReady && (
-              <View style={styles.numberPad}>
-                {/* Row 1: 1-3 */}
-                <View style={styles.numberRow}>
-                  <NumberPadButton
-                    value='1'
-                    onPress={() => handleNumberPress("1")}
-                    hasTVPreferredFocus
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='2'
-                    onPress={() => handleNumberPress("2")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='3'
-                    onPress={() => handleNumberPress("3")}
-                    disabled={isVerifying}
-                  />
-                </View>
-                {/* Row 2: 4-6 */}
-                <View style={styles.numberRow}>
-                  <NumberPadButton
-                    value='4'
-                    onPress={() => handleNumberPress("4")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='5'
-                    onPress={() => handleNumberPress("5")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='6'
-                    onPress={() => handleNumberPress("6")}
-                    disabled={isVerifying}
-                  />
-                </View>
-                {/* Row 3: 7-9 */}
-                <View style={styles.numberRow}>
-                  <NumberPadButton
-                    value='7'
-                    onPress={() => handleNumberPress("7")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='8'
-                    onPress={() => handleNumberPress("8")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value='9'
-                    onPress={() => handleNumberPress("9")}
-                    disabled={isVerifying}
-                  />
-                </View>
-                {/* Row 4: empty, 0, backspace */}
-                <View style={styles.numberRow}>
-                  <View style={styles.numberButtonPlaceholder} />
-                  <NumberPadButton
-                    value='0'
-                    onPress={() => handleNumberPress("0")}
-                    disabled={isVerifying}
-                  />
-                  <NumberPadButton
-                    value=''
-                    onPress={handleBackspace}
-                    isBackspace
-                    disabled={isVerifying || pinCode.length === 0}
-                  />
-                </View>
-              </View>
-            )}
+            <View style={styles.padContainer}>
+              {/*
+                The key remounts the pad once the sheet is ready: a preferred
+                focus flip on an already mounted button is dropped when the
+                background the focus sits on disabled in the sheet's own
+                commit, while a mount-time preferred focus pulls it natively.
+              */}
+              <TVPinPad
+                key={padReady ? "ready" : "boot"}
+                onDigitPress={(digit) => void handleNumberPress(digit)}
+                onBackspace={handleBackspace}
+                hasTVPreferredFocus={padReady}
+                announceDisabled={asStep}
+                disabled={isVerifying}
+                backspaceDisabled={pinCode.length === 0}
+              />
+            </View>
 
             {/* Forgot PIN */}
-            {isReady && onForgotPIN && (
+            {(asStep || onForgotPIN) && (
               <View style={styles.forgotContainer}>
                 <ForgotPINLink
                   onPress={handleForgotPIN}
@@ -468,27 +397,8 @@ const styles = StyleSheet.create({
     borderColor: "#ef4444",
     backgroundColor: "#ef4444",
   },
-  numberPad: {
-    gap: scaleSize(12),
+  padContainer: {
     marginBottom: scaleSize(24),
-  },
-  numberRow: {
-    flexDirection: "row",
-    gap: scaleSize(12),
-  },
-  numberButton: {
-    width: scaleSize(72),
-    height: scaleSize(72),
-    borderRadius: scaleSize(36),
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  numberButtonPlaceholder: {
-    width: scaleSize(72),
-    height: scaleSize(72),
-  },
-  numberText: {
-    fontWeight: "600",
   },
   forgotContainer: {
     marginTop: 8,

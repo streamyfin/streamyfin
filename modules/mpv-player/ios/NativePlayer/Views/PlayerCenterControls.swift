@@ -16,9 +16,29 @@ struct PlayerCenterControls: View {
 	/// state fresh as playback crosses chapter marks.
 	@ObservedObject var time: PlaybackTimeModel
 
+	/// The remote screen's fixed sizes and look; nil keeps the chrome's density tiers.
+	var style: TransportStyle?
+	/// The remote screen spins from the state of the TV (RemoteScreenModel); nil follows the engine's loading.
+	var showsSpinner: Bool?
+	/// The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
+	var showsPreviousNext = true
+
 	private var hasChapters: Bool { !viewModel.chapters.isEmpty }
 
 	var body: some View {
+		Group {
+			if let style {
+				discRow(style)
+			} else {
+				tiers
+			}
+		}
+		// Media controls keep their left-to-right order in right-to-left languages, seek back on the left, as the
+		// position bar's timeline and the remote artwork's double tap halves do.
+		.environment(\.layoutDirection, .leftToRight)
+	}
+
+	private var tiers: some View {
 		ViewThatFits(in: .horizontal) {
 			row(.regular)
 			row(.compact)
@@ -81,15 +101,15 @@ struct PlayerCenterControls: View {
 				controlButton(systemName: "backward.end.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
 					viewModel.playPreviousEpisode()
 				}
+				.accessibilityLabel(previousLabel)
 				.disabled(viewModel.isSyncPlayActive && viewModel.syncPlay?.hasPrevious != true)
 			}
 
-			controlButton(
-				systemName: seekSymbol(prefix: "gobackward", seconds: viewModel.seekBackwardSec),
-				iconSize: m.seekIconSize,
-				frame: m.sideButton
-			) {
-				viewModel.seekBackward()
+			// A live stream has nowhere to skip to.
+			if !viewModel.isLive {
+				seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: m.seekIconSize, frame: m.sideButton) {
+					viewModel.seekBackward()
+				}
 			}
 
 			if hasChapters {
@@ -119,26 +139,95 @@ struct PlayerCenterControls: View {
 				.disabled(!viewModel.hasNextChapter)
 			}
 
-			controlButton(
-				systemName: seekSymbol(prefix: "goforward", seconds: viewModel.seekForwardSec),
-				iconSize: m.seekIconSize,
-				frame: m.sideButton
-			) {
-				viewModel.seekForward()
+			if !viewModel.isLive {
+				seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: m.seekIconSize, frame: m.sideButton) {
+					viewModel.seekForward()
+				}
 			}
 
 			if showEpisodeButtons {
 				controlButton(systemName: "forward.end.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
 					viewModel.playNextEpisode()
 				}
+				.accessibilityLabel(nextLabel)
 				.opacity((viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext == true : viewModel.nextEpisode != nil) ? 1 : 0.35)
 				.disabled(viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext != true : viewModel.nextEpisode == nil)
 			}
 		}
 	}
 
-	// seekSymbol lives in Views/TimeFormatting.swift (shared with the
-	// double-tap seek feedback pill).
+	// MARK: - Remote row
+
+	/// Previous, back, play, forward, next at fixed sizes: play a white disc with a dark icon and its loading ring
+	/// inside, no chapter buttons (the "more" menu has the chapters).
+	private func discRow(_ s: TransportStyle) -> some View {
+		// From the episode list, not nextEpisode: on a remote screen that is what comes after the list sent. Previous
+		// restarts the episode or asks JS for the one before, so it stands on the first episode of a list too.
+		let neighbours = viewModel.remoteNeighbours
+		return FittingGapStack(gap: s.gap) {
+			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {
+				controlButton(systemName: "backward.end.fill", iconSize: 22, frame: s.side) {
+					viewModel.remotePrevious()
+				}
+				.accessibilityLabel(previousLabel)
+			}
+
+			seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
+				viewModel.seekBackward()
+			}
+
+			Button {
+				viewModel.togglePlayPause()
+			} label: {
+				ZStack {
+					Circle().fill(.white)
+					if showsSpinner ?? viewModel.isBuffering {
+						ProgressView().tint(.black)
+					} else {
+						Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+							.font(.system(size: s.play * 0.42, weight: .bold))
+							.foregroundStyle(.black)
+					}
+				}
+				.frame(width: s.play, height: s.play)
+				.contentShape(Circle())
+			}
+			// Named for VoiceOver: while the TV buffers, the loading ring leaves no image to take a name from.
+			.accessibilityLabel(viewModel.isPlaying ? viewModel.str("pause", "Pause") : viewModel.str("play", "Play"))
+
+			seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
+				viewModel.seekForward()
+			}
+
+			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {
+				controlButton(systemName: "forward.end.fill", iconSize: 22, frame: s.side) {
+					viewModel.remoteNext()
+				}
+				.accessibilityLabel(nextLabel)
+				.opacity(neighbours.hasNext ? 1 : 0.35)
+				.disabled(!neighbours.hasNext)
+			}
+		}
+	}
+
+	private func seekButton(
+		prefix: String,
+		seconds: Double,
+		iconSize: CGFloat,
+		frame: CGFloat,
+		action: @escaping () -> Void
+	) -> some View {
+		Button(action: action) {
+			SeekGlyph(prefix: prefix, seconds: seconds, size: iconSize)
+				.foregroundStyle(.white)
+				.frame(width: frame, height: frame)
+				.contentShape(Rectangle())
+		}
+	}
+
+	// Without a label VoiceOver reads the symbols' names, "Go To End" and "Go To Start", not what the buttons do.
+	private var previousLabel: String { viewModel.str("previousEpisode", "Previous episode") }
+	private var nextLabel: String { viewModel.str("nextEpisode", "Next episode") }
 
 	private func controlButton(
 		systemName: String,
@@ -153,6 +242,50 @@ struct PlayerCenterControls: View {
 				.frame(width: frame, height: frame)
 				.contentShape(Rectangle())
 		}
+	}
+}
+
+/// The remote transport's row: its buttons at their own sizes, `gap` apart, or closer when the width offered is
+/// narrower than the buttons and their gaps (RemoteTransport.fittingGap). An HStack at a fixed spacing spilled past
+/// a narrow column instead.
+struct FittingGapStack: Layout {
+	let gap: CGFloat
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+		let buttons = sizes.reduce(0) { $0 + $1.width }
+		let natural = buttons + gap * CGFloat(max(sizes.count - 1, 0))
+		// Never narrower than the buttons alone: a gap may give way, a button may not.
+		let width = proposal.width.map { max(min($0, natural), buttons) } ?? natural
+		return CGSize(width: width, height: sizes.map(\.height).max() ?? 0)
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+		let buttons = sizes.reduce(0) { $0 + $1.width }
+		let fitted = CGFloat(RemoteTransport.fittingGap(
+			width: Double(bounds.width), buttons: Double(buttons), count: sizes.count, gap: Double(gap)
+		))
+		var x = bounds.minX + max((bounds.width - buttons - fitted * CGFloat(max(sizes.count - 1, 0))) / 2, 0)
+		for (subview, size) in zip(subviews, sizes) {
+			subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(size))
+			x += size.width + fitted
+		}
+	}
+}
+
+/// The transport's sizes when a screen fixes them (the remote one), in points.
+struct TransportStyle: Equatable {
+	let side: CGFloat
+	let seek: CGFloat
+	let play: CGFloat
+	let gap: CGFloat
+
+	init(_ t: RemoteTransport) {
+		side = CGFloat(t.side)
+		seek = CGFloat(t.seek)
+		play = CGFloat(t.play)
+		gap = CGFloat(t.gap)
 	}
 }
 #endif

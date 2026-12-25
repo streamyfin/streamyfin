@@ -5,10 +5,12 @@ import {
   EpisodeList,
   seasonIndexAtom,
 } from "@/components/video-player/controls/EpisodeList";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock(
   "@/providers/GlobalModalProvider",
@@ -20,7 +22,6 @@ jest.mock(
 );
 
 const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
-const store = getDefaultStore();
 
 const playing = {
   Id: "Episode-0",
@@ -50,7 +51,7 @@ const stubServer = () => {
         Items: makeItems(24, `S${season}`, "Episode").map((episode) => ({
           ...episode,
           Overview: `Overview of ${episode.Name}`,
-          RunTimeTicks: 42 * 60 * 10_000_000,
+          RunTimeTicks: 42 * 60 * JELLYFIN_TICKS_PER_SECOND,
         })),
       },
     ];
@@ -61,18 +62,22 @@ const stubServer = () => {
 describe("EpisodeList Performance", () => {
   beforeEach(() => {
     stubServer();
-    store.set(seasonIndexAtom, {});
   });
 
   test("the episode list loads a season, then switches to the next", async () => {
+    const { Wrapper, getStore } = createPerfWrapper((store) => {
+      store.set(seasonIndexAtom, {});
+    });
+
     await measureRenders(
       <EpisodeList item={playing} close={() => {}} goToItem={() => {}} />,
       {
-        wrapper: QueryWrapper,
+        wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findByText("Overview of Sseason-1 0");
           await act(async () => {
-            store.set(seasonIndexAtom, { "season-1": 2 });
+            getStore().set(seasonIndexAtom, { "season-1": 2 });
           });
           await screen.findByText("Overview of Sseason-2 0");
         },

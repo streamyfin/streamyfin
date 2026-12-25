@@ -8,24 +8,19 @@ import {
   Easing,
   Pressable,
   View,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
-import {
-  UnplayedCountBadge,
-  WatchedIndicator,
-} from "@/components/WatchedIndicator";
+import { WatchedIndicator } from "@/components/WatchedIndicator";
 import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import {
-  GlassPosterView,
-  isGlassEffectAvailable,
-} from "@/modules/glass-poster";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { episodeCode } from "@/utils/episodeLabel";
+import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
 import { runtimeTicksToMinutes } from "@/utils/time";
@@ -63,10 +58,14 @@ export interface TVPosterCardProps {
   onBlur?: ((item: BaseItemDto) => void) | (() => void);
 
   /** Setter function for the ref (for focus guide destinations) */
-  refSetter?: (ref: View | null) => void;
+  refSetter?: (ref: ViewInstance | null) => void;
 
   /** Custom width - overrides default based on orientation */
   width?: number;
+
+  /** Optional pre-resolved callout size from a parent shelf so each card does
+      not subscribe to settings hooks. */
+  calloutFontSize?: number;
 
   /** Custom style for the outer container */
   style?: ViewStyle;
@@ -90,6 +89,41 @@ export interface TVPosterCardProps {
   titleLines?: number;
 }
 
+const POSTER_IMAGE_STYLE = { width: "100%", height: "100%" } as const;
+
+/**
+ * The artwork a card draws. Memoized so focus border and glow changes never
+ * re-render ServerImage or useHeadersForUrl.
+ */
+const TVPosterArtwork = React.memo(
+  ({
+    itemId,
+    imageUrl,
+    blurhash,
+  }: {
+    itemId?: string;
+    imageUrl: string;
+    blurhash?: string;
+  }) => {
+    const source = useMemo(() => ({ uri: imageUrl }), [imageUrl]);
+    const placeholder = useMemo(
+      () => (blurhash ? { blurhash } : undefined),
+      [blurhash],
+    );
+    return (
+      <Image
+        key={itemId}
+        source={source}
+        placeholder={placeholder}
+        recyclingKey={itemId}
+        cachePolicy='memory-disk'
+        contentFit='cover'
+        style={POSTER_IMAGE_STYLE}
+      />
+    );
+  },
+);
+
 /**
  * TVPosterCard - Unified poster component for TV interface.
  *
@@ -97,13 +131,17 @@ export interface TVPosterCardProps {
  * Supports both portrait (10:15) and landscape (16:9) orientations.
  *
  * Features:
- * - Glass effect on tvOS 26+ with fallback
  * - Focus handling with scale animation and glow
  * - Progress bar and watched indicator
  * - Smart subtitle text based on item type
  * - "Now Playing" badge for current items
  */
-const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
+const TVPosterCardContentComponent: React.FC<
+  TVPosterCardProps & {
+    resolvedWidth: number;
+    resolvedCalloutFontSize: number;
+  }
+> = ({
   item,
   orientation = "vertical",
   showText = true,
@@ -120,7 +158,8 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
   onFocus: onFocusProp,
   onBlur: onBlurProp,
   refSetter,
-  width: customWidth,
+  resolvedWidth,
+  resolvedCalloutFontSize,
   style,
   glowColor = "white",
   scaleAmount = 1.05,
@@ -130,108 +169,41 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
   titleLines = 3,
 }) => {
   const api = useAtomValue(apiAtom);
-  const posterSizes = useScaledTVPosterSizes();
-  const typography = useScaledTVTypography();
   const { t } = useTranslation();
 
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
 
-  // Determine width based on orientation
-  const width = useMemo(() => {
-    if (customWidth) return customWidth;
-    return orientation === "horizontal"
-      ? posterSizes.episode
-      : posterSizes.poster;
-  }, [customWidth, orientation, posterSizes]);
+  const width = resolvedWidth;
 
   const aspectRatio = orientation === "horizontal" ? 16 / 9 : 10 / 15;
 
-  // Smart image URL selection
-  const imageUrl = useMemo(() => {
-    // Use custom getter if provided
+  // The image the card draws, with the blurhash of that same image.
+  const image = useMemo(() => {
+    // A custom getter supplies a URL whose image the card cannot know.
     if (imageUrlGetter) {
-      return imageUrlGetter(item) ?? null;
+      return { url: imageUrlGetter(item) ?? null, blurhash: undefined };
     }
 
-    if (!api) return null;
-
-    // Horizontal orientation: prefer thumbs/backdrops for landscape images
-    if (orientation === "horizontal") {
-      // Episode: prefer series thumb image for consistent look (like hero section)
-      if (item.Type === "Episode") {
-        // Opt-in: use the episode's own image instead of the series thumb.
-        if (preferEpisodeImage && item.ImageTags?.Primary) {
-          return `${api.basePath}/Items/${item.Id}/Images/Primary?fillHeight=600&quality=80&tag=${item.ImageTags.Primary}`;
-        }
-        // First try parent/series thumb (horizontal series artwork).
-        // Matched pair: ParentThumbItemId owns the Thumb tag, not ParentBackdropItemId.
-        if (item.ParentThumbItemId && item.ParentThumbImageTag) {
-          return `${api.basePath}/Items/${item.ParentThumbItemId}/Images/Thumb?fillHeight=700&quality=80&tag=${item.ParentThumbImageTag}`;
-        }
-        const parentBackdropTag = item.ParentBackdropImageTags?.[0];
-        if (item.ParentBackdropItemId && parentBackdropTag) {
-          return `${api.basePath}/Items/${item.ParentBackdropItemId}/Images/Backdrop?fillHeight=700&quality=80&tag=${parentBackdropTag}`;
-        }
-        // Fall back to episode's own primary image
-        if (item.ImageTags?.Primary) {
-          return `${api.basePath}/Items/${item.Id}/Images/Primary?fillHeight=600&quality=80&tag=${item.ImageTags.Primary}`;
-        }
-        // Last resort: try primary without tag
-        return `${api.basePath}/Items/${item.Id}/Images/Primary?fillHeight=700&quality=80`;
-      }
-
-      // Movie/Series/Program: prefer thumb over primary
-      if (item.ImageTags?.Thumb) {
-        return `${api.basePath}/Items/${item.Id}/Images/Thumb?fillHeight=700&quality=80&tag=${item.ImageTags.Thumb}`;
-      }
-      return `${api.basePath}/Items/${item.Id}/Images/Primary?fillHeight=700&quality=80`;
-    }
-
-    // Vertical orientation: use primary image
-    // For episodes, get the series primary image
-    if (
-      item.Type === "Episode" &&
-      item.SeriesId &&
-      item.SeriesPrimaryImageTag
-    ) {
-      return `${api.basePath}/Items/${item.SeriesId}/Images/Primary?fillHeight=${width * 3}&quality=80&tag=${item.SeriesPrimaryImageTag}`;
-    }
-
-    return getPrimaryImageUrl({
-      api,
-      item,
-      width: width * 2, // 2x for quality on large screens
-    });
-  }, [api, item, orientation, width, imageUrlGetter, preferEpisodeImage]);
-
-  // Progress calculation
-  const progress = useMemo(() => {
-    if (!showProgress) return 0;
-
-    if (item.Type === "Program") {
-      if (!item.StartDate || !item.EndDate) return 0;
-      const startDate = new Date(item.StartDate);
-      const endDate = new Date(item.EndDate);
-      const now = new Date();
-      const total = endDate.getTime() - startDate.getTime();
-      if (total <= 0) return 0;
-      const elapsed = now.getTime() - startDate.getTime();
-      return (elapsed / total) * 100;
-    }
-    return item.UserData?.PlayedPercentage || 0;
-  }, [item, showProgress]);
-
-  const isWatched = showWatchedIndicator && item.UserData?.Played === true;
-
-  // Blurhash for placeholder
-  const blurhash = useMemo(() => {
-    const key = item.ImageTags?.Primary as string;
-    return item.ImageBlurHashes?.Primary?.[key];
-  }, [item]);
-
-  // Glass effect availability
-  const useGlass = isGlassEffectAvailable();
+    const resolved =
+      orientation === "horizontal"
+        ? resolveItemImageUrl(api, item, "wide", {
+            width,
+            height: width / aspectRatio,
+            preferEpisodeImage,
+          })
+        : resolveItemImageUrl(api, item, "poster", { width });
+    return { url: resolved?.url ?? null, blurhash: resolved?.ref.blurhash };
+  }, [
+    api,
+    item,
+    orientation,
+    width,
+    aspectRatio,
+    imageUrlGetter,
+    preferEpisodeImage,
+  ]);
+  const imageUrl = image.url;
 
   // Focus animation
   const animateTo = useCallback(
@@ -255,20 +227,15 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
 
   const handleFocus = useCallback(() => {
     setFocused(true);
-    // Only animate scale when not using glass effect (glass handles its own focus visual)
-    if (!useGlass) {
-      animateTo(scaleAmount);
-    }
+    animateTo(scaleAmount);
     onFocusProp?.(item);
-  }, [animateTo, onFocusProp, item, scaleAmount, useGlass]);
+  }, [animateTo, onFocusProp, item, scaleAmount]);
 
   const handleBlur = useCallback(() => {
     setFocused(false);
-    if (!useGlass) {
-      animateTo(1);
-    }
+    animateTo(1);
     onBlurProp?.(item);
-  }, [animateTo, onBlurProp, item, useGlass]);
+  }, [animateTo, onBlurProp, item]);
 
   const shadowColor = glowColor === "white" ? "#ffffff" : "#a855f7";
 
@@ -278,10 +245,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
 
     // Episode: S#:E# • duration
     if (item.Type === "Episode") {
-      const season = item.ParentIndexNumber;
-      const ep = item.IndexNumber;
-      const episodeLabel =
-        season !== undefined && ep !== undefined ? `S${season}:E${ep}` : null;
+      const episodeLabel = episodeCode(item, ":");
       const duration = item.RunTimeTicks
         ? runtimeTicksToMinutes(item.RunTimeTicks)
         : null;
@@ -302,10 +266,10 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
             gap: scaleSize(8),
           }}
         >
-          {episodeLabel && (
+          {!!episodeLabel && (
             <Text
               style={{
-                fontSize: typography.callout,
+                fontSize: resolvedCalloutFontSize,
                 color: textColor,
                 fontWeight: "500",
               }}
@@ -315,13 +279,20 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           )}
           {trailingText && (
             <>
-              <Text style={{ fontSize: typography.callout, color: textColor }}>
-                •
-              </Text>
+              {!!episodeLabel && (
+                <Text
+                  style={{
+                    fontSize: resolvedCalloutFontSize,
+                    color: textColor,
+                  }}
+                >
+                  •
+                </Text>
+              )}
               <Text
                 numberOfLines={1}
                 style={{
-                  fontSize: typography.callout,
+                  fontSize: resolvedCalloutFontSize,
                   color: textColor,
                   flexShrink: 1,
                 }}
@@ -340,7 +311,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={1}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#9CA3AF",
             marginTop: scaleSize(4),
           }}
@@ -358,7 +329,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           <Text
             numberOfLines={1}
             style={{
-              fontSize: typography.callout,
+              fontSize: resolvedCalloutFontSize,
               color: "#9CA3AF",
               marginTop: scaleSize(4),
             }}
@@ -377,7 +348,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           <Text
             numberOfLines={1}
             style={{
-              fontSize: typography.callout,
+              fontSize: resolvedCalloutFontSize,
               color: "#9CA3AF",
               marginTop: scaleSize(4),
             }}
@@ -393,7 +364,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       return (
         <Text
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#9CA3AF",
             marginTop: scaleSize(4),
           }}
@@ -409,7 +380,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={1}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#9CA3AF",
             marginTop: scaleSize(4),
           }}
@@ -443,11 +414,11 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       <Text
         style={{
           color: "#000000",
-          fontSize: typography.callout,
+          fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}
       >
-        Now Playing
+        {t("player.now_playing")}
       </Text>
     </View>
   ) : null;
@@ -470,7 +441,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       <Text
         style={{
           color: "#FFFFFF",
-          fontSize: typography.callout,
+          fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}
       >
@@ -519,35 +490,6 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       );
     }
 
-    // Glass effect rendering (tvOS 26+)
-    if (useGlass) {
-      return (
-        <View style={{ position: "relative" }}>
-          <GlassPosterView
-            imageUrl={imageUrl}
-            aspectRatio={aspectRatio}
-            cornerRadius={scaleSize(24)}
-            progress={progress}
-            showWatchedIndicator={isWatched}
-            isFocused={focused}
-            width={width}
-            style={{ width }}
-          />
-          {PlayButtonOverlay}
-          {NowPlayingBadge}
-          {LiveBadge}
-          {overlay}
-          {/*
-            The glass view draws the watched checkmark natively but cannot show
-            an unplayed-episode count, so render it as an RN overlay on top.
-            Returns null when not applicable (non-series / fully watched).
-          */}
-          {showWatchedIndicator && <UnplayedCountBadge item={item} />}
-        </View>
-      );
-    }
-
-    // Fallback rendering for older tvOS versions
     return (
       <View
         style={{
@@ -561,24 +503,17 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
           borderColor: focused ? "#FFFFFF" : "transparent",
         }}
       >
-        <Image
-          placeholder={{ blurhash }}
-          key={item.Id}
-          source={{ uri: imageUrl }}
-          recyclingKey={item.Id}
-          cachePolicy='memory-disk'
-          contentFit='cover'
-          style={{
-            width: "100%",
-            height: "100%",
-          }}
+        <TVPosterArtwork
+          itemId={item.Id}
+          imageUrl={imageUrl}
+          blurhash={image.blurhash}
         />
         {PlayButtonOverlay}
         {NowPlayingBadge}
         {LiveBadge}
         {overlay}
         {showWatchedIndicator && <WatchedIndicator item={item} />}
-        <ProgressBar item={item} />
+        {showProgress && <ProgressBar item={item} />}
       </View>
     );
   };
@@ -596,7 +531,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={displayShowName ? 1 : 2}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#FFFFFF",
             marginTop: scaleSize(4),
             fontWeight: "500",
@@ -613,7 +548,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
         <Text
           numberOfLines={2}
           style={{
-            fontSize: typography.callout,
+            fontSize: resolvedCalloutFontSize,
             color: "#FFFFFF",
             textAlign: "center",
           }}
@@ -628,7 +563,7 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       <Text
         numberOfLines={titleLines}
         style={{
-          fontSize: typography.callout,
+          fontSize: resolvedCalloutFontSize,
           color: "#FFFFFF",
           marginTop: scaleSize(4),
           fontWeight: "500",
@@ -665,13 +600,11 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
       >
         <Animated.View
           style={{
-            // Only apply scale transform when not using glass effect
-            transform: useGlass ? undefined : [{ scale }],
-            // Only apply shadow glow when not using glass (glass has its own glow)
-            shadowColor: useGlass ? undefined : shadowColor,
-            shadowOffset: useGlass ? undefined : { width: 0, height: 0 },
-            shadowOpacity: useGlass ? undefined : focused ? 0.3 : 0,
-            shadowRadius: useGlass ? undefined : focused ? scaleSize(12) : 0,
+            transform: [{ scale }],
+            shadowColor,
+            shadowOffset: { width: 0, height: 0 },
+            shadowOpacity: focused ? 0.3 : 0,
+            shadowRadius: focused ? scaleSize(12) : 0,
           }}
         >
           {renderPosterImage()}
@@ -700,6 +633,35 @@ const TVPosterCardComponent: React.FC<TVPosterCardProps> = ({
   );
 };
 
+const TVPosterCardContent = React.memo(TVPosterCardContentComponent);
+
+/** Resolves the settings-driven sizes for callers that did not pass them. */
+const TVPosterCardWithDefaults: React.FC<TVPosterCardProps> = (props) => {
+  const posterSizes = useScaledTVPosterSizes();
+  const typography = useScaledTVTypography();
+  const resolvedWidth =
+    props.width ??
+    (props.orientation === "horizontal"
+      ? posterSizes.episode
+      : posterSizes.poster);
+  return (
+    <TVPosterCardContent
+      {...props}
+      resolvedWidth={resolvedWidth}
+      resolvedCalloutFontSize={props.calloutFontSize ?? typography.callout}
+    />
+  );
+};
+
 export const TVPosterCard: React.FC<TVPosterCardProps> = React.memo(
-  TVPosterCardComponent,
+  (props: TVPosterCardProps) =>
+    props.width !== undefined && props.calloutFontSize !== undefined ? (
+      <TVPosterCardContent
+        {...props}
+        resolvedWidth={props.width}
+        resolvedCalloutFontSize={props.calloutFontSize}
+      />
+    ) : (
+      <TVPosterCardWithDefaults {...props} />
+    ),
 );

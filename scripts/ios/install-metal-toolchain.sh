@@ -6,8 +6,15 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 0
 fi
 
-if xcrun --find metal >/dev/null 2>&1; then
-  echo "Metal tool found: $(xcrun --find metal)"
+# Run metal rather than look it up: Xcode ships a `metal` stub even without the
+# Metal Toolchain component, so `xcrun --find metal` succeeds on a fresh Mac and
+# only running it reports "missing Metal Toolchain".
+metal_version() {
+  xcrun -sdk macosx metal --version 2>&1
+}
+
+if version=$(metal_version); then
+  echo "Metal Toolchain installed: ${version%%$'\n'*}"
   exit 0
 fi
 
@@ -18,6 +25,12 @@ echo
 
 xcodebuild -downloadComponent MetalToolchain
 
+if ! version=$(metal_version); then
+  echo "Metal Toolchain still unusable after the download:" >&2
+  echo "$version" >&2
+  exit 1
+fi
+
 echo
-echo "Done. Verify with: xcrun --find metal && xcrun metal -v"
+echo "Done: ${version%%$'\n'*}"
 

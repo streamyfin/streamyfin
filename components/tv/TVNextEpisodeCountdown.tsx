@@ -1,16 +1,15 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { BlurView } from "expo-blur";
-import { type FC, useEffect, useMemo, useRef } from "react";
+import { type FC, memo, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Image,
   Pressable,
   Animated as RNAnimated,
-  type View as RNView,
   StyleSheet,
   TVFocusGuideView,
   View,
+  type ViewInstance,
 } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -20,9 +19,11 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { episodeCode } from "@/utils/episodeLabel";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -37,11 +38,11 @@ export interface TVNextEpisodeCountdownProps {
   /** Whether controls are visible - affects card position */
   controlsVisible?: boolean;
   /** Callback ref setter for focus guide destination pattern */
-  refSetter?: (ref: RNView | null) => void;
+  refSetter?: (ref: ViewInstance | null) => void;
   /** Whether this component should receive initial focus */
   hasTVPreferredFocus?: boolean;
   /** Destination used when moving down from this card */
-  playButtonRef?: RNView | null;
+  playButtonRef?: ViewInstance | null;
 }
 
 // Position constants — kept in sync with TVSkipSegmentCard (the two are
@@ -50,169 +51,173 @@ export interface TVNextEpisodeCountdownProps {
 const BOTTOM_WITH_CONTROLS = scaleSize(220);
 const BOTTOM_WITHOUT_CONTROLS = scaleSize(120);
 
-export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = ({
-  nextItem,
-  api,
-  show,
-  isPlaying,
-  onFinish,
-  onPlayNext,
-  controlsVisible = false,
-  refSetter,
-  hasTVPreferredFocus = true,
-  playButtonRef: downDestination,
-}) => {
-  const typography = useScaledTVTypography();
-  const { t } = useTranslation();
-  const progress = useSharedValue(0);
-  const cancelled = useSharedValue(false);
-  const onFinishRef = useRef(onFinish);
-  const { focused, handleFocus, handleBlur, animatedStyle } =
-    useTVFocusAnimation({
-      scaleAmount: 1.05,
-      duration: 120,
-    });
-
-  onFinishRef.current = onFinish;
-
-  const imageUrl = getPrimaryImageUrl({
+export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
+  ({
+    nextItem,
     api,
-    item: nextItem,
-    width: scaleSize(360),
-    quality: 80,
-  });
+    show,
+    isPlaying,
+    onFinish,
+    onPlayNext,
+    controlsVisible = false,
+    refSetter,
+    hasTVPreferredFocus = true,
+    playButtonRef: downDestination,
+  }) => {
+    const typography = useScaledTVTypography();
+    const { t } = useTranslation();
+    const progress = useSharedValue(0);
+    const cancelled = useSharedValue(false);
+    const onFinishRef = useRef(onFinish);
+    const { focused, handleFocus, handleBlur, animatedStyle } =
+      useTVFocusAnimation({
+        scaleAmount: 1.05,
+        duration: 120,
+      });
 
-  // Animated position based on controls visibility
-  const bottomPosition = useSharedValue(
-    controlsVisible ? BOTTOM_WITH_CONTROLS : BOTTOM_WITHOUT_CONTROLS,
-  );
+    onFinishRef.current = onFinish;
 
-  useEffect(() => {
-    const target = controlsVisible
-      ? BOTTOM_WITH_CONTROLS
-      : BOTTOM_WITHOUT_CONTROLS;
-    bottomPosition.value = withTiming(target, {
-      duration: 300,
-      easing: Easing.out(Easing.quad),
+    const imageUrl = getItemImageUrl(api, nextItem, "primary", {
+      width: scaleSize(180),
     });
-  }, [controlsVisible, bottomPosition]);
 
-  const containerAnimatedStyle = useAnimatedStyle(() => ({
-    bottom: bottomPosition.value,
-  }));
-
-  // Progress animation - pause/resume without resetting
-  const prevShowRef = useRef(false);
-
-  useEffect(() => {
-    const justStartedShowing = show && !prevShowRef.current;
-    prevShowRef.current = show;
-
-    if (!show) {
-      cancelAnimation(progress);
-      progress.value = 0;
-      return;
-    }
-
-    if (justStartedShowing) {
-      progress.value = 0;
-    }
-
-    if (!isPlaying) {
-      cancelAnimation(progress);
-      return;
-    }
-
-    cancelled.value = false;
-
-    // Resume from current position
-    const remainingDuration = (1 - progress.value) * 8000;
-    progress.value = withTiming(
-      1,
-      { duration: remainingDuration, easing: Easing.linear },
-      (finished) => {
-        if (finished && !cancelled.value) {
-          runOnJS(onFinishRef.current)();
-        }
-      },
+    // Animated position based on controls visibility
+    const bottomPosition = useSharedValue(
+      controlsVisible ? BOTTOM_WITH_CONTROLS : BOTTOM_WITHOUT_CONTROLS,
     );
 
-    // Cancel animation on unmount to prevent onFinish from firing after exit
-    return () => {
-      cancelled.value = true;
-      cancelAnimation(progress);
-    };
-  }, [show, isPlaying, progress, cancelled]);
+    useEffect(() => {
+      const target = controlsVisible
+        ? BOTTOM_WITH_CONTROLS
+        : BOTTOM_WITHOUT_CONTROLS;
+      bottomPosition.value = withTiming(target, {
+        duration: 300,
+        easing: Easing.out(Easing.quad),
+      });
+    }, [controlsVisible, bottomPosition]);
 
-  const progressStyle = useAnimatedStyle(() => ({
-    width: `${progress.value * 100}%`,
-  }));
+    const containerAnimatedStyle = useAnimatedStyle(() => ({
+      bottom: bottomPosition.value,
+    }));
 
-  const styles = useMemo(() => createStyles(typography), [typography]);
+    // Progress animation - pause/resume without resetting
+    const prevShowRef = useRef(false);
 
-  if (!show) return null;
+    useEffect(() => {
+      const justStartedShowing = show && !prevShowRef.current;
+      prevShowRef.current = show;
 
-  // A play queue can line up a movie, which has neither a series nor an
-  // episode number to show.
-  const isEpisode = nextItem.Type === "Episode";
+      if (!show) {
+        cancelAnimation(progress);
+        progress.value = 0;
+        return;
+      }
 
-  return (
-    <Animated.View
-      style={[styles.container, containerAnimatedStyle]}
-      pointerEvents='box-none'
-    >
-      <Pressable
-        ref={refSetter}
-        onPress={onPlayNext}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        hasTVPreferredFocus={hasTVPreferredFocus}
-        focusable={true}
+      if (justStartedShowing) {
+        progress.value = 0;
+      }
+
+      if (!isPlaying) {
+        cancelAnimation(progress);
+        return;
+      }
+
+      cancelled.value = false;
+
+      // Resume from current position
+      const remainingDuration = (1 - progress.value) * 8000;
+      progress.value = withTiming(
+        1,
+        { duration: remainingDuration, easing: Easing.linear },
+        (finished) => {
+          if (finished && !cancelled.value) {
+            runOnJS(onFinishRef.current)();
+          }
+        },
+      );
+
+      // Cancel animation on unmount to prevent onFinish from firing after exit
+      return () => {
+        cancelled.value = true;
+        cancelAnimation(progress);
+      };
+    }, [show, isPlaying, progress, cancelled]);
+
+    const progressStyle = useAnimatedStyle(() => ({
+      width: `${progress.value * 100}%`,
+    }));
+
+    const styles = useMemo(() => createStyles(typography), [typography]);
+
+    if (!show) return null;
+
+    // A play queue can line up a movie, which has neither a series nor an
+    // episode number to show.
+    const isEpisode = nextItem.Type === "Episode";
+
+    return (
+      <Animated.View
+        style={[styles.container, containerAnimatedStyle]}
+        pointerEvents='box-none'
       >
-        <RNAnimated.View style={[animatedStyle, focused && styles.focusedCard]}>
-          <BlurView intensity={80} tint='dark' style={styles.blur}>
-            <View style={styles.innerContainer}>
-              {imageUrl && (
-                <Image
-                  source={{ uri: imageUrl }}
-                  style={styles.thumbnail}
-                  resizeMode='cover'
-                />
-              )}
-
-              <View style={styles.content}>
-                <Text style={styles.label}>
-                  {t(isEpisode ? "player.next_episode" : "player.up_next")}
-                </Text>
-
-                <Text style={styles.seriesName} numberOfLines={1}>
-                  {isEpisode ? nextItem.SeriesName : nextItem.Name}
-                </Text>
-
-                {isEpisode && (
-                  <Text style={styles.episodeInfo} numberOfLines={1}>
-                    S{nextItem.ParentIndexNumber}E{nextItem.IndexNumber} -{" "}
-                    {nextItem.Name}
-                  </Text>
+        <Pressable
+          ref={refSetter}
+          onPress={onPlayNext}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          hasTVPreferredFocus={hasTVPreferredFocus}
+          focusable={true}
+        >
+          <RNAnimated.View
+            style={[animatedStyle, focused && styles.focusedCard]}
+          >
+            <BlurView intensity={80} tint='dark' style={styles.blur}>
+              <View style={styles.innerContainer}>
+                {imageUrl && (
+                  <Image
+                    source={{ uri: imageUrl }}
+                    style={styles.thumbnail}
+                    contentFit='cover'
+                  />
                 )}
 
-                <View style={styles.progressContainer}>
-                  <Animated.View style={[styles.progressBar, progressStyle]} />
+                <View style={styles.content}>
+                  <Text style={styles.label}>
+                    {t(isEpisode ? "player.next_episode" : "player.up_next")}
+                  </Text>
+
+                  <Text style={styles.seriesName} numberOfLines={1}>
+                    {isEpisode ? nextItem.SeriesName : nextItem.Name}
+                  </Text>
+
+                  {isEpisode && (
+                    <Text style={styles.episodeInfo} numberOfLines={1}>
+                      {[episodeCode(nextItem), nextItem.Name]
+                        .filter(Boolean)
+                        .join(" - ")}
+                    </Text>
+                  )}
+
+                  <View style={styles.progressContainer}>
+                    <Animated.View
+                      style={[styles.progressBar, progressStyle]}
+                    />
+                  </View>
                 </View>
               </View>
-            </View>
-          </BlurView>
-        </RNAnimated.View>
-      </Pressable>
-      {downDestination && (
-        <TVFocusGuideView
-          destinations={[downDestination]}
-          style={styles.returnFocusGuide}
-        />
-      )}
-    </Animated.View>
-  );
-};
+            </BlurView>
+          </RNAnimated.View>
+        </Pressable>
+        {downDestination && (
+          <TVFocusGuideView
+            destinations={[downDestination]}
+            style={styles.returnFocusGuide}
+          />
+        )}
+      </Animated.View>
+    );
+  },
+);
 
 const createStyles = (typography: ReturnType<typeof useScaledTVTypography>) =>
   StyleSheet.create({

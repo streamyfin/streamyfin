@@ -1,60 +1,8 @@
 import AVFAudio
 import AVFoundation
-import CoreMedia
 import ExpoModulesCore
 import MediaPlayer
 import UIKit
-
-/// Configuration for loading a video
-struct VideoLoadConfig {
-	let url: URL
-	/// The URL as JS asked for it. `url` is Foundation's parse of it, which can
-	/// spell it differently (punycode hosts, percent encoding), so JS
-	/// recognizes its own stream in onLoad only by this string.
-	var requestedURL: String?
-	var headers: [String: String]?
-	var externalSubtitles: [String]?
-	var startPosition: Double?
-	var autoplay: Bool
-	/// MPV subtitle track ID to select on start (1-based, -1 to disable, nil to use default)
-	var initialSubtitleId: Int?
-	/// MPV audio track ID to select on start (1-based, nil to use default)
-	var initialAudioId: Int?
-	var loop: Bool
-	/// Cache/buffer settings
-	var cacheEnabled: String?  // "auto", "yes", or "no"
-	var cacheSeconds: Int?     // Seconds of video to buffer
-	var demuxerMaxBytes: Int?  // Max cache size in MB
-	var demuxerMaxBackBytes: Int?  // Max backward cache size in MB
-
-	init(
-		url: URL,
-		headers: [String: String]? = nil,
-		externalSubtitles: [String]? = nil,
-		startPosition: Double? = nil,
-		autoplay: Bool = true,
-		initialSubtitleId: Int? = nil,
-		initialAudioId: Int? = nil,
-		loop: Bool = false,
-		cacheEnabled: String? = nil,
-		cacheSeconds: Int? = nil,
-		demuxerMaxBytes: Int? = nil,
-		demuxerMaxBackBytes: Int? = nil
-	) {
-		self.url = url
-		self.headers = headers
-		self.externalSubtitles = externalSubtitles
-		self.startPosition = startPosition
-		self.autoplay = autoplay
-		self.initialSubtitleId = initialSubtitleId
-		self.initialAudioId = initialAudioId
-		self.loop = loop
-		self.cacheEnabled = cacheEnabled
-		self.cacheSeconds = cacheSeconds
-		self.demuxerMaxBytes = demuxerMaxBytes
-		self.demuxerMaxBackBytes = demuxerMaxBackBytes
-	}
-}
 
 // This view will be used as a native component. Make sure to inherit from `ExpoView`
 // to apply the proper styling (e.g. border radius and shadows).
@@ -65,7 +13,7 @@ struct VideoLoadConfig {
 // job is only RN embedding: layer hosting, layout, and mapping engine delegate
 // callbacks 1:1 onto the JS EventDispatchers.
 class MpvPlayerView: ExpoView {
-	private let engine = MPVPlayerEngine()
+	private let engine: PlayerEngine = MPVPlayerEngine()
 	private var videoContainer: UIView!
 	let onLoad = EventDispatcher()
 	let onPlaybackStateChange = EventDispatcher()
@@ -73,6 +21,9 @@ class MpvPlayerView: ExpoView {
 	let onError = EventDispatcher()
 	let onTracksReady = EventDispatcher()
 	let onPictureInPictureChange = EventDispatcher()
+	#if os(tvOS)
+	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
+	#endif
 
 	required init(appContext: AppContext? = nil) {
 		super.init(appContext: appContext)
@@ -90,6 +41,9 @@ class MpvPlayerView: ExpoView {
 		addSubview(videoContainer)
 
 		engine.delegate = self
+		// Off until the backgroundPlayback prop turns it on: a clip shown in
+		// the app must not take the audio session or arm picture in picture.
+		engine.backgroundPlayback = false
 		engine.displayLayer.frame = bounds
 		engine.displayLayer.contentsScale = contentScaleFactor
 		videoContainer.layer.addSublayer(engine.displayLayer)
@@ -125,6 +79,11 @@ class MpvPlayerView: ExpoView {
 	override func didMoveToWindow() {
 		super.didMoveToWindow()
 		engine.setPictureInPictureHostVisible(window != nil)
+		#if os(tvOS)
+		if window != nil, let pending = pendingDisplayCriteria {
+			setDisplayCriteria(for: pending.mode, fps: pending.fps)
+		}
+		#endif
 	}
 
 	// MARK: - Now Playing Info
@@ -135,6 +94,25 @@ class MpvPlayerView: ExpoView {
 
 	func loadVideo(config: VideoLoadConfig) {
 		engine.loadVideo(config: config)
+	}
+
+	/// The source prop's config, loaded once every prop of the update is in
+	/// (OnViewDidUpdateProps): props apply in no fixed order, and the load has
+	/// to know whether this view plays in the background.
+	private var pendingLoad: VideoLoadConfig?
+
+	func setPendingLoad(_ config: VideoLoadConfig) {
+		pendingLoad = config
+	}
+
+	func loadPendingVideo() {
+		guard let config = pendingLoad else { return }
+		pendingLoad = nil
+		loadVideo(config: config)
+	}
+
+	func setBackgroundPlayback(_ enabled: Bool) {
+		engine.backgroundPlayback = enabled
 	}
 
 	// Convenience method for simple loads
@@ -317,14 +295,14 @@ class MpvPlayerView: ExpoView {
 	}
 }
 
-// MARK: - MPVPlayerEngineDelegate
+// MARK: - PlayerEngineDelegate
 
-extension MpvPlayerView: MPVPlayerEngineDelegate {
-	func engine(_ engine: MPVPlayerEngine, didLoad config: VideoLoadConfig) {
+extension MpvPlayerView: PlayerEngineDelegate {
+	func engine(_ engine: TransportEngine, didLoad config: VideoLoadConfig) {
 		onLoad(["url": config.url.absoluteString])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didUpdateProgress position: Double, duration: Double, cacheSeconds: Double) {
+	func engine(_ engine: TransportEngine, didUpdateProgress position: Double, duration: Double, cacheSeconds: Double) {
 		onProgress([
 			"position": position,
 			"duration": duration,
@@ -333,97 +311,59 @@ extension MpvPlayerView: MPVPlayerEngineDelegate {
 		])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didChangePause isPaused: Bool) {
+	func engine(_ engine: TransportEngine, didChangePause isPaused: Bool) {
 		onPlaybackStateChange([
 			"isPaused": isPaused,
 			"isPlaying": !isPaused,
 		])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didChangeLoading isLoading: Bool) {
+	func engine(_ engine: TransportEngine, didChangeLoading isLoading: Bool) {
 		onPlaybackStateChange([
 			"isLoading": isLoading,
 		])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didBecomeReadyToSeek ready: Bool) {
+	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) {
 		onPlaybackStateChange([
 			"isReadyToSeek": ready,
 		])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didBecomeTracksReady ready: Bool) {
+	func engine(_ engine: TransportEngine, didBecomeTracksReady ready: Bool) {
 		onTracksReady([:])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didChangePictureInPicture isActive: Bool) {
+	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
 		onPictureInPictureChange(["isActive": isActive])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didFailWithError message: String) {
+	func engine(_ engine: TransportEngine, didFailWithError message: String) {
 		onError(["error": message])
 	}
 
-	func engine(_ engine: MPVPlayerEngine, didDetectHDRMode mode: HDRMode, fps: Double) {
+	func engine(_ engine: TransportEngine, didDetectHDRMode mode: HDRMode, fps: Double) {
 		#if os(tvOS)
 		setDisplayCriteria(for: mode, fps: Float(fps))
 		#endif
 	}
 
-	func engineDidReachEnd(_ engine: MPVPlayerEngine) {
+	func engineDidReachEnd(_ engine: TransportEngine) {
 		// EOF is only consumed by the presented native player (auto-advance /
 		// auto-close). The RN-embedded player's JS layer derives end-of-video
 		// from onProgress, so this is intentionally a no-op here.
 	}
 }
 
-// MARK: - tvOS HDR Display Criteria
+// MARK: - tvOS Display Criteria
 
 #if os(tvOS)
 import AVKit
-import CoreMedia
 
 extension MpvPlayerView {
-	/// Creates a CMFormatDescription with HDR metadata for display criteria
-	private func createHDRFormatDescription(hdrMode: HDRMode) -> CMFormatDescription? {
-		var formatDescription: CMFormatDescription?
-
-		// Build extensions dictionary for HDR color properties
-		var extensions: [String: Any] = [
-			kCMFormatDescriptionExtension_FullRangeVideo as String: true
-		]
-
-		switch hdrMode {
-		case .hdr10, .dolbyVision:
-			// HDR10 and Dolby Vision use BT.2020 primaries with PQ transfer function
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .hlg:
-			// HLG uses BT.2020 primaries with HLG transfer function
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] = kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .sdr:
-			return nil
-		}
-
-		// Create a video format description with HDR extensions
-		// Using HEVC codec type and 4K resolution as typical HDR parameters
-		let status = CMVideoFormatDescriptionCreate(
-			allocator: kCFAllocatorDefault,
-			codecType: kCMVideoCodecType_HEVC,
-			width: 3840,
-			height: 2160,
-			extensions: extensions as CFDictionary,
-			formatDescriptionOut: &formatDescription
-		)
-
-		return status == noErr ? formatDescription : nil
-	}
-
-	/// Sets the preferred display criteria for HDR content on tvOS
+	/// Sets the preferred dynamic range and refresh rate on tvOS
 	func setDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
+		pendingDisplayCriteria = (hdrMode, fps)
 		guard #available(tvOS 17.0, *) else {
 			print("🎬 HDR: AVDisplayCriteria requires tvOS 17.0+")
 			return
@@ -436,14 +376,10 @@ extension MpvPlayerView {
 
 		let manager = window.avDisplayManager
 
-		if hdrMode == .sdr {
-			print("🎬 HDR: Setting display criteria to SDR (nil)")
+		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
+			print("🎬 HDR: No display criteria for \(hdrMode), fps: \(fps)")
 			manager.preferredDisplayCriteria = nil
-			return
-		}
-
-		guard let formatDescription = createHDRFormatDescription(hdrMode: hdrMode) else {
-			print("🎬 HDR: Failed to create format description for \(hdrMode)")
+			pendingDisplayCriteria = nil
 			return
 		}
 
@@ -452,10 +388,12 @@ extension MpvPlayerView {
 			refreshRate: fps,
 			formatDescription: formatDescription
 		)
+		pendingDisplayCriteria = nil
 	}
 
 	/// Resets display criteria when playback ends
 	func resetDisplayCriteria() {
+		pendingDisplayCriteria = nil
 		guard #available(tvOS 17.0, *) else { return }
 		guard let window = self.window else { return }
 		print("🎬 HDR: Resetting display criteria")

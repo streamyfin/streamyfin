@@ -1,17 +1,14 @@
-import {
-  getUserLibraryApi,
-  getUserViewsApi,
-} from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi, getUserViewApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { LibraryItemCard } from "@/components/library/LibraryItemCard";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 
@@ -26,7 +23,7 @@ export const Libraries: React.FC = () => {
   const { data, isLoading } = useQuery({
     queryKey: ["user-views", user?.Id],
     queryFn: async () => {
-      const response = await getUserViewsApi(api!).getUserViews({
+      const response = await getUserViewApi(api!).getUserViews({
         userId: user?.Id,
       });
 
@@ -38,11 +35,12 @@ export const Libraries: React.FC = () => {
     enabled: !!api && !!user?.Id,
   });
 
+  // A books library opens the audiobook screens, which TV does not have.
   const libraries = useMemo(
     () =>
       data
         ?.filter((l) => !settings?.hiddenLibraries?.includes(l.Id!))
-        .filter((l) => l.CollectionType !== "books") || [],
+        .filter((l) => !Platform.isTV || l.CollectionType !== "books") || [],
     [data, settings?.hiddenLibraries],
   );
 
@@ -52,7 +50,7 @@ export const Libraries: React.FC = () => {
         queryKey: ["library", item.Id],
         queryFn: async () => {
           if (!item.Id || !user?.Id || !api) return null;
-          const response = await getUserLibraryApi(api).getItem({
+          const response = await getLibraryApi(api).getItem({
             itemId: item.Id,
             userId: user?.Id,
           });

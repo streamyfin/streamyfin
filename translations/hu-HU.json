@@ -7,7 +7,6 @@
     "invalid_url": "Adj meg egy érvényes címet"
   },
   "login": {
-    "username_required": "A felhasználónév megadása kötelező",
     "error_title": "Hiba",
     "login_title": "Bejelentkezés",
     "login_to_title": "Bejelentkezés ide",
@@ -18,6 +17,8 @@
     "password_placeholder": "Jelszó",
     "login_button": "Bejelentkezés",
     "quick_connect": "Gyorscsatlakozás",
+    "login_with_browser": "Bejelentkezés SSO-val / azonosítókulccsal",
+    "browser_not_finished": "Még nem jelentkeztél be? Folytasd a böngészőben",
     "quick_connect_instructions": "Írd be ezt a kódot egy már bejelentkezett eszközön. Ezután automatikusan bejelentkezel.",
     "tap_code_to_copy": "Koppints a kódra a másolásához",
     "code_copied": "Kód másolva",
@@ -25,8 +26,10 @@
     "got_it": "Értettem",
     "connection_failed": "Kapcsolódás Sikertelen",
     "could_not_connect_to_server": "Nem sikerült csatlakozni a szerverhez. Kérjük, ellenőrizd az URL-t és a hálózati kapcsolatot.",
+    "https_answered_http_not_tried": "Ez a cím válaszolt https-en, de nem Jellyfin szerverként. Ellenőrizd a címet és az egyéni fejléceidet. Ha a szervered csak http-t használ, írd a cím elé, hogy http://: az egyéni fejléceid ekkor titkosítás nélkül lesznek elküldve.",
     "an_unexpected_error_occurred": "Váratlan Hiba Történt",
     "change_server": "Szerverváltás",
+    "server_changed": "A bejelentkezés befejezése előtt másik szervert választottak. Jelentkezz be újra.",
     "invalid_username_or_password": "Érvénytelen Felhasználónév vagy Jelszó",
     "user_does_not_have_permission_to_log_in": "A felhasználónak nincs jogosultsága a bejelentkezéshez",
     "server_is_taking_too_long_to_respond_try_again_later": "A szerver túl sokáig válaszol, próbáld újra később",
@@ -82,6 +85,7 @@
     "enter_pin": "Add meg a PIN-kódot",
     "enter_pin_for": "Add meg {{username}} PIN-kódját",
     "enter_4_digits": "Adj meg 4 számjegyet",
+    "digits_entered": "{{count}} számjegy megadva ennyiből: {{total}}",
     "invalid_pin": "Érvénytelen PIN-kód",
     "setup_pin": "PIN beállítása",
     "confirm_pin": "PIN-kód megerősítése",
@@ -122,14 +126,14 @@
       "disable": "Kiemelt körhinta kikapcsolása"
     },
     "intro": {
-      "welcome_to_streamyfin": "Üdvözöljük a Streamyfinben",
+      "welcome_to_streamyfin": "Üdvözlünk a Streamyfinben",
       "a_free_and_open_source_client_for_jellyfin": "Egy Ingyenes és Nyílt Forráskódú Jellyfin Kliens.",
       "features_title": "Funkciók",
       "features_description": "A Streamyfin számos funkcióval rendelkezik, és együttműködik más szoftverekkel is. Ezeket a beállítások menüben találod:",
       "seerr_feature_description": "Csatlakozz a Seerr-példányodhoz, és kérj filmeket közvetlenül az alkalmazásból.",
       "downloads_feature_title": "Letöltések",
-      "downloads_feature_description": "Töltsd le a filmeket és sorozatokat az offline megtekintéshez. Használhatod az alapértelmezett módszert, vagy telepítheted az 'optimise server'-t a háttérben történő letöltéshez.",
-      "chromecast_feature_description": "Játszd le a filmeket és sorozatokat a  Chromecast eszközeiden.",
+      "downloads_feature_description": "Tölts le filmeket és sorozatokat, hogy offline is megnézhesd őket.",
+      "chromecast_feature_description": "Játszd le a filmeket és sorozatokat a Chromecast eszközeiden.",
       "centralised_settings_plugin_title": "Központosított Beállítások Bővítmény",
       "centralised_settings_plugin_description": "Konfiguráld a beállításokat központilag a Jellyfin szervereden. Minden felhasználó kliensbeállításai automatikusan szinkronizálódnak.",
       "done_button": "Kész",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Beállítások",
       "disabled_by_admin": "Letiltva a rendszergazda által",
+      "disabled_reasons": {
+        "autoplay_off": "A módosításhoz kapcsold be ezt a beállítást: „Következő epizód automatikus lejátszása”.",
+        "hold_to_speed_off": "A módosításhoz kapcsold be ezt a beállítást: „Nyomva tartás a sebesség módosításához”.",
+        "subtitles_on_mute_off": "A módosításhoz kapcsold be ezt a beállítást: „Feliratok bekapcsolása némításkor”.",
+        "subtitle_background_off": "A módosításhoz kapcsold be ezt a beállítást: „Felirat háttere”.",
+        "lookahead_off": "A módosításhoz kapcsold be ezt a beállítást: „Előretöltés bekapcsolása”.",
+        "no_streamystats_url": "A módosításhoz add meg a Streamystats-szervered URL-jét.",
+        "hero_carousel_off": "A módosításhoz kapcsold be ezt a beállítást: „Kiemelt körhinta”.",
+        "needs_tvos_26": "tvOS 26 szükséges hozzá. A használatához frissítsd az Apple TV-t."
+      },
+      "units": {
+        "seconds": "{{value}} mp",
+        "minutes": "{{value}} p",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Kijelentkezés",
       "switch_user": {
         "title": "Felhasználóváltás",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Kategóriák"
       },
-      "playback_controls": {
-        "title": "Lejátszás és vezérlés"
+      "remote_quality": {
+        "title": "Távoli lejátszás minősége",
+        "description": "Az a minőség, amelyben a vevő lejátszik. Az elem oldalán választott minőség csak erre az eszközre vonatkozik.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Ugyanaz, mint a Chromecastnál",
+        "chromecast_stick_auto": "HDMI-be dugható Chromecaston az Automatikus nem megy {{bitrate}} fölé: az eszköz lefagy a nagyobb streameken, amelyeket a szerver átalakítás nélkül küldene neki.",
+        "forget": "Eszköz elfelejtése"
+      },
+      "cast_receiver": {
+        "title": "Cast-vevő",
+        "version": "Verzió",
+        "stable": "Stabil",
+        "beta": "Béta",
+        "beta_warning": "A béta minden változást elsőként kap meg, és előfordulhat, hogy hibásan működik.",
+        "applies_next_launch": "A Streamyfin következő megnyitásakor lép életbe.",
+        "ends_cast_in_progress": "A módosítás leállítja a folyamatban lévő átküldést."
       },
       "audio_subtitles": {
         "title": "Hang és feliratok"
@@ -163,20 +200,24 @@
         "download_live_activity_hint": "A letöltés állapotának megjelenítése a zárolási képernyőn és a Dynamic Islanden.",
         "merge_next_up_continue_watching": "A Folytatás és a Következő összevonása",
         "merge_next_up_continue_watching_hint": "Egyetlen sorba vonja össze a Folytatás és a Következő elemeket a főoldalon.",
+        "show_upcoming_on_home": "Közelgő epizódok a kezdőlapon",
+        "show_upcoming_on_home_hint": "Egy sort ad a kezdőlaphoz a sorozatkönyvtáraidban hamarosan adásba kerülő epizódokkal.",
         "use_episode_images_next_up": "Epizódképek használata a Következő és a Folytatás soroknál",
         "use_episode_images_next_up_hint": "A Következő és a Folytatás sorokban az egyes epizódok saját előnézeti képét mutatja a sorozatkép helyett.",
         "hide_remote_session_button": "Távoli munkamenetek gombjának elrejtése",
         "hide_remote_session_button_hint": "Elrejti a távoli munkamenetek gombját a főoldal fejlécében.",
         "show_home_backdrop": "Dinamikus háttér a főoldalon",
         "show_hero_carousel": "Kiemelt körhinta",
-        "show_hero_carousel_hint": "Megjeleníti a nagy, lapozható körhintát a főoldal tetején.",
+        "show_hero_carousel_hint": "Nagy, lapozható sor a főoldal tetején, a következők tartalmával: „Nézd Tovább”, „Következő” és „Legutóbb hozzáadva”.",
         "show_series_poster_on_episode": "Sorozat plakátjának megjelenítése az epizódoknál",
         "theme_music": "Főcímzene",
         "display_size": "Megjelenítési méret",
         "display_size_small": "Kicsi",
         "display_size_default": "Alapértelmezett",
         "display_size_large": "Nagy",
-        "display_size_extra_large": "Extra nagy"
+        "display_size_extra_large": "Extra nagy",
+        "hero_sections": "Szakaszok elrejtése a kiemelt körhintában",
+        "hero_media_types": "Médiatartalmak elrejtése a kiemelt körhintában"
       },
       "network": {
         "title": "Hálózat",
@@ -222,19 +263,21 @@
       "quick_connect": {
         "quick_connect_title": "Gyorscsatlakozás",
         "authorize_button": "Gyorscsatlakozás Engedélyezése",
-        "enter_the_quick_connect_code": "Add meg a gyors csatlakozási kódot...",
+        "enter_the_quick_connect_code": "Add meg a gyorscsatlakozási kódot...",
         "success": "Siker",
         "quick_connect_authorized": "Gyorscsatlakozás Engedélyezve",
+        "quick_connect_authorized_for": "Gyorscsatlakozás engedélyezve: {{username}}",
+        "user": "Felhasználó",
+        "selected_user_unavailable": "A kiválasztott felhasználó már nem érhető el",
         "invalid_code": "Érvénytelen Kód",
-        "disabled": "Quick Connect is turned off on this server. An administrator can turn it on in the server's dashboard.",
+        "disabled": "A Gyorscsatlakozás ki van kapcsolva ezen a szerveren. Egy adminisztrátor bekapcsolhatja a szerver vezérlőpultján.",
         "authorize": "Engedélyezés",
         "paste_code": "Kód Beillesztése"
       },
       "media_controls": {
         "media_controls_title": "Médiavezérlés",
         "forward_skip_length": "Előre Ugrás Hossza",
-        "rewind_length": "Visszatekerés Hossza",
-        "seconds_unit": "mp"
+        "rewind_length": "Visszatekerés Hossza"
       },
       "video_player": {
         "title": "Videólejátszó",
@@ -247,7 +290,10 @@
         "mpv_note": "Az MPV TV-n jelenleg nem továbbítja a HDR metaadatokat a kijelzőnek, ezért a HDR10/HDR10+ tartalom SDR-re van konvertálva. Válts az ExoPlayerre a HDR-kimenethez.",
         "native_tv": "Natív lejátszó (kísérleti)",
         "native_tv_note": "Az új, teljesen natív Apple TV-lejátszó használata. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl.",
-        "native_android_tv_note": "Az új, teljesen natív Android TV-lejátszó használata ugyanazzal a fent kiválasztott MPV vagy ExoPlayer motorral. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl."
+        "native_android_tv_note": "Az új, teljesen natív Android TV-lejátszó használata ugyanazzal a fent kiválasztott MPV vagy ExoPlayer motorral. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl.",
+        "match_refresh_rate": "Képfrissítés igazítása a videóhoz",
+        "match_refresh_rate_note": "A tévét a videó képkockasebességéhez illő képfrissítési frekvenciára kapcsolja, például 25 fps esetén 50 Hz-re, így a mozgás folyamatos lesz, nem akadozik. A frekvencia váltásakor a képernyő rövid időre felvillan. Csak Android TV-n.",
+        "engine": "Lejátszómotor"
       },
       "buffer": {
         "title": "Pufferbeállítások",
@@ -271,7 +317,7 @@
         "horizontal_swipe_skip_description": "Ha a vezérlők el vannak rejtve, húzd balra vagy jobbra az ugráshoz.",
         "left_side_brightness": "Fényerő a Bal Oldalon",
         "left_side_brightness_description": "Húzd felfelé vagy lefelé a bal oldalon a fényerő állításához",
-        "right_side_volume": "Fényerő a Jobb Oldalon",
+        "right_side_volume": "Hangerő a Jobb Oldalon",
         "right_side_volume_description": "Húzd felfelé vagy lefelé a jobb oldalon a hangerő állításához",
         "hold_to_speed": "Nyomva tartás a sebesség módosításához",
         "hold_to_speed_description": "Tartsd nyomva a videót, hogy az alábbi sebességgel játssza le, amíg el nem engeded",
@@ -304,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Feliratok",
-        "language_behavior_title": "Nyelv és viselkedés",
-        "language_behavior_hint": "Válaszd ki a kívánt hang- és feliratsávokat, és azt, hogy az alkalmazás hogyan jegyezze meg a választásaidat.",
         "subtitle_appearance_title": "Feliratok megjelenése",
         "subtitle_appearance_hint": "A feliratok betűtípusának, színének, méretének, helyzetének és hátterének testreszabása.",
         "subtitle_language": "Felirat Nyelve",
@@ -326,8 +370,8 @@
         "subtitle_font": "Felirat betűtípusa",
         "subtitle_color": "Felirat színe",
         "unknown_language": "Ismeretlen",
+        "preview_title": "Felirat előnézete",
         "preview_load_error": "Nem sikerült betölteni az előnézetet",
-        "color_accessibility_label": "Felirat színe: {{color}}",
         "fonts": {
           "system": "Rendszer",
           "sans_serif": "Talpatlan",
@@ -370,12 +414,12 @@
         "video_orientation": "Videó Tájolás",
         "orientation": "Tájolás",
         "orientations": {
-          "DEFAULT": "Alapértelmezett",
+          "DEFAULT": "Eszköz tájolásának követése",
           "ALL": "Összes",
-          "PORTRAIT": "Álló",
+          "PORTRAIT": "Álló (automatikus)",
           "PORTRAIT_UP": "Álló Felfelé",
           "PORTRAIT_DOWN": "Álló Lefelé",
-          "LANDSCAPE": "Fekvő",
+          "LANDSCAPE": "Fekvő (automatikus)",
           "LANDSCAPE_LEFT": "Fekvő Balra",
           "LANDSCAPE_RIGHT": "Fekvő Jobbra",
           "OTHER": "Egyéb",
@@ -389,10 +433,18 @@
         "select_libraries_you_want_to_hide": "Válaszd ki azokat a könyvtárakat, amelyeket el szeretnél rejteni a Könyvtár fülön és a kezdőlapon.",
         "disable_haptic_feedback": "Haptikus Visszajelzés Letiltása",
         "resume_dialog": "Kérdezzen rá a folytatásra vagy az újrakezdésre",
+        "confirm_before_stopping_playback": "Megerősítés a lejátszás leállítása előtt",
         "default_quality": "Alapértelmezett Minőség",
         "default_playback_speed": "Alapértelmezett lejátszási sebesség",
         "auto_play_next_episode": "Következő epizód automatikus lejátszása",
-        "max_auto_play_episode_count": "Max. Auto. Epizódlejátszás",
+        "still_watching": "Kérdezze meg: „Még mindig nézed?”",
+        "still_watching_hint": "Hosszú nézés után a következő epizód automatikus lejátszása előtt ellenőrzi, hogy néz-e még valaki.",
+        "still_watching_presets": {
+          "short": "Rövid",
+          "default": "Alapértelmezett",
+          "long": "Hosszú",
+          "veryLong": "Nagyon hosszú"
+        },
         "segment_skip_settings": "Szakaszok átugrása",
         "segment_skip_settings_description": "Az átugrás beállítása a főcímeknél, a stáblistáknál és más szakaszoknál",
         "skip_intro": "Főcím átugrása",
@@ -415,10 +467,18 @@
         "playback_title": "Lejátszás",
         "playback_description": "Állítsd be, hogyan szóljon a zene.",
         "prefer_downloaded": "A letöltött számok előnyben részesítése",
+        "normalization": "Hangerő-normalizálás",
+        "normalization_hint": "Kiegyenlített hangosságon játssza le a dalokat.",
+        "normalization_off": "Ki",
+        "normalization_track": "Sáv",
+        "normalization_album": "Album",
         "caching_title": "Gyorsítótárazás",
         "caching_description": "Előre gyorsítótárazza a lejátszási sor következő számait. A legrégebbieket törli, amint eléri a méretkorlátot.",
         "lookahead_enabled": "Előretöltés bekapcsolása",
         "lookahead_count": "Előre gyorsítótárazandó számok",
+        "lookahead_songs_one": "{{count}} dal",
+        "lookahead_songs_other": "{{count}} dal",
+        "lookahead_songs": "{{count}} dal",
         "max_cache_size": "Maximális gyorsítótárméret"
       },
       "plugins": {
@@ -431,10 +491,10 @@
         "crash_reports_hint": "Névtelen összeomlási és hibajelentések küldése a Streamyfin fejlesztőinek a Sentryn keresztül. A jelentések nem tartalmaznak fiókadatokat; a kiszolgálócímek és a tokenek küldés előtt törlődnek belőlük.",
         "seerr": {
           "server_url": "Szerver URL",
-          "server_url_hint": "Példa: http(s)://a-te-szolgáltatód.url\n(adj meg portot, ha szükséges)",
+          "server_url_hint": "Példa: http(s)://a-te-szervered.url\n(adj meg portot, ha szükséges)",
           "server_url_placeholder": "Seerr URL",
           "password": "Jelszó",
-          "password_placeholder": "Add meg a {{username}} Jellyfin felhasználó jelszavát",
+          "password_placeholder": "Add meg a(z) {{username}} Jellyfin-felhasználó jelszavát",
           "credentials_not_needed": "Nincs szükség jelszóra vagy API-kulcsra: ezen a Jellyfin-kiszolgálón elérhető a Gyorscsatlakozás, és az alkalmazás ennek segítségével jelentkeztet be a Seerrbe.",
           "login_button": "Bejelentkezés",
           "api_key": "API-kulcs",
@@ -458,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Keresés Engedélyezése",
           "url": "URL",
           "server_url_placeholder": "http(s)://tartomány.org:port",
           "marlin_search_hint": "Add meg a Marlin szerver URL-jét. Az URL-nek tartalmaznia kell a http vagy https-t, és opcionálisan a portot.",
-          "read_more_about_marlin": "Tudj Meg Többet a Marlinról",
-          "save_button": "Mentés",
-          "toasts": {
-            "saved": "Mentve"
-          }
+          "read_more_about_marlin": "Tudj Meg Többet a Marlinról"
         },
         "streamystats": {
           "disable_streamystats": "Streamystats kikapcsolása",
-          "enable_search": "Használat kereséshez",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Add meg a Streamystats-kiszolgáló URL-jét. Az URL tartalmazza a http vagy https előtagot, és szükség esetén a portot.",
           "read_more_about_streamystats": "Tudj meg többet a Streamystatsról.",
-          "save": "Mentés",
-          "features_title": "Funkciók",
           "enable_movie_recommendations": "Filmajánlások",
           "enable_series_recommendations": "Sorozatajánlások",
           "enable_promoted_watchlists": "Kiemelt megtekintési listák",
@@ -485,7 +537,6 @@
           "recommended_movies": "Ajánlott filmek",
           "recommended_series": "Ajánlott sorozatok",
           "toasts": {
-            "saved": "Mentve",
             "refreshed": "A beállítások frissítve a kiszolgálóról",
             "refresh_failed": "Nem sikerült frissíteni a beállításokat a szerverről",
             "disabled": "Streamystats kikapcsolva"
@@ -494,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Megtekintési listák integrációjának bekapcsolása"
-        }
+        },
+        "search_engine": "Keresőmotor"
       },
       "storage": {
         "storage_title": "Tárhely",
@@ -512,6 +564,9 @@
         "delete_all_downloaded_songs": "Az összes letöltött szám törlése",
         "downloaded_songs_size": "{{size}} letöltve",
         "downloaded_songs_deleted": "A letöltött számok törölve",
+        "clear_cache": "Gyorsítótár törlése",
+        "clear_cache_description": "A poszterek, a hátterek és a belőlük kinyert színek újra betöltődnek a szerverről. A letöltések, a fiókok, a beállítások és az előzmények megmaradnak.",
+        "cache_cleared": "A gyorsítótár törölve",
         "clear_all_cache": "Teljes gyorsítótár törlése",
         "clear_all_cache_confirm": "Törlöd a teljes gyorsítótárat?",
         "clear_all_cache_confirm_desc": "Biztosan törölni szeretnéd az összes gyorsítótárazott adatot? Ezzel törlődnek a gyorsítótárazott képek, zenefájlok, feliratok és lekérdezések. A beállításaid és a bejelentkezésed megmarad.",
@@ -540,6 +595,23 @@
       "toasts": {
         "error_deleting_files": "Hiba a Fájlok Törlésekor"
       },
+      "quality": {
+        "title": "Minőség",
+        "description": "Az Automatikus beállítás a lejátszás előtt megméri a szerverkapcsolatot, és olyan streamet kér, amely belefér. Lejátszás közben csökkenti a minőséget, ha a stream akadozik, majd újra növeli, amint a kapcsolat engedi. Az első kapcsoló alatti sorok a mérés módját határozzák meg.",
+        "never_transcode_at_max": "Max minőségnél soha ne kódoljon át",
+        "never_transcode_at_max_hint": "Az eredeti fájlt játssza le. Előfordulhat, hogy néhány fájl nem játszható le.",
+        "share": "A mért sebesség felhasznált része",
+        "remeasure_after": "Újramérés ennyi idő után",
+        "in_network_min": "Minimum a szerver hálózatán",
+        "in_network_min_none": "Nincs",
+        "adapt": "Igazítás lejátszás közben",
+        "last_measure": "Az Automatikus sebessége",
+        "last_measure_none": "Még nincs mérés",
+        "last_measure_failed": "Nem sikerült megmérni: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, a legutóbbi mérés nem sikerült: {{cause}}",
+        "measure_now": "Mérés most",
+        "measuring": "Mérés…"
+      },
       "security": {
         "title": "Biztonság",
         "inactivity_timeout": {
@@ -553,13 +625,111 @@
           "4_hours": "4 óra",
           "24_hours": "24 óra"
         }
+      },
+      "notifications": {
+        "title": "Értesítések",
+        "save_failed": "Nem sikerült menteni az értesítési beállításaidat. Próbáld újra.",
+        "channels": {
+          "new_content": "Újdonságok a szerveren",
+          "requests": "Kéréseid",
+          "account": "Fiókod",
+          "server_alerts": "Szerverriasztások"
+        },
+        "actions": {
+          "pause": "Szüneteltetés 8 órára",
+          "mute_show": "Kikapcsolás ennél a sorozatnál",
+          "paused": "Értesítések szüneteltetve 8 órára",
+          "muted": "A sorozat értesítései kikapcsolva"
+        },
+        "unsupported": "A szervered Streamyfin bővítménye még nem kínál értesítési beállításokat.",
+        "load_failed": "Nem sikerült betölteni az értesítési beállításaidat.",
+        "try_again": "Próbáld újra",
+        "events": {
+          "item_added": "Új filmek és epizódok",
+          "seerr_requests": "Kéréseid",
+          "seerr_requests_help": "Jóváhagyva, elutasítva vagy elérhető",
+          "awaited_title": "Megérkezik egy cím, amire vársz",
+          "awaited_title_help": "Olyan, amelyről a Seerr-oldalán kértél értesítést",
+          "user_locked_out": "A fiókod zárolva lesz",
+          "seerr_pending": "Új kérések",
+          "seerr_pending_help": "Jóváhagyásra vár, automatikusan jóváhagyva vagy sikertelen",
+          "session_started": "Valaki bejelentkezik",
+          "playback_started": "Valaki lejátszást indít",
+          "sign_in_failed": "Egy bejelentkezés sikertelen",
+          "task_failed": "Egy ütemezett feladat sikertelen",
+          "plugin_changed": "Egy bővítmény megváltozik",
+          "plugin_changed_help": "Telepítve, frissítve vagy eltávolítva"
+        },
+        "groups": {
+          "new": "Újdonságok a szerveren",
+          "follow": "Követett sorozatok",
+          "muted": "Kikapcsolt sorozatok",
+          "yours": "Kéréseid és fiókod",
+          "awaited": "Címek, amikre vársz",
+          "server": "Szerverriasztások"
+        },
+        "libraries_footer": "Új filmek és epizódok ezekből a könyvtárakból.",
+        "follow": {
+          "favorites": "Kedvenc sorozataid",
+          "favorites_help": "Új epizód egy kedvencként megjelölt sorozatból",
+          "started": "Elkezdett sorozatok",
+          "started_help": "Új epizód egy sorozatból, amelynek nézését elkezdted",
+          "footer": "Ezek akkor is megérkeznek, ha az új filmek és epizódok ki vannak kapcsolva."
+        },
+        "muted": {
+          "turn_back_on": "Visszakapcsolás"
+        },
+        "awaited": {
+          "stop": "Várakozás leállítása",
+          "arrived": "Már itt van, értesítünk, amikor a szüneteltetés véget ér"
+        },
+        "pause": {
+          "title": "Értesítések szüneteltetése",
+          "off": "Nincs",
+          "one_hour": "1 óra",
+          "eight_hours": "8 óra",
+          "one_day": "24 óra",
+          "until_on": "Amíg vissza nem kapcsolom",
+          "until": "Eddig: {{when}}"
+        },
+        "blocked": {
+          "title": "Az értesítések ki vannak kapcsolva a Streamyfin számára",
+          "body": "A telefonod letiltja őket, bármit is választasz lent.",
+          "open": "Beállítások megnyitása"
+        },
+        "sound": {
+          "title": "Hang és rezgés",
+          "help": "Minden értesítéstípushoz, az Android beállításaiban"
+        },
+        "account_footer": "Ezek a beállítások a fiókodhoz tartoznak, minden eszközön."
+      },
+      "sections": {
+        "video_audio": "Videó és hang",
+        "personalization": "Személyre szabás",
+        "connections": "Kapcsolatok",
+        "advanced": "Haladó"
+      },
+      "pages": {
+        "playback": "Lejátszás",
+        "gestures": "Gesztusok és vezérlés",
+        "segment_skip": "Szakaszok átugrása",
+        "home": "Kezdőlap",
+        "interface": "Felület",
+        "downloads": "Letöltések",
+        "integrations": "Integrációk",
+        "storage": "Tárhely és gyorsítótár",
+        "logs": "Naplók és diagnosztika",
+        "about": "Névjegy"
       }
     },
     "sessions": {
       "title": "Munkamenetek",
       "no_active_sessions": "Nincsenek Aktív Munkamenetek",
       "select_session": "Munkamenet Kiválasztása",
-      "now_playing": "Most lejátszva:"
+      "now_playing": "Lejátszás alatt:",
+      "repeat_off": "Ismétlés ki",
+      "repeat_all": "Összes ismétlése",
+      "repeat_one": "Egy ismétlése"
     },
     "downloads": {
       "downloads_title": "Letöltések",
@@ -583,6 +753,7 @@
       "something_went_wrong": "Hiba Történt",
       "could_not_get_stream_url_from_jellyfin": "Nem sikerült lekérni a stream URL-t a Jellyfinből",
       "eta": "Várható Idő: {{eta}}",
+      "stalled": "Várakozás adatokra",
       "live_activity": {
         "downloading": "Letöltés folyamatban",
         "completed": "Letöltve",
@@ -601,16 +772,22 @@
         "could_not_delete_download": "Nem Sikerült Törölni a Letöltést",
         "download_completed": "Letöltés Befejezve",
         "download_failed": "A letöltés sikertelen",
-        "download_failed_for_item": "A(z) {{item}} letöltése sikertelen - {{error}}",
         "download_completed_for_item": "A(z) {{item}} letöltése befejezve",
         "download_started_for_item": "Elindult a(z) {{item}} letöltése",
         "failed_to_start_download": "A letöltés indítása sikertelen",
         "item_already_downloading": "A(z) {{item}} letöltése már folyamatban van",
         "all_files_deleted": "Az összes letöltés törölve",
-        "files_deleted_by_type": "{{count}} {{type}} törölve",
+        "files_deleted_by_type": "Törölve: {{type}} ({{count}})",
         "could_not_get_download_url_for_item": "Nem sikerült lekérni a(z) {{itemName}} letöltési címét",
-        "no_media_source_to_download": "This item cannot be downloaded",
+        "no_media_source_to_download": "Ez az elem nem tölthető le",
         "file_deleted": "{{item}} törölve"
+      },
+      "failure": {
+        "conversion": "A szerver nem tudta átalakítani a letöltéshez: {{item}}. Próbáld újra, vagy töltsd le Max minőségben.",
+        "refused": "A szerver megtagadta a küldést: {{item}} (HTTP {{status}}).",
+        "no_space": "Nincs elég szabad hely ezen az eszközön ehhez: {{item}}.",
+        "connection": "A szerverkapcsolat megszakadt letöltés közben: {{item}}.",
+        "other": "Hiba történt letöltés közben: {{item}}. A részletek az alkalmazás naplóiban találhatók."
       }
     }
   },
@@ -625,6 +802,10 @@
     "mark_as_not_played": "Megjelölés lejátszatlanként",
     "none": "Nincs",
     "track": "Sáv",
+    "original_audio": "Eredeti",
+    "track_forced": "Kényszerített",
+    "track_default": "Alapértelmezett",
+    "track_external": "Külső",
     "cancel": "Mégse",
     "stop": "Leállítás",
     "open_menu": "Menü Megnyitása",
@@ -680,11 +861,27 @@
     "tmdb_studio": "TMDB Stúdió",
     "tmdb_network": "TMDB Csatorna",
     "tmdb_movie_streaming_services": "TMDB Film Streaming Szolgáltatások",
-    "tmdb_tv_streaming_services": "TMDB Sorozat Streaming Szolgáltatások"
+    "tmdb_tv_streaming_services": "TMDB Sorozat Streaming Szolgáltatások",
+    "library_sort": {
+      "Relevance": "Relevancia",
+      "Name": "Név",
+      "CommunityRating": "Értékelés",
+      "ProductionYear": "Év",
+      "DateCreated": "Hozzáadás dátuma"
+    }
   },
   "library": {
     "no_results": "Nincs Eredmény",
     "no_libraries_found": "Nem Található Könyvtár",
+    "jump_to_letter": "Ugrás betűhöz",
+    "sort": "Rendezés",
+    "letters": "A–Z",
+    "tabs": {
+      "items": "Elemek",
+      "collections": "Gyűjtemények",
+      "playlists": "Lejátszási listák"
+    },
+    "play_all": "Összes lejátszása",
     "item_types": {
       "movies": "Filmek",
       "series": "Sorozatok",
@@ -710,11 +907,24 @@
       "filter_by": "Szűrés",
       "sort_order": "Rendezés Iránya",
       "tags": "Címkék",
+      "official_ratings": "Korhatár-besorolások",
+      "audio_languages": "Hangsávnyelvek",
+      "subtitle_languages": "Feliratnyelvek",
+      "selected_count": "{{count}} kiválasztva",
       "all": "Összes",
+      "title": "Szűrők",
+      "title_count": "Szűrők · {{count}}",
       "reset": "Alaphelyzet",
       "asc": "Növekvő",
       "desc": "Csökkenő"
     }
+  },
+  "upcoming": {
+    "title": "Hamarosan",
+    "no_episodes": "Nincsenek közelgő epizódok",
+    "yesterday": "Tegnap",
+    "today": "Ma",
+    "tomorrow": "Holnap"
   },
   "favorites": {
     "series": "Sorozatok",
@@ -727,8 +937,8 @@
     "noData": "Az elemek, amelyeket kedvencként jelölsz meg, itt jelennek meg."
   },
   "custom_links": {
-    "no_links": "Nincsenek Linkek",
-    "could_not_open_link": "Could not open this link"
+    "could_not_open_link": "Nem sikerült megnyitni ezt a hivatkozást",
+    "load_failed": "Nem sikerült betölteni az egyéni linkeket"
   },
   "player": {
     "live": "ÉLŐ",
@@ -746,7 +956,8 @@
       "speed": "Sebesség",
       "playback_options": "Lejátszási Beállítások",
       "show_technical_info": "Technikai Adatok Megjelenítése",
-      "hide_technical_info": "Technikai Adatok Elrejtése"
+      "hide_technical_info": "Technikai Adatok Elrejtése",
+      "subtitle_burned_in": "{{subtitle}} (beégetett)"
     },
     "technical_info": {
       "video": "Videó:",
@@ -757,6 +968,16 @@
       "buffer_seconds": "Puffer: {{seconds}}mp",
       "vo": "VO:",
       "dropped_frames": "Eldobva: {{count}} képkocka",
+      "transcode_progress": "Átkódolva: {{percent}}%",
+      "transcode_speed": "Átkódolási sebesség: {{fps}} fps",
+      "transcode_hardware": "Hardveres gyorsítás: {{type}}",
+      "play_method": "Lejátszási mód",
+      "container": "Konténer",
+      "video_codec": "Videokodek",
+      "audio_codec": "Hangkodek",
+      "stream_bitrate": "Bitráta",
+      "resolution": "Felbontás",
+      "transcode_reasons": "Átkódolás okai",
       "loading": "Betöltés..."
     },
     "mpv_player_title": "MPV lejátszó",
@@ -767,22 +988,37 @@
     "error": "Hiba",
     "failed_to_get_stream_url": "Nem sikerült lekérni a stream URL-t",
     "unsupported_item_type": "A Streamyfin nem tudja lejátszani az ilyen típusú elemeket",
+    "no_playable_source": "Ehhez az elemhez nincs lejátszható forrás",
     "an_error_occurred_while_playing_the_video": "Hiba történt a videó lejátszása közben. Ellenőrizd a naplókat a beállításokban.",
     "client_error": "Kliens Hiba",
     "could_not_create_stream_for_chromecast": "A Chromecast stream létrehozása sikertelen volt",
     "chromecast_playback_failed": "A Chromecast nem tudta lejátszani ezt a streamet",
+    "chromecast_playback_request_failed": "A Chromecast lejátszási kérése a Jellyfin szerveredhez sikertelen volt",
+    "chromecast_did_not_start": "A Chromecast nem indította el a lejátszást. Győződj meg róla, hogy eléri a Jellyfin-szerveredet.",
+    "remote_did_not_start": "A Chromecast nem kezdte el a lejátszást. Csatlakozz hozzá újra, vagy győződj meg róla, hogy eléri a Jellyfin szerveredet.",
+    "play_on": "Lejátszás itt: {{name}}",
+    "connecting_to": "Csatlakozás ehhez: {{name}}…",
+    "play_here": "Lejátszás ezen az eszközön",
+    "download_plays_here": "A letöltések ezen az eszközön játszódnak le",
     "message_from_server": "Üzenet a szervertől: {{message}}",
+    "untitled_message_from_server": "Üzenet a szervertől",
     "next_episode": "Következő Epizód",
+    "previous_episode": "Előző epizód",
+    "up_next": "Következő",
     "continue_watching": "Folytatás",
     "go_back": "Vissza",
     "downloaded_file_title": "Ez a fájl már le van töltve",
     "downloaded_file_message": "Szeretnéd a letöltött fájlt lejátszani?",
     "downloaded_file_yes": "Igen",
     "downloaded_file_no": "Nem",
+    "play_downloaded_file": "Letöltött fájl lejátszása",
+    "stream_file": "Fájl streamelése",
     "downloaded_file_cancel": "Mégse",
     "swipe_down_settings": "Húzd le a beállításokhoz",
     "ends_at": "Vége: {{time}}",
     "zoom_to_fill": "Nagyítás a kitöltéshez",
+    "picture_in_picture": "Kép a képben",
+    "playing_on_external_display": "Lejátszás a külső kijelzőn",
     "subtitle_sync": "Feliratszinkron",
     "audio_sync": "Hangszinkron",
     "volume_boost": "Hangerő-növelés",
@@ -805,7 +1041,7 @@
     "no_subtitle_provider": "A kiszolgálón nincs beállítva feliratszolgáltató",
     "subtitle_search_not_allowed": "A fiókodnak nincs jogosultsága feliratot keresni ezen a kiszolgálón",
     "no_subtitles_found": "Nem található felirat",
-    "now_playing": "Most lejátszva",
+    "now_playing": "Lejátszás alatt",
     "subtitle_apply_failed": "A felirat letöltődött, de nem sikerült alkalmazni",
     "add_opensubtitles_key_hint": "Add meg az OpenSubtitles API-kulcsot a beállításokban, hogy erről az eszközről is kereshess",
     "settings": "Beállítások",
@@ -837,21 +1073,26 @@
     "cast_and_crew": "Szereplők & Stáb",
     "series": "Sorozat",
     "seasons": "Évadok",
-    "season": "Évad",
+    "episode_number": "{{episode_number}}. epizód",
     "from_this_series": "Ebből a sorozatból",
     "more_from_this_season": "További részek ebből az évadból",
     "view_series": "Sorozat megtekintése",
     "view_season": "Évad megtekintése",
     "select_season": "Évad kiválasztása",
     "no_episodes_for_this_season": "Ehhez az évadhoz nincs epizód",
+    "episodes_load_failed": "Nem sikerült betölteni az epizódokat.",
+    "missing": "Hiányzik",
+    "not_yet_aired": "Még nem került adásba",
     "overview": "Áttekintés",
     "more_with": "További {{name}} Alkotások",
     "similar_items": "Hasonló Elemek",
     "no_similar_items_found": "Nincs Hasonló Elem",
+    "collections": "Gyűjtemények",
     "video": "Videó",
     "more_details": "További Részletek",
     "media_options": "Médiabeállítások",
     "quality": "Minőség",
+    "quality_auto": "Automatikus",
     "audio": "Hang",
     "subtitles": {
       "label": "Felirat",
@@ -861,10 +1102,48 @@
     "show_more": "Több Megjelenítése",
     "show_less": "Kevesebb Megjelenítése",
     "left": "van hátra",
-    "director": "Rendező",
     "cast": "Szereplők",
+    "credits": {
+      "Director_one": "Rendező",
+      "Director_other": "Rendezők",
+      "Writer_one": "Forgatókönyvíró",
+      "Writer_other": "Forgatókönyvírók",
+      "Creator_one": "Alkotó",
+      "Creator_other": "Alkotók",
+      "Author_one": "Szerző",
+      "Author_other": "Szerzők",
+      "Narrator_one": "Narrátor",
+      "Narrator_other": "Narrátorok"
+    },
+    "person_kind": {
+      "Actor": "Színész",
+      "Director": "Rendező",
+      "Composer": "Zeneszerző",
+      "Writer": "Forgatókönyvíró",
+      "GuestStar": "Vendégszereplő",
+      "Producer": "Producer",
+      "Conductor": "Karmester",
+      "Lyricist": "Szövegíró",
+      "Arranger": "Hangszerelő",
+      "Engineer": "Hangmérnök",
+      "Mixer": "Keverőmérnök",
+      "Remixer": "Remixelő",
+      "Creator": "Alkotó",
+      "Artist": "Előadó",
+      "AlbumArtist": "Albumelőadó",
+      "Author": "Szerző",
+      "Illustrator": "Illusztrátor",
+      "Penciller": "Rajzoló",
+      "Inker": "Tusoló",
+      "Colorist": "Színező",
+      "Letterer": "Betűző",
+      "CoverArtist": "Borítóművész",
+      "Editor": "Szerkesztő",
+      "Translator": "Fordító",
+      "Narrator": "Narrátor"
+    },
     "technical_details": "Technikai részletek",
-    "appeared_in": "Megjelent:",
+    "appeared_in": "Szerepelt ebben",
     "movies": "Filmek",
     "shows": "Sorozatok",
     "could_not_load_item": "Nem Sikerült Betölteni az Elemet",
@@ -909,6 +1188,14 @@
     }
   },
   "seerr": {
+    "awaited": {
+      "notify_me": "Értesíts, ha megérkezik",
+      "waiting": "Értesítést kapsz",
+      "stop_hint": "Leállítja a várakozást erre a címre",
+      "already_here": "Ez a cím már a szerveren van",
+      "too_many": "Már a lehető legtöbb címre vársz",
+      "failed": "Nem sikerült módosítani a címeket, amikre vársz"
+    },
     "cancel": "Mégse",
     "whats_wrong": "Mi a Probléma?",
     "issue_type": "Probléma Típusa",
@@ -952,6 +1239,7 @@
     "advanced": "Haladó",
     "request_as": "Kérés Más Felhasználóként",
     "tags": "Címkék",
+    "no_tags": "Nincsenek címkék",
     "quality_profile": "Minőségi Profil",
     "root_folder": "Gyökérmappa",
     "season_all": "Évad (Összes)",
@@ -960,7 +1248,7 @@
     "number_episodes_one": "{{count}} epizód",
     "number_episodes_other": "{{count}} epizód",
     "born": "Született",
-    "appearances": "Megjelenések",
+    "appearances": "Szereplések",
     "approve": "Jóváhagyás",
     "decline": "Elutasítás",
     "requested_by": "Kérte: {{user}}",
@@ -1031,8 +1319,52 @@
   "accessibility": {
     "play_button": "Lejátszás gomb",
     "play_hint": "Koppints a tartalom lejátszásához",
+    "cast_button": "Cast gomb",
+    "cast_connected": "Csatlakoztatva",
+    "cast_not_connected": "Nincs kapcsolat",
+    "playback_position": "Lejátszási pozíció",
     "toggle_orientation": "Képernyő tájolásának váltása",
     "toggle_orientation_hint": "Váltja a képernyő tájolását álló és fekvő nézet között"
+  },
+  "cast": {
+    "output": {
+      "title": "Lejátszás itt",
+      "this_phone": "Ez a telefon",
+      "this_tablet": "Ez a táblagép",
+      "this_iphone": "Ez az iPhone",
+      "this_ipad": "Ez az iPad",
+      "playing": "Lejátszás folyamatban",
+      "continue_here": "Folytatás itt",
+      "continue_here_failed": "Ezt a videót itt nem lehetett folytatni, ezért továbbra is a vevőn játszódik le.",
+      "continue_here_stopped": "Ez a videó leállt a vevőn, de itt nem lehetett folytatni.",
+      "switch_failed_going_back": "Nem sikerült átváltani arra a tévére, ezért a lejátszás visszatér ide: {{name}}.",
+      "receiver_failed_title": "A lejátszás leállt itt: {{name}}",
+      "receiver_failed": "Ott nem sikerült lejátszani: {{title}}.",
+      "receiver_failed_play_here": "Itt folytathatod onnan, ahol leállt.",
+      "cast_caption": "Chromecast",
+      "searching": "Eszközök keresése",
+      "no_devices": "Nem található eszköz",
+      "play_services_missing": "Az átküldéshez Google Play-szolgáltatások szükségesek",
+      "play_services_update": "Az átküldéshez frissíteni kell a Google Play-szolgáltatásokat",
+      "play_services_action": "Beszerzés",
+      "connecting": "Csatlakozás",
+      "connected": "Chromecast, csatlakoztatva",
+      "reconnecting": "Újracsatlakozás",
+      "change": "Módosítás",
+      "mute": "Némítás",
+      "unmute": "Némítás feloldása",
+      "volume": "Hangerő",
+      "remote": "Távirányító",
+      "remote_player_busy": "A távirányító nem nyitható meg, amíg másik lejátszó van megnyitva.",
+      "remote_nothing_playing": "Itt semmi sem játszódik le: {{name}}.",
+      "disconnect": "Leválasztás",
+      "device_gone": "Ez az eszköz már nincs a hálózaton",
+      "receiver_unavailable": "A Streamyfin vevő nem tudott elindulni ezen az eszközön",
+      "network": "Megszakadt a kapcsolat ezzel az eszközzel",
+      "failed": "A csatlakozás nem sikerült",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Videóknál csak hang. A képhez használd a Képernyő tükrözése funkciót."
+    }
   },
   "not_found": {
     "title": "Ez a képernyő nem létezik.",
@@ -1044,15 +1376,20 @@
     "library": "Könyvtár",
     "custom_links": "Egyéni Linkek",
     "favorites": "Kedvencek",
-    "settings": "Beállítások"
+    "settings": "Beállítások",
+    "more": "Több"
+  },
+  "more": {
+    "your_media": "Saját média"
   },
   "music": {
     "title": "Zene",
-    "no_track_playing": "Nincs lejátszott szám",
+    "no_track_playing": "Nincs lejátszás",
     "queue_empty": "A várólista üres",
     "playing_from_queue": "Lejátszás a várólistáról",
     "up_next": "Következő",
-    "now_playing": "Most lejátszva",
+    "next_track": "Következő szám",
+    "now_playing": "Lejátszás alatt",
     "missing_library_id": "Hiányzik a zenei könyvtár azonosítója.",
     "tabs": {
       "suggestions": "Ajánlott",
@@ -1066,6 +1403,7 @@
     "frequently_played": "Gyakran hallgatott",
     "top_tracks": "Legnépszerűbb számok",
     "play": "Lejátszás",
+    "pause": "Szünet",
     "shuffle": "Véletlenszerű",
     "play_top_tracks": "Legnépszerűbb számok lejátszása",
     "no_suggestions": "Nincs ajánlás",
@@ -1107,6 +1445,7 @@
       "failed_to_remove": "Nem sikerült eltávolítani a lejátszási listáról",
       "failed_to_create": "Nem sikerült létrehozni a lejátszási listát",
       "delete_playlist": "Lejátszási lista törlése",
+      "playlist_options": "Lejátszási lista beállításai",
       "delete_confirm": "Biztosan törlöd a(z) „{{name}}” listát? A művelet nem vonható vissza.",
       "deleted": "Lejátszási lista törölve",
       "failed_to_delete": "Nem sikerült törölni a lejátszási listát"
@@ -1115,6 +1454,105 @@
       "title": "Rendezés",
       "alphabetical": "Ábécésorrend",
       "date_created": "Létrehozás dátuma"
+    }
+  },
+  "audiobooks": {
+    "title": "Hangoskönyvek",
+    "tabs": {
+      "listen_now": "Hallgatás",
+      "books": "Könyvek",
+      "authors": "Szerzők"
+    },
+    "continue_listening": "Hallgatás folytatása",
+    "recently_added": "Legutóbb hozzáadva",
+    "downloaded": "Letöltve",
+    "no_books": "Nincs hangoskönyv ebben a könyvtárban",
+    "no_downloaded_books": "Nincs letöltött hangoskönyv. Tölts le egy könyvet, hogy offline is hallgathasd.",
+    "no_authors": "Nem található szerző. A szerzők a fájlok „albumelőadó” címkéjéből származnak.",
+    "failed_to_load_library": "Nem sikerült betölteni a könyvtárat",
+    "failed_to_load": "Nem sikerült betölteni ezt a könyvet",
+    "not_downloaded": "Ez a könyv nincs letöltve",
+    "book_not_found": "A könyv nem található",
+    "search_placeholder": "Cím, szerző vagy felolvasó keresése",
+    "sort": {
+      "title": "Rendezés",
+      "by_title": "Cím",
+      "by_author": "Szerző",
+      "by_added": "Legutóbb hozzáadva",
+      "by_listened": "Legutóbb hallgatva"
+    },
+    "filter": {
+      "title": "Megjelenítés",
+      "all": "Minden könyv",
+      "unstarted": "El nem kezdett",
+      "started": "Folyamatban",
+      "finished": "Befejezett"
+    },
+    "book_count": "{{count}} könyv",
+    "book_count_one": "{{count}} könyv",
+    "book_count_other": "{{count}} könyv",
+    "chapter_count": "{{count}} fejezet",
+    "chapter_count_one": "{{count}} fejezet",
+    "chapter_count_other": "{{count}} fejezet",
+    "chapter_of": "{{current}} / {{total}}",
+    "length_hours": "{{hours}} ó {{minutes}} p",
+    "length_minutes": "{{minutes}} p",
+    "time_left_hours": "{{hours}} ó {{minutes}} p van hátra",
+    "time_left_minutes": "{{minutes}} p van hátra",
+    "book_left_percent": "{{left}} · {{percent}}%",
+    "read_by": "Felolvassa: {{names}}",
+    "play": "Lejátszás",
+    "pause": "Szünet",
+    "resume": "Folytatás",
+    "listen_again": "Újrahallgatás",
+    "play_from_start": "Lejátszás az elejétől",
+    "finished": "Befejezve",
+    "mark_finished": "Megjelölés befejezettként",
+    "mark_unfinished": "Megjelölés befejezetlenként",
+    "download": "Letöltés",
+    "cancel_download": "Letöltés megszakítása",
+    "delete_download": "Letöltés törlése",
+    "download_unavailable": "Néhány rész csak átkódolással streamelhető, ezért nem lett letöltve",
+    "go_to_author": "Ugrás a szerzőhöz",
+    "more": "Több",
+    "less": "Kevesebb",
+    "now_playing": "Lejátszás alatt",
+    "nothing_playing": "Nincs lejátszás",
+    "up_next": "Következő",
+    "queue_empty": "Nincs könyv a várólistán. Adj hozzá egyet a könyv menüjéből.",
+    "previous_chapter": "Előző fejezet",
+    "next_chapter": "Következő fejezet",
+    "skip_back_seconds": "Vissza {{seconds}} másodpercet",
+    "skip_forward_seconds": "Előre {{seconds}} másodpercet",
+    "output": "Kimenet",
+    "bookmark": "Könyvjelző",
+    "bookmarks": "Könyvjelzők",
+    "add_bookmark": "Könyvjelző hozzáadása itt",
+    "bookmark_added": "Könyvjelző hozzáadva itt: {{time}}",
+    "no_bookmarks": "Még nincsenek könyvjelzők",
+    "sleep": {
+      "title": "Elalvás",
+      "off": "Ki",
+      "minutes": "{{count}} perc",
+      "minutes_one": "{{count}} perc",
+      "minutes_other": "{{count}} perc",
+      "end_of_chapter": "Fejezet vége",
+      "chapter_short": "Fejezet"
+    },
+    "settings": {
+      "playback_title": "Lejátszás",
+      "playback_description": "Az ugrógombok azt is meghatározzák, mennyit ugrik a zárolási képernyő és a fejhallgató.",
+      "skip_back": "Ugrás vissza",
+      "skip_forward": "Ugrás előre",
+      "auto_rewind": "Visszatekerés folytatáskor",
+      "auto_rewind_hint": "Szünet után néhány másodpercet visszaugrik, hosszabb szünet után többet.",
+      "storage_title": "Letöltések és gyorsítótár",
+      "storage_description": "A több fájlból álló könyvek következő része előre letöltődik a zenével közös hanggyorsítótárba.",
+      "cache_next_part": "Következő rész előretöltése",
+      "delete_downloads": "Letöltött hangoskönyvek törlése",
+      "delete_downloads_confirm": "Törlöd az összes letöltött hangoskönyvet erről az eszközről?",
+      "downloads_deleted": "Letöltött hangoskönyvek törölve",
+      "delete_downloads_failed": "Néhány letöltött hangoskönyvet nem sikerült törölni"
     }
   },
   "watchlists": {
@@ -1135,20 +1573,31 @@
     "is_public_label": "Nyilvános megtekintési lista",
     "is_public_description": "Mások is megtekinthessék ezt a listát",
     "allowed_type_label": "Tartalomtípus",
+    "all_types": "Minden típus",
+    "movies_only": "Csak filmek",
+    "series_only": "Csak sorozatok",
+    "episodes_only": "Csak epizódok",
     "sort_order_label": "Alapértelmezett sorrend",
+    "sort_custom": "Egyéni sorrend",
+    "sort_name": "Név",
+    "sort_date_added": "Hozzáadás dátuma",
+    "sort_release_date": "Megjelenés dátuma",
     "empty_title": "Nincsenek megtekintési listák",
-    "empty_description": "Hozz létre egy figyelőlistát, hogy csoportosítsd, amit meg szeretnél nézni",
+    "empty_description": "Hozz létre egy megtekintési listát, hogy csoportosítsd, amit meg szeretnél nézni",
     "empty_watchlist": "Ez a megtekintési lista üres",
     "empty_watchlist_hint": "Adj hozzá elemeket a könyvtáradból ehhez a listához",
     "not_configured_title": "A Streamystats nincs beállítva",
     "not_configured_description": "A megtekintési listák használatához állítsd be a Streamystatsot a beállításokban",
     "go_to_settings": "Ugrás a beállításokhoz",
+    "load_failed_title": "Nem sikerült betölteni a megtekintési listáidat",
+    "load_failed_description": "A Streamystats szerver nem érhető el, vagy hibát adott vissza. Próbáld újra.",
     "add_to_watchlist": "Hozzáadás a megtekintési listához",
     "remove_from_watchlist": "Eltávolítás a megtekintési listáról",
     "select_watchlist": "Megtekintési lista kiválasztása",
     "create_new": "Új megtekintési lista létrehozása",
-    "item": "elem",
-    "items": "elem",
+    "item_count_one": "{{count}} elem",
+    "item_count_other": "{{count}} elem",
+    "item_count": "{{count}} elem",
     "public": "Nyilvános",
     "private": "Privát",
     "you": "Te",
@@ -1160,7 +1609,21 @@
     "remove_item_message": "Eltávolítod a(z) „{{name}}” elemet erről a listáról?",
     "loading": "Megtekintési listák betöltése...",
     "no_compatible_watchlists": "Nincs megfelelő lista",
-    "create_one_first": "Hozz létre egy listát, amely elfogadja ezt a tartalomtípust"
+    "create_one_first": "Hozz létre egy listát, amely elfogadja ezt a tartalomtípust",
+    "toasts": {
+      "created": "Megtekintési lista létrehozva",
+      "updated": "Megtekintési lista frissítve",
+      "deleted": "Megtekintési lista törölve",
+      "added_to": "Hozzáadva ehhez: {{name}}",
+      "added": "Hozzáadva a megtekintési listához",
+      "removed_from": "Eltávolítva innen: {{name}}",
+      "removed": "Eltávolítva a megtekintési listáról",
+      "create_failed": "Nem sikerült létrehozni a megtekintési listát",
+      "update_failed": "Nem sikerült menteni a megtekintési listát",
+      "delete_failed": "Nem sikerült törölni a megtekintési listát",
+      "add_failed": "Nem sikerült hozzáadni a megtekintési listához",
+      "remove_failed": "Nem sikerült eltávolítani a megtekintési listáról"
+    }
   },
   "playback_speed": {
     "title": "Lejátszási sebesség",
@@ -1185,10 +1648,10 @@
     "pairing_tv_connecting": "A tévé csatlakozik a fiókodhoz",
     "error_title": "Az engedélyezés sikertelen",
     "error_invalid_qr": "Érvénytelen QR-kód. Olvasd be a tévén megjelenő párosítási kódot.",
-    "error_old_tv": "This TV runs an older version of Streamyfin. Update it, then try again.",
-    "error_code_not_waiting": "This code is not waiting on {{server}}. Check that the TV uses the same server as this phone, then start Quick Connect again on the TV.",
-    "error_quick_connect_disabled": "Quick Connect is turned off on {{server}}. An administrator can turn it on in the server's dashboard.",
-    "error_other_server": "This TV is connecting to another server, {{server}}. Sign in to that server in this app, then scan again.",
+    "error_old_tv": "Ezen a tévén a Streamyfin egy régebbi verziója fut. Frissítsd, majd próbáld újra.",
+    "error_code_not_waiting": "Ez a kód nem vár a(z) {{server}} szerveren. Ellenőrizd, hogy a tévé ugyanazt a szervert használja-e, mint ez a telefon, majd indítsd újra a Gyorscsatlakozást a tévén.",
+    "error_quick_connect_disabled": "A Gyorscsatlakozás ki van kapcsolva a(z) {{server}} szerveren. Egy adminisztrátor bekapcsolhatja a szerver vezérlőpultján.",
+    "error_other_server": "Ez a tévé egy másik szerverhez csatlakozik: {{server}}. Jelentkezz be erre a szerverre ebben az alkalmazásban, majd szkenneld be újra.",
     "error_generic": "Valami hiba történt. Próbáld újra.",
     "error_permission_denied": "A QR-kódok beolvasásához kamerahozzáférés szükséges.",
     "login_as": "Bejelentkezés {{username}} néven?",
@@ -1198,11 +1661,11 @@
   "pairing": {
     "pair_with_phone": "Párosítás telefonnal",
     "pair_with_phone_title": "Bejelentkezés a tévén",
-    "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
-    "code_expired": "This code has expired.",
-    "get_new_code": "Get a new code",
-    "scan_with_app": "Scan the QR code with the Streamyfin app on your phone.",
-    "account_that_approves": "The account that approves the code",
+    "scan_quick_connect": "Szkenneld be a QR-kódot a Streamyfin alkalmazással vagy a telefonod kamerájával.",
+    "code_expired": "Ez a kód lejárt.",
+    "get_new_code": "Új kód kérése",
+    "scan_with_app": "Szkenneld be a QR-kódot a telefonodon lévő Streamyfin alkalmazással.",
+    "account_that_approves": "A kódot jóváhagyó fiók",
     "logging_in": "Bejelentkezés...",
     "logging_in_description": "Csatlakozás a kiszolgálódhoz"
   },
@@ -1234,5 +1697,82 @@
     "header_count_one": "{{count}} fejléc",
     "header_count_other": "{{count}} fejléc",
     "header_count": "{{count}} fejléc"
+  },
+  "syncplay": {
+    "pause": "Szünet",
+    "play": "Lejátszás",
+    "online_video_only": "A SyncPlay csak online videókat támogat. Lépj ki a csoportból letöltött videók nézéséhez vagy Casthoz.",
+    "title": "SyncPlay",
+    "watch": "Nézés",
+    "new_group": "Új csoport",
+    "new_group_queues": "Sorba állítja: {{title}} · {{count}} videó",
+    "new_group_queues_one": "Sorba állítja: {{title}}",
+    "new_group_queues_other": "Sorba állítja: {{title}} · {{count}} videó",
+    "groups_on_server": "Csoportok ezen a szerveren",
+    "join": "Csatlakozás",
+    "play_for_everyone": "Lejátszás mindenkinek",
+    "stop_for_everyone": "Leállítás mindenkinek",
+    "back_to_group": "Vissza ide: {{name}}",
+    "how_to_play": "Csoportban bármelyik videónál a Lejátszás gomb mindenkinek elindítja azt.",
+    "play_next": "Lejátszás következőként",
+    "add_to_queue": "Hozzáadás a sorhoz",
+    "added_to_queue": "Hozzáadva a csoport sorához",
+    "default_group_name": "{{name}} csoportja",
+    "switch_group": "Váltás másik csoportra",
+    "ignore_wait_setting_hint": "Az általad választott csoportok anélkül indulnak és folytatódnak, hogy erre az eszközre várnának. Minden csatlakozáskor érvényes; a lejátszóban továbbra is módosíthatod.",
+    "description": "Nézz szinkronban barátokkal, akik ugyanazon a szerveren használják a Jellyfint.",
+    "current_group": "Csoportod",
+    "available_groups": "Elérhető csoportok",
+    "leave": "Csoport elhagyása",
+    "refresh": "Frissítés",
+    "retry": "Újra",
+    "no_groups": "Még nincs más csoport. Hozz létre egy csoportot, és hívd meg a barátaidat.",
+    "no_participants": "Résztvevőkre vár",
+    "unavailable": "A SyncPlay nem érhető el ennél a fióknál. Kérd meg a szerver adminisztrátorát, hogy engedélyezze.",
+    "disconnected": "A SyncPlay használatához csatlakozz a szerveredhez. A csoportok a kapcsolat helyreállása után lesznek elérhetők.",
+    "reconnecting": "Újracsatlakozás…",
+    "error": "A SyncPlay nem tudta teljesíteni a kérést",
+    "states": {
+      "Idle": "Nézésre kész",
+      "Waiting": "Mindenkire vár",
+      "Paused": "Szüneteltetve",
+      "Playing": "Lejátszás folyamatban"
+    },
+    "errors": {
+      "disconnected": "Megszakadt a kapcsolat a szerverrel. Csatlakozz újra a közös nézés folytatásához.",
+      "request_failed": "A kérés sikertelen. Próbáld újra.",
+      "create_denied": "Ennek a fióknak nincs jogosultsága SyncPlay-csoportok létrehozására.",
+      "join_denied": "Ennek a fióknak nincs jogosultsága ehhez a csoporthoz csatlakozni.",
+      "group_missing": "Ez a csoport már nem érhető el. Frissítsd a csoportlistát.",
+      "library_denied": "Ennek a fióknak nincs hozzáférése a csoport által választott videóhoz.",
+      "disabled": "A SyncPlay le van tiltva ennél a fióknál.",
+      "playback_failed": "A csoport videóját nem sikerült lejátszani. Válassz másik videót, vagy próbáld újra.",
+      "invalid_name": "Adj meg egy csoportnevet.",
+      "timeout": "A szerver nem válaszolt időben. Próbáld újra."
+    },
+    "queue": "Közös sor",
+    "playback_options": "Lejátszási beállítások",
+    "repeat": "Ismétlés",
+    "repeat_modes": {
+      "RepeatNone": "Ki",
+      "RepeatAll": "Összes videó",
+      "RepeatOne": "Egy videó"
+    },
+    "shuffle": "Véletlenszerű",
+    "ignore_wait": "Ne várjon erre az eszközre",
+    "ignore_wait_hint": "A csoport anélkül indulhat vagy folytatódhat, hogy megvárná, amíg ez az eszköz kész. Ez a beállítás csak az aktuális munkamenetre vonatkozik.",
+    "on": "Be",
+    "off": "Ki",
+    "empty_queue": "A sor üres. Adj hozzá egy videót lent, vagy játssz le egyet a könyvtáradból.",
+    "unavailable_video": "A videó nem érhető el",
+    "now_playing": "Aktuális videó",
+    "move_up": "Mozgatás fel",
+    "move_down": "Mozgatás le",
+    "remove": "Eltávolítás",
+    "clear_upcoming": "Csak az aktuális videó megtartása",
+    "clear_all": "Sor ürítése és leállítás",
+    "play_now": "Lejátszás most",
+    "refresh_group": "Csoport frissítése",
+    "close": "Bezárás"
   }
 }

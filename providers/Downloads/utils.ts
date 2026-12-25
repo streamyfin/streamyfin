@@ -2,7 +2,7 @@ import type {
   BaseItemDto,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { escapeRegExp } from "lodash";
+import escapeRegExp from "lodash/escapeRegExp";
 import {
   DOWNLOAD_SUBTITLE_INFIX,
   DOWNLOAD_TRICKPLAY_DIR_SUFFIX,
@@ -17,6 +17,10 @@ import {
  * Real ids, codecs and indexes only use these characters, so the name of a download that is
  * already on disk does not change.
  */
+/** The id of an item's download toasts: a failure takes the place of the toast that said it started. */
+export const getDownloadToastId = (itemId: string): string =>
+  `download-${itemId}`;
+
 export function safeNamePart(value: unknown): string {
   return String(value).replace(/[^A-Za-z0-9_-]/g, "_");
 }
@@ -30,47 +34,41 @@ export function isPlainFileName(name: string | undefined): name is string {
 }
 
 /**
- * Generate a safe filename from item metadata: always a plain file name with no dot in it,
- * whatever the server put in the item.
+ * Name, in Documents, of a new download's video. Unique, unlike the title an older version named
+ * it after: two downloads made then can be on one file.
  */
-export function generateFilename(item: BaseItemDto): string {
-  if (item.Type === "Episode") {
-    const season = String(item.ParentIndexNumber || 0).padStart(2, "0");
-    const episode = String(item.IndexNumber || 0).padStart(2, "0");
-    const seriesName = String(item.SeriesName || "Unknown")
-      .replace(/[^a-z0-9]/gi, "_")
-      .toLowerCase();
-    return safeNamePart(`${seriesName}_s${season}e${episode}`);
-  }
+export function mediaFileName(
+  itemId: string,
+  mediaSourceId: string,
+  extension: string,
+): string {
+  return [itemId, mediaSourceId, extension].map(safeNamePart).join(".");
+}
 
-  if (item.Type === "Movie") {
-    const movieName = String(item.Name || "Unknown")
-      .replace(/[^a-z0-9]/gi, "_")
-      .toLowerCase();
-    const year = item.ProductionYear || "";
-    return safeNamePart(`${movieName}_${year}`);
-  }
-
-  return safeNamePart(item.Id);
+/**
+ * What the files that go with a video are named after. It comes from the video's name, which the
+ * download's record keeps, so the files of an older download are found under the names they have.
+ */
+function videoFileStem(videoFileName: string): string {
+  return videoFileName.replace(/\.[^.]*$/, "");
 }
 
 /** Name, in Documents, of the local copy of an external subtitle stream. */
 export function subtitleFileName(
-  item: BaseItemDto,
+  videoFileName: string,
   stream: MediaStream,
 ): string {
   const extension = safeNamePart(stream.Codec || "srt");
-  return `${generateFilename(item)}${DOWNLOAD_SUBTITLE_INFIX}${safeNamePart(stream.Index)}.${extension}`;
+  return `${videoFileStem(videoFileName)}${DOWNLOAD_SUBTITLE_INFIX}${safeNamePart(stream.Index)}.${extension}`;
 }
 
-/** Name, in Documents, of the folder holding an item's trickplay sheets. */
-export function trickplayDirName(item: BaseItemDto): string {
-  return `${generateFilename(item)}${DOWNLOAD_TRICKPLAY_DIR_SUFFIX}`;
+/** Name, in Documents, of the folder holding a download's trickplay sheets. */
+export function trickplayDirName(videoFileName: string): string {
+  return `${videoFileStem(videoFileName)}${DOWNLOAD_TRICKPLAY_DIR_SUFFIX}`;
 }
 
 /**
- * Name, in the Live Activity directory, of the poster staged for an item's download. Unlike the
- * names above it is built from the item id for every item type.
+ * Name, in the Live Activity directory, of the poster staged for an item's download.
  */
 export function liveActivityPosterFileName(item: BaseItemDto): string {
   return `${safeNamePart(item.Id)}.jpg`;

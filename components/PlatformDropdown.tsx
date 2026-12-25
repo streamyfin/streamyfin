@@ -1,9 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
-import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
-import React, { useEffect } from "react";
+import { type Atom, atom, useAtomValue, useSetAtom } from "jotai";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  type AccessibilityRole,
+  Platform,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
+import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 
@@ -11,10 +18,14 @@ import { useGlobalModal } from "@/providers/GlobalModalProvider";
 // A static top-level import evaluates requireNativeModule('ExpoUI') at module
 // load and crashes the entire route tree on tvOS (expo-router requires every
 // route file). Load it lazily and only off-TV; TV never renders these.
-const { Button, Host, Menu } = Platform.isTV
+const { Button, Host } = Platform.isTV
   ? ({} as typeof import("@expo/ui/swift-ui"))
   : require("@expo/ui/swift-ui");
-const { disabled } = Platform.isTV
+const {
+  accessibilityLabel: menuAccessibilityLabel,
+  accessibilityValue: menuAccessibilityValue,
+  disabled,
+} = Platform.isTV
   ? ({} as typeof import("@expo/ui/swift-ui/modifiers"))
   : require("@expo/ui/swift-ui/modifiers");
 
@@ -53,6 +64,13 @@ export type OptionGroup = {
 
 interface PlatformDropdownProps {
   trigger?: React.ReactNode;
+  /**
+   * iOS: a SwiftUI view from @expo/ui to label the menu with, in place of the
+   * trigger. A React Native trigger inside the Menu is hosted in a view whose
+   * frame both layout engines set; a SwiftUI label has nothing to host. The
+   * trigger still sizes the dropdown, unseen.
+   */
+  nativeLabel?: React.ReactNode;
   title?: string;
   groups: OptionGroup[];
   disabled?: boolean;
@@ -66,6 +84,15 @@ interface PlatformDropdownProps {
     enableDynamicSizing?: boolean;
     enablePanDownToClose?: boolean;
   };
+  /**
+   * What screen readers call the control, and what it is set to. On iOS the
+   * trigger's text never reaches VoiceOver through the SwiftUI Menu, which
+   * announces a bare pop-up button without them.
+   */
+  accessibilityLabel?: string;
+  accessibilityValue?: string;
+  /** Android: what the trigger is to screen readers. iOS's Menu names itself. */
+  accessibilityRole?: AccessibilityRole;
 }
 
 const ToggleSwitch: React.FC<{ value: boolean }> = ({ value }) => (
@@ -143,12 +170,11 @@ const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
 
 const BottomSheetContent: React.FC<{
   title?: string;
-  groups: OptionGroup[];
+  groupsAtom: Atom<OptionGroup[]>;
   onOptionSelect?: (value?: any) => void;
   onClose?: () => void;
-}> = ({ title, groups, onOptionSelect, onClose }) => {
-  const insets = useSafeAreaInsets();
-
+}> = ({ title, groupsAtom, onOptionSelect, onClose }) => {
+  const groups = useAtomValue(groupsAtom);
   // Wrap the groups to call onOptionSelect when an option is pressed
   const wrappedGroups = groups.map((group) => ({
     ...group,
@@ -186,23 +212,18 @@ const BottomSheetContent: React.FC<{
   }));
 
   return (
-    <BottomSheetScrollView
-      className='px-4 pb-8 pt-2'
-      style={{
-        paddingLeft: Math.max(16, insets.left),
-        paddingRight: Math.max(16, insets.right),
-      }}
-    >
+    <SheetScrollView>
       {title && <Text className='font-bold text-2xl mb-6'>{title}</Text>}
       {wrappedGroups.map((group, index) => (
         <OptionGroupComponent key={index} group={group} />
       ))}
-    </BottomSheetScrollView>
+    </SheetScrollView>
   );
 };
 
 const PlatformDropdownComponent = ({
   trigger,
+  nativeLabel,
   title,
   groups,
   disabled: isDisabled,
@@ -211,9 +232,20 @@ const PlatformDropdownComponent = ({
   onOptionSelect,
   expoUIConfig,
   bottomSheetConfig,
+  accessibilityLabel,
+  accessibilityValue,
+  accessibilityRole,
 }: PlatformDropdownProps) => {
   const { t } = useTranslation();
   const { showModal, hideModal, isVisible } = useGlobalModal();
+
+  // Android's sheet keeps the element it was opened with, and stays open after
+  // a toggle: it reads the options from here, as the last render gave them.
+  const [groupsAtom] = useState(() => atom(groups));
+  const publishGroups = useSetAtom(groupsAtom);
+  useLayoutEffect(() => {
+    publishGroups(groups);
+  }, [groups, publishGroups]);
 
   // Handle controlled open state for Android
   useEffect(() => {
@@ -221,7 +253,7 @@ const PlatformDropdownComponent = ({
       showModal(
         <BottomSheetContent
           title={title}
-          groups={groups}
+          groupsAtom={groupsAtom}
           onOptionSelect={onOptionSelect}
           onClose={() => {
             hideModal();
@@ -246,6 +278,17 @@ const PlatformDropdownComponent = ({
   }, [isVisible, controlledOpen, controlledOnOpenChange]);
 
   if (Platform.OS === "ios" && !Platform.isTV) {
+    const menuModifiers = [
+      ...(accessibilityLabel !== undefined
+        ? [
+            menuAccessibilityLabel(accessibilityLabel),
+            menuAccessibilityValue(accessibilityValue ?? ""),
+          ]
+        : []),
+      // pointerEvents='none' on the wrapper stops the touch, but SwiftUI still
+      // shows the menu as enabled; the modifier dims it.
+      ...(isDisabled ? [disabled(true)] : []),
+    ];
     // @expo/ui's <Host> can't size to content, so an in-flow invisible copy of
     // the trigger sizes the wrapper while the Host overlays the real Menu.
     return (
@@ -257,10 +300,14 @@ const PlatformDropdownComponent = ({
           style={[StyleSheet.absoluteFill, expoUIConfig?.hostStyle as any]}
           // SwiftUI would otherwise keep the Menu clear of the keyboard, and
           // in a Host this small that leaves it nothing to be tapped on: a
-          // dropdown next to a focused input drew and never opened.
-          ignoreSafeArea='keyboard'
+          // dropdown next to a focused input drew and never opened. Under a
+          // bar it was pushed down the same way, off its trigger's place.
+          ignoreSafeArea='all'
         >
-          <Menu label={trigger}>
+          <FixedOrderMenu
+            label={nativeLabel ?? trigger}
+            modifiers={menuModifiers.length > 0 ? menuModifiers : undefined}
+          >
             {groups.flatMap((group, groupIndex) => {
               // Check if this group has radio options
               const radioOptions = group.options.filter(
@@ -291,7 +338,10 @@ const PlatformDropdownComponent = ({
                     ? `${group.title}: ${selectedOption.label}`
                     : group.title;
                   items.push(
-                    <Menu key={`submenu-${groupIndex}`} label={displayTitle}>
+                    <FixedOrderMenu
+                      key={`submenu-${groupIndex}`}
+                      label={displayTitle}
+                    >
                       {radioOptions.map((option, optionIndex) => (
                         <Button
                           key={`radio-${groupIndex}-${optionIndex}`}
@@ -308,7 +358,7 @@ const PlatformDropdownComponent = ({
                           }}
                         />
                       ))}
-                    </Menu>,
+                    </FixedOrderMenu>,
                   );
                 } else {
                   // Render radio options as direct buttons
@@ -367,7 +417,7 @@ const PlatformDropdownComponent = ({
 
               return items;
             })}
-          </Menu>
+          </FixedOrderMenu>
         </Host>
       </View>
     );
@@ -378,7 +428,7 @@ const PlatformDropdownComponent = ({
     showModal(
       <BottomSheetContent
         title={title}
-        groups={groups}
+        groupsAtom={groupsAtom}
         onOptionSelect={onOptionSelect}
         onClose={hideModal}
       />,
@@ -395,6 +445,14 @@ const PlatformDropdownComponent = ({
       onPress={handlePress}
       activeOpacity={0.7}
       disabled={isDisabled}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}
+      // Always an object once named: Android drops the whole description, label included, when it turns undefined.
+      accessibilityValue={
+        accessibilityLabel === undefined
+          ? undefined
+          : { text: accessibilityValue ?? "" }
+      }
     >
       {trigger || <Text className='text-white'>{t("common.open_menu")}</Text>}
     </TouchableOpacity>
@@ -411,7 +469,11 @@ export const PlatformDropdown = React.memo(
       prevProps.open === nextProps.open &&
       prevProps.disabled === nextProps.disabled &&
       prevProps.groups === nextProps.groups && // Reference equality (works because we memoize groups in caller)
-      prevProps.trigger === nextProps.trigger // Reference equality
+      prevProps.trigger === nextProps.trigger && // Reference equality
+      prevProps.accessibilityLabel === nextProps.accessibilityLabel &&
+      prevProps.accessibilityValue === nextProps.accessibilityValue &&
+      prevProps.accessibilityRole === nextProps.accessibilityRole &&
+      prevProps.nativeLabel === nextProps.nativeLabel
     );
   },
 );

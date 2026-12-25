@@ -1,28 +1,18 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
-import { setJellyfinHeaders } from "@/test-utils/customHeaders";
+import { PixelRatio } from "react-native";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // The Live Activity only exists on the iPhone and the iPad.
 stubReactNative({ OS: "ios", isTV: false });
-jest.mock("@/utils/customHeaders", () =>
-  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
-);
-// No proxy headers in these specs.
-beforeEach(() => setJellyfinHeaders());
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     // The native side hands back a plain path, not a file:// URI.
     getLiveActivityDirectory: () => "/app-group/LiveActivity",
   },
 }));
-
-jest.mock(
-  "expo-file-system",
-  () => jest.requireActual("@/test-utils/fileSystem").fileSystemModule,
-);
 
 // liveActivity.ts reads Platform when it loads, so it is required after the stub above.
 const { buildDownloadActivityMetadata } =
@@ -38,7 +28,39 @@ beforeEach(() => {
   fakeFiles.clear();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe("the poster staged for the download Live Activity", () => {
+  // iOS draws a grey box in place of an image taller than this. Its log gives the limit in pixels:
+  // 384 on a 2x screen, 576 on a 3x one.
+  const IOS_MAX_IMAGE_HEIGHT_POINTS = 192;
+  // PosterView on the lock screen, in DownloadActivityWidget.swift.
+  const DRAWN_HEIGHT_POINTS = 90;
+
+  test.each([2, 3])(
+    "is sharp and no taller than iOS accepts on a %dx screen",
+    async (scale) => {
+      jest
+        .spyOn(PixelRatio, "getPixelSizeForLayoutSize")
+        .mockImplementation((size) => Math.round(size * scale));
+
+      await stage({
+        Id: "movie-1",
+        Type: "Movie",
+        ImageTags: { Primary: "tag-1" },
+      });
+
+      // Bound by its height alone, so a poster of any shape stays under the limit.
+      const { searchParams } = new URL(fakeFiles.downloads()[0].url);
+      expect(searchParams.has("fillWidth")).toBe(false);
+      const height = Number(searchParams.get("fillHeight"));
+      expect(height).toBeGreaterThanOrEqual(DRAWN_HEIGHT_POINTS * scale);
+      expect(height).toBeLessThanOrEqual(IOS_MAX_IMAGE_HEIGHT_POINTS * scale);
+    },
+  );
+
   // The widget extension loads the poster by the name it is handed, so a real id has to give
   // the name it always gave.
   test.each([
@@ -54,7 +76,7 @@ describe("the poster staged for the download Live Activity", () => {
 
     expect(fakeFiles.downloads()).toEqual([
       {
-        url: `https://jellyfin.example.com/Items/${id}/Images/Primary?quality=90&tag=tag-1&width=300`,
+        url: `https://jellyfin.example.com/Items/${id}/Images/Primary?fillHeight=300&quality=90&tag=tag-1`,
         destination: `file:///app-group/LiveActivity/${id}.jpg`,
       },
     ]);
@@ -98,4 +120,45 @@ describe("the poster staged for the download Live Activity", () => {
       expect(metadata?.posterFileName).toBe(name);
     },
   );
+});
+
+describe("the subtitle of the download Live Activity", () => {
+  const episode: BaseItemDto = {
+    Id: "episode-1",
+    Type: "Episode",
+    Name: "Pilot",
+    SeriesName: "Lost",
+  };
+
+  // An episode of a "Season Unknown" read "S??E1100", and a special "S??E01".
+  test.each([
+    ["both numbers", 1, 5, "S01E05 · Pilot"],
+    ["no season", undefined, 1100, "E1100 · Pilot"],
+    ["a null season", null, 1100, "E1100 · Pilot"],
+    ["a special", 0, 1, "S00E01 · Pilot"],
+    ["an episode 0", 1, 0, "S01E00 · Pilot"],
+    ["no number", 1, undefined, "Pilot"],
+    ["a null number", 1, null, "Pilot"],
+  ])(
+    "names an episode with %s",
+    async (_label, ParentIndexNumber, IndexNumber, subtitle) => {
+      const metadata = await stage({
+        ...episode,
+        ParentIndexNumber,
+        IndexNumber,
+      });
+
+      expect(metadata).toMatchObject({ title: "Lost", subtitle });
+    },
+  );
+
+  test("is the code alone when the episode has no name", async () => {
+    const metadata = await stage({
+      ...episode,
+      Name: undefined,
+      IndexNumber: 1100,
+    });
+
+    expect(metadata?.subtitle).toBe("E1100");
+  });
 });

@@ -194,7 +194,7 @@ const MyScreen: React.FC = () => {
 ### Key Rules for Bidirectional Navigation
 
 1. **Stack both focus guides together** - Place them adjacent to each other, above the destination list
-2. **Do NOT use `hasTVPreferredFocus` on focus guide destinations** - This causes focus flickering
+2. **Do NOT use `hasTVPreferredFocus` on focus guide destinations** - This causes focus flickering. A `useTVModalOpener` control keeps it after its first restore on Android, so it must not be a destination
 3. **Use ScrollView instead of FlatList** - More reliable focus behavior
 4. **Use `useState` for refs, not `useRef`** - Triggers re-renders when refs are set
 
@@ -257,6 +257,34 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
 />
 ```
 
+## Axis-Scoped Trapping for Page Content
+
+`trapFocus*` is not only for modals. The TV tab bar (`components/tv/TVNavBar.tsx`)
+centres its tabs and makes each one focusable on its own. From the end of page
+content narrower than that row, a single short row of posters for instance,
+Android's focus search finds the outermost tab, and a left or right press leaves
+the content for it. Trap the content's horizontal directions so those presses
+stay inside it:
+
+```typescript
+<TVFocusGuideView autoFocus trapFocusLeft trapFocusRight>
+  {cards}
+</TVFocusGuideView>
+```
+
+Keep the vertical directions free so the toolbar and the tab bar stay reachable.
+A trap only scopes the search to the guide's own descendants: on a centred short
+last row, an edge press still moves to the nearest card of the row above. Only
+do this when nothing focusable sits beside the content, as a trap blocks every
+horizontal exit.
+
+A full-width `TVFocusGuideView` row, such as the library toolbar, is never the
+target of these presses: while it does not hold the focus, Android exposes the
+guide as one rectangle, and a rectangle wider than the card on both sides is no
+left or right candidate (`FocusFinder.isCandidate`). The mechanism is in
+`.claude/learned-facts/tv-nav-tab-catches-short-grid-edge-press.md`. Reference
+implementation: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`.
+
 ## Tips and Gotchas
 
 1. **Guard against null refs**: Only render the focus guide when the ref is set:
@@ -289,6 +317,8 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
    ```
 
    **Warning**: Don't use `autoFocus` on a wrapper when you also have bidirectional focus guides - it can interfere with upward navigation.
+   This warning applies to wrappers containing bidirectional guides, while a guide that
+   toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
 
 ## Common Mistakes
 

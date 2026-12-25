@@ -5,6 +5,8 @@ import { useItemActionSheet } from "@/hooks/useItemActionSheet";
 type Props = {
   item: BaseItemDto;
   onClose: () => void;
+  /** The item is a playlist entry: offer removing it. */
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**
@@ -14,24 +16,32 @@ type Props = {
  * back an id — mounts this with `key={item.Id}` instead of rendering a
  * TouchableItemRouter per row.
  */
-export const ItemActionSheetHost: React.FC<Props> = ({ item, onClose }) => {
-  const showActionSheet = useItemActionSheet(item);
+export const ItemActionSheetHost: React.FC<Props> = ({
+  item,
+  onClose,
+  onRemoveFromPlaylist,
+}) => {
+  const showActionSheet = useItemActionSheet(item, onRemoveFromPlaylist);
   // Present once per mount: the callback identity changes as the item's
   // favorite/played state settles, which must not re-open the sheet.
   const presented = useRef(false);
+  // A dependency change must not drop the close; only an unmount does.
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (presented.current) return;
     presented.current = true;
 
-    let cancelled = false;
     showActionSheet().finally(() => {
-      if (!cancelled) onClose();
+      if (mounted.current) onClose();
     });
-
-    return () => {
-      cancelled = true;
-    };
   }, [showActionSheet, onClose]);
 
   return null;

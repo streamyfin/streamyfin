@@ -1,21 +1,20 @@
-import type { Api } from "@jellyfin/sdk";
 import type { BaseItemKind } from "@jellyfin/sdk/lib/generated-client";
-import { getItemsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, ScrollView, View } from "react-native";
 import heart from "@/assets/icons/heart.fill.png";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { Colors } from "@/constants/Colors";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 const HORIZONTAL_PADDING = 60;
-const TOP_PADDING = 100;
 const SECTION_GAP = 10;
 
 type FavoriteTypes =
@@ -31,8 +30,12 @@ export const Favorites = () => {
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const isAppleTV = Platform.OS === "ios";
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
+  // Signing out clears the api, the user and the query cache while this tab
+  // stays mounted: the rows wait for the next session instead of fetching.
+  const hasSession = !!api && !!user?.Id;
   const pageSize = 20;
   const [emptyState, setEmptyState] = useState<EmptyState>({
     Series: false,
@@ -49,7 +52,13 @@ export const Favorites = () => {
       startIndex: number = 0,
       limit: number = 20,
     ) => {
-      const response = await getItemsApi(api as Api).getItems({
+      // The rows are disabled without a session. Should a fetch get here
+      // anyway, throw: an empty page would be cached as a success and kept
+      // into the next session.
+      if (!api || !user?.Id) {
+        throw new Error("Favorites requested without a session");
+      }
+      const response = await getLibraryApi(api).getItems({
         userId: user?.Id,
         sortBy: ["SeriesSortName", "SortName"],
         sortOrder: ["Ascending"],
@@ -171,13 +180,17 @@ export const Favorites = () => {
     );
   }
 
+  // UIKit already applies the safe-area insets to this scroll view on Apple TV.
+  const contentInsets = isAppleTV ? { top: 0, bottom: 0 } : insets;
+
   return (
     <ScrollView
+      contentInsetAdjustmentBehavior={isAppleTV ? "automatic" : undefined}
       nestedScrollEnabled
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        paddingTop: insets.top + TOP_PADDING,
-        paddingBottom: insets.bottom + 60,
+        paddingTop: getTVContentTop(contentInsets.top),
+        paddingBottom: contentInsets.bottom + 60,
       }}
     >
       <View style={{ gap: SECTION_GAP }}>
@@ -186,14 +199,15 @@ export const Favorites = () => {
           queryKey={["home", "favorites", "series"]}
           title={t("favorites.series")}
           hideIfEmpty
+          enabled={hasSession}
           pageSize={pageSize}
-          isFirstSection
         />
         <InfiniteScrollingCollectionList
           queryFn={fetchFavoriteMovies}
           queryKey={["home", "favorites", "movies"]}
           title={t("favorites.movies")}
           hideIfEmpty
+          enabled={hasSession}
           orientation='vertical'
           pageSize={pageSize}
         />
@@ -202,6 +216,7 @@ export const Favorites = () => {
           queryKey={["home", "favorites", "episodes"]}
           title={t("favorites.episodes")}
           hideIfEmpty
+          enabled={hasSession}
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
@@ -209,6 +224,7 @@ export const Favorites = () => {
           queryKey={["home", "favorites", "videos"]}
           title={t("favorites.videos")}
           hideIfEmpty
+          enabled={hasSession}
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
@@ -216,6 +232,7 @@ export const Favorites = () => {
           queryKey={["home", "favorites", "boxsets"]}
           title={t("favorites.boxsets")}
           hideIfEmpty
+          enabled={hasSession}
           pageSize={pageSize}
         />
         <InfiniteScrollingCollectionList
@@ -223,6 +240,7 @@ export const Favorites = () => {
           queryKey={["home", "favorites", "playlists"]}
           title={t("favorites.playlists")}
           hideIfEmpty
+          enabled={hasSession}
           pageSize={pageSize}
         />
       </View>

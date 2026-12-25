@@ -8,6 +8,7 @@ type ReportKind = "start" | "progress" | "final-progress" | "stop";
  */
 export class NativePlaybackReportQueue {
   private tail: Promise<void> = Promise.resolve();
+  private cancelCurrent?: () => void;
   private closedSessions = new WeakSet<object>();
   private waiting = 0;
   private latestProgress = new WeakMap<object, object>();
@@ -24,24 +25,41 @@ export class NativePlaybackReportQueue {
     let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([
       report(controller.signal),
-      new Promise<never>((_, reject) => {
+      new Promise<void>((resolve, reject) => {
+        this.cancelCurrent = () => {
+          controller.abort();
+          resolve();
+        };
         timer = setTimeout(() => {
           controller.abort();
           reject(new Error("Playback report timed out"));
         }, this.timeoutMs);
       }),
-    ]).finally(() => clearTimeout(timer));
+    ]).finally(() => {
+      clearTimeout(timer);
+      this.cancelCurrent = undefined;
+    });
+  }
+
+  cancelInFlight() {
+    this.cancelCurrent?.();
   }
 
   closeSession(session: object) {
     this.closedSessions.add(session);
   }
 
+  /**
+   * `retry` is asked once the report failed. The second attempt keeps the
+   * report's place: sent again from outside, it would land after the next
+   * session's Start.
+   */
   enqueue<T extends object>(
     session: object,
     kind: ReportKind,
     snapshot: T,
     report: (snapshot: T, signal: AbortSignal) => Promise<unknown>,
+    retry: () => boolean = () => false,
   ): Promise<void> {
     // Native reporting DTOs contain scalar session fields. Copy before any
     // subsequent decoder tick, drift correction or ref replacement can run.
@@ -63,7 +81,11 @@ export class NativePlaybackReportQueue {
           )
             return;
         }
-        await this.bounded((signal) => report(payload, signal));
+        const send = () => this.bounded((signal) => report(payload, signal));
+        await send().catch((error) => {
+          if (!retry()) throw error;
+          return send();
+        });
       } finally {
         this.waiting--;
       }

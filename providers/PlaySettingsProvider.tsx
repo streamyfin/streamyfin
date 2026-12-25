@@ -4,7 +4,13 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { useAtomValue } from "jotai";
 import type React from "react";
-import { createContext, useCallback, useContext, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { Platform } from "react-native";
 import type { Bitrate } from "@/components/BitrateSelector";
 import { getActivePlayerType, settingsAtom } from "@/utils/atoms/settings";
@@ -89,6 +95,7 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
         const data = await getStreamUrl({
           api,
           deviceProfile: native,
+          player: getActivePlayerType(settings),
           item: newSettings?.item,
           mediaSourceId: newSettings?.mediaSource?.Id,
           startTimeTicks: 0,
@@ -97,9 +104,6 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
           subtitleStreamIndex: newSettings?.subtitleIndex ?? -1,
           userId: user.Id,
         });
-
-        console.log("getStreamUrl ~");
-        console.log(`${data?.url?.slice(0, 100)}...${data?.url?.slice(-50)}`);
 
         _setPlaySettings(newSettings);
         if (data?.url) setPlayUrl(data.url);
@@ -141,18 +145,28 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
   //   postCaps();
   // }, [settings, api]);
 
+  const value = useMemo<PlaySettingsContextType>(
+    () => ({
+      playSettings,
+      setPlaySettings,
+      playUrl,
+      setPlayUrl,
+      setOfflineSettings,
+      playSessionId,
+      mediaSource,
+    }),
+    [
+      playSettings,
+      setPlaySettings,
+      playUrl,
+      setOfflineSettings,
+      playSessionId,
+      mediaSource,
+    ],
+  );
+
   return (
-    <PlaySettingsContext.Provider
-      value={{
-        playSettings,
-        setPlaySettings,
-        playUrl,
-        setPlayUrl,
-        setOfflineSettings,
-        playSessionId,
-        mediaSource,
-      }}
-    >
+    <PlaySettingsContext.Provider value={value}>
       {children}
     </PlaySettingsContext.Provider>
   );

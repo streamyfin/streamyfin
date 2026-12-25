@@ -46,8 +46,11 @@ import androidx.tv.material3.darkColorScheme
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.TrackMenuItemRecord
+import expo.modules.mpvplayer.nativeplayer.ui.TrackRowText
 import expo.modules.mpvplayer.nativeplayer.TvMenuScreen
 import expo.modules.mpvplayer.nativeplayer.ui.formatTimeSec
+import expo.modules.mpvplayer.nativeplayer.ui.speedLabel
+import expo.modules.mpvplayer.nativeplayer.ui.syncOffsetLabel
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -211,7 +214,7 @@ private fun AudioRootMenu(viewModel: PlayerViewModel) {
     ) {
         itemsIndexed(items) { index, item ->
             TvMenuRow(
-                label = item.label,
+                label = TrackRowText.oneLine(item.label, item.detail),
                 selected = item.selected,
                 onClick = { viewModel.selectAudio(item) },
                 modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier
@@ -270,7 +273,7 @@ private fun AudioSyncMenu(viewModel: PlayerViewModel) {
     ) {
         itemsIndexed(presets) { index, offset ->
             val isSelected = abs(viewModel.audioDelay - offset) < 0.001
-            val label = if (offset == 0.0) "0 s" else String.format("%+g s", offset)
+            val label = syncOffsetLabel(offset)
             TvMenuRow(
                 label = label,
                 selected = isSelected,
@@ -323,7 +326,7 @@ private fun SubtitlesRootMenu(viewModel: PlayerViewModel) {
     ) {
         itemsIndexed(items) { index, item ->
             TvMenuRow(
-                label = item.label,
+                label = TrackRowText.oneLine(item.label, item.detail),
                 selected = item.selected,
                 onClick = { viewModel.selectSubtitle(item) },
                 modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier
@@ -429,7 +432,7 @@ private fun SubtitleSyncMenu(viewModel: PlayerViewModel) {
     ) {
         itemsIndexed(presets) { index, offset ->
             val isSelected = abs(viewModel.subtitleDelay - offset) < 0.001
-            val label = if (offset == 0.0) "0 s" else String.format("%+g s", offset)
+            val label = syncOffsetLabel(offset)
             TvMenuRow(
                 label = label,
                 selected = isSelected,
@@ -456,7 +459,7 @@ private fun SpeedMenu(viewModel: PlayerViewModel) {
     ) {
         itemsIndexed(presets) { index, option ->
             val isSelected = abs(viewModel.speed - option) < 0.001
-            val label = if (option == 1.0) "1×" else String.format("%g×", option)
+            val label = speedLabel(option)
             TvMenuRow(
                 label = label,
                 selected = isSelected,

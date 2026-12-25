@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Animated, Pressable, View } from "react-native";
+import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
@@ -11,19 +11,24 @@ export interface TVOptionCardProps {
   sublabel?: string;
   selected: boolean;
   hasTVPreferredFocus?: boolean;
+  /** False keeps the focus off this card. */
+  focusable?: boolean;
   onPress: () => void;
+  onFocus?: () => void;
   width?: number;
   height?: number;
 }
 
-export const TVOptionCard = React.forwardRef<View, TVOptionCardProps>(
+export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
   (
     {
       label,
       sublabel,
       selected,
       hasTVPreferredFocus = false,
+      focusable,
       onPress,
+      onFocus,
       width = 160,
       height = 75,
     },
@@ -31,7 +36,7 @@ export const TVOptionCard = React.forwardRef<View, TVOptionCardProps>(
   ) => {
     const typography = useScaledTVTypography();
     const { focused, handleFocus, handleBlur, animatedStyle } =
-      useTVFocusAnimation({ scaleAmount: 1.05 });
+      useTVFocusAnimation({ scaleAmount: 1.05, onFocus });
 
     return (
       <Pressable
@@ -40,6 +45,7 @@ export const TVOptionCard = React.forwardRef<View, TVOptionCardProps>(
         onFocus={handleFocus}
         onBlur={handleBlur}
         hasTVPreferredFocus={hasTVPreferredFocus}
+        focusable={focusable}
       >
         <Animated.View
           style={[

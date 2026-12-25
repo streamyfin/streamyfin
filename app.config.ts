@@ -3,6 +3,7 @@
 import "tsx/cjs";
 import { execFileSync } from "node:child_process";
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import type { WithCastOptions } from "./plugins/withCast";
 
 // Build metadata, injected into `extra.build` and read at runtime via
 // expo-constants (see utils/version.ts). Sources in priority order:
@@ -46,25 +47,34 @@ const buildMeta = {
   builtAt: new Date().toISOString(),
 };
 
+// Streamyfin's two Cast receivers, stable and beta. The app names them here
+// and nowhere else (a test holds the bench's default to the stable one): the
+// plugin writes them at prebuild and the native module picks one at launch.
+// A build follows defaultChannel until the user, or an administrator through
+// the plugin, picks a channel in the settings. The default is stable because
+// develop can reach the stores at any time, and the beta receiver is the less
+// reviewed one. Unlike the default Google receiver, ours authenticates
+// against the server and reports playback, so a cast shows up in the
+// dashboard and in the user's watch history.
+const CAST_RECEIVER: WithCastOptions = {
+  stableAppId: "49156D1F",
+  betaAppId: "9CB405C7",
+  defaultChannel: "stable",
+};
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   if (process.env.EXPO_TV !== "1") {
     config.plugins?.push("expo-background-task");
 
-    // Has iOS stop the receiver when casting is stopped, as Android does. Mods
-    // run in reverse order, so this edits the cast options the library's
-    // plugin below writes.
-    config.plugins?.push("./plugins/withCastStopReceiverOnEnd.ts");
+    // The native module configures the Cast SDK itself; the plugin only
+    // writes what the module reads at launch.
+    config.plugins?.push(["./plugins/withCast.ts", CAST_RECEIVER]);
 
-    // F007D354 is Jellyfin's own Cast receiver: unlike the default Google
-    // receiver it authenticates against the server and reports playback, so a
-    // cast shows up in the dashboard and in the user's watch history.
-    config.plugins?.push([
-      "react-native-google-cast",
-      {
-        useDefaultExpandedMediaControls: true,
-        receiverAppId: "F007D354",
-      },
-    ]);
+    // The native player shows the video alone on an external display (a
+    // monitor, TV, dock or AR glasses) while the device keeps the controls.
+    // The role covers iOS 26 and earlier; iOS 27 builds register a scene
+    // accessory in the player instead.
+    config.plugins?.push("./plugins/withExternalDisplayScene.ts");
 
     config.plugins?.push([
       "expo-camera",
@@ -73,6 +83,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           "Allow Streamyfin to access the camera to scan QR codes for TV login.",
       },
     ]);
+  } else {
+    // Android 14+ TV omits OS starting windows, so expo-splash-screen's
+    // pre-draw gate freezes the launcher while Hermes boots. Paint a branded
+    // windowBackground immediately and hand off to TVLaunchCover in JS.
+    config.plugins?.push("./plugins/withAndroidTVLaunchBackground.ts");
   }
 
   // Sentry source-map/dSYM upload needs SENTRY_AUTH_TOKEN; without it the
@@ -94,6 +109,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   config.extra = { ...config.extra, build: buildMeta };
+
+  // A repack (scripts/ci) passes the build number of the IPA it starts from:
+  // repack-app writes the config's, or "1", into the app and its extensions,
+  // and an EAS build's number would be lost.
+  if (process.env.REPACK_IOS_BUILD_NUMBER) {
+    config.ios = {
+      ...config.ios,
+      buildNumber: process.env.REPACK_IOS_BUILD_NUMBER,
+    };
+  }
 
   return {
     ...(Object.keys(androidConfig).length > 0 && { android: androidConfig }),

@@ -7,7 +7,6 @@
     "invalid_url": "Daq lugh yIghItlh"
   },
   "login": {
-    "username_required": "tlhIngan DaneH",
     "error_title": "ghIq",
     "login_title": "lut 'el",
     "login_to_title": "lut 'el",
@@ -18,6 +17,8 @@
     "password_placeholder": "ngoq De'",
     "login_button": "yI'el!",
     "quick_connect": "parmaq ngoQ",
+    "login_with_browser": "SSO / Passkey lo'taHvIS yI'el",
+    "browser_not_finished": "wej bI'el'a'? browserDaq yItaH",
     "quick_connect_instructions": "'elpu'bogh De'wI'Daq ngoqvam yIghItlh. SIbI' bI'elbej.",
     "tap_code_to_copy": "ngoq yIHot 'ej yIvel",
     "code_copied": "ngoq velta'",
@@ -25,8 +26,10 @@
     "got_it": "jIyaj",
     "connection_failed": "ngoQlaHbe'",
     "could_not_connect_to_server": "SeHlaw veS Ho'Do'laHbe'. URL 'ej ret ghun mej.",
+    "https_answered_http_not_tried": "https lo'taHvIS jang Daqvam, 'ach Jellyfin Server 'oHbe'. Daq nach De' chenmoHlu'bogh je yInuD. http neH lo'chugh ServerlIj, Daq tlhopDaq http:// yIghItlh: vaj nach De' chenmoHlu'bogh ngeHlu'DI' So'be'lu'.",
     "an_unexpected_error_occurred": "num ghIq Doch",
     "change_server": "Ho'Do' veS yIghoS",
+    "server_changed": "bI'elta'pa' latlh Server wIvlu'. yI'elqa'.",
     "invalid_username_or_password": "tlhIngan pagh ngoq De' law'be'",
     "user_does_not_have_permission_to_log_in": "tlhIngan lut 'el je'laHbe'",
     "server_is_taking_too_long_to_respond_try_again_later": "Ho'Do' veS jachrup. pItlh yIHaD",
@@ -82,6 +85,7 @@
     "enter_pin": "PIN yIghItlh",
     "enter_pin_for": "{{username}} PIN yIghItlh",
     "enter_4_digits": "loS mI' yIghItlh",
+    "digits_entered": "{{count}} / {{total}} mI' ghItlhta'",
     "invalid_pin": "PIN lughbe'",
     "setup_pin": "PIN yIcher",
     "confirm_pin": "PIN yI'ol",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "men",
       "disabled_by_admin": "pIn chu'Ha'moHpu'",
+      "disabled_reasons": {
+        "autoplay_off": "Dochvam choHlu'meH «lutHom veb SIbI' yIchu'» yIchu'.",
+        "hold_to_speed_off": "Dochvam choHlu'meH «nom choHmeH yI'uch» yIchu'.",
+        "subtitles_on_mute_off": "Dochvam choHlu'meH «wab Hutlhchugh De' chu' yIchu'» yIchu'.",
+        "subtitle_background_off": "Dochvam choHlu'meH «De' chu' 'em» yIchu'.",
+        "lookahead_off": "Dochvam choHlu'meH «nIteb polmeH yIchu'» yIchu'.",
+        "no_streamystats_url": "Dochvam choHlu'meH Streamystats Ho'Do' veS URL yIghItlh.",
+        "hero_carousel_off": "Dochvam choHlu'meH «nIH HaSta jIr» yIchu'.",
+        "needs_tvos_26": "tvOS 26 poQ. Dalo'meH Apple TVlIj yIchu'moH."
+      },
+      "units": {
+        "seconds": "{{value}} lup",
+        "minutes": "{{value}} tup",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "yIQo'",
       "switch_user": {
         "title": "lo'wI' yIchoH",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Segh"
       },
-      "playback_controls": {
-        "title": "chu' SeH je"
+      "remote_quality": {
+        "title": "latlh De'wI' luj",
+        "description": "chu'taHvIS HevwI', lujvam lo'. Doch HaStaDaq luj wIvlu'bogh lo' De'wI'vam neH.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Chromecast rap",
+        "chromecast_stick_auto": "Chromecast stick lo'lu'chugh, {{bitrate}} juSbe' SIbI': tlhol 'ugh choHbe'bogh Server chu'laHbe' stick 'ej mev.",
+        "forget": "De'wI'vam yIlIj"
+      },
+      "cast_receiver": {
+        "title": "Cast HevwI'",
+        "version": "wej",
+        "stable": "ngaD",
+        "beta": "nID",
+        "beta_warning": "Hoch choH Hev nID wa'DIch 'ej chaq Qapbe'.",
+        "applies_next_launch": "Streamyfin DapoSqa'moHDI' choH.",
+        "ends_cast_in_progress": "DachoHchugh, mev Cast qaStaHbogh."
       },
       "audio_subtitles": {
         "title": "QoQ De' chu' je"
@@ -163,20 +200,24 @@
         "download_live_activity_hint": "So'wI' HaStaDaq 'ej Dynamic IslandDaq Suq mIw 'ang.",
         "merge_next_up_continue_watching": "«yItaH» «veb» je yImuv",
         "merge_next_up_continue_watching_hint": "juHDaq wa' tlhegh moj «yItaH» «veb» je.",
+        "show_upcoming_on_home": "juHDaq HemHom pIq",
+        "show_upcoming_on_home_hint": "juHDaq tlhegh chel; TV De'wI' bomDaq HemHom pIq 'ang.",
         "use_episode_images_next_up": "«veb» «yItaH» je lutHom mIllogh yIlo'",
         "use_episode_images_next_up_hint": "lut mIllogh lo'be'; Hoch lutHom mIllogh 'ang.",
         "hide_remote_session_button": "Hop poH ngoQwI' yISo'",
         "hide_remote_session_button_hint": "juH nachDaq Hop poH ngoQwI' So'lu'.",
         "show_home_backdrop": "juH bIng choHtaH",
         "show_hero_carousel": "nIH HaSta jIr",
-        "show_hero_carousel_hint": "juH HaSta DungDaq HaSta jIr tIn DaSIqlaHbogh 'ang.",
+        "show_hero_carousel_hint": "juH HaSta DungDaq HaSta jIr tIn DaSIqlaHbogh. «tlhol yIHaDqa'», «wej», «num tu'» je 'ang.",
         "show_series_poster_on_episode": "lutHomDaq Hem mIllogh yI'ang",
         "theme_music": "tagh QoQ",
         "display_size": "HaSta 'ab",
         "display_size_small": "mach",
         "display_size_default": "motlh",
         "display_size_large": "tIn",
-        "display_size_extra_large": "tIn tlhoy"
+        "display_size_extra_large": "tIn tlhoy",
+        "hero_sections": "nIH HaSta jIrDaq 'ay'mey yISo'",
+        "hero_media_types": "nIH HaSta jIrDaq HaSta Dochmey yISo'"
       },
       "network": {
         "title": "rarwI'",
@@ -225,16 +266,18 @@
         "enter_the_quick_connect_code": "parmaq ngoQ De' yI'el...",
         "success": "Qapla'",
         "quick_connect_authorized": "parmaq ngoQ je'laH",
+        "quick_connect_authorized_for": "{{username}}vaD parmaq ngoQ je'lu'",
+        "user": "lo'wI'",
+        "selected_user_unavailable": "lo'wI' wIvlu'bogh tu'laHbe'lu'",
         "invalid_code": "De' law'be'",
-        "disabled": "Quick Connect is turned off on this server. An administrator can turn it on in the server's dashboard.",
+        "disabled": "ServervamDaq parmaq ngoQ Qotlhlu'. ServerDaq SeHlaw HoSghajmoHlaH loHwI'.",
         "authorize": "yIje'",
         "paste_code": "ngoq yIlan"
       },
       "media_controls": {
         "media_controls_title": "tlhol SeHlaw",
         "forward_skip_length": "Du'Hom vum",
-        "rewind_length": "bavHom vum",
-        "seconds_unit": "tera' rep"
+        "rewind_length": "bavHom vum"
       },
       "video_player": {
         "title": "HaSta chu'wI'",
@@ -247,7 +290,10 @@
         "mpv_note": "TVDaq HDR De' ngeHbe' MPV; vaj HDR10 SDR moj. HDR DaneHchugh ExoPlayer yIlo'.",
         "native_tv": "mung chu'wI' (nID)",
         "native_tv_note": "Apple TV mung chu'wI' chu' yIlo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh.",
-        "native_android_tv_note": "Android TV mung chu'wI' chu' yIlo'; DungDaq DawIvpu'bogh jonta' (MPV ghap ExoPlayer ghap) lo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh."
+        "native_android_tv_note": "Android TV mung chu'wI' chu' yIlo'; DungDaq DawIvpu'bogh jonta' (MPV ghap ExoPlayer ghap) lo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh.",
+        "match_refresh_rate": "HaSta Se' yIrapmoH",
+        "match_refresh_rate_note": "HaSta mIllogh Do rapmeH TV Se' choH. 25 fps tu'lu'chugh, 50 Hz wIv. vaj Hab mIllogh vIHtaHvIS. Se' choHlu'DI' loQ boch HaSta. Android TV neH.",
+        "engine": "chu'meH jonta'"
       },
       "buffer": {
         "title": "buffer men",
@@ -304,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "De' chu'",
-        "language_behavior_title": "Hol mIw je",
-        "language_behavior_hint": "QoQ ret De' chu' ret je DaparHa'bogh yIwIv, 'ej wIvmey qawlu'meH mIw yIwIv.",
         "subtitle_appearance_title": "De' chu' nab",
         "subtitle_appearance_hint": "De' chu' ngutlh Segh, rItlh, qIt, Daq, 'em je yIchoH.",
         "subtitle_language": "De' chu' Hol",
@@ -326,8 +370,8 @@
         "subtitle_font": "De' chu' ngutlh Segh",
         "subtitle_color": "De' chu' rItlh",
         "unknown_language": "Sovbe'",
+        "preview_title": "De' chu' chovnatlh",
         "preview_load_error": "mIllogh HevlaHbe'",
-        "color_accessibility_label": "De' chu' rItlh: {{color}}",
         "fonts": {
           "system": "mIw'a'",
           "sans_serif": "Sans-serif",
@@ -389,10 +433,18 @@
         "select_libraries_you_want_to_hide": "De'wI' bom Danej QIj yIwIv.",
         "disable_haptic_feedback": "Qub quvHa' yIQIj",
         "resume_dialog": "yItaH pagh yItagh: yIghel",
+        "confirm_before_stopping_playback": "chu' mevpa' yIHar",
         "default_quality": "wa' luj",
         "default_playback_speed": "motlh nom",
         "auto_play_next_episode": "lutHom veb SIbI' yIchu'",
-        "max_auto_play_episode_count": "lutHom SIbI' chu' tIn law'",
+        "still_watching": "\"DabejtaH'a'?\" yIghel",
+        "still_watching_hint": "poH nI' bej, HemHom veb SIbI' chu'pa', bejtaH vay' 'e' nuD.",
+        "still_watching_presets": {
+          "short": "run",
+          "default": "motlh",
+          "long": "tIq",
+          "veryLong": "tIq law'"
+        },
         "segment_skip_settings": "'ay' juSmeH men",
         "segment_skip_settings_description": "tagh, rIn De', latlh 'ay'mey je juSmeH mIw yIcher",
         "skip_intro": "tagh yIjuS",
@@ -415,10 +467,18 @@
         "playback_title": "chu'",
         "playback_description": "QoQ chu'meH mIw yIcher.",
         "prefer_downloaded": "bom Suqta' yIwIv",
+        "normalization": "wab HoS rap",
+        "normalization_hint": "wab HoS rap lo'taHvIS bom chu'.",
+        "normalization_off": "Qotlhlu'",
+        "normalization_track": "tlhegh",
+        "normalization_album": "bom ghom",
         "caching_title": "qawHaq",
         "caching_description": "tlheghDaq bom veb SIbI' yIpol.",
         "lookahead_enabled": "nIteb polmeH yIchu'",
         "lookahead_count": "nIteb pollu'bogh bom mI'",
+        "lookahead_songs_one": "{{count}} bom",
+        "lookahead_songs_other": "{{count}} bom",
+        "lookahead_songs": "{{count}} bom",
         "max_cache_size": "qawHaq 'ab tIn law'"
       },
       "plugins": {
@@ -458,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Sam yIchu'",
           "url": "URL",
           "server_url_placeholder": "http(s)://domajn.org:pord",
           "marlin_search_hint": "Marlin Ho'Do' veS URL yI'el.",
-          "read_more_about_marlin": "Marlin latlh yIlaD",
-          "save_button": "yIqIp",
-          "toasts": {
-            "saved": "qIp"
-          }
+          "read_more_about_marlin": "Marlin latlh yIlaD"
         },
         "streamystats": {
           "disable_streamystats": "Streamystats yIchu'Ha'",
-          "enable_search": "SammeH yIlo'",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Streamystats Server Daq yIghItlh. http qoj https poQlu', 'ej chaq lojmIt mI'.",
           "read_more_about_streamystats": "Streamystats yIlaD.",
-          "save": "pol",
-          "features_title": "laH",
           "enable_movie_recommendations": "DIS qech",
           "enable_series_recommendations": "Hem qech",
           "enable_promoted_watchlists": "bej tetlh 'angbogh",
@@ -485,7 +537,6 @@
           "recommended_movies": "DIS qechlu'",
           "recommended_series": "Hem qechlu'",
           "toasts": {
-            "saved": "polta'",
             "refreshed": "Servervo' men chu'qa'ta'",
             "refresh_failed": "Servervo' men chu'qa'laHbe'",
             "disabled": "Streamystats chu'Ha'ta'"
@@ -494,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "bej tetlh rar yIchu'"
-        }
+        },
+        "search_engine": "nejmeH jonta'"
       },
       "storage": {
         "storage_title": "ram",
@@ -512,6 +564,9 @@
         "delete_all_downloaded_songs": "bom Suqta' Hoch yIQaw'",
         "downloaded_songs_size": "{{size}} Suqta'",
         "downloaded_songs_deleted": "bom Suqta' Qaw'ta'",
+        "clear_cache": "qawHaq yIQaw'",
+        "clear_cache_description": "Ho'Do' veSvo' nagh, bIng, rItlhmeychaj je Suqqa'. choHbe'lu': Doch Suqta', laH, men, qun je.",
+        "cache_cleared": "qawHaq Qaw'ta'",
         "clear_all_cache": "Hoch qawHaq yIQaw'",
         "clear_all_cache_confirm": "Hoch qawHaq DaQaw''a'?",
         "clear_all_cache_confirm_desc": "Hoch qawHaq DaQaw''a'? mIllogh, QoQ teywI', De' chu' je Qaw'lu'. menlIj 'ej 'ellIj pollu'.",
@@ -540,6 +595,23 @@
       "toasts": {
         "error_deleting_files": "Qaw' ghIq"
       },
+      "quality": {
+        "title": "luj",
+        "description": "tlhol chu'pa', Server rar Do juv SIbI' 'ej Dovam juSbe'bogh tlhol tlhob. chu'taHvIS, mevchugh tlhol, luj nup; Qapqa'chugh rar, luj ghurqa'. juvmeH mIw SeH leQ wa'DIch bIngDaq wIvmey.",
+        "never_transcode_at_max": "Max wIvlu'chugh not choH",
+        "never_transcode_at_max_hint": "teywI' wa'DIch chu'. chaq 'op chu'laHbe'.",
+        "share": "Do juvlu'bogh 'ay'",
+        "remeasure_after": "juvqa'meH poH",
+        "in_network_min": "Server rarwI'Daq rav",
+        "in_network_min_none": "pagh",
+        "adapt": "chu'taHvIS yIchoH",
+        "last_measure": "SIbI' tlhol Do",
+        "last_measure_none": "wej juvlu'",
+        "last_measure_failed": "juvlaHbe': {{cause}}",
+        "last_measure_kept": "{{bitrate}}, juvqa'laHbe': {{cause}}",
+        "measure_now": "DaH yIjuv",
+        "measuring": "juvlI'…"
+      },
       "security": {
         "title": "Hub",
         "inactivity_timeout": {
@@ -553,13 +625,111 @@
           "4_hours": "loS rep",
           "24_hours": "cha'maH loS rep"
         }
+      },
+      "notifications": {
+        "title": "QInmey",
+        "save_failed": "QIn wIvmeyllIj pollaHbe'. yInIDqa'.",
+        "channels": {
+          "new_content": "ServerDaq chu'",
+          "requests": "poQmeylIj",
+          "account": "laHlIj",
+          "server_alerts": "Server ghuHmoHmey"
+        },
+        "actions": {
+          "pause": "rep 8 yImev",
+          "mute_show": "lutvamvaD yIQotlh",
+          "paused": "rep 8 QInmey mevlu'",
+          "muted": "lutvamvaD QInmey Qotlhlu'"
+        },
+        "unsupported": "ServerlIj Streamyfin mIwHom QIn wIvmey nob ghaH.",
+        "load_failed": "QIn wIvmeylIj luSuqlaHbe'.",
+        "try_again": "yInIDqa'",
+        "events": {
+          "item_added": "Hargh chu' 'ej HemHom chu'",
+          "seerr_requests": "poQmeylIj",
+          "seerr_requests_help": "chaw'lu', lajQo'lu' pagh tu'lu'",
+          "awaited_title": "pong DaloSbogh paw",
+          "awaited_title_help": "Seerr ghItlhDaq Daja'meH DapoQta'bogh pong",
+          "user_locked_out": "laHlIj ngaQmoHlu'",
+          "seerr_pending": "poQmey chu'",
+          "seerr_pending_help": "chaw' loS, SIbI' chaw'lu' pagh Qapbe'",
+          "session_started": "'el vay'",
+          "playback_started": "chu' vay'",
+          "sign_in_failed": "'elbe'",
+          "task_failed": "Qu' nab Qapbe'",
+          "plugin_changed": "mIwHom choH",
+          "plugin_changed_help": "jomlu', chu'qa'lu' pagh teqlu'"
+        },
+        "groups": {
+          "new": "ServerDaq chu'",
+          "follow": "lutmey Datlha'bogh",
+          "muted": "lutmey Qotlhlu'pu'bogh",
+          "yours": "poQmeylIj 'ej laHlIj",
+          "awaited": "pongmey DaloSbogh",
+          "server": "Server ghuHmoHmey"
+        },
+        "libraries_footer": "De'wI' bommeyvamvo' Hargh chu' 'ej HemHom chu'.",
+        "follow": {
+          "favorites": "lutmey Daparbe'bogh",
+          "favorites_help": "lut DawIvbogh HemHom chu'",
+          "started": "lutmey Datagh'pu'bogh",
+          "started_help": "lut Dabej Datagh'pu'bogh HemHom chu'",
+          "footer": "Hargh chu' 'ej HemHom chu' Qotlhlu'DI' je paw QInmeyvam."
+        },
+        "muted": {
+          "turn_back_on": "yIchu'qa'"
+        },
+        "awaited": {
+          "stop": "loS yImev",
+          "arrived": "naDev paw. mevlI' Qav, ja'lu'."
+        },
+        "pause": {
+          "title": "QInmey yImev",
+          "off": "ghobe'",
+          "one_hour": "1 rep",
+          "eight_hours": "8 rep",
+          "one_day": "24 rep",
+          "until_on": "vIchu'qa'pa'",
+          "until": "{{when}} ret"
+        },
+        "blocked": {
+          "title": "StreamyfinvaD QInmey Qotlhlu'",
+          "body": "QInmey bot ghogh HablI'lIj. bIngDaq nuq DawIv 'e' qay'be'.",
+          "open": "men yIpoSmoH"
+        },
+        "sound": {
+          "title": "wab 'ej QIt",
+          "help": "QIn Segh Hoch, Android menDaq"
+        },
+        "account_footer": "De'wI' Hoch laHlIj tlha' wIvmeyvam."
+      },
+      "sections": {
+        "video_audio": "HaSta wab je",
+        "personalization": "DuHmeylIj",
+        "connections": "rarwI'mey",
+        "advanced": "Qatlh"
+      },
+      "pages": {
+        "playback": "chu'",
+        "gestures": "QavwI' SeHwI' je",
+        "segment_skip": "'ay' juSmeH",
+        "home": "juH",
+        "interface": "HaSta SeHlaw",
+        "downloads": "Qaw' Doch",
+        "integrations": "Doch rarlu'bogh",
+        "storage": "ram qawHaq je",
+        "logs": "De' qon Qagh nejmeH De' je",
+        "about": "ghunvam De'"
       }
     },
     "sessions": {
       "title": "tlholrap",
       "no_active_sessions": "tlholrap pagh chu'",
       "select_session": "tlholrap yIwIv",
-      "now_playing": "DaH tlhol:"
+      "now_playing": "DaH tlhol:",
+      "repeat_off": "nIDqa' Qotlhlu'",
+      "repeat_all": "Hoch yInIDqa'",
+      "repeat_one": "wa' yInIDqa'"
     },
     "downloads": {
       "downloads_title": "Qaw' Doch",
@@ -583,6 +753,7 @@
       "something_went_wrong": "Doch rurbe'",
       "could_not_get_stream_url_from_jellyfin": "Jellyfin tlhol ret URL tu'laHbe'",
       "eta": "poH {{eta}}",
+      "stalled": "De' loSlI'",
       "live_activity": {
         "downloading": "SuqlI'",
         "completed": "Suqta'",
@@ -601,7 +772,6 @@
         "could_not_delete_download": "Qaw'laHbe'",
         "download_completed": "Qaw' Qapla'",
         "download_failed": "Suq luj",
-        "download_failed_for_item": "{{item}} Qaw'laHbe' - {{error}}",
         "download_completed_for_item": "{{item}} Qaw' Qapla'",
         "download_started_for_item": "{{item}} SuqlI'",
         "failed_to_start_download": "Suq taghlaHbe'",
@@ -609,8 +779,15 @@
         "all_files_deleted": "Hoch Doch Suqta' Qaw'ta'",
         "files_deleted_by_type": "{{count}} {{type}} Qaw'ta'",
         "could_not_get_download_url_for_item": "{{itemName}} Daq SuqlaHbe'",
-        "no_media_source_to_download": "This item cannot be downloaded",
+        "no_media_source_to_download": "Dochvam SuqlaHbe'lu'",
         "file_deleted": "{{item}} Qaw'ta'"
+      },
+      "failure": {
+        "conversion": "{{item}} choHlaHbe' Server. yInIDqa' pagh Max luj yIwIv 'ej yISuq.",
+        "refused": "{{item}} ngeHQo' Server (HTTP {{status}}).",
+        "no_space": "{{item}} polmeH yapbe' De'wI'vam Daq.",
+        "connection": "{{item}} SuqtaHvIS Server rar chIllu'.",
+        "other": "{{item}} SuqtaHvIS qaS ghIq. ghun De' qon yIlaD."
       }
     }
   },
@@ -625,6 +802,10 @@
     "mark_as_not_played": "chu'be'lu' 'e' yI'ang",
     "none": "pagh",
     "track": "tlhegh",
+    "original_audio": "wa'DIch",
+    "track_forced": "raDlu'ta'",
+    "track_default": "motlh",
+    "track_external": "Hur",
     "cancel": "qIl",
     "stop": "yImev",
     "open_menu": "tetlh yIpoSmoH",
@@ -680,11 +861,27 @@
     "tmdb_studio": "TMDB qonwI'",
     "tmdb_network": "TMDB ret",
     "tmdb_movie_streaming_services": "TMDB DIS tlhol mIw",
-    "tmdb_tv_streaming_services": "TMDB TV tlhol mIw"
+    "tmdb_tv_streaming_services": "TMDB TV tlhol mIw",
+    "library_sort": {
+      "Relevance": "potlh",
+      "Name": "pong",
+      "CommunityRating": "patlh",
+      "ProductionYear": "DIS",
+      "DateCreated": "chelta' jaj"
+    }
   },
   "library": {
     "no_results": "Doch pagh tu'",
     "no_libraries_found": "De'wI' bom pagh tu'",
+    "jump_to_letter": "ngutlhDaq yISup",
+    "sort": "yIwIv",
+    "letters": "A–Z",
+    "tabs": {
+      "items": "Dochmey",
+      "collections": "bom ghommey",
+      "playlists": "tlhegh tetlhmey"
+    },
+    "play_all": "Hoch yIchu'",
     "item_types": {
       "movies": "DIS",
       "series": "Hem",
@@ -710,11 +907,24 @@
       "filter_by": "yIwav",
       "sort_order": "wIv mIw",
       "tags": "De'Hom",
+      "official_ratings": "ben patlhmey",
+      "audio_languages": "QoQ Holmey",
+      "subtitle_languages": "De' chu' Holmey",
+      "selected_count": "wIvlu': {{count}}",
       "all": "Hoch",
+      "title": "wavmey",
+      "title_count": "wavmey · {{count}}",
       "reset": "yIchu'qa'",
       "asc": "toS",
       "desc": "ghIr"
     }
+  },
+  "upcoming": {
+    "title": "pIq",
+    "no_episodes": "HemHom pIq tu'lu'be'",
+    "yesterday": "wa'Hu'",
+    "today": "DaHjaj",
+    "tomorrow": "wa'leS"
   },
   "favorites": {
     "series": "Hem",
@@ -727,8 +937,8 @@
     "noData": "Doch wIv DaneH. DaH tu'laH."
   },
   "custom_links": {
-    "no_links": "ret pagh",
-    "could_not_open_link": "Could not open this link"
+    "could_not_open_link": "rarvam poSmoHlaHbe'lu'",
+    "load_failed": "teqlu' ret tlha'laHbe'"
   },
   "player": {
     "live": "DaH",
@@ -746,7 +956,8 @@
       "speed": "nom",
       "playback_options": "chu' wIv",
       "show_technical_info": "De' 'ang",
-      "hide_technical_info": "De' So'"
+      "hide_technical_info": "De' So'",
+      "subtitle_burned_in": "{{subtitle}} (meQlu'ta')"
     },
     "technical_info": {
       "video": "mu'tlhegh:",
@@ -757,6 +968,16 @@
       "buffer_seconds": "Buffer: {{seconds}}s",
       "vo": "VO:",
       "dropped_frames": "chIlta': {{count}} mIllogh",
+      "transcode_progress": "choHta': {{percent}}%",
+      "transcode_speed": "choH Do: {{fps}} fps",
+      "transcode_hardware": "jan Do: {{type}}",
+      "play_method": "chu'meH mIw",
+      "container": "ngaSwI'",
+      "video_codec": "HaSta codec",
+      "audio_codec": "QoQ codec",
+      "stream_bitrate": "tlhol Do",
+      "resolution": "mIllogh 'ab",
+      "transcode_reasons": "choHmeH meqmey",
       "loading": "polI'..."
     },
     "mpv_player_title": "MPV chu'wI'",
@@ -767,22 +988,37 @@
     "error": "ghIq",
     "failed_to_get_stream_url": "tlhol ret URL tu'laHbe'",
     "unsupported_item_type": "Doch Seghvam chu'laHbe' Streamyfin",
+    "no_playable_source": "Dochvam chu'meH Hal tu'be'lu'",
     "an_error_occurred_while_playing_the_video": "mu'tlhegh tlholDI' ghIq. menDaq De' qon mej.",
     "client_error": "lut 'el ghIq",
     "could_not_create_stream_for_chromecast": "Chromecast tlhol ret qonlaHbe'",
     "chromecast_playback_failed": "tlhol retvam chu'laHbe' Chromecast",
+    "chromecast_playback_request_failed": "Jellyfin ServerlIjvo' tlhol SuqlaHbe' Chromecast",
+    "chromecast_did_not_start": "chu'be' Chromecast. Jellyfin ServerlIj ghoSlaH 'e' yInuD.",
+    "remote_did_not_start": "tlhol taghbe' Chromecast. yIrarqa' pagh Jellyfin ServerlIj SIchlaH Chromecast 'e' yI'ol.",
+    "play_on": "{{name}}Daq yIchu'",
+    "connecting_to": "{{name}} rarlI'…",
+    "play_here": "De'wI'vamDaq yIchu'",
+    "download_plays_here": "De'wI'vamDaq Doch Suqta' chu'",
     "message_from_server": "Ho'Do' veS jach: {{message}}",
+    "untitled_message_from_server": "Ho'Do' veS jach",
     "next_episode": "wej HemHom",
+    "previous_episode": "namen HemHom",
+    "up_next": "veb",
     "continue_watching": "tlhol yIHaDqa'",
     "go_back": "yIchegh",
     "downloaded_file_title": "teywI'vam Suqta'",
     "downloaded_file_message": "teywI' Suqta' Dachu''a'?",
     "downloaded_file_yes": "HIja'",
     "downloaded_file_no": "ghobe'",
+    "play_downloaded_file": "teywI' Suqta' yIchu'",
+    "stream_file": "teywI' yItlhol",
     "downloaded_file_cancel": "qIl",
     "swipe_down_settings": "men DaleghmeH bIng yISIq",
     "ends_at": "{{time}} rIn",
     "zoom_to_fill": "HaSta yIteb",
+    "picture_in_picture": "mIllogh qoDDaq mIllogh",
+    "playing_on_external_display": "HaSta HurDaq chu'lI'",
     "subtitle_sync": "De' chu' rap",
     "audio_sync": "QoQ rap",
     "volume_boost": "wab tIn",
@@ -837,21 +1073,26 @@
     "cast_and_crew": "tlholwI' 'ej qonwI'",
     "series": "Hem",
     "seasons": "muv",
-    "season": "muv",
+    "episode_number": "HemHom {{episode_number}}",
     "from_this_series": "Hemvamvo'",
     "more_from_this_season": "poHvamvo' latlh",
     "view_series": "Hem yIbej",
     "view_season": "poH yIbej",
     "select_season": "poH yIwIv",
     "no_episodes_for_this_season": "muvvam HemHom pagh",
+    "episodes_load_failed": "HemHom tlha'laHbe'.",
+    "missing": "Hutlh",
+    "not_yet_aired": "wej much",
     "overview": "Hoch Sov",
     "more_with": "{{name}} latlh",
     "similar_items": "Doch rur",
     "no_similar_items_found": "Doch rur pagh tu'",
+    "collections": "bom ghommey",
     "video": "mu'tlhegh",
     "more_details": "latlh De'",
     "media_options": "Doch wIv",
     "quality": "luj",
+    "quality_auto": "SIbI'",
     "audio": "QoQ",
     "subtitles": {
       "label": "De' chu'",
@@ -861,8 +1102,46 @@
     "show_more": "latlh yIHoch",
     "show_less": "Hom yIHoch",
     "left": "ratlh",
-    "director": "DevwI'",
     "cast": "DawI'pu'",
+    "credits": {
+      "Director_one": "DevwI'",
+      "Director_other": "DevwI'pu'",
+      "Writer_one": "ghItlhwI'",
+      "Writer_other": "ghItlhwI'pu'",
+      "Creator_one": "chenmoHwI'",
+      "Creator_other": "chenmoHwI'pu'",
+      "Author_one": "ghItlhwI'",
+      "Author_other": "ghItlhwI'pu'",
+      "Narrator_one": "lut ja'wI'",
+      "Narrator_other": "lut ja'wI'pu'"
+    },
+    "person_kind": {
+      "Actor": "DawI'",
+      "Director": "DevwI'",
+      "Composer": "QoQ qonwI'",
+      "Writer": "ghItlhwI'",
+      "GuestStar": "Sovbe'bogh DawI'",
+      "Producer": "ngoqwI'",
+      "Conductor": "QoQ DevwI'",
+      "Lyricist": "bom mu' ghItlhwI'",
+      "Arranger": "QoQ HevwI'",
+      "Engineer": "wab jonwI'",
+      "Mixer": "wab DuDwI'",
+      "Remixer": "bom DuDqa'wI'",
+      "Creator": "chenmoHwI'",
+      "Artist": "mIghwI'",
+      "AlbumArtist": "bom ghom mIghwI'",
+      "Author": "ghItlhwI'",
+      "Illustrator": "mIllogh qonwI'",
+      "Penciller": "ghItlhwI' naQ",
+      "Inker": "ngutlh rItwI'",
+      "Colorist": "rItwI'",
+      "Letterer": "ngutlh ghItlhwI'",
+      "CoverArtist": "Dech mIllogh qonwI'",
+      "Editor": "choHwI'",
+      "Translator": "mughwI'",
+      "Narrator": "lut ja'wI'"
+    },
     "technical_details": "Qapmey De'",
     "appeared_in": "tlholvam",
     "movies": "DIS",
@@ -909,6 +1188,14 @@
     }
   },
   "seerr": {
+    "awaited": {
+      "notify_me": "pawDI' jIja'",
+      "waiting": "ja'lu'",
+      "stop_hint": "pongvam loS mev",
+      "already_here": "ServerDaq tu'lu' pongvam",
+      "too_many": "pongmey law'qu' DaloS",
+      "failed": "pongmey DaloSbogh DachoHlaHbe'"
+    },
     "cancel": "qIl",
     "whats_wrong": "nuq qaS?",
     "issue_type": "ghIq Segh",
@@ -952,6 +1239,7 @@
     "advanced": "Qatlh",
     "request_as": "'oS yIpetlh",
     "tags": "De'Hom",
+    "no_tags": "De'Hom tu'be'lu'",
     "quality_profile": "luj nab",
     "root_folder": "wa'DIch ram",
     "season_all": "muv (Hoch)",
@@ -1031,8 +1319,52 @@
   "accessibility": {
     "play_button": "chu' ngoQwI'",
     "play_hint": "Doch chu'meH yIHot",
+    "cast_button": "Cast leQ",
+    "cast_connected": "rarta'",
+    "cast_not_connected": "rarbe'",
+    "playback_position": "chu' Daq",
     "toggle_orientation": "pegh yIchoH",
     "toggle_orientation_hint": "HaSta Daq choHmoH"
+  },
+  "cast": {
+    "output": {
+      "title": "chu'meH Daq",
+      "this_phone": "ghogh HablI'vam",
+      "this_tablet": "tabletvam",
+      "this_iphone": "iPhonevam",
+      "this_ipad": "iPadvam",
+      "playing": "chu'lI'",
+      "continue_here": "naDev yItaH",
+      "continue_here_failed": "naDev taHlaHbe' HaStavam, vaj HevwI'Daq taH.",
+      "continue_here_stopped": "HevwI'Daq mevta' HaStavam, 'ach naDev taHlaHbe'.",
+      "switch_failed_going_back": "TVvetlhDaq chu'laHbe', vaj {{name}}Daq chegh.",
+      "receiver_failed_title": "{{name}}Daq mevta'",
+      "receiver_failed": "pa' {{title}} chu'laHbe'lu'.",
+      "receiver_failed_play_here": "naDev bItaHlaH.",
+      "cast_caption": "Chromecast",
+      "searching": "De'wI'mey nejlI'",
+      "no_devices": "De'wI' Sambe'lu'",
+      "play_services_missing": "Cast lo'meH Google Play services poQlu'",
+      "play_services_update": "Cast lo'meH Google Play services chu'nISqa'lu'",
+      "play_services_action": "yISuq",
+      "connecting": "rarlI'",
+      "connected": "Chromecast, rarta'",
+      "reconnecting": "rarqa'lI'",
+      "change": "yIchoH",
+      "mute": "wab yIQotlh",
+      "unmute": "wab yIchu'",
+      "volume": "wab HoS",
+      "remote": "SeHlaw",
+      "remote_player_busy": "poStaHvIS latlh chu'wI', SeHlaw poSmoHlaHbe'lu'.",
+      "remote_nothing_playing": "{{name}}Daq pagh chu'lu'.",
+      "disconnect": "yIrarHa'",
+      "device_gone": "rarwI'Daq De'wI'vam tu'be'lu'",
+      "receiver_unavailable": "De'wI'vamDaq Streamyfin HevwI' taghlaHbe'lu'",
+      "network": "De'wI'vam rar chIllu'",
+      "failed": "rarlaHbe'",
+      "airplay": "AirPlay…",
+      "airplay_caption": "HaSta chu'lu'DI' wab neH ngeH. mIlloghvaD Screen Mirroring yIlo'."
+    }
   },
   "not_found": {
     "title": "HaStavam tu'be'lu'.",
@@ -1044,7 +1376,11 @@
     "library": "De'wI' bom",
     "custom_links": "teqlu' ret",
     "favorites": "wIv Doch",
-    "settings": "men"
+    "settings": "men",
+    "more": "latlh"
+  },
+  "more": {
+    "your_media": "DochmeylIj"
   },
   "music": {
     "title": "QoQ",
@@ -1052,6 +1388,7 @@
     "queue_empty": "tlhegh chIm",
     "playing_from_queue": "tlheghvo' chu'lI'",
     "up_next": "wej",
+    "next_track": "bom veb",
     "now_playing": "DaH tlhol",
     "missing_library_id": "QoQ De'wI' bom ID Hutlh.",
     "tabs": {
@@ -1066,6 +1403,7 @@
     "frequently_played": "pIj chu'lu'",
     "top_tracks": "bom pop",
     "play": "chu'",
+    "pause": "yImev",
     "shuffle": "yIloQ",
     "play_top_tracks": "bom pop yIchu'",
     "no_suggestions": "qech pagh",
@@ -1107,6 +1445,7 @@
       "failed_to_remove": "teqlaHbe'",
       "failed_to_create": "chenmoHlaHbe'",
       "delete_playlist": "bom tlhegh yIQaw'",
+      "playlist_options": "bom tlhegh wIv",
       "delete_confirm": "«{{name}}» DaQaw''a'? choHqa'laHbe'lu'.",
       "deleted": "bom tlhegh Qaw'ta'",
       "failed_to_delete": "Qaw'laHbe'"
@@ -1115,6 +1454,105 @@
       "title": "yIper",
       "alphabetical": "mu' mIw",
       "date_created": "chenmoHlu'pu'bogh jaj"
+    }
+  },
+  "audiobooks": {
+    "title": "paqmey 'Ijlu'bogh",
+    "tabs": {
+      "listen_now": "DaH yI'Ij",
+      "books": "paqmey",
+      "authors": "ghItlhwI'pu'"
+    },
+    "continue_listening": "yI'IjtaH",
+    "recently_added": "num tu'",
+    "downloaded": "Suqta'",
+    "no_books": "naDev paq 'Ijlu'bogh tu'be'lu'",
+    "no_downloaded_books": "paq 'Ijlu'bogh Suqta' tu'be'lu'. rarbe'taHvIS De'wI' bI'IjmeH paq yISuq.",
+    "no_authors": "ghItlhwI' Sambe'lu'. teywI' De'HomDaq (album artist) ghItlhwI' pong tu'lu'.",
+    "failed_to_load_library": "De'wI' bom tlha'laHbe'",
+    "failed_to_load": "paqvam tlha'laHbe'",
+    "not_downloaded": "paqvam Suqbe'lu'",
+    "book_not_found": "paq Sambe'lu'",
+    "search_placeholder": "pong, ghItlhwI' pagh lut ja'wI' yInej",
+    "sort": {
+      "title": "yIwIv",
+      "by_title": "pong",
+      "by_author": "ghItlhwI'",
+      "by_added": "num tu'",
+      "by_listened": "DaH 'Ijta'"
+    },
+    "filter": {
+      "title": "yI'ang",
+      "all": "Hoch paq",
+      "unstarted": "taghbe'lu'",
+      "started": "qaStaH",
+      "finished": "rIn"
+    },
+    "book_count": "{{count}} paq",
+    "book_count_one": "{{count}} paq",
+    "book_count_other": "{{count}} paq",
+    "chapter_count": "{{count}} 'ay'",
+    "chapter_count_one": "{{count}} 'ay'",
+    "chapter_count_other": "{{count}} 'ay'",
+    "chapter_of": "{{current}} / {{total}}",
+    "length_hours": "{{hours}} rep {{minutes}} tup",
+    "length_minutes": "{{minutes}} tup",
+    "time_left_hours": "ratlh {{hours}} rep {{minutes}} tup",
+    "time_left_minutes": "ratlh {{minutes}} tup",
+    "book_left_percent": "{{left}} · {{percent}}%",
+    "read_by": "laDwI': {{names}}",
+    "play": "chu'",
+    "pause": "yImev",
+    "resume": "yItaH",
+    "listen_again": "yI'Ijqa'",
+    "play_from_start": "taghDaqvo' yIchu'",
+    "finished": "rIn",
+    "mark_finished": "rIn 'e' yI'ang",
+    "mark_unfinished": "rInbe' 'e' yI'ang",
+    "download": "Suq",
+    "cancel_download": "Suq yIqIl",
+    "delete_download": "Doch Suqta' yIQaw'",
+    "download_unavailable": "tlholmeH 'op 'ay' choHnISlu', vaj Suqbe'lu'",
+    "go_to_author": "ghItlhwI'Daq yIjaH",
+    "more": "latlh",
+    "less": "loQ",
+    "now_playing": "DaH tlhol",
+    "nothing_playing": "paq chu'be'lu'",
+    "up_next": "veb",
+    "queue_empty": "tlheghDaq paq tu'be'lu'. paq wIvDaq yIchel.",
+    "previous_chapter": "namen 'ay'",
+    "next_chapter": "'ay' veb",
+    "skip_back_seconds": "{{seconds}} lup yIchegh",
+    "skip_forward_seconds": "{{seconds}} lup yIjuS",
+    "output": "wab Daq",
+    "bookmark": "Daq per",
+    "bookmarks": "Daq permey",
+    "add_bookmark": "naDev Daq per yIchel",
+    "bookmark_added": "Daq per chelta': {{time}}",
+    "no_bookmarks": "Daq per tu'be'lu'",
+    "sleep": {
+      "title": "Qong",
+      "off": "Qotlhlu'",
+      "minutes": "{{count}} tup",
+      "minutes_one": "{{count}} tup",
+      "minutes_other": "{{count}} tup",
+      "end_of_chapter": "rIn 'ay'",
+      "chapter_short": "'ay'"
+    },
+    "settings": {
+      "playback_title": "chu'",
+      "playback_description": "So'wI' HaSta headphones je SeH juSmeH leQmey je.",
+      "skip_back": "yIchegh",
+      "skip_forward": "yIjuS",
+      "auto_rewind": "taHqa'DI' loQ chegh",
+      "auto_rewind_hint": "mevpu'DI' 'op lup chegh. nI'chugh mev poH, latlh lup chegh.",
+      "storage_title": "Doch Suqta' qawHaq je",
+      "storage_description": "'op teywI' ghajchugh paq, 'ay' veb Suq nIteb 'ej QoQ qawHaqDaq pol.",
+      "cache_next_part": "'ay' veb yIpol",
+      "delete_downloads": "paq 'Ijlu'bogh Suqta' yIQaw'",
+      "delete_downloads_confirm": "De'wI'vamvo' Hoch paq 'Ijlu'bogh Suqta' DaQaw''a'?",
+      "downloads_deleted": "paq 'Ijlu'bogh Suqta' Qaw'lu'",
+      "delete_downloads_failed": "'op paq 'Ijlu'bogh Suqta' Qaw'laHbe'"
     }
   },
   "watchlists": {
@@ -1135,7 +1573,15 @@
     "is_public_label": "bej tetlh Hoch",
     "is_public_description": "tetlhvam lubejlaH latlhpu'",
     "allowed_type_label": "Doch Segh",
+    "all_types": "Hoch Segh",
+    "movies_only": "DIS neH",
+    "series_only": "Hem neH",
+    "episodes_only": "HemHom neH",
     "sort_order_label": "motlh mIw",
+    "sort_custom": "mIr chenmoHlu'bogh",
+    "sort_name": "pong",
+    "sort_date_added": "chelta' jaj",
+    "sort_release_date": "'ang jaj",
     "empty_title": "bej tetlh pagh",
     "empty_description": "Create your first watchlist to start organizing your media",
     "empty_watchlist": "tetlhvam chIm",
@@ -1143,12 +1589,15 @@
     "not_configured_title": "Streamystats cherbe'lu'",
     "not_configured_description": "bej tetlh Dalo'meH menDaq Streamystats yIcher",
     "go_to_settings": "menDaq yIjaH",
+    "load_failed_title": "bej tetlhmeylIj tlha'laHbe'",
+    "load_failed_description": "jangbe' Streamystats Server pagh ghIq ngeH. yInIDqa'.",
     "add_to_watchlist": "bej tetlhDaq yIchel",
     "remove_from_watchlist": "bej tetlhvo' yIteq",
     "select_watchlist": "bej tetlh yIwIv",
     "create_new": "bej tetlh chu' yIchenmoH",
-    "item": "Doch",
-    "items": "Dochmey",
+    "item_count_one": "{{count}} Doch",
+    "item_count_other": "{{count}} Doch",
+    "item_count": "{{count}} Doch",
     "public": "Hoch",
     "private": "pegh",
     "you": "SoH",
@@ -1160,7 +1609,21 @@
     "remove_item_message": "tetlhvamvo' «{{name}}» DateqmeH DaneH'a'?",
     "loading": "bej tetlh polI'...",
     "no_compatible_watchlists": "tetlh rap pagh",
-    "create_one_first": "Segh Dochvam lajbogh tetlh yIchenmoH"
+    "create_one_first": "Segh Dochvam lajbogh tetlh yIchenmoH",
+    "toasts": {
+      "created": "bej tetlh chenmoHta'",
+      "updated": "bej tetlh choHta'",
+      "deleted": "bej tetlh Qaw'ta'",
+      "added_to": "{{name}}Daq chelta'",
+      "added": "bej tetlhDaq chelta'",
+      "removed_from": "{{name}}vo' teqta'",
+      "removed": "bej tetlhvo' teqta'",
+      "create_failed": "bej tetlh chenmoHlaHbe'",
+      "update_failed": "bej tetlh pollaHbe'",
+      "delete_failed": "bej tetlh Qaw'laHbe'",
+      "add_failed": "bej tetlhDaq chellaHbe'",
+      "remove_failed": "bej tetlhvo' teqlaHbe'"
+    }
   },
   "playback_speed": {
     "title": "chu' nom",
@@ -1185,10 +1648,10 @@
     "pairing_tv_connecting": "laHlIjDaq rarlI' TV",
     "error_title": "chaw' luj",
     "error_invalid_qr": "QR ngoq lughbe'. TV rar ngoq yIlaD.",
-    "error_old_tv": "This TV runs an older version of Streamyfin. Update it, then try again.",
-    "error_code_not_waiting": "This code is not waiting on {{server}}. Check that the TV uses the same server as this phone, then start Quick Connect again on the TV.",
-    "error_quick_connect_disabled": "Quick Connect is turned off on {{server}}. An administrator can turn it on in the server's dashboard.",
-    "error_other_server": "This TV is connecting to another server, {{server}}. Sign in to that server in this app, then scan again.",
+    "error_old_tv": "TVvamDaq Streamyfin ngo' qul. yIchu'qa' 'ej yInIDqa'.",
+    "error_code_not_waiting": "{{server}}Daq loSbe' ngoqvam. Serverwa' lo' TV 'ej ghoghHablI'vam 'e' yInuD, ghIq TVDaq parmaq ngoQ yItaghqa'.",
+    "error_quick_connect_disabled": "{{server}}Daq parmaq ngoQ Qotlhlu'. ServerDaq SeHlaw HoSghajmoHlaH loHwI'.",
+    "error_other_server": "latlh Server {{server}} rar TVvam. ghunvamDaq Servervetlh yI'el, ghIq yIlaDqa'.",
     "error_generic": "Qagh qaS. yInIDqa'.",
     "error_permission_denied": "QR ngoq DalaDmeH mIllogh laH poQlu'.",
     "login_as": "{{username}} 'oS 'el'a'?",
@@ -1198,11 +1661,11 @@
   "pairing": {
     "pair_with_phone": "De'wI' yIrar",
     "pair_with_phone_title": "TVDaq yI'el",
-    "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
-    "code_expired": "This code has expired.",
-    "get_new_code": "Get a new code",
-    "scan_with_app": "Scan the QR code with the Streamyfin app on your phone.",
-    "account_that_approves": "The account that approves the code",
+    "scan_quick_connect": "Streamyfin ghun pagh ghoghHablI' mInDu' lo'taHvIS QR ngoq yIlaD.",
+    "code_expired": "ngoqvam poH Dor.",
+    "get_new_code": "ngoq chu' yISuq",
+    "scan_with_app": "ghoghHablI'lIjDaq Streamyfin ghun lo'taHvIS QR ngoq yIlaD.",
+    "account_that_approves": "ngoq chaw'bogh laH",
     "logging_in": "'ellI'...",
     "logging_in_description": "ServerlIjDaq rarlI'"
   },
@@ -1234,5 +1697,82 @@
     "header_count_one": "{{count}} nach De'",
     "header_count_other": "{{count}} nach De'",
     "header_count": "{{count}} nach De'"
+  },
+  "syncplay": {
+    "pause": "yImev",
+    "play": "chu'",
+    "online_video_only": "mu'tlhegh De'wI' ghom neH lo' SyncPlay. mu'tlhegh Suqlu'pu'bogh Dabejmeh pagh Cast Dalo'meH ghom yImej.",
+    "title": "SyncPlay",
+    "watch": "yIbej",
+    "new_group": "ghom chu'",
+    "new_group_queues": "{{title}} tlheghDaq chel · {{count}} mu'tlhegh",
+    "new_group_queues_one": "{{title}} tlheghDaq chel",
+    "new_group_queues_other": "{{title}} tlheghDaq chel · {{count}} mu'tlhegh",
+    "groups_on_server": "ServervamDaq ghommey",
+    "join": "yImuv",
+    "play_for_everyone": "Hoch-vaD yIchu'",
+    "stop_for_everyone": "Hoch-vaD yImev",
+    "back_to_group": "{{name}}Daq yIchegh",
+    "how_to_play": "ghomDaq, mu'tlhegh Hoch chu'DI' Hoch-vaD chu'lu'.",
+    "play_next": "veb yIchu'",
+    "add_to_queue": "tlheghDaq yIchel",
+    "added_to_queue": "ghom tlheghDaq chellu'",
+    "default_group_name": "{{name}} ghom",
+    "switch_group": "latlh ghomDaq yIghoS",
+    "ignore_wait_setting_hint": "ghommey Damuvbogh taghlu' 'ej taghqa'lu', De'wI'vam loSbe'lu'. muvDI' Hoch lo'lu'; chu'wI'Daq choHlaH.",
+    "description": "juppu' Serverwa'Daq Jellyfin lo'bogh tlhej rap DaH bej.",
+    "current_group": "ghomlIj",
+    "available_groups": "ghommey tu'lu'bogh",
+    "leave": "ghom yImej",
+    "refresh": "yIchu'qa'",
+    "retry": "yInIDqa'",
+    "no_groups": "latlh ghom tu'lu'be'. ghom yIchenmoH 'ej juppu' yIrI'.",
+    "no_participants": "muvwI'pu' loS",
+    "unavailable": "laHvamvaD SyncPlay tu'lu'be'. Server loHwI' yItlhob.",
+    "disconnected": "SyncPlay Dalo'meH ServerlIj yIrar. rarlu'qa'DI' ghommey tu'lu'.",
+    "reconnecting": "rarqa'lI'…",
+    "error": "poQ ta'laHbe' SyncPlay",
+    "states": {
+      "Idle": "bejmeH ghuHlu'",
+      "Waiting": "Hoch loS",
+      "Paused": "mevlu'",
+      "Playing": "chu'lI'"
+    },
+    "errors": {
+      "disconnected": "Server rar chIlqu'. tlhej Dabejqa'meH yIrarqa'.",
+      "request_failed": "poQ Qapbe'. yInIDqa'.",
+      "create_denied": "SyncPlay ghommey chenmoHmeH laHvamvaD chaw' tu'lu'be'.",
+      "join_denied": "ghomvam muvmeH laHvamvaD chaw' tu'lu'be'.",
+      "group_missing": "ghomvam tu'lu'be'. ghom tetlh yIchu'qa'.",
+      "library_denied": "ghom mu'tlhegh wIvbogh lo'laHbe' laHvam.",
+      "disabled": "laHvamvaD SyncPlay Qotlhlu'.",
+      "playback_failed": "ghom mu'tlhegh chu'laHbe'lu'. latlh mu'tlhegh yIwIv pagh yInIDqa'.",
+      "invalid_name": "ghom pong yIghItlh.",
+      "timeout": "poHDaq jangbe' Server. yInIDqa'."
+    },
+    "queue": "tlhegh ghom",
+    "playback_options": "chu' wIv",
+    "repeat": "yInIDqa'",
+    "repeat_modes": {
+      "RepeatNone": "Qotlhlu'",
+      "RepeatAll": "Hoch mu'tlhegh",
+      "RepeatOne": "wa' mu'tlhegh"
+    },
+    "shuffle": "yIloQ",
+    "ignore_wait": "De'wI'vam yIloSQo'",
+    "ignore_wait_hint": "De'wI'vam ghuHpa' taghlaH pagh taghqa'laH ghom. DaH mIw neH lo'lu' SeHlawvam.",
+    "on": "chu'lu'",
+    "off": "Qotlhlu'",
+    "empty_queue": "tlhegh chIm. bIngDaq mu'tlhegh yIchel pagh De'wI' bomlIjvo' wa' yIchu'.",
+    "unavailable_video": "mu'tlhegh tu'lu'be'",
+    "now_playing": "DaH mu'tlhegh",
+    "move_up": "Dung yIvIH",
+    "move_down": "bIng yIvIH",
+    "remove": "teq",
+    "clear_upcoming": "DaH mu'tlhegh neH yIpol",
+    "clear_all": "tlhegh yIteq 'ej yImev",
+    "play_now": "DaH yIchu'",
+    "refresh_group": "ghom yIchu'qa'",
+    "close": "SoQmoH"
   }
 }

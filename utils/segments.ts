@@ -1,10 +1,15 @@
 import { Api } from "@jellyfin/sdk";
 import { MediaSegmentType } from "@jellyfin/sdk/lib/generated-client/models/media-segment-type";
-import { getMediaSegmentsApi } from "@jellyfin/sdk/lib/utils/api/media-segments-api";
+import { getMediaSegmentApi } from "@jellyfin/sdk/lib/utils/api/media-segment-api";
 import { useQuery } from "@tanstack/react-query";
 import React from "react";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import type {
+  NativePlayerSegment,
+  NativePlayerSegmentType,
+} from "@/modules/mpv-player/src/NativePlayerPresentation.types";
 import { DownloadedItem, MediaTimeSegment } from "@/providers/Downloads/types";
-import { getAuthHeaders } from "./jellyfin/jellyfin";
+import type { SegmentSkipMode, Settings } from "@/utils/atoms/settings";
 
 export interface SegmentBuckets {
   introSegments: MediaTimeSegment[];
@@ -64,8 +69,8 @@ interface LegacyTimestamps {
   Commercial?: LegacySegment;
 }
 
-const TICKS_PER_SECOND = 10_000_000;
-const ticksToSeconds = (ticks: number): number => ticks / TICKS_PER_SECOND;
+const ticksToSeconds = (ticks: number): number =>
+  ticks / JELLYFIN_TICKS_PER_SECOND;
 
 const emptyBuckets = (): SegmentBuckets => ({
   introSegments: [],
@@ -115,7 +120,7 @@ const fetchMediaSegments = async (
   api: Api,
 ): Promise<SegmentBuckets | null> => {
   try {
-    const response = await getMediaSegmentsApi(api).getItemSegments({
+    const response = await getMediaSegmentApi(api).getItemSegments({
       itemId,
       includeSegmentTypes: [
         MediaSegmentType.Intro,
@@ -181,9 +186,8 @@ const fetchLegacySegments = async (
   const buckets = emptyBuckets();
 
   try {
-    const { data } = await api.axiosInstance.get<LegacyTimestamps>(
-      `${api.basePath}/Episode/${itemId}/Timestamps`,
-      { headers: getAuthHeaders(api) },
+    const { data } = await api.pluginGet<LegacyTimestamps>(
+      `/Episode/${itemId}/Timestamps`,
     );
 
     const push = (
@@ -217,4 +221,39 @@ export const fetchAndParseSegments = async (
 ): Promise<SegmentBuckets> => {
   const newSegments = await fetchMediaSegments(itemId, api);
   return newSegments ?? fetchLegacySegments(itemId, api);
+};
+
+/**
+ * The native player's segments, each with the skip mode the settings give its type, so the native player never reads
+ * settings. Emitted in the overlap priority the JS players use (Commercial > Recap > Intro > Preview > Outro): the native
+ * side acts on the first segment holding the playhead, so the array order IS the priority. "none" segments are dropped:
+ * nothing to show or skip.
+ */
+export const toNativeSegments = (
+  segments: SegmentBuckets,
+  settings: Settings | null | undefined,
+): NativePlayerSegment[] => {
+  const bucketsByType: Array<
+    [NativePlayerSegmentType, MediaTimeSegment[], SegmentSkipMode]
+  > = [
+    [
+      "Commercial",
+      segments.commercialSegments,
+      settings?.skipCommercial ?? "ask",
+    ],
+    ["Recap", segments.recapSegments, settings?.skipRecap ?? "ask"],
+    ["Intro", segments.introSegments, settings?.skipIntro ?? "ask"],
+    ["Preview", segments.previewSegments, settings?.skipPreview ?? "ask"],
+    ["Outro", segments.creditSegments, settings?.skipOutro ?? "ask"],
+  ];
+  return bucketsByType.flatMap(([type, bucket, skipMode]) =>
+    skipMode === "none"
+      ? []
+      : bucket.map((segment) => ({
+          type,
+          startSec: segment.startTime,
+          endSec: segment.endTime,
+          skipMode,
+        })),
+  );
 };

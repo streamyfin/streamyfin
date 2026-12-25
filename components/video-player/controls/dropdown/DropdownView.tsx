@@ -18,7 +18,6 @@ import {
 import { Slider } from "react-native-awesome-slider";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
-import { BITRATES } from "@/components/BitrateSelector";
 import { Text } from "@/components/common/Text";
 import { Stepper } from "@/components/inputs/Stepper";
 import {
@@ -29,6 +28,11 @@ import { PLAYBACK_SPEEDS } from "@/components/PlaybackSpeedSelector";
 import useRouter from "@/hooks/useAppRouter";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
+import { playerQualityOptions } from "@/utils/bitrate";
+import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
+import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
+import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
+import { listedSubtitleIndex } from "@/utils/jellyfin/subtitleUtils";
 import { usePlayerContext } from "../contexts/PlayerContext";
 import { useVideoContext } from "../contexts/VideoContext";
 import { PlaybackSpeedScope } from "../utils/playback-speed-settings";
@@ -225,27 +229,44 @@ const DropdownView = ({
   onToggleTechnicalInfo,
   onOpenSubtitleScale,
 }: DropdownViewProps) => {
-  const { subtitleTracks, audioTracks } = useVideoContext();
-  const { item, mediaSource } = usePlayerContext();
+  const {
+    subtitleTracks,
+    audioTracks,
+    getSubtitleDelay,
+    getSessionPositionTicks,
+  } = useVideoContext();
+  const { item, mediaSource, downloadedItem } = usePlayerContext();
   const { settings, pluginSettings } = useSettings();
   const subtitleScaleModalRef = useRef<BottomSheetModal>(null);
   const router = useRouter();
   const isOffline = useOfflineMode();
   const { t } = useTranslation();
 
-  const { subtitleIndex, audioIndex, bitrateValue, playbackPosition } =
-    useLocalSearchParams<{
-      itemId: string;
-      audioIndex: string;
-      subtitleIndex: string;
-      mediaSourceId: string;
-      bitrateValue: string;
-      playbackPosition: string;
-    }>();
+  const { subtitleIndex, audioIndex, bitrateValue } = useLocalSearchParams<{
+    itemId: string;
+    audioIndex: string;
+    subtitleIndex: string;
+    mediaSourceId: string;
+    bitrateValue: string;
+  }>();
 
-  // Use ref to track playbackPosition without causing re-renders
-  const playbackPositionRef = useRef(playbackPosition);
-  playbackPositionRef.current = playbackPosition;
+  const selected = resolveRouteTrackIndexes({
+    audioIndex,
+    subtitleIndex,
+    offline: isOffline,
+    downloaded: downloadedItem?.userData,
+  });
+  // The pick as in effect. The route keeps one the menu does not list (a forced
+  // original cannot draw it, or a download never got its file), and a quality
+  // change below carries it over.
+  const menuSource =
+    isOffline && downloadedItem?.mediaSource
+      ? listedMediaSource(downloadedItem)
+      : mediaSource;
+  const listedSubtitle = listedSubtitleIndex(
+    menuSource?.MediaStreams,
+    selected.subtitleIndex,
+  );
 
   // Stabilize IDs to prevent unnecessary recalculations
   const itemIdRef = useRef(item.Id);
@@ -261,11 +282,20 @@ const DropdownView = ({
         subtitleIndex: subtitleIndex?.toString() ?? "",
         mediaSourceId: mediaSourceIdRef.current ?? "",
         bitrateValue: bitrate.toString(),
-        playbackPosition: playbackPositionRef.current,
+        // Not the route's own: the player writes it every 30 s only.
+        playbackPosition: getSessionPositionTicks().toString(),
+        ...subtitleDelayQuery(getSubtitleDelay?.() ?? subtitleDelay),
       }).toString();
       router.replace(`player/direct-player?${queryParams}` as any);
     },
-    [audioIndex, subtitleIndex, router],
+    [
+      audioIndex,
+      subtitleIndex,
+      getSubtitleDelay,
+      getSessionPositionTicks,
+      subtitleDelay,
+      router,
+    ],
   );
 
   // Create stable identifiers for tracks
@@ -303,18 +333,21 @@ const DropdownView = ({
   const optionGroups = useMemo<OptionGroup[]>(() => {
     const groups: OptionGroup[] = [];
 
-    // Quality Section
+    // Quality Section. A route that names no quality plays at the default
+    // one, marked as such.
     if (!isOffline) {
       groups.push({
         title: t("player.menu.quality"),
-        options:
-          BITRATES?.map((bitrate) => ({
-            type: "radio" as const,
-            label: bitrate.key,
-            value: bitrate.value?.toString() ?? "",
-            selected: bitrateValue === (bitrate.value?.toString() ?? ""),
-            onPress: () => changeBitrate(bitrate.value?.toString() ?? ""),
-          })) || [],
+        options: playerQualityOptions(
+          t,
+          bitrateValue,
+          settings.defaultBitrate,
+          item,
+        ).map((option) => ({
+          type: "radio" as const,
+          ...option,
+          onPress: () => changeBitrate(option.value),
+        })),
       });
     }
 
@@ -326,7 +359,7 @@ const DropdownView = ({
           type: "radio" as const,
           label: sub.name,
           value: sub.index.toString(),
-          selected: subtitleIndex === sub.index.toString(),
+          selected: listedSubtitle === sub.index,
           onPress: () => sub.setTrack(),
         })),
       });
@@ -369,7 +402,7 @@ const DropdownView = ({
           type: "radio" as const,
           label: track.name,
           value: track.index.toString(),
-          selected: audioIndex === track.index.toString(),
+          selected: selected.audioIndex === track.index,
           onPress: () => track.setTrack(),
         })),
       });
@@ -410,11 +443,12 @@ const DropdownView = ({
     t,
     isOffline,
     bitrateValue,
+    settings.defaultBitrate,
     changeBitrate,
     subtitleTracksKey,
     audioTracksKey,
-    subtitleIndex,
-    audioIndex,
+    listedSubtitle,
+    selected.audioIndex,
     settings.subtitleSize,
     pluginSettings?.subtitleSize?.locked,
     openSubtitleScale,

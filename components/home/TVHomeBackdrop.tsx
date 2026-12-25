@@ -10,14 +10,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Animated, Easing, View } from "react-native";
+import { Animated, Easing, useWindowDimensions, View } from "react-native";
 import { Image, prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
 } from "@/constants/TVSizes";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { getBackdropUrl } from "@/utils/jellyfin/image/getBackdropUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 export interface TVHomeBackdropRef {
   handleItemFocus: (item: BaseItemDto) => void;
@@ -31,6 +31,7 @@ export interface TVHomeBackdropRef {
 export const TVHomeBackdrop = React.memo(
   forwardRef<TVHomeBackdropRef>((_props, ref) => {
     const api = useAtomValue(apiAtom);
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
     // Dynamic backdrop state with debounce
     const [focusedItem, setFocusedItem] = useState<BaseItemDto | null>(null);
@@ -66,13 +67,12 @@ export const TVHomeBackdrop = React.memo(
     // Get backdrop URL from focused item
     const backdropUrl = useMemo(() => {
       if (!focusedItem) return null;
-      return getBackdropUrl({
-        api,
-        item: focusedItem,
-        quality: 90,
-        width: 1920,
+      // The backdrop fills the window.
+      return getItemImageUrl(api, focusedItem, "backdrop", {
+        width: windowWidth,
+        height: windowHeight,
       });
-    }, [api, focusedItem]);
+    }, [api, focusedItem, windowWidth, windowHeight]);
 
     // Crossfade animation for backdrop transitions. The layer shown is flipped
     // when the fade starts, not when it ends: an image that arrives mid-fade
@@ -80,15 +80,64 @@ export const TVHomeBackdrop = React.memo(
     // still fading in. Flipped any earlier, an image arriving before the fade
     // started would be put on the layer still on screen.
     const activeLayer = useRef<0 | 1>(0);
+    const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+    // Set from the fade-out for an item with no image until the next crossfade.
+    const isFadingOutRef = useRef(false);
     const [layer0Url, setLayer0Url] = useState<string | null>(null);
     const [layer1Url, setLayer1Url] = useState<string | null>(null);
     const layer0Opacity = useRef(new Animated.Value(0)).current;
     const layer1Opacity = useRef(new Animated.Value(0)).current;
 
-    useEffect(() => {
-      if (!backdropUrl) return;
+    useEffect(
+      () => () => {
+        activeAnimationRef.current?.stop();
+        activeAnimationRef.current = null;
+      },
+      [],
+    );
 
+    useEffect(() => {
       let isCancelled = false;
+      const cleanup = () => {
+        isCancelled = true;
+      };
+      const stopActiveAnimation = () => {
+        activeAnimationRef.current?.stop();
+        activeAnimationRef.current = null;
+      };
+
+      // An item with no image takes the previous item's backdrop away with
+      // it, as jellyfin-web clears its backdrop.
+      if (!backdropUrl) {
+        stopActiveAnimation();
+        isFadingOutRef.current = true;
+        const animation = Animated.parallel([
+          Animated.timing(layer0Opacity, {
+            toValue: 0,
+            duration: TV_BACKDROP_CROSSFADE_MS,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(layer1Opacity, {
+            toValue: 0,
+            duration: TV_BACKDROP_CROSSFADE_MS,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]);
+        activeAnimationRef.current = animation;
+        animation.start(({ finished }) => {
+          if (activeAnimationRef.current === animation) {
+            activeAnimationRef.current = null;
+          }
+          // Cancellation only means another backdrop was focused; this fade can
+          // still finish while the next image prefetches.
+          if (!finished) return;
+          setLayer0Url(null);
+          setLayer1Url(null);
+        });
+        return cleanup;
+      }
 
       const performCrossfade = async () => {
         // Prefetch to disk only - the full-size 1920x1080 backdrop (~8MB
@@ -109,6 +158,13 @@ export const TVHomeBackdrop = React.memo(
         const outgoingOpacity =
           incomingLayer === 0 ? layer1Opacity : layer0Opacity;
 
+        stopActiveAnimation();
+        // Settle the retained layer fully visible so a transition cancelled
+        // during the 50 ms wait below never leaves it stuck mid-fade. A layer
+        // that was fading out stays as it is: brightening it again would flash.
+        if (!isFadingOutRef.current) outgoingOpacity.setValue(1);
+        incomingOpacity.setValue(0);
+
         // Set the new URL on the incoming layer
         if (incomingLayer === 0) {
           setLayer0Url(backdropUrl);
@@ -123,7 +179,9 @@ export const TVHomeBackdrop = React.memo(
 
         // Crossfade: fade in the incoming layer, fade out the outgoing
         activeLayer.current = incomingLayer;
-        Animated.parallel([
+        isFadingOutRef.current = false;
+        stopActiveAnimation();
+        const animation = Animated.parallel([
           Animated.timing(incomingOpacity, {
             toValue: 1,
             duration: TV_BACKDROP_CROSSFADE_MS,
@@ -136,15 +194,19 @@ export const TVHomeBackdrop = React.memo(
             easing: Easing.inOut(Easing.quad),
             useNativeDriver: true,
           }),
-        ]).start();
+        ]);
+        activeAnimationRef.current = animation;
+        animation.start(() => {
+          if (activeAnimationRef.current === animation) {
+            activeAnimationRef.current = null;
+          }
+        });
       };
 
       performCrossfade();
 
-      return () => {
-        isCancelled = true;
-      };
-    }, [backdropUrl, api?.basePath]);
+      return cleanup;
+    }, [backdropUrl, api?.basePath, layer0Opacity, layer1Opacity]);
 
     return (
       <View
@@ -171,6 +233,8 @@ export const TVHomeBackdrop = React.memo(
               source={{ uri: layer0Url }}
               style={{ width: "100%", height: "100%" }}
               contentFit='cover'
+              cachePolicy='disk'
+              priority='high'
             />
           )}
         </Animated.View>
@@ -188,6 +252,8 @@ export const TVHomeBackdrop = React.memo(
               source={{ uri: layer1Url }}
               style={{ width: "100%", height: "100%" }}
               contentFit='cover'
+              cachePolicy='disk'
+              priority='high'
             />
           )}
         </Animated.View>

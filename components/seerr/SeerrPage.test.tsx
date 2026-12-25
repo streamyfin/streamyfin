@@ -1,0 +1,260 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { CanceledError } from "axios";
+import type React from "react";
+import { toast } from "sonner-native";
+import "@/augmentations";
+import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { appRouter } from "@/test-utils/stubModules";
+import { Permission } from "@/utils/seerr/permissions";
+import {
+  MediaRequestStatus,
+  MediaType,
+  type TvDetails,
+} from "@/utils/seerr/types";
+
+// The route of a "Request more" arrival: lightweight params, with no
+// overview nor votes of their own, and the tab group the series page sat in.
+let mockSegments = ["(auth)", "(tabs)", "(more)"];
+const mockParams = {
+  id: "2190",
+  mediaType: MediaType.TV,
+  mediaTitle: "South Park",
+  releaseYear: "1997",
+  posterSrc: "",
+  autoRequest: "true",
+};
+
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => mockParams,
+  useSegments: () => mockSegments,
+  useIsFocused: () => true,
+  useNavigation: () => ({ setOptions: () => {} }),
+  useFocusEffect: (callback: () => undefined | (() => void)) => {
+    jest.requireActual("react").useEffect(() => callback?.(), [callback]);
+  },
+}));
+jest.mock(
+  "@/hooks/useAppRouter",
+  () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
+);
+
+const mockSeerrApi = {
+  tvDetails: jest.fn(),
+  tvRatings: jest.fn(),
+  approveRequest: jest.fn(),
+  declineRequest: jest.fn(),
+  imageProxy: (path: string) => `proxy:${path}`,
+};
+let mockPermissions = 32;
+const mockRefreshAfterRequest = jest.fn();
+jest.mock("@/hooks/useSeerr", () => ({
+  useSeerr: () => ({
+    seerrApi: mockSeerrApi,
+    seerrUser: { id: 7, permissions: mockPermissions },
+    requestMedia: jest.fn(),
+    refreshAfterRequest: mockRefreshAfterRequest,
+    getTitle: jest.requireActual("@/utils/seerr/media").titleOf,
+    getYear: jest.requireActual("@/utils/seerr/media").yearOf,
+    getMediaType: jest.requireActual("@/utils/seerr/media").mediaTypeOf,
+  }),
+}));
+// The offer rule is covered in its own specs; here the page simply offers.
+let mockOffer = {
+  hasAdvancedRequestPermission: false,
+  requestMore: true,
+  offersRequest: true,
+  isSettingsLoading: false,
+};
+jest.mock("@/hooks/useSeerrRequestOffer", () => ({
+  useSeerrRequestOffer: () => mockOffer,
+}));
+
+// Everything around what is under test: the page chrome, the season table,
+// the modals. The overview and the ratings stay real — they are the test.
+jest.mock("@/components/ParallaxPage", () => ({
+  ParallaxScrollView: ({ children }: { children: React.ReactNode }) => children,
+}));
+const mockPresentRequestModal = jest.fn();
+jest.mock("@/components/seerr/RequestModal", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return {
+    __esModule: true,
+    default: React.forwardRef((_props: unknown, ref: React.Ref<unknown>) => {
+      React.useImperativeHandle(ref, () => ({
+        present: mockPresentRequestModal,
+      }));
+      return null;
+    }),
+  };
+});
+jest.mock("@/components/series/SeerrSeasons", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("@/components/seerr/DetailFacts", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("@/components/seerr/Cast", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("@/components/series/SeriesActions", () => ({
+  ItemActions: () => null,
+}));
+jest.mock("@/components/seerr/AwaitTitleButton", () => ({
+  AwaitTitleButton: () => null,
+}));
+jest.mock("@/components/GenreTags", () => ({ GenreTags: () => null }));
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: () => null,
+}));
+// The TV page reaches native modules through the TV focus chain; this spec
+// renders the phone page only.
+jest.mock("@/components/seerr/tv", () => ({ TVSeerrPage: () => null }));
+
+const DETAILS = {
+  id: 2190,
+  name: "South Park",
+  firstAirDate: "1997-08-13",
+  overview: "Follows four boys in a small Colorado town.",
+  voteAverage: 8.5,
+  voteCount: 1200,
+  mediaInfo: { id: 44, jellyfinMediaId: "jf-1", requests: [] },
+  externalIds: {},
+  keywords: [],
+  seasons: [],
+} as unknown as TvDetails;
+
+const renderPage = async () => {
+  const tree = () => (
+    <QueryWrapper>
+      <Page />
+    </QueryWrapper>
+  );
+  return { tree, view: await render(tree()) };
+};
+
+beforeEach(() => {
+  mockSegments = ["(auth)", "(tabs)", "(more)"];
+  mockOffer = {
+    hasAdvancedRequestPermission: false,
+    requestMore: true,
+    offersRequest: true,
+    isSettingsLoading: false,
+  };
+  mockPresentRequestModal.mockReset();
+  mockSeerrApi.tvDetails.mockResolvedValue(DETAILS);
+  mockSeerrApi.tvRatings.mockResolvedValue({});
+});
+
+describe("Seerr page on a lightweight Request-more arrival", () => {
+  test("renders the fetched overview and TMDB rating the params never carried", async () => {
+    await renderPage();
+
+    // Neither the overview nor the votes came with the route: both are the
+    // details answer's, or the page would say nothing at all.
+    expect(
+      await screen.findByText("Follows four boys in a small Colorado town."),
+    ).toBeTruthy();
+    expect(await screen.findByText("85%")).toBeTruthy();
+  });
+
+  test("plays within the tab group the page was opened from", async () => {
+    await renderPage();
+
+    await fireEvent.press(await screen.findByText("common.play"));
+
+    expect(appRouter.push).toHaveBeenCalledWith({
+      pathname: "/(auth)/(tabs)/(more)/series/[id]",
+      params: { id: "jf-1" },
+    });
+  });
+
+  // The provisional offer reads the specials off until /settings/public
+  // answers; settling on it would latch a false and never open the picker.
+  test("holds the auto request while the public settings answer is still out", async () => {
+    mockOffer = {
+      ...mockOffer,
+      offersRequest: false,
+      isSettingsLoading: true,
+    };
+    const { tree, view } = await renderPage();
+    await screen.findByText("Follows four boys in a small Colorado town.");
+    expect(mockPresentRequestModal).not.toHaveBeenCalled();
+
+    mockOffer = {
+      ...mockOffer,
+      offersRequest: true,
+      isSettingsLoading: false,
+    };
+    await view.rerender(tree());
+    expect(mockPresentRequestModal).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A sign-out cuts the answer on its way, and whoever asked has left.
+describe("a pending request answered from the page", () => {
+  beforeEach(() => {
+    mockPermissions = 32 | Permission.MANAGE_REQUESTS;
+    mockRefreshAfterRequest.mockReset();
+    jest.mocked(toast.error).mockClear();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSeerrApi.tvDetails.mockResolvedValue({
+      ...DETAILS,
+      mediaInfo: {
+        ...DETAILS.mediaInfo,
+        requests: [{ id: 5, status: MediaRequestStatus.PENDING }],
+      },
+    });
+  });
+
+  afterEach(() => {
+    mockPermissions = 32;
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ["an approval", "seerr.approve", "approveRequest"],
+    ["a decline", "seerr.decline", "declineRequest"],
+  ] as const)(
+    "says nothing of %s that was cut",
+    async (_what, button, route) => {
+      mockSeerrApi[route].mockRejectedValue(new CanceledError());
+      await renderPage();
+
+      await fireEvent.press(await screen.findByText(button));
+
+      expect(mockSeerrApi[route]).toHaveBeenCalledWith(5);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(console.error).not.toHaveBeenCalled();
+      expect(mockRefreshAfterRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    [
+      "an approval",
+      "seerr.approve",
+      "approveRequest",
+      "seerr.toasts.failed_to_approve_request",
+    ],
+    [
+      "a decline",
+      "seerr.decline",
+      "declineRequest",
+      "seerr.toasts.failed_to_decline_request",
+    ],
+  ] as const)(
+    "reports %s that failed",
+    async (_what, button, route, message) => {
+      mockSeerrApi[route].mockRejectedValue(new Error("refused"));
+      await renderPage();
+
+      await fireEvent.press(await screen.findByText(button));
+
+      expect(toast.error).toHaveBeenCalledWith(message);
+    },
+  );
+});

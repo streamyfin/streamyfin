@@ -1,4 +1,4 @@
-import { getItemsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { NavigationContext } from "expo-router/react-navigation";
 import { useAtomValue } from "jotai";
 import { useCallback, useContext, useRef, useState } from "react";
@@ -32,7 +32,7 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
       startingRef.current = true;
       setIsStarting(true);
       try {
-        const response = await getItemsApi(api).getItems(
+        const response = await getLibraryApi(api).getItems(
           buildMusicQueueQuery(source, { shuffle }),
         );
         // The answer can arrive after the user left the page; swapping the

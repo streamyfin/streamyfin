@@ -1,4 +1,4 @@
-import { getLibraryApi, getPlaylistsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi, getPlaylistApi } from "@jellyfin/sdk/lib/utils/api";
 import { useMutation } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
@@ -27,7 +27,7 @@ export const useCreatePlaylist = () => {
         throw new Error("API not configured");
       }
 
-      const response = await getPlaylistsApi(api).createPlaylist({
+      const response = await getPlaylistApi(api).createPlaylist({
         createPlaylistDto: {
           Name: name,
           Ids: trackIds,
@@ -75,7 +75,7 @@ export const useAddToPlaylist = () => {
         throw new Error("API not configured");
       }
 
-      await getPlaylistsApi(api).addItemToPlaylist({
+      await getPlaylistApi(api).addItemToPlaylist({
         playlistId,
         ids: trackIds,
         userId: user.Id,
@@ -125,7 +125,7 @@ export const useRemoveFromPlaylist = () => {
         throw new Error("API not configured");
       }
 
-      await getPlaylistsApi(api).removeItemFromPlaylist({
+      await getPlaylistApi(api).removeItemFromPlaylist({
         playlistId,
         entryIds,
       });
@@ -139,6 +139,10 @@ export const useRemoveFromPlaylist = () => {
       });
       queryClient.invalidateQueries({
         queryKey: ["music-playlist-tracks", variables.playlistId],
+      });
+      // The library page lists a video playlist's entries under this key.
+      queryClient.invalidateQueries({
+        queryKey: ["library-items", variables.playlistId],
       });
       if (variables.playlistName) {
         toast.success(
@@ -183,6 +187,8 @@ export const useDeletePlaylist = () => {
         queryKey: ["music-playlists"],
         refetchType: "all",
       });
+      // A library's playlists tab lists them under this key.
+      queryClient.invalidateQueries({ queryKey: ["library-items"] });
       toast.success(t("music.playlists.deleted"));
     },
     onError: (error: Error) => {

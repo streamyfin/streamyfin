@@ -1,9 +1,18 @@
 import * as Sentry from "@sentry/react-native";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
+import { useFocusEffect } from "expo-router";
 import type React from "react";
-import { createContext, useContext } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
+import { UNRENDERABLE_LOG_VALUE } from "@/constants/Logs";
 import { MAX_SESSION_REPORT_KEYS } from "@/constants/Sentry";
+import { describeErrorForLog } from "./describeErrorForLog";
 import {
   describeHttpError,
   describeHttpResponse,
@@ -11,6 +20,8 @@ import {
   isEnvironmentError,
   isErrorReported,
   isExpectedError,
+  isPlainObject,
+  isStaleIdError,
   markErrorReported,
 } from "./errors";
 import { admitHttpFailure } from "./httpFailureGate";
@@ -34,15 +45,25 @@ const _DownloadContext = createContext<ReturnType<
 > | null>(null);
 
 function useLogProvider() {
+  const [watchers, setWatchers] = useState(0);
+  // gcTime 0 keeps the query out of the persisted cache, and it polls only
+  // while the logs page reads it: every fetch emits a cache event, and the
+  // persister rewrites the whole cache on each one.
   const { data: logs } = useQuery({
     queryKey: ["logs"],
     queryFn: async () => readFromLog(),
     refetchInterval: 1000,
+    gcTime: 0,
+    enabled: watchers > 0,
   });
 
-  return {
-    logs,
-  };
+  // Stable, so a consumer's effect does not re-register on every new log.
+  const watch = useCallback(() => {
+    setWatchers((count) => count + 1);
+    return () => setWatchers((count) => count - 1);
+  }, []);
+
+  return useMemo(() => ({ logs, watch }), [logs, watch]);
 }
 
 // Mirror app logs into Sentry as breadcrumbs so crash reports carry the log
@@ -64,7 +85,8 @@ const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
 // the plugin), and a level-triggered capture would silently opt in every
 // present and future one of them.
 export const writeToLog = (level: LogLevel, message: string, data?: any) => {
-  appendLogEntry(level, message, data);
+  // Callers pass what they caught: an error is reduced before it is stored, whoever logs it.
+  appendLogEntry(level, message, reduceErrorsForLog(data));
 };
 
 const stringifyErrorValue = (value: unknown): string | undefined => {
@@ -77,29 +99,43 @@ const stringifyErrorValue = (value: unknown): string | undefined => {
   }
 };
 
-// The local log is exportable (Settings → Logs shares it as logs.txt), so a
-// caught error is reduced to a curated shape before it is persisted: a raw
-// AxiosError serializes its request config INCLUDING the Authorization and
-// X-Api-Key headers, and a plain Error stringifies to "{}" (message/stack
-// are non-enumerable) — both wrong, in opposite directions.
-const describeErrorForLog = (error: unknown): unknown => {
-  if (isAxiosError(error)) {
-    return {
-      name: error.name,
-      message: error.message,
-      code: error.code,
-      status: error.response?.status,
-      url: error.config?.url?.split("?")[0],
-    };
+// A spread copy of an AxiosError is a plain object that still carries
+// isAxiosError and its config, so it counts as the request it is.
+const isErrorForLog = (value: unknown): boolean =>
+  isAxiosError(value) || value instanceof Error;
+
+// A value that serializes itself is read the way storage's JSON.stringify
+// reads it, through its own toJSON: what that leaves out stays out.
+const serializedForLog = (value: unknown): unknown =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { toJSON?: unknown }).toJSON === "function"
+    ? (value as { toJSON: (key: string) => unknown }).toJSON("")
+    : value;
+
+// A caller can wrap what it caught ({ itemId, error }) or list several, so
+// the values one level down are reduced too. Only a plain object or an array
+// that holds an error is rebuilt: anything else keeps the JSON it already had.
+const reduceErrorsForLog = (data: unknown): unknown => {
+  // Reading a value can throw (a getter) and the logger must not. The value
+  // unreduced is no fallback: it would keep what reduction is there to drop.
+  try {
+    if (isErrorForLog(data)) return describeErrorForLog(data);
+    // An error the wrapper's toJSON hands back is reduced like any other.
+    const value = serializedForLog(data);
+    if (isErrorForLog(value)) return describeErrorForLog(value);
+    if (!Array.isArray(value) && !isPlainObject(value)) return value;
+    if (!Object.values(value).some(isErrorForLog)) return value;
+    if (Array.isArray(value)) return value.map(describeErrorForLog);
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        describeErrorForLog(entry),
+      ]),
+    );
+  } catch {
+    return UNRENDERABLE_LOG_VALUE;
   }
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-      stack: error.stack?.split("\n").slice(0, 8).join("\n"),
-    };
-  }
-  return error;
 };
 
 // A heap address in a native message ("ssl=0xb400007329635958") is different
@@ -124,8 +160,10 @@ const reportedNativeFailures = new Set<string>();
  *
  * Every failure reaches the local log. What reaches Sentry is narrower:
  * - expected outcomes, aborted requests and the user's environment (no HTTP
- *   response, a gateway error, a gateway's own refusal) are never sent: an
- *   unreachable server is not an app bug
+ *   response, a gateway error, a gateway's own refusal or page) are never
+ *   sent: an unreachable server is not an app bug
+ * - nor is an id the server no longer has, a library renamed or deleted
+ *   (isStaleIdError)
  * - an error is sent once, however many layers catch and log it
  * - an HTTP failure is sent once per route and status per session, and one
  *   server failing on every route at once is one event (utils/httpFailureGate)
@@ -140,14 +178,15 @@ export const logAndCaptureError = (
   error: unknown,
   context?: Record<string, unknown>,
 ) => {
-  appendLogEntry("ERROR", message, describeErrorForLog(error));
+  appendLogEntry("ERROR", message, reduceErrorsForLog(error));
   // Expected errors (markExpectedError) are user-facing outcomes — a wrong
   // URL, a server that can't satisfy the device profile — logged locally
   // like everything else, but never a Sentry event.
   if (
     isExpectedError(error) ||
     isAbortLikeError(error) ||
-    isEnvironmentError(error)
+    isEnvironmentError(error) ||
+    isStaleIdError(error)
   ) {
     return;
   }
@@ -232,7 +271,9 @@ export function useLog() {
   if (context === null) {
     throw new Error("useLog must be used within a LogProvider");
   }
-  return context;
+  const { watch } = context;
+  useFocusEffect(useCallback(() => watch(), [watch]));
+  return { logs: context.logs };
 }
 
 export function LogProvider({ children }: { children: React.ReactNode }) {

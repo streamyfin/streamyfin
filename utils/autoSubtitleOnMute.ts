@@ -14,6 +14,12 @@ export type AutoSubtitleState = {
    */
   appliedTrack: AutoSubtitleTrackIdentity | null;
   /**
+   * The user's pick that the track at `appliedIndex` covers, put back when the
+   * sound returns: off, or a subtitle the source does not list, which shows as
+   * off too.
+   */
+  replacedIndex: number;
+  /**
    * Set once the user picked a subtitle themselves after we acted. The feature
    * then stays out of the way until the next item starts.
    */
@@ -41,12 +47,14 @@ export type AutoSubtitleState = {
 export type AutoSubtitleAction =
   | { kind: "none" }
   | { kind: "apply"; index: number }
-  | { kind: "revert" }
+  /** Back to `index`, the pick from before, listed by the source or not. */
+  | { kind: "revert"; index: number }
   | { kind: "notice"; reason: "restart-required" | "none" };
 
 export const INITIAL_AUTO_SUBTITLE_STATE: AutoSubtitleState = {
   appliedIndex: null,
   appliedTrack: null,
+  replacedIndex: SUBTITLES_OFF,
   released: false,
   carriedTrack: null,
 };
@@ -62,12 +70,27 @@ export const carryAutoSubtitleState = (
 ): AutoSubtitleState => ({
   appliedIndex: null,
   appliedTrack: null,
+  replacedIndex: SUBTITLES_OFF,
   released: false,
   carriedTrack:
     isMuted && state.appliedIndex !== null && !state.released
       ? state.appliedTrack
       : null,
 });
+
+/**
+ * Whether the subtitle showing is one this feature switched on, on this item or
+ * carried over from the previous one, rather than the user's own pick. A
+ * released state holds neither, so a pick made since always counts as theirs.
+ */
+export const showsAutoSubtitle = (
+  state: AutoSubtitleState,
+  currentSubtitleIndex: number,
+  currentTrack: AutoSubtitleTrackIdentity | null,
+): boolean =>
+  currentSubtitleIndex !== SUBTITLES_OFF &&
+  (currentSubtitleIndex === state.appliedIndex ||
+    sameSubtitleTrack(currentTrack, state.carriedTrack));
 
 type Resolution = { action: AutoSubtitleAction; state: AutoSubtitleState };
 
@@ -100,7 +123,9 @@ const resolveSteady = (
       currentSubtitleIndex !== SUBTITLES_OFF &&
       sameSubtitleTrack(currentTrack, state.carriedTrack);
     return {
-      action: stillOurs ? { kind: "revert" } : { kind: "none" },
+      action: stillOurs
+        ? { kind: "revert", index: SUBTITLES_OFF }
+        : { kind: "none" },
       state: INITIAL_AUTO_SUBTITLE_STATE,
     };
   }
@@ -113,6 +138,7 @@ const resolveOnMute = (
   state: AutoSubtitleState,
   currentSubtitleIndex: number,
   currentTrack: AutoSubtitleTrackIdentity | null,
+  pickedSubtitleIndex: number,
   pick: () => AutoSubtitlePick,
 ): Resolution => {
   if (currentSubtitleIndex !== SUBTITLES_OFF) {
@@ -124,6 +150,7 @@ const resolveOnMute = (
       ? nothing({
           appliedIndex: currentSubtitleIndex,
           appliedTrack: currentTrack,
+          replacedIndex: SUBTITLES_OFF,
           released: false,
           carriedTrack: null,
         })
@@ -139,6 +166,7 @@ const resolveOnMute = (
     state: {
       appliedIndex: picked.index,
       appliedTrack: picked.track,
+      replacedIndex: pickedSubtitleIndex,
       released: false,
       carriedTrack: null,
     },
@@ -152,7 +180,7 @@ const resolveOnUnmute = (
 ): Resolution => ({
   action:
     state.appliedIndex !== null && currentSubtitleIndex === state.appliedIndex
-      ? { kind: "revert" }
+      ? { kind: "revert", index: state.replacedIndex }
       : { kind: "none" },
   state: INITIAL_AUTO_SUBTITLE_STATE,
 });
@@ -169,19 +197,35 @@ export const resolveAutoSubtitleAction = (params: {
   state: AutoSubtitleState;
   isMuted: boolean;
   wasMuted: boolean;
+  /** The subtitle showing: off for a pick the source does not list. */
   currentSubtitleIndex: number;
   /** Identity of the subtitle at `currentSubtitleIndex`, null when off. */
   currentTrack: AutoSubtitleTrackIdentity | null;
+  /** The user's pick, where it can differ from what shows. */
+  pickedSubtitleIndex?: number;
   pick: () => AutoSubtitlePick;
 }): Resolution => {
-  const { state, isMuted, wasMuted, currentSubtitleIndex, currentTrack, pick } =
-    params;
+  const {
+    state,
+    isMuted,
+    wasMuted,
+    currentSubtitleIndex,
+    currentTrack,
+    pickedSubtitleIndex = currentSubtitleIndex,
+    pick,
+  } = params;
 
   if (state.released) return nothing(state);
   if (isMuted === wasMuted) {
     return resolveSteady(state, isMuted, currentSubtitleIndex, currentTrack);
   }
   return isMuted
-    ? resolveOnMute(state, currentSubtitleIndex, currentTrack, pick)
+    ? resolveOnMute(
+        state,
+        currentSubtitleIndex,
+        currentTrack,
+        pickedSubtitleIndex,
+        pick,
+      )
     : resolveOnUnmute(state, currentSubtitleIndex);
 };

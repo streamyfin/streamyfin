@@ -1,11 +1,3 @@
-jest.mock(
-  "expo-secure-store",
-  () => jest.requireActual("@/test-utils/secureStore").secureStoreModule,
-);
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
 jest.mock("./log", () => ({ logAndCaptureError: jest.fn() }));
 
 import * as SecureStore from "expo-secure-store";
@@ -25,6 +17,7 @@ import {
   getServerCustomHeaders,
   getServerLocalConfig,
   makeServerHeadersReadableWhileLocked,
+  removeServerFromList,
   renameSavedServer,
   type ServerCredential,
   saveAccountCredential,
@@ -75,6 +68,22 @@ describe("getCredentialOrForgetAccount", () => {
 
     expect(await getCredentialOrForgetAccount(SERVER, "a")).toBeNull();
     expect(listedAccounts()).toEqual(["b"]);
+  });
+});
+
+describe("removeServerFromList", () => {
+  // As removing one account does: the Seerr password must not outlive the
+  // credential it belongs to.
+  test("forgets the password each account signs in to Seerr with", async () => {
+    await saveAccountCredential(credential("a"));
+    await saveAccountCredential(credential("b"));
+    await saveSeerrPassword(SERVER, "a", "hunter2");
+    await saveSeerrPassword(SERVER, "b", "hunter3");
+
+    await removeServerFromList(SERVER);
+
+    expect(await getSeerrPassword(SERVER, "a")).toBeNull();
+    expect(await getSeerrPassword(SERVER, "b")).toBeNull();
   });
 });
 

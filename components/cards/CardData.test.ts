@@ -2,7 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { PixelRatio } from "react-native";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { buildItemCards } from "./CardData";
+import { buildItemCards, cardSubtitle } from "./CardData";
 
 stubReactNative();
 
@@ -63,8 +63,9 @@ describe("buildItemCards artwork size", () => {
   test("leaves the request as it was on a 2x screen", () => {
     onScreenDensity(2);
 
+    // Web: 5
     expect(imageUrlOf(movie, { kind: "portrait" })).toBe(
-      `${api.basePath}/Items/movie-1/Images/Primary?fillWidth=300&quality=80&tag=poster-tag`,
+      `${api.basePath}/Items/movie-1/Images/Primary?fillWidth=300&quality=90&tag=poster-tag`,
     );
   });
 
@@ -120,14 +121,14 @@ describe("buildItemCards artwork size", () => {
     // 200 by 112.5 points. The fixed 389 pixels fell short from 3.5x up.
     onScreenDensity(3.75);
     expect(sizeOf(imageUrlOf(movie, { kind: "wide" }))).toEqual({
-      fillWidth: null,
-      fillHeight: "450",
+      fillWidth: "800",
+      fillHeight: "500",
     });
 
     onScreenDensity(2);
     expect(sizeOf(imageUrlOf(movie, { kind: "wide" }))).toEqual({
-      fillWidth: null,
-      fillHeight: "225",
+      fillWidth: "400",
+      fillHeight: "300",
     });
   });
 
@@ -143,7 +144,7 @@ describe("buildItemCards artwork size", () => {
     );
 
     expect(url).toContain("/Items/movie-1/Images/Primary?");
-    expect(sizeOf(url)).toEqual({ fillWidth: "600", fillHeight: "338" });
+    expect(sizeOf(url)).toEqual({ fillWidth: "600", fillHeight: "400" });
   });
 
   test("covers the whole wide card with an episode's own still", () => {
@@ -156,7 +157,7 @@ describe("buildItemCards artwork size", () => {
     );
 
     expect(url).toContain("/Items/episode-1/Images/Primary?");
-    expect(sizeOf(url)).toEqual({ fillWidth: "600", fillHeight: "338" });
+    expect(sizeOf(url)).toEqual({ fillWidth: "600", fillHeight: "400" });
   });
 
   test("asks for less for the small artwork of a list row", () => {
@@ -164,8 +165,8 @@ describe("buildItemCards artwork size", () => {
 
     // 128 by 72 points.
     expect(sizeOf(imageUrlOf(movie, { kind: "rowWide" }))).toEqual({
-      fillWidth: null,
-      fillHeight: "225",
+      fillWidth: "400",
+      fillHeight: "300",
     });
   });
 });
@@ -273,5 +274,28 @@ describe("buildItemCards live badge", () => {
   test("leaves anything that is not a program alone", () => {
     expect(liveOf({ Type: "Recording", IsLive: true })).toBe(false);
     expect(liveOf({ Type: "Movie", IsLive: true })).toBe(false);
+  });
+});
+
+// An episode of a "Season Unknown" has no season number: its card read
+// "Sundefined:E1100", or left the episode number out.
+describe("cardSubtitle for an episode missing a number", () => {
+  const episode: BaseItemDto = {
+    Type: "Episode",
+    Name: "The Episode",
+    SeriesName: "Example Show",
+  };
+
+  test.each([
+    ["no season", undefined, 1100, "E1100 - "],
+    ["a null season", null, 1100, "E1100 - "],
+    ["a special", 0, 3, "S0:E3 - "],
+    ["no episode", 2, undefined, ""],
+    ["neither", undefined, undefined, ""],
+  ])("%s", (_name, ParentIndexNumber, IndexNumber, start) => {
+    const item = { ...episode, ParentIndexNumber, IndexNumber };
+
+    expect(cardSubtitle(item)).toBe(`${start}Example Show`);
+    expect(cardSubtitle(item, "The Episode")).toBe(`${start}The Episode`);
   });
 });

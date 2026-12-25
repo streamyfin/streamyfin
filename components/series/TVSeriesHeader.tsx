@@ -1,20 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { BlurView } from "expo-blur";
 import { useAtomValue } from "jotai";
 import React, { useMemo } from "react";
-import { Dimensions, View } from "react-native";
+import { View } from "react-native";
 import { AwardsBadge } from "@/components/AwardsBadge";
 import { Badge } from "@/components/Badge";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { GenreTags } from "@/components/GenreTags";
+import { OverviewText } from "@/components/OverviewText";
+import { LOGO_HEIGHT } from "@/constants/Images";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { getLogoImageUrlById } from "@/utils/jellyfin/image/getLogoImageUrlById";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
-
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 interface TVSeriesHeaderProps {
   item: BaseItemDto;
@@ -26,7 +25,9 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
 
   const logoUrl = useMemo(() => {
     if (!api || !item) return null;
-    return getLogoImageUrlById({ api, item });
+    return getItemImageUrl(api, item, "logo", {
+      height: LOGO_HEIGHT,
+    });
   }, [api, item]);
 
   const yearString = useMemo(() => {
@@ -107,37 +108,7 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
         </View>
       )}
 
-      {/* Overview */}
-      {item.Overview && (
-        <BlurView
-          intensity={10}
-          tint='light'
-          style={{
-            borderRadius: scaleSize(8),
-            overflow: "hidden",
-            maxWidth: SCREEN_WIDTH * 0.45,
-            alignSelf: "flex-start",
-          }}
-        >
-          <View
-            style={{
-              padding: scaleSize(16),
-              backgroundColor: "rgba(0,0,0,0.3)",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: typography.body,
-                color: "#E5E7EB",
-                lineHeight: scaleSize(32),
-              }}
-              numberOfLines={4}
-            >
-              {item.Overview}
-            </Text>
-          </View>
-        </BlurView>
-      )}
+      <OverviewText text={item.Overview} style={{ alignSelf: "flex-start" }} />
     </View>
   );
 };

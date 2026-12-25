@@ -3,15 +3,16 @@ import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Alert, TouchableOpacity, View } from "react-native";
-import { Swipeable } from "react-native-gesture-handler";
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useMMKVString } from "react-native-mmkv";
 import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
+import { useJellyfin } from "@/providers/JellyfinProvider";
 import {
-  deleteAccountCredential,
   getPreviousServers,
   getServerCustomHeaders,
-  removeServerFromList,
   type SavedServer,
   type SavedServerAccount,
   updateServerCustomHeaders,
@@ -61,6 +62,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
 
   const { t } = useTranslation();
   const { showModal, hideModal } = useGlobalModal();
+  const { removeSavedCredential, removeSavedServer } = useJellyfin();
 
   const refreshServers = () => {
     const servers = getPreviousServers();
@@ -177,7 +179,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
 
   const handleForgotPIN = async () => {
     if (selectedServer && selectedAccount) {
-      await deleteAccountCredential(
+      await removeSavedCredential(
         selectedServer.address,
         selectedAccount.userId,
       );
@@ -203,7 +205,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
           style: "destructive",
           onPress: async () => {
             // Remove first account
-            await deleteAccountCredential(serverUrl, server.accounts[0].userId);
+            await removeSavedCredential(serverUrl, server.accounts[0].userId);
             refreshServers();
           },
         },
@@ -213,10 +215,10 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
 
   const handleRemoveServer = useCallback(
     async (serverUrl: string) => {
-      await removeServerFromList(serverUrl);
+      await removeSavedServer(serverUrl);
       refreshServers();
     },
-    [setPreviousServers],
+    [removeSavedServer, setPreviousServers],
   );
 
   /**
@@ -228,7 +230,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
     (serverUrl: string) => {
       showModal(
         <CustomHeaderSheet
-          initialHeaders={getServerCustomHeaders(serverUrl)}
+          initialHeaders={() => getServerCustomHeaders(serverUrl)}
           onCommit={(headers) => updateServerCustomHeaders(serverUrl, headers)}
           onClose={hideModal}
         />,
@@ -238,7 +240,10 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
   );
 
   const renderRightActions = useCallback(
-    (serverUrl: string, swipeableRef: React.RefObject<Swipeable | null>) => (
+    (
+      serverUrl: string,
+      swipeableRef: React.RefObject<SwipeableMethods | null>,
+    ) => (
       <View className='flex-row'>
         <TouchableOpacity
           onPress={() => {
@@ -382,7 +387,7 @@ interface ServerItemProps {
   onRemoveCredential: () => void;
   renderRightActions: (
     serverUrl: string,
-    swipeableRef: React.RefObject<Swipeable | null>,
+    swipeableRef: React.RefObject<SwipeableMethods | null>,
   ) => React.ReactNode;
   subtitle?: string;
   securityIcon: keyof typeof Ionicons.glyphMap | null;
@@ -397,11 +402,11 @@ const ServerItem: React.FC<ServerItemProps> = ({
   subtitle,
   securityIcon,
 }) => {
-  const swipeableRef = useRef<Swipeable>(null);
+  const swipeableRef = useRef<SwipeableMethods>(null);
   const hasAccounts = server.accounts?.length > 0;
 
   return (
-    <Swipeable
+    <ReanimatedSwipeable
       ref={swipeableRef}
       renderRightActions={() =>
         renderRightActions(server.address, swipeableRef)
@@ -430,6 +435,6 @@ const ServerItem: React.FC<ServerItemProps> = ({
           </TouchableOpacity>
         ) : null}
       </ListItem>
-    </Swipeable>
+    </ReanimatedSwipeable>
   );
 };

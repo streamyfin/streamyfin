@@ -1,11 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
-import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
+import {
+  SheetScrollView,
+  useSheetContentPadding,
+} from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import {
   type CustomHeader,
@@ -16,8 +18,12 @@ import {
 import { CustomHeaderList } from "./CustomHeaderList";
 
 interface CustomHeaderSheetProps {
-  /** The sheet owns its rows from here on — GlobalModal snapshots content. */
-  initialHeaders: CustomHeader[];
+  /**
+   * The sheet owns its rows from here on — GlobalModal snapshots content. A
+   * function is read when the sheet opens rather than when it is asked for:
+   * an editor still closing by then saves in between.
+   */
+  initialHeaders: CustomHeader[] | (() => CustomHeader[]);
   /** Mirrors every edit back to the owner, so a swipe-to-dismiss keeps them. */
   onChange?: (headers: CustomHeader[]) => void;
   /**
@@ -44,7 +50,7 @@ export function CustomHeaderSheet({
   onClose,
 }: CustomHeaderSheetProps): React.ReactElement {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const padding = useSheetContentPadding();
 
   const [headers, setHeaders] = useState<CustomHeader[]>(initialHeaders);
   const [showPresets, setShowPresets] = useState(false);
@@ -70,7 +76,7 @@ export function CustomHeaderSheet({
 
   // Read on the way out, so the commit sees the last edit rather than the rows
   // captured when the effect was set up.
-  const latestHeaders = useRef(initialHeaders);
+  const latestHeaders = useRef(headers);
   const commitRef = useRef(onCommit);
   commitRef.current = onCommit;
 
@@ -93,11 +99,9 @@ export function CustomHeaderSheet({
   };
 
   return (
-    <BottomSheetScrollView
+    <SheetScrollView
       contentContainerStyle={{
-        paddingHorizontal: 16,
-        paddingTop: 8,
-        paddingBottom: insets.bottom + 16 + keyboardHeight,
+        paddingBottom: padding.paddingBottom + keyboardHeight,
         gap: 12,
       }}
     >
@@ -152,6 +156,6 @@ export function CustomHeaderSheet({
           <Button onPress={onClose}>{t("custom_headers.done")}</Button>
         </>
       )}
-    </BottomSheetScrollView>
+    </SheetScrollView>
   );
 }

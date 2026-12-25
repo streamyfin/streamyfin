@@ -18,7 +18,7 @@ covers setup and the human side; this file is the operational checklist.
 Run the full gate and read its output:
 
 ```bash
-bun run test    # typecheck + unit tests + lint + format + i18n keys + Expo Doctor
+bun run test    # typecheck + unit tests + e2e bench tests + lint + format + i18n keys + Expo Doctor
 bun run check   # the read-only Biome pass CI runs as its own job
 ```
 
@@ -40,8 +40,9 @@ Then check the change itself:
   [tv.md](tv.md).
 - [CLAUDE.md](../../CLAUDE.md) still describes the code after your change. A new tab
   group, native module, provider or top-level directory belongs in it, and so does an SDK
-  bump that dates the stack section. `CLAUDE.test.ts` only covers native modules, tab
-  groups and the convention index; providers, directories and SDK bumps are on you.
+  bump that dates the stack section. `CLAUDE.test.ts` pins the architecture lists,
+  the convention and learned-facts indexes, and the `review-pr` and agent-doc
+  references in both directions; providers, directories and SDK bumps are on you.
 
 ## Writing the description
 
@@ -82,6 +83,9 @@ it sent.
   asks for a regression test, the test is part of addressing the comment.
 - Push fixes as their own commits. The repo squashes on merge, so the intermediate
   history costs the reviewer nothing and shows how the feedback was handled.
+- To stop a merge queue entry, remove the PR from the queue rather than cancel its
+  🏗️ Build Apps run. A cancelled run leaves the required build jobs skipped, which
+  GitHub counts as passing, so the queue could merge the entry without a build.
 
 ## Review expectations
 
@@ -94,3 +98,8 @@ A reviewer is expected to look at the whole PR, not only the changed lines:
 - what the change leaves behind: a flag nobody sets any more, a doc comment that now
   describes the opposite of the code, a duplicated constant
 - the tests: what was added, what is missing, what a bot asked for and did not get
+- the 🧩 Plugin parity comment, when there is one: each setting it lists as not yet in the
+  plugin needs a plugin PR, linked from this one. Once that one is merged, re-run the
+  🧩 Plugin Parity check, which reads the plugin's develop afresh. A PR moved to another
+  base needs a new run instead, by a push or by closing and reopening it: a re-run checks
+  the same merge, on the old base

@@ -1,16 +1,11 @@
+import { writeErrorLog } from "@/utils/log";
 import type { User as SeerrUser } from "@/utils/seerr/types";
 import type {
   SeerrApiKeySignIn,
   SeerrSignInAtLogin,
 } from "./seerrSignInAtLogin";
 
-const mockWriteErrorLog = jest.fn();
-
-// The log module reaches Sentry and MMKV, so it is stubbed with the surface
-// this spec's module under test actually calls.
-jest.mock("@/utils/log", () => ({
-  writeErrorLog: (...args: unknown[]) => mockWriteErrorLog(...args),
-}));
+const mockWriteErrorLog = jest.mocked(writeErrorLog);
 
 import { store } from "@/utils/store";
 import {
@@ -27,7 +22,6 @@ const WITH_PASSWORD = { id: 8 } as SeerrUser;
 interface Calls {
   tested: number;
   loggedIn: number;
-  forgot: number;
   signedIn: SeerrUser[];
   remembered: number;
 }
@@ -38,7 +32,6 @@ const steps = (
   const calls: Calls = {
     tested: 0,
     loggedIn: 0,
-    forgot: 0,
     signedIn: [],
     remembered: 0,
   };
@@ -53,9 +46,6 @@ const steps = (
       login: async () => {
         calls.loggedIn += 1;
         return WITH_PASSWORD;
-      },
-      forget: () => {
-        calls.forgot += 1;
       },
       stillCurrent: () => true,
       signedIn: (user) => {
@@ -79,8 +69,6 @@ const leavesAfter = (times: number) => {
 };
 
 describe("signInToSeerrAtLogin", () => {
-  beforeEach(() => mockWriteErrorLog.mockClear());
-
   // Quick Connect needs no password, so a server that supports it never sees
   // one and nothing is stored.
   test("takes Quick Connect's session and never sends the password", async () => {
@@ -106,7 +94,6 @@ describe("signInToSeerrAtLogin", () => {
 
     await signInToSeerrAtLogin(s);
 
-    expect(calls.forgot).toBe(1);
     expect(calls.signedIn).toEqual([]);
   });
 
@@ -163,15 +150,14 @@ describe("signInToSeerrAtLogin", () => {
     expect(calls.signedIn).toEqual([]);
   });
 
-  // login stores the session it opens before the account can be checked
-  // again, so leaving during it means that session has to go.
+  // The client stores no session for an account that has left (useSeerr.test),
+  // and nothing hands it to the app either.
   test("drops the session of an account that left while it was opening", async () => {
     const { steps: s, calls } = steps({ stillCurrent: leavesAfter(2) });
 
     await signInToSeerrAtLogin(s);
 
     expect(calls.loggedIn).toBe(1);
-    expect(calls.forgot).toBe(1);
     expect(calls.signedIn).toEqual([]);
     expect(calls.remembered).toBe(0);
   });
@@ -199,14 +185,13 @@ const WITH_KEY = { id: 9 } as SeerrUser;
 /** What each step of the API-key sign-in did. */
 interface KeyCalls {
   usedKey: number;
-  forgot: number;
   signedIn: SeerrUser[];
 }
 
 const keySteps = (
   over: Partial<SeerrApiKeySignIn> = {},
 ): { steps: SeerrApiKeySignIn; calls: KeyCalls } => {
-  const calls: KeyCalls = { usedKey: 0, forgot: 0, signedIn: [] };
+  const calls: KeyCalls = { usedKey: 0, signedIn: [] };
   return {
     calls,
     steps: {
@@ -214,9 +199,6 @@ const keySteps = (
       loginWithApiKey: async () => {
         calls.usedKey += 1;
         return WITH_KEY;
-      },
-      forget: () => {
-        calls.forgot += 1;
       },
       stillCurrent: () => true,
       signedIn: (user) => {
@@ -231,8 +213,6 @@ const keySteps = (
 // sign-out or an account switch clears the Seerr data, and a sign-in still on
 // its way would bring the previous account's session back for the next one.
 describe("signInToSeerrWithApiKey", () => {
-  beforeEach(() => mockWriteErrorLog.mockClear());
-
   test("takes Quick Connect's session and never uses the key", async () => {
     const { steps: s, calls } = keySteps({
       quickConnect: async () => QUICK_CONNECTED,
@@ -267,7 +247,6 @@ describe("signInToSeerrWithApiKey", () => {
     await signInToSeerrWithApiKey(s);
 
     expect(calls.usedKey).toBe(1);
-    expect(calls.forgot).toBe(1);
     expect(calls.signedIn).toEqual([]);
   });
 
@@ -279,7 +258,6 @@ describe("signInToSeerrWithApiKey", () => {
 
     await signInToSeerrWithApiKey(s);
 
-    expect(calls.forgot).toBe(1);
     expect(calls.signedIn).toEqual([]);
   });
 

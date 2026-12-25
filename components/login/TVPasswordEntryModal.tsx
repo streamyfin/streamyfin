@@ -6,23 +6,30 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Platform,
   Pressable,
   StyleSheet,
   TextInput,
+  type TextInputInstance,
   TVFocusGuideView,
   View,
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv";
+import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { scaleSize } from "@/utils/scaleSize";
+import { createSubmission } from "@/utils/submission";
 
 interface TVPasswordEntryModalProps {
   visible: boolean;
   onClose: () => void;
   onSubmit: (password: string) => Promise<void>;
   username: string;
+  /** Lies over a sheet at the same edge, which already dims the page. */
+  over?: boolean;
 }
 
 // TV Submit Button
@@ -109,13 +116,18 @@ const TVPasswordInput: React.FC<{
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.02, duration: 120 });
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
+  const keyboardOpened = useRef(false);
 
   return (
     <Pressable
       onPress={() => inputRef.current?.focus()}
       onFocus={() => {
         handleFocus();
+        // Apple TV hands the focus back once Menu closes its keyboard: opening
+        // it again would leave no way out of this step.
+        if (Platform.OS === "ios" && keyboardOpened.current) return;
+        keyboardOpened.current = true;
         inputRef.current?.focus();
       }}
       onBlur={handleBlur}
@@ -160,13 +172,16 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   onClose,
   onSubmit,
   username,
+  over = false,
 }) => {
   const typography = useScaledTVTypography();
+  const keyboardHeight = useAndroidKeyboardHeight();
   const { t } = useTranslation();
   const [isReady, setIsReady] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const submission = useRef(createSubmission()).current;
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -214,11 +229,14 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   }, [visible, onClose]);
 
   const handleSubmit = async () => {
+    if (isLoading) return;
     if (!password) {
       setError(t("password.enter_password"));
       return;
     }
 
+    // Two submits can land in one batch before isLoading reaches the input.
+    if (!submission.start()) return;
     setIsLoading(true);
     setError(null);
 
@@ -228,6 +246,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
     } catch {
       setError(t("password.invalid_password"));
     } finally {
+      submission.finish();
       setIsLoading(false);
     }
   };
@@ -235,34 +254,46 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
   if (!visible) return null;
 
   return (
-    <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
-      <Animated.View
-        style={[
-          styles.sheetContainer,
-          { transform: [{ translateY: sheetTranslateY }] },
-        ]}
+    <Animated.View
+      style={[
+        styles.overlay,
+        !over && styles.backdrop,
+        { opacity: overlayOpacity },
+      ]}
+    >
+      <View
+        style={[styles.keyboardAvoidingView, { paddingBottom: keyboardHeight }]}
+        testID='tv-password-keyboard-avoidance'
       >
-        <BlurView intensity={80} tint='dark' style={styles.blurContainer}>
-          <TVFocusGuideView
-            autoFocus
-            trapFocusUp
-            trapFocusDown
-            trapFocusLeft
-            trapFocusRight
-            style={styles.content}
-          >
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={[styles.title, { fontSize: typography.body }]}>
-                {t("password.enter_password")}
-              </Text>
-              <Text style={[styles.subtitle, { fontSize: typography.callout }]}>
-                {t("password.enter_password_for", { username })}
-              </Text>
-            </View>
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            { transform: [{ translateY: sheetTranslateY }] },
+          ]}
+        >
+          <BlurView intensity={80} tint='dark' style={styles.blurContainer}>
+            <TVFocusGuideView
+              autoFocus
+              trapFocusUp
+              trapFocusDown
+              trapFocusLeft
+              trapFocusRight
+              testID='tv-password-panel'
+              style={[styles.content, tvSheetBacking(over)]}
+            >
+              {/* Header */}
+              <View style={styles.header}>
+                <Text style={[styles.title, { fontSize: typography.body }]}>
+                  {t("password.enter_password")}
+                </Text>
+                <Text
+                  style={[styles.subtitle, { fontSize: typography.callout }]}
+                >
+                  {t("password.enter_password_for", { username })}
+                </Text>
+              </View>
 
-            {/* Password Input */}
-            {isReady && (
+              {/* Password Input */}
               <View style={styles.inputContainer}>
                 <Text
                   style={[styles.inputLabel, { fontSize: typography.callout }]}
@@ -277,7 +308,7 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
                   }}
                   placeholder={t("login.password_placeholder")}
                   onSubmitEditing={handleSubmit}
-                  hasTVPreferredFocus
+                  hasTVPreferredFocus={isReady}
                 />
                 {error && (
                   <Text
@@ -287,10 +318,8 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
                   </Text>
                 )}
               </View>
-            )}
 
-            {/* Submit Button */}
-            {isReady && (
+              {/* Submit Button */}
               <View style={styles.buttonContainer}>
                 <TVSubmitButton
                   onPress={handleSubmit}
@@ -299,10 +328,10 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
                   disabled={!password}
                 />
               </View>
-            )}
-          </TVFocusGuideView>
-        </BlurView>
-      </Animated.View>
+            </TVFocusGuideView>
+          </BlurView>
+        </Animated.View>
+      </View>
     </Animated.View>
   );
 };
@@ -314,9 +343,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-end",
     zIndex: 1000,
+  },
+  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
+  keyboardAvoidingView: {
+    flex: 1,
+    justifyContent: "flex-end",
   },
   sheetContainer: {
     width: "100%",

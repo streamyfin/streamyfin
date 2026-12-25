@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Platform } from "react-native";
 import { useWifiSSID } from "@/hooks/useWifiSSID";
 import { apiAtom, useJellyfin } from "@/providers/JellyfinProvider";
 import { storage } from "@/utils/mmkv";
@@ -32,7 +33,28 @@ interface Props {
   children: ReactNode;
 }
 
+// The local/remote switch depends on the SSID, which does not exist on TV:
+// a pass-through with a fixed value and no network effects.
+const TV_VALUE: ServerUrlContextValue = {
+  effectiveServerUrl: null,
+  isUsingLocalUrl: false,
+  currentSSID: null,
+  connectedToWifi: false,
+  refreshUrlState: () => {},
+};
+
 export function ServerUrlProvider({ children }: Props): React.ReactElement {
+  if (Platform.isTV) {
+    return (
+      <ServerUrlContext.Provider value={TV_VALUE}>
+        {children}
+      </ServerUrlContext.Provider>
+    );
+  }
+  return <ServerUrlProviderMobile>{children}</ServerUrlProviderMobile>;
+}
+
+function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
   const api = useAtomValue(apiAtom);
   const { switchServerUrl } = useJellyfin();
   const { ssid, connectedToWifi, permissionStatus } = useWifiSSID();
@@ -45,6 +67,10 @@ export function ServerUrlProvider({ children }: Props): React.ReactElement {
   const remoteUrlRef = useRef<string | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSSIDRef = useRef<string | null>(null);
+  // A ref, not a dependency: a new evaluator re-runs the debounce effect, whose
+  // cleanup would drop a pending evaluation.
+  const basePathRef = useRef(api?.basePath);
+  basePathRef.current = api?.basePath;
 
   // Sync remoteUrl from storage when api changes
   useEffect(() => {
@@ -79,7 +105,11 @@ export function ServerUrlProvider({ children }: Props): React.ReactElement {
 
     const targetUrl = shouldUseLocal ? config!.localUrl : remoteUrl;
 
-    switchServerUrl(targetUrl);
+    // A switch builds a new api, which reopens the WebSocket. The api drops one
+    // trailing slash from its base path, so compare without it.
+    if (targetUrl.replace(/\/$/, "") !== basePathRef.current) {
+      switchServerUrl(targetUrl);
+    }
     setIsUsingLocalUrl(shouldUseLocal);
     setEffectiveServerUrl(targetUrl);
   }, [ssid, switchServerUrl]);

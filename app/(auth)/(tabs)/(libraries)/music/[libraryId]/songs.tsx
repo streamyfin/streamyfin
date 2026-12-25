@@ -1,33 +1,27 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getItemsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
-import { useRoute } from "expo-router/react-navigation";
 import { useAtom } from "jotai";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshControl, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { buildSongsPageQuery } from "@/utils/music/musicQueries";
 
 const ITEMS_PER_PAGE = 100;
 
 export default function SongsScreen() {
-  const localParams = useLocalSearchParams<{ libraryId?: string | string[] }>();
-  const route = useRoute<any>();
-  const libraryId =
-    (Array.isArray(localParams.libraryId)
-      ? localParams.libraryId[0]
-      : localParams.libraryId) ?? route?.params?.libraryId;
+  const libraryId = useMusicLibraryId();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
@@ -46,7 +40,7 @@ export default function SongsScreen() {
   } = useInfiniteQuery({
     queryKey: ["music-songs", libraryId, user?.Id],
     queryFn: async ({ pageParam = 0 }) => {
-      const response = await getItemsApi(api!).getItems(
+      const response = await getLibraryApi(api!).getItems(
         buildSongsPageQuery(user!.Id!, libraryId!, {
           startIndex: pageParam,
           limit: ITEMS_PER_PAGE,
@@ -119,7 +113,9 @@ export default function SongsScreen() {
         refreshControl={
           <RefreshControl
             refreshing={false}
-            onRefresh={refetch}
+            onRefresh={() => {
+              refetch();
+            }}
             tintColor='#9334E9'
           />
         }

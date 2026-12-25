@@ -2,19 +2,17 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // --- Module-boundary stubs: keep the native surface out of this spec ---
 stubReactNative();
-jest.mock("expo", () => ({
-  // codecSupport probes the native MPV module, which no test environment has.
-  requireOptionalNativeModule: () => null,
-}));
-jest.mock("@/components/BitrateSelector", () => ({}));
-jest.mock("@/utils/customHeaders", () =>
-  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+jest.mock(
+  "expo",
+  () => jest.requireActual("@/test-utils/stubModules").expoWithoutNativeModule,
 );
+jest.mock("@/components/BitrateSelector", () => ({}));
 // No proxy headers in these specs.
 beforeEach(() => setJellyfinHeaders());
 jest.mock("@/providers/JellyfinProvider", () => ({
@@ -83,6 +81,10 @@ import {
   downloadTrickplayImages,
 } from "./additionalDownloads";
 
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
+
 const api = makeApi();
 // makeApi() throws on unmatched requests; the segment fetch is not under test.
 api.mock.onGet(/\/MediaSegments\//).reply(200, { Items: [] });
@@ -91,7 +93,7 @@ const trickplayItem: BaseItemDto = {
   Id: "item-1",
   Name: "Some Movie",
   Type: "Movie",
-  RunTimeTicks: 36_000_000_000, // 1 hour → 4 sheets at 10s interval, 100 tiles
+  RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND, // 1 hour → 4 sheets at 10s interval, 100 tiles
   Trickplay: {
     "item-1": {
       "320": {
@@ -105,6 +107,8 @@ const trickplayItem: BaseItemDto = {
   },
 };
 
+const VIDEO = "item-1.source-1.mp4";
+
 beforeEach(() => {
   downloads.length = 0;
   inFlight = 0;
@@ -114,12 +118,12 @@ beforeEach(() => {
 
 describe("downloadTrickplayImages", () => {
   test("downloads every sheet from the authenticated sheet URL", async () => {
-    await downloadTrickplayImages(trickplayItem, api);
+    await downloadTrickplayImages(trickplayItem, api, VIDEO);
 
     expect(downloads).toEqual(
       [0, 1, 2, 3].map((index) => ({
         url: `https://jellyfin.example.com/Videos/item-1/Trickplay/320/${index}.jpg?ApiKey=SECRET_TOKEN`,
-        destination: `file:///documents/some_movie__trickplay/${index}.jpg`,
+        destination: `file:///documents/item-1.source-1_trickplay/${index}.jpg`,
         options: {},
       })),
     );
@@ -128,7 +132,7 @@ describe("downloadTrickplayImages", () => {
   test("builds sheet URLs from the passed api, not the global store", async () => {
     store.set(apiAtom, null);
 
-    await downloadTrickplayImages(trickplayItem, api);
+    await downloadTrickplayImages(trickplayItem, api, VIDEO);
 
     expect(downloads.map((download) => download.url)).toEqual([
       "https://jellyfin.example.com/Videos/item-1/Trickplay/320/0.jpg?ApiKey=SECRET_TOKEN",
@@ -153,12 +157,12 @@ describe("downloadSubtitles", () => {
       ],
     };
 
-    const result = await downloadSubtitles(mediaSource, trickplayItem, api);
+    const result = await downloadSubtitles(mediaSource, VIDEO, api);
 
     expect(downloads).toEqual([
       {
         url: "https://jellyfin.example.com/Videos/item-1/subs/3/Stream.srt",
-        destination: "file:///documents/some_movie__subtitle_3.srt",
+        destination: "file:///documents/item-1.source-1_subtitle_3.srt",
         options: {
           headers: {
             Authorization:
@@ -168,7 +172,7 @@ describe("downloadSubtitles", () => {
       },
     ]);
     expect(result.MediaStreams?.[0].DeliveryUrl).toBe(
-      "file:///documents/some_movie__subtitle_3.srt",
+      "file:///documents/item-1.source-1_subtitle_3.srt",
     );
   });
 
@@ -186,12 +190,12 @@ describe("downloadSubtitles", () => {
       ],
     };
 
-    await downloadSubtitles(mediaSource, trickplayItem, api);
+    await downloadSubtitles(mediaSource, VIDEO, api);
 
     expect(downloads).toEqual([
       {
         url: "https://subs.example.org/opensubtitles/9/Stream.srt",
-        destination: "file:///documents/some_movie__subtitle_9.srt",
+        destination: "file:///documents/item-1.source-1_subtitle_9.srt",
         options: {},
       },
     ]);
@@ -208,20 +212,20 @@ describe("downloadSubtitles", () => {
       })),
     };
 
-    await downloadSubtitles(mediaSource, trickplayItem, api);
+    await downloadSubtitles(mediaSource, VIDEO, api);
 
     expect(downloads.length).toBe(3);
     expect(maxInFlight).toBe(1);
   });
 });
 
-// The subtitle codec and, for item types other than Movie and Episode, the item id end up in the
-// names of what a download writes, and both are the server's to choose. A separator or a
-// parent-directory segment in one used to steer the write out of Documents or onto another file.
+// The subtitle codec ends up in the name of what a download writes, and it is the server's to
+// choose. A separator or a parent-directory segment in it used to steer the write out of
+// Documents or onto another file. utils.test.ts covers the ids in the video's name.
 describe("names built from values the server chooses", () => {
   test.each([
-    ["a path separator", "srt/../x", "some_movie__subtitle_3.srt____x"],
-    ["a parent-directory segment", "..", "some_movie__subtitle_3.__"],
+    ["a path separator", "srt/../x", "item-1.source-1_subtitle_3.srt____x"],
+    ["a parent-directory segment", "..", "item-1.source-1_subtitle_3.__"],
   ])(
     "writes a subtitle whose Codec is %s to a plain file in Documents",
     async (_label, codec, name) => {
@@ -237,7 +241,7 @@ describe("names built from values the server chooses", () => {
         ],
       };
 
-      const result = await downloadSubtitles(mediaSource, trickplayItem, api);
+      const result = await downloadSubtitles(mediaSource, VIDEO, api);
 
       expect(downloads.map((download) => download.destination)).toEqual([
         `file:///documents/${name}`,
@@ -247,45 +251,6 @@ describe("names built from values the server chooses", () => {
       );
     },
   );
-
-  describe("an item that is neither a movie nor an episode, whose id has a separator", () => {
-    const hostileItem: BaseItemDto = {
-      ...trickplayItem,
-      Id: "../escape",
-      Type: "Video",
-      Trickplay: { "../escape": trickplayItem.Trickplay?.["item-1"] ?? {} },
-    };
-
-    test("keeps its trickplay sheets in a folder directly under Documents", async () => {
-      await downloadTrickplayImages(hostileItem, api);
-
-      expect(downloads.map((download) => download.destination)).toEqual(
-        [0, 1, 2, 3].map(
-          (index) => `file:///documents/___escape_trickplay/${index}.jpg`,
-        ),
-      );
-    });
-
-    test("keeps its subtitles in Documents", async () => {
-      const mediaSource: MediaSourceInfo = {
-        MediaStreams: [
-          {
-            Type: "Subtitle",
-            DeliveryMethod: "External",
-            DeliveryUrl: "/Videos/x/subs/2/Stream.srt",
-            Index: 2,
-            Codec: "srt",
-          },
-        ],
-      };
-
-      await downloadSubtitles(mediaSource, hostileItem, api);
-
-      expect(downloads.map((download) => download.destination)).toEqual([
-        "file:///documents/___escape_subtitle_2.srt",
-      ]);
-    });
-  });
 });
 
 describe("downloadAdditionalAssets", () => {
@@ -307,6 +272,7 @@ describe("downloadAdditionalAssets", () => {
     const result = await downloadAdditionalAssets({
       item,
       mediaSource,
+      videoFileName: "item-2.source-1.mp4",
       api,
       saveImageFn: async () => {},
       saveSeriesImageFn: async () => {},
@@ -315,7 +281,7 @@ describe("downloadAdditionalAssets", () => {
     expect(downloads).toEqual([
       {
         url: "https://jellyfin.example.com/Videos/item-2/subs/2/Stream.srt",
-        destination: "file:///documents/item-2_subtitle_2.srt",
+        destination: "file:///documents/item-2.source-1_subtitle_2.srt",
         options: {
           headers: {
             Authorization:
@@ -325,7 +291,7 @@ describe("downloadAdditionalAssets", () => {
       },
     ]);
     expect(result.updatedMediaSource.MediaStreams?.[0].DeliveryUrl).toBe(
-      "file:///documents/item-2_subtitle_2.srt",
+      "file:///documents/item-2.source-1_subtitle_2.srt",
     );
   });
 
@@ -343,6 +309,7 @@ describe("downloadAdditionalAssets", () => {
     await downloadAdditionalAssets({
       item,
       mediaSource: { Id: "alt" },
+      videoFileName: "item-1.alt.mp4",
       api,
       saveImageFn: async () => {},
       saveSeriesImageFn: async () => {},
@@ -354,5 +321,8 @@ describe("downloadAdditionalAssets", () => {
     expect(
       downloads.some((download) => download.url.includes("/Trickplay/320/")),
     ).toBe(false);
+    expect(downloads[0].destination).toBe(
+      "file:///documents/item-1.alt_trickplay/0.jpg",
+    );
   });
 });

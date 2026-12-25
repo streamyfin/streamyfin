@@ -44,10 +44,15 @@ struct PlayerControlsRootView: View {
 			// gesture surface — controls layered above receive their own
 			// touches first, so drags here only start on empty video area.
 			tapSurface(size: size)
-				.gesture(
-					surfaceDragGesture(size: size, bottomSafeAreaInset: bottomSafeAreaInset)
-				)
+				.gesture(surfaceDragGesture(size: size))
 				.gesture(holdSpeedGesture)
+
+			if viewModel.externalDisplay == .display {
+				ExternalDisplayIndicator(
+					text: viewModel.str("playingOnExternalDisplay", "Playing on the external display")
+				)
+				.transition(.opacity)
+			}
 
 			if viewModel.controlsVisible {
 				scrims
@@ -56,7 +61,12 @@ struct PlayerControlsRootView: View {
 				// and must cover the play/skip buttons in landscape, not duck
 				// under them. Hit-testing is unaffected — the layer's empty
 				// middle isn't tappable.
-				topChrome(compact: size.width < 500)
+				topChrome(
+					compact: size.width < 500,
+					// The fold makes room for the Cast button: without it the row fits.
+					foldsPictureInPicture: size.width < PlayerTopBar.pictureInPictureFoldWidth
+						&& viewModel.capabilities.cast && !viewModel.isSyncPlayActive
+				)
 					.transition(.opacity)
 					.zIndex(1)
 			}
@@ -119,16 +129,10 @@ struct PlayerControlsRootView: View {
 			if let forward = viewModel.doubleTapSeekForward {
 				HStack {
 					if forward { Spacer() }
-					Image(
-						systemName: seekSymbol(
-							prefix: forward ? "goforward" : "gobackward",
-							seconds: forward ? viewModel.seekForwardSec : viewModel.seekBackwardSec
-						)
+					DoubleTapSeekPill(
+						forward: forward,
+						seconds: forward ? viewModel.seekForwardSec : viewModel.seekBackwardSec
 					)
-					.font(.system(size: 28, weight: .semibold))
-					.foregroundStyle(.white)
-					.padding(18)
-					.background(.black.opacity(0.55), in: Circle())
 					if !forward { Spacer() }
 				}
 				.id(forward)
@@ -160,17 +164,7 @@ struct PlayerControlsRootView: View {
 				.transition(.opacity)
 			}
 
-			if viewModel.showTechnicalInfo {
-				VStack {
-					HStack {
-						TechnicalInfoOverlay(viewModel: viewModel)
-						Spacer()
-					}
-					Spacer()
-				}
-				.padding(.top, 56)
-				.padding(.leading, 24)
-			}
+			TechnicalInfoLayer(viewModel: viewModel)
 
 			if viewModel.showStillWatching {
 				// Above the bars layer (zIndex 1); shown even in lock mode —
@@ -243,6 +237,19 @@ struct PlayerControlsRootView: View {
 			)
 		) { _ in
 			viewModel.endHoldSpeed()
+			// A drag the system cancels never reaches onEnded either: undo
+			// what it started, or the next drag keeps its axis (and could
+			// seek although that swipe is off) or stays ignored.
+			if dragAxis == .horizontal { viewModel.cancelScrub() }
+			if dragAxis == .vertical {
+				if dragOnLeftHalf {
+					viewModel.brightnessController.isUserInteracting = false
+				} else {
+					viewModel.volumeController.isUserInteracting = false
+				}
+			}
+			dragAxis = nil
+			dragSuppressed = false
 		}
 		.sheet(isPresented: $viewModel.showEpisodeList) {
 			EpisodeListView(viewModel: viewModel)
@@ -260,13 +267,14 @@ struct PlayerControlsRootView: View {
 	/// The tap catcher. With double-tap-to-seek on, the double tap is
 	/// composed exclusively before the single tap, so the toggle waits out
 	/// the double-tap window; when off (the default, and in lock mode where
-	/// taps must keep revealing the unlock pill instantly) no double tap is
-	/// attached at all and the toggle stays immediate.
+	/// taps must keep revealing the unlock pill instantly, and on a live
+	/// stream, which has nowhere to seek) no double tap is attached at all and
+	/// the toggle stays immediate.
 	@ViewBuilder
 	private func tapSurface(size: CGSize) -> some View {
 		let surface = Color.clear.contentShape(Rectangle())
 		if viewModel.doubleTapToSeekEnabled && !viewModel.controlsLocked
-			&& !viewModel.showSubtitleScaleControl {
+			&& !viewModel.showSubtitleScaleControl && !viewModel.isLive {
 			surface.gesture(
 				SpatialTapGesture(count: 2)
 					.onEnded { value in
@@ -308,7 +316,7 @@ struct PlayerControlsRootView: View {
 	/// chapter haptics and pause-while-scrubbing come along). Vertical drag =
 	/// brightness on the left half, volume on the right (JS GestureOverlay
 	/// parity), with the edge pills transiently revealed as feedback.
-	private func surfaceDragGesture(size: CGSize, bottomSafeAreaInset: CGFloat) -> some Gesture {
+	private func surfaceDragGesture(size: CGSize) -> some Gesture {
 		DragGesture(minimumDistance: 12)
 			.onChanged { value in
 				guard !viewModel.controlsLocked,
@@ -316,10 +324,12 @@ struct PlayerControlsRootView: View {
 					viewModel.errorMessage == nil
 				else { return }
 
-				// iOS briefly delivers a home-indicator swipe before taking
-				// ownership. Ignore the sequence before it changes player state.
-				if bottomSafeAreaInset > 0,
-					value.startLocation.y >= size.height - bottomSafeAreaInset {
+				// iOS briefly delivers an edge swipe (Notification Centre,
+				// Control Centre, the home indicator) before taking ownership.
+				// Ignore the sequence before it changes player state.
+				if surfaceDragStartsAtScreenEdge(
+					startY: value.startLocation.y, surfaceHeight: size.height
+				) {
 					return
 				}
 
@@ -342,7 +352,18 @@ struct PlayerControlsRootView: View {
 				}
 
 				if dragAxis == nil {
-					if abs(value.translation.width) >= abs(value.translation.height) {
+					let horizontal = abs(value.translation.width) >= abs(value.translation.height)
+					let onLeftHalf = value.startLocation.x < size.width / 2
+					let allowed = horizontal
+						? viewModel.horizontalSwipeSeekEnabled
+						: (onLeftHalf ? viewModel.brightnessSwipeEnabled : viewModel.volumeSwipeEnabled)
+					// A drag whose gesture is switched off does nothing until the
+					// finger lifts, rather than switching axis or side mid-drag.
+					if !allowed {
+						dragSuppressed = true
+						return
+					}
+					if horizontal {
 						dragAxis = .horizontal
 						if viewModel.duration > 0 {
 							viewModel.showControls()
@@ -351,10 +372,12 @@ struct PlayerControlsRootView: View {
 						}
 					} else {
 						dragAxis = .vertical
-						dragOnLeftHalf = value.startLocation.x < size.width / 2
+						dragOnLeftHalf = onLeftHalf
 						if dragOnLeftHalf {
+							// First: starting the interaction reads the screen's brightness. An engine with no
+							// screen here leaves no brightness to drive.
+							viewModel.brightnessController.isUserInteracting = viewModel.capabilities.brightness
 							dragStartLevel = viewModel.brightnessController.brightness
-							viewModel.brightnessController.isUserInteracting = true
 						} else {
 							dragStartLevel = viewModel.volumeController.volume
 							viewModel.volumeController.isUserInteracting = true
@@ -371,8 +394,10 @@ struct PlayerControlsRootView: View {
 				case .vertical:
 					let level = dragStartLevel - value.translation.height / verticalDragRange
 					if dragOnLeftHalf {
-						viewModel.brightnessController.setBrightness(level)
-						viewModel.revealBrightnessSliderTransiently()
+						if viewModel.capabilities.brightness {
+							viewModel.brightnessController.setBrightness(level)
+							viewModel.revealBrightnessSliderTransiently()
+						}
 					} else {
 						viewModel.volumeController.setVolume(level)
 						viewModel.revealVolumeSliderTransiently()
@@ -420,9 +445,9 @@ struct PlayerControlsRootView: View {
 		viewModel.scheduleAutoHide()
 	}
 
-	private func topChrome(compact: Bool) -> some View {
+	private func topChrome(compact: Bool, foldsPictureInPicture: Bool) -> some View {
 		VStack(spacing: 0) {
-			PlayerTopBar(viewModel: viewModel, compact: compact)
+			PlayerTopBar(viewModel: viewModel, compact: compact, foldsPictureInPicture: foldsPictureInPicture)
 			Spacer()
 		}
 		.padding(.horizontal, 24)
@@ -430,7 +455,7 @@ struct PlayerControlsRootView: View {
 	}
 
 	private var brightnessSliderVisible: Bool {
-		viewModel.showBrightnessSlider
+		viewModel.showBrightnessSlider && viewModel.capabilities.brightness
 			&& (viewModel.controlsVisible || viewModel.brightnessSliderRevealed)
 	}
 
@@ -626,7 +651,8 @@ private struct PlayerChromeAnchorPreferenceKey: PreferenceKey {
 	}
 }
 
-private struct CurrentChapterLabel: View {
+/// The current chapter's name, drawn above the bar (the remote screen's too).
+struct CurrentChapterLabel: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var time: PlaybackTimeModel
 
@@ -709,6 +735,10 @@ struct PlayerBottomBar: View {
 	@ObservedObject var viewModel: PlayerViewModel
 	/// The fast clock — time labels and the chapter caption tick off this.
 	@ObservedObject var time: PlaybackTimeModel
+	/// The remote screen's right side: "Ends at" and the duration on one line, in place of the time left.
+	var showsDuration = false
+	/// The trickplay bubble's height; the remote screen's is a little larger.
+	var bubbleHeight = CGFloat(PlayerConstants.trickplayBubbleHeight)
 
 	private static let endsAtFormatter: DateFormatter = {
 		let formatter = DateFormatter()
@@ -718,11 +748,30 @@ struct PlayerBottomBar: View {
 	}()
 
 	var body: some View {
+		// A live stream has no timeline: the badge stands where a film has
+		// its bar and its times.
+		if viewModel.isLive {
+			HStack(alignment: .center) {
+				LiveBadge(
+					text: viewModel.str("live", "LIVE"),
+					fontSize: 12, horizontalPadding: 8, verticalPadding: 3
+				)
+				Spacer()
+				sleepCountdown
+			}
+			.padding(.bottom, 8)
+		} else {
+			timeline
+		}
+	}
+
+	@ViewBuilder
+	private var timeline: some View {
 		let position = viewModel.isScrubbing ? viewModel.scrubPosition : time.displayPosition
 		let remaining = max(0, viewModel.duration - position)
 
 		VStack(alignment: .leading, spacing: 6) {
-			ScrubberView(viewModel: viewModel, time: time)
+			ScrubberView(viewModel: viewModel, time: time, bubbleHeight: bubbleHeight)
 				.anchorPreference(
 					key: PlayerChromeAnchorPreferenceKey.self,
 					value: .bounds
@@ -732,6 +781,22 @@ struct PlayerBottomBar: View {
 			HStack(alignment: .top) {
 				Text(formatTime(position))
 				Spacer()
+				if showsDuration {
+					HStack(spacing: 8) {
+						if viewModel.duration > 0 && remaining > 0 {
+							// caption2 is the 11 pt it was at the default size and grows with Dynamic Type, on one
+							// line: a second one would push the remote screen's bottom row off it. It shrinks for
+							// width only; the row is offered less height than its times take.
+							Text(endsAtLabel(remaining: remaining))
+								.font(.caption2.monospacedDigit())
+								.lineLimit(1)
+								.minimumScaleFactor(0.5)
+								.fixedSize(horizontal: false, vertical: true)
+								.foregroundStyle(.white.opacity(0.6))
+						}
+						Text(formatTime(viewModel.duration))
+					}
+				} else {
 				VStack(alignment: .trailing, spacing: 1) {
 					Text("-" + formatTime(remaining))
 					if viewModel.duration > 0 {
@@ -739,26 +804,35 @@ struct PlayerBottomBar: View {
 							.font(.system(size: 10).monospacedDigit())
 							.foregroundStyle(.white.opacity(0.55))
 					}
-					if viewModel.sleepTimerMinutes != nil, let end = viewModel.sleepTimerEndDate {
-						// TimelineView ticks the label on its own — the
-						// countdown must keep moving while paused, when the
-						// display-link clock driving this bar is frozen.
-						TimelineView(.periodic(from: .now, by: 1)) { context in
-							HStack(spacing: 3) {
-								Image(systemName: "moon.zzz.fill")
-									.font(.system(size: 9))
-								Text(formatTime(max(0, end.timeIntervalSince(context.date))))
-									.font(.system(size: 10).monospacedDigit())
-							}
-							.foregroundStyle(.white.opacity(0.55))
-						}
-					}
+					sleepCountdown
+				}
 				}
 			}
 			.font(.footnote.monospacedDigit())
 			.foregroundStyle(.white.opacity(0.85))
 		}
 		.padding(.bottom, 8)
+		// The timeline runs left to right in every language: the bar's drag reads its x from the left edge, and
+		// a mirrored layout drew the elapsed part from the right.
+		.environment(\.layoutDirection, .leftToRight)
+	}
+
+	@ViewBuilder
+	private var sleepCountdown: some View {
+		if viewModel.sleepTimerMinutes != nil, let end = viewModel.sleepTimerEndDate {
+			// TimelineView ticks the label on its own — the
+			// countdown must keep moving while paused, when the
+			// display-link clock driving this bar is frozen.
+			TimelineView(.periodic(from: .now, by: 1)) { context in
+				HStack(spacing: 3) {
+					Image(systemName: "moon.zzz.fill")
+						.font(.system(size: 9))
+					Text(formatTime(max(0, end.timeIntervalSince(context.date))))
+						.font(.system(size: 10).monospacedDigit())
+				}
+				.foregroundStyle(.white.opacity(0.55))
+			}
+		}
 	}
 
 	/// Wall-clock finish time. The i18n template carries a %TIME% placeholder;

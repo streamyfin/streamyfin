@@ -1,4 +1,4 @@
-import type { ItemsApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/items-api";
+import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/library-api";
 import { MUSIC_PLAY_QUEUE_MAX_ITEMS } from "@/constants/Music";
 
 /** Where Play all and Shuffle take their songs from. */
@@ -14,7 +14,7 @@ export interface MusicQueueSource {
  * The order of a song list. Play all queues in the same order, so the queue
  * starts with the song at the top of the list the user is looking at.
  */
-const SONG_ORDER: Pick<ItemsApiGetItemsRequest, "sortBy" | "sortOrder"> = {
+const SONG_ORDER: Pick<LibraryApiGetItemsRequest, "sortBy" | "sortOrder"> = {
   sortBy: ["SortName"],
   sortOrder: ["Ascending"],
 };
@@ -24,7 +24,7 @@ export const buildSongsPageQuery = (
   userId: string,
   libraryId: string,
   page: { startIndex: number; limit: number },
-): ItemsApiGetItemsRequest => ({
+): LibraryApiGetItemsRequest => ({
   userId,
   parentId: libraryId,
   recursive: true,
@@ -41,7 +41,7 @@ export const buildSongsPageQuery = (
 export const buildSubfoldersQuery = (
   userId: string,
   folderId: string,
-): ItemsApiGetItemsRequest => ({
+): LibraryApiGetItemsRequest => ({
   userId,
   parentId: folderId,
   recursive: false,
@@ -55,7 +55,7 @@ export const buildFolderSongsPageQuery = (
   userId: string,
   folderId: string,
   page: { startIndex: number; limit: number },
-): ItemsApiGetItemsRequest => ({
+): LibraryApiGetItemsRequest => ({
   userId,
   parentId: folderId,
   recursive: false,
@@ -71,7 +71,7 @@ export const buildFolderSongsPageQuery = (
 export const buildMusicQueueQuery = (
   { userId, parentId, recursive }: MusicQueueSource,
   { shuffle }: { shuffle: boolean },
-): ItemsApiGetItemsRequest => ({
+): LibraryApiGetItemsRequest => ({
   userId,
   parentId,
   recursive,

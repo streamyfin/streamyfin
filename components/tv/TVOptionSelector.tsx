@@ -7,9 +7,11 @@ import {
   StyleSheet,
   TVFocusGuideView,
   View,
+  type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { TVCancelButton } from "./TVCancelButton";
 import { TVOptionCard } from "./TVOptionCard";
@@ -44,14 +46,14 @@ export const TVOptionSelector = <T,>({
 }: TVOptionSelectorProps<T>) => {
   const typography = useScaledTVTypography();
   const [isReady, setIsReady] = useState(false);
-  const firstCardRef = useRef<View>(null);
+  const firstCardRef = useRef<ViewInstance>(null);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
 
   const initialSelectedIndex = useMemo(() => {
     const idx = options.findIndex((o) => o.selected);
-    return idx >= 0 ? idx : 0;
+    return Math.max(idx, 0);
   }, [options]);
 
   useEffect(() => {
@@ -87,7 +89,7 @@ export const TVOptionSelector = <T,>({
   useEffect(() => {
     if (isReady && firstCardRef.current) {
       const timer = setTimeout(() => {
-        (firstCardRef.current as any)?.requestTVFocus?.();
+        requestTVFocus(firstCardRef.current);
       }, 50);
       return () => clearTimeout(timer);
     }
@@ -115,39 +117,37 @@ export const TVOptionSelector = <T,>({
             style={styles.content}
           >
             <Text style={styles.title}>{title}</Text>
-            {isReady && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.scrollView}
-                contentContainerStyle={styles.scrollContent}
-              >
-                {options.map((option, index) => (
-                  <TVOptionCard
-                    key={index}
-                    ref={
-                      index === initialSelectedIndex ? firstCardRef : undefined
-                    }
-                    label={option.label}
-                    sublabel={option.sublabel}
-                    selected={option.selected}
-                    hasTVPreferredFocus={index === initialSelectedIndex}
-                    onPress={() => {
-                      onSelect(option.value);
-                      onClose();
-                    }}
-                    width={cardWidth}
-                    height={cardHeight}
-                  />
-                ))}
-              </ScrollView>
-            )}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.scrollView}
+              contentContainerStyle={styles.scrollContent}
+            >
+              {options.map((option, index) => (
+                <TVOptionCard
+                  key={`${String(option.value)}:${option.label}`}
+                  ref={
+                    index === initialSelectedIndex ? firstCardRef : undefined
+                  }
+                  label={option.label}
+                  sublabel={option.sublabel}
+                  selected={option.selected}
+                  hasTVPreferredFocus={
+                    isReady && index === initialSelectedIndex
+                  }
+                  onPress={() => {
+                    onSelect(option.value);
+                    onClose();
+                  }}
+                  width={cardWidth}
+                  height={cardHeight}
+                />
+              ))}
+            </ScrollView>
 
-            {isReady && (
-              <View style={styles.cancelButtonContainer}>
-                <TVCancelButton onPress={onClose} label={cancelLabel} />
-              </View>
-            )}
+            <View style={styles.cancelButtonContainer}>
+              <TVCancelButton onPress={onClose} label={cancelLabel} />
+            </View>
           </TVFocusGuideView>
         </BlurView>
       </Animated.View>

@@ -3,7 +3,7 @@ import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
   BottomSheetModal,
-  BottomSheetView,
+  BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import React, {
@@ -20,9 +20,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
+import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useAddToWatchlist,
   useRemoveFromWatchlist,
@@ -31,6 +32,7 @@ import {
   useItemInWatchlists,
   useMyWatchlistsQuery,
 } from "@/hooks/useWatchlists";
+import { textCollator } from "@/utils/collation";
 import type { StreamystatsWatchlist } from "@/utils/streamystats/types";
 
 export interface WatchlistSheetRef {
@@ -46,13 +48,14 @@ interface WatchlistRowProps {
   isLoading: boolean;
 }
 
-const WatchlistRow: React.FC<WatchlistRowProps> = ({
+export const WatchlistRow: React.FC<WatchlistRowProps> = ({
   watchlist,
   isInWatchlist,
   isCompatible,
   onToggle,
   isLoading,
 }) => {
+  const { t } = useTranslation();
   const disabled = !isCompatible && !isInWatchlist;
 
   return (
@@ -70,18 +73,18 @@ const WatchlistRow: React.FC<WatchlistRowProps> = ({
           {watchlist.allowedItemType && (
             <View className='bg-neutral-700 px-1.5 py-0.5 rounded'>
               <Text className='text-xs text-neutral-400'>
-                {watchlist.allowedItemType}
+                {watchlistTypeLabel(t, watchlist.allowedItemType)}
               </Text>
             </View>
           )}
         </View>
         {watchlist.description && (
-          <Text className='text-sm text-neutral-400 mt-0.5' numberOfLines={1}>
+          <Text className='text-sm text-neutral-400 mt-0.5' numberOfLines={2}>
             {watchlist.description}
           </Text>
         )}
         <Text className='text-xs text-neutral-500 mt-1'>
-          {watchlist.itemCount ?? 0} items
+          {t("watchlists.item_count", { count: watchlist.itemCount ?? 0 })}
         </Text>
       </View>
       <View className='w-8 h-8 items-center justify-center'>
@@ -108,7 +111,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   item,
   onClose,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -126,6 +129,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   const sortedWatchlists = useMemo(() => {
     if (!myWatchlists) return [];
 
+    const collator = textCollator(i18n.language);
     return [...myWatchlists].sort((a, b) => {
       const aInWatchlist = watchlistsContainingItem?.includes(a.id) ?? false;
       const bInWatchlist = watchlistsContainingItem?.includes(b.id) ?? false;
@@ -141,10 +145,10 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       if (aCompatible && !bCompatible) return -1;
       if (!aCompatible && bCompatible) return 1;
 
-      // Then alphabetically
-      return a.name.localeCompare(b.name);
+      // Then by name, in the app's language
+      return collator.compare(a.name, b.name);
     });
-  }, [myWatchlists, watchlistsContainingItem, item.Type]);
+  }, [myWatchlists, watchlistsContainingItem, item.Type, i18n.language]);
 
   const handleToggle = useCallback(
     async (watchlist: StreamystatsWatchlist) => {
@@ -171,7 +175,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
 
   const handleCreateNew = useCallback(() => {
     onClose();
-    router.push("/(auth)/(tabs)/(watchlists)/create");
+    router.push("/watchlists/create");
   }, [onClose, router]);
 
   const isItemCompatible = useCallback(
@@ -307,11 +311,15 @@ export const WatchlistSheet = forwardRef<WatchlistSheetRef, object>(
           backgroundColor: "#171717",
         }}
       >
-        <BottomSheetView style={{ paddingBottom: insets.bottom }}>
+        {/* Rows can outgrow the sheet's height, two lines of description
+            each: past it, the list scrolls. */}
+        <BottomSheetScrollView
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           {currentItem && (
             <WatchlistSheetContent item={currentItem} onClose={handleClose} />
           )}
-        </BottomSheetView>
+        </BottomSheetScrollView>
       </BottomSheetModal>
     );
   },

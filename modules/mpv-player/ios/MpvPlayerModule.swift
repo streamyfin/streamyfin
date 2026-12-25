@@ -100,10 +100,25 @@ public class MpvPlayerModule: Module {
           cacheEnabled: cacheConfig?["enabled"] as? String,
           cacheSeconds: self.parseInteger(cacheConfig?["cacheSeconds"]),
           demuxerMaxBytes: self.parseInteger(cacheConfig?["maxBytes"]),
-          demuxerMaxBackBytes: self.parseInteger(cacheConfig?["maxBackBytes"])
+          demuxerMaxBackBytes: self.parseInteger(cacheConfig?["maxBackBytes"]),
+          // A channel opens where it airs, with no seek and no duration offered
+          // on the lock screen or in picture in picture, as in the native player.
+          isLive: (source["isLive"] as? Bool) ?? false
         )
 
-        view.loadVideo(config: config)
+        view.setPendingLoad(config)
+      }
+
+      Prop("backgroundPlayback") { (view: MpvPlayerView, enabled: Bool?) in
+        view.setBackgroundPlayback(enabled ?? false)
+      }
+      // Android only. On iOS the presented player sets its own skip times, and
+      // only the JS player, which is going away, passes these.
+      Prop("sessionSkipSeconds") { (_: MpvPlayerView, _: [String: Any]?) in }
+      Prop("liveStream") { (_: MpvPlayerView, _: Bool?) in }
+
+      OnViewDidUpdateProps { (view: MpvPlayerView) in
+        view.loadPendingVideo()
       }
 
       // Now Playing metadata for iOS Control Center and Lock Screen

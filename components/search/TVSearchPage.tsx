@@ -3,14 +3,16 @@ import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { TVDiscover } from "@/components/seerr/discover/TVDiscover";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import { TV_SKELETON } from "@/constants/Colors";
+import { getTVContentTop, useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import type { SeerrApi } from "@/hooks/useSeerr";
 import { TvSearchView } from "@/modules/tv-search";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
 import type {
   DiscoverSlider,
@@ -19,16 +21,19 @@ import type {
   TvResult,
 } from "@/utils/seerr/types";
 import { TVSearchSection } from "./TVSearchSection";
-import { TVSearchTabBadges } from "./TVSearchTabBadges";
+import {
+  type TVSearchSortButtons,
+  TVSearchTabBadges,
+} from "./TVSearchTabBadges";
 import { TVSeerrSearchResults } from "./TVSeerrSearchResults";
 
-const TOP_PADDING = 100;
 // Height of the native search bar itself. The tvOS grid keyboard presents as
 // its own overlay when the field is focused, so we only reserve the bar height
 // here — not the whole keyboard. Tunable once seen on device.
 const SEARCH_AREA_HEIGHT = 250;
 const SECTION_GAP = 10;
 const SCALE_PADDING = 20;
+const noop = () => {};
 
 // Loading skeleton for TV.
 // Mirrors TVSearchSection's scaled layout (poster width, item gap, edge
@@ -45,7 +50,7 @@ const TVLoadingSkeleton: React.FC = () => {
         style={{
           width: itemWidth,
           height: typography.heading,
-          backgroundColor: "#262626",
+          backgroundColor: TV_SKELETON,
           borderRadius: 8,
           marginBottom: 20,
           marginLeft: sizes.padding.horizontal,
@@ -63,7 +68,7 @@ const TVLoadingSkeleton: React.FC = () => {
           <View key={i} style={{ width: itemWidth }}>
             <View
               style={{
-                backgroundColor: "#262626",
+                backgroundColor: TV_SKELETON,
                 width: itemWidth,
                 aspectRatio: 10 / 15,
                 borderRadius: scaleSize(24),
@@ -79,8 +84,8 @@ const TVLoadingSkeleton: React.FC = () => {
             >
               <Text
                 style={{
-                  color: "#262626",
-                  backgroundColor: "#262626",
+                  color: TV_SKELETON,
+                  backgroundColor: TV_SKELETON,
                   borderRadius: 6,
                   fontSize: typography.callout,
                 }}
@@ -121,6 +126,10 @@ interface TVSearchPageProps {
   searchType: SearchType;
   setSearchType: (type: SearchType) => void;
   showDiscover: boolean;
+  seerrApi?: SeerrApi;
+  seerrPermissions?: number;
+  /** The sort of the results, given once something is typed. */
+  sortButtons?: TVSearchSortButtons;
   seerrMovies?: MovieResult[];
   seerrTv?: TvResult[];
   seerrPersons?: PersonResult[];
@@ -153,14 +162,17 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
   searchType,
   setSearchType,
   showDiscover,
+  seerrApi,
+  seerrPermissions = 0,
+  sortButtons,
   seerrMovies = [],
   seerrTv = [],
   seerrPersons = [],
   seerrLoading = false,
   seerrNoResults = false,
-  onSeerrMoviePress,
-  onSeerrTvPress,
-  onSeerrPersonPress,
+  onSeerrMoviePress = noop,
+  onSeerrTvPress = noop,
+  onSeerrPersonPress = noop,
   discoverSliders,
 }) => {
   const typography = useScaledTVTypography();
@@ -169,14 +181,16 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
   const insets = useSafeAreaInsets();
   const [api] = useAtom(apiAtom);
 
-  // Image URL getter for music items
+  // Image URL getter for music items, drawn in a poster card
   const getImageUrl = useMemo(() => {
     return (item: BaseItemDto): string | undefined => {
       if (!api) return undefined;
-      const url = getPrimaryImageUrl({ api, item });
+      const url = getItemImageUrl(api, item, "primary", {
+        width: sizes.posters.poster,
+      });
       return url ?? undefined;
     };
-  }, [api]);
+  }, [api, sizes.posters.poster]);
 
   // Determine which section should have initial focus
   const sections = useMemo(() => {
@@ -237,7 +251,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
       {/* Sticky header: search field stays pinned while results scroll below. */}
       <View
         style={{
-          paddingTop: insets.top + TOP_PADDING,
+          paddingTop: getTVContentTop(insets.top),
         }}
       >
         {/* Search bar: native tvOS SwiftUI `.searchable` on Apple TV, standard
@@ -292,13 +306,14 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
           paddingBottom: insets.bottom + 60,
         }}
       >
-        {/* Search Type Tab Badges */}
-        {showDiscover && (
+        {/* Search type tabs, and the sort of the results */}
+        {(showDiscover || sortButtons) && (
           <View style={{ marginHorizontal: sizes.padding.horizontal }}>
             <TVSearchTabBadges
               searchType={searchType}
               setSearchType={setSearchType}
               showDiscover={showDiscover}
+              sortButtons={sortButtons}
             />
           </View>
         )}
@@ -345,15 +360,17 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
         {/* Seerr/Discover Search Results */}
         {isDiscoverMode && !seerrLoading && debouncedSearch.length > 0 && (
           <TVSeerrSearchResults
+            seerrApi={seerrApi}
+            permissions={seerrPermissions}
             movieResults={seerrMovies}
             tvResults={seerrTv}
             personResults={seerrPersons}
             loading={seerrLoading}
             noResults={seerrNoResults}
             searchQuery={debouncedSearch}
-            onMoviePress={onSeerrMoviePress || (() => {})}
-            onTvPress={onSeerrTvPress || (() => {})}
-            onPersonPress={onSeerrPersonPress || (() => {})}
+            onMoviePress={onSeerrMoviePress}
+            onTvPress={onSeerrTvPress}
+            onPersonPress={onSeerrPersonPress}
           />
         )}
 

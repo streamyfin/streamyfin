@@ -1,10 +1,12 @@
+import type { Api } from "@jellyfin/sdk";
 import { screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
-import WatchlistsPage from "@/app/(auth)/(tabs)/(watchlists)/index";
+import WatchlistsPage from "@/app/(auth)/(tabs)/(more)/watchlists/index";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { pullToRefresh } from "@/test-utils/lists";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock("@/utils/atoms/settings", () =>
   jest
@@ -32,14 +34,18 @@ jest.mock("@/utils/streamystats/api", () => ({
 
 describe("Watchlists Performance", () => {
   beforeEach(() => {
-    Object.assign(getDefaultStore().get(apiAtom) as object, {
+    // SDK 1.0 Api fields are read only: they change through update().
+    (getDefaultStore().get(apiAtom) as Api).update({
       accessToken: "test-token",
     });
   });
 
   test("the watchlists page loads its lists, then pulls to refresh", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(<WatchlistsPage />, {
-      wrapper: QueryWrapper,
+      wrapper: Wrapper,
+      beforeEach: resetPerfRunState,
       scenario: async () => {
         await screen.findByText("Watchlist 1");
         await pullToRefresh();

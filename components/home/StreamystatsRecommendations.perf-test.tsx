@@ -1,3 +1,4 @@
+import type { Api } from "@jellyfin/sdk";
 import { act, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
@@ -5,7 +6,8 @@ import { StreamystatsRecommendations } from "@/components/home/StreamystatsRecom
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
-import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { resetPerfRunState } from "@/test-utils/perfRun";
+import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock("@/utils/atoms/settings", () =>
   jest
@@ -43,17 +45,21 @@ const stubServer = () => {
 
 describe("Streamystats Recommendations Performance", () => {
   beforeEach(() => {
-    Object.assign(getDefaultStore().get(apiAtom) as object, {
+    // SDK 1.0 Api fields are read only: they change through update().
+    (getDefaultStore().get(apiAtom) as Api).update({
       accessToken: "test-token",
     });
     stubServer();
   });
 
   test("a recommendations row loads its ids, then its items", async () => {
+    const { Wrapper } = createPerfWrapper();
+
     await measureRenders(
       <StreamystatsRecommendations title='Recommended' type='Movie' />,
       {
-        wrapper: QueryWrapper,
+        wrapper: Wrapper,
+        beforeEach: resetPerfRunState,
         scenario: async () => {
           await screen.findAllByText("Recommended 0");
           await act(async () => {

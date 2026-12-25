@@ -7,6 +7,7 @@ import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 const LIBRARY_QUERY_KEYS = [
   ["home"],
   ["library-items"],
+  ["filters"],
   ["nextUp-all"],
   ["nextUp"],
   ["resumeItems"],

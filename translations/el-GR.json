@@ -7,7 +7,6 @@
     "invalid_url": "Εισαγάγετε μια έγκυρη διεύθυνση"
   },
   "login": {
-    "username_required": "Απαιτείται Όνομα Χρήστη",
     "error_title": "Σφάλμα",
     "login_title": "Σύνδεση",
     "login_to_title": "Συνδεθείτε στο",
@@ -18,6 +17,8 @@
     "password_placeholder": "Κωδικός",
     "login_button": "Σύνδεση",
     "quick_connect": "Γρήγορη Σύνδεση",
+    "login_with_browser": "Σύνδεση με SSO / κλειδί πρόσβασης",
+    "browser_not_finished": "Δεν συνδεθήκατε ακόμη; Συνεχίστε στο πρόγραμμα περιήγησης",
     "quick_connect_instructions": "Εισάγετε αυτόν τον κωδικό σε μια ήδη συνδεδεμένη συσκευή. Θα συνδεθείτε αυτόματα.",
     "tap_code_to_copy": "Πατήστε τον κωδικό για αντιγραφή",
     "code_copied": "Ο κωδικός αντιγράφηκε",
@@ -25,8 +26,10 @@
     "got_it": "Το Κατάλαβα",
     "connection_failed": "Η Σύνδεση Απέτυχε",
     "could_not_connect_to_server": "Δεν ήταν δυνατή η σύνδεση με τον διακομιστή. Παρακαλώ ελέγξτε τη διεύθυνση URL και τη σύνδεση δικτύου σας.",
+    "https_answered_http_not_tried": "Αυτή η διεύθυνση απάντησε μέσω https, αλλά όχι ως διακομιστής Jellyfin. Ελέγξτε τη διεύθυνση και τις προσαρμοσμένες κεφαλίδες. Αν ο διακομιστής σας χρησιμοποιεί μόνο http, πληκτρολογήστε http:// πριν από τη διεύθυνση: οι προσαρμοσμένες κεφαλίδες θα στέλνονται τότε χωρίς κρυπτογράφηση.",
     "an_unexpected_error_occurred": "Παρουσιάστηκε Απροσδόκητο Σφάλμα",
     "change_server": "Αλλαγή Διακομιστή",
+    "server_changed": "Επιλέχθηκε άλλος διακομιστής πριν ολοκληρωθεί αυτή η σύνδεση. Συνδεθείτε ξανά.",
     "invalid_username_or_password": "Μη έγκυρο όνομα χρήστη ή κωδικός πρόσβασης",
     "user_does_not_have_permission_to_log_in": "Ο χρήστης δεν έχει άδεια να συνδεθεί",
     "server_is_taking_too_long_to_respond_try_again_later": "Ο διακομιστής καθυστερεί πάρα πολύ για να απαντήσει, δοκιμάστε ξανά αργότερα",
@@ -82,6 +85,7 @@
     "enter_pin": "Εισαγάγετε PIN",
     "enter_pin_for": "Εισαγάγετε PIN για {{username}}",
     "enter_4_digits": "Εισαγάγετε 4 ψηφία",
+    "digits_entered": "Εισήχθησαν {{count}} από {{total}} ψηφία",
     "invalid_pin": "Μη έγκυρο PIN",
     "setup_pin": "Ρύθμιση PIN",
     "confirm_pin": "Επιβεβαίωση PIN",
@@ -98,7 +102,7 @@
     "checking_server_connection": "Έλεγχος σύνδεσης διακομιστή...",
     "no_internet": "Χωρίς Διαδίκτυο",
     "no_items": "Κανένα Αντικείμενο",
-    "no_internet_message": "Δεν υπάρχουν ανησυχίες, μπορείτε ακόμα να παρακολουθήσετε\nκατεβασμένο περιεχόμενο.",
+    "no_internet_message": "Μην ανησυχείτε, μπορείτε ακόμα να παρακολουθήσετε\nκατεβασμένο περιεχόμενο.",
     "checking_server_connection_message": "Έλεγχος σύνδεσης με το διακομιστή",
     "go_to_downloads": "Μετάβαση στις λήψεις",
     "retry": "Επανάληψη",
@@ -108,7 +112,7 @@
     "error_message": "Κάτι πήγε στραβά.\nΑποσυνδεθείτε και συνδεθείτε ξανά.",
     "continue_watching": "Συνέχεια Παρακολούθησης",
     "continue": "Συνέχεια",
-    "next_up": "Επόμενο Επάνω",
+    "next_up": "Επόμενο",
     "continue_and_next_up": "Συνέχεια προβολής και Επόμενα",
     "recently_added": "Προστέθηκαν πρόσφατα",
     "recently_added_in": "Προστέθηκε πρόσφατα στο {{libraryName}}",
@@ -128,11 +132,11 @@
       "features_description": "Το Streamyfin διαθέτει πολλές λειτουργίες και συνεργάζεται με άλλο λογισμικό. Θα τις βρείτε στο μενού ρυθμίσεων:",
       "seerr_feature_description": "Συνδεθείτε στον διακομιστή Seerr σας και ζητήστε ταινίες απευθείας από την εφαρμογή.",
       "downloads_feature_title": "Λήψεις",
-      "downloads_feature_description": "Κατεβάστε ταινίες και tv-shows για να δείτε εκτός σύνδεσης. Χρησιμοποιήστε είτε την προεπιλεγμένη μέθοδο ή εγκαταστήστε το βελτιστοποιημένο διακομιστή για να κατεβάσετε αρχεία στο παρασκήνιο.",
+      "downloads_feature_description": "Κατεβάστε ταινίες και σειρές για να τις δείτε εκτός σύνδεσης.",
       "chromecast_feature_description": "Μετάδοση ταινιών και τηλεοπτικών σειρών στις συσκευές σας Chromecast.",
       "centralised_settings_plugin_title": "Πρόσθετο Κεντρικών Ρυθμίσεων",
       "centralised_settings_plugin_description": "Ρυθμίστε τις ρυθμίσεις κεντρικά στον διακομιστή Jellyfin σας. Οι ρυθμίσεις του προγράμματος-πελάτη κάθε χρήστη συγχρονίζονται αυτόματα.",
-      "done_button": "Ολοκληρώθηκε",
+      "done_button": "Τέλος",
       "go_to_settings_button": "Μετάβαση στις ρυθμίσεις",
       "read_more": "Διαβάστε Περισσότερα",
       "crash_reports_title": "Βοηθήστε μας να βελτιώσουμε το Streamyfin",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Ρυθμίσεις",
       "disabled_by_admin": "Απενεργοποιημένο από τον διαχειριστή",
+      "disabled_reasons": {
+        "autoplay_off": "Ενεργοποιήστε την επιλογή «Αυτόματη αναπαραγωγή επόμενου επεισοδίου» για να αλλάξετε αυτή τη ρύθμιση.",
+        "hold_to_speed_off": "Ενεργοποιήστε την επιλογή «Παρατεταμένο πάτημα για αλλαγή ταχύτητας» για να αλλάξετε αυτή τη ρύθμιση.",
+        "subtitles_on_mute_off": "Ενεργοποιήστε την επιλογή «Ενεργοποίηση υπότιτλων στη σίγαση» για να αλλάξετε αυτή τη ρύθμιση.",
+        "subtitle_background_off": "Ενεργοποιήστε την επιλογή «Φόντο υποτίτλων» για να αλλάξετε αυτή τη ρύθμιση.",
+        "lookahead_off": "Ενεργοποιήστε την επιλογή «Ενεργοποίηση προφόρτωσης» για να αλλάξετε αυτή τη ρύθμιση.",
+        "no_streamystats_url": "Εισαγάγετε τη διεύθυνση URL του διακομιστή σας Streamystats για να αλλάξετε αυτή τη ρύθμιση.",
+        "hero_carousel_off": "Ενεργοποιήστε την επιλογή «Κεντρικό καρουζέλ» για να αλλάξετε αυτή τη ρύθμιση.",
+        "needs_tvos_26": "Απαιτεί tvOS 26. Ενημερώστε το Apple TV σας για να το χρησιμοποιήσετε."
+      },
+      "units": {
+        "seconds": "{{value}} δλ",
+        "minutes": "{{value}} λ.",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Αποσύνδεση",
       "switch_user": {
         "title": "Αλλαγή χρήστη",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Κατηγορίες"
       },
-      "playback_controls": {
-        "title": "Αναπαραγωγή και χειριστήρια"
+      "remote_quality": {
+        "title": "Ποιότητα απομακρυσμένης αναπαραγωγής",
+        "description": "Η ποιότητα με την οποία αναπαράγει ένας δέκτης. Η ποιότητα που επιλέγετε στη σελίδα ενός στοιχείου ισχύει μόνο για αυτή τη συσκευή.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Ίδια με το Chromecast",
+        "chromecast_stick_auto": "Σε Chromecast τύπου HDMI stick, το «Αυτόματο» δεν ξεπερνά τα {{bitrate}}: το stick παγώνει στις βαρύτερες ροές που θα του έστελνε ο διακομιστής χωρίς μετατροπή.",
+        "forget": "Διαγραφή αυτής της συσκευής"
+      },
+      "cast_receiver": {
+        "title": "Δέκτης Cast",
+        "version": "Έκδοση",
+        "stable": "Σταθερή",
+        "beta": "Beta",
+        "beta_warning": "Η έκδοση beta λαμβάνει πρώτη κάθε αλλαγή και μπορεί να μη λειτουργεί σωστά.",
+        "applies_next_launch": "Ισχύει την επόμενη φορά που θα ανοίξετε το Streamyfin.",
+        "ends_cast_in_progress": "Η αλλαγή τερματίζει τη μετάδοση που βρίσκεται σε εξέλιξη."
       },
       "audio_subtitles": {
         "title": "Ήχος και υπότιτλοι"
@@ -163,20 +200,24 @@
         "download_live_activity_hint": "Εμφάνιση της προόδου λήψης στην οθόνη κλειδώματος και στο Dynamic Island.",
         "merge_next_up_continue_watching": "Συνδυασμός «Συνέχεια προβολής» και «Επόμενα»",
         "merge_next_up_continue_watching_hint": "Συνδυάζει τα «Συνέχεια προβολής» και «Επόμενα» σε μία σειρά στην αρχική.",
+        "show_upcoming_on_home": "Επερχόμενα επεισόδια στην αρχική",
+        "show_upcoming_on_home_hint": "Προσθέτει στην αρχική μια σειρά με τα επεισόδια που πρόκειται να προβληθούν στις βιβλιοθήκες σειρών σας.",
         "use_episode_images_next_up": "Χρήση εικόνων επεισοδίων σε «Επόμενα» και «Συνέχεια προβολής»",
         "use_episode_images_next_up_hint": "Εμφανίζει τη μικρογραφία κάθε επεισοδίου στις σειρές «Επόμενα» και «Συνέχεια προβολής» αντί για την εικόνα της σειράς.",
         "hide_remote_session_button": "Απόκρυψη κουμπιού απομακρυσμένων συνεδριών",
         "hide_remote_session_button_hint": "Αποκρύπτει το κουμπί απομακρυσμένων συνεδριών από την κεφαλίδα της αρχικής.",
         "show_home_backdrop": "Δυναμικό φόντο αρχικής",
         "show_hero_carousel": "Κεντρικό καρουζέλ",
-        "show_hero_carousel_hint": "Εμφανίζει το μεγάλο κυλιόμενο καρουζέλ στο επάνω μέρος της αρχικής οθόνης.",
+        "show_hero_carousel_hint": "Μια μεγάλη κυλιόμενη σειρά στο επάνω μέρος της αρχικής οθόνης, με περιεχόμενο από «Συνέχεια Παρακολούθησης», «Επόμενο» και «Προστέθηκαν πρόσφατα».",
         "show_series_poster_on_episode": "Εμφάνιση αφίσας σειράς στα επεισόδια",
         "theme_music": "Μουσική θέματος",
         "display_size": "Μέγεθος εμφάνισης",
         "display_size_small": "Μικρό",
         "display_size_default": "Προεπιλογή",
         "display_size_large": "Μεγάλο",
-        "display_size_extra_large": "Πολύ μεγάλο"
+        "display_size_extra_large": "Πολύ μεγάλο",
+        "hero_sections": "Απόκρυψη ενοτήτων στο κεντρικό καρουζέλ",
+        "hero_media_types": "Απόκρυψη πολυμέσων στο κεντρικό καρουζέλ"
       },
       "network": {
         "title": "Δίκτυο",
@@ -225,16 +266,18 @@
         "enter_the_quick_connect_code": "Εισάγετε τον κωδικό γρήγορης σύνδεσης...",
         "success": "Επιτυχία",
         "quick_connect_authorized": "Γρήγορη Σύνδεση Εξουσιοδοτήθηκε",
+        "quick_connect_authorized_for": "Η Γρήγορη Σύνδεση εγκρίθηκε για τον χρήστη {{username}}",
+        "user": "Χρήστης",
+        "selected_user_unavailable": "Ο επιλεγμένος χρήστης δεν είναι πλέον διαθέσιμος",
         "invalid_code": "Μη Έγκυρος Κωδικός",
-        "disabled": "Quick Connect is turned off on this server. An administrator can turn it on in the server's dashboard.",
+        "disabled": "Η Γρήγορη Σύνδεση είναι απενεργοποιημένη σε αυτόν τον διακομιστή. Ένας διαχειριστής μπορεί να την ενεργοποιήσει στον πίνακα ελέγχου του διακομιστή.",
         "authorize": "Εξουσιοδότηση",
         "paste_code": "Επικόλληση Κωδικού"
       },
       "media_controls": {
         "media_controls_title": "Στοιχεία Ελέγχου Πολυμέσων",
-        "forward_skip_length": "Εμπρός Παράκαμψη Μήκους",
-        "rewind_length": "Επαναφορά Μήκους",
-        "seconds_unit": "δλ"
+        "forward_skip_length": "Διάρκεια μετακίνησης μπροστά",
+        "rewind_length": "Διάρκεια μετακίνησης πίσω"
       },
       "video_player": {
         "title": "Πρόγραμμα Αναπαραγωγής Βίντεο",
@@ -247,7 +290,10 @@
         "mpv_note": "Το MPV στην τηλεόραση δεν μεταφέρει προς το παρόν τα μεταδεδομένα HDR στην οθόνη, επομένως το περιεχόμενο HDR10/HDR10+ μετατρέπεται (tone-mapped) σε SDR. Αλλάξτε σε ExoPlayer για έξοδο HDR.",
         "native_tv": "Εγγενές πρόγραμμα αναπαραγωγής (πειραματικό)",
         "native_tv_note": "Χρησιμοποιήστε το νέο, πλήρως εγγενές πρόγραμμα αναπαραγωγής του Apple TV. Απενεργοποιήστε το για να επιστρέψετε στο προηγούμενο αν αντιμετωπίσετε προβλήματα αναπαραγωγής.",
-        "native_android_tv_note": "Χρησιμοποιήστε το νέο, πλήρως εγγενές πρόγραμμα αναπαραγωγής του Android TV με την ίδια μηχανή MPV ή ExoPlayer που επιλέξατε παραπάνω. Απενεργοποιήστε το για να επιστρέψετε στο προηγούμενο αν αντιμετωπίσετε προβλήματα αναπαραγωγής."
+        "native_android_tv_note": "Χρησιμοποιήστε το νέο, πλήρως εγγενές πρόγραμμα αναπαραγωγής του Android TV με την ίδια μηχανή MPV ή ExoPlayer που επιλέξατε παραπάνω. Απενεργοποιήστε το για να επιστρέψετε στο προηγούμενο αν αντιμετωπίσετε προβλήματα αναπαραγωγής.",
+        "match_refresh_rate": "Προσαρμογή ρυθμού ανανέωσης οθόνης",
+        "match_refresh_rate_note": "Ρυθμίζει την τηλεόραση σε ρυθμό ανανέωσης που ταιριάζει με τα καρέ του βίντεο, για παράδειγμα 50 Hz για 25 fps, ώστε η κίνηση να είναι ομαλή και χωρίς κολλήματα. Η οθόνη αναβοσβήνει στιγμιαία όταν αλλάζει ο ρυθμός. Μόνο για Android TV.",
+        "engine": "Μηχανή αναπαραγωγής"
       },
       "buffer": {
         "title": "Ρυθμίσεις buffer",
@@ -304,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Υπότιτλοι",
-        "language_behavior_title": "Γλώσσα και συμπεριφορά",
-        "language_behavior_hint": "Επιλέξτε τα προτιμώμενα κομμάτια ήχου και υποτίτλων και τον τρόπο με τον οποίο απομνημονεύονται οι επιλογές.",
         "subtitle_appearance_title": "Εμφάνιση υποτίτλων",
         "subtitle_appearance_hint": "Προσαρμόστε τη γραμματοσειρά, το χρώμα, το μέγεθος, τη θέση και το φόντο των υποτίτλων.",
         "subtitle_language": "Γλώσσα υποτίτλων",
@@ -326,8 +370,8 @@
         "subtitle_font": "Γραμματοσειρά υποτίτλων",
         "subtitle_color": "Χρώμα υποτίτλων",
         "unknown_language": "Άγνωστη",
+        "preview_title": "Προεπισκόπηση υποτίτλων",
         "preview_load_error": "Αποτυχία φόρτωσης προεπισκόπησης",
-        "color_accessibility_label": "Χρώμα υποτίτλων: {{color}}",
         "fonts": {
           "system": "Σύστημα",
           "sans_serif": "Sans-serif",
@@ -350,7 +394,7 @@
           "Smart": "Έξυπνο",
           "Always": "Πάντα",
           "None": "Κανένα",
-          "OnlyForced": "Μόνο"
+          "OnlyForced": "Μόνο αναγκαστικοί"
         },
         "opensubtitles_title": "OpenSubtitles",
         "opensubtitles_hint": "Εισαγάγετε το κλειδί API του OpenSubtitles για αναζήτηση υπότιτλων από αυτή τη συσκευή, όταν ο διακομιστής Jellyfin δεν έχει ρυθμισμένο πάροχο υπότιτλων.",
@@ -389,10 +433,18 @@
         "select_libraries_you_want_to_hide": "Επιλέξτε τις βιβλιοθήκες που θέλετε να αποκρύψετε από την καρτέλα της Βιβλιοθήκης και τις ενότητες της αρχικής σελίδας.",
         "disable_haptic_feedback": "Απενεργοποίηση Απτικής Ανατροφοδότησης",
         "resume_dialog": "Ερώτηση για συνέχιση ή έναρξη από την αρχή",
+        "confirm_before_stopping_playback": "Επιβεβαίωση πριν από τη διακοπή της αναπαραγωγής",
         "default_quality": "Προεπιλεγμένη Ποιότητα",
         "default_playback_speed": "Προεπιλεγμένη ταχύτητα αναπαραγωγής",
         "auto_play_next_episode": "Αυτόματη αναπαραγωγή επόμενου επεισοδίου",
-        "max_auto_play_episode_count": "Μέγιστος αριθμός επεισοδίων αυτόματης αναπαραγωγής",
+        "still_watching": "Ερώτηση «Συνεχίζετε να παρακολουθείτε;»",
+        "still_watching_hint": "Πριν από την αυτόματη αναπαραγωγή του επόμενου επεισοδίου, ελέγχει μετά από μεγάλη συνεδρία αν κάποιος παρακολουθεί ακόμα.",
+        "still_watching_presets": {
+          "short": "Σύντομο",
+          "default": "Προεπιλογή",
+          "long": "Μεγάλο",
+          "veryLong": "Πολύ μεγάλο"
+        },
         "segment_skip_settings": "Ρυθμίσεις παράλειψης τμημάτων",
         "segment_skip_settings_description": "Ρυθμίστε τη συμπεριφορά παράλειψης για εισαγωγές, τίτλους τέλους και άλλα τμήματα",
         "skip_intro": "Παράλειψη εισαγωγής",
@@ -415,10 +467,18 @@
         "playback_title": "Αναπαραγωγή",
         "playback_description": "Ρυθμίστε τον τρόπο αναπαραγωγής της μουσικής.",
         "prefer_downloaded": "Προτίμηση σε ληφθέντα τραγούδια",
+        "normalization": "Ομαλοποίηση έντασης",
+        "normalization_hint": "Αναπαράγει τα τραγούδια με εξισορροπημένη ένταση.",
+        "normalization_off": "Ανενεργή",
+        "normalization_track": "Κομμάτι",
+        "normalization_album": "Άλμπουμ",
         "caching_title": "Προσωρινή αποθήκευση",
         "caching_description": "Αποθηκεύει εκ των προτέρων τα επόμενα τραγούδια της ουράς αναπαραγωγής. Τα παλαιότερα αφαιρούνται μόλις επιτευχθεί το όριο μεγέθους.",
         "lookahead_enabled": "Ενεργοποίηση προφόρτωσης",
         "lookahead_count": "Τραγούδια για προφόρτωση",
+        "lookahead_songs_one": "{{count}} τραγούδι",
+        "lookahead_songs_other": "{{count}} τραγούδια",
+        "lookahead_songs": "{{count}} τραγούδια",
         "max_cache_size": "Μέγιστο μέγεθος προσωρινής μνήμης"
       },
       "plugins": {
@@ -458,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Ενεργοποίηση αναζήτησης Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Εισάγετε τη διεύθυνση URL για τον εξυπηρετητή Marlin. Η διεύθυνση URL θα πρέπει να περιλαμβάνει http ή https και προαιρετικά τη θύρα.",
-          "read_more_about_marlin": "Διαβάστε Περισσότερα Σχετικά Με Marlin.",
-          "save_button": "Αποθήκευση",
-          "toasts": {
-            "saved": "Αποθηκεύτηκε"
-          }
+          "read_more_about_marlin": "Διαβάστε Περισσότερα Σχετικά Με Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Απενεργοποίηση Streamystats",
-          "enable_search": "Χρήση για αναζήτηση",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Εισαγάγετε τη διεύθυνση του διακομιστή Streamystats. Η διεύθυνση πρέπει να περιλαμβάνει http ή https και προαιρετικά τη θύρα.",
           "read_more_about_streamystats": "Μάθετε περισσότερα για το Streamystats.",
-          "save": "Αποθήκευση",
-          "features_title": "Δυνατότητες",
           "enable_movie_recommendations": "Προτάσεις ταινιών",
           "enable_series_recommendations": "Προτάσεις σειρών",
           "enable_promoted_watchlists": "Προβεβλημένες λίστες παρακολούθησης",
@@ -485,7 +537,6 @@
           "recommended_movies": "Προτεινόμενες ταινίες",
           "recommended_series": "Προτεινόμενες σειρές",
           "toasts": {
-            "saved": "Αποθηκεύτηκε",
             "refreshed": "Οι ρυθμίσεις ανανεώθηκαν από τον διακομιστή",
             "refresh_failed": "Δεν ήταν δυνατή η ανανέωση των ρυθμίσεων από τον διακομιστή",
             "disabled": "Το Streamystats απενεργοποιήθηκε"
@@ -494,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Ενεργοποίηση ενσωμάτωσης λιστών παρακολούθησης"
-        }
+        },
+        "search_engine": "Μηχανή αναζήτησης"
       },
       "storage": {
         "storage_title": "Αποθήκευση",
@@ -512,6 +564,9 @@
         "delete_all_downloaded_songs": "Διαγραφή όλων των ληφθέντων τραγουδιών",
         "downloaded_songs_size": "{{size}} σε λήψεις",
         "downloaded_songs_deleted": "Τα ληφθέντα τραγούδια διαγράφηκαν",
+        "clear_cache": "Εκκαθάριση προσωρινής μνήμης",
+        "clear_cache_description": "Οι αφίσες, τα φόντα και τα χρώματα που προκύπτουν από αυτά φορτώνονται ξανά από τον διακομιστή. Οι λήψεις, οι λογαριασμοί, οι ρυθμίσεις και το ιστορικό διατηρούνται.",
+        "cache_cleared": "Η προσωρινή μνήμη εκκαθαρίστηκε",
         "clear_all_cache": "Εκκαθάριση όλης της προσωρινής μνήμης",
         "clear_all_cache_confirm": "Εκκαθάριση όλης της προσωρινής μνήμης;",
         "clear_all_cache_confirm_desc": "Είστε βέβαιοι ότι θέλετε να εκκαθαρίσετε όλα τα προσωρινά δεδομένα; Θα διαγραφούν οι αποθηκευμένες εικόνες, τα αρχεία μουσικής, οι υπότιτλοι και οι προσωρινές μνήμες ερωτημάτων. Οι ρυθμίσεις και η σύνδεσή σας θα διατηρηθούν.",
@@ -520,7 +575,7 @@
       "intro": {
         "title": "Εισαγωγή",
         "show_intro": "Εμφάνιση Εισαγωγής",
-        "reset_intro": "Επαναφορά Εισόδου"
+        "reset_intro": "Επαναφορά εισαγωγής"
       },
       "logs": {
         "logs_title": "Καταγραφή",
@@ -540,6 +595,23 @@
       "toasts": {
         "error_deleting_files": "Σφάλμα Διαγραφής Αρχείων"
       },
+      "quality": {
+        "title": "Ποιότητα",
+        "description": "Το «Αυτόματο» μετρά τη σύνδεση με τον διακομιστή πριν από την αναπαραγωγή και ζητά ροή που χωράει σε αυτήν. Κατά την αναπαραγωγή, η ποιότητα μειώνεται όταν η ροή κολλάει και ανεβαίνει ξανά μόλις το επιτρέψει η σύνδεση. Οι γραμμές κάτω από τον πρώτο διακόπτη ορίζουν τον τρόπο μέτρησης.",
+        "never_transcode_at_max": "Ποτέ μετακωδικοποίηση στο Max",
+        "never_transcode_at_max_hint": "Αναπαράγει το αρχικό αρχείο. Ορισμένα αρχεία ίσως δεν αναπαραχθούν.",
+        "share": "Ποσοστό της μετρημένης ταχύτητας",
+        "remeasure_after": "Νέα μέτρηση μετά από",
+        "in_network_min": "Ελάχιστο στο δίκτυο του διακομιστή",
+        "in_network_min_none": "Κανένα",
+        "adapt": "Προσαρμογή κατά την αναπαραγωγή",
+        "last_measure": "Ταχύτητα στο «Αυτόματο»",
+        "last_measure_none": "Δεν έχει μετρηθεί ακόμη",
+        "last_measure_failed": "Αδυναμία μέτρησης: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, η τελευταία μέτρηση απέτυχε: {{cause}}",
+        "measure_now": "Μέτρηση τώρα",
+        "measuring": "Μέτρηση…"
+      },
       "security": {
         "title": "Ασφάλεια",
         "inactivity_timeout": {
@@ -553,18 +625,116 @@
           "4_hours": "4 ώρες",
           "24_hours": "24 ώρες"
         }
+      },
+      "notifications": {
+        "title": "Ειδοποιήσεις",
+        "save_failed": "Δεν ήταν δυνατή η αποθήκευση των επιλογών ειδοποιήσεων. Δοκιμάστε ξανά.",
+        "channels": {
+          "new_content": "Νέα στον διακομιστή",
+          "requests": "Τα αιτήματά σας",
+          "account": "Ο λογαριασμός σας",
+          "server_alerts": "Ειδοποιήσεις διακομιστή"
+        },
+        "actions": {
+          "pause": "Παύση για 8 ώρες",
+          "mute_show": "Απενεργοποίηση για αυτή τη σειρά",
+          "paused": "Οι ειδοποιήσεις σε παύση για 8 ώρες",
+          "muted": "Οι ειδοποιήσεις για αυτή τη σειρά απενεργοποιήθηκαν"
+        },
+        "unsupported": "Το πρόσθετο Streamyfin του διακομιστή σας δεν προσφέρει ακόμα επιλογές ειδοποιήσεων.",
+        "load_failed": "Δεν ήταν δυνατή η φόρτωση των επιλογών ειδοποιήσεων.",
+        "try_again": "Δοκιμή ξανά",
+        "events": {
+          "item_added": "Νέες ταινίες και επεισόδια",
+          "seerr_requests": "Τα αιτήματά σας",
+          "seerr_requests_help": "Εγκρίθηκαν, απορρίφθηκαν ή είναι διαθέσιμα",
+          "awaited_title": "Φτάνει ένας τίτλος που περιμένετε",
+          "awaited_title_help": "Ένας για τον οποίο ζητήσατε ειδοποίηση από τη σελίδα του στο Seerr",
+          "user_locked_out": "Ο λογαριασμός σας κλειδώνεται",
+          "seerr_pending": "Νέα αιτήματα",
+          "seerr_pending_help": "Σε αναμονή έγκρισης, εγκρίθηκαν αυτόματα ή απέτυχαν",
+          "session_started": "Κάποιος συνδέεται",
+          "playback_started": "Κάποιος ξεκινά αναπαραγωγή",
+          "sign_in_failed": "Μια σύνδεση αποτυγχάνει",
+          "task_failed": "Μια προγραμματισμένη εργασία αποτυγχάνει",
+          "plugin_changed": "Ένα πρόσθετο αλλάζει",
+          "plugin_changed_help": "Εγκαταστάθηκε, ενημερώθηκε ή αφαιρέθηκε"
+        },
+        "groups": {
+          "new": "Νέα στον διακομιστή",
+          "follow": "Σειρές που ακολουθείτε",
+          "muted": "Απενεργοποιημένες σειρές",
+          "yours": "Τα αιτήματα και ο λογαριασμός σας",
+          "awaited": "Τίτλοι που περιμένετε",
+          "server": "Ειδοποιήσεις διακομιστή"
+        },
+        "libraries_footer": "Νέες ταινίες και επεισόδια από αυτές τις βιβλιοθήκες.",
+        "follow": {
+          "favorites": "Οι αγαπημένες σας σειρές",
+          "favorites_help": "Νέο επεισόδιο σειράς που έχετε σημειώσει ως αγαπημένη",
+          "started": "Σειρές που ξεκινήσατε",
+          "started_help": "Νέο επεισόδιο σειράς που έχετε αρχίσει να παρακολουθείτε",
+          "footer": "Αυτές φτάνουν ακόμα κι αν οι νέες ταινίες και τα επεισόδια είναι απενεργοποιημένα."
+        },
+        "muted": {
+          "turn_back_on": "Ενεργοποίηση ξανά"
+        },
+        "awaited": {
+          "stop": "Διακοπή αναμονής",
+          "arrived": "Ήδη εδώ, θα ειδοποιηθείτε όταν τελειώσει η παύση σας"
+        },
+        "pause": {
+          "title": "Παύση ειδοποιήσεων",
+          "off": "Όχι",
+          "one_hour": "1 ώρα",
+          "eight_hours": "8 ώρες",
+          "one_day": "24 ώρες",
+          "until_on": "Μέχρι να τις ενεργοποιήσω ξανά",
+          "until": "Έως {{when}}"
+        },
+        "blocked": {
+          "title": "Οι ειδοποιήσεις είναι απενεργοποιημένες για το Streamyfin",
+          "body": "Το τηλέφωνό σας τις μπλοκάρει, ό,τι κι αν επιλέξετε παρακάτω.",
+          "open": "Άνοιγμα ρυθμίσεων"
+        },
+        "sound": {
+          "title": "Ήχος και δόνηση",
+          "help": "Για κάθε είδος ειδοποίησης, στις ρυθμίσεις του Android"
+        },
+        "account_footer": "Αυτές οι επιλογές ακολουθούν τον λογαριασμό σας σε όλες τις συσκευές."
+      },
+      "sections": {
+        "video_audio": "Βίντεο και ήχος",
+        "personalization": "Εξατομίκευση",
+        "connections": "Συνδέσεις",
+        "advanced": "Προχωρημένα"
+      },
+      "pages": {
+        "playback": "Αναπαραγωγή",
+        "gestures": "Χειρονομίες και χειριστήρια",
+        "segment_skip": "Παράλειψη τμημάτων",
+        "home": "Αρχική",
+        "interface": "Διεπαφή",
+        "downloads": "Λήψεις",
+        "integrations": "Ενσωματώσεις",
+        "storage": "Αποθήκευση και προσωρινή μνήμη",
+        "logs": "Καταγραφή και διαγνωστικά",
+        "about": "Σχετικά"
       }
     },
     "sessions": {
       "title": "Συνεδρίες",
       "no_active_sessions": "Δεν Υπάρχουν Ενεργές Συνεδρίες",
       "select_session": "Επιλογή Συνεδρίας",
-      "now_playing": "Τώρα παίζει:"
+      "now_playing": "Τώρα παίζει:",
+      "repeat_off": "Επανάληψη ανενεργή",
+      "repeat_all": "Επανάληψη όλων",
+      "repeat_one": "Επανάληψη ενός"
     },
     "downloads": {
       "downloads_title": "Λήψεις",
       "transcoding": "Μετακωδικοποίηση",
-      "series": "Τηλεόραση-Σειρά",
+      "series": "Σειρές",
       "movies": "Ταινίες",
       "other_media": "Άλλα μέσα",
       "no_downloaded_items": "Δεν Έχουν Ληφθεί Αντικείμενα",
@@ -575,7 +745,7 @@
       "active_download": "Ενεργή Λήψη",
       "no_active_downloads": "Χωρίς Ενεργές Λήψεις",
       "active_downloads": "Ενεργές Λήψεις",
-      "new_app_version_requires_re_download": "Νέα έκδοση εφαρμογής απαιτεί επαναλήψη",
+      "new_app_version_requires_re_download": "Η νέα έκδοση της εφαρμογής απαιτεί νέα λήψη",
       "new_app_version_requires_re_download_description": "Η νέα ενημέρωση απαιτεί λήψη περιεχομένου ξανά. Καταργήστε όλο το κατεβασμένο περιεχόμενο και προσπαθήστε ξανά.",
       "back": "Πίσω",
       "delete": "Διαγραφή",
@@ -583,6 +753,7 @@
       "something_went_wrong": "Κάτι Πήγε Λάθος",
       "could_not_get_stream_url_from_jellyfin": "Αδυναμία λήψης του URL ροής από το Jellyfin",
       "eta": "Απομένουν {{eta}}",
+      "stalled": "Αναμονή για δεδομένα",
       "live_activity": {
         "downloading": "Γίνεται λήψη",
         "completed": "Ολοκληρώθηκε η λήψη",
@@ -594,14 +765,13 @@
         "deleted_all_movies_successfully": "Διαγράφηκε Όλες Οι Ταινίες Επιτυχία!",
         "failed_to_delete_all_movies": "Αποτυχία διαγραφής όλων των ταινιών",
         "deleted_all_series_successfully": "Διαγράφηκε Όλη Η Τηλεόραση-Σειρά Επιτυχία!",
-        "failed_to_delete_all_series": "Αποτυχία διαγραφής Όλων των TV-Series",
+        "failed_to_delete_all_series": "Αποτυχία διαγραφής όλων των σειρών",
         "deleted_media_successfully": "Διαγράφηκε άλλο μέσο επιτυχώς!",
         "failed_to_delete_media": "Αποτυχία διαγραφής άλλων πολυμέσων",
         "download_cancelled": "Η λήψη ακυρώθηκε",
         "could_not_delete_download": "Αδυναμία Διαγραφής Λήψης",
         "download_completed": "Η Λήψη Ολοκληρώθηκε",
         "download_failed": "Η λήψη απέτυχε",
-        "download_failed_for_item": "Η λήψη απέτυχε για το {{item}} - {{error}}",
         "download_completed_for_item": "Η λήψη ολοκληρώθηκε για {{item}}",
         "download_started_for_item": "Η λήψη ξεκίνησε για {{item}}",
         "failed_to_start_download": "Αποτυχία έναρξης λήψης",
@@ -609,14 +779,21 @@
         "all_files_deleted": "Όλες οι λήψεις διαγράφηκαν με επιτυχία",
         "files_deleted_by_type": "Διαγράφηκαν {{count}} {{type}}",
         "could_not_get_download_url_for_item": "Αδυναμία λήψης του URL λήψης για το {{itemName}}",
-        "no_media_source_to_download": "This item cannot be downloaded",
+        "no_media_source_to_download": "Αυτό το στοιχείο δεν μπορεί να ληφθεί",
         "file_deleted": "Το {{item}} διαγράφηκε"
+      },
+      "failure": {
+        "conversion": "Ο διακομιστής δεν μπόρεσε να μετατρέψει το {{item}} για λήψη. Δοκιμάστε ξανά ή κατεβάστε το σε ποιότητα Max.",
+        "refused": "Ο διακομιστής αρνήθηκε να στείλει το {{item}} (HTTP {{status}}).",
+        "no_space": "Δεν υπάρχει αρκετός ελεύθερος χώρος σε αυτή τη συσκευή για το {{item}}.",
+        "connection": "Η σύνδεση με τον διακομιστή διακόπηκε κατά τη λήψη του {{item}}.",
+        "other": "Κάτι πήγε στραβά κατά τη λήψη του {{item}}. Λεπτομέρειες υπάρχουν στα αρχεία καταγραφής της εφαρμογής."
       }
     }
   },
   "common": {
     "no_results": "Δεν βρέθηκαν αποτελέσματα",
-    "no_trailer_available": "Δεν υπάρχει διαθέσιμο ρυμουλκούμενο",
+    "no_trailer_available": "Δεν υπάρχει διαθέσιμο τρέιλερ",
     "video": "Βίντεο",
     "audio": "Ήχος",
     "subtitle": "Υπότιτλος",
@@ -625,6 +802,10 @@
     "mark_as_not_played": "Σήμανση ως μη αναπαραγόμενο",
     "none": "Κανένα",
     "track": "Κομμάτι",
+    "original_audio": "Αρχική",
+    "track_forced": "Αναγκαστικοί",
+    "track_default": "Προεπιλογή",
+    "track_external": "Εξωτερικοί",
     "cancel": "Ακύρωση",
     "stop": "Διακοπή",
     "open_menu": "Άνοιγμα Μενού",
@@ -650,7 +831,7 @@
     "no_results": "Δεν Υπάρχουν Αποτελέσματα",
     "no_results_found_for": "Δεν Βρέθηκαν Αποτελέσματα Για",
     "movies": "Ταινίες",
-    "series": "Σειρά",
+    "series": "Σειρές",
     "episodes": "Επεισόδια",
     "collections": "Συλλογές",
     "actors": "Ηθοποιοί",
@@ -680,14 +861,30 @@
     "tmdb_studio": "Στούντιο TMDB",
     "tmdb_network": "Δίκτυο TMDB",
     "tmdb_movie_streaming_services": "Υπηρεσίες Ροής Ταινιών Tmdb",
-    "tmdb_tv_streaming_services": "Υπηρεσίες Ροής Tmdb Tv"
+    "tmdb_tv_streaming_services": "Υπηρεσίες Ροής Tmdb Tv",
+    "library_sort": {
+      "Relevance": "Συνάφεια",
+      "Name": "Όνομα",
+      "CommunityRating": "Βαθμολογία",
+      "ProductionYear": "Έτος",
+      "DateCreated": "Ημερομηνία προσθήκης"
+    }
   },
   "library": {
     "no_results": "Δεν Υπάρχουν Αποτελέσματα",
     "no_libraries_found": "Δεν Βρέθηκαν Βιβλιοθήκες",
+    "jump_to_letter": "Μετάβαση σε γράμμα",
+    "sort": "Ταξινόμηση",
+    "letters": "A–Z",
+    "tabs": {
+      "items": "Στοιχεία",
+      "collections": "Συλλογές",
+      "playlists": "Λίστες αναπαραγωγής"
+    },
+    "play_all": "Αναπαραγωγή όλων",
     "item_types": {
       "movies": "Ταινίες",
-      "series": "Σειρά",
+      "series": "Σειρές",
       "boxsets": "Σύνολα Πλαισίων",
       "playlists": "Λίστες αναπαραγωγής",
       "items": "Στοιχεία"
@@ -710,14 +907,27 @@
       "filter_by": "Φιλτράρισμα κατά",
       "sort_order": "Σειρά Ταξινόμησης",
       "tags": "Ετικέτες",
+      "official_ratings": "Διαβαθμίσεις καταλληλότητας",
+      "audio_languages": "Γλώσσες ήχου",
+      "subtitle_languages": "Γλώσσες υποτίτλων",
+      "selected_count": "Επιλεγμένα: {{count}}",
       "all": "Όλα",
+      "title": "Φίλτρα",
+      "title_count": "Φίλτρα · {{count}}",
       "reset": "Επαναφορά",
       "asc": "Αύξουσα",
       "desc": "Φθίνουσα"
     }
   },
+  "upcoming": {
+    "title": "Επερχόμενα",
+    "no_episodes": "Δεν υπάρχουν επερχόμενα επεισόδια",
+    "yesterday": "Χθες",
+    "today": "Σήμερα",
+    "tomorrow": "Αύριο"
+  },
   "favorites": {
-    "series": "Σειρά",
+    "series": "Σειρές",
     "movies": "Ταινίες",
     "episodes": "Επεισόδια",
     "videos": "Βίντεο",
@@ -727,8 +937,8 @@
     "noData": "Τα στοιχεία που σημειώνετε ως αγαπημένα εμφανίζονται εδώ."
   },
   "custom_links": {
-    "no_links": "Δεν Υπάρχουν Σύνδεσμοι",
-    "could_not_open_link": "Could not open this link"
+    "could_not_open_link": "Δεν ήταν δυνατό το άνοιγμα αυτού του συνδέσμου",
+    "load_failed": "Δεν ήταν δυνατή η φόρτωση των προσαρμοσμένων συνδέσμων"
   },
   "player": {
     "live": "ΖΩΝΤΑΝΑ",
@@ -746,7 +956,8 @@
       "speed": "Ταχύτητα",
       "playback_options": "Επιλογές Αναπαραγωγής",
       "show_technical_info": "Εμφάνιση Τεχνικών Πληροφοριών",
-      "hide_technical_info": "Απόκρυψη Τεχνικών Πληροφοριών"
+      "hide_technical_info": "Απόκρυψη Τεχνικών Πληροφοριών",
+      "subtitle_burned_in": "{{subtitle}} (ενσωματωμένοι στην εικόνα)"
     },
     "technical_info": {
       "video": "Βίντεο:",
@@ -754,9 +965,19 @@
       "subtitle": "Υπότιτλος:",
       "bitrate": "Ρυθμός bit:",
       "source_bitrate": "Αρχείο:",
-      "buffer_seconds": "Buffer: {{seconds}}s",
+      "buffer_seconds": "Προσωρινή μνήμη: {{seconds}}s",
       "vo": "VO:",
       "dropped_frames": "Απορρίφθηκαν: {{count}} καρέ",
+      "transcode_progress": "Μετακωδικοποιήθηκε: {{percent}}%",
+      "transcode_speed": "Ταχύτητα μετακωδικοποίησης: {{fps}} fps",
+      "transcode_hardware": "Επιτάχυνση υλικού: {{type}}",
+      "play_method": "Μέθοδος αναπαραγωγής",
+      "container": "Κοντέινερ",
+      "video_codec": "Κωδικοποίηση βίντεο",
+      "audio_codec": "Κωδικοποίηση ήχου",
+      "stream_bitrate": "Ρυθμός bit",
+      "resolution": "Ανάλυση",
+      "transcode_reasons": "Λόγοι μετακωδικοποίησης",
       "loading": "Φόρτωση..."
     },
     "mpv_player_title": "Πρόγραμμα αναπαραγωγής MPV",
@@ -767,22 +988,37 @@
     "error": "Σφάλμα",
     "failed_to_get_stream_url": "Αποτυχία λήψης του URL ροής",
     "unsupported_item_type": "Το Streamyfin δεν μπορεί να αναπαράγει αυτόν τον τύπο στοιχείου",
+    "no_playable_source": "Δεν υπάρχει πηγή με δυνατότητα αναπαραγωγής για αυτό το στοιχείο",
     "an_error_occurred_while_playing_the_video": "Παρουσιάστηκε σφάλμα κατά την αναπαραγωγή του βίντεο. Ελέγξτε τα αρχεία καταγραφής στις ρυθμίσεις.",
     "client_error": "Σφάλμα Πελάτη",
     "could_not_create_stream_for_chromecast": "Αδυναμία δημιουργίας ροής για το Chromecast",
     "chromecast_playback_failed": "Το Chromecast δεν μπόρεσε να αναπαράγει αυτή τη ροή",
+    "chromecast_playback_request_failed": "Το αίτημα αναπαραγωγής του Chromecast προς τον διακομιστή Jellyfin απέτυχε",
+    "chromecast_did_not_start": "Το Chromecast δεν ξεκίνησε την αναπαραγωγή. Βεβαιωθείτε ότι μπορεί να συνδεθεί στον διακομιστή Jellyfin σας.",
+    "remote_did_not_start": "Το Chromecast δεν ξεκίνησε την αναπαραγωγή. Συνδεθείτε ξανά σε αυτό ή βεβαιωθείτε ότι έχει πρόσβαση στον διακομιστή Jellyfin.",
+    "play_on": "Αναπαραγωγή σε {{name}}",
+    "connecting_to": "Σύνδεση με {{name}}…",
+    "play_here": "Αναπαραγωγή σε αυτή τη συσκευή",
+    "download_plays_here": "Οι λήψεις αναπαράγονται σε αυτή τη συσκευή",
     "message_from_server": "Μήνυμα από το διακομιστή: {{message}}",
+    "untitled_message_from_server": "Μήνυμα από τον διακομιστή",
     "next_episode": "Επόμενο Επεισόδιο",
+    "previous_episode": "Προηγούμενο επεισόδιο",
+    "up_next": "Επόμενο",
     "continue_watching": "Συνέχεια Παρακολούθησης",
     "go_back": "Μετάβαση Πίσω",
     "downloaded_file_title": "Έχετε ήδη λάβει αυτό το αρχείο",
     "downloaded_file_message": "Θέλετε να αναπαραχθεί το ληφθέν αρχείο;",
     "downloaded_file_yes": "Ναι",
     "downloaded_file_no": "Όχι",
+    "play_downloaded_file": "Αναπαραγωγή ληφθέντος αρχείου",
+    "stream_file": "Αναπαραγωγή μέσω ροής",
     "downloaded_file_cancel": "Ακύρωση",
     "swipe_down_settings": "Σύρετε προς τα κάτω για τις ρυθμίσεις",
     "ends_at": "Τελειώνει στις {{time}}",
     "zoom_to_fill": "Ζουμ για κάλυψη οθόνης",
+    "picture_in_picture": "Εικόνα εντός εικόνας",
+    "playing_on_external_display": "Αναπαραγωγή στην εξωτερική οθόνη",
     "subtitle_sync": "Συγχρονισμός υπότιτλων",
     "audio_sync": "Συγχρονισμός ήχου",
     "volume_boost": "Ενίσχυση έντασης",
@@ -832,26 +1068,31 @@
     "close": "Κλείσιμο κεφαλαίων"
   },
   "item_card": {
-    "next_up": "Επόμενο Επάνω",
+    "next_up": "Επόμενο",
     "no_items_to_display": "Δεν υπάρχουν στοιχεία προς εμφάνιση",
     "cast_and_crew": "Μετάδοση & Πλήρωμα",
     "series": "Σειρά",
     "seasons": "Περίοδοι",
-    "season": "Σεζόν",
+    "episode_number": "Επεισόδιο {{episode_number}}",
     "from_this_series": "Από αυτή τη σειρά",
     "more_from_this_season": "Περισσότερα από αυτή τη σεζόν",
     "view_series": "Προβολή σειράς",
     "view_season": "Προβολή σεζόν",
     "select_season": "Επιλογή σεζόν",
     "no_episodes_for_this_season": "Δεν υπάρχουν επεισόδια για αυτή τη σεζόν",
+    "episodes_load_failed": "Δεν ήταν δυνατή η φόρτωση των επεισοδίων.",
+    "missing": "Λείπει",
+    "not_yet_aired": "Δεν έχει προβληθεί ακόμα",
     "overview": "Επισκόπηση",
     "more_with": "Περισσότερα με {{name}}",
     "similar_items": "Παρόμοια Αντικείμενα",
     "no_similar_items_found": "Δεν Βρέθηκαν Παρόμοια Αντικείμενα",
+    "collections": "Συλλογές",
     "video": "Βίντεο",
     "more_details": "Περισσότερες Λεπτομέρειες",
     "media_options": "Επιλογές πολυμέσων",
     "quality": "Ποιότητα",
+    "quality_auto": "Αυτόματο",
     "audio": "Ήχος",
     "subtitles": {
       "label": "Υπότιτλος",
@@ -861,8 +1102,46 @@
     "show_more": "Εμφάνιση Περισσότερων",
     "show_less": "Εμφάνιση Λιγότερων",
     "left": "απομένουν",
-    "director": "Σκηνοθεσία",
     "cast": "Ηθοποιοί",
+    "credits": {
+      "Director_one": "Σκηνοθεσία",
+      "Director_other": "Σκηνοθεσία",
+      "Writer_one": "Σενάριο",
+      "Writer_other": "Σενάριο",
+      "Creator_one": "Δημιουργός",
+      "Creator_other": "Δημιουργοί",
+      "Author_one": "Συγγραφέας",
+      "Author_other": "Συγγραφείς",
+      "Narrator_one": "Αφηγητής",
+      "Narrator_other": "Αφηγητές"
+    },
+    "person_kind": {
+      "Actor": "Ηθοποιός",
+      "Director": "Σκηνοθέτης",
+      "Composer": "Συνθέτης",
+      "Writer": "Σεναριογράφος",
+      "GuestStar": "Έκτακτη συμμετοχή",
+      "Producer": "Παραγωγός",
+      "Conductor": "Μαέστρος",
+      "Lyricist": "Στιχουργός",
+      "Arranger": "Ενορχηστρωτής",
+      "Engineer": "Μηχανικός ήχου",
+      "Mixer": "Μηχανικός μίξης",
+      "Remixer": "Remixer",
+      "Creator": "Δημιουργός",
+      "Artist": "Καλλιτέχνης",
+      "AlbumArtist": "Καλλιτέχνης άλμπουμ",
+      "Author": "Συγγραφέας",
+      "Illustrator": "Εικονογράφος",
+      "Penciller": "Σχεδιαστής",
+      "Inker": "Μελανωτής",
+      "Colorist": "Χρωματιστής",
+      "Letterer": "Γραμματοθέτης",
+      "CoverArtist": "Καλλιτέχνης εξωφύλλου",
+      "Editor": "Επιμελητής",
+      "Translator": "Μεταφραστής",
+      "Narrator": "Αφηγητής"
+    },
     "technical_details": "Τεχνικές λεπτομέρειες",
     "appeared_in": "Εμφανίστηκε Σε",
     "movies": "Ταινίες",
@@ -891,7 +1170,7 @@
     "previous": "Προηγούμενο",
     "coming_soon": "Έρχεται Σύντομα",
     "on_now": "Ενεργό Τώρα",
-    "shows": "Δείχνει",
+    "shows": "Εκπομπές",
     "movies": "Ταινίες",
     "sports": "Αθλητισμός",
     "for_kids": "Για Παιδιά",
@@ -909,6 +1188,14 @@
     }
   },
   "seerr": {
+    "awaited": {
+      "notify_me": "Ειδοποίησέ με όταν έρθει",
+      "waiting": "Θα ειδοποιηθείτε",
+      "stop_hint": "Σταματά την αναμονή για αυτόν τον τίτλο",
+      "already_here": "Αυτός ο τίτλος υπάρχει ήδη στον διακομιστή",
+      "too_many": "Περιμένετε ήδη τον μέγιστο αριθμό τίτλων",
+      "failed": "Δεν ήταν δυνατή η αλλαγή των τίτλων που περιμένετε"
+    },
     "cancel": "Ακύρωση",
     "whats_wrong": "Ποιο είναι το πρόβλημα;",
     "issue_type": "Τύπος Ζητήματος",
@@ -952,6 +1239,7 @@
     "advanced": "Προχωρημένα",
     "request_as": "Αίτηση Ως",
     "tags": "Ετικέτες",
+    "no_tags": "Καμία ετικέτα",
     "quality_profile": "Προφίλ Ποιότητας",
     "root_folder": "Ριζικός Φάκελος",
     "season_all": "Σεζόν (όλες)",
@@ -1031,8 +1319,52 @@
   "accessibility": {
     "play_button": "Κουμπί αναπαραγωγής",
     "play_hint": "Πατήστε για αναπαραγωγή του περιεχομένου",
+    "cast_button": "Κουμπί Cast",
+    "cast_connected": "Συνδεδεμένο",
+    "cast_not_connected": "Χωρίς σύνδεση",
+    "playback_position": "Θέση αναπαραγωγής",
     "toggle_orientation": "Εναλλαγή προσανατολισμού οθόνης",
     "toggle_orientation_hint": "Εναλλάσσει τον προσανατολισμό της οθόνης μεταξύ πορτραίτο και οριζόντιου"
+  },
+  "cast": {
+    "output": {
+      "title": "Αναπαραγωγή σε",
+      "this_phone": "Αυτό το τηλέφωνο",
+      "this_tablet": "Αυτό το tablet",
+      "this_iphone": "Αυτό το iPhone",
+      "this_ipad": "Αυτό το iPad",
+      "playing": "Αναπαράγεται",
+      "continue_here": "Συνέχεια εδώ",
+      "continue_here_failed": "Αυτό το βίντεο δεν μπόρεσε να συνεχιστεί εδώ, οπότε συνεχίζει να παίζει στον δέκτη.",
+      "continue_here_stopped": "Αυτό το βίντεο σταμάτησε στον δέκτη, αλλά δεν μπόρεσε να συνεχιστεί εδώ.",
+      "switch_failed_going_back": "Δεν ήταν δυνατή η μετάβαση σε αυτή την τηλεόραση, οπότε η αναπαραγωγή επιστρέφει σε {{name}}.",
+      "receiver_failed_title": "Η αναπαραγωγή σταμάτησε σε {{name}}",
+      "receiver_failed": "Δεν ήταν δυνατή η αναπαραγωγή εκεί: {{title}}.",
+      "receiver_failed_play_here": "Μπορείτε να συνεχίσετε εδώ από το σημείο που σταμάτησε.",
+      "cast_caption": "Chromecast",
+      "searching": "Αναζήτηση συσκευών",
+      "no_devices": "Δεν βρέθηκαν συσκευές",
+      "play_services_missing": "Η μετάδοση χρειάζεται τις υπηρεσίες Google Play",
+      "play_services_update": "Η μετάδοση χρειάζεται ενημέρωση των υπηρεσιών Google Play",
+      "play_services_action": "Λήψη",
+      "connecting": "Σύνδεση",
+      "connected": "Chromecast, συνδεδεμένο",
+      "reconnecting": "Επανασύνδεση",
+      "change": "Αλλαγή",
+      "mute": "Σίγαση",
+      "unmute": "Κατάργηση σίγασης",
+      "volume": "Ένταση ήχου",
+      "remote": "Χειριστήριο",
+      "remote_player_busy": "Το χειριστήριο δεν μπορεί να ανοίξει όσο είναι ανοιχτό άλλο πρόγραμμα αναπαραγωγής.",
+      "remote_nothing_playing": "Δεν αναπαράγεται τίποτα σε {{name}}.",
+      "disconnect": "Αποσύνδεση",
+      "device_gone": "Αυτή η συσκευή δεν βρίσκεται πλέον στο δίκτυο",
+      "receiver_unavailable": "Δεν ήταν δυνατή η εκκίνηση του δέκτη Streamyfin σε αυτή τη συσκευή",
+      "network": "Η σύνδεση με αυτή τη συσκευή χάθηκε",
+      "failed": "Η σύνδεση απέτυχε",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Μόνο ήχος για τα βίντεο. Για την εικόνα, χρησιμοποιήστε τον Κατοπτρισμό οθόνης."
+    }
   },
   "not_found": {
     "title": "Αυτή η οθόνη δεν υπάρχει.",
@@ -1044,14 +1376,19 @@
     "library": "Βιβλιοθήκη",
     "custom_links": "Προσαρμοσμένοι Σύνδεσμοι",
     "favorites": "Αγαπημένα",
-    "settings": "Ρυθμίσεις"
+    "settings": "Ρυθμίσεις",
+    "more": "Άλλα"
+  },
+  "more": {
+    "your_media": "Τα πολυμέσα σας"
   },
   "music": {
     "title": "Μουσική",
     "no_track_playing": "Δεν αναπαράγεται κανένα κομμάτι",
     "queue_empty": "Η ουρά αναπαραγωγής είναι άδεια",
     "playing_from_queue": "Αναπαραγωγή από την ουρά",
-    "up_next": "Επόμενο Επάνω",
+    "up_next": "Επόμενο",
+    "next_track": "Επόμενο κομμάτι",
     "now_playing": "Τώρα παίζει",
     "missing_library_id": "Λείπει το αναγνωριστικό της μουσικής βιβλιοθήκης.",
     "tabs": {
@@ -1066,6 +1403,7 @@
     "frequently_played": "Ακούγονται συχνά",
     "top_tracks": "Κορυφαία τραγούδια",
     "play": "Αναπαραγωγή",
+    "pause": "Παύση",
     "shuffle": "Τυχαία σειρά",
     "play_top_tracks": "Αναπαραγωγή κορυφαίων τραγουδιών",
     "no_suggestions": "Δεν υπάρχουν προτάσεις",
@@ -1107,6 +1445,7 @@
       "failed_to_remove": "Η αφαίρεση από τη λίστα απέτυχε",
       "failed_to_create": "Η δημιουργία της λίστας απέτυχε",
       "delete_playlist": "Διαγραφή λίστας αναπαραγωγής",
+      "playlist_options": "Επιλογές λίστας αναπαραγωγής",
       "delete_confirm": "Είστε βέβαιοι ότι θέλετε να διαγράψετε τη λίστα «{{name}}»; Η ενέργεια δεν μπορεί να αναιρεθεί.",
       "deleted": "Η λίστα διαγράφηκε",
       "failed_to_delete": "Η διαγραφή της λίστας απέτυχε"
@@ -1115,6 +1454,105 @@
       "title": "Ταξινόμηση κατά",
       "alphabetical": "Αλφαβητικά",
       "date_created": "Ημερομηνία δημιουργίας"
+    }
+  },
+  "audiobooks": {
+    "title": "Ηχητικά βιβλία",
+    "tabs": {
+      "listen_now": "Ακρόαση",
+      "books": "Βιβλία",
+      "authors": "Συγγραφείς"
+    },
+    "continue_listening": "Συνέχεια ακρόασης",
+    "recently_added": "Προστέθηκαν πρόσφατα",
+    "downloaded": "Ληφθέντα",
+    "no_books": "Δεν υπάρχουν ηχητικά βιβλία σε αυτή τη βιβλιοθήκη",
+    "no_downloaded_books": "Δεν υπάρχουν ληφθέντα ηχητικά βιβλία. Κατεβάστε ένα βιβλίο για ακρόαση εκτός σύνδεσης.",
+    "no_authors": "Δεν βρέθηκαν συγγραφείς. Οι συγγραφείς προέρχονται από την ετικέτα «καλλιτέχνης άλμπουμ» των αρχείων.",
+    "failed_to_load_library": "Δεν ήταν δυνατή η φόρτωση της βιβλιοθήκης",
+    "failed_to_load": "Δεν ήταν δυνατή η φόρτωση αυτού του βιβλίου",
+    "not_downloaded": "Δεν έχει γίνει λήψη αυτού του βιβλίου",
+    "book_not_found": "Το βιβλίο δεν βρέθηκε",
+    "search_placeholder": "Τίτλος, συγγραφέας ή αφηγητής",
+    "sort": {
+      "title": "Ταξινόμηση κατά",
+      "by_title": "Τίτλος",
+      "by_author": "Συγγραφέας",
+      "by_added": "Προστέθηκαν πρόσφατα",
+      "by_listened": "Ακούστηκαν πρόσφατα"
+    },
+    "filter": {
+      "title": "Εμφάνιση",
+      "all": "Όλα τα βιβλία",
+      "unstarted": "Δεν ξεκίνησαν",
+      "started": "Σε εξέλιξη",
+      "finished": "Ολοκληρωμένα"
+    },
+    "book_count": "{{count}} βιβλία",
+    "book_count_one": "{{count}} βιβλίο",
+    "book_count_other": "{{count}} βιβλία",
+    "chapter_count": "{{count}} κεφάλαια",
+    "chapter_count_one": "{{count}} κεφάλαιο",
+    "chapter_count_other": "{{count}} κεφάλαια",
+    "chapter_of": "{{current}} από {{total}}",
+    "length_hours": "{{hours}} ώ. {{minutes}} λ.",
+    "length_minutes": "{{minutes}} λ.",
+    "time_left_hours": "Απομένουν {{hours}} ώ. {{minutes}} λ.",
+    "time_left_minutes": "Απομένουν {{minutes}} λ.",
+    "book_left_percent": "{{left}} · {{percent}}%",
+    "read_by": "Αφήγηση: {{names}}",
+    "play": "Αναπαραγωγή",
+    "pause": "Παύση",
+    "resume": "Συνέχεια",
+    "listen_again": "Ακρόαση ξανά",
+    "play_from_start": "Αναπαραγωγή από την αρχή",
+    "finished": "Ολοκληρώθηκε",
+    "mark_finished": "Σήμανση ως ολοκληρωμένο",
+    "mark_unfinished": "Σήμανση ως μη ολοκληρωμένο",
+    "download": "Λήψη",
+    "cancel_download": "Ακύρωση λήψης",
+    "delete_download": "Διαγραφή λήψης",
+    "download_unavailable": "Ορισμένα μέρη αναπαράγονται μόνο μέσω ροής με μετακωδικοποίηση και δεν λήφθηκαν",
+    "go_to_author": "Μετάβαση στον συγγραφέα",
+    "more": "Περισσότερα",
+    "less": "Λιγότερα",
+    "now_playing": "Τώρα παίζει",
+    "nothing_playing": "Δεν παίζει κανένα βιβλίο",
+    "up_next": "Επόμενο",
+    "queue_empty": "Δεν υπάρχουν βιβλία στην ουρά. Προσθέστε ένα από το μενού του.",
+    "previous_chapter": "Προηγούμενο κεφάλαιο",
+    "next_chapter": "Επόμενο κεφάλαιο",
+    "skip_back_seconds": "Πίσω {{seconds}} δευτερόλεπτα",
+    "skip_forward_seconds": "Μπροστά {{seconds}} δευτερόλεπτα",
+    "output": "Έξοδος",
+    "bookmark": "Σελιδοδείκτης",
+    "bookmarks": "Σελιδοδείκτες",
+    "add_bookmark": "Προσθήκη σελιδοδείκτη εδώ",
+    "bookmark_added": "Προστέθηκε σελιδοδείκτης στο {{time}}",
+    "no_bookmarks": "Δεν υπάρχουν ακόμη σελιδοδείκτες",
+    "sleep": {
+      "title": "Ύπνος",
+      "off": "Ανενεργός",
+      "minutes": "{{count}} λεπτά",
+      "minutes_one": "{{count}} λεπτό",
+      "minutes_other": "{{count}} λεπτά",
+      "end_of_chapter": "Τέλος κεφαλαίου",
+      "chapter_short": "Κεφάλαιο"
+    },
+    "settings": {
+      "playback_title": "Αναπαραγωγή",
+      "playback_description": "Τα κουμπιά μετακίνησης ορίζουν και πόσο μετακινείται η αναπαραγωγή από την οθόνη κλειδώματος και τα ακουστικά.",
+      "skip_back": "Μετακίνηση πίσω",
+      "skip_forward": "Μετακίνηση μπροστά",
+      "auto_rewind": "Επιστροφή πίσω στη συνέχιση",
+      "auto_rewind_hint": "Γυρίζει λίγα δευτερόλεπτα πίσω μετά από παύση, περισσότερα όσο μεγαλύτερη ήταν.",
+      "storage_title": "Λήψεις και προσωρινή μνήμη",
+      "storage_description": "Το επόμενο μέρος ενός βιβλίου με πολλά αρχεία λαμβάνεται εκ των προτέρων στην προσωρινή μνήμη ήχου, που είναι κοινή με τη μουσική.",
+      "cache_next_part": "Προφόρτωση επόμενου μέρους",
+      "delete_downloads": "Διαγραφή ληφθέντων ηχητικών βιβλίων",
+      "delete_downloads_confirm": "Διαγραφή όλων των ληφθέντων ηχητικών βιβλίων από αυτή τη συσκευή;",
+      "downloads_deleted": "Τα ληφθέντα ηχητικά βιβλία διαγράφηκαν",
+      "delete_downloads_failed": "Ορισμένα ληφθέντα ηχητικά βιβλία δεν ήταν δυνατό να διαγραφούν"
     }
   },
   "watchlists": {
@@ -1135,7 +1573,15 @@
     "is_public_label": "Δημόσια λίστα παρακολούθησης",
     "is_public_description": "Να επιτρέπεται σε άλλους να βλέπουν αυτή τη λίστα",
     "allowed_type_label": "Τύπος περιεχομένου",
+    "all_types": "Όλοι οι τύποι",
+    "movies_only": "Μόνο ταινίες",
+    "series_only": "Μόνο σειρές",
+    "episodes_only": "Μόνο επεισόδια",
     "sort_order_label": "Προεπιλεγμένη ταξινόμηση",
+    "sort_custom": "Προσαρμοσμένη σειρά",
+    "sort_name": "Όνομα",
+    "sort_date_added": "Ημερομηνία προσθήκης",
+    "sort_release_date": "Ημερομηνία κυκλοφορίας",
     "empty_title": "Δεν υπάρχουν λίστες παρακολούθησης",
     "empty_description": "Δημιουργήστε μια λίστα παρακολούθησης για να ομαδοποιήσετε όσα θέλετε να δείτε",
     "empty_watchlist": "Αυτή η λίστα παρακολούθησης είναι κενή",
@@ -1143,12 +1589,15 @@
     "not_configured_title": "Το Streamystats δεν έχει ρυθμιστεί",
     "not_configured_description": "Ρυθμίστε το Streamystats στις ρυθμίσεις για να χρησιμοποιήσετε τις λίστες παρακολούθησης",
     "go_to_settings": "Μετάβαση στις ρυθμίσεις",
+    "load_failed_title": "Δεν ήταν δυνατή η φόρτωση των λιστών παρακολούθησης",
+    "load_failed_description": "Ο διακομιστής Streamystats δεν είναι προσβάσιμος ή απάντησε με σφάλμα. Δοκιμάστε ξανά.",
     "add_to_watchlist": "Προσθήκη στη λίστα παρακολούθησης",
     "remove_from_watchlist": "Αφαίρεση από τη λίστα παρακολούθησης",
     "select_watchlist": "Επιλογή λίστας παρακολούθησης",
     "create_new": "Δημιουργία νέας λίστας παρακολούθησης",
-    "item": "στοιχείο",
-    "items": "στοιχεία",
+    "item_count_one": "{{count}} στοιχείο",
+    "item_count_other": "{{count}} στοιχεία",
+    "item_count": "{{count}} στοιχεία",
     "public": "Δημόσια",
     "private": "Ιδιωτική",
     "you": "Εσείς",
@@ -1160,7 +1609,21 @@
     "remove_item_message": "Αφαίρεση του «{{name}}» από αυτή τη λίστα παρακολούθησης;",
     "loading": "Φόρτωση λιστών παρακολούθησης...",
     "no_compatible_watchlists": "Δεν υπάρχουν συμβατές λίστες",
-    "create_one_first": "Δημιουργήστε μια λίστα που δέχεται αυτόν τον τύπο περιεχομένου"
+    "create_one_first": "Δημιουργήστε μια λίστα που δέχεται αυτόν τον τύπο περιεχομένου",
+    "toasts": {
+      "created": "Η λίστα παρακολούθησης δημιουργήθηκε",
+      "updated": "Η λίστα παρακολούθησης ενημερώθηκε",
+      "deleted": "Η λίστα παρακολούθησης διαγράφηκε",
+      "added_to": "Προστέθηκε στη λίστα {{name}}",
+      "added": "Προστέθηκε στη λίστα παρακολούθησης",
+      "removed_from": "Αφαιρέθηκε από τη λίστα {{name}}",
+      "removed": "Αφαιρέθηκε από τη λίστα παρακολούθησης",
+      "create_failed": "Αδυναμία δημιουργίας της λίστας παρακολούθησης",
+      "update_failed": "Αδυναμία αποθήκευσης της λίστας παρακολούθησης",
+      "delete_failed": "Αδυναμία διαγραφής της λίστας παρακολούθησης",
+      "add_failed": "Αδυναμία προσθήκης στη λίστα παρακολούθησης",
+      "remove_failed": "Αδυναμία αφαίρεσης από τη λίστα παρακολούθησης"
+    }
   },
   "playback_speed": {
     "title": "Ταχύτητα αναπαραγωγής",
@@ -1185,10 +1648,10 @@
     "pairing_tv_connecting": "Η τηλεόραση συνδέεται στον λογαριασμό σας",
     "error_title": "Η εξουσιοδότηση απέτυχε",
     "error_invalid_qr": "Μη έγκυρος κωδικός QR. Σαρώστε τον κωδικό σύζευξης της τηλεόρασης.",
-    "error_old_tv": "This TV runs an older version of Streamyfin. Update it, then try again.",
-    "error_code_not_waiting": "This code is not waiting on {{server}}. Check that the TV uses the same server as this phone, then start Quick Connect again on the TV.",
-    "error_quick_connect_disabled": "Quick Connect is turned off on {{server}}. An administrator can turn it on in the server's dashboard.",
-    "error_other_server": "This TV is connecting to another server, {{server}}. Sign in to that server in this app, then scan again.",
+    "error_old_tv": "Αυτή η τηλεόραση έχει παλαιότερη έκδοση του Streamyfin. Ενημερώστε την και δοκιμάστε ξανά.",
+    "error_code_not_waiting": "Αυτός ο κωδικός δεν βρίσκεται σε αναμονή στο {{server}}. Βεβαιωθείτε ότι η τηλεόραση χρησιμοποιεί τον ίδιο διακομιστή με αυτό το τηλέφωνο και ξεκινήστε ξανά τη Γρήγορη Σύνδεση στην τηλεόραση.",
+    "error_quick_connect_disabled": "Η Γρήγορη Σύνδεση είναι απενεργοποιημένη στο {{server}}. Ένας διαχειριστής μπορεί να την ενεργοποιήσει στον πίνακα ελέγχου του διακομιστή.",
+    "error_other_server": "Αυτή η τηλεόραση συνδέεται σε άλλον διακομιστή, {{server}}. Συνδεθείτε σε αυτόν τον διακομιστή σε αυτή την εφαρμογή και σαρώστε ξανά.",
     "error_generic": "Κάτι πήγε στραβά. Δοκιμάστε ξανά.",
     "error_permission_denied": "Απαιτείται άδεια κάμερας για τη σάρωση κωδικών QR.",
     "login_as": "Σύνδεση ως {{username}};",
@@ -1198,11 +1661,11 @@
   "pairing": {
     "pair_with_phone": "Σύζευξη με τηλέφωνο",
     "pair_with_phone_title": "Σύνδεση στην τηλεόραση",
-    "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
-    "code_expired": "This code has expired.",
-    "get_new_code": "Get a new code",
-    "scan_with_app": "Scan the QR code with the Streamyfin app on your phone.",
-    "account_that_approves": "The account that approves the code",
+    "scan_quick_connect": "Σαρώστε τον κωδικό QR με την εφαρμογή Streamyfin ή την κάμερα του τηλεφώνου σας.",
+    "code_expired": "Αυτός ο κωδικός έληξε.",
+    "get_new_code": "Λήψη νέου κωδικού",
+    "scan_with_app": "Σαρώστε τον κωδικό QR με την εφαρμογή Streamyfin στο τηλέφωνό σας.",
+    "account_that_approves": "Ο λογαριασμός που εγκρίνει τον κωδικό",
     "logging_in": "Γίνεται σύνδεση...",
     "logging_in_description": "Σύνδεση με τον διακομιστή σας"
   },
@@ -1234,5 +1697,82 @@
     "header_count_one": "{{count}} κεφαλίδα",
     "header_count_other": "{{count}} κεφαλίδες",
     "header_count": "{{count}} κεφαλίδες"
+  },
+  "syncplay": {
+    "pause": "Παύση",
+    "play": "Αναπαραγωγή",
+    "online_video_only": "Το SyncPlay υποστηρίζει μόνο διαδικτυακά βίντεο. Αποχωρήστε από την ομάδα για να δείτε ληφθέντα βίντεο ή να τα μεταδώσετε με Cast.",
+    "title": "SyncPlay",
+    "watch": "Παρακολούθηση",
+    "new_group": "Νέα ομάδα",
+    "new_group_queues": "Βάζει στην ουρά το {{title}} · {{count}} βίντεο",
+    "new_group_queues_one": "Βάζει στην ουρά το {{title}}",
+    "new_group_queues_other": "Βάζει στην ουρά το {{title}} · {{count}} βίντεο",
+    "groups_on_server": "Ομάδες σε αυτόν τον διακομιστή",
+    "join": "Συμμετοχή",
+    "play_for_everyone": "Αναπαραγωγή για όλους",
+    "stop_for_everyone": "Διακοπή για όλους",
+    "back_to_group": "Επιστροφή σε {{name}}",
+    "how_to_play": "Σε μια ομάδα, πατώντας Αναπαραγωγή σε οποιοδήποτε βίντεο αυτό παίζει για όλους.",
+    "play_next": "Αναπαραγωγή στη συνέχεια",
+    "add_to_queue": "Προσθήκη στην ουρά",
+    "added_to_queue": "Προστέθηκε στην ουρά της ομάδας",
+    "default_group_name": "Ομάδα του {{name}}",
+    "switch_group": "Μετάβαση σε άλλη ομάδα",
+    "ignore_wait_setting_hint": "Οι ομάδες στις οποίες συμμετέχετε ξεκινούν και συνεχίζουν χωρίς να περιμένουν αυτή τη συσκευή. Ισχύει σε κάθε συμμετοχή· μπορείτε πάντα να το αλλάξετε στο πρόγραμμα αναπαραγωγής.",
+    "description": "Παρακολουθήστε συγχρονισμένα με φίλους που χρησιμοποιούν το Jellyfin στον ίδιο διακομιστή.",
+    "current_group": "Η ομάδα σας",
+    "available_groups": "Διαθέσιμες ομάδες",
+    "leave": "Αποχώρηση από την ομάδα",
+    "refresh": "Ανανέωση",
+    "retry": "Δοκιμή ξανά",
+    "no_groups": "Δεν υπάρχουν ακόμα άλλες ομάδες. Δημιουργήστε μια ομάδα και προσκαλέστε φίλους.",
+    "no_participants": "Αναμονή για συμμετέχοντες",
+    "unavailable": "Το SyncPlay δεν είναι διαθέσιμο για αυτόν τον λογαριασμό. Ζητήστε από τον διαχειριστή του διακομιστή να το ενεργοποιήσει.",
+    "disconnected": "Συνδεθείτε στον διακομιστή σας για να χρησιμοποιήσετε το SyncPlay. Οι ομάδες θα είναι διαθέσιμες όταν επανέλθει η σύνδεση.",
+    "reconnecting": "Επανασύνδεση…",
+    "error": "Το SyncPlay δεν μπόρεσε να ολοκληρώσει το αίτημα",
+    "states": {
+      "Idle": "Έτοιμο για παρακολούθηση",
+      "Waiting": "Αναμονή για όλους",
+      "Paused": "Σε παύση",
+      "Playing": "Αναπαράγεται"
+    },
+    "errors": {
+      "disconnected": "Η σύνδεση με τον διακομιστή χάθηκε. Συνδεθείτε ξανά για να συνεχίσετε να παρακολουθείτε μαζί.",
+      "request_failed": "Το αίτημα απέτυχε. Δοκιμάστε ξανά.",
+      "create_denied": "Αυτός ο λογαριασμός δεν έχει άδεια να δημιουργεί ομάδες SyncPlay.",
+      "join_denied": "Αυτός ο λογαριασμός δεν έχει άδεια να συμμετέχει σε αυτή την ομάδα.",
+      "group_missing": "Αυτή η ομάδα δεν είναι πλέον διαθέσιμη. Ανανεώστε τη λίστα ομάδων.",
+      "library_denied": "Αυτός ο λογαριασμός δεν έχει πρόσβαση στο βίντεο που επέλεξε η ομάδα.",
+      "disabled": "Το SyncPlay είναι απενεργοποιημένο για αυτόν τον λογαριασμό.",
+      "playback_failed": "Δεν ήταν δυνατή η αναπαραγωγή του βίντεο της ομάδας. Επιλέξτε άλλο βίντεο ή δοκιμάστε ξανά.",
+      "invalid_name": "Εισαγάγετε όνομα ομάδας.",
+      "timeout": "Ο διακομιστής δεν απάντησε εγκαίρως. Δοκιμάστε ξανά."
+    },
+    "queue": "Κοινή ουρά",
+    "playback_options": "Επιλογές αναπαραγωγής",
+    "repeat": "Επανάληψη",
+    "repeat_modes": {
+      "RepeatNone": "Ανενεργή",
+      "RepeatAll": "Όλα τα βίντεο",
+      "RepeatOne": "Ένα βίντεο"
+    },
+    "shuffle": "Τυχαία σειρά",
+    "ignore_wait": "Να μην περιμένει αυτή τη συσκευή",
+    "ignore_wait_hint": "Η ομάδα μπορεί να ξεκινήσει ή να συνεχίσει χωρίς να περιμένει να είναι έτοιμη αυτή η συσκευή. Η ρύθμιση ισχύει μόνο για την τρέχουσα συνεδρία σας.",
+    "on": "Ενεργό",
+    "off": "Ανενεργό",
+    "empty_queue": "Η ουρά είναι άδεια. Προσθέστε ένα βίντεο παρακάτω ή αναπαράγετε ένα από τη βιβλιοθήκη σας.",
+    "unavailable_video": "Μη διαθέσιμο βίντεο",
+    "now_playing": "Τρέχον βίντεο",
+    "move_up": "Μετακίνηση πάνω",
+    "move_down": "Μετακίνηση κάτω",
+    "remove": "Αφαίρεση",
+    "clear_upcoming": "Διατήρηση μόνο του τρέχοντος βίντεο",
+    "clear_all": "Εκκαθάριση ουράς και διακοπή",
+    "play_now": "Αναπαραγωγή τώρα",
+    "refresh_group": "Ανανέωση ομάδας",
+    "close": "Κλείσιμο"
   }
 }

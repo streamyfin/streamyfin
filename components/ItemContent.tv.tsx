@@ -4,10 +4,8 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { getTvShowsApi, getUserLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BlurView } from "expo-blur";
-import { File } from "expo-file-system";
 import { useAtom } from "jotai";
 import React, {
   useCallback,
@@ -17,15 +15,21 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Dimensions, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  Alert,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { AwardsBadge } from "@/components/AwardsBadge";
-import { BITRATES, type Bitrate } from "@/components/BitrateSelector";
+import { type Bitrate, bitrateOptions } from "@/components/BitrateSelector";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { GenreTags } from "@/components/GenreTags";
+import { OverviewText } from "@/components/OverviewText";
 import { TVEpisodeList } from "@/components/series/TVEpisodeList";
 import { TVSyncPlayButton } from "@/components/syncplay/TVSyncPlayButton";
 import { TVSimilarItems } from "@/components/TVSimilarItems";
@@ -44,13 +48,23 @@ import {
   TVSeriesNavigation,
   TVTechnicalDetails,
 } from "@/components/tv";
+import { useTVCast } from "@/components/tv/useTVCast";
 import type { Track } from "@/components/video-player/controls/types";
+import { LOGO_HEIGHT } from "@/constants/Images";
+import {
+  TV_DETAIL_EPISODE_WIDTH_RATIO,
+  TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
+  TV_DETAIL_POSTER_WIDTH_RATIO,
+} from "@/constants/TVDetailLayout";
+import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSubtitleModal } from "@/hooks/useTVSubtitleModal";
@@ -60,16 +74,22 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { getSubtitlesForItem } from "@/utils/atoms/downloadedSubtitles";
 import { useSettings } from "@/utils/atoms/settings";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
-import { getLogoImageUrlById } from "@/utils/jellyfin/image/getLogoImageUrlById";
-import { getPrimaryImageUrlById } from "@/utils/jellyfin/image/getPrimaryImageUrlById";
+import { bitrateLabel, toBitrateRequest } from "@/utils/bitrate";
+import { choosePlay, currentPlayChoice } from "@/utils/cast/playTarget";
+import { episodeCode } from "@/utils/episodeLabel";
+import {
+  getItemImageUrl,
+  getRelatedPosterUrl,
+} from "@/utils/jellyfin/image/getItemImageUrl";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
+import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { scaleSize } from "@/utils/scaleSize";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
+import { savedSubtitleFiles } from "@/utils/subtitles/savedSubtitles";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import {
   buildAudioMenu,
@@ -77,8 +97,6 @@ import {
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 // One array for "no collections", so the memoized section is not handed a new
 // one on every render.
@@ -89,6 +107,8 @@ export type SelectedOptions = {
   mediaSource: MediaSourceInfo | undefined;
   audioIndex: number | undefined;
   subtitleIndex: number;
+  /** The file of a subtitle saved on this device, when one is picked. */
+  subtitlePath?: string;
 };
 
 interface ItemContentTVProps {
@@ -101,6 +121,17 @@ interface ItemContentTVProps {
 export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
   ({ item, itemWithSources }) => {
     const typography = useScaledTVTypography();
+    const sizes = useScaledTVSizes();
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+    // The box the page draws the item's picture in, see the right-hand column.
+    const detailImageWidth =
+      item?.Type === "Episode"
+        ? windowWidth * TV_DETAIL_EPISODE_WIDTH_RATIO
+        : windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO;
+    const detailImageHeight =
+      item?.Type === "Episode"
+        ? (detailImageWidth * 9) / 16
+        : (detailImageWidth * 3) / 2;
     const [api] = useAtom(apiAtom);
     const [user] = useAtom(userAtom);
     const isOffline = useOfflineMode();
@@ -126,14 +157,15 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     useTVThemeMusic(item?.Id);
 
     // State for first episode card ref (used for focus guide)
-    const [_firstEpisodeRef, setFirstEpisodeRef] = useState<View | null>(null);
+    const [_firstEpisodeRef, setFirstEpisodeRef] =
+      useState<ViewInstance | null>(null);
 
     // Fetch season episodes for episodes
     const { data: seasonEpisodes = [] } = useQuery({
       queryKey: ["episodes", item?.SeasonId],
       queryFn: async () => {
         if (!api || !user?.Id || !item?.SeriesId || !item?.SeasonId) return [];
-        const res = await getTvShowsApi(api).getEpisodes({
+        const res = await getShowApi(api).getEpisodes({
           seriesId: item.SeriesId,
           userId: user.Id,
           seasonId: item.SeasonId,
@@ -182,7 +214,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     } = useDefaultPlaySettings(itemWithSources ?? item, settings);
 
     const logoUrl = useMemo(
-      () => (item ? getLogoImageUrlById({ api, item }) : null),
+      () =>
+        getItemImageUrl(api, item, "logo", {
+          height: LOGO_HEIGHT,
+        }),
       [api, item],
     );
 
@@ -204,45 +239,99 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     ]);
 
     const playMedia = usePlayMedia();
+    // Play hands the player the page's complete item, waiting for it when it has not arrived.
+    const { handoffItem, loadCompleteItem } = useCompleteItemHandoff(
+      item,
+      itemWithSources,
+      versionItem,
+      isOffline,
+    );
+    // True while a Play waits for that item. A press meanwhile is dropped, not the button disabled, which would
+    // hand its focus to a neighbour; the page shows nothing different on TV.
+    const playWaiting = useRef(false);
+    // True while the page is mounted: a Play that waited for the item drops once the user has left.
+    const pageOpen = useRef(true);
+    useEffect(() => {
+      pageOpen.current = true;
+      return () => {
+        pageOpen.current = false;
+      };
+    }, []);
 
     const navigateToPlayer = useCallback(
-      (playbackPosition: string) => {
-        if (!item || !selectedOptions) return;
+      async (playbackPosition: string) => {
+        if (!item || !selectedOptions || playWaiting.current) return;
 
         // The chooser clears the shuffle queue, resets the auto-play chain
         // and routes to the native player (default on tvOS 26+) or the JS
         // route.
         const positionTicks = Number(playbackPosition);
-        void playMedia(
-          {
-            itemId: item.Id!,
-            audioIndex: selectedOptions.audioIndex,
-            subtitleIndex: selectedOptions.subtitleIndex,
-            mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
-            bitrateValue: selectedOptions.bitrate?.value ?? undefined,
-            offline: isOffline,
-            playbackPositionTicks: Number.isFinite(positionTicks)
-              ? positionTicks
-              : 0,
-          },
-          { item },
-        );
+        choosePlay();
+        const choice = currentPlayChoice();
+        playWaiting.current = true;
+        // Once per press: from the end of the wait, the flag belongs to the next one.
+        let waiting = true;
+        const endWait = () => {
+          if (waiting) playWaiting.current = false;
+          waiting = false;
+        };
+        try {
+          await playWithCompleteItem(
+            (request, options) => {
+              // The wait is over: the player lets the newest press win from here.
+              endWait();
+              return playMedia(request, options);
+            },
+            {
+              itemId: item.Id!,
+              audioIndex: selectedOptions.audioIndex,
+              subtitleIndex: selectedOptions.subtitleIndex,
+              subtitlePath: selectedOptions.subtitlePath,
+              mediaSourceId: selectedOptions.mediaSource?.Id ?? undefined,
+              bitrateValue: toBitrateRequest(selectedOptions.bitrate),
+              offline: isOffline,
+              playbackPositionTicks: Number.isFinite(positionTicks)
+                ? positionTicks
+                : 0,
+            },
+            {
+              item: handoffItem ?? item,
+              itemIsComplete: !!itemWithSources,
+              loadCompleteItem,
+            },
+            choice,
+            () => pageOpen.current,
+          );
+        } finally {
+          endWait();
+        }
       },
-      [item, selectedOptions, isOffline, playMedia],
+      [
+        item,
+        selectedOptions,
+        isOffline,
+        playMedia,
+        handoffItem,
+        itemWithSources,
+        loadCompleteItem,
+      ],
     );
 
     const handlePlay = () => {
       // While the selected version's own resume point is on its way, the one
       // in hand is the primary version's. The press is dropped rather than
       // the button disabled, which would hand its focus to a neighbour.
-      if (!item || !selectedOptions || isVersionPending) return;
+      if (!item || !selectedOptions || isVersionPending || playWaiting.current)
+        return;
 
       const hasPlaybackProgress = (userData?.PlaybackPositionTicks ?? 0) > 0;
 
       // With the resume dialog turned off in settings, an in-progress item
       // resumes right away instead of asking resume-or-restart.
       if (hasPlaybackProgress && !settings.showResumeDialog) {
-        navigateToPlayer(userData?.PlaybackPositionTicks?.toString() ?? "0");
+        void navigateToPlayer(
+          userData?.PlaybackPositionTicks?.toString() ?? "0",
+        );
         return;
       }
 
@@ -257,14 +346,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             },
             {
               text: t("item_card.play_from_start"),
-              onPress: () => navigateToPlayer("0"),
+              onPress: () => void navigateToPlayer("0"),
             },
             {
               text: t("item_card.continue_from", {
                 time: formatDuration(userData?.PlaybackPositionTicks),
               }),
               onPress: () =>
-                navigateToPlayer(
+                void navigateToPlayer(
                   userData?.PlaybackPositionTicks?.toString() ?? "0",
                 ),
               isPreferred: true,
@@ -272,7 +361,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           ],
         );
       } else {
-        navigateToPlayer("0");
+        void navigateToPlayer("0");
       }
     };
 
@@ -283,9 +372,8 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const { showSubtitleModal } = useTVSubtitleModal();
 
     // State for first actor card ref (used for focus guide)
-    const [_firstActorCardRef, setFirstActorCardRef] = useState<View | null>(
-      null,
-    );
+    const [_firstActorCardRef, setFirstActorCardRef] =
+      useState<ViewInstance | null>(null);
 
     /** Existing label format on this screen; kept so the menus read the same. */
     const tvTrackLabel = useCallback(
@@ -305,14 +393,15 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     // State to trigger refresh of local subtitles list
     const [localSubtitlesRefreshKey, setLocalSubtitlesRefreshKey] = useState(0);
 
-    /** Client-side downloads that still exist on disk (the cache may be cleared). */
-    const localSubFiles = useMemo(() => {
-      if (!item?.Id) return [];
-      return getSubtitlesForItem(item.Id)
-        .filter((s) => new File(s.filePath).exists)
-        .map((s) => ({ name: s.name, filePath: s.filePath }));
+    /**
+     * Client-side downloads that still exist on disk (the cache may be
+     * cleared). The player resolves a sidecar row from the same list.
+     */
+    const localSubFiles = useMemo(
+      () => (item?.Id ? savedSubtitleFiles(item.Id) : []),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [item?.Id, localSubtitlesRefreshKey]);
+      [item?.Id, localSubtitlesRefreshKey],
+    );
 
     const audioRows = useMemo(
       () =>
@@ -401,13 +490,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     }, [mediaSources, selectedOptions?.mediaSource?.Id]);
 
     // Quality/bitrate options for selector
-    const qualityOptions: TVOptionItem<Bitrate>[] = useMemo(() => {
-      return BITRATES.map((bitrate) => ({
-        label: bitrate.key,
-        value: bitrate,
-        selected: bitrate.value === selectedOptions?.bitrate?.value,
-      }));
-    }, [selectedOptions?.bitrate?.value]);
+    const qualityOptions: TVOptionItem<Bitrate>[] = useMemo(
+      () => bitrateOptions(t, selectedOptions?.bitrate),
+      [t, selectedOptions?.bitrate],
+    );
 
     // Handlers for option changes. A pick here is as deliberate as one made
     // inside the player, so it feeds the per-series memory the same way —
@@ -430,7 +516,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const handleSubtitleChange = useCallback(
       (row: TrackMenuRow) => {
         setSelectedOptions((prev) =>
-          prev ? { ...prev, subtitleIndex: row.index } : undefined,
+          prev
+            ? {
+                ...prev,
+                subtitleIndex: row.index,
+                subtitlePath:
+                  row.kind === "sidecar" ? row.localPath : undefined,
+              }
+            : undefined,
         );
         rememberSeriesTrackFromRow({
           item: itemWithSources ?? item,
@@ -490,7 +583,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
 
       try {
         // Fetch fresh item data with media sources
-        const response = await getUserLibraryApi(api).getItem({
+        const response = await getLibraryApi(api).getItem({
           itemId: item.Id,
         });
 
@@ -553,9 +646,13 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
       return videoStream?.DisplayTitle || source.Name || t("item_card.video");
     }, [selectedOptions?.mediaSource, t]);
 
-    const selectedQualityLabel = useMemo(() => {
-      return selectedOptions?.bitrate?.key || t("item_card.quality");
-    }, [selectedOptions?.bitrate?.key, t]);
+    const selectedQualityLabel = useMemo(
+      () =>
+        selectedOptions?.bitrate
+          ? bitrateLabel(t, selectedOptions.bitrate)
+          : t("item_card.quality"),
+      [selectedOptions?.bitrate, t],
+    );
 
     // Format year and duration
     const year = item?.ProductionYear;
@@ -567,58 +664,50 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
         )
       : null;
 
-    // Get cast (first 3 for text display)
-    const cast = item?.People?.filter((p) => p.Type === "Actor")?.slice(0, 3);
-
-    // Get full cast for visual display (up to 10 actors)
-    const fullCast = useMemo(() => {
-      return (
-        item?.People?.filter((p) => p.Type === "Actor")?.slice(0, 10) ?? []
-      );
-    }, [item?.People]);
-
-    // Whether to show visual cast section
-    const showVisualCast =
-      (item?.Type === "Movie" ||
-        item?.Type === "Series" ||
-        item?.Type === "Episode") &&
-      fullCast.length > 0;
+    // The cast cards, and whether the text line names the cast instead.
+    const { cards: fullCast, castInText } = useTVCast(item);
 
     // Series/Season image URLs for episodes
-    const seriesImageUrl = useMemo(() => {
-      if (item?.Type !== "Episode" || !item.SeriesId) return null;
-      return getPrimaryImageUrlById({ api, id: item.SeriesId, width: 300 });
-    }, [api, item?.Type, item?.SeriesId]);
+    const seriesImageUrl = useMemo(
+      () =>
+        item?.Type === "Episode"
+          ? getRelatedPosterUrl(api, item, "seriesPrimary", {
+              width: sizes.posters.poster,
+            })
+          : null,
+      [api, item, sizes.posters.poster],
+    );
 
-    const seasonImageUrl = useMemo(() => {
-      if (item?.Type !== "Episode") return null;
-      const seasonId = item.SeasonId || item.ParentId;
-      if (!seasonId) return null;
-      return getPrimaryImageUrlById({ api, id: seasonId, width: 300 });
-    }, [api, item?.Type, item?.SeasonId, item?.ParentId]);
+    const seasonImageUrl = useMemo(
+      () =>
+        item?.Type === "Episode"
+          ? getRelatedPosterUrl(api, item, "seasonPrimary", {
+              width: sizes.posters.poster,
+            })
+          : null,
+      [api, item, sizes.posters.poster],
+    );
 
-    // Episode thumbnail URL - episode's own primary image (16:9 for episodes)
-    const episodeThumbnailUrl = useMemo(() => {
-      if (item?.Type !== "Episode" || !api) return null;
-      return `${api.basePath}/Items/${item.Id}/Images/Primary?fillHeight=700&quality=80`;
-    }, [api, item]);
-
-    // Series thumb URL - used when showSeriesPosterOnEpisode setting is enabled
-    const seriesThumbUrl = useMemo(() => {
-      if (item?.Type !== "Episode" || !api) return null;
-      // No parent thumb means the series carries no Thumb image, and the tagless
-      // request below 404s. Use the series backdrop instead, like the cards do.
-      const parentBackdropTag = item.ParentBackdropImageTags?.[0];
-      if (
-        !(item.ParentThumbItemId && item.ParentThumbImageTag) &&
-        item.ParentBackdropItemId &&
-        parentBackdropTag
-      ) {
-        return `${api.basePath}/Items/${item.ParentBackdropItemId}/Images/Backdrop?fillHeight=700&quality=80&tag=${parentBackdropTag}`;
-      }
-      if (!item.SeriesId) return null;
-      return `${api.basePath}/Items/${item.SeriesId}/Images/Thumb?fillHeight=700&quality=80`;
-    }, [api, item]);
+    // Prefer the episode's still unless showSeriesPosterOnEpisode selects the
+    // series-first landscape chain.
+    const episodeImageUrl = useMemo(
+      () =>
+        item?.Type === "Episode"
+          ? getItemImageUrl(
+              api,
+              item,
+              settings.showSeriesPosterOnEpisode ? "wide" : "primary",
+              { width: detailImageWidth, height: detailImageHeight },
+            )
+          : null,
+      [
+        api,
+        item,
+        settings.showSeriesPosterOnEpisode,
+        detailImageWidth,
+        detailImageHeight,
+      ],
+    );
 
     // Navigation handlers
     const handleActorPress = useCallback(
@@ -688,7 +777,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           <View
             style={{
               flexDirection: "row",
-              minHeight: SCREEN_HEIGHT * 0.45,
+              minHeight: windowHeight * TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
             }}
           >
             {/* Left side - Content */}
@@ -738,7 +827,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                       marginTop: scaleSize(6),
                     }}
                   >
-                    S{item.ParentIndexNumber} E{item.IndexNumber} · {item.Name}
+                    {[episodeCode(item, " "), item.Name]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
                 </View>
               )}
@@ -759,37 +850,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 </View>
               )}
 
-              {/* Overview */}
-              {item.Overview && (
-                <BlurView
-                  intensity={10}
-                  tint='light'
-                  style={{
-                    borderRadius: scaleSize(8),
-                    overflow: "hidden",
-                    maxWidth: SCREEN_WIDTH * 0.45,
-                    marginBottom: scaleSize(24),
-                  }}
-                >
-                  <View
-                    style={{
-                      padding: scaleSize(16),
-                      backgroundColor: "rgba(0,0,0,0.3)",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: typography.body,
-                        color: "#E5E7EB",
-                        lineHeight: scaleSize(32),
-                      }}
-                      numberOfLines={4}
-                    >
-                      {item.Overview}
-                    </Text>
-                  </View>
-                </BlurView>
-              )}
+              <OverviewText
+                text={item.Overview}
+                style={{ marginBottom: scaleSize(24) }}
+              />
 
               {/* A Season, a Book or a folder can land on this page but has
                   no stream: say so rather than offer a Play button and
@@ -967,10 +1031,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             {/* Right side - Poster */}
             <View
               style={{
-                width:
-                  item.Type === "Episode"
-                    ? SCREEN_WIDTH * 0.35
-                    : SCREEN_WIDTH * 0.22,
+                width: detailImageWidth,
                 marginLeft: scaleSize(50),
               }}
             >
@@ -986,20 +1047,27 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 }}
               >
                 {item.Type === "Episode" ? (
-                  <Image
-                    source={{
-                      uri:
-                        settings.showSeriesPosterOnEpisode && seriesThumbUrl
-                          ? seriesThumbUrl
-                          : episodeThumbnailUrl!,
-                    }}
-                    style={{ width: "100%", height: "100%" }}
-                    contentFit='cover'
-                  />
+                  episodeImageUrl ? (
+                    <Image
+                      source={{ uri: episodeImageUrl }}
+                      style={{ width: "100%", height: "100%" }}
+                      contentFit='cover'
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        backgroundColor: "rgba(255,255,255,0.1)",
+                      }}
+                    />
+                  )
                 ) : (
                   <ItemImage
-                    variant='Primary'
+                    kind='primary'
                     item={item}
+                    width={detailImageWidth}
+                    height={detailImageHeight}
                     style={{
                       width: "100%",
                       height: "100%",
@@ -1047,10 +1115,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             />
 
             {/* Visual Cast Section - Movies/Series/Episodes with circular actor cards */}
-            {showVisualCast && (
+            {fullCast.length > 0 && (
               <TVCastSection
                 cast={fullCast}
-                apiBasePath={api?.basePath}
                 onActorPress={handleActorPress}
                 firstActorRefSetter={setFirstActorCardRef}
                 horizontalPadding={insets.left + scaleSize(80)}
@@ -1072,8 +1139,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             <TVCastCrewText
               people={item.People}
               onPersonPress={isOffline ? undefined : handleActorPress}
-              cast={cast}
-              hideCast={showVisualCast}
+              showCast={castInText}
             />
 
             {/* Technical details */}

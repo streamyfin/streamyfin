@@ -7,7 +7,6 @@
     "invalid_url": "Ange en giltig adress"
   },
   "login": {
-    "username_required": "Användarnamn krävs",
     "error_title": "Fel",
     "login_title": "Logga in",
     "login_to_title": "Logga in till",
@@ -18,15 +17,19 @@
     "password_placeholder": "Lösenord",
     "login_button": "Logga in",
     "quick_connect": "Snabbanslutning",
+    "login_with_browser": "Logga in med SSO / lösennyckel",
+    "browser_not_finished": "Inte inloggad än? Fortsätt i webbläsaren",
     "quick_connect_instructions": "Ange koden på en inloggad enhet. Du loggas in automatiskt.",
     "tap_code_to_copy": "Tryck på koden för att kopiera den",
     "code_copied": "Koden kopierad",
     "failed_to_initiate_quick_connect": "Snabbanslutning misslyckades",
     "got_it": "Koden har mottagits",
-    "connection_failed": "Anslutningen Misslyckades",
+    "connection_failed": "Anslutningen misslyckades",
     "could_not_connect_to_server": "Det gick inte att ansluta till servern. Kontrollera webbadressen och din nätverksanslutning.",
-    "an_unexpected_error_occurred": "Ett Oväntat Fel Uppstod",
-    "change_server": "Byt Server",
+    "https_answered_http_not_tried": "Adressen svarade via https, men inte som en Jellyfin-server. Kontrollera adressen och dina anpassade rubriker. Om din server bara använder http skriver du http:// före adressen: dina anpassade rubriker skickas då okrypterade.",
+    "an_unexpected_error_occurred": "Ett oväntat fel uppstod",
+    "change_server": "Byt server",
+    "server_changed": "En annan server valdes innan inloggningen var klar. Logga in igen.",
     "invalid_username_or_password": "Ogiltigt användarnamn eller lösenord",
     "user_does_not_have_permission_to_log_in": "Användaren har inte behörighet att logga in",
     "server_is_taking_too_long_to_respond_try_again_later": "Servern svarar för långsamt, försök igen senare",
@@ -37,14 +40,14 @@
     "too_old_server_description": "Var God Uppdatera Jellyfin Till Den Senaste Versionen"
   },
   "server": {
-    "enter_url_to_jellyfin_server": "Ange webbadressen till din Jellyfin server",
+    "enter_url_to_jellyfin_server": "Ange webbadressen till din Jellyfin-server",
     "server_url_placeholder": "http(s)://din-server.se",
     "connect_button": "Anslut",
-    "previous_servers": "Tidigare Servrar",
+    "previous_servers": "Tidigare servrar",
     "clear_button": "Rensa allt",
     "server_url": "Serveradress",
     "swipe_to_remove": "Svep för att ta bort",
-    "search_for_local_servers": "Sök Efter Lokala Servrar",
+    "search_for_local_servers": "Sök efter lokala servrar",
     "searching": "Söker...",
     "servers": "Servrar",
     "saved": "Sparad",
@@ -82,6 +85,7 @@
     "enter_pin": "Ange PIN-kod",
     "enter_pin_for": "Ange PIN-kod för {{username}}",
     "enter_4_digits": "Ange 4 siffror",
+    "digits_entered": "{{count}} av {{total}} siffror angivna",
     "invalid_pin": "Ogiltig pinkod",
     "setup_pin": "Konfigurera PIN",
     "confirm_pin": "Bekräfta PIN",
@@ -97,7 +101,7 @@
   "home": {
     "checking_server_connection": "Kontrollerar Serveranslutning......",
     "no_internet": "Inget internet",
-    "no_items": "Inga Artiklar",
+    "no_items": "Inga objekt",
     "no_internet_message": "Ingen fara, du kan fortfarande titta\npå nedladdat innehåll.",
     "checking_server_connection_message": "Kontrollerar anslutning till servern",
     "go_to_downloads": "Gå till nedladdningar",
@@ -128,7 +132,7 @@
       "features_description": "Streamyfin har en massa funktioner och fungerar med annan programvara. Du hittar dem i inställningsmenyn:",
       "seerr_feature_description": "Anslut till din Seerr-instans och begär filmer direkt från appen.",
       "downloads_feature_title": "Nedladdningar",
-      "downloads_feature_description": "Ladda ner filmer och tv-program för att titta på offline. Använd antingen standardmetoden eller installera optimera servern för att ladda ner filer i bakgrunden.",
+      "downloads_feature_description": "Ladda ner filmer och tv-program för att titta på offline.",
       "chromecast_feature_description": "Strömma filmer och tv-program till dina Chromecast-enheter.",
       "centralised_settings_plugin_title": "Plugin för centraliserade inställningar",
       "centralised_settings_plugin_description": "Konfigurera inställningar centralt på din Jellyfin-server. Alla användares klientinställningar synkroniseras automatiskt.",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Inställningar",
       "disabled_by_admin": "Inaktiverad av administratören",
+      "disabled_reasons": {
+        "autoplay_off": "Slå på \"Spela upp nästa avsnitt automatiskt\" för att ändra detta.",
+        "hold_to_speed_off": "Slå på \"Håll för 2× hastighet\" för att ändra detta.",
+        "subtitles_on_mute_off": "Slå på \"Slå på undertexter vid ljud av\" för att ändra detta.",
+        "subtitle_background_off": "Slå på \"Undertextbakgrund\" för att ändra detta.",
+        "lookahead_off": "Slå på \"Aktivera cachelagring i förväg\" för att ändra detta.",
+        "no_streamystats_url": "Ange URL:en till din Streamystats-server för att ändra detta.",
+        "hero_carousel_off": "Slå på \"Hjältekarusell\" för att ändra detta.",
+        "needs_tvos_26": "Kräver tvOS 26. Uppdatera din Apple TV för att använda det."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Logga ut",
       "switch_user": {
         "title": "Byt användare",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Kategorier"
       },
-      "playback_controls": {
-        "title": "Uppspelning och kontroller"
+      "remote_quality": {
+        "title": "Kvalitet för fjärruppspelning",
+        "description": "Kvaliteten som en mottagare spelar upp i. Kvaliteten som väljs på ett objekts sida gäller bara den här enheten.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Samma som Chromecast",
+        "chromecast_stick_auto": "På en Chromecast-sticka går Auto inte högre än {{bitrate}}: stickan hänger sig på de tyngre strömmar som servern annars skulle skicka utan konvertering.",
+        "forget": "Glöm den här enheten"
+      },
+      "cast_receiver": {
+        "title": "Cast-mottagare",
+        "version": "Version",
+        "stable": "Stabil",
+        "beta": "Beta",
+        "beta_warning": "Betaversionen får alla ändringar först och kan sluta fungera.",
+        "applies_next_launch": "Gäller nästa gång du öppnar Streamyfin.",
+        "ends_cast_in_progress": "Om du ändrar detta avslutas den pågående castningen."
       },
       "audio_subtitles": {
         "title": "Ljud och undertexter"
@@ -163,20 +200,24 @@
         "download_live_activity_hint": "Visa nedladdningens förlopp på låsskärmen och i Dynamic Island.",
         "merge_next_up_continue_watching": "Slå ihop Fortsätt titta och nästa avsnitt",
         "merge_next_up_continue_watching_hint": "Slår ihop Fortsätt titta och Nästa avsnitt till en enda rad på startsidan.",
+        "show_upcoming_on_home": "Kommande avsnitt på startsidan",
+        "show_upcoming_on_home_hint": "Lägger till en rad på startsidan med avsnitt som snart sänds i dina TV-bibliotek.",
         "use_episode_images_next_up": "Använd avsnittsbilder för Nästa avsnitt och Fortsätt titta",
         "use_episode_images_next_up_hint": "Visa varje avsnitts egen miniatyrbild i raderna Nästa avsnitt och Fortsätt titta i stället för seriebilden.",
         "hide_remote_session_button": "Dölj fjärrsessionsknapp",
         "hide_remote_session_button_hint": "Dölj knappen för fjärrsessioner i startsidans sidhuvud.",
         "show_home_backdrop": "Dynamisk hembakgrund",
         "show_hero_carousel": "Hjältekarusell",
-        "show_hero_carousel_hint": "Visa den stora svepbara karusellen högst upp på startsidan.",
+        "show_hero_carousel_hint": "En stor svepbar rad högst upp på startsidan med innehåll från \"Fortsätt titta\", \"Näst på tur\" och \"Nyligen tillagt\".",
         "show_series_poster_on_episode": "Visa serieaffisch på avsnitt",
         "theme_music": "Temamusik",
         "display_size": "Visningsstorlek",
         "display_size_small": "Liten",
         "display_size_default": "Standard",
         "display_size_large": "Stor",
-        "display_size_extra_large": "Extra stor"
+        "display_size_extra_large": "Extra stor",
+        "hero_sections": "Dölj sektioner i hjältekarusellen",
+        "hero_media_types": "Dölj media i hjältekarusellen"
       },
       "network": {
         "title": "Nätverk",
@@ -216,7 +257,7 @@
         "user_info_title": "Användarinformation",
         "user": "Användare",
         "server": "Server",
-        "token": "Användarkod",
+        "token": "Token",
         "app_version": "Appversion"
       },
       "quick_connect": {
@@ -224,17 +265,19 @@
         "authorize_button": "Godkänn snabbanslutning",
         "enter_the_quick_connect_code": "Ange snabbanslutningskod...",
         "success": "Snabbanslutning lyckades",
-        "quick_connect_authorized": "Snabbanslutning Godkänd",
+        "quick_connect_authorized": "Snabbanslutning godkänd",
+        "quick_connect_authorized_for": "Snabbanslutning godkänd för {{username}}",
+        "user": "Användare",
+        "selected_user_unavailable": "Den valda användaren är inte längre tillgänglig",
         "invalid_code": "Ogiltig kod",
-        "disabled": "Quick Connect is turned off on this server. An administrator can turn it on in the server's dashboard.",
-        "authorize": "Autentisera",
+        "disabled": "Snabbanslutning är avstängt på den här servern. En administratör kan aktivera det i serverns kontrollpanel.",
+        "authorize": "Godkänn",
         "paste_code": "Klistra in kod"
       },
       "media_controls": {
         "media_controls_title": "Mediakontroller",
         "forward_skip_length": "Framåthoppsintervall",
-        "rewind_length": "Bakåthoppsintervall",
-        "seconds_unit": "s"
+        "rewind_length": "Bakåthoppsintervall"
       },
       "video_player": {
         "title": "Videospelare",
@@ -247,7 +290,10 @@
         "mpv_note": "MPV på TV skickar för närvarande inte HDR-metadata till skärmen, så HDR10-/HDR10+-innehåll konverteras till SDR. Byt till ExoPlayer för HDR-utdata.",
         "native_tv": "Inbyggd spelare (experimentell)",
         "native_tv_note": "Använd den nya helt inbyggda Apple TV-spelaren. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem.",
-        "native_android_tv_note": "Använd den nya helt inbyggda Android TV-spelaren med samma MPV- eller ExoPlayer-motor som du valde ovan. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem."
+        "native_android_tv_note": "Använd den nya helt inbyggda Android TV-spelaren med samma MPV- eller ExoPlayer-motor som du valde ovan. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem.",
+        "match_refresh_rate": "Anpassa skärmens uppdateringsfrekvens",
+        "match_refresh_rate_note": "Ställer in tv:n på en uppdateringsfrekvens som passar videons bildfrekvens, till exempel 50 Hz för 25 fps, så att rörelser blir jämna och inte hackar. Skärmen blinkar till kort när frekvensen ändras. Endast Android TV.",
+        "engine": "Uppspelningsmotor"
       },
       "buffer": {
         "title": "Bufferinställningar",
@@ -267,11 +313,11 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gestkontroller",
-        "horizontal_swipe_skip": "Horisontell Svepning för att Hoppa Fram/Bak",
+        "horizontal_swipe_skip": "Horisontell svepning för att hoppa fram/bak",
         "horizontal_swipe_skip_description": "Svep vänster/höger när kontrollerna är dolda för att hoppa fram/tillbaka",
-        "left_side_brightness": "Vänster sida Ljusstyrkekontroll",
+        "left_side_brightness": "Ljusstyrkekontroll på vänster sida",
         "left_side_brightness_description": "Svep upp/nedåt på vänster sida för att justera ljusstyrkan",
-        "right_side_volume": "Höger sida Volymkontroll",
+        "right_side_volume": "Volymkontroll på höger sida",
         "right_side_volume_description": "Svep upp/nedåt på höger sida för att justera volymen",
         "hold_to_speed": "Håll för 2× hastighet",
         "hold_to_speed_description": "Tryck och håll på videon för att spela i 2× hastighet tills du släpper",
@@ -304,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Undertexter",
-        "language_behavior_title": "Språk och beteende",
-        "language_behavior_hint": "Välj föredragna ljud- och undertextspår och hur valen sparas.",
         "subtitle_appearance_title": "Undertexternas utseende",
         "subtitle_appearance_hint": "Anpassa undertexternas typsnitt, färg, storlek, position och bakgrund.",
         "subtitle_language": "Språk för undertexter",
@@ -326,8 +370,8 @@
         "subtitle_font": "Typsnitt för undertexter",
         "subtitle_color": "Undertextfärg",
         "unknown_language": "Okänt",
+        "preview_title": "Förhandsvisning av undertexter",
         "preview_load_error": "Det gick inte att läsa in förhandsvisningen",
-        "color_accessibility_label": "Undertextfärg: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",
@@ -350,7 +394,7 @@
           "Smart": "Smart",
           "Always": "Alltid",
           "None": "Inga",
-          "OnlyForced": "Bara Tvingande"
+          "OnlyForced": "Bara tvingade"
         },
         "opensubtitles_title": "OpenSubtitles",
         "opensubtitles_hint": "Ange din OpenSubtitles API-nyckel för att aktivera klientbaserad undertextsökning som reserv när din Jellyfin-server inte har en undertextleverantör konfigurerad.",
@@ -370,12 +414,12 @@
         "video_orientation": "Videoriktning",
         "orientation": "Riktning",
         "orientations": {
-          "DEFAULT": "Förval",
+          "DEFAULT": "Följ enhetens riktning",
           "ALL": "Alla",
-          "PORTRAIT": "Stående",
+          "PORTRAIT": "Stående automatisk",
           "PORTRAIT_UP": "Stående upp",
           "PORTRAIT_DOWN": "Stående ner",
-          "LANDSCAPE": "Liggandes",
+          "LANDSCAPE": "Liggande automatisk",
           "LANDSCAPE_LEFT": "Liggande vänster",
           "LANDSCAPE_RIGHT": "Liggande höger",
           "OTHER": "Övrigt",
@@ -389,10 +433,18 @@
         "select_libraries_you_want_to_hide": "Välj de bibliotek du vill dölja på fliken Bibliotek och på startsidan.",
         "disable_haptic_feedback": "Stäng av vibrationer",
         "resume_dialog": "Fråga om att fortsätta eller börja om",
-        "default_quality": "Standard kvalité",
+        "confirm_before_stopping_playback": "Bekräfta innan uppspelningen stoppas",
+        "default_quality": "Standardkvalitet",
         "default_playback_speed": "Standardhastighet",
         "auto_play_next_episode": "Spela upp nästa avsnitt automatiskt",
-        "max_auto_play_episode_count": "Antal Avsnitt för Automatisk Uppspelning",
+        "still_watching": "Fråga ”Tittar du fortfarande?”",
+        "still_watching_hint": "Kontrollerar efter en lång session att någon fortfarande tittar innan nästa avsnitt spelas upp automatiskt.",
+        "still_watching_presets": {
+          "short": "Kort",
+          "default": "Standard",
+          "long": "Lång",
+          "veryLong": "Mycket lång"
+        },
         "segment_skip_settings": "Hoppa över segment",
         "segment_skip_settings_description": "Konfigurera hur intron, eftertexter och andra segment hoppas över",
         "skip_intro": "Hoppa över intro",
@@ -415,11 +467,19 @@
         "playback_title": "Uppspelning",
         "playback_description": "Konfigurera hur musik spelas.",
         "prefer_downloaded": "Föredrar nerladdade låtar",
+        "normalization": "Volymnormalisering",
+        "normalization_hint": "Spelar låtar med utjämnad ljudstyrka.",
+        "normalization_off": "Av",
+        "normalization_track": "Spår",
+        "normalization_album": "Album",
         "caching_title": "Cachelagring",
         "caching_description": "Lagra kommande spår i kön i förväg. De äldsta tas bort när storleksgränsen nås.",
-        "lookahead_enabled": "Aktivera Look-Ahead Caching",
-        "lookahead_count": "Spår till pre-cache",
-        "max_cache_size": "Max Cache Storlek"
+        "lookahead_enabled": "Aktivera cachelagring i förväg",
+        "lookahead_count": "Spår att cachelagra i förväg",
+        "lookahead_songs_one": "{{count}} låt",
+        "lookahead_songs_other": "{{count}} låtar",
+        "lookahead_songs": "{{count}} låtar",
+        "max_cache_size": "Maximal cachestorlek"
       },
       "plugins": {
         "plugins_title": "Tillägg",
@@ -458,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Slå på Marlin Search",
           "url": "Webbadress",
           "server_url_placeholder": "http(s)://domän.org:port",
           "marlin_search_hint": "Ange URL för Marlin-servern. URL bör innehålla http eller https och valfritt port.",
-          "read_more_about_marlin": "Läs mer om Marlin.",
-          "save_button": "Spara",
-          "toasts": {
-            "saved": "Sparade"
-          }
+          "read_more_about_marlin": "Läs mer om Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Inaktivera Streamystats",
-          "enable_search": "Använd för sökning",
           "url": "Webbadress",
           "server_url_placeholder": "http(s)://streamystats.exempel.se",
           "streamystats_search_hint": "Ange URL för Marlin-servern. URL bör innehålla http eller https och vid behov port.",
           "read_more_about_streamystats": "Läs mer om Streamystats.",
-          "save": "Spara",
-          "features_title": "Funktioner",
           "enable_movie_recommendations": "Filmrekommendationer",
           "enable_series_recommendations": "serierekommendationer",
           "enable_promoted_watchlists": "rekommenderade listor att titta på",
@@ -485,7 +537,6 @@
           "recommended_movies": "Rekommenderade filmer",
           "recommended_series": "Rekommenderade serier",
           "toasts": {
-            "saved": "Sparad",
             "refreshed": "Inställningar uppdaterades från servern",
             "refresh_failed": "Kunde inte uppdatera inställningar från servern",
             "disabled": "Streamystats inaktiverad"
@@ -493,8 +544,9 @@
           "refresh_from_server": "Uppdatera inställningar från server"
         },
         "kefinTweaks": {
-          "watchlist_enabler": "Aktivera vår bevakningslista integration"
-        }
+          "watchlist_enabler": "Aktivera integration av bevakningslista"
+        },
+        "search_engine": "Sökmotor"
       },
       "storage": {
         "storage_title": "Lagringsutrymme",
@@ -512,6 +564,9 @@
         "delete_all_downloaded_songs": "Radera alla nedladdade låtar",
         "downloaded_songs_size": "{{size}} nedladdad",
         "downloaded_songs_deleted": "Nedladdade låtar raderade",
+        "clear_cache": "Rensa cache",
+        "clear_cache_description": "Affischer, bakgrunder och färgerna som hämtas från dem läses in på nytt från servern. Nedladdningar, konton, inställningar och historik finns kvar.",
+        "cache_cleared": "Cachen rensad",
         "clear_all_cache": "Rensa all cache",
         "clear_all_cache_confirm": "Rensa all cache?",
         "clear_all_cache_confirm_desc": "Är du säker på att du vill rensa all cachad data? Detta rensar alla cachade bilder, musikfiler, undertexter och frågecacher. Dina inställningar och din inloggning behålls.",
@@ -519,8 +574,8 @@
       },
       "intro": {
         "title": "Introduktion",
-        "show_intro": "Visa Intro",
-        "reset_intro": "Återställ Intro"
+        "show_intro": "Visa intro",
+        "reset_intro": "Återställ intro"
       },
       "logs": {
         "logs_title": "Loggar",
@@ -540,6 +595,23 @@
       "toasts": {
         "error_deleting_files": "Fel vid radering av filer"
       },
+      "quality": {
+        "title": "Kvalitet",
+        "description": "Auto mäter anslutningen till servern före uppspelning och begär en ström som ryms i den. Under uppspelningen sänks kvaliteten när strömmen hackar och höjs igen så snart anslutningen tillåter. Raderna under det första reglaget styr hur mätningen görs.",
+        "never_transcode_at_max": "Omkoda aldrig vid Max",
+        "never_transcode_at_max_hint": "Spelar upp originalfilen. Vissa filer kanske inte går att spela upp.",
+        "share": "Andel av uppmätt hastighet",
+        "remeasure_after": "Mät igen efter",
+        "in_network_min": "Minimum i serverns nätverk",
+        "in_network_min_none": "Inget",
+        "adapt": "Anpassa under uppspelning",
+        "last_measure": "Auto strömmar i",
+        "last_measure_none": "Inte uppmätt än",
+        "last_measure_failed": "Det gick inte att mäta: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, den senaste mätningen misslyckades: {{cause}}",
+        "measure_now": "Mät nu",
+        "measuring": "Mäter…"
+      },
       "security": {
         "title": "Säkerhet",
         "inactivity_timeout": {
@@ -553,13 +625,111 @@
           "4_hours": "4 timmar",
           "24_hours": "24 timmar"
         }
+      },
+      "notifications": {
+        "title": "Aviseringar",
+        "save_failed": "Det gick inte att spara dina aviseringsval. Försök igen.",
+        "channels": {
+          "new_content": "Nytt på servern",
+          "requests": "Dina förfrågningar",
+          "account": "Ditt konto",
+          "server_alerts": "Servervarningar"
+        },
+        "actions": {
+          "pause": "Pausa i 8 timmar",
+          "mute_show": "Stäng av för den här serien",
+          "paused": "Aviseringar pausade i 8 timmar",
+          "muted": "Aviseringar för den här serien avstängda"
+        },
+        "unsupported": "Din servers Streamyfin-tillägg erbjuder inga aviseringsval ännu.",
+        "load_failed": "Det gick inte att läsa in dina aviseringsval.",
+        "try_again": "Försök igen",
+        "events": {
+          "item_added": "Nya filmer och avsnitt",
+          "seerr_requests": "Dina förfrågningar",
+          "seerr_requests_help": "Godkända, avvisade eller tillgängliga",
+          "awaited_title": "En titel du väntar på kommer",
+          "awaited_title_help": "En du bad om att få veta om från dess Seerr-sida",
+          "user_locked_out": "Ditt konto låses",
+          "seerr_pending": "Nya förfrågningar",
+          "seerr_pending_help": "Väntar på godkännande, godkända automatiskt eller misslyckade",
+          "session_started": "Någon loggar in",
+          "playback_started": "Någon börjar spela upp",
+          "sign_in_failed": "En inloggning misslyckas",
+          "task_failed": "En schemalagd aktivitet misslyckas",
+          "plugin_changed": "Ett tillägg ändras",
+          "plugin_changed_help": "Installerat, uppdaterat eller borttaget"
+        },
+        "groups": {
+          "new": "Nytt på servern",
+          "follow": "Serier du följer",
+          "muted": "Avstängda serier",
+          "yours": "Dina förfrågningar och ditt konto",
+          "awaited": "Titlar du väntar på",
+          "server": "Servervarningar"
+        },
+        "libraries_footer": "Nya filmer och avsnitt från de här biblioteken.",
+        "follow": {
+          "favorites": "Dina favoritserier",
+          "favorites_help": "Ett nytt avsnitt av en serie du har markerat som favorit",
+          "started": "Serier du har börjat på",
+          "started_help": "Ett nytt avsnitt av en serie du har börjat titta på",
+          "footer": "De kommer även när nya filmer och avsnitt är avstängda."
+        },
+        "muted": {
+          "turn_back_on": "Slå på igen"
+        },
+        "awaited": {
+          "stop": "Sluta vänta",
+          "arrived": "Redan här, du meddelas när din paus tar slut"
+        },
+        "pause": {
+          "title": "Pausa aviseringar",
+          "off": "Av",
+          "one_hour": "1 timme",
+          "eight_hours": "8 timmar",
+          "one_day": "24 timmar",
+          "until_on": "Tills jag slår på dem igen",
+          "until": "Till {{when}}"
+        },
+        "blocked": {
+          "title": "Aviseringar är avstängda för Streamyfin",
+          "body": "Din telefon blockerar dem, oavsett vad du väljer nedan.",
+          "open": "Öppna inställningar"
+        },
+        "sound": {
+          "title": "Ljud och vibration",
+          "help": "För varje typ av avisering, i Androids inställningar"
+        },
+        "account_footer": "Dessa val följer ditt konto på alla enheter."
+      },
+      "sections": {
+        "video_audio": "Video och ljud",
+        "personalization": "Anpassning",
+        "connections": "Anslutningar",
+        "advanced": "Avancerat"
+      },
+      "pages": {
+        "playback": "Uppspelning",
+        "gestures": "Gester och kontroller",
+        "segment_skip": "Hoppa över segment",
+        "home": "Hem",
+        "interface": "Gränssnitt",
+        "downloads": "Nedladdningar",
+        "integrations": "Integrationer",
+        "storage": "Lagring och cache",
+        "logs": "Loggar och diagnostik",
+        "about": "Om"
       }
     },
     "sessions": {
       "title": "Sessioner",
-      "no_active_sessions": "Inga Aktiva Sessioner",
+      "no_active_sessions": "Inga aktiva sessioner",
       "select_session": "Välj session",
-      "now_playing": "Spelas nu:"
+      "now_playing": "Spelas nu:",
+      "repeat_off": "Upprepning av",
+      "repeat_all": "Upprepa alla",
+      "repeat_one": "Upprepa en"
     },
     "downloads": {
       "downloads_title": "Nedladdningar",
@@ -571,7 +741,7 @@
       "delete_all_movies_button": "Radera alla filmer",
       "delete_all_series_button": "Radera alla serier",
       "delete_all_button": "Radera allt",
-      "delete_all_other_media_button": "Ta Bort Andra Videor",
+      "delete_all_other_media_button": "Ta bort annan media",
       "active_download": "Pågående nedladdning",
       "no_active_downloads": "Inga pågående nedladdningar",
       "active_downloads": "Pågående nedladdningar",
@@ -583,6 +753,7 @@
       "something_went_wrong": "Något gick fel",
       "could_not_get_stream_url_from_jellyfin": "Det gick inte att hämta strömadressen från Jellyfin",
       "eta": "{{eta}} kvar",
+      "stalled": "Väntar på data",
       "live_activity": {
         "downloading": "Laddar ner",
         "completed": "Nedladdad",
@@ -601,16 +772,22 @@
         "could_not_delete_download": "Kunde inte radera nedladdning",
         "download_completed": "Nedladdning slutförd",
         "download_failed": "Nerladdningen misslyckades",
-        "download_failed_for_item": "Nedladdning misslyckades för {{item}}: {{error}}",
         "download_completed_for_item": "Nedladdning slutfördes för {{item}}",
         "download_started_for_item": "Nedladdning startades för {{item}}",
         "failed_to_start_download": "Kunde inte starta nedladdning",
-        "item_already_downloading": "{{item}} Laddas redan ner",
+        "item_already_downloading": "{{item}} laddas redan ner",
         "all_files_deleted": "Alla nedladdningar raderades",
-        "files_deleted_by_type": "{{count}} {{type}} Raderad",
+        "files_deleted_by_type": "{{count}} {{type}} raderade",
         "could_not_get_download_url_for_item": "Kunde inte hämta nedladdnings-URL för {{itemName}}",
-        "no_media_source_to_download": "This item cannot be downloaded",
-        "file_deleted": "{{item}} Raderad"
+        "no_media_source_to_download": "Det här objektet kan inte laddas ner",
+        "file_deleted": "{{item}} har raderats"
+      },
+      "failure": {
+        "conversion": "Servern kunde inte konvertera {{item}} för nedladdning. Försök igen eller ladda ner i kvaliteten Max.",
+        "refused": "Servern vägrade skicka {{item}} (HTTP {{status}}).",
+        "no_space": "Det finns inte tillräckligt med ledigt utrymme på enheten för {{item}}.",
+        "connection": "Anslutningen till servern bröts under nedladdningen av {{item}}.",
+        "other": "Något gick fel under nedladdningen av {{item}}. Detaljerna finns i appens loggar."
       }
     }
   },
@@ -625,12 +802,16 @@
     "mark_as_not_played": "Markera som osedd",
     "none": "Ingen",
     "track": "Spår",
+    "original_audio": "Original",
+    "track_forced": "Tvingad",
+    "track_default": "Standard",
+    "track_external": "Extern",
     "cancel": "Avbryt",
     "stop": "Stoppa",
     "open_menu": "Öppna meny",
     "delete": "Ta bort",
     "ok": "OK",
-    "remove": "Radera",
+    "remove": "Ta bort",
     "back": "Tillbaka",
     "continue": "Fortsätt",
     "verifying": "Verifierar...",
@@ -644,11 +825,11 @@
   },
   "search": {
     "search": "Sök...",
-    "x_items": "{{count}} Artiklar",
+    "x_items": "{{count}} objekt",
     "library": "Bibliotek",
     "discover": "Upptäck",
-    "no_results": "Inga Resultat",
-    "no_results_found_for": "Inga Resultat Hittades För",
+    "no_results": "Inga resultat",
+    "no_results_found_for": "Inga resultat hittades för",
     "movies": "Filmer",
     "series": "Serier",
     "episodes": "Avsnitt",
@@ -666,40 +847,56 @@
     "trending": "Trendigt",
     "popular_movies": "Populära filmer",
     "movie_genres": "Filmgenrer",
-    "upcoming_movies": "Kommande Filmer",
+    "upcoming_movies": "Kommande filmer",
     "studios": "Studior",
     "popular_tv": "Populär TV",
     "tv_genres": "TV-genrer",
     "upcoming_tv": "Kommande TV",
     "networks": "Nätverk",
-    "tmdb_movie_keyword": "TMDB Filmnyckelord",
+    "tmdb_movie_keyword": "TMDB-filmnyckelord",
     "tmdb_movie_genre": "TMDB filmgenre",
     "tmdb_tv_keyword": "TMDB TV-nyckelord",
     "tmdb_tv_genre": "TMDB TV-genre",
-    "tmdb_search": "TMDB Sök",
+    "tmdb_search": "TMDB-sökning",
     "tmdb_studio": "TMDB-studio",
     "tmdb_network": "TMDB nätverk",
-    "tmdb_movie_streaming_services": "TMDB Filmströmningstjänster",
-    "tmdb_tv_streaming_services": "TMDB TV-streamingtjänster"
+    "tmdb_movie_streaming_services": "TMDB-filmströmningstjänster",
+    "tmdb_tv_streaming_services": "TMDB TV-streamingtjänster",
+    "library_sort": {
+      "Relevance": "Relevans",
+      "Name": "Namn",
+      "CommunityRating": "Betyg",
+      "ProductionYear": "År",
+      "DateCreated": "Tillagt datum"
+    }
   },
   "library": {
     "no_results": "Inga resultat",
-    "no_libraries_found": "Inga Bibliotek Hittades",
+    "no_libraries_found": "Inga bibliotek hittades",
+    "jump_to_letter": "Hoppa till bokstav",
+    "sort": "Sortera",
+    "letters": "A–Z",
+    "tabs": {
+      "items": "Objekt",
+      "collections": "Samlingar",
+      "playlists": "Spellistor"
+    },
+    "play_all": "Spela upp alla",
     "item_types": {
       "movies": "Filmer",
       "series": "Serier",
       "boxsets": "Box Set",
       "playlists": "Spellistor",
-      "items": "Artiklar"
+      "items": "Objekt"
     },
     "options": {
-      "display": "Skärm",
+      "display": "Visning",
       "row": "Rad",
       "list": "Lista",
       "image_style": "Bildstil",
       "poster": "Affisch",
       "cover": "Omslag",
-      "show_titles": "Visa Titlar",
+      "show_titles": "Visa titlar",
       "show_stats": "Visa statistik",
       "options_title": "Alternativ"
     },
@@ -710,11 +907,24 @@
       "filter_by": "Filtrera efter",
       "sort_order": "Sorteringsordning",
       "tags": "Etiketter",
+      "official_ratings": "Åldersgränser",
+      "audio_languages": "Ljudspråk",
+      "subtitle_languages": "Undertextspråk",
+      "selected_count": "{{count}} valda",
       "all": "Alla",
+      "title": "Filter",
+      "title_count": "Filter · {{count}}",
       "reset": "Återställ",
       "asc": "Stigande",
       "desc": "Fallande"
     }
+  },
+  "upcoming": {
+    "title": "Kommande",
+    "no_episodes": "Inga kommande avsnitt",
+    "yesterday": "Igår",
+    "today": "Idag",
+    "tomorrow": "Imorgon"
   },
   "favorites": {
     "series": "Serier",
@@ -727,8 +937,8 @@
     "noData": "Objekt du markerar som favoriter visas här."
   },
   "custom_links": {
-    "no_links": "Inga länkar",
-    "could_not_open_link": "Could not open this link"
+    "could_not_open_link": "Det gick inte att öppna länken",
+    "load_failed": "Det gick inte att läsa in de egna länkarna"
   },
   "player": {
     "live": "LIVE",
@@ -746,7 +956,8 @@
       "speed": "Hastighet",
       "playback_options": "Uppspelningsalternativ",
       "show_technical_info": "Visa teknisk information",
-      "hide_technical_info": "Dölj teknisk information"
+      "hide_technical_info": "Dölj teknisk information",
+      "subtitle_burned_in": "{{subtitle}} (inbränd)"
     },
     "technical_info": {
       "video": "Video:",
@@ -757,6 +968,16 @@
       "buffer_seconds": "Buffert: {{seconds}}s",
       "vo": "VO:",
       "dropped_frames": "Tappade: {{count}} bildrutor",
+      "transcode_progress": "Omkodat: {{percent}} %",
+      "transcode_speed": "Omkodningshastighet: {{fps}} fps",
+      "transcode_hardware": "Hårdvaruacceleration: {{type}}",
+      "play_method": "Uppspelningsmetod",
+      "container": "Container",
+      "video_codec": "Videokodek",
+      "audio_codec": "Ljudkodek",
+      "stream_bitrate": "Bithastighet",
+      "resolution": "Upplösning",
+      "transcode_reasons": "Orsaker till omkodning",
       "loading": "Läser in..."
     },
     "mpv_player_title": "MPV-spelare",
@@ -767,22 +988,37 @@
     "error": "Fel",
     "failed_to_get_stream_url": "Kunde inte hämta stream-URL",
     "unsupported_item_type": "Streamyfin kan inte spela upp den här typen av objekt",
+    "no_playable_source": "Ingen spelbar källa för det här objektet",
     "an_error_occurred_while_playing_the_video": "Ett fel uppstod vid uppspelning av videon. Kontrollera loggarna i inställningarna.",
     "client_error": "Klientfel",
     "could_not_create_stream_for_chromecast": "Kunde inte skapa stream för Chromecast",
     "chromecast_playback_failed": "Chromecast kunde inte spela upp den här strömmen",
+    "chromecast_playback_request_failed": "Chromecastens uppspelningsbegäran till din Jellyfin-server misslyckades",
+    "chromecast_did_not_start": "Chromecasten startade inte uppspelningen. Se till att den kan nå din Jellyfin-server.",
+    "remote_did_not_start": "Chromecasten började inte spela upp. Anslut till den igen eller kontrollera att den kan nå din Jellyfin-server.",
+    "play_on": "Spela upp på {{name}}",
+    "connecting_to": "Ansluter till {{name}}…",
+    "play_here": "Spela upp på den här enheten",
+    "download_plays_here": "Nedladdningar spelas upp på den här enheten",
     "message_from_server": "Meddelande från servern: {{message}}",
+    "untitled_message_from_server": "Meddelande från servern",
     "next_episode": "Nästa avsnitt",
+    "previous_episode": "Föregående avsnitt",
+    "up_next": "Näst på tur",
     "continue_watching": "Fortsätt titta",
     "go_back": "Gå tillbaka",
     "downloaded_file_title": "Du har denna fil nedladdad",
     "downloaded_file_message": "Vill du spela upp den nedladdade filen?",
     "downloaded_file_yes": "Ja",
     "downloaded_file_no": "Nej",
+    "play_downloaded_file": "Spela upp nedladdad fil",
+    "stream_file": "Strömma filen",
     "downloaded_file_cancel": "Avbryt",
     "swipe_down_settings": "Svep nedåt för inställningar",
     "ends_at": "Slutar {{time}}",
     "zoom_to_fill": "Fyll skärmen",
+    "picture_in_picture": "Bild-i-bild",
+    "playing_on_external_display": "Spelas upp på den externa skärmen",
     "subtitle_sync": "Undertextsynkning",
     "audio_sync": "Ljudsynkning",
     "volume_boost": "Volymförstärkning",
@@ -833,25 +1069,30 @@
   },
   "item_card": {
     "next_up": "Näst på tur",
-    "no_items_to_display": "Inga Artiklar Att Visa",
+    "no_items_to_display": "Inga objekt att visa",
     "cast_and_crew": "Medverkande",
     "series": "Serier",
     "seasons": "Säsonger",
-    "season": "Säsong",
+    "episode_number": "Avsnitt {{episode_number}}",
     "from_this_series": "Mer från den här serien",
     "more_from_this_season": "Mer från den här säsongen",
     "view_series": "Visa serien",
     "view_season": "Visa säsongen",
     "select_season": "Välj säsong",
     "no_episodes_for_this_season": "Inga avsnitt för den här säsongen",
+    "episodes_load_failed": "Det gick inte att läsa in avsnitten.",
+    "missing": "Saknas",
+    "not_yet_aired": "Inte sänt än",
     "overview": "Översikt",
     "more_with": "Mer med {{name}}",
-    "similar_items": "Liknande Artiklar",
-    "no_similar_items_found": "Inga Liknande Artiklar Hittades",
+    "similar_items": "Liknande objekt",
+    "no_similar_items_found": "Inga liknande objekt hittades",
+    "collections": "Samlingar",
     "video": "Video",
-    "more_details": "Fler Detaljer",
+    "more_details": "Fler detaljer",
     "media_options": "Medieinställningar",
     "quality": "Kvalitet",
+    "quality_auto": "Auto",
     "audio": "Ljud",
     "subtitles": {
       "label": "Undertext",
@@ -861,13 +1102,51 @@
     "show_more": "Visa mer",
     "show_less": "Visa mindre",
     "left": "kvar",
-    "director": "Regissör",
     "cast": "Skådespelare",
+    "credits": {
+      "Director_one": "Regi",
+      "Director_other": "Regi",
+      "Writer_one": "Manus",
+      "Writer_other": "Manus",
+      "Creator_one": "Skapare",
+      "Creator_other": "Skapare",
+      "Author_one": "Författare",
+      "Author_other": "Författare",
+      "Narrator_one": "Uppläsare",
+      "Narrator_other": "Uppläsare"
+    },
+    "person_kind": {
+      "Actor": "Skådespelare",
+      "Director": "Regissör",
+      "Composer": "Kompositör",
+      "Writer": "Manusförfattare",
+      "GuestStar": "Gästskådespelare",
+      "Producer": "Producent",
+      "Conductor": "Dirigent",
+      "Lyricist": "Textförfattare",
+      "Arranger": "Arrangör",
+      "Engineer": "Ljudtekniker",
+      "Mixer": "Mixare",
+      "Remixer": "Remixare",
+      "Creator": "Skapare",
+      "Artist": "Artist",
+      "AlbumArtist": "Albumartist",
+      "Author": "Författare",
+      "Illustrator": "Illustratör",
+      "Penciller": "Tecknare",
+      "Inker": "Tuschare",
+      "Colorist": "Färgläggare",
+      "Letterer": "Textare",
+      "CoverArtist": "Omslagskonstnär",
+      "Editor": "Redaktör",
+      "Translator": "Översättare",
+      "Narrator": "Uppläsare"
+    },
     "technical_details": "Tekniska detaljer",
     "appeared_in": "Förekommer I",
     "movies": "Filmer",
     "shows": "Serier",
-    "could_not_load_item": "Kunde Inte Ladda Artikeln",
+    "could_not_load_item": "Kunde inte ladda objektet",
     "none": "Inget",
     "download": {
       "download_season": "Ladda ner säsong",
@@ -875,7 +1154,7 @@
       "download_episode": "Ladda ner avsnitt",
       "download_movie": "Ladda ner film",
       "download_x_item": "Laddar ner {{item_count}} objekt",
-      "download_unwatched_only": "Endast Osedda",
+      "download_unwatched_only": "Endast osedda",
       "download_button": "Ladda ner"
     },
     "mark_played": "Markera som sedd",
@@ -889,8 +1168,8 @@
     "title": "Live TV",
     "next": "Nästa",
     "previous": "Föregående",
-    "coming_soon": "Kommer Snart",
-    "on_now": "Visas Nu",
+    "coming_soon": "Kommer snart",
+    "on_now": "Visas nu",
     "shows": "Serier",
     "movies": "Filmer",
     "sports": "Sport",
@@ -909,6 +1188,14 @@
     }
   },
   "seerr": {
+    "awaited": {
+      "notify_me": "Meddela mig när den finns",
+      "waiting": "Du kommer att meddelas",
+      "stop_hint": "Slutar vänta på den här titeln",
+      "already_here": "Den här titeln finns redan på servern",
+      "too_many": "Du väntar redan på så många titlar som möjligt",
+      "failed": "Det gick inte att ändra titlarna du väntar på"
+    },
     "cancel": "Avbryt",
     "whats_wrong": "Vad är fel?",
     "issue_type": "Ärendetyp",
@@ -952,6 +1239,7 @@
     "advanced": "Avancerat",
     "request_as": "Begär som",
     "tags": "Etiketter",
+    "no_tags": "Inga taggar",
     "quality_profile": "Kvalitetsprofil",
     "root_folder": "Rotkatalog",
     "season_all": "Säsong (alla)",
@@ -1031,8 +1319,52 @@
   "accessibility": {
     "play_button": "Uppspelningsknapp",
     "play_hint": "Tryck för att spela upp media",
+    "cast_button": "Cast-knapp",
+    "cast_connected": "Ansluten",
+    "cast_not_connected": "Inte ansluten",
+    "playback_position": "Uppspelningsposition",
     "toggle_orientation": "Växla skärmorientering",
     "toggle_orientation_hint": "Växlar skärmorienteringen mellan stående och liggande läge"
+  },
+  "cast": {
+    "output": {
+      "title": "Spela upp på",
+      "this_phone": "Den här telefonen",
+      "this_tablet": "Den här surfplattan",
+      "this_iphone": "Den här iPhonen",
+      "this_ipad": "Den här iPaden",
+      "playing": "Spelas upp",
+      "continue_here": "Fortsätt här",
+      "continue_here_failed": "Videon kunde inte fortsätta här, så den spelas vidare på mottagaren.",
+      "continue_here_stopped": "Videon stoppades på mottagaren men kunde inte fortsätta här.",
+      "switch_failed_going_back": "Det gick inte att byta till den tv:n, så uppspelningen går tillbaka till {{name}}.",
+      "receiver_failed_title": "Uppspelningen stoppades på {{name}}",
+      "receiver_failed": "{{title}} kunde inte spelas upp där.",
+      "receiver_failed_play_here": "Du kan spela upp här från där det stannade.",
+      "cast_caption": "Chromecast",
+      "searching": "Söker efter enheter",
+      "no_devices": "Inga enheter hittades",
+      "play_services_missing": "Castning kräver Google Play-tjänster",
+      "play_services_update": "Castning kräver en uppdatering av Google Play-tjänster",
+      "play_services_action": "Hämta",
+      "connecting": "Ansluter",
+      "connected": "Chromecast, ansluten",
+      "reconnecting": "Återansluter",
+      "change": "Byt",
+      "mute": "Ljud av",
+      "unmute": "Ljud på",
+      "volume": "Volym",
+      "remote": "Fjärrkontroll",
+      "remote_player_busy": "Fjärrkontrollen kan inte öppnas medan en annan spelare är öppen.",
+      "remote_nothing_playing": "Inget spelas upp på {{name}}.",
+      "disconnect": "Koppla från",
+      "device_gone": "Enheten finns inte längre i nätverket",
+      "receiver_unavailable": "Streamyfin-mottagaren kunde inte starta på den här enheten",
+      "network": "Anslutningen till enheten bröts",
+      "failed": "Anslutningen misslyckades",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Endast ljud för videor. Använd Skärmdubblering för bilden."
+    }
   },
   "not_found": {
     "title": "Den här skärmen finns inte.",
@@ -1044,7 +1376,11 @@
     "library": "Bibliotek",
     "custom_links": "Egna länkar",
     "favorites": "Favoriter",
-    "settings": "Inställningar"
+    "settings": "Inställningar",
+    "more": "Mer"
+  },
+  "more": {
+    "your_media": "Dina media"
   },
   "music": {
     "title": "Musik",
@@ -1052,6 +1388,7 @@
     "queue_empty": "Kön är tom",
     "playing_from_queue": "Spelar från kön",
     "up_next": "Näst på tur",
+    "next_track": "Nästa spår",
     "now_playing": "Spelas nu",
     "missing_library_id": "Saknar musikbiblioteks-ID.",
     "tabs": {
@@ -1066,6 +1403,7 @@
     "frequently_played": "Spelas ofta",
     "top_tracks": "Toppspår",
     "play": "Spela",
+    "pause": "Paus",
     "shuffle": "Blanda spår",
     "play_top_tracks": "Spela populära låtar",
     "no_suggestions": "Inga förslag tillgängliga",
@@ -1077,7 +1415,7 @@
     "playlist_not_found": "Spellista hittades inte",
     "track_options": {
       "play_next": "Spela nästa",
-      "add_to_queue": "Lägg till i Kö",
+      "add_to_queue": "Lägg till i kö",
       "add_to_playlist": "Lägg till i spellista",
       "download": "Ladda ner",
       "downloaded": "Nerladdat",
@@ -1107,6 +1445,7 @@
       "failed_to_remove": "Det gick inte att ta bort från spellistan",
       "failed_to_create": "Det gick inte att skapa spellista",
       "delete_playlist": "Radera spellista",
+      "playlist_options": "Alternativ för spellista",
       "delete_confirm": "Är du säker på att du vill radera \"{{name}}\"? Detta kan inte ångras.",
       "deleted": "Spellistan har tagits bort.",
       "failed_to_delete": "Det gick inte att ta bort spellistan"
@@ -1115,6 +1454,105 @@
       "title": "Sortera efter",
       "alphabetical": "Alfabetisk",
       "date_created": "Datum skapad"
+    }
+  },
+  "audiobooks": {
+    "title": "Ljudböcker",
+    "tabs": {
+      "listen_now": "Lyssna nu",
+      "books": "Böcker",
+      "authors": "Författare"
+    },
+    "continue_listening": "Fortsätt lyssna",
+    "recently_added": "Nyligen tillagda",
+    "downloaded": "Nedladdade",
+    "no_books": "Inga ljudböcker i det här biblioteket",
+    "no_downloaded_books": "Inga nedladdade ljudböcker. Ladda ner en bok för att lyssna offline.",
+    "no_authors": "Inga författare hittades. Författarna hämtas från filernas tagg för albumartist.",
+    "failed_to_load_library": "Det gick inte att läsa in biblioteket",
+    "failed_to_load": "Det gick inte att läsa in boken",
+    "not_downloaded": "Boken är inte nedladdad",
+    "book_not_found": "Boken hittades inte",
+    "search_placeholder": "Sök titel, författare eller uppläsare",
+    "sort": {
+      "title": "Sortera efter",
+      "by_title": "Titel",
+      "by_author": "Författare",
+      "by_added": "Nyligen tillagda",
+      "by_listened": "Nyligen lyssnade"
+    },
+    "filter": {
+      "title": "Visa",
+      "all": "Alla böcker",
+      "unstarted": "Ej påbörjade",
+      "started": "Pågående",
+      "finished": "Avslutade"
+    },
+    "book_count": "{{count}} böcker",
+    "book_count_one": "{{count}} bok",
+    "book_count_other": "{{count}} böcker",
+    "chapter_count": "{{count}} kapitel",
+    "chapter_count_one": "{{count}} kapitel",
+    "chapter_count_other": "{{count}} kapitel",
+    "chapter_of": "{{current}} av {{total}}",
+    "length_hours": "{{hours}} h {{minutes}} min",
+    "length_minutes": "{{minutes}} min",
+    "time_left_hours": "{{hours}} h {{minutes}} min kvar",
+    "time_left_minutes": "{{minutes}} min kvar",
+    "book_left_percent": "{{left}} · {{percent}} %",
+    "read_by": "Uppläst av {{names}}",
+    "play": "Spela upp",
+    "pause": "Paus",
+    "resume": "Återuppta",
+    "listen_again": "Lyssna igen",
+    "play_from_start": "Spela upp från början",
+    "finished": "Avslutad",
+    "mark_finished": "Markera som avslutad",
+    "mark_unfinished": "Markera som ej avslutad",
+    "download": "Ladda ner",
+    "cancel_download": "Avbryt nedladdning",
+    "delete_download": "Radera nedladdning",
+    "download_unavailable": "Vissa delar kan bara strömmas med omkodning och laddades inte ner",
+    "go_to_author": "Gå till författaren",
+    "more": "Mer",
+    "less": "Mindre",
+    "now_playing": "Spelas nu",
+    "nothing_playing": "Ingen bok spelas upp",
+    "up_next": "Näst på tur",
+    "queue_empty": "Inga böcker i kön. Lägg till en från bokens meny.",
+    "previous_chapter": "Föregående kapitel",
+    "next_chapter": "Nästa kapitel",
+    "skip_back_seconds": "Bakåt {{seconds}} sekunder",
+    "skip_forward_seconds": "Framåt {{seconds}} sekunder",
+    "output": "Ljudutgång",
+    "bookmark": "Bokmärke",
+    "bookmarks": "Bokmärken",
+    "add_bookmark": "Lägg till ett bokmärke här",
+    "bookmark_added": "Bokmärke tillagt vid {{time}}",
+    "no_bookmarks": "Inga bokmärken än",
+    "sleep": {
+      "title": "Sovtimer",
+      "off": "Av",
+      "minutes": "{{count}} minuter",
+      "minutes_one": "{{count}} minut",
+      "minutes_other": "{{count}} minuter",
+      "end_of_chapter": "Slutet av kapitlet",
+      "chapter_short": "Kapitel"
+    },
+    "settings": {
+      "playback_title": "Uppspelning",
+      "playback_description": "Hoppknapparna styr även hur långt låsskärmen och hörlurarna hoppar.",
+      "skip_back": "Hoppa bakåt",
+      "skip_forward": "Hoppa framåt",
+      "auto_rewind": "Spola tillbaka vid återupptagning",
+      "auto_rewind_hint": "Går tillbaka några sekunder efter en paus, mer ju längre den var.",
+      "storage_title": "Nedladdningar och cache",
+      "storage_description": "Nästa del av en bok i flera filer hämtas i förväg till ljudcachen som delas med musiken.",
+      "cache_next_part": "Cachelagra nästa del",
+      "delete_downloads": "Radera nedladdade ljudböcker",
+      "delete_downloads_confirm": "Radera alla nedladdade ljudböcker från den här enheten?",
+      "downloads_deleted": "Nedladdade ljudböcker har raderats",
+      "delete_downloads_failed": "Vissa nedladdade ljudböcker kunde inte raderas"
     }
   },
   "watchlists": {
@@ -1135,7 +1573,15 @@
     "is_public_label": "Offentlig bevakningslista",
     "is_public_description": "Tillåt andra att se denna bevakningslista",
     "allowed_type_label": "Typ av innehåll",
+    "all_types": "Alla typer",
+    "movies_only": "Endast filmer",
+    "series_only": "Endast serier",
+    "episodes_only": "Endast avsnitt",
     "sort_order_label": "Förvald sortering",
+    "sort_custom": "Egen ordning",
+    "sort_name": "Namn",
+    "sort_date_added": "Tillagt datum",
+    "sort_release_date": "Utgivningsdatum",
     "empty_title": "Inga bevakningslistor",
     "empty_description": "Skapa en bevakningslista för att samla det du vill titta på",
     "empty_watchlist": "Den här bevakningslistan är tom",
@@ -1143,12 +1589,15 @@
     "not_configured_title": "Streamystats är inte konfigurerad",
     "not_configured_description": "Konfigurera Streamystats i inställningarna för att använda bevakningslistor",
     "go_to_settings": "Gå till Inställningar",
+    "load_failed_title": "Det gick inte att läsa in dina bevakningslistor",
+    "load_failed_description": "Streamystats-servern kunde inte nås eller svarade med ett fel. Försök igen.",
     "add_to_watchlist": "Lägg till i bevakningslistan",
     "remove_from_watchlist": "Ta bort från bevakningslistan",
     "select_watchlist": "Välj bevakningslista",
     "create_new": "Skapa ny bevakningslista",
-    "item": "objekt",
-    "items": "artiklar",
+    "item_count_one": "{{count}} objekt",
+    "item_count_other": "{{count}} objekt",
+    "item_count": "{{count}} objekt",
     "public": "Publik",
     "private": "Privat",
     "you": "Du",
@@ -1160,7 +1609,21 @@
     "remove_item_message": "Ta bort \"{{name}}\" från denna bevakningslista?",
     "loading": "Laddar bevakningslistor...",
     "no_compatible_watchlists": "Inga kompatibla bevakningslistor",
-    "create_one_first": "Skapa en bevakningslista som accepterar denna innehållstyp"
+    "create_one_first": "Skapa en bevakningslista som accepterar denna innehållstyp",
+    "toasts": {
+      "created": "Bevakningslistan har skapats",
+      "updated": "Bevakningslistan har uppdaterats",
+      "deleted": "Bevakningslistan har raderats",
+      "added_to": "Lades till i {{name}}",
+      "added": "Lades till i bevakningslistan",
+      "removed_from": "Togs bort från {{name}}",
+      "removed": "Togs bort från bevakningslistan",
+      "create_failed": "Det gick inte att skapa bevakningslistan",
+      "update_failed": "Det gick inte att spara bevakningslistan",
+      "delete_failed": "Det gick inte att radera bevakningslistan",
+      "add_failed": "Det gick inte att lägga till i bevakningslistan",
+      "remove_failed": "Det gick inte att ta bort från bevakningslistan"
+    }
   },
   "playback_speed": {
     "title": "Uppspelningshastighet",
@@ -1185,10 +1648,10 @@
     "pairing_tv_connecting": "TV:n ansluter till ditt konto",
     "error_title": "Auktorisering misslyckades",
     "error_invalid_qr": "Ogiltig QR-kod. Skanna parkopplingskoden på TV:n.",
-    "error_old_tv": "This TV runs an older version of Streamyfin. Update it, then try again.",
-    "error_code_not_waiting": "This code is not waiting on {{server}}. Check that the TV uses the same server as this phone, then start Quick Connect again on the TV.",
-    "error_quick_connect_disabled": "Quick Connect is turned off on {{server}}. An administrator can turn it on in the server's dashboard.",
-    "error_other_server": "This TV is connecting to another server, {{server}}. Sign in to that server in this app, then scan again.",
+    "error_old_tv": "Den här TV:n kör en äldre version av Streamyfin. Uppdatera den och försök sedan igen.",
+    "error_code_not_waiting": "Den här koden väntar inte på {{server}}. Kontrollera att TV:n använder samma server som den här telefonen och starta sedan snabbanslutning igen på TV:n.",
+    "error_quick_connect_disabled": "Snabbanslutning är avstängt på {{server}}. En administratör kan aktivera det i serverns kontrollpanel.",
+    "error_other_server": "Den här TV:n ansluter till en annan server, {{server}}. Logga in på den servern i den här appen och skanna sedan igen.",
     "error_generic": "Något gick fel. Vänligen försök igen.",
     "error_permission_denied": "Kameraåtkomst krävs för att skanna QR-koder.",
     "login_as": "Logga in som {{username}}?",
@@ -1198,11 +1661,11 @@
   "pairing": {
     "pair_with_phone": "Parkoppla med telefon",
     "pair_with_phone_title": "Logga in på TV:n",
-    "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
-    "code_expired": "This code has expired.",
-    "get_new_code": "Get a new code",
-    "scan_with_app": "Scan the QR code with the Streamyfin app on your phone.",
-    "account_that_approves": "The account that approves the code",
+    "scan_quick_connect": "Skanna QR-koden med Streamyfin-appen eller telefonens kamera.",
+    "code_expired": "Koden har gått ut.",
+    "get_new_code": "Hämta en ny kod",
+    "scan_with_app": "Skanna QR-koden med Streamyfin-appen på din telefon.",
+    "account_that_approves": "Kontot som godkänner koden",
     "logging_in": "Loggar in...",
     "logging_in_description": "Ansluter till din server"
   },
@@ -1234,5 +1697,82 @@
     "header_count_one": "{{count}} rubrik",
     "header_count_other": "{{count}} rubriker",
     "header_count": "{{count}} rubriker"
+  },
+  "syncplay": {
+    "pause": "Paus",
+    "play": "Spela upp",
+    "online_video_only": "SyncPlay stöder bara onlinevideor. Lämna gruppen för att titta på nedladdade videor eller casta.",
+    "title": "SyncPlay",
+    "watch": "Titta",
+    "new_group": "Ny grupp",
+    "new_group_queues": "Köar {{title}} · {{count}} videor",
+    "new_group_queues_one": "Köar {{title}}",
+    "new_group_queues_other": "Köar {{title}} · {{count}} videor",
+    "groups_on_server": "Grupper på den här servern",
+    "join": "Gå med",
+    "play_for_everyone": "Spela upp för alla",
+    "stop_for_everyone": "Stoppa för alla",
+    "back_to_group": "Tillbaka till {{name}}",
+    "how_to_play": "I en grupp spelas en video upp för alla när du trycker på Spela upp.",
+    "play_next": "Spela nästa",
+    "add_to_queue": "Lägg till i kön",
+    "added_to_queue": "Tillagd i gruppens kö",
+    "default_group_name": "{{name}}s grupp",
+    "switch_group": "Byt till en annan grupp",
+    "ignore_wait_setting_hint": "Grupper du går med i startar och återupptas utan att vänta på den här enheten. Gäller varje gång du går med; du kan fortfarande ändra det i spelaren.",
+    "description": "Titta synkroniserat med vänner som använder Jellyfin på samma server.",
+    "current_group": "Din grupp",
+    "available_groups": "Tillgängliga grupper",
+    "leave": "Lämna grupp",
+    "refresh": "Uppdatera",
+    "retry": "Försök igen",
+    "no_groups": "Inga andra grupper än. Skapa en grupp och bjud in vänner att gå med.",
+    "no_participants": "Väntar på deltagare",
+    "unavailable": "SyncPlay är inte tillgängligt för det här kontot. Be din serveradministratör att aktivera det.",
+    "disconnected": "Anslut till din server för att använda SyncPlay. Grupperna blir tillgängliga när anslutningen är tillbaka.",
+    "reconnecting": "Återansluter…",
+    "error": "SyncPlay kunde inte slutföra begäran",
+    "states": {
+      "Idle": "Redo att titta",
+      "Waiting": "Väntar på alla",
+      "Paused": "Pausad",
+      "Playing": "Spelas upp"
+    },
+    "errors": {
+      "disconnected": "Anslutningen till servern bröts. Anslut igen för att fortsätta titta tillsammans.",
+      "request_failed": "Begäran misslyckades. Försök igen.",
+      "create_denied": "Det här kontot har inte behörighet att skapa SyncPlay-grupper.",
+      "join_denied": "Det här kontot har inte behörighet att gå med i den här gruppen.",
+      "group_missing": "Den här gruppen är inte längre tillgänglig. Uppdatera grupplistan.",
+      "library_denied": "Det här kontot har inte åtkomst till videon som gruppen har valt.",
+      "disabled": "SyncPlay är inaktiverat för det här kontot.",
+      "playback_failed": "Gruppens video kunde inte spelas upp. Välj en annan video eller försök igen.",
+      "invalid_name": "Ange ett gruppnamn.",
+      "timeout": "Servern svarade inte i tid. Försök igen."
+    },
+    "queue": "Delad kö",
+    "playback_options": "Uppspelningsalternativ",
+    "repeat": "Upprepa",
+    "repeat_modes": {
+      "RepeatNone": "Av",
+      "RepeatAll": "Alla videor",
+      "RepeatOne": "En video"
+    },
+    "shuffle": "Blanda",
+    "ignore_wait": "Vänta inte på den här enheten",
+    "ignore_wait_hint": "Gruppen kan starta eller återupptas utan att vänta på att den här enheten är redo. Inställningen gäller bara din nuvarande session.",
+    "on": "På",
+    "off": "Av",
+    "empty_queue": "Kön är tom. Lägg till en video nedan eller spela upp en från ditt bibliotek.",
+    "unavailable_video": "Videon är inte tillgänglig",
+    "now_playing": "Aktuell video",
+    "move_up": "Flytta upp",
+    "move_down": "Flytta ner",
+    "remove": "Ta bort",
+    "clear_upcoming": "Behåll bara aktuell video",
+    "clear_all": "Töm kön och stoppa",
+    "play_now": "Spela upp nu",
+    "refresh_group": "Uppdatera grupp",
+    "close": "Stäng"
   }
 }

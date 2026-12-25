@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleSheet,
   View,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
@@ -27,7 +28,7 @@ export interface TVFocusableProgressBarProps {
   /** Callback when the progress bar loses focus */
   onBlur?: () => void;
   /** Callback ref setter for focus guide destination pattern */
-  refSetter?: (ref: View | null) => void;
+  refSetter?: (ref: ViewInstance | null) => void;
   /** Whether this component is disabled */
   disabled?: boolean;
   /** Whether this component should receive initial focus */
@@ -42,6 +43,17 @@ export interface TVFocusableProgressBarProps {
 }
 
 const PROGRESS_BAR_HEIGHT = scaleSize(14);
+
+// Scale from the left edge to avoid laying out the bar on every tick.
+export const useProgressFillStyle = (
+  progress: SharedValue<number> | undefined,
+  max: SharedValue<number>,
+) =>
+  useAnimatedStyle(() => ({
+    transform: [
+      { scaleX: max.value > 0 && progress ? progress.value / max.value : 0 },
+    ],
+  }));
 
 export const TVFocusableProgressBar: React.FC<TVFocusableProgressBarProps> =
   React.memo(
@@ -66,13 +78,8 @@ export const TVFocusableProgressBar: React.FC<TVFocusableProgressBarProps> =
           onBlur,
         });
 
-      const progressFillStyle = useAnimatedStyle(() => ({
-        width: `${max.value > 0 ? (progress.value / max.value) * 100 : 0}%`,
-      }));
-
-      const cacheProgressStyle = useAnimatedStyle(() => ({
-        width: `${max.value > 0 && cacheProgress ? (cacheProgress.value / max.value) * 100 : 0}%`,
-      }));
+      const progressFillStyle = useProgressFillStyle(progress, max);
+      const cacheProgressStyle = useProgressFillStyle(cacheProgress, max);
 
       return (
         <Pressable
@@ -166,6 +173,8 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     height: "100%",
+    width: "100%",
+    transformOrigin: "0% 50%",
     backgroundColor: "rgba(255,255,255,0.3)",
     borderRadius: scaleSize(8),
   },
@@ -174,6 +183,8 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     height: "100%",
+    width: "100%",
+    transformOrigin: "0% 50%",
     backgroundColor: "#fff",
     borderRadius: scaleSize(8),
   },

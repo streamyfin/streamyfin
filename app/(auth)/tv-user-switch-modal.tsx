@@ -1,81 +1,156 @@
 import { BlurView } from "expo-blur";
 import { useAtomValue } from "jotai";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Animated,
   Easing,
+  Platform,
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
-  View,
+  type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { TVUserSwitchEntry } from "@/components/login/TVUserSwitchEntry";
 import { TVUserCard } from "@/components/tv/TVUserCard";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import useRouter from "@/hooks/useAppRouter";
-import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
+import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { userAtom } from "@/utils/atoms/api";
+import {
+  leaveTVUserSwitchEntry,
+  tvUserSwitchEntryAtom,
+  tvUserSwitchModalAtom,
+} from "@/utils/atoms/tvUserSwitchModal";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import type { SavedServerAccount } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
+import { createSubmission } from "@/utils/submission";
 
+// Specs: hooks/useTVUserSwitchModal.test.tsx and, for its steps on Apple TV,
+// hooks/useTVUserSwitchEntry.test.tsx. They cannot sit next to this file, Expo
+// Router turns everything under app/ into a route.
 export default function TVUserSwitchModalPage() {
   const { t } = useTranslation();
   const router = useRouter();
   const modalState = useAtomValue(tvUserSwitchModalAtom);
+  const userId = useAtomValue(userAtom)?.Id;
 
   const [isReady, setIsReady] = useState(false);
-  const firstCardRef = useRef<View>(null);
+  const entry = useAtomValue(tvUserSwitchEntryAtom);
+  // The card the focus comes back to once its step is gone, on Apple TV.
+  const [focusIndex, setFocusIndex] = useState(0);
+  const focusCardRef = useRef<ViewInstance>(null);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
+  // Android TV can deliver one remote select twice in the same JS batch
+  // (react-native-tvos#110/#138, see useAppRouter): the sheet closes once, or
+  // the second router.back() pops the screen under it as well.
+  const submission = useRef(createSubmission()).current;
 
   // Animate in on mount and cleanup atom on unmount
   useEffect(() => {
+    submission.show();
     overlayOpacity.setValue(0);
     sheetTranslateY.setValue(200);
 
     Animated.parallel([
       Animated.timing(overlayOpacity, {
         toValue: 1,
-        duration: 250,
+        duration: TVSheetTiming.fadeInMs,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(sheetTranslateY, {
         toValue: 0,
-        duration: 300,
+        duration: TVSheetTiming.slideInMs,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]).start();
 
     // Delay focus setup to allow layout
-    const timer = setTimeout(() => setIsReady(true), 100);
+    const timer = setTimeout(
+      () => setIsReady(true),
+      TVSheetTiming.contentDelayMs,
+    );
     return () => {
       clearTimeout(timer);
+      submission.dismiss();
       // Clear the atom on unmount to prevent stale callbacks from being retained
+      leaveTVUserSwitchEntry();
       store.set(tvUserSwitchModalAtom, null);
     };
-  }, [overlayOpacity, sheetTranslateY]);
+  }, [overlayOpacity, sheetTranslateY, submission]);
 
-  // Request focus on the first card when ready
+  // Request focus on the card when ready
   useEffect(() => {
-    if (isReady && firstCardRef.current) {
+    if (isReady && !entry && focusCardRef.current) {
       const timer = setTimeout(() => {
-        (firstCardRef.current as any)?.requestTVFocus?.();
-      }, 50);
+        requestTVFocus(focusCardRef.current);
+      }, TVSheetTiming.focusDelayMs);
       return () => clearTimeout(timer);
     }
-  }, [isReady]);
+  }, [isReady, entry]);
 
-  const handleSelect = (account: SavedServerAccount) => {
-    modalState?.onAccountSelect(account);
-    store.set(tvUserSwitchModalAtom, null);
-    router.back();
+  const close = useCallback(
+    (account?: SavedServerAccount) => {
+      if (!modalState || !submission.dismiss()) return;
+      // A step that is up on Apple TV has its own route over this one. Both
+      // go: router.back() would only take the step.
+      const isStepOver =
+        Platform.OS === "ios" && store.get(tvUserSwitchEntryAtom) !== null;
+      if (account) modalState.onAccountSelect(account);
+      store.set(tvUserSwitchModalAtom, null);
+      if (isStepOver) router.dismiss(2);
+      else router.back();
+    },
+    [modalState, router, submission],
+  );
+
+  // Back can return to the cards while a password login is still in flight.
+  useEffect(() => {
+    if (modalState && userId && userId !== modalState.currentUserId) close();
+  }, [modalState, userId, close]);
+
+  const handleBack = () => {
+    // A PIN check can finish after Back, even after another card opens.
+    if (entry) leaveTVUserSwitchEntry();
+    else close();
+    return true;
+  };
+  useTVBackPress(handleBack, [entry, close]);
+
+  const handleSelect = (account: SavedServerAccount, index: number) => {
+    if (account.securityType === "none") {
+      close(account);
+      return;
+    }
+    if (store.get(tvUserSwitchEntryAtom)) return;
+    store.set(tvUserSwitchEntryAtom, {
+      account,
+      submission: createSubmission(),
+      onDone: close,
+    });
+    // Menu closes the top route whole on Apple TV, without asking JavaScript,
+    // so the step takes a route of its own over this one.
+    if (Platform.OS === "ios") {
+      setFocusIndex(index);
+      router.push("/(auth)/tv-user-switch-entry-modal");
+    }
   };
 
   // If no modal state, just return null
   if (!modalState) {
     return null;
+  }
+
+  // Back reaches JavaScript on Android TV, where a closed modal route would
+  // also leave nothing focused: the step takes the place of the cards there.
+  if (entry && Platform.OS !== "ios") {
+    return <TVUserSwitchEntry onBack={handleBack} />;
   }
 
   return (
@@ -111,12 +186,12 @@ export default function TVUserSwitchModalPage() {
                   return (
                     <TVUserCard
                       key={account.userId}
-                      ref={index === 0 ? firstCardRef : undefined}
+                      ref={index === focusIndex ? focusCardRef : undefined}
                       username={account.username}
                       securityType={account.securityType}
-                      hasTVPreferredFocus={index === 0}
+                      hasTVPreferredFocus={index === focusIndex}
                       isCurrent={isCurrent}
-                      onPress={() => handleSelect(account)}
+                      onPress={() => handleSelect(account, index)}
                     />
                   );
                 })}

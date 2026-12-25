@@ -32,7 +32,7 @@ class OkHttpDownloadManager {
     onComplete: (filePath: String) -> Unit,
     onError: (error: String) -> Unit
   ) {
-    Log.d(TAG, "Starting download: taskId=$taskId, url=$url")
+    Log.d(TAG, "Starting download: taskId=$taskId, url=${redactCredentials(url)}")
 
     val requestBuilder = Request.Builder().url(url)
     headers?.forEach { (key, value) ->
@@ -87,7 +87,7 @@ class OkHttpDownloadManager {
           val outputStream = partFile.outputStream()
           val buffer = ByteArray(8192)
           var bytesWritten = 0L
-          var lastProgressUpdate = System.currentTimeMillis()
+          var lastProgressUpdate = 0L
 
           inputStream.use { input ->
             outputStream.use { output ->

@@ -9,6 +9,7 @@
     "userInterfaceStyle": "dark",
     "assetBundlePatterns": ["**/*"],
     "ios": {
+      "deploymentTarget": "16.4",
       "requireFullScreen": true,
       "infoPlist": {
         "NSCameraUsageDescription": "The app needs access to your camera to scan barcodes.",
@@ -32,6 +33,14 @@
       "supportsTablet": true,
       "entitlements": {
         "com.apple.developer.networking.wifi-info": true
+      },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"]
+          }
+        ]
       },
       "bundleIdentifier": "com.fredrikburmester.streamyfin",
       "icon": "./assets/images/icon-ios-liquid-glass.icon",
@@ -57,6 +66,7 @@
       [
         "@react-native-tvos/config-tv",
         {
+          "androidTVBanner": "./assets/images/tv-banner.png",
           "appleTVImages": {
             "icon": "./assets/images/icon-tvos.png",
             "iconSmall": "./assets/images/icon-tvos-small.png",
@@ -96,7 +106,13 @@
         {
           "organization": "streamyfin",
           "project": "react-native",
-          "url": "https://sentry.io/"
+          "url": "https://sentry.io/",
+          "experimental_android": {
+            "enableAndroidGradlePlugin": true,
+            "uploadNativeSymbols": false,
+            "autoUploadNativeSymbols": false,
+            "includeNativeSources": false
+          }
         }
       ],
       "./plugins/withExcludeMedia3Dash.ts",
@@ -105,31 +121,22 @@
         "expo-build-properties",
         {
           "ios": {
-            "deploymentTarget": "16.4",
-            "enableSceneSupport": true,
             "useFrameworks": "static",
-            "forceStaticLinking": [
-              "ExpoUI",
-              "GlassEffectView",
-              "GlassPoster",
-              "HeroCarousel"
-            ]
+            "forceStaticLinking": ["ExpoUI", "GlassEffectView", "HeroCarousel"]
           },
           "android": {
             "buildArchs": ["arm64-v8a", "x86_64", "armeabi-v7a"],
-            "compileSdkVersion": 36,
             "targetSdkVersion": 36,
-            "buildToolsVersion": "35.0.0",
-            "kotlinVersion": "2.1.20",
             "minSdkVersion": 26,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "# Room calls a database's generated constructor by reflection. Room 2.5's own rule, which WorkManager pulls in, keeps the class but not its constructor, and R8 full mode removes it: WorkManager then fails at startup.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n# WorkManager creates the input merger of each one-time request by reflection. Its own rule keeps the class but not its constructor, and R8 full mode removes it: every background task run then fails.\n-keep class * extends androidx.work.InputMerger { <init>(); }\n# The players put the class name of the exception behind a playback error in its message (describePlaybackError). That text reaches the logs and Sentry as is, where no R8 mapping restores a renamed class.\n-keepnames class * extends java.lang.Throwable",
             "usesCleartextTraffic": true,
             "packagingOptions": {
               "jniLibs": {
                 "useLegacyPackaging": true
               }
-            },
-            "useAndroidX": true,
-            "enableJetifier": true
+            }
           }
         }
       ],
@@ -171,10 +178,9 @@
       ["./plugins/with-runtime-framework-headers.ts"],
       ["./plugins/withChangeNativeAndroidTextToWhite.ts"],
       ["./plugins/withAndroidAlertColors.ts"],
-      ["./plugins/withAndroidManifest.ts"],
+      ["./plugins/withAndroidPictureInPicture.ts"],
       ["./plugins/withTrustLocalCerts.ts"],
       ["./plugins/withGradleProperties.ts"],
-      ["./plugins/withCastFrameworkVersion.ts"],
       ["./plugins/withTVOSAppIcon.ts"],
       ["./plugins/withTVOSTopShelf.ts"],
       ["./plugins/withDownloadLiveActivity.ts"],
@@ -183,7 +189,7 @@
         "./plugins/withGitPod.ts",
         {
           "podName": "MPVKit",
-          "podspecUrl": "https://raw.githubusercontent.com/streamyfin/MPVKit/0.41.0-av5/MPVKit.podspec"
+          "podspecUrl": "https://raw.githubusercontent.com/streamyfin/MPVKit/1.1.1-av1/MPVKit.podspec"
         }
       ]
     ],

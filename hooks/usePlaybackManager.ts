@@ -2,7 +2,11 @@ import type {
   BaseItemDto,
   PlaybackProgressInfo,
 } from "@jellyfin/sdk/lib/generated-client";
-import { getPlaystateApi, getTvShowsApi } from "@jellyfin/sdk/lib/utils/api";
+import {
+  getSessionApi,
+  getShowApi,
+  getUserDataApi,
+} from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
@@ -10,6 +14,12 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { DownloadedItem } from "@/providers/Downloads/types";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
+import { markExpectedError } from "@/utils/errors";
+import { writeErrorLog } from "@/utils/log";
+import {
+  isQueuedSave,
+  markOfflineProgress,
+} from "@/utils/offlineProgressQueue";
 import { useNetworkStatus } from "./useNetworkStatus";
 
 interface PlaybackManagerProps {
@@ -63,6 +73,36 @@ const getOfflineAdjacentItems = (
  * This provides a simple facade for player components to report playback
  * without needing to know the underlying details of data syncing.
  */
+/**
+ * The LastPlayedDate each user's own save last wrote into a download, by
+ * `${userId}:${itemId}`. A failed report may only queue a stamp its user wrote:
+ * the record's current one can be another account's (downloads carry no
+ * owner), and the offline sync takes a matching stamp as proof of ownership.
+ * Module level, as several playback managers report for the same items.
+ */
+const ownSavedStamps = new Map<string, string>();
+
+/** The downloads whose refused save is in the log: progress is saved every few seconds. */
+const loggedSaveFailures = new Set<string>();
+
+/**
+ * Runs a write the storage refuses, by throwing, once the disk is full. Playback
+ * reports from effects, where the error would replace the player: it is logged
+ * once per download instead. Returns whether the write went through.
+ */
+const tryToSave = (itemId: string, write: () => void): boolean => {
+  try {
+    write();
+    return true;
+  } catch (error) {
+    if (!loggedSaveFailures.has(itemId)) {
+      loggedSaveFailures.add(itemId);
+      writeErrorLog("Could not save the playback state of a download", error);
+    }
+    return false;
+  }
+};
+
 export const usePlaybackManager = ({
   item,
   isOffline = false,
@@ -70,13 +110,36 @@ export const usePlaybackManager = ({
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const shuffleQueue = useAtomValue(shuffleQueueAtom);
-  const { isConnected } = useNetworkStatus();
+  const { isConnected, serverConnected } = useNetworkStatus();
   const queryClient = useQueryClient();
   const { getDownloadedItemById, updateDownloadedItem, getDownloadedItems } =
     useDownload();
 
   /** Whether the device is online. actually it's connected to the internet. */
   const isOnline = isConnected;
+
+  const saveDownload = (itemId: string, download: DownloadedItem) =>
+    tryToSave(itemId, () => updateDownloadedItem(itemId, download));
+
+  const queueForSync = (userId: string, itemId: string, lastPlayed: string) =>
+    tryToSave(itemId, () => markOfflineProgress(userId, itemId, lastPlayed));
+
+  /**
+   * Whether the download still carries the save stamped [stamp]: it can be
+   * saved again, or deleted, while a request is out.
+   */
+  const isStillSaved = (itemId: string, stamp: string) =>
+    isQueuedSave(
+      getDownloadedItemById(itemId)?.item.UserData?.LastPlayedDate,
+      stamp,
+    );
+
+  /** Puts back the record a mark was written over, on the open pages too. */
+  const takeBackMark = (itemId: string, before: DownloadedItem) => {
+    saveDownload(itemId, before);
+    queryClient.invalidateQueries({ queryKey: ["item", itemId] });
+    queryClient.invalidateQueries({ queryKey: ["episodes"] });
+  };
 
   // Adjacent episodes logic
   const { data: adjacentItems } = useQuery({
@@ -94,7 +157,7 @@ export const usePlaybackManager = ({
         return null;
       }
 
-      const res = await getTvShowsApi(api).getEpisodes({
+      const res = await getShowApi(api).getEpisodes({
         seriesId: item.SeriesId,
         adjacentTo: item.Id,
         limit: 3,
@@ -189,7 +252,8 @@ export const usePlaybackManager = ({
   /**
    * Writes progress to the downloads database when the item is downloaded.
    * Synchronous, so a caller that queues its server reports can still save
-   * the resume position at once.
+   * the resume position at once. Never throws: on a full disk the position is
+   * not kept, and the next one is tried again.
    */
   const saveLocalPlaybackProgress = (
     playbackProgressInfo: PlaybackProgressInfo,
@@ -213,19 +277,27 @@ export const usePlaybackManager = ({
 
       const shouldSaveProgress =
         meetsMinimumPercentage && !isItemConsideredPlayed;
+      // A watched download re-opened for a moment stays watched, as Jellyfin
+      // 12 keeps it: otherwise the offline sync would push Played=false and
+      // un-mark it everywhere.
+      if (localItem.item.UserData?.Played && !meetsMinimumPercentage) return;
+      const lastPlayed = new Date().toISOString();
 
-      updateDownloadedItem(itemId, {
+      const isSaved = saveDownload(itemId, {
         ...localItem,
         item: {
           ...localItem.item,
           UserData: {
+            // SDK 1.0 requires Key; local-only state has none yet. Preserve
+            // a real key when present, and never send this default to Jellyfin.
+            Key: "",
             ...localItem.item.UserData,
             PlaybackPositionTicks:
               isItemConsideredPlayed || !shouldSaveProgress
                 ? 0
                 : Math.floor(positionTicks),
             Played: isItemConsideredPlayed,
-            LastPlayedDate: new Date().toISOString(),
+            LastPlayedDate: lastPlayed,
             PlayedPercentage:
               isItemConsideredPlayed || !shouldSaveProgress
                 ? 0
@@ -233,6 +305,14 @@ export const usePlaybackManager = ({
           },
         },
       });
+      // Nothing new on the device: nothing to queue, nor to refetch.
+      if (!isSaved) return;
+      if (user?.Id) ownSavedStamps.set(`${user.Id}:${itemId}`, lastPlayed);
+      // Saved where the server cannot see it: queue it for the sync that
+      // runs once the server answers again (useOfflineProgressSync).
+      if (user?.Id && (!isOnline || serverConnected !== true)) {
+        queueForSync(user.Id, itemId, lastPlayed);
+      }
       // Force invalidate queries so they refetch from updated local database
       queryClient.invalidateQueries({ queryKey: ["item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["episodes"] });
@@ -246,12 +326,23 @@ export const usePlaybackManager = ({
   ) => {
     if (isOnline && api) {
       try {
-        await getPlaystateApi(api).reportPlaybackProgress(
+        await getSessionApi(api).reportPlaybackProgress(
           { playbackProgressInfo },
           { signal },
         );
       } catch (error) {
         console.error("Failed to report playback progress", error);
+        // A downloaded item's progress is still on the device: queue it, with
+        // the stamp this user's own save wrote, and only while the record
+        // carries it: a mark made since has its own stamp in the queue.
+        const itemId = playbackProgressInfo.ItemId;
+        const stamp =
+          user?.Id && itemId
+            ? ownSavedStamps.get(`${user.Id}:${itemId}`)
+            : undefined;
+        if (user?.Id && itemId && stamp && isStillSaved(itemId, stamp)) {
+          queueForSync(user.Id, itemId, stamp);
+        }
       }
     }
   };
@@ -280,22 +371,32 @@ export const usePlaybackManager = ({
    */
   const markItemPlayed = async (itemId: string) => {
     const localItem = getDownloadedItemById(itemId);
+    const lastPlayed = new Date().toISOString();
+    let isSaved = false;
+    /** Unset until the queue is asked. */
+    let isQueued: boolean | undefined;
 
     // Handle local state update for downloaded items
     if (localItem) {
-      updateDownloadedItem(itemId, {
+      isSaved = saveDownload(itemId, {
         ...localItem,
         item: {
           ...localItem.item,
           UserData: {
+            Key: "",
             ...localItem.item.UserData,
             Played: true,
             PlaybackPositionTicks: 0,
             PlayedPercentage: 0,
-            LastPlayedDate: new Date().toISOString(),
+            LastPlayedDate: lastPlayed,
           },
         },
       });
+      // Marked where the server cannot see it: the offline sync sends it once
+      // the server answers again (useOfflineProgressSync).
+      if (isSaved && user?.Id && (!isOnline || serverConnected !== true)) {
+        isQueued = queueForSync(user.Id, itemId, lastPlayed);
+      }
       // Force invalidate queries so they refetch from updated local database
       queryClient.invalidateQueries({ queryKey: ["item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["episodes"] });
@@ -304,14 +405,33 @@ export const usePlaybackManager = ({
     // Handle remote state update if online
     if (isOnline && api && user) {
       try {
-        await getPlaystateApi(api).markPlayedItem({
+        await getUserDataApi(api).markPlayedItem({
           itemId,
           userId: user.Id,
         });
       } catch (error) {
+        // The download keeps the mark: queue it for the offline sync, or take
+        // it back when nothing would ever send it. A newer save is left alone.
+        if (
+          localItem &&
+          isSaved &&
+          user.Id &&
+          !isQueued &&
+          isStillSaved(itemId, lastPlayed)
+        ) {
+          isQueued = queueForSync(user.Id, itemId, lastPlayed);
+          if (!isQueued) takeBackMark(itemId, localItem);
+        }
         console.error("Failed to mark item as played on server", error);
         throw error;
       }
+    } else if (localItem && (!isSaved || isQueued === false)) {
+      // Not on the device, or on it alone with no sync to ever send it: the
+      // caller undoes the mark.
+      if (isSaved) takeBackMark(itemId, localItem);
+      throw markExpectedError(
+        new Error("Could not save the mark on the download"),
+      );
     }
   };
 
@@ -325,22 +445,32 @@ export const usePlaybackManager = ({
    */
   const markItemUnplayed = async (itemId: string) => {
     const localItem = getDownloadedItemById(itemId);
+    const lastPlayed = new Date().toISOString();
+    let isSaved = false;
+    /** Unset until the queue is asked. */
+    let isQueued: boolean | undefined;
 
     // Handle local state update for downloaded items
     if (localItem) {
-      updateDownloadedItem(itemId, {
+      isSaved = saveDownload(itemId, {
         ...localItem,
         item: {
           ...localItem.item,
           UserData: {
+            Key: "",
             ...localItem.item.UserData,
             Played: false,
             PlaybackPositionTicks: 0,
             PlayedPercentage: 0,
-            LastPlayedDate: new Date().toISOString(), // Keep track of when it was marked unplayed
+            LastPlayedDate: lastPlayed,
           },
         },
       });
+      // Marked where the server cannot see it: the offline sync sends it once
+      // the server answers again (useOfflineProgressSync).
+      if (isSaved && user?.Id && (!isOnline || serverConnected !== true)) {
+        isQueued = queueForSync(user.Id, itemId, lastPlayed);
+      }
       // Force invalidate queries so they refetch from updated local database
       queryClient.invalidateQueries({ queryKey: ["item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["episodes"] });
@@ -349,14 +479,33 @@ export const usePlaybackManager = ({
     // Handle remote state update if online
     if (isOnline && api && user) {
       try {
-        await getPlaystateApi(api).markUnplayedItem({
+        await getUserDataApi(api).markUnplayedItem({
           itemId,
           userId: user.Id,
         });
       } catch (error) {
+        // The download keeps the mark: queue it for the offline sync, or take
+        // it back when nothing would ever send it. A newer save is left alone.
+        if (
+          localItem &&
+          isSaved &&
+          user.Id &&
+          !isQueued &&
+          isStillSaved(itemId, lastPlayed)
+        ) {
+          isQueued = queueForSync(user.Id, itemId, lastPlayed);
+          if (!isQueued) takeBackMark(itemId, localItem);
+        }
         console.error("Failed to mark item as unplayed on server", error);
         throw error;
       }
+    } else if (localItem && (!isSaved || isQueued === false)) {
+      // Not on the device, or on it alone with no sync to ever send it: the
+      // caller undoes the mark.
+      if (isSaved) takeBackMark(itemId, localItem);
+      throw markExpectedError(
+        new Error("Could not save the mark on the download"),
+      );
     }
   };
 

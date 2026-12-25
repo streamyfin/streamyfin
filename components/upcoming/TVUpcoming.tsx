@@ -2,24 +2,21 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { Loader } from "@/components/Loader";
 import { TVHorizontalList } from "@/components/tv/TVHorizontalList";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { TVPosterPill } from "@/components/tv/TVPosterPill";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import { getTVContentTop, useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useEpisodeAirLabels } from "@/hooks/useEpisodeAirLabels";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import { scaleSize } from "@/utils/scaleSize";
 import type { AirDayGroup } from "@/utils/upcomingEpisodes";
-
-// Clears the tab bar drawn over the top of every TV screen.
-const TOP_PADDING = scaleSize(100);
 
 type Props = {
   /** Library to list. Every library when left out. */
@@ -94,7 +91,12 @@ export const TVUpcoming: React.FC<Props> = ({ parentId }) => {
   );
 
   return (
-    <View style={{ flex: 1, paddingTop: insets.top + TOP_PADDING }}>
+    <View
+      style={{
+        flex: 1,
+        paddingTop: getTVContentTop(insets.top, scaleSize(100)),
+      }}
+    >
       {/* A sibling of the list, not its header: see docs/conventions/tv.md. */}
       <Text
         style={{
@@ -135,7 +137,7 @@ export const TVUpcoming: React.FC<Props> = ({ parentId }) => {
           }}
           onEndReached={loadMore}
           onEndReachedThreshold={1}
-          ListFooterComponent={isFetchingNextPage ? <Loader /> : null}
+          ListFooterComponent={isFetchingNextPage ? <Loader /> : undefined}
         />
       )}
     </View>

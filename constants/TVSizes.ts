@@ -1,4 +1,8 @@
-import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
+import { useAtomValue } from "jotai";
+import { useMemo } from "react";
+import { Platform } from "react-native";
+import { tvTypographyScaleAtom } from "@/constants/TVTypography";
+import { TVTypographyScale } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
 /**
@@ -34,6 +38,13 @@ export const TVPosterSizes = {
  */
 export const TV_GRID_LOAD_MORE_DISTANCE = 600;
 
+/** Fill the first TV row quickly and mount more posters in small batches. */
+export const TVHorizontalListBatching = {
+  initialNumToRender: 5,
+  maxToRenderPerBatch: 3,
+  windowSize: 5,
+} as const;
+
 /**
  * How long, in milliseconds, focus rests on a TV Home item before the backdrop
  * and the hero switch to its art, so moving along a row does not load the art
@@ -43,6 +54,13 @@ export const TV_BACKDROP_DEBOUNCE_MS = 300;
 
 /** How long the TV Home backdrop takes to crossfade to the next item's art. */
 export const TV_BACKDROP_CROSSFADE_MS = 500;
+
+/**
+ * Where Android TV's top tab bar ends, in points below the safe area. That bar
+ * is drawn over the page with no background, so a page that scrolls text starts
+ * its scroll area there (TVBelowTabBar).
+ */
+export const TV_TOP_TAB_BAR_CLEARANCE = 70;
 
 /**
  * Base gap/spacing values in pixels.
@@ -77,6 +95,18 @@ export const TVPadding = {
   /** Hero section height as percentage of screen height (0.0 - 1.0) */
   heroHeight: 0.6,
 } as const;
+
+export function getTVContentTop(
+  topInset: number,
+  androidPadding = 100,
+): number {
+  if (!Platform.isTV) return topInset;
+
+  return (
+    topInset +
+    (Platform.OS === "ios" ? scaleSize(TVPadding.vertical) : androidPadding)
+  );
+}
 
 /**
  * Animation and interaction values.
@@ -140,33 +170,36 @@ export type ScaledTVSizes = {
  * <View style={{ width: sizes.posters.poster, marginRight: sizes.gaps.item }}>
  */
 export const useScaledTVSizes = (): ScaledTVSizes => {
-  const { settings } = useSettings();
+  const tvTypographyScale = useAtomValue(tvTypographyScaleAtom);
   const scale =
-    sizeScaleMultipliers[settings.tvTypographyScale] ??
+    sizeScaleMultipliers[tvTypographyScale] ??
     sizeScaleMultipliers[TVTypographyScale.Default];
 
-  return {
-    posters: {
-      poster: Math.round(scaleSize(TVPosterSizes.poster) * scale),
-      landscape: Math.round(scaleSize(TVPosterSizes.landscape) * scale),
-      episode: Math.round(scaleSize(TVPosterSizes.episode) * scale),
-    },
-    gaps: {
-      item: Math.round(scaleSize(TVGaps.item) * scale),
-      section: Math.round(scaleSize(TVGaps.section) * scale),
-      small: Math.round(scaleSize(TVGaps.small) * scale),
-      large: Math.round(scaleSize(TVGaps.large) * scale),
-    },
-    padding: {
-      // Static: matches the native tvOS search bar inset, which is a fixed
-      // point value and does not change with the typography scale setting.
-      horizontal: TVPadding.horizontal,
-      scale: Math.round(scaleSize(TVPadding.scale) * scale),
-      vertical: Math.round(scaleSize(TVPadding.vertical) * scale),
-      heroHeight: TVPadding.heroHeight * scale,
-    },
-    animation: TVAnimation,
-  };
+  return useMemo(
+    () => ({
+      posters: {
+        poster: Math.round(scaleSize(TVPosterSizes.poster) * scale),
+        landscape: Math.round(scaleSize(TVPosterSizes.landscape) * scale),
+        episode: Math.round(scaleSize(TVPosterSizes.episode) * scale),
+      },
+      gaps: {
+        item: Math.round(scaleSize(TVGaps.item) * scale),
+        section: Math.round(scaleSize(TVGaps.section) * scale),
+        small: Math.round(scaleSize(TVGaps.small) * scale),
+        large: Math.round(scaleSize(TVGaps.large) * scale),
+      },
+      padding: {
+        // Static: matches the native tvOS search bar inset, which is a fixed
+        // point value and does not change with the typography scale setting.
+        horizontal: TVPadding.horizontal,
+        scale: Math.round(scaleSize(TVPadding.scale) * scale),
+        vertical: Math.round(scaleSize(TVPadding.vertical) * scale),
+        heroHeight: TVPadding.heroHeight * scale,
+      },
+      animation: TVAnimation,
+    }),
+    [scale],
+  );
 };
 
 /**

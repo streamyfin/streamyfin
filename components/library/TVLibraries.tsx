@@ -3,23 +3,36 @@ import type {
   BaseItemDto,
   CollectionType,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { getItemsApi, getUserViewsApi } from "@jellyfin/sdk/lib/utils/api";
+import {
+  getLibraryApi,
+  getLiveTvApi,
+  getUserViewApi,
+} from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAtom } from "jotai";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Animated, Easing, FlatList, Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  Animated,
+  Easing,
+  FlatList,
+  Pressable,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { getBackdropUrl } from "@/utils/jellyfin/image/getBackdropUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { logAndCaptureError } from "@/utils/log";
 import { scaleSize } from "@/utils/scaleSize";
 
 const HORIZONTAL_PADDING = scaleSize(80);
@@ -52,10 +65,10 @@ interface LibraryWithPreview extends BaseItemDto {
 
 const TVLibraryRow: React.FC<{
   library: LibraryWithPreview;
-  isFirst: boolean;
   onPress: () => void;
-}> = ({ library, isFirst, onPress }) => {
+}> = ({ library, onPress }) => {
   const [api] = useAtom(apiAtom);
+  const { width: windowWidth } = useWindowDimensions();
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const [focused, setFocused] = useState(false);
@@ -80,20 +93,17 @@ const TVLibraryRow: React.FC<{
   };
 
   const backdropUrl = useMemo(() => {
+    // The row spans the window between its horizontal paddings.
+    const box = {
+      width: windowWidth - HORIZONTAL_PADDING * 2,
+      height: CARD_HEIGHT,
+    };
     // Try to get backdrop from library or first preview item
     if (library.previewItems?.[0]) {
-      return getBackdropUrl({
-        api,
-        item: library.previewItems[0],
-        width: 1920,
-      });
+      return getItemImageUrl(api, library.previewItems[0], "backdrop", box);
     }
-    return getBackdropUrl({
-      api,
-      item: library,
-      width: 1920,
-    });
-  }, [api, library]);
+    return getItemImageUrl(api, library, "backdrop", box);
+  }, [api, library, windowWidth]);
 
   const iconName = icons[library.CollectionType!] || "folder";
 
@@ -108,6 +118,7 @@ const TVLibraryRow: React.FC<{
       return t("library.item_types.playlists");
     if (library.CollectionType === "music")
       return t("library.item_types.items");
+    if (library.CollectionType === "livetv") return t("live_tv.tabs.channels");
     return t("library.item_types.items");
   }, [library.CollectionType, t]);
 
@@ -122,7 +133,6 @@ const TVLibraryRow: React.FC<{
         setFocused(false);
         animateTo(1, 0.7);
       }}
-      hasTVPreferredFocus={isFirst}
     >
       <Animated.View
         style={{
@@ -251,7 +261,7 @@ export const TVLibraries: React.FC = () => {
   const { data: userViews, isLoading: viewsLoading } = useQuery({
     queryKey: ["user-views", user?.Id],
     queryFn: async () => {
-      const response = await getUserViewsApi(api!).getUserViews({
+      const response = await getUserViewApi(api!).getUserViews({
         userId: user?.Id,
       });
       return response.data.Items || [];
@@ -275,6 +285,27 @@ export const TVLibraries: React.FC = () => {
     queryFn: async () => {
       const results: LibraryWithPreview[] = await Promise.all(
         libraries.map(async (library) => {
+          // Channels aren't children of the Live TV view, so getItems counts 0,
+          // and the view has no backdrop to preview. A failed count leaves only
+          // this row without one: the other rows don't depend on Live TV.
+          if (library.CollectionType === "livetv") {
+            try {
+              const channels = await getLiveTvApi(api!).getLiveTvChannels({
+                userId: user?.Id,
+                limit: 1,
+                addCurrentProgram: false,
+              });
+              return {
+                ...library,
+                itemCount: channels.data.TotalRecordCount,
+                previewItems: [],
+              };
+            } catch (error) {
+              logAndCaptureError("Failed to count the Live TV channels", error);
+              return { ...library, previewItems: [] };
+            }
+          }
+
           let itemType: string | undefined;
           if (library.CollectionType === "movies") itemType = "Movie";
           else if (library.CollectionType === "tvshows") itemType = "Series";
@@ -285,7 +316,7 @@ export const TVLibraries: React.FC = () => {
           const isPlaylistsLib = library.CollectionType === "playlists";
 
           // Fetch count
-          const countResponse = await getItemsApi(api!).getItems({
+          const countResponse = await getLibraryApi(api!).getItems({
             userId: user?.Id,
             parentId: library.Id,
             recursive: true,
@@ -295,7 +326,7 @@ export const TVLibraries: React.FC = () => {
           });
 
           // Fetch preview items with backdrops
-          const previewResponse = await getItemsApi(api!).getItems({
+          const previewResponse = await getLibraryApi(api!).getItems({
             userId: user?.Id,
             parentId: library.Id,
             recursive: true,
@@ -341,13 +372,9 @@ export const TVLibraries: React.FC = () => {
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: LibraryWithPreview; index: number }) => (
+    ({ item }: { item: LibraryWithPreview }) => (
       <View style={{ marginBottom: CARD_GAP, paddingHorizontal: scaleSize(8) }}>
-        <TVLibraryRow
-          library={item}
-          isFirst={index === 0}
-          onPress={() => handleLibraryPress(item)}
-        />
+        <TVLibraryRow library={item} onPress={() => handleLibraryPress(item)} />
       </View>
     ),
     [handleLibraryPress],
@@ -390,7 +417,7 @@ export const TVLibraries: React.FC = () => {
     <View
       style={{
         flex: 1,
-        paddingTop: insets.top + scaleSize(80),
+        paddingTop: getTVContentTop(insets.top, scaleSize(80)),
         paddingBottom: insets.bottom + scaleSize(40),
       }}
     >

@@ -3,6 +3,7 @@ import type React from "react";
 import { type PropsWithChildren } from "react";
 import { TouchableOpacity, type TouchableOpacityProps } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
+import { seerrTabGroup } from "@/utils/seerr/navigation";
 import type {
   MovieDetails,
   MovieResult,
@@ -33,32 +34,30 @@ export const TouchableSeerrRouter: React.FC<PropsWithChildren<Props>> = ({
   const router = useRouter();
   const segments = useSegments();
 
-  const from = (segments as string[])[2] || "(home)";
+  const from = seerrTabGroup(segments as string[]);
+  if (!from) return null;
 
-  if (from === "(home)" || from === "(search)" || from === "(libraries)")
-    return (
-      <TouchableOpacity
-        onPress={() => {
-          if (!result) return;
+  return (
+    <TouchableOpacity
+      onPress={() => {
+        if (!result) return;
 
-          router.push({
-            pathname: `/(auth)/(tabs)/${from}/seerr/page`,
-            // @ts-expect-error
-            params: {
-              ...result,
-              mediaTitle,
-              releaseYear,
-              canRequest: canRequest.toString(),
-              posterSrc,
-              mediaType,
-            },
-          });
-        }}
-        {...props}
-      >
-        {children}
-      </TouchableOpacity>
-    );
-
-  return null;
+        router.push({
+          pathname: `/(auth)/(tabs)/${from}/seerr/page`,
+          // @ts-expect-error
+          params: {
+            ...result,
+            mediaTitle,
+            releaseYear,
+            canRequest: canRequest.toString(),
+            posterSrc,
+            mediaType,
+          },
+        });
+      }}
+      {...props}
+    >
+      {children}
+    </TouchableOpacity>
+  );
 };

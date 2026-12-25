@@ -4,17 +4,21 @@ import type {
   BaseItemKind,
   CollectionType,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { getItemsApi } from "@jellyfin/sdk/lib/utils/api";
+import { getLibraryApi, getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { type TouchableOpacityProps, View } from "react-native";
+import {
+  type TouchableOpacityProps,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { getPrimaryImageUrl } from "@/utils/jellyfin/image/getPrimaryImageUrl";
+import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { TouchableItemRouter } from "../common/TouchableItemRouter";
 
 interface Props extends TouchableOpacityProps {
@@ -38,20 +42,31 @@ const icons: Record<CollectionType, IconName> = {
   trailers: "videocam",
   unknown: "help-circle",
 } as const;
+
+/** The card's height (`h-20`), in points. */
+const CARD_HEIGHT = 80;
+
+/** The thumbnail beside the title: the card less its `p-2`, at 2:1. */
+const THUMBNAIL_BOX = { width: 128, height: 64 };
+
 export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
+  const { width: windowWidth } = useWindowDimensions();
+  const isCover = settings?.libraryOptions?.imageStyle === "cover";
 
   const { t } = useTranslation();
 
   const url = useMemo(
     () =>
-      getPrimaryImageUrl({
+      getItemImageUrl(
         api,
-        item: library,
-      }),
-    [api, library],
+        library,
+        "primary",
+        isCover ? { width: windowWidth, height: CARD_HEIGHT } : THUMBNAIL_BOX,
+      ),
+    [api, library, isCover, windowWidth],
   );
 
   const itemType = useMemo(() => {
@@ -81,6 +96,8 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
       nameStr = t("library.item_types.series");
     } else if (library.CollectionType === "boxsets") {
       nameStr = t("library.item_types.boxsets");
+    } else if (library.CollectionType === "livetv") {
+      nameStr = t("live_tv.tabs.channels");
     } else {
       nameStr = t("library.item_types.items");
     }
@@ -92,7 +109,17 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
     queryKey: ["library-count", library.Id],
     queryFn: async () => {
       if (!api) return null;
-      const response = await getItemsApi(api).getItems({
+      // Channels aren't children of the Live TV view, so getItems counts 0.
+      // Jellyfin 12 treats limit 0 as no limit, so ask for one channel.
+      if (library.CollectionType === "livetv") {
+        const response = await getLiveTvApi(api).getLiveTvChannels({
+          userId: user?.Id,
+          limit: 1,
+          addCurrentProgram: false,
+        });
+        return response.data.TotalRecordCount;
+      }
+      const response = await getLibraryApi(api).getItems({
         userId: user?.Id,
         parentId: library.Id,
         recursive: true,
@@ -104,8 +131,6 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
     // The card can mount before the api is restored.
     enabled: !!api,
   });
-
-  if (!url) return null;
 
   if (settings?.libraryOptions?.display === "row") {
     return (
@@ -129,7 +154,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
     );
   }
 
-  if (settings?.libraryOptions?.imageStyle === "cover") {
+  if (isCover) {
     return (
       <TouchableItemRouter item={library} className='w-full'>
         <View className='flex justify-center rounded-xl w-full relative border border-neutral-900 h-20 '>
@@ -144,14 +169,16 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
               overflow: "hidden",
             }}
           >
-            <Image
-              source={{ uri: url }}
-              style={{
-                width: "100%",
-                height: "100%",
-              }}
-              cachePolicy={"memory-disk"}
-            />
+            {url && (
+              <Image
+                source={{ uri: url }}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                }}
+                cachePolicy={"memory-disk"}
+              />
+            )}
             <View
               style={{
                 position: "absolute",
@@ -163,7 +190,8 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
               }}
             />
           </View>
-          {settings?.libraryOptions?.showTitles && (
+          {/* Without artwork, the name is all that tells the card apart. */}
+          {(settings?.libraryOptions?.showTitles || !url) && (
             <Text className='font-bold text-lg text-start px-4'>
               {library.Name}
             </Text>
@@ -191,12 +219,14 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
             </Text>
           )}
         </View>
-        <View className='p-2'>
-          <Image
-            source={{ uri: url }}
-            className='h-full aspect-[2/1] object-cover rounded-lg overflow-hidden'
-          />
-        </View>
+        {url && (
+          <View className='p-2'>
+            <Image
+              source={{ uri: url }}
+              className='h-full aspect-[2/1] object-cover rounded-lg overflow-hidden'
+            />
+          </View>
+        )}
       </View>
     </TouchableItemRouter>
   );

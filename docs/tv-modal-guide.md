@@ -58,14 +58,19 @@ Create a hook that sets the atom and navigates to the modal:
 ```typescript
 // hooks/useTVExampleModal.ts
 import { useSetAtom } from "jotai";
-import { router } from "expo-router";
+import useRouter from "@/hooks/useAppRouter";
 import { tvExampleModalAtom, TVExampleModalData } from "@/utils/atoms/tvExampleModal";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 export const useTVExampleModal = () => {
+  const router = useRouter();
   const setModalData = useSetAtom(tvExampleModalAtom);
 
   const openModal = (data: TVExampleModalData) => {
     setModalData(data);
+    // Arms the control whose press is running, so closing the modal hands the
+    // focus back to it.
+    armPressedOpener();
     router.push("/tv-example-modal");
   };
 
@@ -79,28 +84,39 @@ Create a page file that reads the atom and renders the modal UI:
 
 ```typescript
 // app/(auth)/tv-example-modal.tsx
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { View, Pressable, Text } from "react-native";
 import { useAtom } from "jotai";
-import { router } from "expo-router";
 import { BlurView } from "expo-blur";
+import useRouter from "@/hooks/useAppRouter";
 import { tvExampleModalAtom } from "@/utils/atoms/tvExampleModal";
+import { createSubmission } from "@/utils/submission";
 
 export default function TVExampleModal() {
+  const router = useRouter();
   const [modalData, setModalData] = useAtom(tvExampleModalAtom);
+  // Android TV can deliver one remote select twice in the same JS batch:
+  // close once, or the second router.back() pops the screen under the modal.
+  const submission = useRef(createSubmission()).current;
 
   // Clear atom on unmount
   useEffect(() => {
+    submission.show();
     return () => {
+      submission.dismiss();
       setModalData(null);
     };
-  }, [setModalData]);
+  }, [setModalData, submission]);
 
-  // Handle case where modal is opened without data
-  if (!modalData) {
+  const close = () => {
+    if (!submission.dismiss()) return;
+    setModalData(null);
     router.back();
-    return null;
-  }
+  };
+
+  // Opened without data, or closing: close() clears the atom before
+  // router.back(), so a back here would pop the screen under the modal too.
+  if (!modalData) return null;
 
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
@@ -111,7 +127,7 @@ export default function TVExampleModal() {
           top: 0, left: 0, right: 0, bottom: 0,
           backgroundColor: "rgba(0, 0, 0, 0.7)",
         }}
-        onPress={() => router.back()}
+        onPress={close}
       />
 
       {/* Modal content */}
@@ -130,7 +146,7 @@ export default function TVExampleModal() {
         {/* Modal content here */}
 
         <Pressable
-          onPress={() => router.back()}
+          onPress={close}
           hasTVPreferredFocus
           style={({ focused }) => ({
             marginTop: 24,
@@ -171,14 +187,20 @@ Add the modal route to `app/_layout.tsx`:
 
 ```typescript
 // In any component
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVExampleModal } from "@/hooks/useTVExampleModal";
 
 const MyComponent = () => {
   const { openModal } = useTVExampleModal();
+  const opener = useTVModalOpener({
+    onPress: () => openModal({ itemId: "123", title: "Example" }),
+  });
 
   return (
     <Pressable
-      onPress={() => openModal({ itemId: "123", title: "Example" })}
+      ref={opener.ref}
+      hasTVPreferredFocus={opener.hasTVPreferredFocus}
+      onPress={opener.onPress}
     >
       <Text>Open Modal</Text>
     </Pressable>
@@ -188,7 +210,7 @@ const MyComponent = () => {
 
 ### Reference Implementation
 
-See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete working example.
+See `useTVRequestModal` + `app/(auth)/tv-request-modal.tsx` for a complete modal page. The hook arms the opener when a press handler wrapped by `useTVModalOpener` calls `showRequestModal` synchronously. For the opener side, see `useTVOptionModal` + `components/tv/TVOptionButton.tsx`.
 
 ---
 
@@ -347,28 +369,55 @@ Add a `disabled` prop to every focusable component and pass `disabled={isModalOp
 const [openModal, setOpenModal] = useState<ModalType | null>(null);
 const isModalOpen = openModal !== null;
 
-// 2. Each focusable component accepts disabled prop
-const TVFocusableButton: React.FC<{
-  onPress: () => void;
-  disabled?: boolean;
-}> = ({ onPress, disabled }) => (
-  <Pressable
-    onPress={onPress}
-    disabled={disabled}
-    focusable={!disabled}
-    hasTVPreferredFocus={isFirst && !disabled}
-  >
+// 2. Each focusable component accepts disabled prop, and forwards a ref to
+// its pressable so the screen can give it the focus back
+const TVFocusableButton = React.forwardRef<
+  ViewInstance,
+  { onPress: () => void; disabled?: boolean }
+>(({ onPress, disabled }, ref) => (
+  <Pressable ref={ref} onPress={onPress} disabled={disabled} focusable={!disabled}>
     {/* content */}
   </Pressable>
-);
+));
 
 // 3. Pass disabled to all background components when modal is open
-<TVFocusableButton onPress={handlePress} disabled={isModalOpen} />
+const openerRef = useRef<ViewInstance>(null);
+<TVFocusableButton
+  ref={openerRef}
+  onPress={() => setOpenModal("subtitles")}
+  disabled={isModalOpen}
+/>
+
+// 4. When the overlay closes, hand the focus back to what opened it: the
+// overlay took the focus with it. An inline overlay pops no route, so the
+// screen never refocuses. Call requestTVFocus when the overlay closes.
+const wasOpen = useRef(false);
+useEffect(() => {
+  if (wasOpen.current && !isModalOpen) requestTVFocus(openerRef.current);
+  wasOpen.current = isModalOpen;
+}, [isModalOpen]);
 ```
 
 ### Reference Implementation
 
-See `settings.tv.tsx` for a complete example with `TVSettingsOptionButton`, `TVSettingsToggle`, `TVSettingsStepper`, etc.
+On Android TV, `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker
+route, and back returns to the cards before closing the route. On tvOS the Menu press never
+reaches JavaScript inside a modal route and pops it natively in one press, so the step
+is [a route of its own](#stepping-back-on-apple-tv) there, `tv-user-switch-entry-modal.tsx`.
+A switch closes both routes with `router.dismiss(2)`: it leaves a user signed in, so
+`useTVSheetEndsWithSession` does not run. Neither a PIN nor a password goes into an atom
+or a route parameter.
+
+While the picker is open, `settings.tv.tsx` blocks background focus with
+`TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
+installs a native guide that can survive dismissal when the layout stays the same.
+Without `autoFocus`, restoring `focusable` leaves that guide nonselectable and blocks
+Select and directional navigation throughout Settings.
+
+The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
+it instead. Settings waits for both a cleared atom and navigation focus before
+handing focus back to the Switch user row. Android TV also waits
+`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
 
 ---
 
@@ -390,6 +439,42 @@ import { TVFocusGuideView } from "react-native";
 ```
 
 **Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
+This warning applies to wrappers containing bidirectional guides, while a guide that
+toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
+
+---
+
+## Stepping Back on Apple TV
+
+Menu closes the top modal route on tvOS and never reaches JavaScript, so a modal that
+swaps its content in place (groups, then the options of one) closes whole. Give the
+second step a route of its own, pushed over the first with `router.push()`:
+
+- Menu closes the top route alone, and the focus returns to the card that opened it.
+- Keep that card as the lower route's preferred focus while the upper one is open.
+- To open the upper route on a card other than the first, make that card the only
+  `focusable` one until it has the focus. `hasTVPreferredFocus` and `requestTVFocus`
+  do nothing inside a modal route on tvOS.
+- Open the list scrolled so that card is in the window: `initialScrollIndex` on a
+  `FlatList`, `contentOffset` on a `ScrollView`. Outside it, nothing gets the focus.
+- Draw the dimmed backdrop in the lower route only.
+- When the session ends, the redirect replaces the top route only. The upper route pops
+  the lower one with `useTVSheetEndsWithSession`.
+
+A list of single choices needs no route of its own: call `useTVOptionModal` with `over`
+set to the route of the sheet it opens from, as `tv-request-modal.tsx` does. The shared
+list then follows every rule above. Sets with several picks have to stay open and live,
+so the library sheet keeps `tv-library-list-modal.tsx`.
+
+On Android TV, Back does reach JavaScript, and a closed modal route leaves nothing
+focused: the library and request sheets keep their lists in place there, and the user
+switch sheet its PIN and password. Do not use `usePreventRemove`
+to hold a modal route on tvOS: the screen goes away anyway. See
+`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+
+### Reference Implementation
+
+See `app/(auth)/tv-library-sheet-modal.tsx` and `app/(auth)/tv-library-list-modal.tsx`.
 
 ---
 
@@ -402,6 +487,8 @@ import { TVFocusGuideView } from "react-native";
 | No `hasTVPreferredFocus` in modal | Focus stuck on background | Set preferred focus on first modal element |
 | Missing `presentation: "transparentModal"` | Modal not transparent | Add to Stack.Screen options |
 | Not clearing atom on unmount | Stale data on reopen | Clear in useEffect cleanup |
+| Opening a modal route from a control that does not restore its focus | Android TV leaves the focus on the tab bar or nowhere after Back | Use `useTVModalOpener`, or call `armFocusRestore` before a push made after an `await` |
+| Closing from a press handler without a guard | One remote select can fire twice on Android TV and pop the screen under the modal as well | Close through `createSubmission` (`utils/submission.ts`): `if (!submission.dismiss()) return;`, as in Step 3 |
 
 ---
 

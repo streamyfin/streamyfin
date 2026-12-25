@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import type { TFunction } from "i18next";
 import type { ComponentProps } from "react";
 import { Platform } from "react-native";
 import { HeaderGradient } from "@/components/common/HeaderGradient";
@@ -22,8 +23,22 @@ export const stackScreenOptions: ICommonScreenOptions = {
   headerTintColor: "white",
   headerBackButtonDisplayMode: "minimal",
   scrollEdgeEffects: { top: "hidden" },
+  // On TV, UINavigationController must never lay out its opaque bar: it first
+  // frames the stack at the bar's 104pt height, then relayouts full-screen,
+  // which is the visible upward jump on tab mount.
+  ...(Platform.isTV
+    ? { headerShown: false, headerTransparent: Platform.OS === "ios" }
+    : {}),
   headerBackground:
-    Platform.OS === "ios" ? () => <HeaderGradient /> : undefined,
+    Platform.OS === "ios" && !Platform.isTV
+      ? () => <HeaderGradient />
+      : undefined,
+};
+
+/** Index screens of the TV tab stacks — same reason as `stackScreenOptions`. */
+export const tvTabIndexScreenOptions: ICommonScreenOptions = {
+  headerShown: false,
+  headerTransparent: Platform.OS === "ios",
 };
 
 export const commonScreenOptions: ICommonScreenOptions = {
@@ -43,7 +58,43 @@ const routes = [
   "music/artist/[artistId]",
   "music/playlist/[playlistId]",
   "music/folder/[folderId]",
+  "playlist/[libraryId]",
+  "audiobooks/book/[bookId]",
+  "audiobooks/author/[author]",
+  // The Seerr page opens from library series pages too, not only from search —
+  // an undeclared screen falls back to the route name as its title.
+  "seerr/page",
+  "seerr/person/[personId]",
+  "seerr/company/[companyId]",
+  "seerr/genre/[genreId]",
+  "watchlists/[watchlistId]",
 ];
 
 export const nestedTabPageScreenOptions: Record<string, ICommonScreenOptions> =
   Object.fromEntries(routes.map((route) => [route, commonScreenOptions]));
+
+const watchlistSheetOptions: ICommonScreenOptions = {
+  presentation: "modal",
+  headerShown: !Platform.isTV,
+  headerStyle: { backgroundColor: "#171717" },
+  headerTintColor: "white",
+  contentStyle: { backgroundColor: "#171717" },
+};
+
+/**
+ * The watchlist create and edit sheets. They sit in the shared group with the
+ * watchlist itself, so they open over the tab that asked for them instead of
+ * switching to another one.
+ */
+export const watchlistSheetScreenOptions = (
+  t: TFunction,
+): Record<string, ICommonScreenOptions> => ({
+  "watchlists/create": {
+    ...watchlistSheetOptions,
+    title: t("watchlists.create_title"),
+  },
+  "watchlists/edit/[watchlistId]": {
+    ...watchlistSheetOptions,
+    title: t("watchlists.edit_title"),
+  },
+});

@@ -2,17 +2,30 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { AxiosError, type AxiosResponse } from "axios";
 import { getDefaultStore } from "jotai";
 import { Alert, Pressable, StyleSheet, Text } from "react-native";
+import { toast } from "sonner-native";
 import { TVLogin } from "@/components/login/TVLogin";
-import { QUICK_CONNECT_CODE_LIFETIME_MS } from "@/constants/QuickConnect";
+import {
+  QUICK_CONNECT_CODE_LIFETIME_MS,
+  QUICK_CONNECT_REQUEST_TIMEOUT_MS,
+} from "@/constants/QuickConnect";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { pressTVBack } from "@/test-utils/tvBackPress";
+import type { CustomHeader } from "@/utils/customHeaders/types";
 
 const mockInitiateQuickConnect = jest.fn(async () => "123456");
 const mockStopQuickConnectPolling = jest.fn();
 const mockSaveCurrentAccount = jest.fn(async (_options: unknown) => {});
-const mockPublicInfo = jest.fn(async () => ({ data: { Id: "server-1" } }));
+type PublicInfoResponse = { data: { Id?: string } | null };
+const mockPublicInfo = jest.fn(
+  async (_options?: unknown): Promise<PublicInfoResponse> => ({
+    data: { Id: "server-1" },
+  }),
+);
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
-  getSystemApi: () => ({ getPublicSystemInfo: () => mockPublicInfo() }),
+  getSystemApi: () => ({
+    getPublicSystemInfo: (options?: unknown) => mockPublicInfo(options),
+  }),
 }));
 // Stable, like the provider's own callbacks: TVLogin's cleanup effect keys on
 // stopQuickConnectPolling.
@@ -43,23 +56,6 @@ jest.mock("@/providers/JellyfinProvider", () => {
     useJellyfin: () => mockJellyfin,
   };
 });
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
-jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => ({}),
-  useNavigation: () => ({ setOptions: () => {} }),
-}));
-jest.mock("i18next", () => ({ t: (key: string) => key }));
-/** The last back handler a screen registered, to press back from the spec. */
-let mockBackHandler: (() => unknown) | null = null;
-jest.mock("@/hooks/useTVBackPress", () => ({
-  useTVBackPress: (handler: () => unknown) => {
-    mockBackHandler = handler;
-  },
-  useTVMenuKeyInterception: () => {},
-}));
 // The real scale reads the settings atom, which loads the whole settings UI.
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20, heading: 28 }),
@@ -82,16 +78,22 @@ jest.mock("react-native-qrcode-svg", () => ({
 const MockQRCode = (props: { value: string }) => <Text>{props.value}</Text>;
 /** The form's "save account" switch, read when Quick Connect is pressed. */
 let mockSaveAccount = false;
-jest.mock("@/components/login/TVAddUserForm", () => ({
-  TVAddUserForm: (props: { onQuickConnect: (saveAccount: boolean) => void }) =>
-    MockAddUserForm(props),
-}));
-const MockAddUserForm = (props: {
+type AddUserFormProps = {
   onQuickConnect: (saveAccount: boolean) => void;
-}) => (
-  <Pressable onPress={() => props.onQuickConnect(mockSaveAccount)}>
-    <Text>add user form</Text>
-  </Pressable>
+  onBack: () => void;
+};
+jest.mock("@/components/login/TVAddUserForm", () => ({
+  TVAddUserForm: (props: AddUserFormProps) => MockAddUserForm(props),
+}));
+const MockAddUserForm = (props: AddUserFormProps) => (
+  <>
+    <Pressable onPress={() => props.onQuickConnect(mockSaveAccount)}>
+      <Text>add user form</Text>
+    </Pressable>
+    <Pressable onPress={props.onBack}>
+      <Text>leave the form</Text>
+    </Pressable>
+  </>
 );
 type SaveModalProps = {
   visible: boolean;
@@ -99,10 +101,7 @@ type SaveModalProps = {
   allowPassword?: boolean;
   onSave: (securityType: string, pinCode?: string) => void;
 };
-const mockToastError = jest.fn();
-jest.mock("sonner-native", () => ({
-  toast: { error: (message: string) => mockToastError(message) },
-}));
+const mockToastError = jest.mocked(toast.error);
 jest.mock("@/components/login/TVSaveAccountModal", () => ({
   TVSaveAccountModal: (props: SaveModalProps) => MockSaveAccountModal(props),
 }));
@@ -123,18 +122,37 @@ jest.mock("@/components/login/TVPasswordEntryModal", () => ({
   TVPasswordEntryModal: () => null,
 }));
 jest.mock("@/components/login/TVServerSelectionScreen", () => ({
-  TVServerSelectionScreen: () => null,
+  TVServerSelectionScreen: (props: { onAddServer: () => void }) =>
+    MockServerSelection(props),
 }));
+const MockServerSelection = (props: { onAddServer: () => void }) => (
+  <Pressable onPress={props.onAddServer}>
+    <Text>add server</Text>
+  </Pressable>
+);
 jest.mock("@/components/login/TVUserSelectionScreen", () => ({
   TVUserSelectionScreen: () => null,
 }));
+type ConnectProps = {
+  onConnect: (url: string, headers?: CustomHeader[]) => Promise<void>;
+};
 jest.mock("@/components/login/TVAddServerForm", () => ({
-  TVAddServerForm: () => null,
+  TVAddServerForm: (props: ConnectProps) => MockAddServerForm(props),
 }));
+const MockAddServerForm = (props: ConnectProps) => (
+  <Pressable
+    onPress={() =>
+      props.onConnect("media.example.com", [
+        { key: "X-Proxy-Secret", value: "abc", enabled: true },
+      ])
+    }
+  >
+    <Text>connect</Text>
+  </Pressable>
+);
 
 describe("TVLogin", () => {
   beforeEach(() => {
-    mockInitiateQuickConnect.mockClear();
     mockInitiateQuickConnect.mockImplementation(async () => "123456");
     mockStopQuickConnectPolling.mockReset();
     mockSaveCurrentAccount.mockReset();
@@ -150,7 +168,6 @@ describe("TVLogin", () => {
       { basePath: "http://jellyfin.local:8096" } as never,
     );
     mockSaveAccount = false;
-    mockBackHandler = null;
     getDefaultStore().set(userAtom as never, null as never);
   });
 
@@ -164,6 +181,29 @@ describe("TVLogin", () => {
       await fireEvent.press(screen.getByText("add user form"));
     });
   };
+
+  // With the real check: a proxy that refuses over https must not get the
+  // headers again over http, and the user is told how to ask for http.
+  test("says how to use http when it was left out to protect the headers", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const fetched = jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => ({ ok: false, status: 403 }) as Response);
+    await render(<TVLogin />);
+
+    await fireEvent.press(screen.getByText("add server"));
+    await act(async () => {
+      await fireEvent.press(screen.getByText("connect"));
+    });
+
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      "https://media.example.com/System/Info/Public",
+    ]);
+    expect(alert.mock.calls).toEqual([
+      ["login.connection_failed", "login.https_answered_http_not_tried"],
+    ]);
+  });
 
   // The TV starts Quick Connect on its server and shows the code with a QR
   // code a phone approves it from. The TV then signs in by itself.
@@ -183,10 +223,59 @@ describe("TVLogin", () => {
     ).toBeTruthy();
   });
 
+  test("bounds the server id lookup", async () => {
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(mockPublicInfo).toHaveBeenCalledWith({
+      timeout: QUICK_CONNECT_REQUEST_TIMEOUT_MS,
+    });
+  });
+
+  // The code goes up as soon as the server hands it out; the QR code encodes
+  // the server id, so it spins until that answer is in.
+  test("shows the code first and the QR code once the server id is in", async () => {
+    let resolveInfo: (value: { data: { Id: string } }) => void = () => {};
+    mockPublicInfo.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveInfo = resolve;
+        }),
+    );
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(screen.getByText("123456")).toBeTruthy();
+    expect(screen.queryByText(/web\/#\/quickconnect/)).toBeNull();
+
+    await act(async () => {
+      resolveInfo({ data: { Id: "server-1" } });
+    });
+    expect(
+      screen.getByText(
+        "http://jellyfin.local:8096/web/#/quickconnect?code=123456&serverId=server-1",
+      ),
+    ).toBeTruthy();
+  });
+
   test("still shows the code when the server id cannot be read", async () => {
     mockPublicInfo.mockImplementation(async () => {
       throw new Error("offline");
     });
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(
+      screen.getByText(
+        "http://jellyfin.local:8096/web/#/quickconnect?code=123456",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Axios parses a `null` response body as null, which is an answer without
+  // an id rather than a failure of the request itself.
+  test("still shows the code when the server info answer is empty", async () => {
+    mockPublicInfo.mockImplementation(async () => ({ data: null }));
     await render(<TVLogin />);
     await startQuickConnect();
 
@@ -329,7 +418,7 @@ describe("TVLogin", () => {
     });
 
     await act(async () => {
-      mockBackHandler?.();
+      pressTVBack();
     });
     await act(async () => {
       getDefaultStore().set(userAtom as never, { Id: "user-1" } as never);
@@ -408,36 +497,105 @@ describe("TVLogin", () => {
     );
   });
 
-  // The provider starts polling as soon as it has a code: a new code still on
-  // its way when the user goes back must not leave it polling a code nobody
-  // sees, which would sign the TV in from the form.
-  test("stops polling for a new code that arrives after going back", async () => {
-    jest.useFakeTimers();
-    await render(<TVLogin />);
-    await startQuickConnect();
-    await act(async () => {
-      jest.advanceTimersByTime(QUICK_CONNECT_CODE_LIFETIME_MS);
+  /**
+   * Starts that stay on their way until answered. As in the provider, stopping
+   * cancels the one under way, which then resolves without a code.
+   */
+  const holdStarts = () => {
+    const answers: ((code: string | undefined) => void)[] = [];
+    mockInitiateQuickConnect.mockImplementation(() => {
+      let cancelled = false;
+      mockStopQuickConnectPolling.mockImplementation(() => {
+        cancelled = true;
+      });
+      return new Promise<string>((resolve) => {
+        answers.push((code) =>
+          resolve((cancelled ? undefined : code) as string),
+        );
+      });
     });
-    let answer: (code: string) => void = () => {};
-    mockInitiateQuickConnect.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          answer = resolve;
-        }),
-    );
+    return answers;
+  };
+
+  /** Presses Quick Connect without waiting for the start to be answered. */
+  const pressQuickConnect = () =>
+    act(async () => {
+      fireEvent.press(screen.getByText("add user form"));
+    });
+
+  // A new code still on its way when the user goes back must not leave the
+  // provider polling a code nobody sees, which would sign the TV in from the
+  // form.
+  test("drops a new code still on its way when going back", async () => {
+    const view = await render(<TVLogin />);
+    await startQuickConnect();
+    mockJellyfin.quickConnectStatus = "expired";
+    await view.rerender(<TVLogin />);
+    const answers = holdStarts();
+    await act(async () => {
+      fireEvent.press(screen.getByText("pairing.get_new_code"));
+    });
+    mockStopQuickConnectPolling.mockClear();
+    await act(async () => {
+      pressTVBack();
+    });
+    expect(mockStopQuickConnectPolling).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      answers[0]("654321");
+    });
+    expect(screen.queryByText("654321")).toBeNull();
+    expect(screen.getByText("add user form")).toBeTruthy();
+  });
+
+  // On a slow server the start left behind is still waiting for its answer
+  // when Quick Connect is pressed again. That press gets a code of its own,
+  // and the late answer leaves it alone.
+  test("starts again after going back from a new code on its way", async () => {
+    const view = await render(<TVLogin />);
+    await startQuickConnect();
+    mockJellyfin.quickConnectStatus = "expired";
+    await view.rerender(<TVLogin />);
+    const answers = holdStarts();
     await act(async () => {
       fireEvent.press(screen.getByText("pairing.get_new_code"));
     });
     await act(async () => {
-      mockBackHandler?.();
+      pressTVBack();
     });
+
+    await pressQuickConnect();
+    expect(answers).toHaveLength(2);
     mockStopQuickConnectPolling.mockClear();
+    await act(async () => {
+      answers[0](undefined);
+    });
+    expect(mockStopQuickConnectPolling).not.toHaveBeenCalled();
+    // The late answer does not let a second press start a third one either.
+    await pressQuickConnect();
+    expect(answers).toHaveLength(2);
 
     await act(async () => {
-      answer("654321");
+      answers[1]("222222");
     });
-    expect(mockStopQuickConnectPolling).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("654321")).toBeNull();
+    expect(screen.getByText("222222")).toBeTruthy();
+  });
+
+  test("starts again after leaving the form with a code on its way", async () => {
+    await render(<TVLogin />);
+    const answers = holdStarts();
+    await pressQuickConnect();
+    await act(async () => {
+      fireEvent.press(screen.getByText("leave the form"));
+    });
+
+    await pressQuickConnect();
+    expect(answers).toHaveLength(2);
+    await act(async () => {
+      answers[0](undefined);
+      answers[1]("222222");
+    });
+    expect(screen.getByText("222222")).toBeTruthy();
   });
 
   test("starts Quick Connect once for a press made twice", async () => {
@@ -588,7 +746,7 @@ describe("TVLogin", () => {
     mockStopQuickConnectPolling.mockClear();
 
     await act(async () => {
-      mockBackHandler?.();
+      pressTVBack();
     });
     expect(mockStopQuickConnectPolling).toHaveBeenCalledTimes(1);
     expect(screen.getByText("add user form")).toBeTruthy();

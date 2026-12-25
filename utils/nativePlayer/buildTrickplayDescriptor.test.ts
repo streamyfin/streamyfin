@@ -1,33 +1,19 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { makeApi } from "@/test-utils/jellyfinApi";
 
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
-// The settings atoms reach the api atoms, which read react-native-device-info.
+// The settings atoms reach the api atoms, which read expo-device.
 jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom(null), userAtom: atom(null) };
 });
-jest.mock("@/components/BitrateSelector", () => ({
-  BITRATES: [{ key: "Max", value: undefined }],
-}));
-jest.mock("@/utils/log", () => ({
-  writeToLog: () => undefined,
-  writeInfoLog: () => undefined,
-  writeErrorLog: () => undefined,
-  writeDebugLog: () => undefined,
-  logAndCaptureError: () => undefined,
-  readFromLog: () => [],
-}));
 
 import { buildTrickplayDescriptor } from "./buildNativePlayerConfig";
 
 const sheet = { Interval: 10_000, TileWidth: 10, TileHeight: 10, Height: 180 };
 const item: BaseItemDto = {
   Id: "item-1",
-  RunTimeTicks: 36_000_000_000, // 1 hour → 4 sheets
+  RunTimeTicks: 3_600 * JELLYFIN_TICKS_PER_SECOND, // 1 hour → 4 sheets
   Trickplay: {
     "item-1": { "320": { ...sheet, Width: 320 } },
     alt: { "480": { ...sheet, Width: 480 } },

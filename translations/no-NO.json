@@ -7,10 +7,9 @@
     "invalid_url": "Skriv inn en gyldig adresse"
   },
   "login": {
-    "username_required": "Brukernavn kreves",
     "error_title": "Feil",
     "login_title": "Logg inn",
-    "login_to_title": "Logg inn i",
+    "login_to_title": "Logg inn på",
     "select_user": "Velg en bruker for å logge inn",
     "add_user_to_login": "Legg til en bruker for å logge inn",
     "add_user": "Legg til bruker",
@@ -18,6 +17,8 @@
     "password_placeholder": "Passord",
     "login_button": "Logg inn",
     "quick_connect": "Kjapp tilkobling",
+    "login_with_browser": "Logg inn med SSO / tilgangsnøkkel",
+    "browser_not_finished": "Ikke logget inn ennå? Fortsett i nettleseren",
     "quick_connect_instructions": "Skriv inn denne koden på en enhet som allerede er logget inn. Du blir logget inn automatisk.",
     "tap_code_to_copy": "Trykk på koden for å kopiere den",
     "code_copied": "Kode kopiert",
@@ -25,11 +26,13 @@
     "got_it": "Har det",
     "connection_failed": "Tilkobling mislyktes",
     "could_not_connect_to_server": "Kunne ikke koble til serveren. Kontroller nettadressen og nettverkstilkoblingen.",
+    "https_answered_http_not_tried": "Denne adressen svarte via https, men ikke som en Jellyfin-server. Sjekk adressen og de egendefinerte headerne dine. Hvis serveren din bare bruker http, skriver du http:// foran adressen: de egendefinerte headerne dine sendes da ukryptert.",
     "an_unexpected_error_occurred": "En uventet feil oppstod",
     "change_server": "Endre server",
+    "server_changed": "En annen server ble valgt før denne påloggingen var ferdig. Logg inn på nytt.",
     "invalid_username_or_password": "Ugyldig brukernavn eller passord",
     "user_does_not_have_permission_to_log_in": "Brukeren har ikke tillatelse til å logge inn",
-    "server_is_taking_too_long_to_respond_try_again_later": "Serveren tar for lang tid å svare, prøv igjen senere",
+    "server_is_taking_too_long_to_respond_try_again_later": "Serveren bruker for lang tid på å svare, prøv igjen senere",
     "server_received_too_many_requests_try_again_later": "Serveren mottok for mange forespørsler, prøv igjen senere.",
     "there_is_a_server_error": "Det er en serverfeil",
     "an_unexpected_error_occurred_did_you_enter_the_correct_url": "Det oppstod en uventet feil. Sendte du inn URLen til serveren riktig?",
@@ -37,7 +40,7 @@
     "too_old_server_description": "Vennligst oppdater Jellyfin til nyeste versjon"
   },
   "server": {
-    "enter_url_to_jellyfin_server": "Skriv inn nettadressen til din Jellyfinserver",
+    "enter_url_to_jellyfin_server": "Skriv inn nettadressen til din Jellyfin-server",
     "server_url_placeholder": "http(s)://din-server.com",
     "connect_button": "Koble til",
     "previous_servers": "Tidligere servere",
@@ -82,6 +85,7 @@
     "enter_pin": "Skriv inn PIN",
     "enter_pin_for": "Skriv inn PIN for {{username}}",
     "enter_4_digits": "Skriv inn 4 sifre",
+    "digits_entered": "{{count}} av {{total}} sifre angitt",
     "invalid_pin": "Ugyldig PIN",
     "setup_pin": "Konfigurer PIN",
     "confirm_pin": "Bekreft PIN",
@@ -96,7 +100,7 @@
   },
   "home": {
     "checking_server_connection": "Sjekker tilkoblingen til server...",
-    "no_internet": "Ingen Internett",
+    "no_internet": "Ingen internettforbindelse",
     "no_items": "Ingen elementer",
     "no_internet_message": "Ingen fare, du kan fortsatt se\nnedlastet innhold.",
     "checking_server_connection_message": "Sjekker tilkobling til server",
@@ -108,7 +112,7 @@
     "error_message": "Noe gikk galt.\nVennligst logg ut og inn igjen.",
     "continue_watching": "Fortsett å se",
     "continue": "Fortsett",
-    "next_up": "Neste opp",
+    "next_up": "Neste",
     "continue_and_next_up": "Fortsett å se og Neste",
     "recently_added": "Nylig lagt til",
     "recently_added_in": "Nylig lagt til i {{libraryName}}",
@@ -129,7 +133,7 @@
       "seerr_feature_description": "Koble til Seerr-instansen din og be om filmer direkte i appen.",
       "downloads_feature_title": "Nedlastinger",
       "downloads_feature_description": "Last ned filmer og serier for å se dem offline.",
-      "chromecast_feature_description": "Kast filmer og tv-viser til Chromecast-enhetene dine.",
+      "chromecast_feature_description": "Cast filmer og tv-viser til Chromecast-enhetene dine.",
       "centralised_settings_plugin_title": "Programtillegg for sentraliserte innstillinger",
       "centralised_settings_plugin_description": "Konfigurer innstillinger sentralt på din Jellyfin-server. Alle brukeres klientinnstillinger synkroniseres automatisk.",
       "done_button": "Ferdig",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Innstillinger",
       "disabled_by_admin": "Deaktivert av administrator",
+      "disabled_reasons": {
+        "autoplay_off": "Slå på «Spill av neste episode automatisk» for å endre dette.",
+        "hold_to_speed_off": "Slå på «Hold inne for å endre hastighet» for å endre dette.",
+        "subtitles_on_mute_off": "Slå på «Slå på undertekster når lyden er av» for å endre dette.",
+        "subtitle_background_off": "Slå på «Undertekstbakgrunn» for å endre dette.",
+        "lookahead_off": "Slå på «Aktiver forhåndsbufring» for å endre dette.",
+        "no_streamystats_url": "Skriv inn URL-en til Streamystats-serveren din for å endre dette.",
+        "hero_carousel_off": "Slå på «Hovedkarusell» for å endre dette.",
+        "needs_tvos_26": "Krever tvOS 26. Oppdater Apple TV-en din for å bruke det."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Logg ut",
       "switch_user": {
         "title": "Bytt bruker",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Kategorier"
       },
-      "playback_controls": {
-        "title": "Avspilling og kontroller"
+      "remote_quality": {
+        "title": "Kvalitet for ekstern avspilling",
+        "description": "Kvaliteten en mottaker spiller av i. Kvaliteten du velger på siden til et element, gjelder bare denne enheten.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Samme som Chromecast",
+        "chromecast_stick_auto": "På en Chromecast-pinne går Auto ikke høyere enn {{bitrate}}: pinnen fryser på de tyngre strømmene som serveren ellers ville sendt uten konvertering.",
+        "forget": "Glem denne enheten"
+      },
+      "cast_receiver": {
+        "title": "Cast-mottaker",
+        "version": "Versjon",
+        "stable": "Stabil",
+        "beta": "Beta",
+        "beta_warning": "Betaversjonen får alle endringer først og kan svikte.",
+        "applies_next_launch": "Gjelder neste gang du åpner Streamyfin.",
+        "ends_cast_in_progress": "Hvis du endrer dette, avsluttes den pågående castingen."
       },
       "audio_subtitles": {
         "title": "Lyd og undertekster"
@@ -163,20 +200,24 @@
         "download_live_activity_hint": "Vis nedlastingsfremdrift på låseskjermen og i Dynamic Island.",
         "merge_next_up_continue_watching": "Slå sammen Fortsett å se og Neste",
         "merge_next_up_continue_watching_hint": "Slår sammen Fortsett å se og Neste til én rad på hjemmesiden.",
+        "show_upcoming_on_home": "Kommende episoder på startsiden",
+        "show_upcoming_on_home_hint": "Legger til en rad på startsiden med episodene som snart sendes i TV-bibliotekene dine.",
         "use_episode_images_next_up": "Bruk episodebilder for Neste og Fortsett å se",
         "use_episode_images_next_up_hint": "Viser hver episodes eget miniatyrbilde i radene Neste og Fortsett å se i stedet for seriebildet.",
         "hide_remote_session_button": "Skjul knapp for eksterne økter",
         "hide_remote_session_button_hint": "Skjuler knappen for eksterne økter i toppfeltet på hjemmesiden.",
         "show_home_backdrop": "Dynamisk bakgrunn på hjemmesiden",
         "show_hero_carousel": "Hovedkarusell",
-        "show_hero_carousel_hint": "Viser den store sveipbare karusellen øverst på hjemmesiden.",
+        "show_hero_carousel_hint": "En stor, sveipbar rad øverst på hjemmesiden med innhold fra «Fortsett å se», «Neste» og «Nylig lagt til».",
         "show_series_poster_on_episode": "Vis serieplakat på episoder",
         "theme_music": "Temamusikk",
         "display_size": "Visningsstørrelse",
         "display_size_small": "Liten",
         "display_size_default": "Standard",
         "display_size_large": "Stor",
-        "display_size_extra_large": "Ekstra stor"
+        "display_size_extra_large": "Ekstra stor",
+        "hero_sections": "Skjul seksjoner i hovedkarusellen",
+        "hero_media_types": "Skjul medier i hovedkarusellen"
       },
       "network": {
         "title": "Nettverk",
@@ -213,10 +254,10 @@
         "open_location_settings": "Åpne posisjonsinnstillinger"
       },
       "user_info": {
-        "user_info_title": "Bruker Info",
+        "user_info_title": "Brukerinfo",
         "user": "Bruker",
         "server": "Tjener",
-        "token": "Sjetong",
+        "token": "Token",
         "app_version": "App versjon"
       },
       "quick_connect": {
@@ -225,16 +266,18 @@
         "enter_the_quick_connect_code": "Skriv inn hurtig-tilkobling kode...",
         "success": "Vellykket",
         "quick_connect_authorized": "Hurtig tilkobling autorisert",
+        "quick_connect_authorized_for": "Hurtigkobling autorisert for {{username}}",
+        "user": "Bruker",
+        "selected_user_unavailable": "Den valgte brukeren er ikke lenger tilgjengelig",
         "invalid_code": "Ugyldig kode",
-        "disabled": "Quick Connect is turned off on this server. An administrator can turn it on in the server's dashboard.",
+        "disabled": "Hurtigkobling er slått av på denne serveren. En administrator kan slå den på i serverens kontrollpanel.",
         "authorize": "Autoriser",
         "paste_code": "Lim inn kode"
       },
       "media_controls": {
-        "media_controls_title": "Media kontroller",
-        "forward_skip_length": "Hopp over lengde",
-        "rewind_length": "Omspar lengde",
-        "seconds_unit": "S"
+        "media_controls_title": "Mediekontroller",
+        "forward_skip_length": "Lengde på hopp fremover",
+        "rewind_length": "Lengde på hopp bakover"
       },
       "video_player": {
         "title": "Videospiller",
@@ -247,7 +290,10 @@
         "mpv_note": "MPV på TV videresender for øyeblikket ikke HDR-metadata til skjermen, så HDR10/HDR10+-innhold tonemappes til SDR. Bytt til ExoPlayer for HDR-utgang.",
         "native_tv": "Native spiller (eksperimentell)",
         "native_tv_note": "Bruk den nye, helt native Apple TV-spilleren. Slå den av for å gå tilbake til den forrige spilleren hvis du får avspillingsproblemer.",
-        "native_android_tv_note": "Bruk den nye, helt native Android TV-spilleren med den samme MPV- eller ExoPlayer-motoren som du valgte ovenfor. Slå den av for å gå tilbake til den forrige spilleren hvis du får avspillingsproblemer."
+        "native_android_tv_note": "Bruk den nye, helt native Android TV-spilleren med den samme MPV- eller ExoPlayer-motoren som du valgte ovenfor. Slå den av for å gå tilbake til den forrige spilleren hvis du får avspillingsproblemer.",
+        "match_refresh_rate": "Tilpass skjermens oppdateringsfrekvens",
+        "match_refresh_rate_note": "Setter TV-en til en oppdateringsfrekvens som passer til videoens bildefrekvens, for eksempel 50 Hz for 25 fps, slik at bevegelser blir jevne og ikke hakker. Skjermen blinker kort når frekvensen endres. Kun Android TV.",
+        "engine": "Avspillingsmotor"
       },
       "buffer": {
         "title": "Bufferinnstillinger",
@@ -289,7 +335,7 @@
         "audio_title": "Lyd",
         "play_default_audio_track": "Spill av standardlydspor",
         "set_audio_track": "Angi lydspor fra forrige gjenstand",
-        "audio_language": "Lyd Språk",
+        "audio_language": "Lydspråk",
         "none": "Ingen",
         "original_language": "Originalspråk",
         "language": "Språk",
@@ -304,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Undertekster",
-        "language_behavior_title": "Språk og oppførsel",
-        "language_behavior_hint": "Velg foretrukne lyd- og undertekstspor, og bestem hvordan valgene huskes.",
         "subtitle_appearance_title": "Utseende på undertekster",
         "subtitle_appearance_hint": "Tilpass skrifttype, farge, størrelse, plassering og bakgrunn for undertekster.",
         "subtitle_language": "Språk for teksting",
@@ -326,8 +370,8 @@
         "subtitle_font": "Skrifttype for undertekster",
         "subtitle_color": "Undertekstfarge",
         "unknown_language": "Ukjent",
+        "preview_title": "Forhåndsvisning av undertekster",
         "preview_load_error": "Kunne ikke laste inn forhåndsvisning",
-        "color_accessibility_label": "Undertekstfarge: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",
@@ -367,15 +411,15 @@
       },
       "other": {
         "other_title": "Annet",
-        "video_orientation": "Video Retning",
+        "video_orientation": "Videoretning",
         "orientation": "Retning",
         "orientations": {
-          "DEFAULT": "Standard",
+          "DEFAULT": "Følg enhetens retning",
           "ALL": "Alle",
-          "PORTRAIT": "Stående",
+          "PORTRAIT": "Stående automatisk",
           "PORTRAIT_UP": "Stående opp",
-          "PORTRAIT_DOWN": "Portrett ned",
-          "LANDSCAPE": "Landskap",
+          "PORTRAIT_DOWN": "Stående ned",
+          "LANDSCAPE": "Liggende automatisk",
           "LANDSCAPE_LEFT": "Liggende venstre",
           "LANDSCAPE_RIGHT": "Liggende høyre",
           "OTHER": "Annet",
@@ -387,12 +431,20 @@
         "show_large_home_carousel": "Vis stor karusell på hjemmesiden (beta)",
         "hide_libraries": "Skjul biblioteker",
         "select_libraries_you_want_to_hide": "Velg bibliotekene du vil skjule fra Bibliotek-fanen og seksjonene på hjemmesiden.",
-        "disable_haptic_feedback": "Deaktiver Haptisk tilbakemelding",
+        "disable_haptic_feedback": "Deaktiver haptisk tilbakemelding",
         "resume_dialog": "Spør om du vil fortsette eller starte på nytt",
-        "default_quality": "Standard kvalitet",
+        "confirm_before_stopping_playback": "Bekreft før avspillingen stoppes",
+        "default_quality": "Standardkvalitet",
         "default_playback_speed": "Standard avspillingshastighet",
         "auto_play_next_episode": "Spill av neste episode automatisk",
-        "max_auto_play_episode_count": "Maks automatisk avspilling Episode Telling",
+        "still_watching": "Spør «Ser du fortsatt?»",
+        "still_watching_hint": "Sjekker etter en lang økt at noen fortsatt ser på før neste episode spilles av automatisk.",
+        "still_watching_presets": {
+          "short": "Kort",
+          "default": "Standard",
+          "long": "Lang",
+          "veryLong": "Veldig lang"
+        },
         "segment_skip_settings": "Hopp over segmenter",
         "segment_skip_settings_description": "Angi hvordan intro, outro og andre segmenter hoppes over",
         "skip_intro": "Hopp over intro",
@@ -415,10 +467,18 @@
         "playback_title": "Avspilling",
         "playback_description": "Still inn hvordan musikk spilles av.",
         "prefer_downloaded": "Foretrekk nedlastede sanger",
+        "normalization": "Volumnormalisering",
+        "normalization_hint": "Spiller av sanger med utjevnet lydstyrke.",
+        "normalization_off": "Av",
+        "normalization_track": "Spor",
+        "normalization_album": "Album",
         "caching_title": "Mellomlagring",
         "caching_description": "Lagre kommende sanger i køen på forhånd. De eldste fjernes når størrelsesgrensen er nådd.",
         "lookahead_enabled": "Aktiver forhåndsbufring",
         "lookahead_count": "Sanger som skal forhåndslastes",
+        "lookahead_songs_one": "{{count}} sang",
+        "lookahead_songs_other": "{{count}} sanger",
+        "lookahead_songs": "{{count}} sanger",
         "max_cache_size": "Maks. bufferstørrelse"
       },
       "plugins": {
@@ -458,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktiver Marlin-søk",
           "url": "Nettadresse",
           "server_url_placeholder": "http(s)://domain.org:port",
-          "marlin_search_hint": "Skriv inn nettadressen for Marlin-serveren. Nettadressen bør inneholde httpp eller https og hvis du ønsker porten.",
-          "read_more_about_marlin": "Les mer om Marlin.",
-          "save_button": "Lagre",
-          "toasts": {
-            "saved": "Lagret"
-          }
+          "marlin_search_hint": "Skriv inn nettadressen for Marlin-serveren. Nettadressen bør inneholde http eller https og eventuelt porten.",
+          "read_more_about_marlin": "Les mer om Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Deaktiver Streamystats",
-          "enable_search": "Bruk til søk",
           "url": "Nettadresse",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Skriv inn URL-en til Streamystats-serveren din. URL-en må inkludere http eller https, og eventuelt porten.",
           "read_more_about_streamystats": "Les mer om Streamystats.",
-          "save": "Lagre",
-          "features_title": "Funksjoner",
           "enable_movie_recommendations": "Filmanbefalinger",
           "enable_series_recommendations": "Serieanbefalinger",
           "enable_promoted_watchlists": "Fremhevede ønskelister",
@@ -485,7 +537,6 @@
           "recommended_movies": "Anbefalte filmer",
           "recommended_series": "Anbefalte serier",
           "toasts": {
-            "saved": "Lagret",
             "refreshed": "Innstillingene er oppdatert fra serveren",
             "refresh_failed": "Kunne ikke oppdatere innstillinger fra serveren",
             "disabled": "Streamystats deaktivert"
@@ -494,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Slå på integrasjon med ønskelister"
-        }
+        },
+        "search_engine": "Søkemotor"
       },
       "storage": {
         "storage_title": "Lagring",
@@ -512,6 +564,9 @@
         "delete_all_downloaded_songs": "Slett alle nedlastede sanger",
         "downloaded_songs_size": "{{size}} nedlastet",
         "downloaded_songs_deleted": "Nedlastede sanger er slettet",
+        "clear_cache": "Tøm bufferen",
+        "clear_cache_description": "Plakater, bakgrunner og fargene som hentes fra dem, lastes inn på nytt fra serveren. Nedlastinger, kontoer, innstillinger og historikk beholdes.",
+        "cache_cleared": "Bufferen er tømt",
         "clear_all_cache": "Tøm all buffer",
         "clear_all_cache_confirm": "Tømme all buffer?",
         "clear_all_cache_confirm_desc": "Er du sikker på at du vil tømme alle mellomlagrede data? Dette tømmer alle mellomlagrede bilder, musikkfiler, undertekster og spørringsbuffere. Innstillingene og innloggingen din beholdes.",
@@ -540,6 +595,23 @@
       "toasts": {
         "error_deleting_files": "Feil ved sletting av filer"
       },
+      "quality": {
+        "title": "Kvalitet",
+        "description": "Auto måler tilkoblingen til serveren før avspilling og ber om en strøm som passer til den. Under avspilling senkes kvaliteten når strømmen stopper opp, og økes igjen så snart tilkoblingen tillater det. Radene under den første bryteren bestemmer hvordan det måles.",
+        "never_transcode_at_max": "Transkod aldri ved Max",
+        "never_transcode_at_max_hint": "Spiller av originalfilen. Noen filer kan kanskje ikke spilles av.",
+        "share": "Andel av målt hastighet",
+        "remeasure_after": "Mål på nytt etter",
+        "in_network_min": "Minimum i serverens nettverk",
+        "in_network_min_none": "Ingen",
+        "adapt": "Tilpass under avspilling",
+        "last_measure": "Auto strømmer med",
+        "last_measure_none": "Ikke målt ennå",
+        "last_measure_failed": "Kunne ikke måle: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, den siste målingen mislyktes: {{cause}}",
+        "measure_now": "Mål nå",
+        "measuring": "Måler…"
+      },
       "security": {
         "title": "Sikkerhet",
         "inactivity_timeout": {
@@ -553,13 +625,111 @@
           "4_hours": "4 timer",
           "24_hours": "24 timer"
         }
+      },
+      "notifications": {
+        "title": "Varsler",
+        "save_failed": "Kunne ikke lagre varselvalgene dine. Prøv igjen.",
+        "channels": {
+          "new_content": "Nytt på serveren",
+          "requests": "Forespørslene dine",
+          "account": "Kontoen din",
+          "server_alerts": "Servervarsler"
+        },
+        "actions": {
+          "pause": "Sett på pause i 8 timer",
+          "mute_show": "Slå av for denne serien",
+          "paused": "Varsler satt på pause i 8 timer",
+          "muted": "Varsler for denne serien slått av"
+        },
+        "unsupported": "Streamyfin-utvidelsen på serveren din tilbyr ikke varselvalg ennå.",
+        "load_failed": "Kunne ikke laste inn varselvalgene dine.",
+        "try_again": "Prøv igjen",
+        "events": {
+          "item_added": "Nye filmer og episoder",
+          "seerr_requests": "Forespørslene dine",
+          "seerr_requests_help": "Godkjent, avslått eller tilgjengelig",
+          "awaited_title": "En tittel du venter på, kommer",
+          "awaited_title_help": "En du ba om å bli varslet om fra Seerr-siden dens",
+          "user_locked_out": "Kontoen din blir låst",
+          "seerr_pending": "Nye forespørsler",
+          "seerr_pending_help": "Venter på godkjenning, godkjent automatisk eller mislyktes",
+          "session_started": "Noen logger inn",
+          "playback_started": "Noen starter en avspilling",
+          "sign_in_failed": "En innlogging mislykkes",
+          "task_failed": "En planlagt oppgave mislykkes",
+          "plugin_changed": "En utvidelse endres",
+          "plugin_changed_help": "Installert, oppdatert eller fjernet"
+        },
+        "groups": {
+          "new": "Nytt på serveren",
+          "follow": "Serier du følger",
+          "muted": "Serier slått av",
+          "yours": "Forespørslene og kontoen din",
+          "awaited": "Titler du venter på",
+          "server": "Servervarsler"
+        },
+        "libraries_footer": "Nye filmer og episoder fra disse bibliotekene.",
+        "follow": {
+          "favorites": "Favorittseriene dine",
+          "favorites_help": "En ny episode av en serie du har merket som favoritt",
+          "started": "Serier du har begynt på",
+          "started_help": "En ny episode av en serie du har begynt å se",
+          "footer": "Disse kommer selv om nye filmer og episoder er slått av."
+        },
+        "muted": {
+          "turn_back_on": "Slå på igjen"
+        },
+        "awaited": {
+          "stop": "Slutt å vente",
+          "arrived": "Allerede her, du blir varslet når pausen din er over"
+        },
+        "pause": {
+          "title": "Sett varsler på pause",
+          "off": "Av",
+          "one_hour": "1 time",
+          "eight_hours": "8 timer",
+          "one_day": "24 timer",
+          "until_on": "Til jeg slår dem på igjen",
+          "until": "Til {{when}}"
+        },
+        "blocked": {
+          "title": "Varsler er slått av for Streamyfin",
+          "body": "Telefonen din blokkerer dem, uansett hva du velger nedenfor.",
+          "open": "Åpne innstillinger"
+        },
+        "sound": {
+          "title": "Lyd og vibrasjon",
+          "help": "For hver type varsel, i Android-innstillingene"
+        },
+        "account_footer": "Disse valgene følger kontoen din på alle enheter."
+      },
+      "sections": {
+        "video_audio": "Video og lyd",
+        "personalization": "Tilpasning",
+        "connections": "Tilkoblinger",
+        "advanced": "Avansert"
+      },
+      "pages": {
+        "playback": "Avspilling",
+        "gestures": "Bevegelser og kontroller",
+        "segment_skip": "Hopp over segmenter",
+        "home": "Hjem",
+        "interface": "Grensesnitt",
+        "downloads": "Nedlastinger",
+        "integrations": "Integrasjoner",
+        "storage": "Lagring og buffer",
+        "logs": "Logger og diagnostikk",
+        "about": "Om"
       }
     },
     "sessions": {
       "title": "Økter",
       "no_active_sessions": "Ingen aktive økter",
       "select_session": "Velg økt",
-      "now_playing": "Spiller nå:"
+      "now_playing": "Spiller nå:",
+      "repeat_off": "Gjentakelse av",
+      "repeat_all": "Gjenta alle",
+      "repeat_one": "Gjenta én"
     },
     "downloads": {
       "downloads_title": "Nedlastinger",
@@ -571,7 +741,7 @@
       "delete_all_movies_button": "Slett alle filmer",
       "delete_all_series_button": "Slett alle TV-Serier",
       "delete_all_button": "Slett alle",
-      "delete_all_other_media_button": "Slett andre media",
+      "delete_all_other_media_button": "Slett andre medier",
       "active_download": "Aktiv nedlasting",
       "no_active_downloads": "Ingen aktive nedlastinger",
       "active_downloads": "Aktive nedlastinger",
@@ -581,8 +751,9 @@
       "delete": "Slett",
       "delete_download": "Slett nedlasting",
       "something_went_wrong": "Noe gikk galt",
-      "could_not_get_stream_url_from_jellyfin": "Kunne ikke hente stream-URL fra Jellyfin",
+      "could_not_get_stream_url_from_jellyfin": "Kunne ikke hente strømmens URL fra Jellyfin",
       "eta": "Gjenstår {{eta}}",
+      "stalled": "Venter på data",
       "live_activity": {
         "downloading": "Laster ned",
         "completed": "Nedlastet",
@@ -601,7 +772,6 @@
         "could_not_delete_download": "Kunne ikke slette nedlasting",
         "download_completed": "Nedlasting fullført",
         "download_failed": "Nedlasting mislyktes",
-        "download_failed_for_item": "Nedlasting feilet for {{item}} – {{error}}",
         "download_completed_for_item": "Nedlasting fullført for {{item}}",
         "download_started_for_item": "Nedlastingen startet for {{item}}",
         "failed_to_start_download": "Kan ikke starte nedlasting",
@@ -609,8 +779,15 @@
         "all_files_deleted": "Alle nedlastinger er slettet",
         "files_deleted_by_type": "{{count}} {{type}} slettet",
         "could_not_get_download_url_for_item": "Kunne ikke hente nedlastings-URL for {{itemName}}",
-        "no_media_source_to_download": "This item cannot be downloaded",
+        "no_media_source_to_download": "Dette elementet kan ikke lastes ned",
         "file_deleted": "{{item}} slettet"
+      },
+      "failure": {
+        "conversion": "Serveren kunne ikke konvertere {{item}} for nedlasting. Prøv igjen, eller last ned i kvaliteten Max.",
+        "refused": "Serveren nektet å sende {{item}} (HTTP {{status}}).",
+        "no_space": "Det er ikke nok ledig plass på denne enheten til {{item}}.",
+        "connection": "Tilkoblingen til serveren ble brutt under nedlasting av {{item}}.",
+        "other": "Noe gikk galt under nedlasting av {{item}}. Detaljene finnes i appens logger."
       }
     }
   },
@@ -620,11 +797,15 @@
     "video": "Video",
     "audio": "Lyd",
     "subtitle": "Undertekst",
-    "play": "Spill",
+    "play": "Spill av",
     "mark_as_played": "Merk som spilt",
     "mark_as_not_played": "Merk som ikke spilt",
     "none": "Ingen",
     "track": "Spor",
+    "original_audio": "Original",
+    "track_forced": "Tvungen",
+    "track_default": "Standard",
+    "track_external": "Ekstern",
     "cancel": "Avbryt",
     "stop": "Stopp",
     "open_menu": "Åpne meny",
@@ -653,7 +834,7 @@
     "series": "Serier",
     "episodes": "Episoder",
     "collections": "Samlinger",
-    "actors": "Skuespiller",
+    "actors": "Skuespillere",
     "artists": "Artister",
     "albums": "Album",
     "songs": "Sanger",
@@ -673,18 +854,34 @@
     "upcoming_tv": "Kommende TV",
     "networks": "Nettverk",
     "tmdb_movie_keyword": "TMDB filmens nøkkelord",
-    "tmdb_movie_genre": "TMDB film Sjanger",
+    "tmdb_movie_genre": "TMDB-filmsjanger",
     "tmdb_tv_keyword": "TMDB TV-nøkkelord",
-    "tmdb_tv_genre": "TMDB TV Sjanger",
+    "tmdb_tv_genre": "TMDB-TV-sjanger",
     "tmdb_search": "TMDB søk",
     "tmdb_studio": "TMDB-studio",
     "tmdb_network": "TMDB nettverk",
-    "tmdb_movie_streaming_services": "TMDB Movie Streaming tjenester",
-    "tmdb_tv_streaming_services": "TMDB TV-strømmetjenester"
+    "tmdb_movie_streaming_services": "TMDB-strømmetjenester for film",
+    "tmdb_tv_streaming_services": "TMDB TV-strømmetjenester",
+    "library_sort": {
+      "Relevance": "Relevans",
+      "Name": "Navn",
+      "CommunityRating": "Vurdering",
+      "ProductionYear": "År",
+      "DateCreated": "Dato lagt til"
+    }
   },
   "library": {
     "no_results": "Ingen treff",
     "no_libraries_found": "Ingen biblioteker funnet",
+    "jump_to_letter": "Gå til bokstav",
+    "sort": "Sorter",
+    "letters": "A–Z",
+    "tabs": {
+      "items": "Elementer",
+      "collections": "Samlinger",
+      "playlists": "Spillelister"
+    },
+    "play_all": "Spill av alle",
     "item_types": {
       "movies": "Filmer",
       "series": "Serier",
@@ -693,10 +890,10 @@
       "items": "Elementer"
     },
     "options": {
-      "display": "Skjerm",
+      "display": "Visning",
       "row": "Rad",
       "list": "Liste",
-      "image_style": "Bilde Stil",
+      "image_style": "Bildestil",
       "poster": "Plakat",
       "cover": "Omslag",
       "show_titles": "Vis titler",
@@ -710,11 +907,24 @@
       "filter_by": "Filtrer etter",
       "sort_order": "Sorter etter",
       "tags": "Tagger",
+      "official_ratings": "Aldersgrenser",
+      "audio_languages": "Lydspråk",
+      "subtitle_languages": "Tekstingsspråk",
+      "selected_count": "{{count}} valgt",
       "all": "Alle",
+      "title": "Filtre",
+      "title_count": "Filtre · {{count}}",
       "reset": "Nullstill",
       "asc": "Stigende",
       "desc": "Synkende"
     }
+  },
+  "upcoming": {
+    "title": "Kommende",
+    "no_episodes": "Ingen kommende episoder",
+    "yesterday": "I går",
+    "today": "I dag",
+    "tomorrow": "I morgen"
   },
   "favorites": {
     "series": "Serier",
@@ -727,8 +937,8 @@
     "noData": "Elementer du merker som favoritter, vises her."
   },
   "custom_links": {
-    "no_links": "Ingen lenke",
-    "could_not_open_link": "Could not open this link"
+    "could_not_open_link": "Kunne ikke åpne denne lenken",
+    "load_failed": "Kunne ikke laste inn de egendefinerte lenkene"
   },
   "player": {
     "live": "DIREKTE",
@@ -746,7 +956,8 @@
       "speed": "Hastighet",
       "playback_options": "Avspillingsalternativer",
       "show_technical_info": "Vis teknisk info",
-      "hide_technical_info": "Skjul teknisk info"
+      "hide_technical_info": "Skjul teknisk info",
+      "subtitle_burned_in": "{{subtitle}} (innbrent)"
     },
     "technical_info": {
       "video": "Video:",
@@ -757,6 +968,16 @@
       "buffer_seconds": "Buffer: {{seconds}}s",
       "vo": "VO:",
       "dropped_frames": "Droppet: {{count}} bilder",
+      "transcode_progress": "Transkodet: {{percent}} %",
+      "transcode_speed": "Transkodingshastighet: {{fps}} fps",
+      "transcode_hardware": "Maskinvareakselerasjon: {{type}}",
+      "play_method": "Avspillingsmetode",
+      "container": "Container",
+      "video_codec": "Videokodek",
+      "audio_codec": "Lydkodek",
+      "stream_bitrate": "Bitrate",
+      "resolution": "Oppløsning",
+      "transcode_reasons": "Årsaker til transkoding",
       "loading": "Laster..."
     },
     "mpv_player_title": "MPV-spiller",
@@ -765,24 +986,39 @@
     "hash_match": "Hash-treff",
     "still_watching": "Ser du fortsatt?",
     "error": "Feil",
-    "failed_to_get_stream_url": "Kan ikke hente nettadressen for stream",
+    "failed_to_get_stream_url": "Kan ikke hente nettadressen til strømmen",
     "unsupported_item_type": "Streamyfin kan ikke spille av denne typen element",
+    "no_playable_source": "Ingen avspillbar kilde for dette elementet",
     "an_error_occurred_while_playing_the_video": "En feil oppstod under video. Sjekk loggene i innstillingene.",
     "client_error": "Klientfeil",
     "could_not_create_stream_for_chromecast": "Kan ikke opprette en strøm for Chromecast",
     "chromecast_playback_failed": "Chromecast kunne ikke spille av denne strømmen",
+    "chromecast_playback_request_failed": "Chromecastens avspillingsforespørsel til Jellyfin-serveren din mislyktes",
+    "chromecast_did_not_start": "Chromecasten startet ikke avspillingen. Sørg for at den kan nå Jellyfin-serveren din.",
+    "remote_did_not_start": "Chromecasten startet ikke avspillingen. Koble til den på nytt, eller sjekk at den kan nå Jellyfin-serveren din.",
+    "play_on": "Spill av på {{name}}",
+    "connecting_to": "Kobler til {{name}}…",
+    "play_here": "Spill av på denne enheten",
+    "download_plays_here": "Nedlastinger spilles av på denne enheten",
     "message_from_server": "Melding fra tjener: {{message}}",
-    "next_episode": "Neste Episode",
+    "untitled_message_from_server": "Melding fra serveren",
+    "next_episode": "Neste episode",
+    "previous_episode": "Forrige episode",
+    "up_next": "Neste",
     "continue_watching": "Fortsett å se",
     "go_back": "Gå tilbake",
     "downloaded_file_title": "Du har allerede lastet ned denne filen",
     "downloaded_file_message": "Vil du spille av den nedlastede filen?",
     "downloaded_file_yes": "Ja",
     "downloaded_file_no": "Nei",
+    "play_downloaded_file": "Spill av nedlastet fil",
+    "stream_file": "Strøm filen",
     "downloaded_file_cancel": "Avbryt",
     "swipe_down_settings": "Sveip ned for innstillinger",
     "ends_at": "Slutter kl. {{time}}",
     "zoom_to_fill": "Zoom for å fylle",
+    "picture_in_picture": "Bilde-i-bilde",
+    "playing_on_external_display": "Spilles av på den eksterne skjermen",
     "subtitle_sync": "Undertekstsynkronisering",
     "audio_sync": "Lydsynkronisering",
     "volume_boost": "Volumforsterkning",
@@ -832,26 +1068,31 @@
     "close": "Lukk kapitler"
   },
   "item_card": {
-    "next_up": "Neste opp",
+    "next_up": "Neste",
     "no_items_to_display": "Ingen elementer å vise",
-    "cast_and_crew": "Kast og mannskap",
+    "cast_and_crew": "Skuespillere og stab",
     "series": "Serier",
     "seasons": "Sesonger",
-    "season": "Sesong",
+    "episode_number": "Episode {{episode_number}}",
     "from_this_series": "Fra denne serien",
     "more_from_this_season": "Mer fra denne sesongen",
     "view_series": "Vis serie",
     "view_season": "Vis sesong",
     "select_season": "Velg sesong",
     "no_episodes_for_this_season": "Ingen episoder for denne sesongen",
+    "episodes_load_failed": "Kunne ikke laste inn episodene.",
+    "missing": "Mangler",
+    "not_yet_aired": "Ikke sendt ennå",
     "overview": "Oversikt",
     "more_with": "Mer med {{name}}",
     "similar_items": "Lignende artikler",
     "no_similar_items_found": "Ingen lignende artikler funnet",
+    "collections": "Samlinger",
     "video": "Video",
     "more_details": "Flere detaljer",
     "media_options": "Mediealternativer",
     "quality": "Kvalitet",
+    "quality_auto": "Auto",
     "audio": "Lyd",
     "subtitles": {
       "label": "Undertekst",
@@ -861,22 +1102,60 @@
     "show_more": "Vis mer",
     "show_less": "Vis mindre",
     "left": "igjen",
-    "director": "Regissør",
     "cast": "Skuespillere",
+    "credits": {
+      "Director_one": "Regi",
+      "Director_other": "Regi",
+      "Writer_one": "Manus",
+      "Writer_other": "Manus",
+      "Creator_one": "Skaper",
+      "Creator_other": "Skapere",
+      "Author_one": "Forfatter",
+      "Author_other": "Forfattere",
+      "Narrator_one": "Oppleser",
+      "Narrator_other": "Opplesere"
+    },
+    "person_kind": {
+      "Actor": "Skuespiller",
+      "Director": "Regissør",
+      "Composer": "Komponist",
+      "Writer": "Manusforfatter",
+      "GuestStar": "Gjesteskuespiller",
+      "Producer": "Produsent",
+      "Conductor": "Dirigent",
+      "Lyricist": "Tekstforfatter",
+      "Arranger": "Arrangør",
+      "Engineer": "Lydtekniker",
+      "Mixer": "Mikser",
+      "Remixer": "Remikser",
+      "Creator": "Skaper",
+      "Artist": "Artist",
+      "AlbumArtist": "Albumartist",
+      "Author": "Forfatter",
+      "Illustrator": "Illustratør",
+      "Penciller": "Tegner",
+      "Inker": "Tusjtegner",
+      "Colorist": "Fargelegger",
+      "Letterer": "Tekster",
+      "CoverArtist": "Coverkunstner",
+      "Editor": "Redaktør",
+      "Translator": "Oversetter",
+      "Narrator": "Oppleser"
+    },
     "technical_details": "Tekniske detaljer",
     "appeared_in": "Ble brukt i",
     "movies": "Filmer",
     "shows": "Serier",
-    "could_not_load_item": "Kan ikke laste inn produkt",
+    "could_not_load_item": "Kan ikke laste inn elementet",
     "none": "Ingen",
     "download": {
       "download_season": "Last ned sesong",
       "download_series": "Last ned serier",
-      "download_episode": "Last ned Episode",
+      "download_episode": "Last ned episode",
       "download_movie": "Last ned film",
-      "download_x_item": "Last ned {{item_count}} Objekter",
+      "download_x_item": "Last ned {{item_count}} elementer",
       "download_unwatched_only": "Bare usette",
-      "download_button": "Nedlasting"
+      "download_button": "Last ned"
     },
     "mark_played": "Merk som sett",
     "mark_unplayed": "Merk som usett",
@@ -909,6 +1188,14 @@
     }
   },
   "seerr": {
+    "awaited": {
+      "notify_me": "Varsle meg når den kommer",
+      "waiting": "Du blir varslet",
+      "stop_hint": "Slutter å vente på denne tittelen",
+      "already_here": "Denne tittelen er allerede på serveren",
+      "too_many": "Du venter allerede på så mange titler som mulig",
+      "failed": "Kunne ikke endre titlene du venter på"
+    },
     "cancel": "Avbryt",
     "whats_wrong": "Hva er galt?",
     "issue_type": "Type problem",
@@ -952,6 +1239,7 @@
     "advanced": "Avansert",
     "request_as": "Forespør som",
     "tags": "Tagger",
+    "no_tags": "Ingen tagger",
     "quality_profile": "Kvalitetsprofil",
     "root_folder": "Rotmappe",
     "season_all": "Sesong (alle)",
@@ -1031,8 +1319,52 @@
   "accessibility": {
     "play_button": "Avspillingsknapp",
     "play_hint": "Trykk for å spille av innholdet",
+    "cast_button": "Cast-knapp",
+    "cast_connected": "Tilkoblet",
+    "cast_not_connected": "Ikke tilkoblet",
+    "playback_position": "Avspillingsposisjon",
     "toggle_orientation": "Bytt skjermretning",
     "toggle_orientation_hint": "Bytter skjermretningen mellom stående og liggende."
+  },
+  "cast": {
+    "output": {
+      "title": "Spill av på",
+      "this_phone": "Denne telefonen",
+      "this_tablet": "Dette nettbrettet",
+      "this_iphone": "Denne iPhonen",
+      "this_ipad": "Denne iPaden",
+      "playing": "Spiller av",
+      "continue_here": "Fortsett her",
+      "continue_here_failed": "Videoen kunne ikke fortsette her, så den spilles fortsatt av på mottakeren.",
+      "continue_here_stopped": "Videoen stoppet på mottakeren, men kunne ikke fortsette her.",
+      "switch_failed_going_back": "Kunne ikke bytte til den TV-en, så avspillingen går tilbake til {{name}}.",
+      "receiver_failed_title": "Avspillingen stoppet på {{name}}",
+      "receiver_failed": "{{title}} kunne ikke spilles av der.",
+      "receiver_failed_play_here": "Du kan spille av her fra der det stoppet.",
+      "cast_caption": "Chromecast",
+      "searching": "Leter etter enheter",
+      "no_devices": "Ingen enheter funnet",
+      "play_services_missing": "Casting krever Google Play-tjenester",
+      "play_services_update": "Casting krever en oppdatering av Google Play-tjenester",
+      "play_services_action": "Hent",
+      "connecting": "Kobler til",
+      "connected": "Chromecast, tilkoblet",
+      "reconnecting": "Kobler til på nytt",
+      "change": "Bytt",
+      "mute": "Slå av lyden",
+      "unmute": "Slå på lyden",
+      "volume": "Volum",
+      "remote": "Fjernkontroll",
+      "remote_player_busy": "Fjernkontrollen kan ikke åpnes mens en annen spiller er åpen.",
+      "remote_nothing_playing": "Ingenting spilles av på {{name}}.",
+      "disconnect": "Koble fra",
+      "device_gone": "Denne enheten er ikke lenger på nettverket",
+      "receiver_unavailable": "Streamyfin-mottakeren kunne ikke starte på denne enheten",
+      "network": "Tilkoblingen til denne enheten ble brutt",
+      "failed": "Tilkoblingen mislyktes",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Kun lyd for videoer. Bruk Skjermdeling for bildet."
+    }
   },
   "not_found": {
     "title": "Denne skjermen finnes ikke.",
@@ -1044,14 +1376,19 @@
     "library": "Bibliotek",
     "custom_links": "Egendefinerte lenker",
     "favorites": "Favoritter",
-    "settings": "Innstillinger"
+    "settings": "Innstillinger",
+    "more": "Mer"
+  },
+  "more": {
+    "your_media": "Mediene dine"
   },
   "music": {
     "title": "Musikk",
     "no_track_playing": "Ingen spor spilles",
     "queue_empty": "Køen er tom",
     "playing_from_queue": "Spiller fra kø",
-    "up_next": "Neste opp",
+    "up_next": "Neste",
+    "next_track": "Neste spor",
     "now_playing": "Spiller nå",
     "missing_library_id": "Mangler musikkbiblioteks-ID.",
     "tabs": {
@@ -1066,6 +1403,7 @@
     "frequently_played": "Ofte spilt",
     "top_tracks": "Mest spilte sanger",
     "play": "Spill av",
+    "pause": "Pause",
     "shuffle": "Tilfeldig",
     "play_top_tracks": "Spill mest spilte sanger",
     "no_suggestions": "Ingen forslag",
@@ -1107,6 +1445,7 @@
       "failed_to_remove": "Kunne ikke fjerne fra spillelisten",
       "failed_to_create": "Kunne ikke opprette spillelisten",
       "delete_playlist": "Slett spilleliste",
+      "playlist_options": "Alternativer for spilleliste",
       "delete_confirm": "Er du sikker på at du vil slette «{{name}}»? Handlingen kan ikke angres.",
       "deleted": "Spilleliste slettet",
       "failed_to_delete": "Kunne ikke slette spillelisten"
@@ -1115,6 +1454,105 @@
       "title": "Sorter etter",
       "alphabetical": "Alfabetisk",
       "date_created": "Opprettet dato"
+    }
+  },
+  "audiobooks": {
+    "title": "Lydbøker",
+    "tabs": {
+      "listen_now": "Lytt nå",
+      "books": "Bøker",
+      "authors": "Forfattere"
+    },
+    "continue_listening": "Fortsett å lytte",
+    "recently_added": "Nylig lagt til",
+    "downloaded": "Nedlastet",
+    "no_books": "Ingen lydbøker i dette biblioteket",
+    "no_downloaded_books": "Ingen nedlastede lydbøker. Last ned en bok for å lytte uten nett.",
+    "no_authors": "Ingen forfattere funnet. Forfatterne hentes fra filenes tagg for albumartist.",
+    "failed_to_load_library": "Kunne ikke laste inn biblioteket",
+    "failed_to_load": "Kunne ikke laste inn denne boken",
+    "not_downloaded": "Denne boken er ikke lastet ned",
+    "book_not_found": "Fant ikke boken",
+    "search_placeholder": "Søk etter tittel, forfatter eller oppleser",
+    "sort": {
+      "title": "Sorter etter",
+      "by_title": "Tittel",
+      "by_author": "Forfatter",
+      "by_added": "Nylig lagt til",
+      "by_listened": "Nylig lyttet til"
+    },
+    "filter": {
+      "title": "Vis",
+      "all": "Alle bøker",
+      "unstarted": "Ikke påbegynt",
+      "started": "Pågår",
+      "finished": "Fullført"
+    },
+    "book_count": "{{count}} bøker",
+    "book_count_one": "{{count}} bok",
+    "book_count_other": "{{count}} bøker",
+    "chapter_count": "{{count}} kapitler",
+    "chapter_count_one": "{{count}} kapittel",
+    "chapter_count_other": "{{count}} kapitler",
+    "chapter_of": "{{current}} av {{total}}",
+    "length_hours": "{{hours}} t {{minutes}} min",
+    "length_minutes": "{{minutes}} min",
+    "time_left_hours": "{{hours}} t {{minutes}} min igjen",
+    "time_left_minutes": "{{minutes}} min igjen",
+    "book_left_percent": "{{left}} · {{percent}} %",
+    "read_by": "Lest av {{names}}",
+    "play": "Spill av",
+    "pause": "Pause",
+    "resume": "Fortsett",
+    "listen_again": "Lytt på nytt",
+    "play_from_start": "Spill av fra begynnelsen",
+    "finished": "Fullført",
+    "mark_finished": "Merk som fullført",
+    "mark_unfinished": "Merk som ikke fullført",
+    "download": "Last ned",
+    "cancel_download": "Avbryt nedlasting",
+    "delete_download": "Slett nedlasting",
+    "download_unavailable": "Noen deler kan bare strømmes med transkoding og ble ikke lastet ned",
+    "go_to_author": "Gå til forfatter",
+    "more": "Mer",
+    "less": "Mindre",
+    "now_playing": "Spiller nå",
+    "nothing_playing": "Ingen bok spilles av",
+    "up_next": "Neste",
+    "queue_empty": "Ingen bøker i køen. Legg til en fra menyen til boken.",
+    "previous_chapter": "Forrige kapittel",
+    "next_chapter": "Neste kapittel",
+    "skip_back_seconds": "{{seconds}} sekunder tilbake",
+    "skip_forward_seconds": "{{seconds}} sekunder frem",
+    "output": "Lydutgang",
+    "bookmark": "Bokmerke",
+    "bookmarks": "Bokmerker",
+    "add_bookmark": "Legg til et bokmerke her",
+    "bookmark_added": "Bokmerke lagt til ved {{time}}",
+    "no_bookmarks": "Ingen bokmerker ennå",
+    "sleep": {
+      "title": "Sovetimer",
+      "off": "Av",
+      "minutes": "{{count}} minutter",
+      "minutes_one": "{{count}} minutt",
+      "minutes_other": "{{count}} minutter",
+      "end_of_chapter": "Slutten av kapittelet",
+      "chapter_short": "Kapittel"
+    },
+    "settings": {
+      "playback_title": "Avspilling",
+      "playback_description": "Hoppeknappene bestemmer også hvor langt låseskjermen og hodetelefonene hopper.",
+      "skip_back": "Hopp tilbake",
+      "skip_forward": "Hopp fremover",
+      "auto_rewind": "Spol tilbake ved gjenopptakelse",
+      "auto_rewind_hint": "Går noen sekunder tilbake etter en pause, og mer jo lenger den varte.",
+      "storage_title": "Nedlastinger og buffer",
+      "storage_description": "Neste del av en bok i flere filer hentes på forhånd til lydbufferen som deles med musikken.",
+      "cache_next_part": "Bufre neste del",
+      "delete_downloads": "Slett nedlastede lydbøker",
+      "delete_downloads_confirm": "Vil du slette alle nedlastede lydbøker fra denne enheten?",
+      "downloads_deleted": "Nedlastede lydbøker er slettet",
+      "delete_downloads_failed": "Noen nedlastede lydbøker kunne ikke slettes"
     }
   },
   "watchlists": {
@@ -1135,7 +1573,15 @@
     "is_public_label": "Offentlig ønskeliste",
     "is_public_description": "La andre se denne ønskelisten",
     "allowed_type_label": "Innholdstype",
+    "all_types": "Alle typer",
+    "movies_only": "Kun filmer",
+    "series_only": "Kun serier",
+    "episodes_only": "Kun episoder",
     "sort_order_label": "Standard sortering",
+    "sort_custom": "Egendefinert rekkefølge",
+    "sort_name": "Navn",
+    "sort_date_added": "Dato lagt til",
+    "sort_release_date": "Utgivelsesdato",
     "empty_title": "Ingen ønskelister",
     "empty_description": "Opprett en ønskeliste for å samle det du vil se",
     "empty_watchlist": "Denne ønskelisten er tom",
@@ -1143,12 +1589,15 @@
     "not_configured_title": "Streamystats er ikke konfigurert",
     "not_configured_description": "Sett opp Streamystats i innstillingene for å bruke ønskelister",
     "go_to_settings": "Gå til innstillinger",
+    "load_failed_title": "Kunne ikke laste inn ønskelistene dine",
+    "load_failed_description": "Streamystats-serveren kunne ikke nås eller svarte med en feil. Prøv igjen.",
     "add_to_watchlist": "Legg til i ønskeliste",
     "remove_from_watchlist": "Fjern fra ønskeliste",
     "select_watchlist": "Velg ønskeliste",
     "create_new": "Opprett ny ønskeliste",
-    "item": "tittel",
-    "items": "titler",
+    "item_count_one": "{{count}} element",
+    "item_count_other": "{{count}} elementer",
+    "item_count": "{{count}} elementer",
     "public": "Offentlig",
     "private": "Privat",
     "you": "Deg",
@@ -1160,7 +1609,21 @@
     "remove_item_message": "Fjerne «{{name}}» fra denne ønskelisten?",
     "loading": "Laster ønskelister...",
     "no_compatible_watchlists": "Ingen kompatible ønskelister",
-    "create_one_first": "Opprett en ønskeliste som godtar denne innholdstypen"
+    "create_one_first": "Opprett en ønskeliste som godtar denne innholdstypen",
+    "toasts": {
+      "created": "Ønskeliste opprettet",
+      "updated": "Ønskeliste oppdatert",
+      "deleted": "Ønskeliste slettet",
+      "added_to": "Lagt til i {{name}}",
+      "added": "Lagt til i ønskelisten",
+      "removed_from": "Fjernet fra {{name}}",
+      "removed": "Fjernet fra ønskelisten",
+      "create_failed": "Kunne ikke opprette ønskelisten",
+      "update_failed": "Kunne ikke lagre ønskelisten",
+      "delete_failed": "Kunne ikke slette ønskelisten",
+      "add_failed": "Kunne ikke legge til i ønskelisten",
+      "remove_failed": "Kunne ikke fjerne fra ønskelisten"
+    }
   },
   "playback_speed": {
     "title": "Avspillingshastighet",
@@ -1185,10 +1648,10 @@
     "pairing_tv_connecting": "TV-en kobler seg til kontoen din",
     "error_title": "Autorisering mislyktes",
     "error_invalid_qr": "Ugyldig QR-kode. Skann tilkoblingskoden på TV-en.",
-    "error_old_tv": "This TV runs an older version of Streamyfin. Update it, then try again.",
-    "error_code_not_waiting": "This code is not waiting on {{server}}. Check that the TV uses the same server as this phone, then start Quick Connect again on the TV.",
-    "error_quick_connect_disabled": "Quick Connect is turned off on {{server}}. An administrator can turn it on in the server's dashboard.",
-    "error_other_server": "This TV is connecting to another server, {{server}}. Sign in to that server in this app, then scan again.",
+    "error_old_tv": "Denne TV-en kjører en eldre versjon av Streamyfin. Oppdater den og prøv igjen.",
+    "error_code_not_waiting": "Denne koden venter ikke på {{server}}. Sjekk at TV-en bruker samme server som denne telefonen, og start deretter hurtigkobling på nytt på TV-en.",
+    "error_quick_connect_disabled": "Hurtigkobling er slått av på {{server}}. En administrator kan slå den på i serverens kontrollpanel.",
+    "error_other_server": "Denne TV-en kobler til en annen server, {{server}}. Logg inn på den serveren i denne appen, og skann deretter på nytt.",
     "error_generic": "Noe gikk galt. Prøv igjen.",
     "error_permission_denied": "Kameratilgang kreves for å skanne QR-koder.",
     "login_as": "Logge inn som {{username}}?",
@@ -1198,11 +1661,11 @@
   "pairing": {
     "pair_with_phone": "Koble til telefon",
     "pair_with_phone_title": "Logg inn på TV",
-    "scan_quick_connect": "Scan the QR code with the Streamyfin app or your phone's camera.",
-    "code_expired": "This code has expired.",
-    "get_new_code": "Get a new code",
-    "scan_with_app": "Scan the QR code with the Streamyfin app on your phone.",
-    "account_that_approves": "The account that approves the code",
+    "scan_quick_connect": "Skann QR-koden med Streamyfin-appen eller kameraet på telefonen din.",
+    "code_expired": "Denne koden har utløpt.",
+    "get_new_code": "Hent en ny kode",
+    "scan_with_app": "Skann QR-koden med Streamyfin-appen på telefonen din.",
+    "account_that_approves": "Kontoen som godkjenner koden",
     "logging_in": "Logger inn...",
     "logging_in_description": "Kobler til serveren din"
   },
@@ -1234,5 +1697,82 @@
     "header_count_one": "{{count}} header",
     "header_count_other": "{{count}} headere",
     "header_count": "{{count}} headere"
+  },
+  "syncplay": {
+    "pause": "Pause",
+    "play": "Spill av",
+    "online_video_only": "SyncPlay støtter bare nettvideoer. Forlat gruppen for å se nedlastede videoer eller caste.",
+    "title": "SyncPlay",
+    "watch": "Se",
+    "new_group": "Ny gruppe",
+    "new_group_queues": "Setter {{title}} i kø · {{count}} videoer",
+    "new_group_queues_one": "Setter {{title}} i kø",
+    "new_group_queues_other": "Setter {{title}} i kø · {{count}} videoer",
+    "groups_on_server": "Grupper på denne serveren",
+    "join": "Bli med",
+    "play_for_everyone": "Spill av for alle",
+    "stop_for_everyone": "Stopp for alle",
+    "back_to_group": "Tilbake til {{name}}",
+    "how_to_play": "I en gruppe spilles en video av for alle når du trykker på Spill av.",
+    "play_next": "Spill av neste",
+    "add_to_queue": "Legg til i kø",
+    "added_to_queue": "Lagt til i gruppens kø",
+    "default_group_name": "{{name}}s gruppe",
+    "switch_group": "Bytt til en annen gruppe",
+    "ignore_wait_setting_hint": "Grupper du blir med i, starter og fortsetter uten å vente på denne enheten. Gjelder hver gang du blir med; du kan fortsatt endre det i avspilleren.",
+    "description": "Se synkronisert med venner som bruker Jellyfin på samme server.",
+    "current_group": "Gruppen din",
+    "available_groups": "Tilgjengelige grupper",
+    "leave": "Forlat gruppe",
+    "refresh": "Oppdater",
+    "retry": "Prøv igjen",
+    "no_groups": "Ingen andre grupper ennå. Opprett en gruppe og inviter venner til å bli med.",
+    "no_participants": "Venter på deltakere",
+    "unavailable": "SyncPlay er ikke tilgjengelig for denne kontoen. Be serveradministratoren din om å aktivere det.",
+    "disconnected": "Koble til serveren din for å bruke SyncPlay. Gruppene blir tilgjengelige når tilkoblingen er tilbake.",
+    "reconnecting": "Kobler til på nytt…",
+    "error": "SyncPlay kunne ikke fullføre forespørselen",
+    "states": {
+      "Idle": "Klar til å se",
+      "Waiting": "Venter på alle",
+      "Paused": "Satt på pause",
+      "Playing": "Spiller av"
+    },
+    "errors": {
+      "disconnected": "Tilkoblingen til serveren ble brutt. Koble til igjen for å fortsette å se sammen.",
+      "request_failed": "Forespørselen mislyktes. Prøv igjen.",
+      "create_denied": "Denne kontoen har ikke tillatelse til å opprette SyncPlay-grupper.",
+      "join_denied": "Denne kontoen har ikke tillatelse til å bli med i denne gruppen.",
+      "group_missing": "Denne gruppen er ikke lenger tilgjengelig. Oppdater gruppelisten.",
+      "library_denied": "Denne kontoen har ikke tilgang til videoen gruppen har valgt.",
+      "disabled": "SyncPlay er deaktivert for denne kontoen.",
+      "playback_failed": "Gruppens video kunne ikke spilles av. Velg en annen video eller prøv igjen.",
+      "invalid_name": "Skriv inn et gruppenavn.",
+      "timeout": "Serveren svarte ikke i tide. Prøv igjen."
+    },
+    "queue": "Delt kø",
+    "playback_options": "Avspillingsalternativer",
+    "repeat": "Gjenta",
+    "repeat_modes": {
+      "RepeatNone": "Av",
+      "RepeatAll": "Alle videoer",
+      "RepeatOne": "Én video"
+    },
+    "shuffle": "Tilfeldig",
+    "ignore_wait": "Ikke vent på denne enheten",
+    "ignore_wait_hint": "Gruppen kan starte eller fortsette uten å vente på at denne enheten er klar. Innstillingen gjelder bare den nåværende økten din.",
+    "on": "På",
+    "off": "Av",
+    "empty_queue": "Køen er tom. Legg til en video nedenfor eller spill av en fra biblioteket ditt.",
+    "unavailable_video": "Videoen er ikke tilgjengelig",
+    "now_playing": "Gjeldende video",
+    "move_up": "Flytt opp",
+    "move_down": "Flytt ned",
+    "remove": "Fjern",
+    "clear_upcoming": "Behold bare gjeldende video",
+    "clear_all": "Tøm køen og stopp",
+    "play_now": "Spill av nå",
+    "refresh_group": "Oppdater gruppe",
+    "close": "Lukk"
   }
 }

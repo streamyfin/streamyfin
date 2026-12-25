@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { Card } from "./Card";
 import { CARD_LAYOUTS, type CardData, type CardKind } from "./CardData";
 import { useItemCardBehavior } from "./useItemCardBehavior";
@@ -16,6 +16,8 @@ type Options = {
   /** Replaces the long-press action sheet. */
   onLongPressItem?: (item: BaseItemDto) => void;
   enableActionSheet?: boolean;
+  /** Adds "Remove from playlist" to the action sheet. */
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**
@@ -33,21 +35,22 @@ export function useCardGrid({
   onPressItem,
   onLongPressItem,
   enableActionSheet,
+  onRemoveFromPlaylist,
 }: Options) {
-  const { width } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
   const layout = CARD_LAYOUTS[kind];
   const cardWidth = useMemo(() => {
     const safeColumns = Math.max(columns, 1);
     const available =
-      width -
+      windowWidth -
       insets.left -
       insets.right -
       layout.contentInset * 2 -
       layout.spacing * (safeColumns - 1);
     return Math.floor(available / safeColumns);
-  }, [width, insets.left, insets.right, columns, layout]);
+  }, [windowWidth, insets.left, insets.right, columns, layout]);
 
   // The artwork is requested for the column width, not the kind's row width.
   const { cards, handlePress, handleLongPress, actionSheet } =
@@ -58,6 +61,7 @@ export function useCardGrid({
       onPressItem,
       onLongPressItem,
       enableActionSheet,
+      onRemoveFromPlaylist,
     });
 
   // A library can mix poster art with square album art, and a grid row is as
