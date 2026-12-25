@@ -2932,8 +2932,10 @@ const NativePlayerProviderInner: React.FC<{
         const { adaptive } = session;
         if (adaptive) {
           const now = Date.now();
-          if (payload.trackingOnly || payload.didSeek) {
+          if (payload.trackingOnly) {
             adaptive.seeked(now);
+          } else if (payload.didSeek) {
+            adaptive.landed(now);
           } else {
             adapt(
               session,

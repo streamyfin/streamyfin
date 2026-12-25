@@ -3189,6 +3189,41 @@ describe("Auto during playback", () => {
     );
   });
 
+  test("asks nothing for a seek the server is slow to answer, until it landed", async () => {
+    const tick = (extra: { trackingOnly?: boolean; didSeek?: boolean }) =>
+      act(async () =>
+        mockNative.emit("onProgress", {
+          position: 90,
+          duration: 1800,
+          progress: 0,
+          cacheSeconds: 0,
+          ...extra,
+        }),
+      );
+    await mount();
+    await playAt("auto");
+    await playerState(false);
+    await wait(6_000);
+
+    await playerState(true);
+    await tick({ trackingOnly: true });
+    for (let second = 0; second < 9; second++) {
+      await tick({});
+      await wait(1_000);
+    }
+    await tick({ didSeek: true });
+    await playerState(false);
+    await wait(1_000);
+    await settle();
+    expect(mockNegotiation.params).toHaveLength(1);
+
+    // A stall counts again after the landing's grace.
+    await playerState(true);
+    await wait(7_000);
+    await settle();
+    expect(mockNegotiation.params).toHaveLength(2);
+  });
+
   test("asks again after a while when the lower stream could not start", async () => {
     await mount();
     await playAt("auto");

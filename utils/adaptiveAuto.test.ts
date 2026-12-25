@@ -295,6 +295,166 @@ describe("stepping down", () => {
   });
 });
 
+/**
+ * A seek at `at` as ExoPlayer tells it: loading, then the seek, a tick a second
+ * while it loads, each with the cache of `caches`, and, `landsAfter` ms later,
+ * the landing. Then it plays with its cache full. The first action asked for.
+ */
+const seek = (
+  auto: AdaptiveAuto,
+  at: number,
+  caches: number[],
+  landsAfter = Number.POSITIVE_INFINITY,
+) => {
+  auto.state(at, true, true);
+  auto.seeked(at);
+  for (const [i, loaded] of caches.entries()) {
+    const now = at + (i + 1) * 1_000;
+    const landed = now >= at + landsAfter;
+    if (landed && now - 1_000 < at + landsAfter) {
+      auto.landed(at + landsAfter);
+      auto.state(at + landsAfter, true, false);
+    }
+    const action = auto.tick({
+      now,
+      position: 90 + (landed ? (now - at - landsAfter) / 1_000 : 0),
+      duration: 3_600,
+      cacheSeconds: loaded,
+    });
+    if (action) return { after: now - at, ...action };
+  }
+  return null;
+};
+const nothing = (seconds: number) => Array<number>(seconds).fill(0);
+const full = (seconds: number) => Array<number>(seconds).fill(25);
+
+// Skipping an intro on a server slow to answer took a film that a home network
+// carries with ease down to 250 kb/s, or to 8 Mb/s, after seven seconds.
+describe("the load of a seek", () => {
+  test("waits on the server as long as a start does", () => {
+    expect(seek(started(), 20_000, nothing(20))).toEqual({
+      after: 15_000,
+      kind: "stepDown",
+      cap: 4 * MB,
+    });
+  });
+
+  test("asks nothing when the picture is late and the cache full", () => {
+    expect(seek(started(), 20_000, full(14))).toBeNull();
+  });
+
+  test("asks nothing once it landed, however long it took", () => {
+    const caches = [...nothing(7), ...full(30)];
+
+    expect(seek(started(), 20_000, caches, 7_500)).toBeNull();
+  });
+
+  test("does not add up with the load of another seek", () => {
+    const auto = started();
+    const caches = [...nothing(6), ...full(9)];
+
+    expect(seek(auto, 20_000, caches, 6_500)).toBeNull();
+    expect(seek(auto, 36_000, caches, 6_500)).toBeNull();
+  });
+
+  test("steps down on a link read as slow, at the share it carried", () => {
+    const slow = Array.from({ length: 10 }, (_, i) => (i + 1) * 0.3);
+
+    expect(seek(started(), 20_000, slow)).toEqual({
+      after: 7_000,
+      kind: "stepDown",
+      cap: 2.1 * MB,
+      throughput: 3 * MB,
+    });
+  });
+
+  test("reads the link from the first media, not from the wait before it", () => {
+    expect(
+      seek(started(), 20_000, [...nothing(6), 1, 2, ...full(20)], 8_500),
+    ).toBeNull();
+  });
+
+  test("never cuts a transcode that starts over at the new position", () => {
+    const auto = started({
+      ...direct(0),
+      playMethod: "Transcode",
+      cap: 4 * MB,
+      streamBitrate: 4 * MB,
+    });
+
+    expect(seek(auto, 20_000, nothing(60))).toBeNull();
+  });
+
+  test("starts its wait again after a pause", () => {
+    const auto = started();
+    expect(seek(auto, 20_000, nothing(6))).toBeNull();
+    auto.state(26_500, false, true);
+    auto.state(60_000, true, true);
+
+    expect(auto.check(74_900)).toBeNull();
+    expect(auto.check(75_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  // A mount that hands over its first bytes, then sleeps.
+  test("reads no link from a cache that stopped at its first bytes", () => {
+    expect(seek(started(), 20_000, Array<number>(20).fill(0.1))).toEqual({
+      after: 15_000,
+      kind: "stepDown",
+      cap: 4 * MB,
+    });
+  });
+
+  test("ends with it: a stall right after the landing counts", () => {
+    const auto = started();
+    auto.seeked(20_000);
+    auto.state(20_100, true, true);
+    auto.state(21_000, true, false);
+    auto.landed(21_200);
+    auto.state(23_000, true, true);
+
+    expect(auto.check(28_100)).toBeNull();
+    expect(auto.check(28_200)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("is over at the landing of a seek inside the cache", () => {
+    const auto = started();
+    auto.seeked(20_000);
+    auto.landed(20_100);
+    auto.state(22_000, true, true);
+
+    expect(auto.check(27_000)).toBeNull();
+    expect(auto.check(27_100)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("does not pass on to the stream that replaces this one", () => {
+    const auto = started();
+    auto.seeked(20_000);
+    auto.startStream(direct(20_500));
+    auto.state(21_000, true, false);
+    auto.state(23_000, true, true);
+
+    expect(auto.check(27_900)).toBeNull();
+    expect(auto.check(28_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("waits as long when the player says it loads after the seek", () => {
+    const auto = started();
+    auto.seeked(20_000);
+    auto.state(20_500, true, true);
+
+    expect(auto.check(35_400)).toBeNull();
+    expect(auto.check(35_500)).toEqual({ kind: "stepDown", cap: 4 * MB });
+  });
+
+  test("leaves a later stall counted as any other", () => {
+    const auto = started();
+    expect(seek(auto, 20_000, full(10), 1_000)).toBeNull();
+    auto.state(40_000, true, true);
+
+    expect(auto.check(42_000)).toMatchObject({ kind: "stepDown" });
+  });
+});
+
 describe("stepping up", () => {
   /** The 3.5 Mb/s transcode a step down asked for. */
   const lowered = (now: number): AdaptiveStream => ({
