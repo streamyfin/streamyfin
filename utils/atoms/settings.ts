@@ -1397,7 +1397,6 @@ export const useSettings = () => {
     ) {
       return jotaiStore.get(pluginSettingsAtom);
     }
-    pluginRequests.applied = request;
 
     // This runs at launch and on every return to the foreground: an answer
     // equal to what is applied would render every useSettings() consumer
@@ -1406,6 +1405,8 @@ export const useSettings = () => {
       setPluginSettings(newPluginSettings);
     }
     recordAccount();
+    // Once written: an answer the disk refused must not hold back an older one.
+    pluginRequests.applied = request;
 
     // Write against the atom's value at apply time, not the hook's render
     // snapshot: this runs while the user can be changing settings (the intro

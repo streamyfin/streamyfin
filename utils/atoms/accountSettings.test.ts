@@ -309,7 +309,10 @@ describe("the address given to the previous account", () => {
     expect(searchEngineInUse(inForce())).toBe("Streamystats");
   });
 
-  /** Asks the plugin as `account`, and returns how that request ends. */
+  /**
+   * Asks the plugin as `account`, and returns how that request ends, which
+   * gives the error the refresh failed with, if any.
+   */
   const ask = async (account: string) => {
     const { promise, resolve, reject } = Promise.withResolvers<unknown>();
     store.set(apiAtom, {
@@ -323,7 +326,10 @@ describe("the address given to the previous account", () => {
         if (value === null)
           reject(new AxiosError("Network Error", "ERR_NETWORK"));
         else resolve({ streamyStatsServerUrl: { locked: false, value } });
-        await asked;
+        return asked.then(
+          () => undefined,
+          (error: Error) => error,
+        );
       });
   };
 
@@ -378,6 +384,22 @@ describe("the address given to the previous account", () => {
 
     await slow(OLDER);
     expect(store.get(pluginSettlingAtom)).toBe(false);
+    expect(inForce().streamyStatsServerUrl).toBe(OLDER);
+  });
+
+  // The disk can refuse a write, full for one: that answer never applied.
+  test("is replaced by an answer older than one that could not be kept", async () => {
+    await refreshWith(PLUGIN_STATS);
+    const older = await ask("alice");
+    const newer = await ask("alice");
+    const setAny = jest.spyOn(storage, "setAny").mockImplementationOnce(() => {
+      throw new Error("storage failed");
+    });
+    expect(await newer(NEWER)).toEqual(new Error("storage failed"));
+    setAny.mockRestore();
+    expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
+
+    await older(OLDER);
     expect(inForce().streamyStatsServerUrl).toBe(OLDER);
   });
 
