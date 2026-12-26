@@ -31,9 +31,13 @@ const FOLDER_SONG_ORDER: SongOrder = {
   sortOrder: ["Ascending"],
 };
 
-/** The order of the Songs tab: by title, whatever the track number. */
+/**
+ * The order of the Songs tab: by title, whatever the track number. `SortName`
+ * only orders the songs of a same title, or Jellyfin 10.11 can order them
+ * differently in the list and in Play all.
+ */
 export const SONGS_TAB_ORDER: SongOrder = {
-  sortBy: ["Name"],
+  sortBy: ["Name", "SortName"],
   sortOrder: ["Ascending"],
 };
 

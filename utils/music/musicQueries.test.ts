@@ -11,14 +11,15 @@ const page = { startIndex: 100, limit: 100 };
 
 describe("the Songs tab", () => {
   // A song's SortName starts with its disc and track number, so it would list
-  // every first track before every second one.
+  // every first track before every second one. It only breaks ties: by title
+  // alone, 10.11 ordered songs of the same title differently in Play all.
   it("lists every song below the library by title", () => {
     expect(buildSongsPageQuery("user-1", "library-1", page)).toEqual({
       userId: "user-1",
       parentId: "library-1",
       recursive: true,
       includeItemTypes: ["Audio"],
-      sortBy: ["Name"],
+      sortBy: ["Name", "SortName"],
       sortOrder: ["Ascending"],
       startIndex: 100,
       limit: 100,
@@ -70,7 +71,7 @@ describe("Play all and Shuffle", () => {
       { shuffle: false },
     );
     const list = buildSongsPageQuery("user-1", "folder-1", page);
-    expect(query.sortBy).toEqual(["Name"]);
+    expect(query.sortBy).toEqual(["Name", "SortName"]);
     expect(query.sortBy).toEqual(list.sortBy);
     expect(query.sortOrder).toEqual(list.sortOrder);
   });

@@ -94,7 +94,7 @@ test("asks only for the songs missing below the cap, in the list's order", async
   const params = new URL(api.mock.history.get[0].url!).searchParams;
   expect(params.get("startIndex")).toBe("100");
   expect(params.get("limit")).toBe(String(MUSIC_PLAY_QUEUE_MAX_ITEMS - 100));
-  expect(params.getAll("sortBy")).toEqual(["Name"]);
+  expect(params.getAll("sortBy")).toEqual(["Name", "SortName"]);
   expect(params.getAll("includeItemTypes")).toEqual(["Audio"]);
   expect(played()).toEqual({
     track: "song-3",
