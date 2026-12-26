@@ -317,6 +317,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** The session's entries before the current one: where its repeat all comes back to. */
   let latestPrevious: SessionEntry[] = [];
   let pendingStart: OutputStart | null = null;
+  /** A pause pressed on the way to another track: the TV would play that one all the same. */
+  let pausesNext = false;
   // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
   let knownRepeat: ReceiverRepeat = "RepeatNone";
   let repeatSessionId: string | null = null;
@@ -539,11 +541,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     let key = currentKey;
     let positionSeconds = requested?.startSeconds ?? 0;
     let wasPlaying = requested?.play ?? false;
-    const fetched = finished && goingOn ? receiverQueue[finished.next] : null;
+    const coming = finished?.next ?? skipTarget;
+    const fetched =
+      goingOn && coming !== null ? receiverQueue[coming] : undefined;
     if (fetched) {
       key = fetched.key;
       positionSeconds = 0;
-      wasPlaying = true;
+      wasPlaying = !pausesNext;
     } else if (stopped && stillHeld(stopped.key)) {
       key = stopped.key;
       positionSeconds = stopped.position;
@@ -1459,6 +1463,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         if (index === skipTarget) skipTarget = null;
       } else if (
         moved &&
+        // Tapped since, another track waits for this report to be sent for.
+        !pendingStart &&
         currentKey !== null &&
         (key !== currentKey || replay)
       ) {
@@ -1514,6 +1520,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       );
       followProgress();
       runPendingStart();
+      if (pausesNext && skipTarget === null && load.reported) {
+        pausesNext = false;
+        if (report.playing) void output.pause();
+      }
       return;
     }
 
@@ -1527,7 +1537,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const last = atEnd && !toRemoved;
     // The sleep timer ended with this item: the TV loads no next one.
     const sleptHere = sleptAtEnd !== null && sleptAtEnd === media.playSessionId;
+    // The track a Next or a Previous of ours leaves is stopped first.
+    const isLeft = reason === CastIdleReason.CANCELLED && skipTarget !== null;
     const goesOn =
+      isLeft ||
       reason === CastIdleReason.INTERRUPTED ||
       (reason === CastIdleReason.FINISHED &&
         !sleptHere &&
@@ -1546,9 +1559,12 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           timer: setTimeout(() => {
             if (!goingOn) return;
             const wasFinished = finished !== null;
-            const stopKey = receiverQueue[goingOn.index]?.key ?? key;
-            stopAt(stopKey, wasFinished ? 0 : goingOn.position);
+            const stopIndex = skipTarget ?? goingOn.index;
+            const stopKey = receiverQueue[stopIndex]?.key ?? key;
+            const restarts = wasFinished || skipTarget !== null;
+            stopAt(stopKey, restarts ? 0 : goingOn.position);
             finished = null;
+            skipTarget = null;
             runPendingStart();
           }, RECEIVER_NEXT_ITEM_WAIT_MS),
         };
@@ -1566,7 +1582,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         }
       }
       stopProgress();
-      emitState(key, "buffering", true, goingOn.position);
+      emitState(key, "buffering", !pausesNext, goingOn.position);
       return;
     }
 
@@ -1609,8 +1625,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const runPendingStart = () => {
     if (!pendingStart || goingOn) return;
     const request = pendingStart;
-    pendingStart = null;
+    const pauses = pausesNext;
     void output.start(request);
+    pausesNext = pauses;
   };
 
   const applyPlanOfLatest = async () => {
@@ -1699,6 +1716,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     atPlaySession = null;
     lastMedia = null;
     skipTarget = null;
+    // What the load carries itself.
+    pausesNext = false;
     finished = null;
     clearGoingOn();
     stopProgress();
@@ -1793,6 +1812,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       latestUpcoming = upcoming;
       latestPrevious = previous;
       pendingStart = null;
+      pausesNext = false;
 
       const services = playServicesState();
       if (services && services !== PlayServicesState.SUCCESS) {
@@ -1941,6 +1961,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         return;
       }
       if (requested) requested = { ...requested, play: true };
+      if (pendingStart) pendingStart = { ...pendingStart, play: true };
+      pausesNext = false;
       const own = client;
       if (!load?.reported || !own) return;
       await transport("play", () => own.play());
@@ -1950,6 +1972,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (requested) requested = { ...requested, play: false };
       const own = client;
       if (!active || !load?.reported || stopped || !own) return;
+      if (pendingStart) pendingStart = { ...pendingStart, play: false };
+      pausesNext = goingOn !== null || skipTarget !== null;
+      // Between two tracks the TV has nothing to pause yet.
+      if (goingOn) return;
       await transport("pause", () => own.pause());
     },
 

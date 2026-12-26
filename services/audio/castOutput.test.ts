@@ -505,6 +505,115 @@ describe("our queue stopped on the TV by another play", () => {
     expect(kept(session)).toEqual(["abcd", 1, "playing"]);
     expect(loads).toHaveLength(1);
   });
+
+  // The TV says the track before stopped about 0.4 s after a Next, and names
+  // the next one 0.8 s later: what is asked in between waits for it.
+  describe("a press between two tracks", () => {
+    const commands = () => sentCommands().map((sent) => sent.command);
+    const inTheGap = async () => {
+      const session = await onTv();
+      await session.next();
+      await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+      return session;
+    };
+
+    test("a second Next goes one track further, with no new queue", async () => {
+      const session = await inTheGap();
+      await session.next();
+      await flush();
+      expect(commands()).toEqual(["NextTrack"]);
+      await receiverStatus("b", "ps-2", "playing", 0);
+      expect(commands()).toEqual(["NextTrack", "NextTrack"]);
+      await receiverStatus("b", "ps-2", "idle", 0, "cancelled");
+      await receiverStatus("c", "ps-3", "playing", 1);
+      expect(kept(session)).toEqual(["abcd", 2, "playing"]);
+      expect(loads).toHaveLength(1);
+    });
+
+    test("a pause holds the track the TV comes to", async () => {
+      const session = await inTheGap();
+      castNative().pause.mockClear();
+      await session.pause();
+      await receiverStatus("b", "ps-2", "playing", 0);
+      expect(castNative().pause).toHaveBeenCalledTimes(1);
+      await receiverStatus("b", "ps-2", "paused", 0);
+      expect(kept(session)).toEqual(["abcd", 1, "paused"]);
+      // Once: played again from the TV, it plays.
+      await receiverStatus("b", "ps-2", "playing", 1);
+      expect(castNative().pause).toHaveBeenCalledTimes(1);
+    });
+
+    test("a pause before the TV left the track holds the next one too", async () => {
+      const session = await onTv();
+      await session.next();
+      await session.pause();
+      castNative().pause.mockClear();
+      await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+      await receiverStatus("b", "ps-2", "playing", 0);
+      expect(castNative().pause).toHaveBeenCalledTimes(1);
+    });
+
+    test("a pause after a second Next holds the last track, a play takes it back", async () => {
+      const session = await inTheGap();
+      castNative().pause.mockClear();
+      await session.next();
+      await session.pause();
+      await receiverStatus("b", "ps-2", "playing", 0);
+      expect(castNative().pause).not.toHaveBeenCalled();
+      await session.play();
+      await session.pause();
+      castNative().pause.mockClear();
+      await receiverStatus("c", "ps-3", "playing", 0);
+      expect(castNative().pause).toHaveBeenCalledTimes(1);
+      await session.next();
+      await receiverStatus("c", "ps-3", "idle", 0, "cancelled");
+      await session.pause();
+      await session.play();
+      castNative().pause.mockClear();
+      await receiverStatus("d", "ps-4", "playing", 0);
+      expect(castNative().pause).not.toHaveBeenCalled();
+    });
+
+    test("a track tapped as another ends plays, not the one after it", async () => {
+      const session = await onTv();
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.jumpToIndex(2);
+      await flush();
+      await receiverStatus("b", "ps-2", "playing", 0);
+      expect(kept(session)[1]).toBe(2);
+      await receiverStatus("c", "ps-3", "playing", 1);
+      expect(kept(session)).toEqual(["abcd", 2, "playing"]);
+      expect(commands()).toEqual(["NextTrack"]);
+      expect(loads).toHaveLength(1);
+    });
+
+    test("a TV that never comes to the next track shows it paused, and play sends it", async () => {
+      jest.useFakeTimers();
+      const session = await inTheGap();
+      jest.advanceTimersByTime(RECEIVER_NEXT_ITEM_WAIT_MS);
+      await flush();
+      expect(kept(session)).toEqual(["abcd", 1, "paused"]);
+      await session.play();
+      await flush();
+      expect(loads.at(-1)?.startIndex).toBe(1);
+    });
+
+    test("a TV lost there gives back the next track, playing", async () => {
+      const session = await inTheGap();
+      const lost: OutputEvent[] = [];
+      session.subscribeEvents((event) => lost.push(event));
+      emitRemoteTarget(mockCast, castDoubleTarget("disconnected"));
+      await flush();
+      expect(lost).toContainEqual(
+        expect.objectContaining({
+          type: "lost",
+          playing: true,
+          positionSeconds: 0,
+        }),
+      );
+      expect(kept(session)[1]).toBe(1);
+    });
+  });
 });
 
 test("follows a track queued twice to the copy the receiver plays", async () => {
