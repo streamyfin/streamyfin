@@ -70,7 +70,9 @@ class DownloadJobService : JobService() {
     Log.i(TAG, "Stopped by the system, reason ${params.stopReason}")
     val stopped = run ?: return false
     run = null
-    return runtime.onJobStopped(stopped)
+    return runtime.onJobStopped(
+      stopped, lostNetwork = params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY
+    )
   }
 
   internal companion object {

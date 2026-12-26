@@ -332,7 +332,42 @@ class ServiceKeeperTest {
 
     assertEquals(1, job.handBacks)
     assertEquals(listOf(0, 0, 0), listOf(job.stops, cancels, jobs.size))
-    assertFalse("already let go of", jobKeeper.onStopped(job))
+  }
+
+  @Test
+  fun `a stop that crosses a job given back still has the system start it again`() {
+    val job = startedJob(LONG_WAIT)
+
+    assertTrue(jobKeeper.onStopped(job))
+    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertEquals(0, jobs.size)
+  }
+
+  @Test
+  fun `a job given back is not started again once there is nothing left to do`() {
+    val job = startedJob(LONG_WAIT)
+    jobKeeper.onQueue(IDLE)
+
+    assertFalse(jobKeeper.onStopped(job))
+  }
+
+  @Test
+  fun `a job given back is not started again once another takes its place`() {
+    val job = startedJob(LONG_WAIT)
+    jobKeeper.allow()
+    jobKeeper.onQueue(BUSY)
+
+    assertFalse(jobKeeper.onStopped(job))
+    assertTrue(jobKeeper.onQueue(BUSY))
+  }
+
+  @Test
+  fun `a request of the app is not enough to hold on to the job in a long wait`() {
+    val job = startedJob(BUSY)
+    jobKeeper.allow()
+
+    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertEquals(1, job.handBacks)
   }
 
   @Test
@@ -408,6 +443,36 @@ class ServiceKeeperTest {
 
     assertTrue(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
+  }
+
+  @Test
+  fun `with the app open a stop that comes after the network is back holds nothing up`() {
+    jobKeeper.onAppOpened()
+    val job = startedJob(BUSY)
+    jobKeeper.onNetworkGained()
+    jobKeeper.onStopped(job, lostNetwork = true)
+
+    assertTrue(jobKeeper.onQueue(BUSY))
+    assertEquals(1, jobs.size)
+  }
+
+  @Test
+  fun `with the app open any other stop waits for the system`() {
+    jobKeeper.onAppOpened()
+    val job = startedJob(BUSY)
+    jobKeeper.onNetworkGained()
+    jobKeeper.onStopped(job, lostNetwork = false)
+
+    assertFalse(jobKeeper.onQueue(BUSY))
+  }
+
+  @Test
+  fun `with the app open a stop waits for a network newer than its job`() {
+    jobKeeper.onAppOpened()
+    jobKeeper.onNetworkGained()
+    jobKeeper.onStopped(startedJob(BUSY), lostNetwork = true)
+
+    assertFalse(jobKeeper.onQueue(BUSY))
   }
 
   @Test
