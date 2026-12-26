@@ -498,6 +498,41 @@ describe("music on the audio session", () => {
       expect(getAudioStreamUrl).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["caches its next track", {}, ["c"]],
+      [
+        "caches nothing with the look-ahead off",
+        { audioLookaheadEnabled: false },
+        [],
+      ],
+      ["caches as many as set", { audioLookaheadCount: 2 }, ["c", "d"]],
+    ])(
+      "a queue restored at launch and played %s",
+      async (_name, chosen, cached) => {
+        jest
+          .mocked(getAudioStreamUrl)
+          .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+        const before = started(setup());
+        await before.session.playEntries("music", items("a", "b", "c", "d"), {
+          index: 1,
+        });
+        await before.session.pause();
+        await flush();
+        before.detach();
+
+        const { content, session } = started(setup());
+        expect(session.getSnapshot().index).toBe(1);
+        expect(session.getSnapshot().live).toBe(false);
+        expect(downloadTrack).not.toHaveBeenCalled();
+        store.set(settingsAtom, chosen);
+        await content.play();
+        await flush();
+        expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual(
+          cached,
+        );
+      },
+    );
+
     it("stops caching when the queue goes to a TV while an address is asked", async () => {
       const answers: (() => void)[] = [];
       jest.mocked(getAudioStreamUrl).mockImplementation(
