@@ -1999,6 +1999,12 @@ describe("direct player stop report", () => {
       const announceStart = () =>
         announceState({ isPaused: false, isPlaying: true, isRequested: false });
 
+      const pressOnScreen = () =>
+        act(async () => mockSocketCommands.togglePlay?.());
+
+      const announceLate = (isPaused: boolean) =>
+        announceState({ isPaused, isPlaying: !isPaused, isRequested: false });
+
       const openFile = async () => {
         await announceStart();
         await announcePaused();
@@ -2102,6 +2108,22 @@ describe("direct player stop report", () => {
         ["played", [announcePlaying], null],
         ["played then paused", [announcePlaying, announcePaused], "true"],
         ["left alone", [], "true"],
+        // mpv says the first of the two once the second is asked for.
+        [
+          "played on screen then paused",
+          [pressOnScreen, () => announceLate(false), announcePaused],
+          "true",
+        ],
+        [
+          "played, paused on screen then played",
+          [
+            announcePlaying,
+            pressOnScreen,
+            () => announceLate(true),
+            announcePlaying,
+          ],
+          null,
+        ],
       ])(
         "takes a film %s while the file still opens through a second change",
         async (_what, events, paused) => {

@@ -86,7 +86,9 @@ describe("a source with autoplay off", () => {
       "\n\t}\n",
     );
 
-    expect(android).toContain('"isPaused" to !intendedPlayState');
+    // On Android a pause held until the first load reaches mpv after the
+    // autoplay, which left intendedPlayState at play.
+    expect(android).toContain('"isPaused" to !playsOnAfterRecovery');
     expect(ios).toContain('"isPaused": !engine.intendedPlayState');
   });
 

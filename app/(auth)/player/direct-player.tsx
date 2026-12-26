@@ -1564,10 +1564,11 @@ export default function DirectPlayerPage() {
 
       // A headset or the lock screen can play the film while it opens. Left out:
       // mpv playing until the pause it opens with reaches it, and that pause,
-      // which would undo a play just asked for on screen.
+      // which would undo a play just asked for on screen. One the page already
+      // shows counts, however late: the next one is news then.
       if (
         isPaused !== undefined &&
-        isRequested !== false &&
+        (isRequested !== false || isPaused === pausedRef.current) &&
         isPaused !== opening.paused
       ) {
         opening.paused = isPaused;
