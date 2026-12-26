@@ -39,7 +39,7 @@ export const LogsSettingsPage = () => {
           <LinkRow
             id='logs'
             title={t("home.settings.logs.logs_title")}
-            href='/settings/logs/viewer/page'
+            href='/settings/logs/viewer'
           />
         ),
       }}

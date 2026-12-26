@@ -13,12 +13,30 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `utils/settings/settings-manifest.json` | The manifest, generated, never edited by hand |
 | `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
 | `utils/settings/rowModel.ts`, `hooks/useSettingRow.ts` | One row's state (value, lock, why it is greyed, whether it opens) and its write, for the phone and the TV |
+| `utils/settings/reset.ts`, `hooks/useResetSettings.ts` | What a reset of a page or of everything writes, by path (the app's, the Jellyfin profile's, Seerr's), and its writing |
 | `components/settings/rows/` | The phone's rows, one per kind of control, and a group's header and footer |
 | `components/settings/SettingsPage.tsx` | A phone page drawn from the layout, with the Jellyfin profile writer when one of its rows writes to the profile |
+| `components/settings/ResetSettings.tsx` | The phone's link at the bottom of a page, and "Reset all settings" on the settings home |
+| `components/settings/resetQuestion.ts`, `useResetAll.tsx` | What a reset says it erases, and the reset of everything, for the phone and the TV |
 | `components/settings/sources.ts` | The choices a page builds at run time, for the selects that name a source |
 | `components/settings/VideoAudioPages.tsx` | The pages of Video and audio, and the video player's: what each hands its page |
 | `components/settings/AudiobooksSettingsPage.tsx` | The audiobooks page of Video and audio, with its row that deletes the downloaded books |
 | `components/settings/PersonalizationPages.tsx`, `ConnectionPages.tsx`, `AdvancedPages.tsx` | The other pages, by section: the choices and the pieces each hands its page |
+| `components/settings/SettingsHome.tsx`, `SettingsHero.tsx` | The phone's settings home: the profile, then the pages of the layout by section |
+| `utils/settings/search.ts` | The search: every row a platform shows, by its texts in the app's language, never by a value |
+| `hooks/useSettingsSearch.ts`, `components/settings/foundRows.ts` | The search's text and results, and the rows a page draws under them, for the phone and the TV |
+| `components/settings/SettingsSearch.tsx`, `rows/SearchResult.tsx` | The phone's search field, on the home, and its results: each page draws its own rows found, a row drawn by hand opens its page |
+| `components/settings/AccountPage.tsx` | The account behind the profile; the token is copied, never drawn or logged |
+| `utils/settings/pages.ts` | The groups and rows a page shows on a device, for the phone and the TV |
+| `utils/settings/steps.ts` | The next value of a number and the list of its values |
+| `components/tv/settings/TVSettingsPage.tsx`, `TVSettingsPanel.tsx`, `rows/` | A TV page drawn from the same layout and row model: the rows on the right, what the one under the focus is about on the left |
+| `components/tv/settings/TVSettingsHome.tsx` | The root of the TV's Settings tab: the account, then the pages of the layout by section, what each holds on the left |
+| `components/tv/settings/TVSettingChoicePage.tsx`, `utils/atoms/tvSettingChoice.ts` | The TV's page of a setting's choices, the one in use checked and under the focus |
+| `components/tv/settings/TVSettingsSearchPage.tsx`, `rows/TVSearchResult.tsx` | The TV's search page: the rows found are set from it, a row drawn by hand opens its page |
+| `components/tv/settings/TVResetRows.tsx` | The last row of a TV page, which resets it, and "Reset all settings" on the root |
+| `components/tv/settings/TVConfirmPage.tsx`, `useTVConfirm.ts`, `utils/atoms/tvConfirm.ts` | A question a TV row asks before it acts, on a page of its own |
+| `components/tv/settings/TVVideoAudioPages.tsx` | The TV's pages of Video and audio that hand their page something |
+| `utils/settings/routes.ts` | Where a page opens on the phone: `/settings/<page>`, its layout id; and the TV's routes |
 
 ## Adding a setting
 
@@ -34,7 +52,12 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
    does not say it: an enum, a list or an object. Choices go through `selectOf` and
    `multiselectOf`, which make the compiler ask for every member of the type. A choice of
    a select that needs another setting carries an `enabledWhen` of its own: the menu
-   greys it until then.
+   greys it until then. `searchKey` names words people look for it by that its title and
+   description do not have.
+   A reset brings every displayed setting back to the server's free default, or to the
+   app's; one it must leave to the user (consent) says why in `keptOnReset`.
+   A setting typed by hand (an address, a key) makes the reset of its page ask first:
+   give it its sentence in `components/settings/resetQuestion.ts`.
    A setting with declared choices whose row is drawn by hand names its piece in
    `drawnBy`.
 3. **The row.** Place the key in a group of `SETTINGS_LAYOUT`, once.
@@ -44,10 +67,13 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 5. **The manifest.** Run `bun run settings:manifest` and commit the JSON with the change.
 6. **The plugin.** See the order below.
 
-A phone page drawn by `SettingsPage` shows the row as soon as the layout places it; so
-far that is every page but Notifications, which keeps the plugin's own screen. Until
-every screen is drawn that way, a setting on another page also needs its row on the
-settings screens of the platforms it shows on, the TV's included.
+A page drawn by `SettingsPage` on the phone, or by `TVSettingsPage` on the TV, shows the
+row as soon as the layout places it. That is every page but the phone's Notifications,
+which keeps the plugin's own screen. A row without a setting is drawn by a component its
+page hands over in `pieces`; a TV page that misses one throws. Two more things stop a TV
+page: a row with a `custom` control, which has no drawing there yet, so its `platforms`
+give a reason for `tvos` and `androidtv`; and a choice that names a new `source` its page
+does not hand over in `sources`.
 
 ## What fails when a step is missing
 
@@ -119,9 +145,8 @@ and the plugin PR first.
 Until the plugin's generator reads this manifest, it still reads the app's TypeScript:
 `type Settings`, `defaultValues`, `normalizePluginValue` and `isFiniteNumber` in
 `utils/atoms/settings.ts`, `LEGACY_SEERR_SETTINGS` and `readIntegrationBlocks` in
-`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the two screens that
-offer it (`components/settings/AppLanguageSelector.tsx`,
-`app/(auth)/(tabs)/(more)/settings.tv.tsx`), the label keys of
+`utils/atoms/settingsOverrides.ts`, `APP_LANGUAGES` in `i18n.ts` and the screen that
+offers it (`components/settings/AppLanguageSelector.tsx`), the label keys of
 `components/home/HomeHeroCarousel.tsx` and of
 `components/settings/CastReceiverSettings.tsx`, and
 `packages/expo-screen-orientation.ts` with its `.tv.ts`. Do not move them, and do not reword an `en.json` label that names one of

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
-import IntegrationsPage from "@/app/(auth)/(tabs)/(more)/settings/integrations/page";
+import IntegrationsPage from "@/app/(auth)/(tabs)/(more)/settings/integrations/index";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 

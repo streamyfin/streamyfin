@@ -45,3 +45,10 @@ export const SERVER_INFO_STALE_TIME_MS = 12 * 60 * 60 * 1000;
  * went away would otherwise leave open.
  */
 export const SIGN_OUT_SESSION_END_TIMEOUT_MS = 15_000;
+
+/**
+ * How long a change of the user's profile waits for a read of that profile
+ * before it goes out over the one already known. Past it, a server that never
+ * answers would hold the change back for good.
+ */
+export const PROFILE_READ_WAIT_MS = 5_000;

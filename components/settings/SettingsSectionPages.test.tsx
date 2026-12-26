@@ -22,6 +22,15 @@ import { initReactI18next } from "react-i18next";
 import { Text } from "react-native";
 import "@/augmentations/number";
 import { toast } from "sonner-native";
+import {
+  DOWNLOAD_RECORD_KEY_PREFIX,
+  DOWNLOAD_REQUEST_KEY_PREFIX,
+  DOWNLOAD_STORE_INDEX_KEY,
+  DOWNLOAD_STORE_KEY_PREFIX,
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+  LEGACY_DOWNLOADS_KEY,
+} from "@/constants/Downloads";
 import { APP_LANGUAGES } from "@/i18n";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -130,7 +139,7 @@ const connections =
 const advanced = require("./AdvancedPages") as typeof import("./AdvancedPages");
 
 const { default: IntegrationsRoute } =
-  require("@/app/(auth)/(tabs)/(more)/settings/integrations/page") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/page");
+  require("@/app/(auth)/(tabs)/(more)/settings/integrations/index") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/index");
 const { default: WatchlistsPage } =
   require("@/app/(auth)/(tabs)/(more)/watchlists/index") as typeof import("@/app/(auth)/(tabs)/(more)/watchlists/index");
 
@@ -451,7 +460,14 @@ describe("clearing a phone's cache", () => {
     ["the session", "token"],
     ["the account", "user"],
     ["the other accounts", "previousServers"],
-    ["the downloads", "downloads.v2.json"],
+    ["the downloads of an older version", LEGACY_DOWNLOADS_KEY],
+    ["the pending downloads", "downloads.pending.v1.json"],
+    ["the list of downloads", DOWNLOAD_STORE_INDEX_KEY],
+    ["the mark of the carried downloads", DOWNLOAD_VIDEO_CARRIED_KEY],
+    ["the downloads settled before", DOWNLOAD_VIDEO_SETTLED_KEY],
+    ["a finished download", `${DOWNLOAD_RECORD_KEY_PREFIX}item.source`],
+    ["a requested download", `${DOWNLOAD_REQUEST_KEY_PREFIX}movie:item`],
+    ["a download key added later", `${DOWNLOAD_STORE_KEY_PREFIX}added later`],
     ["what the app shows offline", "REACT_QUERY_OFFLINE_CACHE"],
     ["the music queue", "music_player_queue"],
     ["an integration's headers", "custom_headers_config_seerr"],
@@ -533,7 +549,7 @@ describe("the logs page", () => {
 
     await fireEvent.press(screen.getByTestId("setting-logs"));
 
-    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer/page");
+    expect(appRouter.push).toHaveBeenCalledWith("/settings/logs/viewer");
   });
 });
 
@@ -603,7 +619,7 @@ describe("the integrations page", () => {
     "plugins/kefinTweaks/page.tsx",
   ])("takes the place of the Plugins screen %s", (screenFile) => {
     expect(existsSync(join(SETTINGS_SCREENS, screenFile))).toBe(false);
-    expect(existsSync(join(SETTINGS_SCREENS, "integrations/page.tsx"))).toBe(
+    expect(existsSync(join(SETTINGS_SCREENS, "integrations/index.tsx"))).toBe(
       true,
     );
   });
@@ -637,7 +653,7 @@ describe("the integrations page", () => {
       await render(<WatchlistsPage />, { wrapper: QueryWrapper });
       await fireEvent.press(screen.getByText(en.watchlists.go_to_settings));
       const [{ pathname, params }] = appRouter.push.mock.calls[0];
-      expect(pathname).toBe("/settings/integrations/page");
+      expect(pathname).toBe("/settings/integrations");
 
       await openRoute(params);
 
@@ -885,6 +901,24 @@ describe("the integrations page", () => {
     ).toBeTruthy();
   });
 
+  it.each([undefined, "https://other.example.com"])(
+    "forgets that answer once a reset brings back %p",
+    async (served) => {
+      store.set(pluginSettingsAtom, {
+        streamyStatsServerUrl: { locked: false, value: served },
+      } as never);
+      await renderPage("integrations");
+      await typeInto("streamyStatsServerUrl", "stats.example.com");
+      const answer = i18n.t("server_url.resolved", { url: STATS });
+      await screen.findByText(answer);
+
+      await fireEvent.press(screen.getByTestId("settings-reset-page"));
+
+      expect(stored().streamyStatsServerUrl).toBe(served ?? "");
+      expect(screen.queryByText(answer)).toBeNull();
+    },
+  );
+
   describe("while an address is being resolved", () => {
     const KEY = "streamyStatsServerUrl";
     const OLD = "https://old.example.com";
@@ -913,6 +947,7 @@ describe("the integrations page", () => {
     afterEach(async () => {
       // No probe may outlive its test: each holds a timer.
       await answer("");
+      jest.useRealTimers();
       mockProbe.mockImplementation(async (url) => ({
         status: url.startsWith("https://") ? "ok" : "unreachable",
       }));
@@ -931,17 +966,20 @@ describe("the integrations page", () => {
 
     // The Search tab stays mounted under the settings, and its queries do not
     // name the address: asked again too early, they read the old one for good.
-    it("keeps the address when the page is left before the answer, and asks again with it", async () => {
+    const SearchTab = () => {
       const { useSettings } =
         require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-      const SearchTab = () => {
-        const { settings } = useSettings();
-        const { data } = useQuery({
-          queryKey: ["search", "movies"],
-          queryFn: async () => `asked ${settings[KEY]}`,
-        });
-        return <Text>{data}</Text>;
-      };
+      const { settings } = useSettings();
+      const { data } = useQuery({
+        queryKey: ["search", "movies"],
+        queryFn: async () => `asked ${settings[KEY] || "Jellyfin"}`,
+      });
+      return <Text>{data}</Text>;
+    };
+    // The clock is held: the readers are asked again a moment after the write,
+    // which a slow machine could reach before act has rendered it.
+    const renderOverSearch = async () => {
+      jest.useFakeTimers();
       const Page = connections.IntegrationsSettingsPage;
       await render(
         <>
@@ -951,6 +989,10 @@ describe("the integrations page", () => {
         { wrapper: QueryWrapper },
       );
       await screen.findByText(`asked ${OLD}`);
+    };
+
+    it("keeps the address when the page is left before the answer, and asks again with it", async () => {
+      await renderOverSearch();
       await typeInto(KEY, "stats.example.com");
       await screen.rerender(<SearchTab />);
 
@@ -958,6 +1000,16 @@ describe("the integrations page", () => {
 
       expect(stored()[KEY]).toBe(STATS);
       expect(await screen.findByText(`asked ${STATS}`)).toBeTruthy();
+    });
+
+    // The cross of the settings' search takes the row away before its field is left.
+    it("asks again without the address when its row goes with the field emptied", async () => {
+      await renderOverSearch();
+      await fireEvent.changeText(field(), "");
+      await screen.rerender(<SearchTab />);
+
+      expect(stored()[KEY]).toBe("");
+      expect(await screen.findByText("asked Jellyfin")).toBeTruthy();
     });
 
     it("leaves Streamystats off when it is turned off meanwhile", async () => {
@@ -974,6 +1026,39 @@ describe("the integrations page", () => {
         screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
       ).toBeNull();
     });
+
+    // Pressed after the address was typed, the reset is what the user wants last.
+    it.each([
+      ["", ""],
+      ["the server's", OLD],
+    ])(
+      "drops it at a reset that leaves the address as it was: %s",
+      async (_what, address) => {
+        store.set(pluginSettingsAtom, {
+          [KEY]: { locked: false, value: address },
+        } as never);
+        storeSettings({
+          [KEY]: address,
+          marlinServerUrl: "https://m.example.com",
+        });
+        await renderPage("integrations");
+        await typeInto(KEY, "stats.example.com");
+
+        await fireEvent.press(screen.getByTestId("settings-reset-page"));
+        expect(field().props.value).toBe(address);
+        await answer("stats.example.com");
+
+        expect(stored()).toMatchObject({ [KEY]: address, marlinServerUrl: "" });
+        expect(field().props.value).toBe(address);
+        expect(
+          screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
+        ).toBeNull();
+
+        await typeInto(KEY, "stats.example.com");
+        await answer("stats.example.com");
+        expect(stored()[KEY]).toBe(STATS);
+      },
+    );
 
     it("leaves Streamystats off when it is turned off, then the page left", async () => {
       await renderPage("integrations");

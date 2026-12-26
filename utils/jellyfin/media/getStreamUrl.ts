@@ -66,6 +66,7 @@ const negotiatePlaybackInfo = async (
   item: BaseItemDto,
   itemId: string,
   playbackInfoDto: PlaybackInfoRequest,
+  signal?: AbortSignal,
 ) => {
   const mediaInfoApi = getMediaInfoApi(api);
   const request = async (
@@ -74,7 +75,7 @@ const negotiatePlaybackInfo = async (
   ) => {
     const res = await mediaInfoApi.getPostedPlaybackInfo(
       { itemId, playbackInfoDto: dto },
-      options,
+      { ...options, signal },
     );
     if (res.status !== 200) {
       console.error("Error getting playback info:", res.status, res.statusText);
@@ -504,16 +505,7 @@ export const getStreamUrl = async ({
   };
 };
 
-export const getDownloadStreamUrl = async ({
-  api,
-  item,
-  userId,
-  maxStreamingBitrate,
-  audioStreamIndex = 0,
-  subtitleStreamIndex = undefined,
-  mediaSourceId,
-  audioMode = "auto",
-}: {
+export type DownloadRequestParams = {
   api: Api | null | undefined;
   item: BaseItemDto | null | undefined;
   userId: string | null | undefined;
@@ -522,10 +514,32 @@ export const getDownloadStreamUrl = async ({
   subtitleStreamIndex?: number;
   mediaSourceId?: string | null;
   audioMode?: AudioTranscodeModeType;
-}): Promise<{
-  url: string | null;
+  /** Off for the sheet's check, as for {@link getStreamUrl}. */
+  autoOpenLiveStream?: boolean;
+};
+
+/**
+ * The PlaybackInfo request a download is made from. The download and the
+ * sheet's direct-or-transcode check both send it, so the check can never
+ * answer for a request the download would not make. The check only leaves the
+ * source unopened, which changes nothing in the answer.
+ */
+export const requestDownloadPlaybackInfo = async (
+  {
+    api,
+    item,
+    userId,
+    maxStreamingBitrate,
+    audioStreamIndex = 0,
+    subtitleStreamIndex = undefined,
+    mediaSourceId,
+    audioMode = "auto",
+    autoOpenLiveStream = true,
+  }: DownloadRequestParams,
+  signal?: AbortSignal,
+): Promise<{
   sessionId: string | null;
-  mediaSource: MediaSourceInfo | undefined;
+  mediaSource: MediaSourceInfo;
 } | null> => {
   if (!api || !userId || !item?.Id) {
     console.warn("Missing required parameters for getStreamUrl");
@@ -538,7 +552,7 @@ export const getDownloadStreamUrl = async ({
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: 0,
     isPlayback: true,
-    AutoOpenLiveStream: true,
+    AutoOpenLiveStream: autoOpenLiveStream,
     MaxStreamingBitrate: maxStreamingBitrate,
     AudioStreamIndex: audioStreamIndex,
     MediaSourceId: mediaSourceId,
@@ -548,14 +562,26 @@ export const getDownloadStreamUrl = async ({
     item,
     item.Id,
     playbackInfoDto,
+    signal,
   );
 
-  const sessionId = playbackInfo.PlaySessionId || null;
   const mediaSource = playbackInfo.MediaSources?.[0];
   if (!mediaSource) {
     console.warn("No media source offered for download");
     return null;
   }
 
-  return getDownloadUrl(api, mediaSource, sessionId);
+  return { sessionId: playbackInfo.PlaySessionId || null, mediaSource };
+};
+
+export const getDownloadStreamUrl = async (
+  params: DownloadRequestParams,
+): Promise<{
+  url: string | null;
+  sessionId: string | null;
+  mediaSource: MediaSourceInfo | undefined;
+} | null> => {
+  const info = await requestDownloadPlaybackInfo(params);
+  if (!info || !params.api) return null;
+  return getDownloadUrl(params.api, info.mediaSource, info.sessionId);
 };

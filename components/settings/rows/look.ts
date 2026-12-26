@@ -14,6 +14,8 @@ export interface RowLook {
   readonly dimmed: boolean;
   /** No menu, picker or keyboard opens without it. */
   readonly canOpen: boolean;
+  /** The user set it: a reset brings it back. The TV's row draws its dot from it. */
+  readonly changed?: boolean;
 }
 
 /** What a screen reader says after the title: why it is greyed, or what it does. */

@@ -23,12 +23,32 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+const openedListeners = new Set<() => void>();
+
+/**
+ * Calls the listener each time a video player enters, so the audio session
+ * stops what it plays: one mpv at a time, and no music under a video (#1727).
+ */
+export const onVideoSessionOpened = (listener: () => void): (() => void) => {
+  openedListeners.add(listener);
+  return () => {
+    openedListeners.delete(listener);
+  };
+};
+
 /**
  * Marks a video player as on screen until the returned function is called.
  * Calling it more than once is harmless.
  */
 export const enterVideoSession = (): (() => void) => {
   countSessions(1);
+  for (const listener of [...openedListeners]) {
+    try {
+      listener();
+    } catch {
+      // A listener's failure is its own; the video still opens.
+    }
+  }
   let left = false;
   return () => {
     if (left) return;

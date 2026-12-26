@@ -1,5 +1,5 @@
-import type { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { renderHook } from "@testing-library/react-native";
+import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { useSheetOpenState } from "./useSheetOpenState";
 
 const makeSheet = () => {

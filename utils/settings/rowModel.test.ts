@@ -259,6 +259,21 @@ describe("a row that depends on another setting", () => {
       { autoPlayNextEpisode: true },
       reason("autoplay_off"),
     ],
+    ...(
+      [
+        "enableHorizontalSwipeSkip",
+        "enableLeftSideBrightnessSwipe",
+        "enableRightSideVolumeSwipe",
+        "enableHoldToSpeed",
+        "enablePinchToZoom",
+        "enableDoubleTapToSeek",
+      ] as const
+    ).map((key): [SettingKey, Scene["stored"], Scene["stored"], string] => [
+      key,
+      { enablePlayerGestures: false },
+      { enablePlayerGestures: true },
+      reason("player_gestures_off"),
+    ]),
     [
       "holdToSpeedRate",
       { enableHoldToSpeed: false },
@@ -331,6 +346,21 @@ describe("a row that depends on another setting", () => {
     },
   );
 
+  it.each([true, false])(
+    "greys the hold speed for the gestures switch, with hold to speed at %s",
+    (enableHoldToSpeed) => {
+      const row = rowOf("holdToSpeedRate", {
+        stored: { enablePlayerGestures: false, enableHoldToSpeed },
+      });
+
+      expect(row).toMatchObject({
+        disabled: true,
+        canOpen: false,
+        disabledReason: reason("player_gestures_off"),
+      });
+    },
+  );
+
   // The registry holds the condition, the model the sentence: a condition
   // added without its sentence would grey a row with no word of why.
   it.each(
@@ -353,6 +383,41 @@ describe("a row that depends on another setting", () => {
     expect(row.disabledReason).toBe(DISABLED_BY_ADMIN);
   });
 
+  // The TV's classic player reads neither: it always plays the next episode.
+  describe.each<SettingKey>(["autoPlayNextEpisode", "stillWatchingPreset"])(
+    "%s",
+    (key) => {
+      it.each<[PlatformFamily, "native" | "classic", boolean]>([
+        ["androidtv", "classic", true],
+        ["androidtv", "native", false],
+        ["tvos", "classic", true],
+        ["tvos", "native", false],
+        ["ios", "classic", false],
+        ["android", "classic", false],
+      ])("on %s with the %s player, waits: %s", (platform, player, waits) => {
+        const row = rowOf(key, { platform, player });
+        expect(row).toMatchObject({
+          visible: true,
+          disabled: waits,
+          canOpen: !waits,
+        });
+        expect(row.disabledReason && textOf(row.disabledReason)).toBe(
+          waits ? "Only works with the native player." : null,
+        );
+      });
+    },
+  );
+
+  it("still waits on auto-play with the TV's native player", () => {
+    const row = rowOf("stillWatchingPreset", {
+      platform: "tvos",
+      stored: { autoPlayNextEpisode: false },
+    });
+    expect(row.disabledReason).toBe(
+      "home.settings.disabled_reasons.autoplay_off",
+    );
+  });
+
   it.each([
     [true, true],
     [false, false],
@@ -373,6 +438,7 @@ describe("the player section", () => {
     "mpvVoDriver",
     // ExoPlayer follows the alignment the subtitle file sets.
     "subtitleAlignX",
+    "subtitleBackgroundPadding",
   ])("hides %s while ExoPlayer decodes", (key) => {
     expect(rowOf(key, { platform: "androidtv", engine: "mpv" }).visible).toBe(
       true,
@@ -410,6 +476,19 @@ describe("the player section", () => {
     expect(row.disabledReason).toBe(
       greyed ? "home.settings.disabled_reasons.needs_tvos_26" : null,
     );
+  });
+
+  it("names the native Apple TV player without calling it experimental", () => {
+    const { titleKey } = rowOf("nativeVideoPlayerTV", { platform: "tvos" });
+    expect(textOf(titleKey)).toBe("Native player");
+  });
+
+  it.each<["mpv" | "exoplayer", string]>([
+    ["mpv", "home.settings.video_player.mpv_note"],
+    ["exoplayer", "home.settings.video_player.exoplayer_note"],
+  ])("says of the Android TV engine what %s does not do", (engine, note) => {
+    const at = { platform: "androidtv", engine } as const;
+    expect(rowOf("videoPlayer", at).descriptionKey).toBe(note);
   });
 
   it.each([
@@ -642,6 +721,22 @@ describe("the remote playback quality", () => {
       locked: false,
       changed: true,
     });
+  });
+
+  // Auto is what a Chromecast plays at with nothing stored.
+  it.each([
+    ["Auto picked for Chromecast", { byKind: { cast: "Auto" } }, false],
+    [
+      "Auto picked for one receiver, which no longer follows Chromecast",
+      { byTarget: { tv: "Auto" } },
+      true,
+    ],
+  ])("tells whether %s is a change", (_label, own, changed) => {
+    const row = rowOf("remotePlaybackQuality", {
+      stored: { remotePlaybackQuality: { ...NO_REMOTE_QUALITY, ...own } },
+    });
+
+    expect(row.changed).toBe(changed);
   });
 });
 

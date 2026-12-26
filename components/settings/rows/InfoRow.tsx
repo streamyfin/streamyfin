@@ -6,10 +6,13 @@ export const InfoRow = ({
   id,
   title,
   value,
+  spokenValue = value,
 }: {
   readonly id: string;
   readonly title: string;
   readonly value: string;
+  /** What a screen reader says for the value, when it is not its text: a mask. */
+  readonly spokenValue?: string;
 }) => (
   <RowFrame
     testID={`setting-row-${id}`}
@@ -17,7 +20,7 @@ export const InfoRow = ({
     dimmed={false}
     accessible
     accessibilityLabel={title}
-    accessibilityValue={{ text: value }}
+    accessibilityValue={{ text: spokenValue }}
     accessory={<RowText style={styles.value}>{value}</RowText>}
   />
 );

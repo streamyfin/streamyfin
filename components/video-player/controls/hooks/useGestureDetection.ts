@@ -57,6 +57,12 @@ export const useGestureDetection = ({
   // Clear any pending timer on unmount
   useEffect(() => cancelLongPressTimer, [cancelLongPressTimer]);
 
+  // The timer holds the start of the render that armed it: once the long
+  // press is unwired (its setting turned off), a waiting press must not fire
+  useEffect(() => {
+    if (!onLongPressStart) cancelLongPressTimer();
+  }, [onLongPressStart, cancelLongPressTimer]);
+
   const handleTouchStart = useCallback(
     (event: GestureResponderEvent) => {
       // A held long press owns the gesture, so ignore extra touches

@@ -965,6 +965,33 @@ describe("every workflow", () => {
   });
 });
 
+describe("retry-runner-acquisition.yml", () => {
+  const namesIn = (list: string | undefined): string[] =>
+    JSON.parse(list ?? "[]");
+  const followed = namesIn(
+    withoutComments(readWorkflow("retry-runner-acquisition.yml")).match(
+      /^ {4}workflows: (\[.+\])$/m,
+    )?.[1],
+  );
+
+  // A name no workflow answers to never fires: no error, no run.
+  test("follows workflows that exist", () => {
+    const names = workflowFiles.map(
+      (file) => readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1],
+    );
+    expect(followed).not.toEqual([]);
+    expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // A workflow missing there pings Discord for a run that is being retried.
+  test("follows the workflows notification.yml holds its ping for", () => {
+    const held = readWorkflow("notification.yml").match(
+      /RETRIED_WORKFLOW: \$\{\{ contains\(fromJSON\('(\[.+\])'\)/,
+    )?.[1];
+    expect(namesIn(held)).toEqual(followed);
+  });
+});
+
 describe("conflict.yml", () => {
   /**
    * Whether a push to a pull request into develop starts the workflow. A
