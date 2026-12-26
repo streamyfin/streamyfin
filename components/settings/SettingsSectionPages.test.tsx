@@ -956,7 +956,7 @@ describe("the integrations page", () => {
       await sendThem();
       await waitFor(() => expect(asked).toHaveBeenCalled());
       expect(asked.mock.calls).toEqual([[{ "X-Gate": "s3cret" }]]);
-      expect(screen.queryByText(/moved\.example\.com/)).toBeNull();
+      expect(screen.queryByText(MOVED, { exact: false })).toBeNull();
       expect(
         screen.getByText(TEXTS.reset_seerr_config_button),
       ).toBeOnTheScreen();
