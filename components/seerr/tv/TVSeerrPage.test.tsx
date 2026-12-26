@@ -435,6 +435,28 @@ describe("TVSeerrPage pending request", () => {
     ["an approval", "seerr.approve", "approveRequest"],
     ["a decline", "seerr.decline", "declineRequest"],
   ] as const)(
+    "sends %s once, however often it is pressed during the reload",
+    async (_what, button, route) => {
+      mockSeerrApi[route].mockReset().mockResolvedValue({});
+      await renderPage(createStore());
+      await flush();
+
+      mockSeerrApi.tvDetails.mockReturnValue(new Promise(() => {}));
+      await fireEvent.press(screen.getByText(button));
+      await flush();
+      expect(mockSeasons.mock.lastCall?.[0].reloading).toBe(true);
+      expect(mockSeerrApi[route]).toHaveBeenCalledTimes(1);
+
+      await fireEvent.press(screen.getByText(button));
+      await flush();
+      expect(mockSeerrApi[route]).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each([
+    ["an approval", "seerr.approve", "approveRequest"],
+    ["a decline", "seerr.decline", "declineRequest"],
+  ] as const)(
     "says nothing of %s that was cut",
     async (_what, button, route) => {
       mockSeerrApi[route].mockRejectedValue(new CanceledError());
