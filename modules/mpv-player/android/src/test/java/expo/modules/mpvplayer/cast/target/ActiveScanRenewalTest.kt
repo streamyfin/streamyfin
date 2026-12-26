@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 // 1.8). Renewed that way, the scan stopped at 30 s all the same: a list left open 100 s had stale routes, and the TV
 // tapped there was dropped at once, its session ended 50 ms after it started (bench, 03/12).
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [23])
+@Config(sdk = [24])
 class ActiveScanRenewalTest {
     /** The unit tests run without the libraries' resources: MediaRouter names its phone route as it starts. */
     private class App(base: Context) : ContextWrapper(base) {
