@@ -41,8 +41,10 @@ import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSeerrIssueTarget } from "@/hooks/useSeerrIssueTarget";
 import { useSeerrSeriesRequest } from "@/hooks/useSeerrSeriesRequest";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
+import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
@@ -99,6 +101,8 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   const { getDownloadedItems, refreshKey } = useDownload();
   const { showSeasonModal } = useTVSeriesSeasonModal();
   const { showItemActions } = useTVItemActionModal();
+  const { showIssueModal } = useTVIssueModal();
+  const { target: issueTarget } = useSeerrIssueTarget(item);
   const { startShuffle } = useShuffleQueue();
   const requestMore = useSeerrSeriesRequest(item);
   const { showOptions } = useTVOptionModal();
@@ -228,6 +232,20 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     );
     return season?.IndexNumber ?? null;
   }, [isOffline, seasons, selectedSeasonIndex]);
+
+  // The season an issue report carries: only a numbered season that is in the
+  // loaded list. While the list is loading, after a failed/empty query, or for
+  // an unnumbered season (e.g. a remembered "Season Unknown"), the selection
+  // falls back to a default or a name and must not be sent as a season. Season
+  // 0 (specials) is valid and kept.
+  const reportSeasonNumber = useMemo(() => {
+    if (seasonsQuery.isLoading || typeof selectedSeasonIndex !== "number") {
+      return undefined;
+    }
+    return seasons.some((season) => season.IndexNumber === selectedSeasonIndex)
+      ? selectedSeasonIndex
+      : undefined;
+  }, [seasonsQuery.isLoading, seasons, selectedSeasonIndex]);
 
   // Fetch episodes for selected season
   const episodesQuery = useQuery({
@@ -591,6 +609,41 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     }}
                   >
                     {t("seerr.request_more")}
+                  </Text>
+                </TVButton>
+              )}
+
+              {issueTarget && (
+                <TVButton
+                  variant='warning'
+                  disabled={isSeasonModalVisible}
+                  onPress={() =>
+                    showIssueModal({
+                      title: issueTarget.title,
+                      mediaId: issueTarget.mediaId,
+                      // Only a season resolved to a numbered entry in the
+                      // loaded list: never the unresolved default (loading or
+                      // failed query) or an unnumbered season's name.
+                      seasonNumber: reportSeasonNumber,
+                    })
+                  }
+                >
+                  <Ionicons
+                    name='warning-outline'
+                    size={scaleSize(28)}
+                    color='#FFFFFF'
+                    style={{ marginRight: scaleSize(10) }}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: typography.callout,
+                      fontWeight: "bold",
+                      color: "#FFFFFF",
+                      maxWidth: ACTION_LABEL_MAX_WIDTH,
+                    }}
+                  >
+                    {t("seerr.report_issue_button")}
                   </Text>
                 </TVButton>
               )}

@@ -607,12 +607,24 @@ export class SeerrApi {
     );
   }
 
-  async submitIssue(mediaId: number, issueType: IssueType, message: string) {
+  async submitIssue(
+    mediaId: number,
+    issueType: IssueType,
+    message: string,
+    problemSeason?: number,
+    problemEpisode?: number,
+  ) {
     return this.axios
       ?.post<Issue>(Endpoints.API_V1 + Endpoints.ISSUE, {
         mediaId,
         issueType,
         message,
+        ...(problemSeason !== undefined && { problemSeason }),
+        ...(problemEpisode !== undefined && { problemEpisode }),
+        // API-key issues are filed as the key's owner; carry the linked user
+        // so the report is attributed to them, as request() does.
+        ...(this.apiKey &&
+          this.actAsUserId != null && { userId: this.actAsUserId }),
       })
       .then((response) => {
         const issue = response.data;

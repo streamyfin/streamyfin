@@ -46,6 +46,7 @@ export default function TVIssueModal() {
   const [issueType, setIssueType] = useState<IssueType>();
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [submitError, setSubmitError] = useState<string>();
   const submission = useRef(createSubmission()).current;
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
@@ -89,20 +90,45 @@ export default function TVIssueModal() {
 
   const submit = useCallback(async () => {
     if (!modalState || issueType === undefined || !message.trim()) return;
+    const currentServerUrl = seerrApi?.axios?.defaults?.baseURL;
+    if (
+      !seerrApi ||
+      !currentServerUrl ||
+      modalState.seerrServerUrl !== currentServerUrl
+    ) {
+      // The title's media id only means something on the server that resolved
+      // it. Keep the draft open for review instead of filing it elsewhere.
+      writeErrorLog(
+        "Seerr server changed while the report draft was open",
+        `${modalState.seerrServerUrl} -> ${currentServerUrl}`,
+      );
+      setSubmitError(t("seerr.submit_error"));
+      return;
+    }
     // A second press in the same batch, before `sending` disables the
     // button, would file the issue twice.
     if (!submission.start()) return;
     setSending(true);
+    setSubmitError(undefined);
     try {
       // submitIssue says "Issue submitted!" itself.
-      await seerrApi?.submitIssue(modalState.mediaId, issueType, message);
+      await seerrApi?.submitIssue(
+        modalState.mediaId,
+        issueType,
+        message,
+        modalState.seasonNumber,
+        modalState.episodeNumber,
+      );
       if (submission.finish()) close();
     } catch (error) {
       // The response interceptor already reports the failure with its route.
       writeErrorLog("Seerr submitIssue failed", String(error));
-      if (submission.finish()) setSending(false);
+      if (submission.finish()) {
+        setSending(false);
+        setSubmitError(t("seerr.submit_error"));
+      }
     }
-  }, [modalState, issueType, message, seerrApi, close, submission]);
+  }, [modalState, issueType, message, seerrApi, close, submission, t]);
 
   if (!modalState) return null;
 
@@ -152,7 +178,10 @@ export default function TVIssueModal() {
                   label={IssueTypeName[type]}
                   selected={issueType === type}
                   hasTVPreferredFocus={index === 0}
-                  onPress={() => setIssueType(type)}
+                  onPress={() => {
+                    setIssueType(type);
+                    setSubmitError(undefined);
+                  }}
                   width={scaleSize(220)}
                   height={scaleSize(75)}
                 />
@@ -163,9 +192,23 @@ export default function TVIssueModal() {
                 label={t("seerr.whats_wrong")}
                 placeholder={t("seerr.issue_details")}
                 value={message}
-                onChangeText={setMessage}
+                onChangeText={(value) => {
+                  setMessage(value);
+                  setSubmitError(undefined);
+                }}
               />
             </View>
+            {submitError && (
+              <Text
+                style={{
+                  fontSize: typography.callout,
+                  color: "#f87171",
+                  marginTop: scaleSize(12),
+                }}
+              >
+                {submitError}
+              </Text>
+            )}
             <View style={styles.actions}>
               <TVButton onPress={close} variant='secondary'>
                 <Text style={{ fontSize: typography.callout, color: "white" }}>

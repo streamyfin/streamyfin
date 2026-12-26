@@ -29,14 +29,14 @@ const TOUCHED_KINDS = [
 export const touchedByRequest =
   (title?: { mediaType: string; mediaId: number }) =>
   (queryKey: readonly unknown[]): boolean => {
-    const [scope, kind, mediaType, id] = queryKey;
+    const [scope, kind, ...rest] = queryKey;
     if (scope === "search") return kind === "seerr";
     if (scope !== "seerr") return false;
     if (TOUCHED_KINDS.includes(kind as string)) return true;
-    return (
-      kind === "detail" &&
-      title !== undefined &&
-      mediaType === title.mediaType &&
-      id === title.mediaId
-    );
+    if (kind !== "detail" || title === undefined) return false;
+    // The issue-target detail query keys on the Seerr server before the media
+    // type: ["seerr", "detail", baseURL, mediaType, id]. Other detail queries
+    // are ["seerr", "detail", mediaType, id].
+    const [mediaType, id] = rest.length >= 3 ? [rest[1], rest[2]] : rest;
+    return mediaType === title.mediaType && id === title.mediaId;
   };
