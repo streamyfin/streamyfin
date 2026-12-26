@@ -4,7 +4,6 @@ import type {
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -19,7 +18,6 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useAtom } from "jotai";
 import React, {
-  type RefObject,
   useCallback,
   useEffect,
   useMemo,
@@ -27,12 +25,7 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  FlatList,
-  type FlatListProps,
-  Platform,
-  View,
-} from "react-native";
+import { FlatList, Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -40,6 +33,7 @@ import {
   HeaderButtonGroup,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRatingsFilterButton";
@@ -135,28 +129,6 @@ const OUTGOING_LIST_OPACITY = 0.4;
  * brings it as its own padding; a tab without one has to leave it itself.
  */
 const LIST_HEADER_GAP = 16;
-
-/**
- * The phone's row of filter chips. It sits in the header of a list that a pick
- * starts over, so the page holds its scroll offset and each new row opens
- * there. Read once per mount: a later value would scroll the row by itself.
- */
-const FilterChips = <T,>({
-  offsetRef,
-  ...props
-}: FlatListProps<T> & { offsetRef: RefObject<number> }) => {
-  const [contentOffset] = useState(() => ({ x: offsetRef.current, y: 0 }));
-  return (
-    <FlatList
-      horizontal
-      contentOffset={contentOffset}
-      onScroll={({ nativeEvent }) => {
-        offsetRef.current = nativeEvent.contentOffset.x;
-      }}
-      {...props}
-    />
-  );
-};
 
 const LibraryPage = () => {
   const searchParams = useLocalSearchParams() as {
@@ -578,12 +550,7 @@ const LibraryPage = () => {
 
   // Identifies the result set on screen. A change of tab, filters or sort,
   // reset included, has to show its results from the top instead of staying
-  // deep in the previous set, so the list is keyed by it and starts over.
-  //
-  // Scrolling the existing list to the top does not work on iOS: the header is
-  // transparent and the system insets the list under it, React Native clamps
-  // a scroll to offset 0, which is behind the header, and a list that has just
-  // mounted has no inset yet to aim at.
+  // deep in the previous set: ResultsFlashList scrolls there when it changes.
   const filterSignature = [
     activeTab,
     ...filterKey.map((values) => values.join(",")),
@@ -599,8 +566,8 @@ const LibraryPage = () => {
     activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
   // `serial` tells one jump from the next, the same letter again included:
-  // that is the way back to the first of its titles, so every jump starts the
-  // list over the way a filter change does, through its key.
+  // that is the way back to the first of its titles, so every jump shows the
+  // list from its top the way a filter change does.
   const [jump, setJump] = useState<{
     letter: string;
     scope: string;
@@ -716,13 +683,6 @@ const LibraryPage = () => {
   const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
     pagination;
 
-  // The jump whose titles the phone list holds: the one being left, until the
-  // new ones land. A list that started over any sooner would do so on the old
-  // titles, and then keep the first of them in place as they are replaced:
-  // back from G to C it opened at the G titles.
-  const shownJump = useRef(0);
-  if (!isPlaceholderData) shownJump.current = jump?.serial ?? 0;
-
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
   // being left is dimmed until then. A tab loading for the first time is not:
@@ -809,12 +769,11 @@ const LibraryPage = () => {
       t,
     ],
   );
-  const filterBarOffset = useRef(0);
   // Called, never used as a component, which would remount the row on every
   // render.
   const renderFilterBar = () => (
-    <FilterChips
-      offsetRef={filterBarOffset}
+    <FlatList
+      horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{
         display: "flex",
@@ -1072,9 +1031,10 @@ const LibraryPage = () => {
     );
   }
 
-  // Keep tabs mounted while their new list loads. Without its own filters
-  // the query has not started, which is not an empty library.
-  if (isLibraryLoading || !ownFilters || (isLoading && !hasTabs))
+  // Not while a list loads: the filter bar and the tabs stay mounted above the
+  // list's own loader. Without its own filters the query has not started,
+  // which is not an empty library.
+  if (isLibraryLoading || !ownFilters)
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -1083,8 +1043,11 @@ const LibraryPage = () => {
 
   return (
     <>
-      <FlashList
-        key={`${orientation}|${filterSignature}|${shownJump.current}`}
+      <ResultsFlashList
+        // A jump keeps the titles being left up until the new ones land.
+        resultKey={
+          isPlaceholderData ? null : `${filterSignature}|${jump?.serial ?? 0}`
+        }
         style={{ opacity: posterOpacity }}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
