@@ -9,10 +9,9 @@ import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { markExpectedError } from "@/utils/errors";
-import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { isPluginKey, seerrKeyFor } from "@/utils/seerr/pluginKey";
-import { deleteSeerrPassword } from "@/utils/seerrPassword";
+import { forgetSeerrPassword } from "@/utils/seerrPassword";
 import {
   isQuickConnectEnabled,
   seerrPasswordNeeded,
@@ -219,7 +218,17 @@ export const SeerrSettings = () => {
   });
   const askPassword = seerrPasswordNeeded(quickConnectEnabled, signInFailed);
 
+  // Turning the automatic sign-in off, or clearing Seerr, leaves no password
+  // on the device: the setting alone would.
+  const forgetPassword = async () => {
+    const jellyfinUrl = storage.getString("serverUrl");
+    if (!jellyfinUrl || !user?.Id) return;
+    if (await forgetSeerrPassword(jellyfinUrl, user.Id)) return;
+    toast.error(t("home.settings.reset.seerr_password_left"));
+  };
+
   const clearData = () => {
+    void forgetPassword();
     clearAllSeerrData().finally(() => {
       setSeerrUser(undefined);
       setSeerrPassword(undefined);
@@ -288,16 +297,7 @@ export const SeerrSettings = () => {
                     value={settings?.autoLoginSeerr !== false}
                     onValueChange={(value) => {
                       updateSettings({ autoLoginSeerr: value });
-                      // Opting out also forgets the already-stored password —
-                      // the flag alone would leave the secret on the device.
-                      const jellyfinUrl = storage.getString("serverUrl");
-                      if (!value && jellyfinUrl && user?.Id) {
-                        deleteSeerrPassword(jellyfinUrl, user.Id).catch((e) =>
-                          writeErrorLog(
-                            `Failed to delete Seerr password: ${e}`,
-                          ),
-                        );
-                      }
+                      if (!value) void forgetPassword();
                     }}
                   />
                 </ListItem>

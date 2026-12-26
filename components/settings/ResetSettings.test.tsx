@@ -19,6 +19,10 @@ import { showActionSheetWithOptions } from "@/test-utils/actionSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  clearSecureStore,
+  refuseSecureStoreDeletes,
+} from "@/test-utils/secureStore";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
@@ -172,6 +176,7 @@ beforeAll(() =>
 
 beforeEach(() => {
   clearMmkv();
+  clearSecureStore();
   jest.clearAllMocks();
   set({});
   serve(undefined);
@@ -502,6 +507,20 @@ describe("Seerr, in the integrations' reset", () => {
     expect(seerr.seerrUser).toEqual({ id: 7 });
   });
 
+  it("says when the password could not be erased", async () => {
+    set(MINE);
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+    refuseSecureStoreDeletes();
+
+    await fireEvent.press(link());
+    await answer("Reset");
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.seerr_password_left),
+    );
+  });
+
   it("stays signed in when only another integration was changed", async () => {
     set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
     serve({
@@ -536,6 +555,54 @@ describe("Seerr, in the integrations' reset", () => {
     expect(stored()).toMatchObject({ ...MINE, autoLoginSeerr: false });
     expect(seerr.seerrUser).toEqual({ id: 7 });
     expect(await getSeerrPassword(JELLYFIN, "user-1")).toBe("hunter2");
+  });
+});
+
+describe("the password, in Seerr's own form", () => {
+  const SEERR_TEXTS = en.home.settings.plugins.seerr;
+  const showSignedIn = async () => {
+    serve({
+      seerrServerUrl: { locked: true, value: "https://seerr.example" },
+    });
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+  };
+  // The form is above the page's rows, and its one switch has no label.
+  const turnAutoLoginOff = () =>
+    fireEvent(screen.getAllByRole("switch")[0], "valueChange", false);
+
+  // It cleared the session alone: the next launch signed in again.
+  it("goes with the form's reset", async () => {
+    await showSignedIn();
+
+    await fireEvent.press(
+      screen.getByText(SEERR_TEXTS.reset_seerr_config_button),
+    );
+
+    await waitFor(async () =>
+      expect(await getSeerrPassword(JELLYFIN, "user-1")).toBeNull(),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the form's reset",
+      () =>
+        fireEvent.press(
+          screen.getByText(SEERR_TEXTS.reset_seerr_config_button),
+        ),
+    ],
+    ["turning the automatic sign-in off", turnAutoLoginOff],
+  ])("is said to have stayed after %s", async (_what, press) => {
+    await showSignedIn();
+    refuseSecureStoreDeletes();
+
+    await press();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.seerr_password_left),
+    );
   });
 });
 
@@ -777,6 +844,21 @@ describe("the reset of every setting", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done),
     );
+  });
+
+  it("does not say it is done over a Seerr password still there", async () => {
+    set({ seerrServerUrl: "https://mine.example" });
+    await ask();
+    await signInToSeerr();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    refuseSecureStoreDeletes();
+
+    await answer("Reset");
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.seerr_password_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   // The search tab stays mounted, and its queries do not name their engine.

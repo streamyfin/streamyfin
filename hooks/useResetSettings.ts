@@ -13,7 +13,7 @@ import {
 } from "@/utils/atoms/settings";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { deleteSeerrPassword } from "@/utils/seerrPassword";
+import { forgetSeerrPassword } from "@/utils/seerrPassword";
 import { type ResetScope, resetPlan } from "@/utils/settings/reset";
 import type { SettingKey } from "@/utils/settings/types";
 
@@ -24,7 +24,18 @@ export interface ResetWriters
   /** False until the Jellyfin profile has answered. */
   readonly profileReady: boolean;
   /** From useSeerrReset, where the scope holds Seerr. */
-  readonly resetSeerr?: (seerr: Partial<Settings>) => void;
+  readonly resetSeerr?: SeerrReset;
+}
+
+/** Resolves to whether the password is gone from the device. */
+export type SeerrReset = (seerr: Partial<Settings>) => Promise<boolean>;
+
+/** What a reset could not bring back or erase. */
+export interface ResetLeft {
+  /** Settings of the Jellyfin profile: its server did not answer, or refused them. */
+  readonly profile: boolean;
+  /** The Seerr password, which the device's secure store did not delete. */
+  readonly seerrPassword: boolean;
 }
 
 /**
@@ -49,20 +60,23 @@ export const useErasedByReset = () => {
 
 /**
  * Resets a page, or every setting, against what holds at the press. Returns
- * whether settings of the Jellyfin profile were left, its server not having
- * answered, or having refused them.
+ * what was left.
  */
 export const useResetSettings = () => {
   const store = useStore();
   const { updateSettings } = useSettings();
-  return async (scope: ResetScope, writers: ResetWriters): Promise<boolean> => {
+  return async (
+    scope: ResetScope,
+    writers: ResetWriters,
+  ): Promise<ResetLeft> => {
     const context = rowContextNow(store, writers);
     const plan = resetPlan(scope, context, writers.profileReady);
+    let passwordGone: Promise<boolean> | undefined;
     if (Object.keys(plan.seerr).length > 0) {
       if (!writers.resetSeerr) {
         throw new Error(`The reset of ${scope} has no way to clear Seerr.`);
       }
-      writers.resetSeerr(plan.seerr);
+      passwordGone = writers.resetSeerr(plan.seerr);
     }
     // An address typed before the reset and still being looked for: it would
     // land over it.
@@ -78,17 +92,21 @@ export const useResetSettings = () => {
       plan.keys.filter((key) => !sent.includes(key)),
       context.plugin,
     );
-    if (sent.length === 0) return plan.profileLeft;
+    const left = async (profile: boolean): Promise<ResetLeft> => ({
+      profile,
+      seerrPassword: (await passwordGone) === false,
+    });
+    if (sent.length === 0) return left(plan.profileLeft);
     store.set(waitingResetsAtom, (count) => count + 1);
     try {
       if (!(await writers.updateMediaSettings(plan.profile, { isReset: true })))
-        return true;
+        return left(true);
     } finally {
       store.set(waitingResetsAtom, (count) => count - 1);
     }
     // The server's defaults can have been refreshed while it answered.
     recordDefaultsReset(sent, store.get(pluginSettingsAtom));
-    return plan.profileLeft;
+    return left(plan.profileLeft);
   };
 };
 
@@ -96,12 +114,12 @@ export const useResetSettings = () => {
  * Clears Seerr as its form does, session and password included: the settings
  * alone would leave both on the device.
  */
-export const useSeerrReset = (): ((seerr: Partial<Settings>) => void) => {
+export const useSeerrReset = (): SeerrReset => {
   const store = useStore();
   const { updateSettings } = useSettings();
   const { clearAllSeerrData } = useSeerr();
   return useCallback(
-    (seerr) => {
+    async (seerr) => {
       if ("seerrServerUrl" in seerr || "seerrApiKey" in seerr) {
         clearAllSeerrData().catch((e) =>
           writeErrorLog(`Failed to clear Seerr data: ${e}`),
@@ -110,11 +128,8 @@ export const useSeerrReset = (): ((seerr: Partial<Settings>) => void) => {
       updateSettings(seerr);
       const userId = store.get(userAtom)?.Id;
       const jellyfinUrl = storage.getString("serverUrl");
-      if (jellyfinUrl && userId) {
-        deleteSeerrPassword(jellyfinUrl, userId).catch((e) =>
-          writeErrorLog(`Failed to delete Seerr password: ${e}`),
-        );
-      }
+      if (!jellyfinUrl || !userId) return true;
+      return forgetSeerrPassword(jellyfinUrl, userId);
     },
     [store, updateSettings, clearAllSeerrData],
   );

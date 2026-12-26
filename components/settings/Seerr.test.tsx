@@ -77,7 +77,7 @@ jest.mock("@/utils/seerrQuickConnect", () => ({
   signInWithQuickConnect: () => mockSignInWithQuickConnect(),
 }));
 jest.mock("@/utils/seerrPassword", () => ({
-  deleteSeerrPassword: async () => undefined,
+  forgetSeerrPassword: async () => true,
 }));
 jest.mock("../common/ServerUrlField", () => ({ ServerUrlField: () => null }));
 jest.mock("./CustomHeaderSelector", () => ({

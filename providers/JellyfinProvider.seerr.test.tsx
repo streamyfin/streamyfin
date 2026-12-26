@@ -558,3 +558,43 @@ describe("a sign-out whose password is still being dropped", () => {
     expect(seerrPasswords()).toEqual([]);
   });
 });
+
+// Typed by one account, not given by the plugin: the next account must neither
+// sign in there nor find it in its settings.
+describe("a Seerr one account typed", () => {
+  const NEXT_USER = { Id: "user-2", Name: "bob", ServerId: "server-1" };
+
+  test("is asked nothing for the account switched to", async () => {
+    signedInAtLaunch();
+    storedSettings({
+      autoLoginSeerr: true,
+      seerrServerUrl: OWN_SEERR,
+      seerrApiKey: "own-key",
+    });
+    const provider = await renderProvider();
+    await waitFor(() => expect(seerr?.seerrUser).toEqual({ id: 7 }));
+    const before = signInsAskedOfSeerr().length;
+    await saveAccountCredential({
+      serverUrl: JELLYFIN,
+      serverName: "",
+      token: "fedcba9876543210fedcba9876543210",
+      userId: NEXT_USER.Id,
+      username: NEXT_USER.Name,
+      savedAt: Date.now(),
+      securityType: "none",
+    });
+    server.onGet(`${JELLYFIN}/Users/Me`).reply(200, NEXT_USER);
+    server.onGet(/streamyfin\/config/i).reply(200, { settings: {} });
+
+    await act(() =>
+      provider().loginWithSavedCredential(JELLYFIN, NEXT_USER.Id),
+    );
+    await settle();
+
+    expect(store.get(userAtom)?.Id).toBe(NEXT_USER.Id);
+    expect(signInsAskedOfSeerr()).toHaveLength(before);
+    const settings = store.get(settingsAtom);
+    expect(settings?.seerrServerUrl).toBeUndefined();
+    expect(settings?.seerrApiKey).toBeUndefined();
+  });
+});
