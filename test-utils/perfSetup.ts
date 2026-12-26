@@ -1,3 +1,8 @@
+import { AppState } from "react-native";
+
+// Screens start in the foreground; individual specs can drive app transitions.
+AppState.currentState = "active";
+
 /**
  * Jest `setupFilesAfterEnv` for the perf specs (`*.perf-test.tsx`), wired in
  * by `jest.perf.config.js`. The mocks are registered before the component

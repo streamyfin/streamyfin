@@ -6,6 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { Platform } from "react-native";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -79,8 +81,7 @@ export const useItemQueryOptions = (
       return response.data.Items?.[0] ?? null;
     },
     enabled: !!itemId,
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
     refetchOnMount: true,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -89,5 +90,15 @@ export const useItemQueryOptions = (
   });
 };
 
-export const useItemQuery = (...args: Parameters<typeof useItemQueryOptions>) =>
-  useQuery(useItemQueryOptions(...args));
+export const useItemQuery = (
+  ...args: Parameters<typeof useItemQueryOptions>
+) => {
+  const visible = useVisibleScreen();
+  const options = useItemQueryOptions(...args);
+  return useQuery({
+    ...options,
+    enabled: options.enabled && (!Platform.isTV || visible || !!args[1]),
+    refetchInterval:
+      Platform.isTV && visible && !args[1] ? TV_CONTENT_REFRESH_MS : false,
+  });
+};

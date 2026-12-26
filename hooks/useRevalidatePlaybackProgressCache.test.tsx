@@ -90,3 +90,18 @@ describe("useInvalidatePlaybackProgressCache", () => {
     expect(mockTriggerRefresh).not.toHaveBeenCalled();
   });
 });
+
+// The series Play button reads AllEpisodes, not the selected season's episodes.
+test("playback completion refreshes the series target without waiting for polling", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
+  });
+  const keys = [
+    ["series", "show"],
+    ["AllEpisodes", "show"],
+  ];
+  for (const key of keys) client.setQueryData(key, []);
+  await revalidateWith(client);
+  for (const key of keys)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+});

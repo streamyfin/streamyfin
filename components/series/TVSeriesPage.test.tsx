@@ -15,6 +15,7 @@ jest.mock("@/hooks/useSeerrSeriesRequest", () => ({
 
 let mockScreenFocus: (() => void) | undefined;
 jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
   useSegments: () => ["(auth)", "(tabs)", "(home)"],
   useFocusEffect: (callback: () => void) => {
     mockScreenFocus = callback;

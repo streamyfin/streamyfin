@@ -154,6 +154,8 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
   ["nextUp"],
   ["episodes"],
   ["seasons"],
+  ["series"],
+  ["AllEpisodes"],
   ["home"],
   ["downloadedItems"],
   // A similar-items row shows each poster's watched state, and its list

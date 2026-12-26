@@ -30,6 +30,7 @@ import {
 } from "@/components/home/TVHomeBackdrop";
 import { useHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { Loader } from "@/components/Loader";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
@@ -40,6 +41,7 @@ import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import {
   apiAtom,
   cacheVersionAtom,
@@ -169,6 +171,7 @@ type HomeListItem =
   | { type: "streamystats"; key: "tv-streamystats" };
 
 export const Home = () => {
+  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const _router = useRouter();
   const { t } = useTranslation();
@@ -214,9 +217,9 @@ export const Home = () => {
 
       return response.data.Items || null;
     },
-    enabled: !!api && !!user?.Id,
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    enabled: visible && !!api && !!user?.Id,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
   });
   useRemapHiddenLibraries(data, user?.Id);
 
@@ -284,9 +287,9 @@ export const Home = () => {
       return { items, hasResume, hasNextUp };
     },
     select: normalizeHeroData,
-    enabled: !!api && !!user?.Id,
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    enabled: visible && !!api && !!user?.Id,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
   });
   const heroItems = heroData?.items;
 

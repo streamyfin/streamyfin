@@ -33,6 +33,7 @@ import { TVSimilarItems } from "@/components/TVSimilarItems";
 import { TVButton } from "@/components/tv/TVButton";
 import { TVCastCrewText } from "@/components/tv/TVCastCrewText";
 import { TVFavoriteButton } from "@/components/tv/TVFavoriteButton";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
@@ -48,6 +49,7 @@ import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSeriesSeasonModal } from "@/hooks/useTVSeriesSeasonModal";
 import { useTVThemeMusic } from "@/hooks/useTVThemeMusic";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
@@ -86,6 +88,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   isLoading: _isLoading,
   initialSeasonIndex,
 }) => {
+  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -176,9 +179,9 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       });
       return response.data.Items || [];
     },
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline ? 60 * 1000 : undefined,
-    enabled: isOffline || (!!api && !!user?.Id && !!item.Id),
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible && !isOffline ? TV_CONTENT_REFRESH_MS : false,
+    enabled: isOffline || (visible && !!api && !!user?.Id && !!item.Id),
   });
   const { data: seasons = [] } = seasonsQuery;
 
@@ -257,11 +260,11 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       });
       return res.data.Items || [];
     },
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible && !isOffline ? TV_CONTENT_REFRESH_MS : false,
     enabled: isOffline
       ? !!item.Id && selectedSeasonNumber !== null
-      : !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,
+      : visible && !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,
   });
   const episodesForSeason = episodesQuery.data ?? [];
   const episodeRow = episodeRowState(seasonsQuery, episodesQuery);

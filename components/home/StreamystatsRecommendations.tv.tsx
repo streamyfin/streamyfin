@@ -8,14 +8,15 @@ import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { FlatList, View, type ViewProps } from "react-native";
-
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -37,6 +38,7 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
   onItemFocus,
   ...props
 }) => {
+  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const api = useAtomValue(apiAtom);
@@ -58,7 +60,7 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       const response = await getSystemApi(api).getPublicSystemInfo();
       return response.data;
     },
-    enabled: enabled && Boolean(api) && streamyStatsEnabled,
+    enabled: visible && enabled && Boolean(api) && streamyStatsEnabled,
     staleTime: 60 * 60 * 1000,
   });
 
@@ -99,13 +101,14 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       return type === "Movie" ? response.data.movies : response.data.series;
     },
     enabled:
+      visible &&
       enabled &&
       streamyStatsEnabled &&
       Boolean(api?.accessToken) &&
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
 
@@ -136,9 +139,12 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       return response.data.Items || [];
     },
     enabled:
-      Boolean(recommendationIds?.length) && Boolean(api) && Boolean(user?.Id),
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+      visible &&
+      Boolean(recommendationIds?.length) &&
+      Boolean(api) &&
+      Boolean(user?.Id),
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
 

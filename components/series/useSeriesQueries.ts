@@ -2,6 +2,8 @@ import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { Platform } from "react-native";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
@@ -21,6 +23,7 @@ import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
  * Covered by useSeriesQueries.test.tsx.
  */
 export function useSeriesQueries(seriesId: string, isOffline: boolean) {
+  const visible = useVisibleScreen();
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { getDownloadedItems, refreshKey } = useDownload();
@@ -48,9 +51,10 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     // item: read as none, and fetched again on mount even while fresh.
     select: (data) => (isJellyfinItem(data) ? data : null),
     refetchOnMount: refetchUnlessItem,
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
-    enabled: isOffline || (!!api && !!user?.Id),
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval:
+      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+    enabled: isOffline || ((!Platform.isTV || visible) && !!api && !!user?.Id),
   });
 
   const episodesKey = [
@@ -82,9 +86,10 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
           (a.ParentIndexNumber ?? 0) - (b.ParentIndexNumber ?? 0) ||
           (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0),
       ),
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
-    enabled: isOffline || (!!api && !!user?.Id),
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval:
+      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+    enabled: isOffline || ((!Platform.isTV || visible) && !!api && !!user?.Id),
   });
 
   return { item, allEpisodes, isLoading };

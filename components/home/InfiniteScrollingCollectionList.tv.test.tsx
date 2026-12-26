@@ -1,11 +1,23 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render, renderHook, screen } from "@testing-library/react-native";
+import { persistQueryClientSubscribe } from "@tanstack/query-persist-client-core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, renderHook, screen } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactElement, ReactNode } from "react";
-import { Dimensions, FlatList, type FlatListProps } from "react-native";
+import {
+  AppState,
+  Dimensions,
+  FlatList,
+  type FlatListProps,
+} from "react-native";
 import { makeItems } from "@/test-utils/baseItems";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import {
+  queryDehydrateOptions,
+  withoutRedundantSaves,
+} from "@/utils/queryPersistence";
+import { enterVideoSession } from "@/utils/videoSession";
 
 const TV_WINDOW = { width: 1920, height: 1080, scale: 1, fontScale: 1 };
 
@@ -212,4 +224,101 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
       expect(screen.getByText(`Item ${i}`)).toBeOnTheScreen();
     }
   });
+});
+
+let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useIsFocused: () =>
+    jest.requireActual("react").useSyncExternalStore(
+      (listener: () => void) => {
+        mockFocusListeners.add(listener);
+        return () => mockFocusListeners.delete(listener);
+      },
+      () => mockFocused,
+    ),
+}));
+
+describe("TV shelf polling visibility", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    stubReactNative({ isTV: true });
+    AppState.currentState = "active";
+    mockFocused = true;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it.each(["blur", "background", "inactive", "video"])(
+    "stops requests and persistence writes while hidden by %s, then refreshes playback changes on return",
+    async (reason) => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const queryKey = ["home", "polling-regression"];
+      const request = jest.fn(async () => [] as BaseItemDto[]);
+      const persistClient = jest.fn();
+      const unsubscribe = persistQueryClientSubscribe({
+        queryClient: client,
+        persister: withoutRedundantSaves({
+          persistClient,
+          restoreClient: async () => undefined,
+          removeClient: () => {},
+        }),
+        dehydrateOptions: queryDehydrateOptions,
+      });
+      const tree = () => (
+        <QueryClientProvider client={client}>
+          <InfiniteScrollingCollectionList
+            title='Shelf'
+            queryKey={queryKey}
+            queryFn={request}
+          />
+        </QueryClientProvider>
+      );
+      const view = await render(tree());
+      const tick = async () => {
+        await act(async () => {
+          jest.advanceTimersByTime(60_000);
+        });
+      };
+      // Three visible minutes establish the unchanged-data persistence cost.
+      const initialRequests = request.mock.calls.length;
+      const initialWrites = persistClient.mock.calls.length;
+      for (let i = 0; i < 3; i++) await tick();
+      expect(request.mock.calls.length - initialRequests).toBe(3);
+      expect(persistClient.mock.calls.length - initialWrites).toBe(3);
+      let closeVideo = () => {};
+      await act(async () => {
+        if (reason === "blur") {
+          mockFocused = false;
+          for (const listener of mockFocusListeners) listener();
+        } else if (reason === "video") closeVideo = enterVideoSession();
+        else emitAppState(reason);
+      });
+      await view.rerender(tree());
+      const hiddenRequests = request.mock.calls.length;
+      const hiddenWrites = persistClient.mock.calls.length;
+      for (let i = 0; i < 3; i++) await tick();
+      expect(request.mock.calls.length - hiddenRequests).toBe(0);
+      expect(persistClient.mock.calls.length - hiddenWrites).toBe(0);
+      // Playback invalidates even when the screen is hidden. It must remain
+      // stale until visible, then fetch immediately without waiting a minute.
+      await act(async () => {
+        await client.invalidateQueries({ queryKey });
+      });
+      expect(request).toHaveBeenCalledTimes(hiddenRequests);
+      await act(async () => {
+        mockFocused = true;
+        for (const listener of mockFocusListeners) listener();
+        emitAppState("active");
+        closeVideo();
+      });
+      await view.rerender(tree());
+      expect(request).toHaveBeenCalledTimes(hiddenRequests + 1);
+      await view.unmount();
+      unsubscribe();
+      client.clear();
+    },
+  );
 });

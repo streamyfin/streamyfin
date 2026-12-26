@@ -19,11 +19,13 @@ import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVFocusablePoster } from "@/components/tv/TVFocusablePoster";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useSettings } from "@/utils/atoms/settings";
 import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
 import { scaleSize } from "@/utils/scaleSize";
@@ -131,6 +133,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
   collectionType,
   ...props
 }) => {
+  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const posterSizes = sizes.posters;
@@ -163,11 +166,11 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
         return allPages.reduce((acc, page) => acc + page.length, 0);
       },
       initialPageParam: 0,
-      staleTime: 60 * 1000,
-      refetchInterval: 60 * 1000,
+      staleTime: TV_CONTENT_REFRESH_MS,
+      refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
-      enabled,
+      enabled: enabled && visible,
     });
 
   const { t } = useTranslation();

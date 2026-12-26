@@ -1,10 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import { userAtom } from "@/providers/JellyfinProvider";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { useSeriesQueries } from "./useSeriesQueries";
 
 let mockDownloads: DownloadedItem[] = [];
@@ -144,3 +145,34 @@ describe("useSeriesQueries offline", () => {
     );
   });
 });
+
+// TV pages stay mounted under playback; mobile retains its existing query policy.
+test.each([true, false])(
+  "background series queries respect the TV gate (TV: %s)",
+  async (isTV) => {
+    stubReactNative({ isTV });
+    jest.useFakeTimers();
+    mockGetUserItemData.mockResolvedValue({ Id: SERIES_ID, Name: "Show" });
+    mockGetEpisodes.mockResolvedValue({ data: { Items: [episode(1)] } });
+    const view = await renderSeriesQueries(false);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(mockGetEpisodes).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      emitAppState("background");
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(180_000);
+    });
+    expect(mockGetEpisodes).toHaveBeenCalledTimes(1);
+    expect(mockGetUserItemData).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      emitAppState("active");
+    });
+    // Re-enabling a stale TV read refreshes immediately. Mobile did not disable it.
+    expect(mockGetEpisodes).toHaveBeenCalledTimes(isTV ? 2 : 1);
+    await view.unmount();
+    jest.useRealTimers();
+  },
+);

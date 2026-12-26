@@ -8,15 +8,16 @@ import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { FlatList, View, type ViewProps } from "react-native";
-
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -37,6 +38,7 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
   onItemFocus,
   ...props
 }) => {
+  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const posterSizes = useScaledTVPosterSizes();
   const sizes = useScaledTVSizes();
@@ -87,11 +89,12 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
       return response.data.Items || [];
     },
     enabled:
+      visible &&
       Boolean(settings?.streamyStatsServerUrl) &&
       Boolean(api?.accessToken) &&
       Boolean(user?.Id),
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
 
@@ -239,6 +242,7 @@ export const StreamystatsPromotedWatchlists: React.FC<
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { settings } = useSettings();
+  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
 
   const streamyStatsEnabled = useMemo(() => {
@@ -252,7 +256,7 @@ export const StreamystatsPromotedWatchlists: React.FC<
       const response = await getSystemApi(api).getPublicSystemInfo();
       return response.data;
     },
-    enabled: enabled && Boolean(api) && streamyStatsEnabled,
+    enabled: visible && enabled && Boolean(api) && streamyStatsEnabled,
     staleTime: 60 * 60 * 1000,
   });
 
@@ -291,13 +295,14 @@ export const StreamystatsPromotedWatchlists: React.FC<
       return response.data || [];
     },
     enabled:
+      visible &&
       enabled &&
       streamyStatsEnabled &&
       Boolean(api?.accessToken) &&
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
 

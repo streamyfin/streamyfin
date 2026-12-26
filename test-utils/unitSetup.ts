@@ -1,3 +1,8 @@
+import { AppState } from "react-native";
+
+// Screens start in the foreground; individual specs can drive app transitions.
+AppState.currentState = "active";
+
 /**
  * Jest `setupFilesAfterEnv` for the unit specs. Every module mocked here is a
  * boundary: it reaches native code, IO, the keychain, the network or Sentry,
