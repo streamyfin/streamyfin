@@ -6,14 +6,29 @@ on:
     types: [opened, reopened]
     branches: [develop]
   workflow_run:
-    workflows: ["*"]
+    # What runs on develop by itself, and the two started by hand. Not "*": a
+    # workflow that answers another one runs on develop for every pull request.
+    # The conflict labeler does both, so it is left out: each of its runs checks
+    # every open pull request again, and the next one makes up for a failed one.
+    workflows:
+      - "🏗️ Build Apps"
+      - "🧪 Native tests"
+      - '🚀 Release (EAS build \+ submit)'
+      - "🚦 Security & Quality Gate"
+      - "🔒 Lockfile Consistency Check"
+      - "🛡️ CodeQL Analysis"
+      - "🛡️ Trivy Security Scan"
+      - "🌐 Translation Sync"
+      - "🔄 Refresh Seerr API Types"
+      - "🐛 Update Issue Form Versions"
     types: [completed]
     branches: [develop]
 
 jobs:
   notify:
     runs-on: ubuntu-26.04
-    if: github.event_name == 'pull_request'
+    # A fork's pull request gets no secret, so there is no webhook to post to.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: 🛎️ Notify Discord
         uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
@@ -23,10 +38,10 @@ jobs:
         with:
           args: |
             📢 New Pull Request in **${{ github.repository }}**
-            **Title:** ${{ github.event.pull_request.title }}
-            **By:** ${{ github.event.pull_request.user.login }}
-            **Branch:** ${{ github.event.pull_request.head.ref }}
-            🔗 ${{ github.event.pull_request.html_url }}
+            **Title:** {{ EVENT_PAYLOAD.pull_request.title }}
+            **By:** {{ EVENT_PAYLOAD.pull_request.user.login }}
+            **Branch:** {{ EVENT_PAYLOAD.pull_request.head.ref }}
+            🔗 {{ EVENT_PAYLOAD.pull_request.html_url }}
 
   notify-on-failure:
     runs-on: ubuntu-26.04
@@ -41,7 +56,8 @@ jobs:
     steps:
       # retry-runner-acquisition.yml re-runs an attempt of these that only lost
       # its runner. That attempt is not a failure worth a ping: the retry reports
-      # its own result. Code comes from the default branch, never the triggering ref.
+      # its own result, or the newer push that made it pointless does. Code comes
+      # from the default branch, never the triggering ref.
       - name: 📥 Checkout default branch
         if: env.RETRIED_WORKFLOW == 'true'
         continue-on-error: true
@@ -83,8 +99,8 @@ jobs:
         with:
           args: |
             🚨 **Workflow Failed** in **${{ github.repository }}**
-            **Workflow:** ${{ github.event.workflow_run.name }}
-            **Branch:** ${{ github.event.workflow_run.head_branch }}
-            **Triggered by:** ${{ github.event.workflow_run.triggering_actor.login }}
-            **Commit:** ${{ github.event.workflow_run.head_commit.message }}
-            🔗 ${{ github.event.workflow_run.html_url }}
+            **Workflow:** {{ EVENT_PAYLOAD.workflow_run.name }}
+            **Branch:** {{ EVENT_PAYLOAD.workflow_run.head_branch }}
+            **Triggered by:** {{ EVENT_PAYLOAD.workflow_run.triggering_actor.login }}
+            **Commit:** {{ EVENT_PAYLOAD.workflow_run.head_commit.message }}
+            🔗 {{ EVENT_PAYLOAD.workflow_run.html_url }}
