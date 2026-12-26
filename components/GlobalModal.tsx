@@ -1,10 +1,10 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
 } from "@gorhom/bottom-sheet";
 import { type PropsWithChildren, useCallback, useMemo } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import { usePanelReserve } from "@/hooks/usePanelReserve";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
