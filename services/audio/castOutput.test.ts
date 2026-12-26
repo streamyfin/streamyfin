@@ -3317,6 +3317,180 @@ describe("a command the TV did not get", () => {
   });
 });
 
+// The network cut with the Cast session kept (#2751): the SDK says "sent" and
+// the TV never gets the message. Here nothing answers what was sent.
+describe("a command the SDK sent and the TV never got, asked again", () => {
+  const announce = (features: Record<string, unknown>) =>
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { features, protocol: 1, version: "1a2b3c4" },
+      type: "capabilities",
+    });
+  const musicOnTv = async (features: Record<string, unknown> = {}) => {
+    const session = createAudioSession({
+      output: makeOutput(),
+      send: async () => {},
+    });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b"), track("c")], {
+      index: 0,
+    });
+    await flush();
+    announce(features);
+    await receiverStatus("a", "ps-1", "playing", 10);
+    return session;
+  };
+  const publish = async (version: number, index: number, items: string[]) => {
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { version, index, items: items.map((id) => ({ id })) },
+      type: "queue",
+    });
+    await flush();
+  };
+  const commands = (...names: string[]) =>
+    sentCommands().filter((sent) => names.includes(sent.command));
+  const titles = (session: {
+    getSnapshot: () => { entries: SessionEntry[] };
+  }) => ids(session.getSnapshot().entries);
+
+  test("a pause, a play and a seek go each time", async () => {
+    const session = await musicOnTv();
+    const { pause, play, seek } = castNative();
+    await session.pause();
+    await session.pause();
+    expect(pause).toHaveBeenCalledTimes(2);
+    await session.play();
+    await session.play();
+    expect(play).toHaveBeenCalledTimes(2);
+    await session.seekTo(60);
+    await session.seekTo(60);
+    expect(seek).toHaveBeenCalledTimes(2);
+  });
+
+  test("a seek in a stream the TV loads again goes each time", async () => {
+    const session = await musicOnTv();
+    await receiverStatus("a", "ps-1", "playing", 11, undefined, {
+      canClientSeek: false,
+    });
+    await session.seekTo(60);
+    await session.seekTo(60);
+    await flush();
+    expect(commands("Seek")).toHaveLength(2);
+  });
+
+  test("the next track picked again is sent as a queue", async () => {
+    const session = await musicOnTv();
+    await session.next();
+    await flush();
+    expect(commands("NextTrack")).toHaveLength(1);
+    await receiverStatus("a", "ps-1", "playing", 30);
+    await session.jumpToIndex(1);
+    await flush();
+    expect(loads.at(-1)).toEqual(expect.objectContaining({ startIndex: 1 }));
+    expect(loads).toHaveLength(2);
+  });
+
+  test("a repeat gone round again goes", async () => {
+    const session = await musicOnTv();
+    for (const mode of ["one", "off", "all", "one"] as const) {
+      session.setRepeat(mode);
+      await flush();
+    }
+    expect(
+      commands("SetRepeatMode").map((sent) => sent.options.RepeatMode),
+    ).toEqual(["RepeatOne", "RepeatNone", "RepeatAll", "RepeatOne"]);
+    // The session stores it, for the next test's too.
+    session.setRepeat("off");
+  });
+
+  test("a timer goes each time", async () => {
+    const session = await musicOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    await flush();
+    expect(commands("SetSleepTimer")).toHaveLength(2);
+  });
+
+  test("an edit of the queue the TV never got: its queue is back, and the edit made again goes", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(1);
+    await flush();
+    expect(commands("QueueRemove")).toHaveLength(1);
+    const asked = commands("GetQueue").length;
+    // The network is back: the TV's status, then the queue it holds.
+    await receiverStatus("a", "ps-1", "playing", 40);
+    expect(commands("GetQueue")).toHaveLength(asked + 1);
+    await publish(5, 0, ["a", "b", "c"]);
+    expect(titles(session)).toEqual(["a", "b", "c"]);
+
+    session.removeAt(1);
+    await flush();
+    expect(commands("QueueRemove").map((sent) => sent.options)).toEqual([
+      { index: 1, id: "b", baseVersion: 5 },
+      { index: 1, id: "b", baseVersion: 5 },
+    ]);
+    await publish(6, 0, ["a", "c"]);
+    expect(titles(session)).toEqual(["a", "c"]);
+  });
+
+  test("another edit after a lost one asks the TV for its queue", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.append([track("n")]);
+    await flush();
+    expect(commands("PlayLast")).toHaveLength(1);
+    const asked = commands("GetQueue").length;
+    session.removeAt(1);
+    await flush();
+    expect(commands("GetQueue")).toHaveLength(asked + 1);
+    await publish(5, 0, ["a", "b", "c"]);
+    expect(titles(session)).toEqual(["a", "b", "c"]);
+    // Sent again by the user only: PlayLast twice would add it twice.
+    expect(commands("PlayLast")).toHaveLength(1);
+    session.removeAt(1);
+    await flush();
+    expect(commands("QueueRemove")).toHaveLength(1);
+  });
+
+  test("a lost edit leaves the TV's queue on the track it went on to", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(2);
+    await flush();
+    await publish(5, 1, ["a", "b", "c"]);
+    await receiverStatus("b", "ps-2");
+    await publish(5, 1, ["a", "b", "c"]);
+    expect(titles(session)).toEqual(["a", "b", "c"]);
+    expect(session.getSnapshot().index).toBe(1);
+    session.removeAt(2);
+    await flush();
+    expect(commands("QueueRemove")).toHaveLength(2);
+  });
+
+  test("a queue published before the edit reached the TV leaves the edit alone", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(1);
+    await flush();
+    await publish(5, 0, ["a", "b", "c"]);
+    await publish(6, 0, ["a", "c"]);
+    expect(commands("QueueRemove")).toHaveLength(1);
+    expect(titles(session)).toEqual(["a", "c"]);
+  });
+
+  test("the TV's queue asked for in vain is asked for again", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    session.removeAt(1);
+    await flush();
+    const asked = commands("GetQueue").length;
+    expect(asked).toBeGreaterThan(0);
+    await receiverStatus("a", "ps-1", "playing", 40);
+    expect(commands("GetQueue")).toHaveLength(asked + 1);
+    await publish(5, 0, ["a", "b", "c"]);
+    expect(commands("QueueRemove")).toHaveLength(1);
+  });
+});
+
 // Seen on a TV (#2751): the receiver names a load it was sent only once it
 // takes it, after the user picked something else. The real sender runs here:
 // it holds the second queue back until the TV took the first one.

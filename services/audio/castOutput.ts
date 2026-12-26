@@ -317,6 +317,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let floorVersion = -1;
   /** The version the receiver publishes once it applied the edit on its way. */
   let editing: number | null = null;
+  /** The TV was asked for its queue after that edit: one without it says the edit never came. */
+  let editChecked = false;
   /** A refusal came: the queue published next is the receiver's word. */
   let refused = false;
   let askedQueue = false;
@@ -867,6 +869,35 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     queue.ids.length === receiverQueue.length &&
     queue.ids.every((id, at) => receiverQueue[at].item.Id === id);
 
+  const askQueue = async (account: CastAccount) => {
+    askedQueue = true;
+    const onLoad = load;
+    const asked = await requestReceiverQueue(
+      castSession(account),
+      () => !active,
+    ).catch((error) => {
+      logAndCaptureError("Cast music GetQueue failed", error);
+      return false;
+    });
+    if (asked || load !== onLoad) return;
+    // It never went: the next edit asks again. A queue sent since asks its own.
+    askedQueue = false;
+    editChecked = false;
+  };
+
+  /**
+   * An edit, or the question for the queue, that the TV has not answered: with
+   * the network cut, the Cast SDK says it went all the same. Asked now, the TV
+   * answers with the queue it holds, and the session follows it.
+   */
+  const checkQueue = async (owner: string | null) => {
+    if (editing === null && (published || !askedQueue)) return;
+    const account = deps.session();
+    if (!account || ownerOf(account) !== owner) return;
+    editChecked = editing !== null;
+    await askQueue(account);
+  };
+
   /**
    * Sends the next edit that brings what follows the entry playing on the TV
    * in line with the plan, computed on the queue last published. One at a time:
@@ -879,22 +910,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // Repeat one plays the entry again: what follows stays for when it is off.
     if (plan.repeat === "RepeatOne") return;
     if (!active || !load?.reported || stopped || goingOn) return;
-    if (skipTarget !== null || editing !== null || following) return;
+    if (skipTarget !== null || following) return;
+    if (editing !== null) {
+      await checkQueue(owner);
+      return;
+    }
     const account = deps.session();
     if (!account || ownerOf(account) !== owner) return;
     if (!published) {
-      if (askedQueue) return;
-      askedQueue = true;
-      const onLoad = load;
-      const asked = await requestReceiverQueue(
-        castSession(account),
-        () => !active,
-      ).catch((error) => {
-        logAndCaptureError("Cast music GetQueue failed", error);
-        return false;
-      });
-      // It never went: the next edit asks again. A queue sent since asks its own.
-      if (!asked && load === onLoad) askedQueue = false;
+      if (!askedQueue) await askQueue(account);
       return;
     }
     // Moved on, or edited by another sender: its next publication says so.
@@ -909,6 +933,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const beforeAt = at;
     const base = published.version;
     editing = base + 1;
+    editChecked = false;
     // An entry moved from before the one playing shifts its index.
     at = steps[0].indexOf(receiverQueue[at]);
     receiverQueue = steps[0];
@@ -1039,7 +1064,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (published && queue.version < published.version) return;
     published = queue;
     if (editing !== null) {
-      if (queue.version < editing && !refused) return;
+      if (queue.version < editing && !refused && !editChecked) return;
       editing = null;
     }
     refused = false;
@@ -1267,6 +1292,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         playing: status.playerState !== CastMediaPlayerState.PAUSED,
       };
       if (showsRate(status)) followRate(status.playbackRate);
+      void checkQueue(ownerOf(deps.session()));
       emitState(
         key,
         stateOf(status.playerState),
