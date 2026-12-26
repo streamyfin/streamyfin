@@ -85,6 +85,10 @@ jest.mock("@/utils/serverUrl/probes/jellyfin", () =>
   jest.requireActual("@/test-utils/stubModules").jellyfinProbeModule(),
 );
 jest.mock(
+  "@/modules/system-log",
+  () => jest.requireActual("@/test-utils/stubModules").systemLogModule,
+);
+jest.mock(
   "@/modules/wifi-ssid",
   () => jest.requireActual("@/test-utils/stubModules").wifiSsidModule,
 );

@@ -69,8 +69,8 @@ import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
 import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
-import { withSelectedRatings } from "@/utils/library/officialRatings";
 import { defaultSortFor } from "@/utils/library/sortOption";
+import { withSelected } from "@/utils/selectedFirst";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
@@ -98,7 +98,7 @@ interface LanguageFilterEntry {
 type FilterControl<T = string> = [T[], (selection: T[]) => void];
 
 interface Props {
-  filterOptions: ReturnType<typeof useQueryFilterOptions>;
+  filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   libraryId: string;
   library: BaseItemDto | null | undefined;
   fromSeeAll?: string;
@@ -223,8 +223,7 @@ export function TVLibraryContent({
     !!library,
   );
   const officialRatings = useMemo(
-    () =>
-      withSelectedRatings(officialRatingOptions ?? [], selectedOfficialRatings),
+    () => withSelected(officialRatingOptions ?? [], selectedOfficialRatings),
     [officialRatingOptions, selectedOfficialRatings],
   );
 

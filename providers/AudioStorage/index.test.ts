@@ -278,8 +278,8 @@ describe("a track stored before an iOS update moved the app's container", () => 
     );
   });
 
-  // Native reports a finished file without file://, and the app opens a stored track to delete it
-  // by that path as it is, so the fake disk holds these files as plain paths.
+  // Native reports a finished file without file://, and that is what the index keeps; the app opens a
+  // stored file by its file:// URI, so the fake disk holds these files under that URI.
   it("deletes a downloaded track from the current container, and saves the others' new paths", async () => {
     storeIndex({
       "track-1": track(
@@ -293,12 +293,12 @@ describe("a track stored before an iOS update moved the app's container", () => 
         true,
       ),
     });
-    files.add(`${now}/Documents/streamyfin-audio/track-1.flac`);
+    files.add(`file://${now}/Documents/streamyfin-audio/track-1.flac`);
 
     await audio.deleteTrack("track-1");
 
     expect(files.deleted()).toEqual([
-      `${now}/Documents/streamyfin-audio/track-1.flac`,
+      `file://${now}/Documents/streamyfin-audio/track-1.flac`,
     ]);
     expect(storedIndex().tracks).toEqual({
       "track-2": track(
@@ -317,12 +317,14 @@ describe("a track stored before an iOS update moved the app's container", () => 
         false,
       ),
     });
-    files.add(`${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`);
+    files.add(
+      `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
+    );
 
     await audio.clearCache();
 
     expect(files.deleted()).toEqual([
-      `${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
+      `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
     ]);
   });
 
@@ -341,7 +343,9 @@ describe("a track stored before an iOS update moved the app's container", () => 
         ]),
       ),
     );
-    files.add(...Array.from({ length: 10 }, (_, i) => `${now}${cached(i)}`));
+    files.add(
+      ...Array.from({ length: 10 }, (_, i) => `file://${now}${cached(i)}`),
+    );
 
     await audio.downloadTrack(
       "cached-10",
@@ -354,7 +358,7 @@ describe("a track stored before an iOS update moved the app's container", () => 
     mockCompleteListener?.({ taskId: 1, filePath: `${now}${cached(10)}` });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(files.deleted()).toEqual([`${now}${cached(0)}`]);
+    expect(files.deleted()).toEqual([`file://${now}${cached(0)}`]);
   });
 
   // A damaged entry broke every walk over the index: the storage stats threw on it, clearing the
@@ -552,5 +556,40 @@ describe("downloaded songs next to downloaded audiobooks", () => {
 
   it("counts only the songs as downloaded songs", () => {
     expect(audio.getStorageStats().permanentCount).toBe(1);
+  });
+});
+
+// The books bench (c08b) saw a deleted track stay on disk: the index keeps native's path without
+// file://, and a file opened by that bare path is not found.
+describe("deleting a stored track", () => {
+  it("deleteTrack removes a file whose stored path has no file://", async () => {
+    jest.resetModules();
+    const audio: typeof import("./index") = require("./index");
+    const files: typeof fakeFiles =
+      require("@/test-utils/fileSystem").fakeFiles;
+    require("@/utils/mmkv").storage.set(
+      AUDIO_STORAGE_INDEX_KEY,
+      JSON.stringify({
+        tracks: {
+          "track-9": {
+            itemId: "track-9",
+            localPath: "/documents/streamyfin-audio/track-9.flac",
+            size: 1,
+            storedAt: 1,
+            permanent: true,
+          },
+        },
+        totalCacheSize: 0,
+        totalPermanentSize: 1,
+      }),
+    );
+    files.add("file:///documents/streamyfin-audio/track-9.flac");
+
+    await audio.deleteTrack("track-9");
+
+    expect(files.deleted()).toEqual([
+      "file:///documents/streamyfin-audio/track-9.flac",
+    ]);
+    expect(audio.getLocalPath("track-9")).toBeNull();
   });
 });

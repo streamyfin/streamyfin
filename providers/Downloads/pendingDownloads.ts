@@ -149,14 +149,14 @@ export function isTransferOf(
  * `isTranscoded` can be passed when the live progress events already told us (no Content-Length);
  * after a relaunch that signal is gone and the presence of a TranscodingUrl is the fallback.
  *
- * Returns the download it took the place of in the database, if any. Its files are still on disk:
+ * Returns the downloads it took the place of in the database. Their files are still on disk:
  * `finishDownload` removes them.
  */
 export function finalizePendingDownload(
   record: PendingDownload,
   videoFileSize: number,
   isTranscoded?: boolean,
-): DownloadedItem | undefined {
+): DownloadedItem[] {
   const downloadedItem: DownloadedItem = {
     item: record.item,
     mediaSource: record.mediaSource,

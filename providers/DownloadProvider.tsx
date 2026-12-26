@@ -14,7 +14,6 @@ import { useSettings } from "@/utils/atoms/settings";
 import {
   getAllDownloadedItems,
   getDownloadedItemById,
-  getDownloadsDatabase,
   updateDownloadedItem,
 } from "./Downloads/database";
 import { getDownloadedItemSize } from "./Downloads/fileOperations";
@@ -144,7 +143,6 @@ function useDownloadProvider() {
     downloadedItems, // Reactive value that auto-updates
     refreshKey,
     getDownloadedItems: getAllDownloadedItems, // Keep for backward compatibility
-    getDownloadsDatabase,
     deleteAllFiles,
     deleteFile,
     deleteItems,
@@ -174,7 +172,6 @@ export function useDownload() {
       downloadedItems: [],
       refreshKey: 0,
       getDownloadedItems: () => [],
-      getDownloadsDatabase: () => ({ movies: {}, series: {}, other: {} }),
       deleteAllFiles: async () => {},
       deleteFile: async () => {},
       deleteItems: async () => {},
