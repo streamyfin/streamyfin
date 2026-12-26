@@ -103,9 +103,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   // Only override googleServicesFile if env var is set
-  const androidConfig: { googleServicesFile?: string } = {};
   if (process.env.GOOGLE_SERVICES_JSON) {
-    androidConfig.googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
+    config.android = {
+      ...config.android,
+      googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
+    };
   }
 
   config.extra = { ...config.extra, build: buildMeta };
@@ -120,8 +122,5 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     };
   }
 
-  return {
-    ...(Object.keys(androidConfig).length > 0 && { android: androidConfig }),
-    ...config,
-  } as ExpoConfig;
+  return config as ExpoConfig;
 };
