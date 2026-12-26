@@ -51,8 +51,6 @@ jobs:
 
       # notification.yml stays quiet on an attempt this job is about to re-run, so
       # a retry that breaks reports itself. Cancelled is what a timeout gives.
-      # The text is compiled as a template: only addresses go in it, never a name
-      # a fork chooses.
       - name: 🚨 Notify Discord when the retry breaks
         if: ${{ failure() || cancelled() }}
         uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
@@ -62,5 +60,5 @@ jobs:
         with:
           args: |
             🚨 **Automatic retry broke** in **${{ github.repository }}**
-            **Run left as it failed:** ${{ github.event.workflow_run.html_url }}
+            **Run left as it failed:** {{ EVENT_PAYLOAD.workflow_run.html_url }}
             **Retry log:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

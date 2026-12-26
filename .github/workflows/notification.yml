@@ -36,10 +36,10 @@ jobs:
         with:
           args: |
             📢 New Pull Request in **${{ github.repository }}**
-            **Title:** ${{ github.event.pull_request.title }}
-            **By:** ${{ github.event.pull_request.user.login }}
-            **Branch:** ${{ github.event.pull_request.head.ref }}
-            🔗 ${{ github.event.pull_request.html_url }}
+            **Title:** {{ EVENT_PAYLOAD.pull_request.title }}
+            **By:** {{ EVENT_PAYLOAD.pull_request.user.login }}
+            **Branch:** {{ EVENT_PAYLOAD.pull_request.head.ref }}
+            🔗 {{ EVENT_PAYLOAD.pull_request.html_url }}
 
   notify-on-failure:
     runs-on: ubuntu-26.04
@@ -97,8 +97,8 @@ jobs:
         with:
           args: |
             🚨 **Workflow Failed** in **${{ github.repository }}**
-            **Workflow:** ${{ github.event.workflow_run.name }}
-            **Branch:** ${{ github.event.workflow_run.head_branch }}
-            **Triggered by:** ${{ github.event.workflow_run.triggering_actor.login }}
-            **Commit:** ${{ github.event.workflow_run.head_commit.message }}
-            🔗 ${{ github.event.workflow_run.html_url }}
+            **Workflow:** {{ EVENT_PAYLOAD.workflow_run.name }}
+            **Branch:** {{ EVENT_PAYLOAD.workflow_run.head_branch }}
+            **Triggered by:** {{ EVENT_PAYLOAD.workflow_run.triggering_actor.login }}
+            **Commit:** {{ EVENT_PAYLOAD.workflow_run.head_commit.message }}
+            🔗 {{ EVENT_PAYLOAD.workflow_run.html_url }}

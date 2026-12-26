@@ -1026,6 +1026,38 @@ describe("notification.yml", () => {
   });
 });
 
+// The action reads its text as a template. An expression GitHub fills in
+// becomes part of that template, so a title with a brace or a quote breaks the
+// message: event values go through the action's own EVENT_PAYLOAD.
+describe("the Discord messages", () => {
+  const messages = workflowFiles.flatMap((file) =>
+    withoutComments(readWorkflow(file))
+      .split(/^ {6}- /m)
+      .filter((step) => step.includes("uses: Ilshidur/action-discord@"))
+      .map((step) => ({
+        file,
+        args: step.match(/^ {10}args: \|\n((?: {12}.*\n)+)/m)?.[1] ?? "",
+      })),
+  );
+
+  test("are all read by this test", () => {
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.filter(({ args }) => !args)).toEqual([]);
+  });
+
+  test("take only the repository and the run from expressions", () => {
+    const FIXED = ["github.repository", "github.run_id", "github.server_url"];
+    expect(
+      messages.flatMap(({ file, args }) =>
+        [...args.matchAll(/\$\{\{\s*(.*?)\s*\}\}/g)]
+          .map((match) => match[1])
+          .filter((expression) => !FIXED.includes(expression))
+          .map((expression) => `${file}: ${expression}`),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("retry-runner-acquisition.yml", () => {
   const namesIn = (list: string | undefined): string[] =>
     JSON.parse(list ?? "[]");
@@ -1051,11 +1083,6 @@ describe("retry-runner-acquisition.yml", () => {
       .at(-1);
     expect(ping).toMatch(/^ +if: .*failure\(\) \|\| cancelled\(\)/m);
     expect(ping).toContain("secrets.WEBHOOK_FAILED_JOB_URL");
-    // The action compiles its text as a template, and this job runs for forks:
-    // a branch name in it would run as code, next to the webhook.
-    expect(ping).not.toMatch(
-      /workflow_run\.(?!html_url\b)|pull_request\.|head_ref/,
-    );
     const action = /uses: Ilshidur\/action-discord@\w+/;
     expect(ping?.match(action)?.[0]).toBe(
       readWorkflow("notification.yml").match(action)?.[0],
