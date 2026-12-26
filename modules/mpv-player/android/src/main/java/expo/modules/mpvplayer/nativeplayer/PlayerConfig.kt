@@ -86,6 +86,27 @@ class TrickplayRecord : Record {
     @Field var headers: Map<String, String>? = null
 }
 
+/** A person of the X-Ray plugin's timeline (JS: toInSceneTimeline). */
+class XRayPersonRecord : Record {
+    @Field var name: String = ""
+    /** The character. */
+    @Field var role: String? = null
+    @Field var imageUrl: String? = null
+}
+
+class XRaySceneRecord : Record {
+    @Field var startSec: Double = 0.0
+    @Field var endSec: Double = 0.0
+    /** Indexes into XRayRecord.people, leading roles first. */
+    @Field var people: List<Int> = emptyList()
+}
+
+/** Who is on screen and when, from the X-Ray server plugin. The More menu's In scene entry shows it. */
+class XRayRecord : Record {
+    @Field var people: List<XRayPersonRecord> = emptyList()
+    @Field var scenes: List<XRaySceneRecord> = emptyList()
+}
+
 class NextEpisodeRecord : Record {
     @Field var itemId: String = ""
     @Field var title: String = ""
@@ -186,6 +207,8 @@ class UIOptionsRecord : Record {
 class PlayerPresentConfigRecord : Record {
     @Field var stream: StreamConfigRecord = StreamConfigRecord()
     @Field var metadata: MetadataRecord? = null
+    /** Custom proxy auth headers for the images the player loads itself (In scene headshots). Same server as the stream. */
+    @Field var imageHeaders: Map<String, String>? = null
     @Field var chapters: List<ChapterRecord> = emptyList()
     @Field var segments: List<MediaSegmentRecord> = emptyList()
     @Field var trickplay: TrickplayRecord? = null

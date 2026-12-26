@@ -226,6 +226,7 @@ jest.mock("@/modules/mpv-player", () => {
       mockNative.audioMenu = mockNative.builtAudioMenu;
       mockNative.audioSelected = mockNative.builtAudioSelected;
     }),
+    updateNativePlayerXRay: jest.fn(done),
   };
 });
 

@@ -492,6 +492,16 @@ private fun MoreMenu(viewModel: PlayerViewModel) {
             )
         }
 
+        if (viewModel.xray != null) {
+            item {
+                TvMenuRow(
+                    label = viewModel.str("inScene", "In scene"),
+                    selected = viewModel.showInScene,
+                    onClick = { viewModel.showInScene = !viewModel.showInScene }
+                )
+            }
+        }
+
         item {
             TvMenuRow(
                 label = viewModel.str("technicalInfo", "Technical info"),

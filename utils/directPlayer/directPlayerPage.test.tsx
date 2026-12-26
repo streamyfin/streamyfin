@@ -305,6 +305,9 @@ jest.mock("@/modules/system-volume", () => ({
 }));
 // Where an alternate version starts is covered by
 // getDefaultPlaySettings.test.ts; the version itself is not under test here.
+jest.mock("@/hooks/useInSceneTimeline", () => ({
+  useInSceneTimeline: () => ({ data: null }),
+}));
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "12.0.0",
 }));

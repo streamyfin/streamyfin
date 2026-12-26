@@ -279,6 +279,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var isScrubbing by mutableStateOf(false)
     var scrubPosition by mutableDoubleStateOf(0.0)
     var showTechnicalInfo by mutableStateOf(false)
+    /** The In scene panel, from the More menu; offered only with an X-Ray timeline. */
+    var showInScene by mutableStateOf(false)
+    var xray by mutableStateOf<XRayRecord?>(null)
+    /** Custom proxy auth headers for the images the player loads itself, from the config. */
+    var imageHeaders by mutableStateOf<Map<String, String>?>(null)
     var showEpisodeList by mutableStateOf(false)
     var doubleTapSeekForward by mutableStateOf<Boolean?>(null)
     var showSubtitleSearch by mutableStateOf(false)
@@ -518,6 +523,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         }
         currentItemId = newItemId
         metadata = config.metadata
+        imageHeaders = config.imageHeaders
         val previousUrl = sourceUrl
         sourceUrl = config.stream.url
         chapters = config.chapters.sortedBy { it.startSec }
@@ -618,6 +624,28 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun updateChapters(newChapters: List<ChapterRecord>) {
         chapters = newChapters.sortedBy { it.startSec }
+    }
+
+    /**
+     * Before an in-place load: a new item drops the previous item's cast, so it never shows against this item's
+     * position before its own timeline comes. Not in [apply]: a first presentation applies its config only once
+     * the renderer has started, which can be after JS delivered the timeline.
+     */
+    fun forgetXRayIfItemChanges(config: PlayerPresentConfigRecord) {
+        val newItemId = config.metadata?.itemId
+        if (newItemId == null || newItemId != currentItemId) xray = null
+    }
+
+    /** showInScene stays as the viewer left it: the next episode's panel opens with its timeline. */
+    fun updateXRay(timeline: XRayRecord?) {
+        xray = timeline
+    }
+
+    /** The people of the scene at a position, leading roles first. */
+    fun peopleInScene(seconds: Double): List<XRayPersonRecord> {
+        val timeline = xray ?: return emptyList()
+        val scene = timeline.scenes.firstOrNull { seconds >= it.startSec && seconds < it.endSec } ?: return emptyList()
+        return scene.people.mapNotNull { timeline.people.getOrNull(it) }
     }
 
     fun updateTrickplay(config: TrickplayRecord?) {

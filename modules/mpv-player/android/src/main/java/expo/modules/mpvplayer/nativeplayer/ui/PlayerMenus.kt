@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
@@ -448,6 +449,27 @@ fun MoreMenu(
                     expanded = false
                 }
             )
+
+            if (viewModel.xray != null) {
+                // In scene: who is on screen, from the X-Ray plugin
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(viewModel.strings.get("inScene", "In scene"))
+                            if (viewModel.showInScene) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                ChosenCheck()
+                            }
+                        }
+                    },
+                    onClick = {
+                        viewModel.showInScene = !viewModel.showInScene
+                        expanded = false
+                    }
+                )
+            }
 
             if (viewModel.capabilities.technicalInfo) {
                 // Technical Info

@@ -208,6 +208,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	@Published var isScrubbing = false
 	@Published var scrubPosition: Double = 0
 	@Published var showTechnicalInfo = false
+	/// The In scene panel, from the More menu; offered only with an X-Ray timeline.
+	@Published var showInScene = false
+	@Published var xray: XRayRecord?
 	@Published var showEpisodeList = false
 	@Published var syncPlay: SyncPlayStateRecord?
 	@Published var showSyncPlayQueue = false
@@ -727,6 +730,27 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	func updateChapters(_ newChapters: [ChapterRecord]) {
 		chapters = newChapters.sorted { $0.startSec < $1.startSec }
+	}
+
+	/// Before an in-place load: a new item drops the previous item's cast, so it never shows against this item's
+	/// position before its own timeline comes. Not in apply(config:), which also runs for a first presentation and
+	/// could then drop a timeline JS already delivered.
+	func forgetXRayIfItemChanges(_ config: PlayerPresentConfigRecord) {
+		let newItemId = config.metadata?.itemId
+		if newItemId == nil || newItemId != currentItemId { xray = nil }
+	}
+
+	func updateXRay(_ timeline: XRayRecord?) {
+		// showInScene stays as the viewer left it: the next episode's panel opens with its timeline.
+		xray = timeline
+	}
+
+	/// The people of the scene at a position, leading roles first.
+	func peopleInScene(at seconds: Double) -> [XRayPersonRecord] {
+		guard let xray,
+			let scene = xray.scenes.first(where: { seconds >= $0.startSec && seconds < $0.endSec })
+		else { return [] }
+		return scene.people.compactMap { xray.people.indices.contains($0) ? xray.people[$0] : nil }
 	}
 
 	func updateTrickplay(_ config: TrickplayRecord?) {
