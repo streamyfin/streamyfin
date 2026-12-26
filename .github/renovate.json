@@ -95,11 +95,11 @@
       "automerge": true
     },
     {
-      "description": "androidx and other Google-hosted Maven packages resolve from Google's Maven repository (not Maven Central)",
+      "description": "androidx and other Google-hosted Maven packages resolve from Google's Maven repository, everything else from Google's mirror of Maven Central. Not Maven Central itself: it answers 429 to the hosted Renovate, and one failed lookup holds back every grouped update, npm ones included",
       "matchDatasources": ["maven"],
       "registryUrls": [
         "https://dl.google.com/dl/android/maven2/",
-        "https://repo.maven.apache.org/maven2/"
+        "https://maven-central.storage-download.googleapis.com/maven2/"
       ]
     }
   ]
