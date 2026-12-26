@@ -9,6 +9,7 @@ import {
   loadTrack,
   moveTv,
   players,
+  playOnTv,
   resetPlayers,
   tv,
 } from "@/test-utils/miniPlayer";
@@ -174,6 +175,134 @@ describe("what starts playing opens the panel", () => {
     await plays(() => loadFilm());
 
     expect(opened()).toEqual([]);
+  });
+});
+
+// A film stops the music or the book, and leaves it in the bar: the bar is never empty when it starts again.
+describe("after a film played here", () => {
+  /** As openPlayerScreen leaves it. */
+  const screenOpen = (open: boolean) =>
+    act(async () => store.set(audioPlayerOpenAtom, open));
+  const starts = () =>
+    plays(() => {
+      players.live = true;
+    });
+  const filmOver = async (load: () => void) => {
+    await mount();
+    await plays(load);
+    await screenOpen(true);
+    await plays(() => {
+      players.live = false;
+    });
+    await screenOpen(false);
+    jest.mocked(openPlayerScreen).mockClear();
+  };
+
+  test.each([
+    ["a track", loadTrack, "music"],
+    ["a book", loadBook, "book"],
+  ] as const)(
+    "%s opens the panel as it starts again, once",
+    async (_label, load, shown) => {
+      await filmOver(() => load());
+      expect(opened()).toEqual([]);
+
+      await starts();
+      await plays(() => {});
+      expect(opened()).toEqual([{ shown }]);
+    },
+  );
+
+  test.each([
+    ["a track", loadTrack],
+    ["a book", loadBook],
+  ] as const)(
+    "%s opens nothing when the user closed the panel",
+    async (_label, load) => {
+      await filmOver(() => load());
+      store.set(playerPanelPinnedAtom, false);
+      await starts();
+
+      expect(opened()).toEqual([]);
+    },
+  );
+
+  test.each<[string, () => void]>([
+    [
+      "a pause and a play",
+      () => {
+        players.isPlaying = !players.isPlaying;
+      },
+    ],
+    [
+      "the next track",
+      () => {
+        players.track = { Id: "t2", Name: "Next song" };
+      },
+    ],
+    ["another album", () => loadTrack({ Id: "t9", AlbumId: "album-2" })],
+  ])("%s opens it no second time", async (_label, change) => {
+    await filmOver(() => loadTrack());
+    await starts();
+    await plays(change);
+    await plays(change);
+
+    expect(opened()).toEqual([{ shown: "music" }]);
+  });
+
+  // The film is on screen, or closing: native still has it.
+  test("nothing opens over a player still up, nor once it is gone", async () => {
+    await filmOver(() => loadTrack());
+    mockPlayer.presentedAnswer = true;
+    await starts();
+    mockPlayer.presentedAnswer = false;
+    await plays(() => {});
+
+    expect(opened()).toEqual([]);
+  });
+
+  test("nothing opens for a queue that starts on the TV", async () => {
+    await filmOver(() => loadTrack());
+    await plays(() => playOnTv());
+    await starts();
+
+    expect(opened()).toEqual([]);
+  });
+
+  test.each<[string, () => void]>([
+    ["an iPad upright", upright],
+    [
+      "an iPhone",
+      () => {
+        setPad(false);
+        turnWindow(874, 402);
+      },
+    ],
+    [
+      "a couched Android tablet",
+      () => {
+        stubReactNative({ OS: "android" });
+        setPad(false);
+        turnWindow(1280, 800);
+      },
+    ],
+  ])("nothing opens on %s", async (_label, given) => {
+    given();
+    await filmOver(() => loadTrack());
+    await starts();
+
+    expect(opened()).toEqual([]);
+  });
+
+  test("the queue kept from the last launch opens it once, not again as it plays", async () => {
+    loadTrack();
+    players.live = false;
+    await mount();
+    expect(opened()).toEqual([{ shown: "music" }]);
+
+    await screenOpen(true);
+    await starts();
+    expect(opened()).toEqual([{ shown: "music" }]);
   });
 });
 

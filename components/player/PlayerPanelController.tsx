@@ -128,18 +128,29 @@ export function PlayerPanelController() {
     };
   }, [fits, store]);
 
-  // A film opens its remote as it is sent: only what this device plays starts here.
-  const before = useRef<MiniPlayerKind | null>(null);
+  const startsHere = useSyncExternalStore(subscribeSession, playsHere);
+  // A film opens its remote as it is sent: only what this device plays starts here. A film played here stops the
+  // music or the book and leaves it in the bar: it starts again without the bar having been empty.
+  const before = useRef<{ kind: MiniPlayerKind | null; startsHere: boolean }>({
+    kind: null,
+    startsHere: false,
+  });
   useEffect(() => {
-    const starts = before.current === null;
-    before.current = kind;
-    if (!starts || !kind || kind === "remoteVideo") return;
+    const was = before.current;
+    before.current = { kind, startsHere };
+    if (!kind || kind === "remoteVideo") return;
+    const startsAgain =
+      startsHere &&
+      !was.startsHere &&
+      // Up already, or the remote's panel, which makes way below.
+      !store.get(audioPlayerOpenAtom) &&
+      !store.get(remotePanelUpAtom);
+    if (was.kind !== null && !startsAgain) return;
     if (store.get(playerPanelFitsAtom)) latest.current.open(kind);
-  }, [kind, store]);
+  }, [kind, startsHere, store]);
 
   // The remote's panel leaves the page free, and hides the mini player: what starts on this device takes its place. A
   // queue sent to the TV closes it itself (SessionMusicPlayerProvider).
-  const startsHere = useSyncExternalStore(subscribeSession, playsHere);
   useEffect(() => {
     if (!startsHere || !kind || kind === "remoteVideo") return;
     if (!store.get(remotePanelUpAtom)) return;
