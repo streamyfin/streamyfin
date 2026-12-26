@@ -1,0 +1,11 @@
+{
+  "name": "system-log",
+  "version": "1.0.0",
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["SystemLogModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.systemlog.SystemLogModule"]
+  }
+}

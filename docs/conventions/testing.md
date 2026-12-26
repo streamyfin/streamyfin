@@ -100,6 +100,7 @@ wrapper adds the offline parameter. A double of it would decide the result of th
 | `@expo/ui/swift-ui`, `@expo/ui/jetpack-compose` | Boundary | Native views; each double stands in as what it carries |
 | `@/utils/device` | Boundary | Reads the native device name; the double gives a fixed id and name |
 | `@/modules/wifi-ssid` | Boundary | Reads the Wi-Fi network natively |
+| `@/modules/system-log` | Boundary | Writes to the operating system's log natively |
 | `@/utils/atoms/settings` | App logic | Callers branch on every setting |
 | `@/providers/JellyfinProvider` | App logic | The session decides what each request carries |
 | `@/hooks/useAppRouter` | App logic | Adds `offline=true` inside an offline context |

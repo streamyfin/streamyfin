@@ -63,7 +63,9 @@ describe("a title still on its way", () => {
   test("stays when another version of it is deleted", () => {
     addDownloadedItem(finished);
     putRecord(record());
-    expect(removeDownloadedItem("film")?.videoFileName).toBe("film.hd.mkv");
+    expect(
+      removeDownloadedItem("film").map(({ videoFileName }) => videoFileName),
+    ).toEqual(["film.hd.mkv"]);
     expect(getRecord("film.hd")).toBeUndefined();
     expect(getRecord("film.4k")).toEqual(record());
   });
