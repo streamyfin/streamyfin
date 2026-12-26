@@ -1507,6 +1507,65 @@ describe("the queue on a TV that edits it", () => {
     );
   });
 
+  // The phone asleep when the TV went on hears the track, not the queue that
+  // says so: every edit then waited for a queue that never came.
+  describe("a queue published while the phone was away", () => {
+    const back = async (reconnects: boolean) => {
+      const session = createAudioSession({
+        output: makeOutput(),
+        send: async () => {},
+      });
+      session.configure({ api: apiA, userId: "user-a" });
+      await session.playEntries(
+        "music",
+        ["a", "b", "c", "d"].map((id) => track(id)),
+        { index: 0 },
+      );
+      await flush();
+      announce();
+      await receiverStatus("a", "ps-1", "playing", 10);
+      await publish(1, 0, ["a", "b", "c", "d"]);
+      mockCast.sent.length = 0;
+      if (reconnects) {
+        const target = castDoubleTarget("connected");
+        emitRemoteTarget(mockCast, { ...target, reconnecting: true });
+        emitRemoteTarget(mockCast, target);
+        await flush();
+      }
+      await receiverStatus("b", "ps-2", "playing", 20);
+      return session;
+    };
+    const asked = () =>
+      sentCommands().filter((sent) => sent.command === "GetQueue").length;
+
+    test("is asked for at the return, once, and the edits go", async () => {
+      const session = await back(true);
+      expect(asked()).toBe(1);
+      session.removeAt(2);
+      await flush();
+      expect(asked()).toBe(1);
+      expect(queueCommands()).toEqual([]);
+
+      await publish(1, 1, ["a", "b", "c", "d"]);
+      expect(queueCommands().map((sent) => sent.options)).toEqual([
+        { index: 2, id: "c", baseVersion: 1 },
+      ]);
+    });
+
+    test("is asked for by an edit when the connection never said it dropped", async () => {
+      jest.useFakeTimers();
+      const session = await back(false);
+      // On its way as a rule: nothing is asked at each track.
+      expect(asked()).toBe(0);
+      jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
+      session.removeAt(2);
+      await flush();
+      expect(asked()).toBe(1);
+      await publish(1, 1, ["a", "b", "c", "d"]);
+      expect(queueCommands()).toHaveLength(1);
+    });
+  });
+
   test("a refused edit rereads the queue and the session follows the TV", async () => {
     const output = makeOutput();
     const session = createAudioSession({ output, send: async () => {} });

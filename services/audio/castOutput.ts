@@ -350,6 +350,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** A refusal came: the queue published next is the receiver's word. */
   let refused = false;
   let askedQueue = false;
+  /** When the TV went to the track it plays: the queue that says so comes with it. */
+  let movedAt = 0;
+  /** Back from a lost connection: a queue the TV published meanwhile never came. */
+  let missesQueue = false;
   /** A queue of the receiver being followed (items fetched): no edit meanwhile. */
   let following = false;
   let followGeneration = 0;
@@ -438,6 +442,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     editResent = false;
     refused = false;
     askedQueue = false;
+    missesQueue = false;
     following = false;
     followGeneration += 1;
     fetchedItems.clear();
@@ -1078,8 +1083,21 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (!askedQueue) await askQueue(account);
       return;
     }
-    // Moved on, or edited by another sender: its next publication says so.
-    if (!sameItems(published) || published.index !== at) return;
+    // Moved on, or edited by another sender: its next publication says so. One
+    // the phone missed, asleep or out of reach, is asked for.
+    if (!sameItems(published) || published.index !== at) {
+      const now = Date.now();
+      const isLate = missesQueue || now - movedAt >= RECEIVER_STATUS_TIMEOUT_MS;
+      if (
+        published.index !== at &&
+        isLate &&
+        now - queueCheckedAt >= RECEIVER_STATUS_TIMEOUT_MS
+      ) {
+        missesQueue = false;
+        await askQueue(account);
+      }
+      return;
+    }
     const { edits, steps } = planReceiverQueueEdits(
       receiverQueue,
       at,
@@ -1446,6 +1464,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     load.reported = true;
     if (firstReport) replacedItems.clear();
     if (newLoad) {
+      movedAt = Date.now();
       resentItems = null;
       // Its chapter, or what it was to stop, is over.
       if (
@@ -1616,6 +1635,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!active || state.reconnecting) return;
     if (state.state === "connected" && state.target?.id === targetId) {
       // Back from a lost connection, say: what the TV did not get goes now.
+      missesQueue = true;
       void applyPlanOfLatest();
       return;
     }
