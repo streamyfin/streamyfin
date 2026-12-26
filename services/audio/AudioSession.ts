@@ -778,7 +778,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   ) => {
     const entry = currentEntry(queue);
     if (!entry) return;
-    // Nor is one that failed out of its reach.
+    // The track that failed, played again from a headset: the engine opened it.
     const isRetry =
       playbackState === "error" &&
       event.key === entry.key &&
@@ -1336,7 +1336,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
     rearmNext(itemId) {
       const next = queue.entries.find((entry) => entry.key === armedNextKey);
-      if (!started || next?.item.Id !== itemId) return;
+      // A TV plays its own stream: emptied, its queue would lose what follows.
+      if (!started || output.reportsItself || next?.item.Id !== itemId) return;
       // Off the output first, or the engine goes on fetching the stream.
       output.setUpcoming([]).catch(ignore);
       armedNextKey = null;

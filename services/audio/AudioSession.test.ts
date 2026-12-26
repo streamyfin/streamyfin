@@ -586,6 +586,19 @@ describe("the audio session", () => {
     ]);
   });
 
+  it("a copy that starts as the queue goes to a TV leaves the TV's queue alone", async () => {
+    const { session, output, reset } = setup({
+      id: "cast",
+      reportsItself: true,
+    });
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    reset();
+    session.rearmNext("b");
+    await flush();
+    expect(output.callNames()).toEqual([]);
+  });
+
   describe("a short network cut while a track plays", () => {
     const failNext = (output: FakeAudioOutput, key: string) =>
       output.emit({ type: "error", key, slot: "next", message: "offline" });
