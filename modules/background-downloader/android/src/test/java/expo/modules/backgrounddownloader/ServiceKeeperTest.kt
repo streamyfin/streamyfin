@@ -2,6 +2,8 @@ package expo.modules.backgrounddownloader
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +29,7 @@ private class FakeService(
 
 private val BUSY = QueueStatus(goesOnAlone = true, needsAwake = true)
 private val BUSY_ON_WIFI = BUSY.copy(allowsMetered = false)
+private val WAITING_FOR_WIFI = BUSY_ON_WIFI.copy(needsAwake = false, network = NetworkAccess.METERED)
 private val IDLE = QueueStatus()
 private val LONG_WAIT = QueueStatus(goesOnAlone = true, isLongWait = true)
 
@@ -47,10 +50,10 @@ class ServiceKeeperTest {
 
   @Test
   fun `the service is started once, however much there is to do`() {
-    assertTrue(keeper.onQueue(BUSY))
+    assertNotNull(keeper.onQueue(BUSY))
     assertTrue(keeper.onDirect(1))
     started(service, BUSY)
-    assertTrue(keeper.onQueue(BUSY))
+    assertNotNull(keeper.onQueue(BUSY))
 
     assertEquals(1, starts)
     assertEquals(2, service.shown.size)
@@ -99,13 +102,13 @@ class ServiceKeeperTest {
   @Test
   fun `a refused start is not asked for again until the app is in front`() {
     accepts = false
-    assertFalse(keeper.onQueue(BUSY))
-    assertFalse(keeper.onQueue(BUSY))
+    assertNull(keeper.onQueue(BUSY))
+    assertNull(keeper.onQueue(BUSY))
     assertEquals(1, starts)
 
     accepts = true
     keeper.allow()
-    assertTrue(keeper.onQueue(BUSY))
+    assertNotNull(keeper.onQueue(BUSY))
     assertEquals(2, starts)
   }
 
@@ -115,7 +118,7 @@ class ServiceKeeperTest {
     keeper.onStarted(service, promoted = false)
 
     assertEquals(1, service.stops)
-    assertFalse(keeper.onQueue(BUSY))
+    assertNull(keeper.onQueue(BUSY))
     assertEquals(1, starts)
   }
 
@@ -166,17 +169,29 @@ class ServiceKeeperTest {
     }
 
   @Test
+  fun `an accepted job leaves downloads waiting for the start callback`() {
+    val offline = BUSY.copy(network = NetworkAccess.NONE)
+    assertNull(jobKeeper.onQueue(offline))
+    assertNull(jobKeeper.onQueue(offline))
+    assertEquals(listOf(true), jobs)
+
+    startedJob(offline)
+    assertNull(jobKeeper.onQueue(offline))
+    assertNotNull(jobKeeper.onQueue(BUSY))
+  }
+
+  @Test
   fun `after a job that the system stopped nothing runs until the system starts the next`() {
     jobKeeper.onQueue(BUSY)
     val job = startedJob(BUSY)
     assertTrue(jobKeeper.onStopped(job))
 
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(0, job.stops)
     assertEquals(1, jobs.size)
 
     val next = startedJob(BUSY)
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
     assertEquals(2, next.shown.size)
     assertEquals(1, jobs.size)
   }
@@ -186,7 +201,7 @@ class ServiceKeeperTest {
     jobKeeper.onStopped(startedJob(BUSY))
     jobKeeper.allow()
 
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
   }
 
@@ -196,7 +211,7 @@ class ServiceKeeperTest {
     jobKeeper.onQueue(IDLE)
 
     assertFalse(jobKeeper.onStopped(job))
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
   }
 
   @Test
@@ -210,18 +225,21 @@ class ServiceKeeperTest {
   }
 
   @Test
-  fun `work that may use mobile data replaces a job for Wi-Fi only, which goes on until then`() {
+  fun `work that may use mobile data replaces a job for Wi-Fi only`() {
     val job = startedJob(BUSY_ON_WIFI, allowsMetered = false)
-    assertTrue(jobKeeper.onQueue(BUSY))
-    assertTrue(jobKeeper.onQueue(BUSY))
+    val permission = checkNotNull(jobKeeper.onQueue(BUSY_ON_WIFI))
+    assertNull(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(listOf(true), jobs)
+    assertFalse(permission.interrupted)
 
-    // The system stops the first one because of the second: the transfer goes on.
     assertFalse(jobKeeper.onStopped(job))
+    assertFalse(permission.interrupted)
     assertEquals(0, job.stops)
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
 
     startedJob(BUSY)
+    assertFalse(checkNotNull(jobKeeper.onQueue(BUSY)).interrupted)
     assertEquals(listOf(true), jobs)
   }
 
@@ -246,8 +264,8 @@ class ServiceKeeperTest {
   fun `a refused replacement leaves the job as it is until the app is in front`() {
     val job = startedJob(BUSY_ON_WIFI, allowsMetered = false)
     accepts = false
-    assertTrue(jobKeeper.onQueue(BUSY))
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
     assertEquals(3, job.shown.size)
 
@@ -258,12 +276,25 @@ class ServiceKeeperTest {
   }
 
   @Test
-  fun `work for Wi-Fi only leaves a job that may use mobile data`() {
+  fun `a job is restricted to Wi-Fi once its remaining work cannot use cellular`() {
     val job = startedJob(BUSY)
-    jobKeeper.onQueue(BUSY_ON_WIFI)
-
+    assertNotNull(jobKeeper.onQueue(BUSY_ON_WIFI))
     assertTrue(jobs.isEmpty())
-    assertEquals(2, job.shown.size)
+    assertNull(jobKeeper.onQueue(WAITING_FOR_WIFI))
+
+    assertEquals(listOf(false), jobs)
+    assertEquals(3, job.shown.size)
+  }
+
+  @Test
+  fun `a job on cellular gives up its wake lock when an unmetered replacement is refused`() {
+    val job = startedJob(BUSY)
+    accepts = false
+
+    assertNull(jobKeeper.onQueue(WAITING_FOR_WIFI))
+    assertNull(jobKeeper.onQueue(WAITING_FOR_WIFI))
+    assertEquals(1, job.handBacks)
+    assertEquals(listOf(false), jobs)
   }
 
   @Test
@@ -271,8 +302,8 @@ class ServiceKeeperTest {
     jobKeeper.onQueue(BUSY_ON_WIFI)
     accepts = false
 
-    assertFalse(jobKeeper.onQueue(BUSY))
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(listOf(false, true), jobs)
   }
 
@@ -327,8 +358,8 @@ class ServiceKeeperTest {
   @Test
   fun `a job is given back in a long wait, and nothing runs until the system starts the next`() {
     val job = startedJob(BUSY)
-    assertFalse(jobKeeper.onQueue(LONG_WAIT))
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(LONG_WAIT))
+    assertNull(jobKeeper.onQueue(BUSY))
 
     assertEquals(1, job.handBacks)
     assertEquals(listOf(0, 0, 0), listOf(job.stops, cancels, jobs.size))
@@ -339,7 +370,7 @@ class ServiceKeeperTest {
     val job = startedJob(LONG_WAIT)
 
     assertTrue(jobKeeper.onStopped(job))
-    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertNull(jobKeeper.onQueue(LONG_WAIT))
     assertEquals(0, jobs.size)
   }
 
@@ -358,7 +389,7 @@ class ServiceKeeperTest {
     jobKeeper.onQueue(BUSY)
 
     assertFalse(jobKeeper.onStopped(job))
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
   }
 
   @Test
@@ -366,7 +397,7 @@ class ServiceKeeperTest {
     val job = startedJob(BUSY)
     jobKeeper.allow()
 
-    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertNull(jobKeeper.onQueue(LONG_WAIT))
     assertEquals(1, job.handBacks)
   }
 
@@ -375,7 +406,7 @@ class ServiceKeeperTest {
     jobKeeper.onQueue(BUSY)
     startedJob(LONG_WAIT)
     val next = startedJob(BUSY)
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
     assertEquals(0, next.handBacks)
 
     jobKeeper.onQueue(LONG_WAIT)
@@ -388,7 +419,7 @@ class ServiceKeeperTest {
     startedJob(LONG_WAIT)
     jobKeeper.allow()
 
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
   }
 
@@ -404,7 +435,7 @@ class ServiceKeeperTest {
   fun `a job is only given back once the transfers outside of the queue are over`() {
     val job = startedJob(BUSY)
     jobKeeper.onDirect(1)
-    assertTrue(jobKeeper.onQueue(LONG_WAIT))
+    assertNotNull(jobKeeper.onQueue(LONG_WAIT))
     assertEquals(0, job.handBacks)
 
     jobKeeper.onDirect(0)
@@ -415,7 +446,7 @@ class ServiceKeeperTest {
   fun `a job goes on in a long wait while the app is in front`() {
     jobKeeper.onAppOpened()
     val job = startedJob(LONG_WAIT)
-    assertTrue(jobKeeper.onQueue(LONG_WAIT))
+    assertNotNull(jobKeeper.onQueue(LONG_WAIT))
     assertEquals(0, job.handBacks)
 
     jobKeeper.onAppLeft()
@@ -428,7 +459,7 @@ class ServiceKeeperTest {
     keeper.onQueue(BUSY)
     started(service, LONG_WAIT)
 
-    assertTrue(keeper.onQueue(LONG_WAIT))
+    assertNotNull(keeper.onQueue(LONG_WAIT))
     assertEquals(listOf(0, 1), listOf(service.stops, starts))
     assertFalse(service.shown.last().needsAwake)
   }
@@ -441,7 +472,7 @@ class ServiceKeeperTest {
     jobKeeper.onStopped(startedJob(BUSY))
     jobKeeper.onNetworkGained()
 
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
   }
 
@@ -452,7 +483,7 @@ class ServiceKeeperTest {
     jobKeeper.onNetworkGained()
     jobKeeper.onStopped(job, lostNetwork = true)
 
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
   }
 
@@ -463,7 +494,7 @@ class ServiceKeeperTest {
     jobKeeper.onNetworkGained()
     jobKeeper.onStopped(job, lostNetwork = false)
 
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
   }
 
   @Test
@@ -472,7 +503,7 @@ class ServiceKeeperTest {
     jobKeeper.onNetworkGained()
     jobKeeper.onStopped(startedJob(BUSY), lostNetwork = true)
 
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
   }
 
   @Test
@@ -482,7 +513,7 @@ class ServiceKeeperTest {
     jobKeeper.onStopped(startedJob(BUSY))
     jobKeeper.onNetworkGained()
 
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(0, jobs.size)
   }
 
@@ -494,8 +525,8 @@ class ServiceKeeperTest {
     isBarred = true
     jobKeeper.onAppOpened()
 
-    assertTrue(jobKeeper.onQueue(BUSY))
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
   }
 
@@ -504,7 +535,7 @@ class ServiceKeeperTest {
     accepts = false
     jobKeeper.onAppOpened()
 
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertFalse(jobKeeper.onAppLeft())
   }
 
@@ -513,13 +544,14 @@ class ServiceKeeperTest {
     accepts = false
     isBarred = true
     jobKeeper.onAppOpened()
-    jobKeeper.onQueue(BUSY)
+    val permission = checkNotNull(jobKeeper.onQueue(BUSY))
 
     assertTrue(jobKeeper.onAppLeft())
-    assertFalse(jobKeeper.onQueue(BUSY))
+    assertTrue(permission.interrupted)
+    assertNull(jobKeeper.onQueue(BUSY))
 
     jobKeeper.onAppOpened()
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertFalse(checkNotNull(jobKeeper.onQueue(BUSY)).interrupted)
   }
 
   @Test
@@ -533,7 +565,7 @@ class ServiceKeeperTest {
     accepts = true
     isBarred = false
     jobKeeper.onAppOpened()
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(2, jobs.size)
     assertFalse(jobKeeper.onAppLeft())
   }
@@ -544,6 +576,6 @@ class ServiceKeeperTest {
     startedJob(BUSY)
 
     assertFalse(jobKeeper.onAppLeft())
-    assertTrue(jobKeeper.onQueue(BUSY))
+    assertNotNull(jobKeeper.onQueue(BUSY))
   }
 }

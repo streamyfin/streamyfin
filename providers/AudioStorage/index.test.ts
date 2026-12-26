@@ -166,6 +166,10 @@ describe("downloading a track the cache is fetching", () => {
 
     expect(mockCancelDownload.mock.calls).toEqual([[41]]);
     expect(mockStartDownload).toHaveBeenCalledTimes(2);
+    expect(mockStartDownload.mock.calls.map((call) => call[4])).toEqual([
+      false,
+      true,
+    ]);
     expect(isPermanentDownloading("cache-starting")).toBe(true);
   });
 
