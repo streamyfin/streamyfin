@@ -28,6 +28,7 @@ import { Text } from "../common/Text";
 import { ListGroup } from "../list/ListGroup";
 import { ListItem } from "../list/ListItem";
 import { CustomHeaderSelector } from "./CustomHeaderSelector";
+import { HeldBackHeaders } from "./HeldBackHeaders";
 
 export const SeerrSettings = () => {
   const { seerrUser, setSeerrUser, clearAllSeerrData } = useSeerr();
@@ -285,6 +286,10 @@ export const SeerrSettings = () => {
                 }
               />
             </ListGroup>
+
+            {/* The plugin's address can change under the session, which stays
+                open and is refused without them. */}
+            <HeldBackHeaders integrationKey='seerr' />
 
             {/* Only meaningful when the plugin supplies the URL — that is the
                 only case in which the password is stored at all. */}

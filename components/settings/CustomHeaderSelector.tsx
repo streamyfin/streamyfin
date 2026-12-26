@@ -19,6 +19,7 @@ import {
 } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { CustomHeaderList } from "./CustomHeaderList";
+import { HeldBackHeaders } from "./HeldBackHeaders";
 
 interface CustomHeaderSelectorProps {
   integrationKey: IntegrationKey;
@@ -38,7 +39,7 @@ export function CustomHeaderSelector({
   const { t } = useTranslation();
   const serverUrl = storage.getString("serverUrl");
 
-  const { address, heldBack, send } = useHeldBackHeaders(integrationKey);
+  const { address } = useHeldBackHeaders(integrationKey);
 
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integrationKey),
@@ -152,22 +153,7 @@ export function CustomHeaderSelector({
         </View>
       ) : null}
 
-      {heldBack ? (
-        <View className='bg-neutral-900 rounded-xl p-3 mt-2'>
-          <Text className='text-xs text-neutral-300'>
-            {t("custom_headers.held_back", { address: heldBack })}
-          </Text>
-          <TouchableOpacity
-            accessibilityRole='button'
-            onPress={send}
-            style={{ paddingTop: 12, paddingBottom: 4 }}
-          >
-            <Text className='text-sm' style={{ color: Colors.primary }}>
-              {t("custom_headers.send_to", { address: heldBack })}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
+      <HeldBackHeaders integrationKey={integrationKey} />
     </View>
   );
 }

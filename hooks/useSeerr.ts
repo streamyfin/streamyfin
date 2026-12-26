@@ -729,6 +729,14 @@ export class SeerrApi {
 
 const seerrUserAtom = atom(storage.get<SeerrUser>(SEERR_USER_STORAGE_KEY));
 
+/**
+ * Signs out on screen a session a refused read already erased from the device
+ * (`endsSeerrSession`), so that the sign-in, automatic or not, can open another.
+ */
+export const endErasedSeerrSessionAtom = atom(null, (_get, set) => {
+  if (!storage.get(SEERR_USER_STORAGE_KEY)) set(seerrUserAtom, undefined);
+});
+
 /** The server's public settings, one query for every reader. */
 export const seerrPublicSettingsQuery = (seerrApi: SeerrApi | undefined) => ({
   // Per server: after signing in to another one, its own settings apply.

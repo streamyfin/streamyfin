@@ -17,8 +17,9 @@ import {
 } from "@testing-library/react-native";
 import { Image as ExpoImage } from "expo-image";
 import i18n from "i18next";
-import { getDefaultStore } from "jotai";
+import { getDefaultStore, useAtomValue } from "jotai";
 import type React from "react";
+import { useEffect } from "react";
 import { initReactI18next } from "react-i18next";
 import { Alert, Text } from "react-native";
 import { accountKeyFor } from "@/utils/accountKey";
@@ -33,6 +34,8 @@ import {
   DOWNLOAD_VIDEO_SETTLED_KEY,
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
+import { SEERR_USER_STORAGE_KEY } from "@/constants/Seerr";
+import { useSeerr } from "@/hooks/useSeerr";
 import { APP_LANGUAGES } from "@/i18n";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -43,6 +46,7 @@ import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import {
+  customHeadersVersionAtom,
   getIntegrationHeaders,
   updateIntegrationHeaderConfig,
 } from "@/utils/customHeaders";
@@ -860,6 +864,83 @@ describe("the integrations page", () => {
     expect(
       screen.getByDisplayValue("https://seerr.example.com").props.editable,
     ).toBe(false);
+  });
+
+  // The plugin's address changed under the session: nothing signs it out.
+  describe("Seerr's headers, held back while signed in to it", () => {
+    const MOVED = "https://moved.example.com";
+    const TEXTS = en.home.settings.plugins.seerr;
+    const configure = (source: "custom" | "none") =>
+      updateIntegrationHeaderConfig(
+        "seerr",
+        {
+          source,
+          customHeaders: [{ key: "X-Gate", value: "s3cret", enabled: true }],
+        },
+        "https://seerr.example.com",
+      );
+    const asked = jest.fn();
+    // Signed in, with a client built as it renders, as every Seerr screen has.
+    const Session = () => {
+      const { setSeerrUser } = useSeerr();
+      useEffect(() => {
+        setSeerrUser({ id: 7 } as never);
+        return () => setSeerrUser(undefined);
+      }, [setSeerrUser]);
+      useAtomValue(customHeadersVersionAtom);
+      const headers = getIntegrationHeaders("seerr", MOVED);
+      useQuery({
+        queryKey: ["seerr", "read"],
+        queryFn: async () => {
+          asked(headers);
+          return null;
+        },
+      });
+      return null;
+    };
+    const sendThem = async () => {
+      const Page = connections.IntegrationsSettingsPage;
+      await render(
+        <>
+          <Session />
+          <Page />
+        </>,
+        { wrapper: QueryWrapper },
+      );
+      expect(
+        screen.getByText(TEXTS.reset_seerr_config_button),
+      ).toBeOnTheScreen();
+      await waitFor(() => expect(asked).toHaveBeenCalledWith({}));
+      asked.mockClear();
+      await fireEvent.press(
+        screen.getByText(i18n.t("custom_headers.send_to", { address: MOVED })),
+      );
+    };
+
+    beforeEach(() => {
+      asked.mockClear();
+      configure("custom");
+      lock({ seerrServerUrl: MOVED });
+    });
+    afterEach(() => act(async () => configure("none")));
+
+    it("are sent once asked to, and never asked for without them again", async () => {
+      storage.setAny(SEERR_USER_STORAGE_KEY, { id: 7 });
+      await sendThem();
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      expect(asked.mock.calls).toEqual([[{ "X-Gate": "s3cret" }]]);
+      expect(screen.queryByText(/moved\.example\.com/)).toBeNull();
+      expect(
+        screen.getByText(TEXTS.reset_seerr_config_button),
+      ).toBeOnTheScreen();
+    });
+
+    // A gateway's 403 erased it from the device: only a new sign-in helps.
+    it("bring the sign-in back when the session was refused without them", async () => {
+      storage.remove(SEERR_USER_STORAGE_KEY);
+      await sendThem();
+      expect(await screen.findByText(TEXTS.login_button)).toBeOnTheScreen();
+    });
   });
 
   it("asks for no Seerr key an administrator set", async () => {
