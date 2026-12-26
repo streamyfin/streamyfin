@@ -320,6 +320,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let editing: number | null = null;
   /** The TV was asked for its queue after that edit: one without it says the edit never came. */
   let editChecked = false;
+  /** The account that edit, or the question for the queue, went out for: only it asks again. */
+  let queueOwner: string | null = null;
   /** A refusal came: the queue published next is the receiver's word. */
   let refused = false;
   let askedQueue = false;
@@ -340,6 +342,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let tvTimer = NO_TIMER;
   /** A clear went out, and the TV has not said its timer is off: lost, it would still stop the queue. */
   let clearUnheard = false;
+  /** The account that clear went out for: only it asks. */
+  let clearOwner: string | null = null;
   /** A timer asked while the TV plays no queue of ours: it goes once it plays one. */
   let wantedSleep: {
     request: ReceiverSleepTimerRequest;
@@ -649,6 +653,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     };
     tvTimer = asked;
     clearUnheard = request.mode === "off";
+    clearOwner = owner;
     if (await command("SetSleepTimer", request, owner)) return;
     clearUnheard = false;
     // The TV spoke since, or another timer was asked: that one counts.
@@ -669,7 +674,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** Asked what it can do, the TV also says the timer it runs, if any: the session shows it again. */
   const checkTimerOff = async () => {
     if (clearUnheard) {
-      await command("GetCapabilities", {}, ownerOf(deps.session()));
+      await command("GetCapabilities", {}, clearOwner);
     }
   };
 
@@ -886,9 +891,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const askQueue = async (account: CastAccount) => {
     askedQueue = true;
     const onLoad = load;
+    const owner = ownerOf(account);
+    queueOwner = owner;
     const asked = await requestReceiverQueue(
       castSession(account),
-      () => !active,
+      () => !active || load !== onLoad || ownerOf(deps.session()) !== owner,
     ).catch((error) => {
       logAndCaptureError("Cast music GetQueue failed", error);
       return false;
@@ -904,10 +911,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * the network cut, the Cast SDK says it went all the same. Asked now, the TV
    * answers with the queue it holds, and the session follows it.
    */
-  const checkQueue = async (owner: string | null) => {
+  const checkQueue = async () => {
     if (editing === null && (published || !askedQueue)) return;
     const account = deps.session();
-    if (!account || ownerOf(account) !== owner) return;
+    if (!account || ownerOf(account) !== queueOwner) return;
     editChecked = editing !== null;
     await askQueue(account);
   };
@@ -926,7 +933,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!active || !load?.reported || stopped || goingOn) return;
     if (skipTarget !== null || following) return;
     if (editing !== null) {
-      await checkQueue(owner);
+      await checkQueue();
       return;
     }
     const account = deps.session();
@@ -948,6 +955,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const base = published.version;
     editing = base + 1;
     editChecked = false;
+    queueOwner = owner;
     // An entry moved from before the one playing shifts its index.
     at = steps[0].indexOf(receiverQueue[at]);
     receiverQueue = steps[0];
@@ -1308,7 +1316,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         playing: status.playerState !== CastMediaPlayerState.PAUSED,
       };
       if (showsRate(status)) followRate(status.playbackRate);
-      void checkQueue(ownerOf(deps.session()));
+      void checkQueue();
       void checkTimerOff();
       emitState(
         key,

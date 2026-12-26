@@ -2819,6 +2819,56 @@ describe("the playback speed on a TV that sets it", () => {
       expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.75 }]);
     });
 
+    /** The TV asked its speed answers `status` once told to, over the one held. */
+    const holdAnswer = () => {
+      let answer: (status?: Record<string, unknown>) => void = () => {};
+      castNative().requestMediaStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            const { mediaStatus } = mockCast;
+            answer = (status) =>
+              resolve({ ...mediaStatus, fresh: true, ...status } as never);
+          }),
+      );
+      return async (status?: Record<string, unknown>) => {
+        answer(status);
+        await flush();
+      };
+    };
+
+    test("an answer that comes while another speed is on its way says nothing of it", async () => {
+      const { session } = await lostSpeed();
+      const answer = holdAnswer();
+      await playingAt("p1", "ps-1", 1, 27);
+      let go = () => {};
+      castNative().sendMessage.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            go = resolve;
+          }),
+      );
+      void session.setRate(1.75);
+      await flush();
+      await answer();
+      expect(session.getSnapshot().rate).toBe(1.75);
+      go();
+      await flush();
+    });
+
+    test.each([
+      ["while it buffers", { playerState: "buffering" }],
+      [
+        "about the next part",
+        { mediaInfo: { customData: { itemId: "p2", playSessionId: "ps-2" } } },
+      ],
+    ])("an answer %s does not settle the speed", async (_name, status) => {
+      const { session } = await lostSpeed();
+      const answer = holdAnswer();
+      await playingAt("p1", "ps-1", 1, 27);
+      await answer(status);
+      expect(session.getSnapshot().rate).toBe(1.5);
+    });
+
     test("three speeds in a row, the last one lost: the TV's one is shown", async () => {
       const { session } = await bookOnTv(1, "first");
       await playingAt("p1", "ps-1", 1, 25);
@@ -3455,6 +3505,19 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     expect(allSent()).toHaveLength(before);
   });
 
+  test("a timer turned off is asked about until the TV answered", async () => {
+    const session = await musicOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    await session.setSleepTimer(null);
+    await flush();
+    await receiverStatus("a", "ps-1", "playing", 40);
+    // It runs none: its answer has no timer after it.
+    announce({ sleepTimer: {} });
+    const before = allSent().length;
+    await receiverStatus("a", "ps-1", "playing", 50);
+    expect(allSent()).toHaveLength(before);
+  });
+
   test("an edit of the queue the TV never got: its queue is back, and the edit made again goes", async () => {
     const session = await musicOnTv({ queueEdit: {} });
     await publish(5, 0, ["a", "b", "c"]);
@@ -3521,6 +3584,54 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     await publish(6, 0, ["a", "c"]);
     expect(commands("QueueRemove")).toHaveLength(1);
     expect(titles(session)).toEqual(["a", "c"]);
+  });
+
+  test("an edit made again is not taken for lost by a queue asked for before it", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(1);
+    await flush();
+    // Two statuses, two questions, two answers: the second comes after the new edit.
+    await receiverStatus("a", "ps-1", "playing", 40);
+    await receiverStatus("a", "ps-1", "playing", 40);
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(1);
+    await flush();
+    await publish(5, 0, ["a", "b", "c"]);
+    expect(titles(session)).toEqual(["a", "c"]);
+  });
+
+  test("another account signed in since sends the TV no question with its token", async () => {
+    const session = await musicOnTv({ queueEdit: {}, sleepTimer: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(1);
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    await session.setSleepTimer(null);
+    await flush();
+    castAccount = { api: apiB, userId: "user-b" };
+    await receiverStatus("a", "ps-1", "playing", 40);
+    expect(allSent().filter((sent) => sent.accessToken === "token-b")).toEqual(
+      [],
+    );
+  });
+
+  test("the TV's queue is not asked for by the account signed in while the channel opens", async () => {
+    const session = await musicOnTv({ queueEdit: {} });
+    await publish(5, 0, ["a", "b", "c"]);
+    session.removeAt(1);
+    await flush();
+    for (const double of doubles) emitCastSessionEvent(double, "suspended");
+    let opened = () => {};
+    mockCast.holdAdd = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    await receiverStatus("a", "ps-1", "playing", 40);
+    const before = allSent().length;
+    castAccount = { api: apiB, userId: "user-b" };
+    mockCast.holdAdd = null;
+    opened();
+    await flush();
+    expect(allSent()).toHaveLength(before);
   });
 
   test("the TV's queue asked for in vain is asked for again", async () => {
