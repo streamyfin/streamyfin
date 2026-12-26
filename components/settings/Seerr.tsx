@@ -78,7 +78,7 @@ export const SeerrSettings = () => {
   );
   const keyFromAdmin = apiKeyLocked && keyInUse !== undefined;
 
-  const { resolveOptions } = useIntegrationHeaders("seerr");
+  const { resolveOptions, askBeforeTrial } = useIntegrationHeaders("seerr");
 
   const loginToSeerrMutation = useMutation({
     onMutate: () => user?.Id,
@@ -208,6 +208,15 @@ export const SeerrSettings = () => {
     },
   });
 
+  const signIn = () => {
+    const proceed = () => loginToSeerrMutation.mutate();
+    // Only an address the sign-in still has to try: one settled already, or
+    // pinned, is sent the headers it may have, without a question.
+    const settled = urlLocked || resolvedUrl === seerrServerUrl;
+    if (settled) proceed();
+    else askBeforeTrial({ typed: seerrServerUrl, proceed });
+  };
+
   // Signing in tries Quick Connect first: on a server that has it, neither
   // the password nor the key that stands in for it is read, so the form does
   // not ask for them.
@@ -335,6 +344,7 @@ export const SeerrSettings = () => {
                   )}
                   editable={!urlLocked && !loginToSeerrMutation.isPending}
                   resolveOptions={resolveOptions}
+                  askBeforeTrial={askBeforeTrial}
                 />
                 {urlLocked && (
                   <Text className='text-xs text-red-600 mt-1'>
@@ -416,7 +426,7 @@ export const SeerrSettings = () => {
                 disabled={loginToSeerrMutation.isPending}
                 color='purple'
                 className='h-12 mt-2'
-                onPress={() => loginToSeerrMutation.mutate()}
+                onPress={signIn}
               >
                 {keyInUse
                   ? t("home.settings.plugins.seerr.connect_button")
