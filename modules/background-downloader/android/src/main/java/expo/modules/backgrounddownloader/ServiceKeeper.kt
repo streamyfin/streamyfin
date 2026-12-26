@@ -54,6 +54,12 @@ internal class ServiceKeeper(
 
   /** Whether the system has a job to run later. The process before this one may have left it. */
   private var isScheduled = isJob
+
+  /** The job given back, for as long as the system is to start it again. */
+  private var givenBack: Service? = null
+
+  /** Whether a network came since the job started. */
+  private var hasNewNetwork = false
   private var isAppOpen = false
 
   /** Refused for good, so there is only the open app to keep the process alive. */
@@ -101,6 +107,7 @@ internal class ServiceKeeper(
    */
   @Synchronized
   fun onNetworkGained() {
+    hasNewNetwork = true
     if (isAppOpen) isRefused = false
   }
 
@@ -115,6 +122,8 @@ internal class ServiceKeeper(
   fun onStarted(started: Service, promoted: Boolean) {
     starting = null
     isScheduled = false
+    givenBack = null
+    hasNewNetwork = false
     needsApp = false
     isRefused = !promoted
     service = if (promoted) started else null
@@ -131,15 +140,19 @@ internal class ServiceKeeper(
    * From onStopJob(). The system starts the job again when it sees fit: until then nothing may
    * run, unless the app comes to the front first.
    *
+   * @param lostNetwork whether that is why. The network can be back before the stop is heard of:
+   * with the app open, [onNetworkGained] then came too early to help.
    * @return false when the downloads had already let go of that job: they were over, or another
    * job takes its place. What runs then goes on.
    */
   @Synchronized
-  fun onStopped(stopped: Service): Boolean {
+  fun onStopped(stopped: Service, lostNetwork: Boolean = false): Boolean {
+    // This stop was on its way before [Service.handBack], so only this answer counts.
+    if (givenBack === stopped) return true
     if (service !== stopped) return false
     service = null
     isScheduled = true
-    isRefused = true
+    isRefused = !(lostNetwork && hasNewNetwork && isAppOpen)
     return true
   }
 
@@ -154,6 +167,7 @@ internal class ServiceKeeper(
     // With the app in front the phone is awake anyway, and somebody may be waiting for it.
     if (queue.isLongWait && direct == 0 && !isAppOpen && current?.handBack() == true) {
       service = null
+      givenBack = current
       isScheduled = true
       isRefused = true
       return false
@@ -168,6 +182,7 @@ internal class ServiceKeeper(
         service = null
         starting = needsMetered
         isScheduled = isJob
+        givenBack = null
         needsApp = false
         return true
       }
@@ -182,6 +197,7 @@ internal class ServiceKeeper(
   private fun takeBack() {
     cancel()
     isScheduled = false
+    givenBack = null
     starting = null
   }
 }

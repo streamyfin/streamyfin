@@ -117,9 +117,8 @@ internal object QueueRules {
       val isSized = spaceNeeded(download) != null &&
         (download.totalBytes > 0 || received < download.details.estimatedTotalBytes)
       val retryAt = if (isSized) now + retry.intervalMs else null
-      return download.copy(
-        state = QueueState.WAITING_SPACE, tries = download.tries + 1, retryAt = retryAt
-      )
+      // The looks at the disk, from here on: the tries on a server are over.
+      return download.copy(state = QueueState.WAITING_SPACE, tries = 1, retryAt = retryAt)
     }
     // Without the network it needs, a transfer cannot do anything but break.
     if (missesNetwork(download, network)) return download.copy(state = QueueState.QUEUED)
@@ -172,7 +171,7 @@ internal object QueueRules {
   fun afterSpaceCheck(download: QueuedDownload, freeBytes: Long, now: Long): QueuedDownload {
     val needed = spaceNeeded(download) ?: return download
     return if (freeBytes >= needed) {
-      download.copy(state = QueueState.QUEUED, retryAt = null)
+      download.copy(state = QueueState.QUEUED, tries = 0, retryAt = null)
     } else {
       download.copy(tries = download.tries + 1, retryAt = now + (download.retry?.intervalMs ?: 0))
     }

@@ -330,6 +330,23 @@ class QueueRulesTest {
   }
 
   @Test
+  fun `once there is room the server gets its short waits again`() {
+    val looked = diskFull(20).copy(retryAt = NOW)
+    val ready = QueueRules.afterSpaceCheck(looked, 900, NOW)
+    assertEquals(QueueState.QUEUED, ready.state)
+
+    val refused = failed(QueueRules.started(ready), UNREACHABLE)!!
+    assertEquals(NOW + policy().delaysMs.first(), refused.retryAt)
+    assertFalse(isLongWait(refused))
+  }
+
+  @Test
+  fun `the tries on a server do not count as looks at the disk`() {
+    val full = failed(managed().copy(totalBytes = 900, tries = 20), NO_SPACE)!!
+    assertFalse(isLongWait(full))
+  }
+
+  @Test
   fun `no wait is long while a download can go on`() {
     for (other in listOf(
       managed("b"), managed("b").copy(state = QueueState.RUNNING), serverGone(-1, "b"), serverGone(10, "b")

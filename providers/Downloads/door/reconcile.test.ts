@@ -36,7 +36,7 @@ import {
   putRecord,
   resetStoreCache,
 } from "../store/store";
-import { cancelDownload } from "./door";
+import { cancelDownload, resumeDownloads } from "./door";
 import { applyCompleted, applyStarted } from "./nativeEvents";
 import { giveToNative } from "./nativeQueue";
 import { reconcile } from "./reconcile";
@@ -624,6 +624,38 @@ describe("a failure nobody heard", () => {
     expect(enqueued()).toMatchObject([{ url: NEW_URL }]);
     expect(getRecord(ID)?.state).toBe("queued");
     expect(settled?.failed).toEqual([]);
+  });
+
+  test("waits with the paused queue after a first refusal, then gets one new address", async () => {
+    given("running", { taskId: 3 });
+    storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+    nativeDownloads.setFailed([failure(403)]);
+
+    const settled = await reconcile(context);
+
+    expect(enqueued()).toEqual([]);
+    expect(getRecord(ID)?.state).toBe("paused");
+    expect(settled?.failed).toEqual([]);
+
+    await resumeDownloads(context);
+
+    expect(enqueued()).toMatchObject([{ url: NEW_URL }]);
+    expect(mockStreamUrl).toHaveBeenCalledTimes(1);
+  });
+
+  test("gets a new address once resumed when it was paused before the refusal was told", async () => {
+    given("paused");
+    nativeDownloads.setFailed([failure(403)]);
+
+    await reconcile(context);
+
+    expect(enqueued()).toEqual([]);
+    expect(getRecord(ID)?.state).toBe("paused");
+
+    await resumeDownloads(context);
+
+    expect(enqueued()).toMatchObject([{ url: NEW_URL }]);
+    expect(mockStreamUrl).toHaveBeenCalledTimes(1);
   });
 
   test("is not counted twice when its event was heard", async () => {
