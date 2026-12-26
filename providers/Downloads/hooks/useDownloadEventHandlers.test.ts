@@ -546,6 +546,42 @@ describe("a download that fails", () => {
     },
   );
 
+  // At launch, the reconciliation puts the card back and a refusal can come in before the screen
+  // has drawn it. The card then stayed for good, spinning.
+  it.each<[string, JobStatus["status"], number]>([
+    ["takes down the card of the failure", "error", 1],
+    ["leaves the card of a new start alone", "queued", 0],
+  ])(
+    "%s when no card was drawn yet as it failed",
+    async (_, status, removals) => {
+      savePendingDownload(record);
+      const removeProcess = jest.fn();
+      const updateProcess = jest.fn();
+      const initialProps: { processes: JobStatus[] } = { processes: [] };
+      const { rerender } = await renderHook(
+        ({ processes }: { processes: JobStatus[] }) =>
+          useDownloadEventHandlers({ processes, updateProcess, removeProcess }),
+        { initialProps },
+      );
+
+      await mockListeners.error?.(failed("HTTP error: 401"));
+      await rerender({
+        processes: [
+          {
+            ...record,
+            id: record.itemId,
+            progress: 0,
+            status,
+            timestamp: new Date(),
+          },
+        ],
+      });
+      jest.advanceTimersByTime(FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+
+      expect(removeProcess).toHaveBeenCalledTimes(removals);
+    },
+  );
+
   // The item was cancelled and started again before the first transfer's error came in. Taken for
   // the new download's, it removed its record and its files, and said it had failed.
   it.each<[string, number, Partial<PendingDownload>]>([

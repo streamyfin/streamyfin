@@ -1,6 +1,6 @@
 import { File, Paths } from "expo-file-system";
+import { t } from "i18next";
 import { useEffect } from "react";
-import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import type { ActiveDownload } from "@/modules";
 import { BackgroundDownloader } from "@/modules";
@@ -32,8 +32,10 @@ interface UseDownloadReconciliationProps {
   onDataChange?: () => void;
 }
 
-// Once per JS runtime, not per provider mount — remounts must not re-enqueue anything.
-let hasReconciled = false;
+// The run that settles what the last JS runtime left, with the downloads it leaves for the next
+// launch. A later mount is the screens coming back: it catches up with native once that run is
+// over, and must not re-enqueue anything.
+let launched: Promise<PendingDownload[]> | undefined;
 
 function jobFromRecord(record: PendingDownload): JobStatus {
   return {
@@ -140,7 +142,8 @@ async function reEnqueue(
       taskId: undefined,
       hasContentLength: undefined,
     });
-    awaitStart(record.itemId);
+    // Android reports a start with the first byte only: an error without one is the new transfer's.
+    if (Platform.OS === "ios") awaitStart(record.itemId);
     // The account can have changed since the download was started. The header
     // would win over the token in the link, so only its own session adds one.
     const api = store.get(apiAtom);
@@ -175,6 +178,125 @@ async function reEnqueue(
 }
 
 /**
+ * Catches up with what native did while no screen was there to listen. Swiped away during a
+ * download, Android drops the screens and keeps the JS, with the processes as they were.
+ */
+async function catchUp(
+  { setProcesses, onDataChange }: UseDownloadReconciliationProps,
+  launch: Promise<PendingDownload[]>,
+): Promise<void> {
+  // Before that, one it is about to hand back would look lost.
+  const leftForNextLaunch = await launch.catch(() => []);
+  if (getPendingDownloads().length === 0) return;
+
+  let active: ActiveDownload[];
+  try {
+    active = await BackgroundDownloader.getActiveDownloads();
+  } catch (error) {
+    // Without that list every running download would look lost.
+    logAndCaptureError("Querying native downloads failed", error);
+    return;
+  }
+  const nativeByItemId = new Map(
+    active.map((download) => [download.itemId, download]),
+  );
+
+  const ended = new Set<string>();
+  const cutShort: PendingDownload[] = [];
+  const running = new Map<string, JobStatus>();
+  // Read again: an event may have settled one during the query.
+  for (const record of getPendingDownloads()) {
+    const nativeTask = nativeByItemId.get(record.itemId);
+    if (nativeTask) {
+      const status = nativeTask.state === "queued" ? "queued" : "downloading";
+      if (status === "downloading") {
+        updatePendingDownload(record.itemId, {
+          status,
+          taskId: nativeTask.taskId,
+        });
+      }
+      running.set(record.itemId, jobFromRecord({ ...record, status }));
+      continue;
+    }
+
+    const fileSize = finishedFileSize(record);
+    if (fileSize > 0 && dropIfCutShort(record)) {
+      cutShort.push(record);
+    } else if (fileSize > 0) {
+      console.log(
+        `[RECONCILE] Completed without a screen: ${record.item.Name}`,
+      );
+      finishDownload(record, fileSize);
+      onDataChange?.();
+    } else if (record.status === "queued") {
+      // Native may be about to get it: the app saves a download before it hands it over.
+      continue;
+    } else if (
+      leftForNextLaunch.some(
+        ({ itemId, enqueuedAt }) =>
+          itemId === record.itemId && enqueuedAt === record.enqueuedAt,
+      )
+    ) {
+      continue;
+    } else {
+      console.log(`[RECONCILE] Lost download dropped: ${record.item.Name}`);
+      removePendingDownload(record.itemId);
+      deletePendingDownloadFiles(record);
+    }
+    ended.add(record.itemId);
+  }
+
+  setProcesses((prev) => {
+    const known = new Set(prev.map((process) => process.id));
+    return [
+      ...prev
+        .filter((process) => !ended.has(process.id))
+        .map((process) => {
+          const status = running.get(process.id)?.status;
+          return status && status !== process.status
+            ? { ...process, status }
+            : process;
+        }),
+      ...[...running.values()].filter((process) => !known.has(process.id)),
+    ];
+  });
+
+  // Last: waiting inside the loop would leave the next records to an old list of what runs.
+  for (const record of cutShort) await notifyCutShort(record);
+}
+
+/** 0 when there is none. A stored name with a path in it is never looked up. */
+function finishedFileSize(record: PendingDownload): number {
+  if (!isPlainFileName(record.videoFileName)) return 0;
+  const file = new File(Paths.document, record.videoFileName);
+  return file.exists ? (file.size ?? 0) : 0;
+}
+
+/**
+ * Whether the finished file of `record` is cut short, in which case the download is dropped. The
+ * caller has to tell the user: the record is gone, and so is its card.
+ */
+function dropIfCutShort(record: PendingDownload): boolean {
+  const file = new File(Paths.document, record.videoFileName);
+  if (!isDownloadIncomplete(file, record)) return false;
+  writeToLog("WARN", "Downloaded file is cut short", { bytes: file.size });
+  removePendingDownload(record.itemId);
+  deletePendingDownloadFiles(record);
+  BackgroundDownloader.rejectLiveActivity(record.itemId);
+  return true;
+}
+
+// Not the `t` of useTranslation: it changes with the language, and would run the effect again.
+function notifyCutShort(record: PendingDownload): Promise<void> {
+  return notifyDownloadFailure(
+    record.itemId,
+    record.item,
+    cutShortReason(!!record.mediaSource.TranscodingUrl),
+    t,
+  );
+}
+
+/**
  * Settles pending download records left behind by a previous JS runtime.
  *
  * The native layer keeps transferring after the app dies and moves the finished file into place on
@@ -182,15 +304,16 @@ async function reEnqueue(
  * matched against reality:
  *
  * - task still running natively → resurrect the UI process; progress events flow again
- * - still queued natively (iOS persists its queue and re-arms it on launch) → resurrect the UI
+ * - still queued natively (both persist their queue and re-arm it on launch) → resurrect the UI
  *   process as queued; native starts it when its turn comes. Custom proxy headers don't survive
- *   that persistence, so a download that needs them is re-queued with them
+ *   that persistence on iOS, so a download that needs them is re-queued with them. Android keeps
+ *   them: it is only given the ones of today
  * - video file exists → the download finished while JS was dead; finalize it into the database,
  *   or drop it and say so when the file is cut short
- * - no task and no file → native lost it, waiting or running (Android process death; on iOS a
- *   force-quit cancels background transfers); re-enqueue it. One that was running starts again
- *   from zero. A link the server no longer accepts ends in the usual download error, which drops
- *   the record, so it is not tried again on every launch
+ * - no task and no file → native lost it, waiting or running (on iOS a force-quit cancels
+ *   background transfers; on Android it failed with the app closed); re-enqueue it. One that was
+ *   running starts again from zero. A link the server no longer accepts ends in the usual download
+ *   error, which drops the record, so it is not tried again on every launch
  *
  * When native cannot be asked, or the headers of a download cannot be read, it is shown as its
  * record says and waits for the next launch. A finished video is still finalized.
@@ -199,15 +322,17 @@ export function useDownloadReconciliation({
   setProcesses,
   onDataChange,
 }: UseDownloadReconciliationProps) {
-  const { t } = useTranslation();
-
   useEffect(() => {
-    if (Platform.isTV || hasReconciled) return;
-    hasReconciled = true;
+    if (Platform.isTV) return;
+    if (launched) {
+      void catchUp({ setProcesses, onDataChange }, launched);
+      return;
+    }
 
-    (async () => {
+    launched = (async () => {
+      const leftForNextLaunch: PendingDownload[] = [];
       const pending = getPendingDownloads();
-      if (pending.length === 0) return;
+      if (pending.length === 0) return leftForNextLaunch;
 
       // Without the list a transfer that still runs looks lost, and re-enqueueing it would start a
       // second copy: undefined, not empty.
@@ -227,13 +352,27 @@ export function useDownloadReconciliation({
         );
         const sending = sendingFor(record, active, nativeTask);
 
-        // A queued task hasn't sent its request yet, and the headers it was enqueued with are gone
-        // (they must not be written to the App Group container). Behind a gateway it would start
-        // and 403, so it leaves the queue here, before the loop below waits on anything: iOS
+        if (nativeTask?.state === "queued") {
+          // One that ran when the process died is back in the queue without its task. Task ids
+          // start over with the process, so a cancel by the old one would stop another download.
+          // Here, before anything is waited for: native can start it at any time.
+          updatePendingDownload(record.itemId, {
+            status: "queued",
+            taskId: undefined,
+          });
+        }
+
+        // A queued task hasn't sent its request yet, and on iOS the headers it was enqueued with
+        // are gone (they must not be written to the App Group container). Behind a gateway it would
+        // start and 403, so it leaves the queue here, before the loop below waits on anything: iOS
         // starts the next one by itself once it reports the interrupted transfer gone. The
         // Authorization that reEnqueue adds does not count: every session has one, so every queue
-        // would be rebuilt on each launch.
-        const isTakenOut = nativeTask?.state === "queued" && !!sending?.headers;
+        // would be rebuilt on each launch. Android has kept them and refreshes the one it has:
+        // cancelled first, it would lose its partial file.
+        const isTakenOut =
+          Platform.OS !== "android" &&
+          nativeTask?.state === "queued" &&
+          !!sending?.headers;
         if (isTakenOut) {
           BackgroundDownloader.cancelQueuedDownload(record.inputUrl);
         }
@@ -251,7 +390,23 @@ export function useDownloadReconciliation({
         // Again, for what happened while an earlier step waited.
         if (!isCurrent(record)) continue;
 
-        if (nativeTask?.state === "queued" && !sending?.headers) {
+        // Started since native was asked: it is left alone, with what its response said.
+        if (
+          nativeTask?.state === "queued" &&
+          !isTakenOut &&
+          getPendingDownload(record.itemId)?.status === "downloading"
+        ) {
+          console.log(`[RECONCILE] Started meanwhile: ${record.item.Name}`);
+          restored.push(record.itemId);
+          continue;
+        }
+
+        // Without an address, Android could not read back the one it kept, and waits for it.
+        if (
+          nativeTask?.state === "queued" &&
+          nativeTask.url &&
+          !sending?.headers
+        ) {
           console.log(`[RECONCILE] Still queued natively: ${record.item.Name}`);
           restored.push(record.itemId);
           continue;
@@ -267,32 +422,16 @@ export function useDownloadReconciliation({
           continue;
         }
 
-        // A stored name with a path in it is never looked up: the record falls through, and
-        // reEnqueue drops it.
-        const file = isPlainFileName(record.videoFileName)
-          ? new File(Paths.document, record.videoFileName)
-          : undefined;
-        if (!nativeTask && file?.exists && (file.size ?? 0) > 0) {
-          if (isDownloadIncomplete(file, record)) {
-            writeToLog("WARN", "Downloaded file is cut short", {
-              bytes: file.size,
-            });
-            removePendingDownload(record.itemId);
-            deletePendingDownloadFiles(record);
-            BackgroundDownloader.rejectLiveActivity(record.itemId);
-            // Nothing else tells the user: the record is gone, and so is its card.
-            await notifyDownloadFailure(
-              record.itemId,
-              record.item,
-              cutShortReason(!!record.mediaSource.TranscodingUrl),
-              t,
-            );
+        const fileSize = nativeTask ? 0 : finishedFileSize(record);
+        if (fileSize > 0) {
+          if (dropIfCutShort(record)) {
+            await notifyCutShort(record);
             continue;
           }
           console.log(
             `[RECONCILE] Completed while app was dead: ${record.item.Name}`,
           );
-          finishDownload(record, file.size ?? 0);
+          finishDownload(record, fileSize);
           onDataChange?.();
           continue;
         }
@@ -303,6 +442,7 @@ export function useDownloadReconciliation({
           console.log(
             `[RECONCILE] Left for the next launch: ${record.item.Name}`,
           );
+          leftForNextLaunch.push(record);
           restored.push(record.itemId);
           continue;
         }
@@ -329,6 +469,7 @@ export function useDownloadReconciliation({
           ];
         });
       }
+      return leftForNextLaunch;
     })();
-  }, [setProcesses, onDataChange, t]);
+  }, [setProcesses, onDataChange]);
 }

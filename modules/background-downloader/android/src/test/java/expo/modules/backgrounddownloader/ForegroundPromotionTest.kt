@@ -29,18 +29,9 @@ class ForegroundPromotionTest {
   }
 
   @Test
-  fun answersAStartCommandThatArrivesWhileDownloadsAlreadyRun() {
-    foreground.onActiveDownloads(1)
-
-    assertTrue(foreground.onStartCommand())
-
-    assertEquals(2, promotions)
-  }
-
-  @Test
-  fun answersAStartCommandAfterTheLastDownloadIsGone() {
+  fun answersAStartCommandThatArrivesAfterItLeft() {
     foreground.onStartCommand()
-    foreground.onActiveDownloads(0)
+    foreground.leave()
 
     assertTrue(foreground.onStartCommand())
 
@@ -59,37 +50,19 @@ class ForegroundPromotionTest {
   }
 
   @Test
-  fun promotesOnceForAnyNumberOfRunningDownloads() {
-    assertTrue(foreground.onActiveDownloads(1))
-    assertTrue(foreground.onActiveDownloads(2))
-    assertTrue(foreground.onActiveDownloads(1))
-
-    assertEquals(1, promotions)
-    assertEquals(0, demotions)
-  }
-
-  @Test
-  fun leavesTheForegroundAndAsksToStopWhenNothingRuns() {
+  fun leavesTheForegroundOnce() {
     foreground.onStartCommand()
-    foreground.onActiveDownloads(1)
-
-    assertFalse(foreground.onActiveDownloads(0))
+    foreground.leave()
+    foreground.leave()
 
     assertEquals(1, demotions)
   }
 
   @Test
   fun doesNotLeaveAForegroundItNeverHad() {
-    assertFalse(foreground.onActiveDownloads(0))
+    foreground.leave()
 
     assertEquals(0, demotions)
-  }
-
-  @Test
-  fun asksToStopWhenARunningDownloadCannotBePromoted() {
-    systemAllows = false
-
-    assertFalse(foreground.onActiveDownloads(1))
   }
 
   // Android 15+ refuses a repeat startForeground() for a dataSync service once the app is in
@@ -101,11 +74,17 @@ class ForegroundPromotionTest {
     systemAllows = false
 
     assertTrue(foreground.onStartCommand())
-    assertTrue(foreground.onActiveDownloads(1))
-    assertEquals(2, promotions)
-
-    foreground.onActiveDownloads(0)
+    foreground.leave()
 
     assertEquals(1, demotions)
+  }
+
+  @Test
+  fun aRefusalAfterItLeftIsARefusal() {
+    foreground.onStartCommand()
+    foreground.leave()
+    systemAllows = false
+
+    assertFalse(foreground.onStartCommand())
   }
 }

@@ -108,11 +108,13 @@ export function useDownloadEventHandlers({
 
       // Remove process after short delay
       setTimeout(() => {
-        // The item can have been started again since: that card is another download's.
+        // The item can have been started again since: that card is another download's. At launch
+        // a refusal can come before the card is drawn, and only its status tells then.
         const card = findCard();
-        if (card && card.timestamp !== failedCard?.timestamp) {
-          return;
-        }
+        const isNewStart = failedCard
+          ? card?.timestamp !== failedCard.timestamp
+          : card?.status !== "error";
+        if (card && isNewStart) return;
         removeProcess(itemId);
       }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
     },
@@ -369,7 +371,7 @@ export function useDownloadEventHandlers({
 
         const record = getPendingDownload(itemId);
         if (!record || isFromOtherTransfer(record, event.taskId)) return;
-        // Native reports a start before any error: this one is from the transfer it replaces.
+        // iOS reports a start before any error: this one is from the transfer it replaces.
         if (isAwaitingStart(itemId)) return;
 
         // User-environment failures stay in the local log; the rest is
