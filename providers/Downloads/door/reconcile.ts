@@ -6,6 +6,7 @@ import BackgroundDownloader, {
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { missingNetwork } from "../engine/lanes";
+import { failureRule } from "../engine/retryPolicy";
 import { nextRecord } from "../engine/transitions";
 import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
@@ -23,7 +24,7 @@ import {
   pauseInNative,
   stopUnwanted,
 } from "./nativeQueue";
-import { getTransfer, putTransfer } from "./transferStore";
+import { deleteTransfer, getTransfer, putTransfer } from "./transferStore";
 
 /** What a comparison settled, for the caller to tell the user. */
 export interface Settled {
@@ -143,9 +144,13 @@ function settle(
       failure.keptBytes,
     );
     if (next.state === "failed") settled.failed.push(next);
+    // The app was closed before the pause got to this one.
+    else if (isQueuePaused()) remaining.pause.push(id);
     else remaining.give.push({ id, isInNative: false });
     return;
   }
+  // Refused as the user paused it: it resumes with a new address, not the refused one.
+  if (isNews && failureRule(failure.failure) === "refresh") deleteTransfer(id);
 
   const video = native ? undefined : videoOf(record);
   if (video) {

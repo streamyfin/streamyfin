@@ -141,6 +141,10 @@ function MyComponent() {
 - A card shows a title that waits for the network, the server or room on the device as in line
 - Failed titles are not in the count of the titles that wait for another account
 - Nothing of one server is sent to another (`door/otherServer.test.ts`)
+- On iOS the queue does not follow the network, so a cut that iOS reports to the app costs a try
+  even when the network then goes. In the iPhone runs with the network off for a minute, iOS retried
+  by itself and no error of the app was seen, but its log did not cover the whole runs. An error
+  told to the app and followed by a lost network within 10 seconds has never been observed
 
 ## Tests
 

@@ -53,7 +53,7 @@ class BackgroundDownloaderModule : Module() {
 
     OnCreate {
       downloads.attach(listener)
-      downloads.resume()
+      downloads.load()
     }
 
     OnActivityEntersForeground {
