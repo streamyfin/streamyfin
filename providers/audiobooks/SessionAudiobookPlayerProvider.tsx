@@ -138,6 +138,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   }, [account]);
 
   // A book that cannot load says so, as the old player did.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(isOffline): said once per error, not again when the network changes
   useEffect(() => {
     if (!book.error) return;
     toast.error(

@@ -265,6 +265,7 @@ export function AudioPlayerController() {
       audioStorageEvents.off("error", reread);
     };
   }, [open, itemId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(storageVersion): a new storageVersion reads the phone's storage again
   const trackOptions = useMemo(
     () => (open && item ? trackOptionState(item) : null),
     [open, item, storageVersion],
@@ -274,15 +275,17 @@ export function AudioPlayerController() {
   const [placeVersion, setPlaceVersion] = useState(0);
   const bookmarksOpen = screenState.list?.id === "bookmarks";
   const { bookmarksRevision, getBookmarks } = books;
+  // biome-ignore lint/correctness/useExhaustiveDependencies(bookmarksRevision): a new bookmarksRevision reads the saved bookmarks again
   const bookmarks = useMemo(
     () => (book && bookmarksOpen ? getBookmarks(book.id) : NO_BOOKMARKS),
-    [book, bookmarksOpen, bookmarksRevision],
+    [book, bookmarksOpen, bookmarksRevision, getBookmarks],
   );
   /** The book a bookmark was just added to. */
   const [bookmarkedIn, setBookmarkedIn] = useState<string | null>(null);
   const bookmarkTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const bookId = book?.id;
   const bookmarked = bookmarkedIn !== null && bookmarkedIn === bookId;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears when the screen opens or closes, or the book changes
   useEffect(
     () => () => {
       clearTimeout(bookmarkTimer.current);
@@ -297,6 +300,9 @@ export function AudioPlayerController() {
   const bookPlayer = book ? books : null;
   /** The book's place in the config below, which the next ones are compared to. */
   const sentPlace = useRef(initialProgress);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(sleepTimer): a new object at each render, timerKey stands for it
+  // biome-ignore lint/correctness/useExhaustiveDependencies(timerKey): stands for sleepTimer
+  // biome-ignore lint/correctness/useExhaustiveDependencies(placeVersion): a new placeVersion reads the book's place again
   const { config, place } = useMemo(() => {
     const place = bookPlayer ? bookContent.bookPosition() : initialProgress;
     const config =
