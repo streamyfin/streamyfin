@@ -25,6 +25,15 @@ export interface TrackPlayerProfileOptions {
 }
 
 /**
+ * The PCM each player reads, by the names Jellyfin gives it: one per sample
+ * format, so a bare "pcm" matches no file. These are the formats of a WAV.
+ */
+const WAV_PCM_CODECS = "pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le";
+
+/** AVPlayer also reads 64-bit float, and the big-endian formats of an AIFF. */
+const IOS_PCM_CODECS = `${WAV_PCM_CODECS},pcm_f64le,pcm_s8,pcm_s16be,pcm_s24be,pcm_s32be,pcm_f32be`;
+
+/**
  * Audio direct play profiles for react-native-track-player.
  * iOS uses AVPlayer, Android uses ExoPlayer - each has different codec support.
  */
@@ -35,15 +44,15 @@ const getDirectPlayProfile = (platform: PlatformType): DirectPlayProfile => {
     return {
       Type: MediaTypes.Audio,
       Container: "mp3,m4a,m4b,aac,flac,alac,wav,aiff,caf",
-      AudioCodec: "mp3,aac,alac,flac,opus,pcm",
+      AudioCodec: `mp3,aac,alac,flac,opus,${IOS_PCM_CODECS}`,
     };
   }
 
-  // Android ExoPlayer supported formats
+  // Android ExoPlayer supported formats. It has no reader for AIFF.
   return {
     Type: MediaTypes.Audio,
     Container: "mp3,m4a,m4b,aac,ogg,flac,wav,webm,mka",
-    AudioCodec: "mp3,aac,flac,vorbis,opus,pcm",
+    AudioCodec: `mp3,aac,flac,vorbis,opus,${WAV_PCM_CODECS}`,
   };
 };
 
@@ -55,14 +64,14 @@ const getCodecProfile = (platform: PlatformType): CodecProfile => {
     // iOS AVPlayer codec constraints
     return {
       Type: MediaTypes.Audio,
-      Codec: "aac,ac3,eac3,mp3,flac,alac,opus,pcm",
+      Codec: `aac,ac3,eac3,mp3,flac,alac,opus,${IOS_PCM_CODECS}`,
     };
   }
 
   // Android ExoPlayer codec constraints
   return {
     Type: MediaTypes.Audio,
-    Codec: "aac,ac3,eac3,mp3,flac,vorbis,opus,pcm",
+    Codec: `aac,ac3,eac3,mp3,flac,vorbis,opus,${WAV_PCM_CODECS}`,
   };
 };
 
