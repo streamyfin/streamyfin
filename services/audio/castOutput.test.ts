@@ -12,6 +12,7 @@ import {
   castDoubleTarget,
   createCastDoubleState,
   emitCastEvent,
+  emitCastSessionEvent,
   emitRemoteTarget,
   lastCastChannel,
   receiveOnChannel,
@@ -62,6 +63,8 @@ const apiB = { basePath: "https://b.example", accessToken: "token-b" } as Api;
 let castAccount: CastAccount | null;
 
 let sessions = 0;
+/** Every test's double: the channel hears the session events of the first one that opened it. */
+const doubles: CastDoubleState[] = [];
 let loads: {
   items: (string | undefined)[];
   startIndex: number;
@@ -77,6 +80,7 @@ let kept: number;
 beforeEach(() => {
   sessions += 1;
   mockCast = createCastDoubleState();
+  doubles.push(mockCast);
   setCastSession(mockCast, `session-${sessions}`);
   mockCast.remoteTarget = castDoubleTarget("connected");
   for (const mock of Object.values(castNative())) {
@@ -2501,6 +2505,8 @@ describe("the playback speed on a TV that sets it", () => {
     await session.setRate(3);
     await flush();
     expect(rateCommands()).toEqual([{ rate: 2 }]);
+    await playingAt("p1", "ps-1", 2);
+    expect(session.getSnapshot().rate).toBe(2);
   });
 
   test("a TV without the speed gets no rate, and the book shows the speed the TV plays", async () => {
@@ -2688,6 +2694,185 @@ describe("the playback speed on a TV that sets it", () => {
       await session.play();
       await flush();
       expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.5 }]);
+    });
+  });
+
+  // CodeRabbit on #2716.
+  describe("while a speed is on its way to the TV", () => {
+    /** Messages to the TV wait from now on, until `release` lets them go or fail. */
+    const holdSends = () => {
+      const { sendMessage } = castNative();
+      const send = sendMessage.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<void>;
+      const held: { go: () => void; fail: () => void }[] = [];
+      sendMessage.mockImplementation(
+        (...args: unknown[]) =>
+          new Promise<void>((resolve, reject) => {
+            held.push({
+              go: () => void send(...args).then(resolve, reject),
+              fail: () => reject(new Error("not sent")),
+            });
+          }),
+      );
+      return async (how: "go" | "fail") => {
+        sendMessage.mockImplementation(send);
+        for (const message of held) message[how]();
+        await flush();
+      };
+    };
+
+    test("one asked while another fails goes once that one failed", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      const release = holdSends();
+      void session.setRate(2);
+      await flush();
+      void session.setRate(1.75);
+      await flush();
+      await release("fail");
+      await playingAt("p1", "ps-1", 1.75, 2);
+      expect(session.getSnapshot().rate).toBe(1.75);
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.75 }]);
+    });
+
+    test("back to the TV's speed while another one fails: the TV's stays on screen", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      const release = holdSends();
+      void session.setRate(2);
+      await flush();
+      void session.setRate(1.5);
+      await flush();
+      await release("fail");
+      expect(session.getSnapshot().rate).toBe(1.5);
+
+      await session.setRate(2);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 2 }]);
+    });
+
+    test("back to the TV's speed while another one goes: the TV gets both, in that order", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      const release = holdSends();
+      void session.setRate(2);
+      await flush();
+      void session.setRate(1.5);
+      await flush();
+      await release("go");
+      expect(rateCommands()).toEqual([
+        { rate: 1.5 },
+        { rate: 2 },
+        { rate: 1.5 },
+      ]);
+      // The TV's word on the first one is not the speed to show.
+      await playingAt("p1", "ps-1", 2, 2);
+      expect(session.getSnapshot().rate).toBe(1.5);
+    });
+
+    test("a speed that waits for the channel does not go to the queue sent since", async () => {
+      const { output, session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      // The connection came back: the next message opens its channel again.
+      for (const double of doubles) emitCastSessionEvent(double, "suspended");
+      let opened = () => {};
+      mockCast.holdAdd = new Promise<void>((resolve) => {
+        opened = resolve;
+      });
+      void session.setRate(2);
+      await flush();
+      void output.start({
+        kind: "music",
+        previous: [],
+        current: { key: "m1", item: track("m") },
+        upcoming: [],
+        startSeconds: 0,
+        play: true,
+        rate: 1,
+      });
+      await flush();
+      expect(loads).toHaveLength(2);
+      mockCast.holdAdd = null;
+      opened();
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+    });
+
+    /** A book sent paused, its load through and its speed on its way. */
+    const pausedBook = async () => {
+      await announcedFirst();
+      const output = makeOutput();
+      let loaded = () => {};
+      loadAnswer = new Promise<ReceiverLoadOutcome>((resolve) => {
+        loaded = () => resolve({ status: "loaded" });
+      });
+      void output.start({
+        kind: "book",
+        previous: [],
+        current: { key: "x1", item: track("p1") },
+        upcoming: [],
+        startSeconds: 40,
+        play: false,
+        rate: 1.5,
+      });
+      await flush();
+      const release = holdSends();
+      loaded();
+      await flush();
+      await playingAt("p1", "ps-1", 1, 40, "loading");
+      return { output, release };
+    };
+
+    test("a book sent paused is paused once its speed went", async () => {
+      const { release } = await pausedBook();
+      await release("go");
+      expect(castNative().pause).toHaveBeenCalledTimes(1);
+    });
+
+    test("a film that took the TV meanwhile is not paused", async () => {
+      const { release } = await pausedBook();
+      await rawStatus({
+        playerState: "playing",
+        streamPosition: 5,
+        playbackRate: 1,
+        mediaInfo: { contentId: "other", customData: {} },
+      });
+      await release("go");
+      expect(castNative().pause).not.toHaveBeenCalled();
+    });
+
+    test("a skip at another speed sends the queue as it is by then, not as it was", async () => {
+      const { output } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      const [first, second, old, picked] = entries("p1", "p2", "old", "picked");
+      await output.start({
+        previous: [],
+        current: first,
+        upcoming: [second],
+        startSeconds: 0,
+        play: true,
+        rate: 1.5,
+      });
+      await playingAt("p1", "ps-2", 1.5);
+      const release = holdSends();
+      void output.start({
+        previous: [first],
+        current: second,
+        upcoming: [old],
+        startSeconds: 0,
+        play: true,
+        rate: 2,
+      });
+      await flush();
+      void output.setUpcoming([picked], [first]);
+      await flush();
+      await release("go");
+      const added = sentCommands()
+        .filter((sent) => sent.command === "PlayLast")
+        .flatMap((sent) => sent.options.items as { Id: string }[])
+        .map((item) => item.Id);
+      expect(added).toEqual(["picked"]);
     });
   });
 

@@ -343,6 +343,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let tvRate = 1;
   /** The speed the TV was last sent and has not shown yet: until it does, its status speaks of an earlier one. */
   let awaitedRate: number | null = null;
+  /** The load whose queue a speed is on its way to: one goes at a time, so `tvRate` is one the TV got. */
+  let sendingRate: LoadState | null = null;
 
   const entryOf = (key: string | null) =>
     receiverQueue.find((entry) => entry.key === key);
@@ -552,6 +554,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     name: JellyfinCastCommand,
     options: Record<string, unknown>,
     owner: string | null,
+    isStale?: () => boolean,
   ): Promise<boolean> => {
     const account = deps.session();
     if (!account || !active || ownerOf(account) !== owner) return false;
@@ -560,7 +563,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         name,
         castSession(account),
         options,
-        () => !active || ownerOf(deps.session()) !== owner,
+        () => !active || ownerOf(deps.session()) !== owner || !!isStale?.(),
       );
     } catch (error) {
       logAndCaptureError(`Cast music ${name} failed`, error);
@@ -660,23 +663,37 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const range = rateRange();
     if (!range || !active || !load || stopped) return;
     if (!load.reported && !loaded) return;
-    const target = receiverRateWithin(askedRate, range);
-    if (sameRate(target, tvRate)) {
-      // Asked back to what the TV plays (during a load): that is what its status will show.
-      if (awaitedRate !== null) awaitedRate = target;
+    const queue = load;
+    let target = receiverRateWithin(askedRate, range);
+    if (sendingRate === queue) {
+      // It goes once the one on its way settled; the TV's word on that one is not the speed to show.
+      awaitedRate = target;
       return;
     }
-    const was = tvRate;
-    tvRate = target;
-    awaitedRate = target;
-    if (!(await command("SetPlaybackRate", { rate: target }, owner))) {
-      // Not sent: the TV plays on at its speed, which the session shows again.
-      if (tvRate === target) {
-        tvRate = was;
+    while (!sameRate(target, tvRate)) {
+      sendingRate = queue;
+      awaitedRate = target;
+      const sent = await command(
+        "SetPlaybackRate",
+        { rate: target },
+        owner,
+        () => load !== queue,
+      );
+      // Another queue took its place, with a speed of its own.
+      if (load !== queue) return;
+      sendingRate = null;
+      if (sent) tvRate = target;
+      const asked = receiverRateWithin(askedRate, range);
+      if (!sent && sameRate(asked, target)) {
+        // Not sent: the TV plays on at its speed, which the session shows again.
         awaitedRate = null;
-        emit({ type: "rate", rate: was });
+        emit({ type: "rate", rate: tvRate });
+        return;
       }
+      target = asked;
     }
+    // Asked back to what the TV plays (during a load): that is what its status will show.
+    if (awaitedRate !== null) awaitedRate = target;
   };
 
   /**
@@ -1396,6 +1413,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const seekAsked = requested?.startSeconds ?? startSeconds;
     if (seekAsked !== startSeconds) await output.seekTo(seekAsked);
     await syncRate(owner, true);
+    // Something else may have taken the TV while those went.
+    if (gen !== generation || !active || load !== sent) return;
     if (requested?.play === false) {
       await transport("pause", () => own.pause());
     }
@@ -1537,7 +1556,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           if (!sent && skipTarget === target) skipTarget = null;
           // The TV holds its rate over its queue: only another one asked goes.
           await syncRate(owner);
-          await applyPlan(plan, owner);
+          // The latest one: the queue may have changed while those went.
+          await applyPlan(planFromReceiver(latestUpcoming) ?? plan, owner);
           return;
         }
       }
