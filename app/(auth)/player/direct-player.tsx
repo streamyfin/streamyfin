@@ -79,6 +79,7 @@ import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
+import { autoQualityLabel } from "@/utils/autoBitrateLabels";
 import {
   type BitrateRequest,
   forcesOriginalFile,
@@ -173,7 +174,7 @@ export default function DirectPlayerPage() {
   const videoRef = useRef<MpvPlayerViewRef>(null);
   const user = useAtomValue(userAtom);
   const api = useAtomValue(apiAtom);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const safeAreaInsets = useSafeAreaInsets();
   const { settings, updateSettings } = useSettings();
@@ -547,6 +548,9 @@ export default function DirectPlayerPage() {
     url: string;
     serverUrl?: string;
     requiredHttpHeaders?: Record<string, string>;
+    /** What the server was asked for; none for a download. */
+    bitrateValue?: BitrateRequest;
+    maxStreamingBitrate?: number;
   }
 
   const [stream, setStream] = useState<Stream | null>(null);
@@ -843,7 +847,13 @@ export default function DirectPlayerPage() {
             setStreamStatus({ isLoading: false, isError: true });
             return null;
           }
-          const { mediaSource, sessionId, url, serverUrl } = res;
+          const {
+            mediaSource,
+            sessionId,
+            url,
+            serverUrl,
+            requiredHttpHeaders,
+          } = res;
 
           if (!sessionId || !mediaSource || !url) {
             logAndCaptureError("Stream response incomplete", null, {
@@ -867,7 +877,9 @@ export default function DirectPlayerPage() {
             sessionId,
             url,
             serverUrl,
-            requiredHttpHeaders: res.requiredHttpHeaders,
+            requiredHttpHeaders,
+            bitrateValue: effectiveBitrateValue,
+            maxStreamingBitrate,
           };
         }
         setTracksReady(false);
@@ -1932,6 +1944,10 @@ export default function DirectPlayerPage() {
     () => parseTranscodeReasons(stream?.mediaSource?.TranscodingUrl),
     [stream?.mediaSource?.TranscodingUrl],
   );
+  const autoQuality = useMemo(
+    () => (stream ? autoQualityLabel(t, i18n.language, stream) : undefined),
+    [stream, t, i18n.language],
+  );
 
   const handleZoomToggle = useCallback(async () => {
     const newZoomState = !isZoomedToFill;
@@ -2393,6 +2409,7 @@ export default function DirectPlayerPage() {
                   getTechnicalInfo={getTechnicalInfo}
                   playMethod={playMethod}
                   transcodeReasons={transcodeReasons}
+                  autoQuality={autoQuality}
                   downloadedFiles={downloadedFiles}
                 />
               ) : (
@@ -2428,6 +2445,7 @@ export default function DirectPlayerPage() {
                   getTechnicalInfo={getTechnicalInfo}
                   playMethod={playMethod}
                   transcodeReasons={transcodeReasons}
+                  autoQuality={autoQuality}
                 />
               ))}
           </View>

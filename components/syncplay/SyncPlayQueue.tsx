@@ -17,7 +17,7 @@ import {
 import type { SyncPlayQueueItem } from "@/utils/syncplay/types";
 
 /**
- * The group's queue in the music player's layout: poster, title, drag to
+ * The group's queue: poster, title, drag to
  * reorder, X to remove, tap to play. The server owns the order: a drag is a
  * request, shown at once and corrected by the answer.
  */
@@ -89,13 +89,9 @@ export function SyncPlayQueue({
           currentIndex={entries.findIndex(
             (entry) => entry.PlaylistItemId === currentPlaylistItemId,
           )}
-          artwork='poster'
           icon='film'
           emptyText={t("syncplay.empty_queue")}
-          // The sheet around this scrolls.
-          scrollable={false}
           disabled={disabled}
-          canRemoveCurrent
           onPressRow={(index) =>
             void sync
               .requestPlaylistItem(entries[index].PlaylistItemId)

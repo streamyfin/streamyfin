@@ -13,6 +13,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,13 +29,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.audio.AudioRepeat
+import expo.modules.mpvplayer.nativeplayer.audio.AudioTransportSlot
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteTransport
+import expo.modules.mpvplayer.nativeplayer.ui.remote.ActiveIconButton
+import expo.modules.mpvplayer.nativeplayer.ui.remote.inert
 import kotlin.math.roundToInt
 
 /**
@@ -96,9 +105,17 @@ fun CenterControls(
     enabled: Boolean = true,
     // The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
     showsPreviousNext: Boolean = true,
+    // The audio screen's buttons, left to right, in place of the video's; null for a video.
+    audio: List<AudioTransportSlot>? = null,
+    // Where the audio screen's own presses go (RemoteScreenState.sendAudio).
+    sendAudio: (Map<String, Any?>) -> Unit = {},
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        CenterControlsContent(viewModel, modifier, style, showsSpinner, enabled, showsPreviousNext)
+        if (audio != null) {
+            AudioControls(viewModel, audio, modifier, style, showsSpinner, sendAudio)
+        } else {
+            CenterControlsContent(viewModel, modifier, style, showsSpinner, enabled, showsPreviousNext)
+        }
     }
 }
 
@@ -113,7 +130,6 @@ private fun CenterControlsContent(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scrim = if (style.disc) Color.Transparent else Color.Black.copy(alpha = 0.5f)
-    val playInk = if (style.disc) Color.Black else Color.White
 
     Row(
         modifier = if (style.fit) modifier.fillMaxWidth() else modifier,
@@ -177,34 +193,7 @@ private fun CenterControlsContent(
             }
         }
 
-        // Play / Pause main button
-        Box(
-            modifier = Modifier
-                .size(style.play)
-                .clip(CircleShape)
-                .background(if (style.disc) Color.White else Color.Black.copy(alpha = 0.6f))
-                .clickable(enabled = enabled) {
-                    viewModel.togglePlayPause()
-                }
-                // The button's own name: the ring shown while the TV loads has no icon to take it from.
-                .semantics { contentDescription = viewModel.playPauseLabel },
-            contentAlignment = Alignment.Center
-        ) {
-            if (showsSpinner) {
-                CircularProgressIndicator(
-                    color = playInk,
-                    modifier = Modifier.size(36.dp),
-                    strokeWidth = 3.dp
-                )
-            } else {
-                Icon(
-                    imageVector = if (viewModel.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = playInk,
-                    modifier = Modifier.size(42.dp)
-                )
-            }
-        }
+        PlayButton(viewModel, style, showsSpinner, enabled)
 
         // Seek Forward
         if (canSeek) {
@@ -260,4 +249,112 @@ private fun CenterControlsContent(
             }
         }
     }
+}
+
+/** Play and pause, the main button: on the remote's screen a white disc with a dark icon and its loading ring inside. */
+@Composable
+private fun PlayButton(viewModel: PlayerViewModel, style: TransportStyle, showsSpinner: Boolean, enabled: Boolean) {
+    val playInk = if (style.disc) Color.Black else Color.White
+    Box(
+        modifier = Modifier
+            .size(style.play)
+            .clip(CircleShape)
+            .background(if (style.disc) Color.White else Color.Black.copy(alpha = 0.6f))
+            .clickable(enabled = enabled) {
+                viewModel.togglePlayPause()
+            }
+            // The button's own name: the ring shown while the TV loads has no icon to take it from.
+            .semantics { contentDescription = viewModel.playPauseLabel },
+        contentAlignment = Alignment.Center
+    ) {
+        if (showsSpinner) {
+            CircularProgressIndicator(
+                color = playInk,
+                modifier = Modifier.size(36.dp),
+                strokeWidth = 3.dp
+            )
+        } else {
+            Icon(
+                imageVector = if (viewModel.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = playInk,
+                modifier = Modifier.size(42.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Shuffle, previous, play, next, repeat, those the output has: previous and next at the size a video's seeks have. A book
+ * has the seeks themselves, and its previous and next, from chapter to chapter, at a video's size.
+ */
+@Composable
+private fun AudioControls(
+    viewModel: PlayerViewModel,
+    slots: List<AudioTransportSlot>,
+    modifier: Modifier,
+    style: TransportStyle,
+    showsSpinner: Boolean,
+    send: (Map<String, Any?>) -> Unit,
+) {
+    val strings = viewModel.strings
+    val byChapter = AudioTransportSlot.SeekBack in slots
+    val neighbour = if (byChapter) style.side else style.seek
+    val neighbourIcon = if (byChapter) 24.dp else 32.dp
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = FittingGapArrangement(style.gap)) {
+        slots.forEach { slot ->
+            when (slot) {
+                is AudioTransportSlot.Shuffle -> ActiveIconButton(
+                    Icons.Default.Shuffle,
+                    strings.get("shuffle", "Shuffle"),
+                    active = slot.on,
+                    modifier = Modifier.inert(!slot.enabled).semantics { selected = slot.on },
+                    enabled = slot.enabled,
+                ) { send(mapOf("type" to "shuffle")) }
+                is AudioTransportSlot.Previous -> {
+                    val name = if (byChapter) strings.get("previousChapter", "Previous chapter") else strings.get("previousTrack", "Previous track")
+                    TrackButton(neighbour, slot.enabled, onClick = { viewModel.engine?.skipToPrevious() }) {
+                        Icon(Icons.Default.SkipPrevious, name, Modifier.size(neighbourIcon), Color.White)
+                    }
+                }
+                // JS moves in the book: the view model's own seek would stop at the chapter's edges.
+                AudioTransportSlot.SeekBack ->
+                    TrackButton(style.seek, onClick = { send(mapOf("type" to "skip", "direction" to "back")) }) {
+                        SeekIcon(false, viewModel.uiOptions.seekBackwardSec, Color.White, strings.get("skipBack", "Skip back"), Modifier.size(30.dp))
+                    }
+                AudioTransportSlot.Play -> PlayButton(viewModel, style, showsSpinner, enabled = true)
+                AudioTransportSlot.SeekForward ->
+                    TrackButton(style.seek, onClick = { send(mapOf("type" to "skip", "direction" to "forward")) }) {
+                        SeekIcon(true, viewModel.uiOptions.seekForwardSec, Color.White, strings.get("skipForward", "Skip forward"), Modifier.size(30.dp))
+                    }
+                is AudioTransportSlot.Next -> {
+                    val name = if (byChapter) strings.get("nextChapter", "Next chapter") else strings.get("nextTrack", "Next track")
+                    TrackButton(neighbour, slot.enabled, onClick = { viewModel.engine?.skipToNext() }) {
+                        Icon(Icons.Default.SkipNext, name, Modifier.size(neighbourIcon), Color.White)
+                    }
+                }
+                is AudioTransportSlot.Repeat -> ActiveIconButton(
+                    if (slot.mode == AudioRepeat.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    when (slot.mode) {
+                        AudioRepeat.OFF -> strings.get("repeatOff", "Repeat off")
+                        AudioRepeat.ALL -> strings.get("repeatAll", "Repeat all")
+                        AudioRepeat.ONE -> strings.get("repeatOne", "Repeat one")
+                    },
+                    active = slot.mode != AudioRepeat.OFF,
+                ) { send(mapOf("type" to "repeat")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackButton(size: Dp, enabled: Boolean = true, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(size)
+            .inert(!enabled)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { icon() }
 }

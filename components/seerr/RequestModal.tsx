@@ -175,16 +175,17 @@ const RequestModal = forwardRef<
       refetchOnMount: "always",
     });
 
+    // As Seerr's own form: a server with no profile or folder set for anime
+    // gives an anime those of any other series.
     const defaultProfile: QualityProfile | undefined = useMemo(
       () =>
         defaultServiceDetails?.profiles.find(
           (p) =>
             p.id ===
-            (isAnime
-              ? defaultServiceDetails.server?.activeAnimeProfileId
-              : defaultServiceDetails.server?.activeProfileId),
+            ((isAnime && defaultServiceDetails.server?.activeAnimeProfileId) ||
+              defaultServiceDetails.server?.activeProfileId),
         ),
-      [defaultServiceDetails],
+      [defaultServiceDetails, isAnime],
     );
 
     const defaultFolder: RootFolder | undefined = useMemo(
@@ -192,11 +193,10 @@ const RequestModal = forwardRef<
         defaultServiceDetails?.rootFolders.find(
           (f) =>
             f.path ===
-            (isAnime
-              ? defaultServiceDetails?.server.activeAnimeDirectory
-              : defaultServiceDetails.server?.activeDirectory),
+            ((isAnime && defaultServiceDetails.server?.activeAnimeDirectory) ||
+              defaultServiceDetails.server?.activeDirectory),
         ),
-      [defaultServiceDetails],
+      [defaultServiceDetails, isAnime],
     );
 
     const defaultTags: Tag[] = useMemo(() => {
@@ -208,7 +208,7 @@ const RequestModal = forwardRef<
           )?.includes(t.id),
         ) ?? [];
       return tags;
-    }, [defaultServiceDetails]);
+    }, [defaultServiceDetails, isAnime]);
 
     const seasonTitle = useMemo(() => {
       if (!requestBody?.seasons || requestBody.seasons.length === 0) {

@@ -1,7 +1,8 @@
 import Foundation
 
 // What a remote screen emits carries `remote = true`, so JS's local player never reports a playback that
-// is not its own; presentRemotePlayer refuses a player already up, a TV, then no remote engine to drive.
+// is not its own; presentRemotePlayer refuses a player already up, a TV, then no remote engine to drive. The audio
+// screen's carry `audio = true` the same way, and it needs no engine.
 @main
 enum RemoteEventsTests {
 	static var cases = 0
@@ -51,9 +52,24 @@ enum RemoteEventsTests {
 		)
 	}
 
+	static func everyAudioEventSaysItIsAudio() {
+		check(
+			NSDictionary(dictionary: markAudio(["a": 1])) == ["a": 1, "audio": true],
+			"everyAudioEventSaysItIsAudio: \(markAudio(["a": 1]))"
+		)
+	}
+
+	static func theAudioScreenIsRefusedOverAPlayerAndOnATv() {
+		check(PresentRefusal.audio(presented: true, isTv: true) == .alreadyPresented, "audio refusal: a player up comes first")
+		check(PresentRefusal.audio(presented: false, isTv: true) == .audioUnsupported, "audio refusal: a TV")
+		check(PresentRefusal.audio(presented: false, isTv: false) == nil, "audio refusal: presented")
+	}
+
 	static func main() {
 		everyRemoteEventSaysItIsRemote()
 		presentingWithNoRemoteEngineIsRefused()
-		print("PASS: remote events and the remote present refusal (\(cases) cases)")
+		everyAudioEventSaysItIsAudio()
+		theAudioScreenIsRefusedOverAPlayerAndOnATv()
+		print("PASS: remote and audio events and present refusals (\(cases) cases)")
 	}
 }
