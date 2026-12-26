@@ -13,6 +13,7 @@ class CacheConfigRecord : Record {
 
 class StreamConfigRecord : Record {
     @Field var url: String = ""
+    @Field var serverUrl: String? = null
     @Field var headers: Map<String, String>? = null
     @Field var externalSubtitles: List<String>? = null
     @Field var startPositionSec: Double? = null
@@ -32,6 +33,7 @@ class StreamConfigRecord : Record {
         if (url.isBlank()) return null
         return VideoLoadConfig(
             url = url,
+            serverUrl = serverUrl,
             headers = headers,
             externalSubtitles = externalSubtitles,
             startPosition = startPositionSec,

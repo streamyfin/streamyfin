@@ -48,6 +48,7 @@ class MpvPlayerModule : Module() {
                 @Suppress("UNCHECKED_CAST")
                 val config = VideoLoadConfig(
                     url = urlString,
+                    serverUrl = source["serverUrl"] as? String,
                     headers = source["headers"] as? Map<String, String>,
                     externalSubtitles = source["externalSubtitles"] as? List<String>,
                     startPosition = (source["startPosition"] as? Number)?.toDouble(),

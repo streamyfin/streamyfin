@@ -8,11 +8,14 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
+import { Platform } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
 import type { AudioTranscodeModeType, PlayerType } from "../../profiles/native";
 import { isPlayableItem } from "./isPlayableItem";
+import { localResumePlaylist } from "./resumePlaylist";
 
 interface StreamResult {
   url: string;
@@ -241,6 +244,7 @@ export const getStreamUrl = async ({
   deviceId,
   autoOpenLiveStream = true,
   forceOriginal = false,
+  signal,
 }: {
   api: Api | null | undefined;
   item: BaseItemDto | null | undefined;
@@ -263,8 +267,12 @@ export const getStreamUrl = async ({
   autoOpenLiveStream?: boolean;
   /** Play the original file: the server is asked to plan no transcode. */
   forceOriginal?: boolean;
+  /** Aborted once nobody waits for the stream: a conversion started ahead of the player ends. */
+  signal?: AbortSignal;
 }): Promise<{
   url: string | null;
+  /** The server's address of a stream whose `url` is a local resume playlist. */
+  serverUrl?: string;
   sessionId: string | null;
   mediaSource: MediaSourceInfo | undefined;
   requiredHttpHeaders?: Record<string, string>;
@@ -413,8 +421,26 @@ export const getStreamUrl = async ({
     liveStreamId: mediaSource.LiveStreamId,
   });
 
+  // Android only: the FFmpeg of the iOS and tvOS builds (8.1) seeks to the wrong
+  // place in this playlist. ExoPlayer opens at the resume point by itself.
+  const resumeUrl =
+    Platform.OS === "android" &&
+    player === "mpv" &&
+    startTimeTicks > 0 &&
+    sessionId &&
+    mediaSource.TranscodingUrl?.includes(".m3u8")
+      ? await localResumePlaylist(
+          api,
+          url,
+          sessionId,
+          startTimeTicks / JELLYFIN_TICKS_PER_SECOND,
+          signal,
+        )
+      : null;
+
   return {
-    url,
+    url: resumeUrl ?? url,
+    serverUrl: resumeUrl ? url : undefined,
     sessionId: sessionId || null,
     mediaSource: withoutUndrawableSubtitles(mediaSource, forceOriginal),
     requiredHttpHeaders: mediaSource?.RequiredHttpHeaders as

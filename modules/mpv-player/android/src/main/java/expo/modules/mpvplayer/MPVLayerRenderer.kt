@@ -208,6 +208,7 @@ class MPVLayerRenderer(
     
     // Current video config
     private var currentUrl: String? = null
+    private var currentServerUrl: String? = null
     private var currentHeaders: Map<String, String>? = null
     private var pendingExternalSubtitles: List<String> = emptyList()
     // Persistent record of the external subtitle URLs attached to the
@@ -477,6 +478,7 @@ class MPVLayerRenderer(
         // screen doesn't observe stale position/duration values during the
         // (async) teardown below.
         currentUrl = null
+        currentServerUrl = null
         currentHeaders = null
         pendingExternalSubtitles = emptyList()
         activeExternalSubtitles = emptyList()
@@ -663,6 +665,7 @@ class MPVLayerRenderer(
         load(
             VideoLoadConfig(
                 url = url,
+                serverUrl = currentServerUrl,
                 headers = currentHeaders,
                 startPosition = cachedPosition,
                 initialAudioId = savedAid,
@@ -718,8 +721,9 @@ class MPVLayerRenderer(
     override fun load(config: VideoLoadConfig) {
         invalidateSeekReports()
         val generation = loadGenerations.begin()
-        val url = config.url
+        val url = playlistToLoad(config.url, config.serverUrl)
         currentUrl = url
+        currentServerUrl = config.serverUrl
         currentHeaders = config.headers
         pendingExternalSubtitles = config.externalSubtitles ?: emptyList()
         activeExternalSubtitles = pendingExternalSubtitles
@@ -782,7 +786,8 @@ class MPVLayerRenderer(
 
         // Load the file
         mpv?.let {
-            it.command(arrayOf("loadfile", url, "replace"))
+            // Read back from mpv: a reload carries no cache setting of its own.
+            it.command(mpvLoadCommand(url, it.getPropertyString("cache")))
             // loadfile left this file as the playlist's only entry; its
             // MPV_EVENT_START_FILE is matched by that entry's id.
             val entryId = it.getPropertyInt("playlist/0/id")?.toLong()
@@ -826,6 +831,7 @@ class MPVLayerRenderer(
             load(
                 VideoLoadConfig(
                     url = url,
+                    serverUrl = currentServerUrl,
                     headers = currentHeaders,
                     loop = currentLoop,
                     isLive = currentIsLive,
@@ -1427,6 +1433,7 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 didNotifyPlaybackEnd = false
+                closeLoadedPlaylist(loadGenerations) { currentUrl }
                 // Add external subtitles now that file is loaded
                 if (pendingExternalSubtitles.isNotEmpty()) {
                     pendingExternalSubtitles.forEachIndexed { index, subUrl ->

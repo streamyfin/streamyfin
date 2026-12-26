@@ -119,6 +119,7 @@ import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
+import { streamRequestUrl } from "@/utils/jellyfin/media/resumePlaylist";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import {
   getPlayMethod,
@@ -191,8 +192,11 @@ export default function DirectPlayerPage() {
   // already in flight when the user leaves would still report progress after
   // the "stopped" report and bring the session back on the server.
   const isPlaybackStoppedRef = useRef(false);
+  // Aborted once nobody waits for the stream being prepared.
+  const preparationRef = useRef<AbortController | null>(null);
   const markPlaybackStopped = useCallback(() => {
     isPlaybackStoppedRef.current = true;
+    preparationRef.current?.abort();
     setIsPlaybackStopped(true);
   }, []);
   const [showControls, _setShowControls] = useState(true);
@@ -541,6 +545,7 @@ export default function DirectPlayerPage() {
     mediaSource: MediaSourceInfo;
     sessionId: string;
     url: string;
+    serverUrl?: string;
     requiredHttpHeaders?: Record<string, string>;
   }
 
@@ -739,6 +744,8 @@ export default function DirectPlayerPage() {
     // Wi-Fi change, a new quality): this run's answer, which Auto's measure
     // can hold up for seconds, then neither plays nor fails anything.
     let current = true;
+    const preparation = new AbortController();
+    preparationRef.current = preparation;
     const fetchStreamData = async (): Promise<Stream | null> => {
       // A remote Stop can end playback with the page still up, when there is
       // no screen to go back to: a stopped page negotiates nothing more.
@@ -816,6 +823,7 @@ export default function DirectPlayerPage() {
               audioMode: settings.audioTranscodeMode,
             }),
             player: getActivePlayerType(settings),
+            signal: preparation.signal,
           });
           if (!current || isPlaybackStoppedRef.current) {
             // The server opened it for a page that is gone, or for playback a
@@ -835,7 +843,7 @@ export default function DirectPlayerPage() {
             setStreamStatus({ isLoading: false, isError: true });
             return null;
           }
-          const { mediaSource, sessionId, url, requiredHttpHeaders } = res;
+          const { mediaSource, sessionId, url, serverUrl } = res;
 
           if (!sessionId || !mediaSource || !url) {
             logAndCaptureError("Stream response incomplete", null, {
@@ -858,7 +866,8 @@ export default function DirectPlayerPage() {
             mediaSource,
             sessionId,
             url,
-            requiredHttpHeaders,
+            serverUrl,
+            requiredHttpHeaders: res.requiredHttpHeaders,
           };
         }
         setTracksReady(false);
@@ -894,6 +903,7 @@ export default function DirectPlayerPage() {
     fetchStreamData();
     return () => {
       current = false;
+      preparation.abort();
     };
   }, [
     itemId,
@@ -1360,6 +1370,7 @@ export default function DirectPlayerPage() {
     // Build source config - headers only needed for online streaming
     const source: MpvVideoSource = {
       url: stream.url,
+      serverUrl: stream.serverUrl,
       startPosition: startPos,
       isLive: isLiveTvItem(item),
       autoplay: true,
@@ -1383,6 +1394,7 @@ export default function DirectPlayerPage() {
     // Add headers for online streaming (not for local file:// URLs)
     if (!offline) {
       const headers: Record<string, string> = {};
+      const requestUrl = streamRequestUrl(stream.url, api?.basePath);
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
@@ -1396,7 +1408,7 @@ export default function DirectPlayerPage() {
       // sending them with a remote/external stream would leak them.
       Object.assign(
         headers,
-        getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
+        getJellyfinHeadersForUrl(requestUrl, api?.basePath) ?? {},
       );
 
       // What the source requires is for whoever fetches it: the server, unless
@@ -1412,7 +1424,7 @@ export default function DirectPlayerPage() {
       // Last, so a custom or required header of the same name is kept as is.
       const withLanguage = withAcceptLanguageForUrl(
         headers,
-        stream.url,
+        requestUrl,
         api?.basePath,
       );
       if (Object.keys(withLanguage).length > 0) {
@@ -1423,6 +1435,7 @@ export default function DirectPlayerPage() {
     return source;
   }, [
     stream?.url,
+    stream?.serverUrl,
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     stream?.startTicks,

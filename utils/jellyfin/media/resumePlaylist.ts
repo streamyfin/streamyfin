@@ -1,0 +1,180 @@
+import type { Api } from "@jellyfin/sdk";
+import { AUTHORIZATION_HEADER } from "@jellyfin/sdk/lib/constants";
+import { Directory, File, Paths } from "expo-file-system";
+import {
+  COPIED_SEGMENT_SECONDS,
+  TRANSCODE_SEGMENT_SECONDS,
+} from "@/constants/Jellyfin";
+import {
+  MPV_USER_AGENT,
+  RESUME_PLAYLIST_CACHE_DIR,
+  RESUME_PLAYLIST_MIN_LEFT_SECONDS,
+  RESUME_PLAYLIST_STALL_MS,
+  RESUME_SEGMENT_TIMEOUT_MS,
+} from "@/constants/Playback";
+
+const SEGMENT_LENGTH_TAG = "#EXTINF:";
+
+/**
+ * mpv used to make these requests: a status it would have been refused with stays
+ * the stream's. As a failed request of the app, a 401 would sign the user out.
+ */
+const ANY_STATUS = { validateStatus: () => true };
+
+const isAddress = (line: string) => line !== "" && !line.startsWith("#");
+
+/**
+ * What a playlist's address answers, or a throw once nothing more comes: mpv then
+ * asks for it itself. A long film's playlist weighs megabytes, so a slow link gets
+ * all the time it needs as long as it moves.
+ */
+const download = async (api: Api, url: string): Promise<string> => {
+  const stalled = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waitForMore = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stalled.abort(), RESUME_PLAYLIST_STALL_MS);
+  };
+  waitForMore();
+  try {
+    const { data, status } = await api.axiosInstance.get<string>(url, {
+      ...ANY_STATUS,
+      responseType: "text",
+      signal: stalled.signal,
+      onDownloadProgress: waitForMore,
+    });
+    if (status !== 200) throw new Error(`Playlist answered ${status}`);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/** The lines of a server playlist, every address in it made absolute. */
+const readPlaylist = async (api: Api, url: string): Promise<string[]> => {
+  const data = await download(api, url);
+  return data.split(/\r?\n/).map((line) =>
+    isAddress(line)
+      ? new URL(line, url).href
+      : line.replace(/URI="([^"]+)"/, (_, uri) => {
+          return `URI="${new URL(uri, url).href}"`;
+        }),
+  );
+};
+
+const segmentLengths = (media: string[]): number[] =>
+  media
+    .filter((line) => line.startsWith(SEGMENT_LENGTH_TAG))
+    .map((line) => Number.parseFloat(line.slice(SEGMENT_LENGTH_TAG.length)));
+
+/**
+ * How long each segment of a converted video is, or null for a copied one. A
+ * conversion is cut in equal parts, whatever is left going to the last. A copied
+ * video is cut on its own keyframes, not at the times listed.
+ */
+const convertedSegmentSeconds = (lengths: number[]): number | null => {
+  const [seconds] = lengths;
+  const isConverted =
+    seconds >= TRANSCODE_SEGMENT_SECONDS &&
+    seconds < COPIED_SEGMENT_SECONDS &&
+    lengths.slice(0, -1).every((length) => length === seconds);
+  return isConverted ? seconds : null;
+};
+
+/**
+ * Ends the conversion of one playback, whatever else the device plays. Jellyfin
+ * 10.11 and 12 have this route, the SDK does not. Best effort: the server also
+ * ends by itself, after a while, a conversion nobody reads.
+ */
+const stopConversion = (api: Api, playSessionId: string) => {
+  api.axiosInstance
+    .delete(`${api.basePath}/Videos/ActiveEncodings`, {
+      ...ANY_STATUS,
+      params: { deviceId: api.deviceInfo.id, playSessionId },
+      headers: { [AUTHORIZATION_HEADER]: api.authorizationHeader },
+    })
+    .catch(() => {});
+};
+
+/**
+ * A local copy of a transcode's playlist that mpv opens at the resume point, or
+ * null to play the server's own.
+ *
+ * FFmpeg opens a complete playlist by its first segment and seeks afterwards, so
+ * Jellyfin converted the film's beginning, then started again at the resume
+ * point. It reads EXT-X-START only while a playlist can still grow: this copy is
+ * left open, and the renderer closes it once the file is loaded.
+ *
+ * `signal` says that nobody waits for the film any more.
+ */
+export const localResumePlaylist = async (
+  api: Api,
+  masterUrl: string,
+  sessionId: string,
+  startSeconds: number,
+  signal?: AbortSignal,
+): Promise<string | null> => {
+  try {
+    const master = await readPlaylist(api, masterUrl);
+    const [mediaUrl, ...others] = new Set(master.filter(isAddress));
+    if (!mediaUrl || others.length > 0) return null;
+    const media = await readPlaylist(api, mediaUrl);
+    const lengths = segmentLengths(media);
+    const segmentSeconds = convertedSegmentSeconds(lengths);
+    if (!segmentSeconds || !media.includes("#EXT-X-ENDLIST")) return null;
+    const filmSeconds = lengths.reduce((total, length) => total + length, 0);
+    if (filmSeconds - startSeconds < RESUME_PLAYLIST_MIN_LEFT_SECONDS) {
+      return null;
+    }
+    const segment =
+      media.filter(isAddress)[Math.floor(startSeconds / segmentSeconds)];
+    if (!segment) return null;
+
+    const folder = new Directory(
+      Paths.cache,
+      RESUME_PLAYLIST_CACHE_DIR,
+      sessionId,
+    );
+    folder.create({ intermediates: true });
+    new File(folder, "main.m3u8").write(
+      media
+        .filter((line) => line !== "#EXT-X-ENDLIST")
+        .join("\n")
+        .replace(
+          "#EXT-X-PLAYLIST-TYPE:VOD",
+          `#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=${startSeconds}`,
+        ),
+    );
+    const file = new File(folder, "master.m3u8");
+    file.write(
+      master.map((line) => (line === mediaUrl ? "main.m3u8" : line)).join("\n"),
+    );
+
+    // MP4 segments share a header, and asking for it starts a conversion at 0
+    // unless one already wrote it. TS segments have none: asking for one ahead
+    // of the player would only make the server start over.
+    if (media.some((line) => line.startsWith("#EXT-X-MAP"))) {
+      if (signal?.aborted) return null;
+      const stop = () => stopConversion(api, sessionId);
+      signal?.addEventListener("abort", stop);
+      await api.axiosInstance
+        .get(segment, {
+          ...ANY_STATUS,
+          headers: { Range: "bytes=0-0", "User-Agent": MPV_USER_AGENT },
+          timeout: RESUME_SEGMENT_TIMEOUT_MS,
+        })
+        .catch(() => {});
+      signal?.removeEventListener("abort", stop);
+      // Not cancelled above: Jellyfin 10.11 and 12.4 convert all the same, and
+      // the conversion can start after the first stop. Its answer says it did.
+      if (signal?.aborted) stop();
+    }
+    return file.uri;
+  } catch {
+    return null;
+  }
+};
+
+/** The address a stream's requests go to: the server's for a local playlist. */
+export const streamRequestUrl = (url: string, serverUrl?: string) =>
+  url.startsWith("file:") ? serverUrl : url;

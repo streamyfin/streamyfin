@@ -151,7 +151,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         override val durationSeconds get() = cachedDuration
         // Cached: getSpeed() is a synchronous mpv property read.
         override val playbackSpeed get() = playbackSpeedValue
-        override val isNetworkSource get() = currentUrl?.startsWith("http", ignoreCase = true) == true
+        override val isNetworkSource get() = isNetworkStream(currentUrl)
         override val nowPlaying get() = this@MpvPlayerView.nowPlaying
         override val seekForwardSeconds get() = sessionSkipForward
         override val seekBackSeconds get() = sessionSkipBack
