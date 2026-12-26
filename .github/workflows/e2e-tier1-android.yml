@@ -56,6 +56,7 @@ jobs:
               - 'utils/miniPlayer/miniPlayerSource.ts'
               - 'providers/MusicPlayerProvider.tsx'
               - 'providers/music/SessionMusicPlayerProvider.tsx'
+              - 'services/audio/AudioSession.ts'
               - 'services/audio/castOutput.ts'
               - 'services/audio/outputSwitch.ts'
               - 'providers/NativePlayerProvider.tsx'
