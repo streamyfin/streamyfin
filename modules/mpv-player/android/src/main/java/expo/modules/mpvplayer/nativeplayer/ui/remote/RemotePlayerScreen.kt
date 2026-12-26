@@ -62,6 +62,7 @@ import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteArrangement
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteBox
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteFailureLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteGestures
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteLayout
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteMetrics
@@ -69,11 +70,14 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenModel
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteScreenState
 import expo.modules.mpvplayer.nativeplayer.remote.RemoteSlot
 import expo.modules.mpvplayer.nativeplayer.remote.TargetLabel
+import expo.modules.mpvplayer.nativeplayer.remote.TechnicalInfoPlace
 import expo.modules.mpvplayer.nativeplayer.ui.DoubleTapSeekPill
+import expo.modules.mpvplayer.nativeplayer.ui.SegmentSkippedNotice
 import expo.modules.mpvplayer.nativeplayer.ui.EpisodeListSheet
 import expo.modules.mpvplayer.nativeplayer.ui.LocalPlayerActiveColor
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
 import expo.modules.mpvplayer.nativeplayer.ui.SubtitleSearchSheet
+import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoLayer
 import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoOverlay
 import expo.modules.mpvplayer.nativeplayer.ui.remoteImageHeaders
 import kotlin.math.floor
@@ -81,8 +85,8 @@ import kotlin.math.floor
 /**
  * The remote player's screen. Its layout follows the window's size class (RemoteLayout): upright, the six slots
  * stand top to bottom; couched, the menus share a bar across the top, and the image fills the left half with the
- * titles, the bar and the transport in the right one; wide, the upright column stands beside the artwork. Where
- * each slot goes is RemoteArrangement's; the artwork's size is RemoteMetrics', so it shrinks before anything is cut.
+ * titles, the bar and the transport in the right one; wide, the same bar, and the three centered beside the artwork.
+ * Where each slot goes is RemoteArrangement's; the artwork's size is RemoteMetrics', so it shrinks before anything is cut.
  */
 @Composable
 fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
@@ -122,16 +126,33 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                 .artworkBox(layout, width, height, fontScale, viewModel.metadata?.artworkAspectRatio, topBarHeight, titlesExtra)
                 .let { DpSize(it.widthDp.dp, it.heightDp.dp) }
             val arrangement = RemoteArrangement.of(layout)
+            // A failure is said on the image, or on a panel of its own when the image is too small.
+            val image = RemoteMetrics.imageSize(
+                RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble()),
+                viewModel.metadata?.artworkAspectRatio,
+            )
+            val failureLayout = model.failure?.let { RemoteFailureLayout.of(image.widthDp, image.heightDp) }
+            // Couched, the card centers on the image within the whole half, wider than a poster.
+            val infoRoom = if (layout == RemoteLayout.LANDSCAPE) {
+                RemoteBox(
+                    RemoteMetrics.besideWidth(layout, width) ?: 0.0,
+                    height - (topBarHeight ?: PlayerConstants.REMOTE_BUTTON_SMALL_DP),
+                )
+            } else {
+                RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble())
+            }
+            val infoPlace = TechnicalInfoPlace.of(technicalInfoShown, failureLayout, infoRoom, fontScale)
+            val art = ArtworkSlot(artwork, DpSize(image.widthDp.dp, image.heightDp.dp), failureLayout, infoPlace)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP.dp),
             ) {
-                // Measured: the couched image takes the band under it, and its target button grows with the font.
+                // Measured: the image takes the height under it, and its target button grows with the font.
                 if (arrangement.topBar.isNotEmpty()) {
                     val measured = Modifier.onSizeChanged { topBarHeight = with(density) { it.height.toDp().value.toDouble() } }
-                    RemoteTopBar(viewModel, targetName, model, measured)
+                    RemoteTopBar(viewModel, screen, targetName, model, measured)
                 }
 
                 Row(
@@ -144,9 +165,9 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         // A width, not a weight: weighed against the column's, the share would be of the row.
                         val besideWidth = RemoteMetrics.besideWidth(layout, width)?.let { Modifier.width(it.dp) } ?: Modifier
                         Box(besideWidth.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            Slot(slot, viewModel, screen, model, layout, artwork)
+                            Slot(slot, viewModel, screen, model, layout, art)
                         }
-                        if (layout == RemoteLayout.LANDSCAPE) Spacer(Modifier.width(PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP.dp))
+                        if (layout == RemoteLayout.LANDSCAPE) Spacer(Modifier.width(RemoteMetrics.landscapeGutter(width).dp))
                     }
                     // The column fills the height it is given, so its free height lands where `spaces` says;
                     // taller than the screen, the weighted spacers get nothing, the fixed gaps give way, and only
@@ -157,11 +178,18 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                         val slotsHeight = if (layout == RemoteLayout.LANDSCAPE) minOf(artwork.height, viewport) else viewport
                         // Measured: the slots' own heights, which the gaps give way to (RemoteArrangement.fittingGaps).
                         val slotHeights = remember(layout) { mutableStateMapOf<RemoteSlot, Int>() }
+                        val slots = with(density) { arrangement.column.sumOf { slotHeights[it] ?: 0 }.toDp().value.toDouble() }
                         val gaps = with(density) {
-                            val slots = arrangement.column.sumOf { slotHeights[it] ?: 0 }.toDp().value.toDouble()
                             // Floored to the pixel: rounded up, two gaps could leave the column a pixel to scroll.
                             arrangement.fittingGaps(viewport.value.toDouble(), slots).map { floor(it.dp.toPx()).toDp() }
                         }
+                        // Couched, the title's capitals start level with the image's top, where there is room above them.
+                        val liftRoom = RemoteMetrics.titlesLiftRoom(
+                            viewportDp = viewport.value.toDouble(),
+                            columnDp = slotsHeight.value.toDouble(),
+                            slotsDp = slots,
+                            gapsDp = gaps.sumOf { it.value.toDouble() },
+                        ).dp
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -173,8 +201,10 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                                 arrangement.column.forEachIndexed { index, slot ->
                                     if (index > 0) Spacer(Modifier.height(gaps[index]))
                                     if (index in arrangement.spaces) Spacer(Modifier.weight(1f))
-                                    Box(Modifier.onSizeChanged { slotHeights[slot] = it.height }) {
-                                        Slot(slot, viewModel, screen, model, layout, artwork) { titlesExtra = it }
+                                    val lifted = layout == RemoteLayout.LANDSCAPE && slot == RemoteSlot.TITLES
+                                    val lift = if (lifted) Modifier.capsAtTop(liftRoom) else Modifier
+                                    Box(lift.onSizeChanged { slotHeights[slot] = it.height }) {
+                                        Slot(slot, viewModel, screen, model, layout, art) { titlesExtra = it }
                                     }
                                 }
                                 if (arrangement.column.size in arrangement.spaces) Spacer(Modifier.weight(1f))
@@ -183,8 +213,11 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
                     }
                 }
 
-                arrangement.bottom.forEach { slot -> Slot(slot, viewModel, screen, model, layout, artwork) }
+                arrangement.bottom.forEach { slot -> Slot(slot, viewModel, screen, model, layout, art) }
             }
+
+            // In the middle of the screen, over the controls, when the artwork has no room for it.
+            if (infoPlace == TechnicalInfoPlace.SCREEN) TechnicalInfoLayer(viewModel, compact = true, reportsShown = false)
 
             // Over the top bar, not in the column: showing it moves nothing.
             RemoteVolumeIndicator(screen.volumeIndicator, Modifier.align(Alignment.TopCenter))
@@ -196,6 +229,14 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
             // The subtitle menu's search, drawn as the local player draws it.
             if (viewModel.showSubtitleSearch) {
                 SubtitleSearchSheet(viewModel = viewModel, onDismiss = { viewModel.showSubtitleSearch = false })
+            }
+
+            // The audio screen's list, up as long as JS publishes one.
+            if (screen.audioList.isShown) PlayerListPanel(viewModel, screen)
+
+            // What JS says of an add once its panel is closed: a toast would show under this screen.
+            if (screen.audio != null) viewModel.skippedSegmentNotice?.let { notice ->
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) { SegmentSkippedNotice(notice) }
             }
         }
     }
@@ -216,6 +257,14 @@ private fun targetLabel(viewModel: PlayerViewModel, model: RemoteScreenModel): S
 internal fun seekPillAlignment(forward: Boolean): Alignment =
     if (forward) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
 
+/** What the artwork's slot draws: its box, the image within it, where a failure is said and where the technical info is. */
+private data class ArtworkSlot(
+    val box: DpSize,
+    val image: DpSize,
+    val failureLayout: RemoteFailureLayout?,
+    val infoPlace: TechnicalInfoPlace?,
+)
+
 /** One slot, alone in its place: the column, the side or the bottom band. The top bar draws its own three. */
 @Composable
 private fun Slot(
@@ -224,30 +273,39 @@ private fun Slot(
     screen: RemoteScreenState,
     model: RemoteScreenModel,
     layout: RemoteLayout,
-    artwork: DpSize,
+    art: ArtworkSlot,
     onTitlesExtra: (Double) -> Unit = {},
 ) {
     val targetName = targetLabel(viewModel, model)
     val couched = layout == RemoteLayout.LANDSCAPE
     when (slot) {
-        RemoteSlot.HEADER -> RemoteHeader(viewModel, model)
+        RemoteSlot.HEADER -> RemoteHeader(viewModel, screen, model)
         RemoteSlot.ARTWORK -> Box(
             contentAlignment = Alignment.Center,
             modifier = when (layout) {
-                RemoteLayout.PORTRAIT -> Modifier.fillMaxWidth()
+                RemoteLayout.PORTRAIT, RemoteLayout.WIDE -> Modifier.fillMaxWidth()
                 // The whole half: the panel centers on the image within it, wider than a poster.
                 RemoteLayout.LANDSCAPE -> Modifier.fillMaxSize()
-                RemoteLayout.WIDE -> Modifier
             },
         ) {
-            // On the image, not its square: a poster is narrower, a wide image shorter.
-            val box = RemoteBox(artwork.width.value.toDouble(), artwork.height.value.toDouble())
-            val image = RemoteMetrics.imageSize(box, viewModel.metadata?.artworkAspectRatio).let { DpSize(it.widthDp.dp, it.heightDp.dp) }
-            // The artwork's double tap seeks like the bar, so it rests when the bar does.
-            RemoteArtwork(viewModel, artwork, image, screen.imageHeaders, if (model.seekEnabled) Modifier.seekOnDoubleTap(viewModel) else Modifier)
+            // The bands lie on the image, not its square: a poster is narrower, a wide image shorter.
+            val (artwork, image, failureLayout, infoPlace) = art
+            // A failure is said here, whatever the TV does, with Play here when it offers it.
+            val failure = model.failure
+            val playHere = viewModel.strings.get("playHere", "Play on this device").takeIf { model.canPlayHere }
+            val veiled = failureLayout == RemoteFailureLayout.VEIL
+            val skipRoom = failureLayout?.takeIf { model.showsSkip && skipBannerShows(viewModel) }
+                ?.skipBandRoom(artwork.height.value.toDouble(), image.height.value.toDouble()) ?: 0.0
+            // A panel taller than the artwork's box grows the slot upwards while the skip band shows: around its middle, the
+            // image and its band would come under the panel.
+            val place = if (skipRoom > 0 && !couched) Alignment.BottomCenter else Alignment.Center
+            // The artwork's double tap seeks like the bar, so it rests when the bar does. A book has none: it would stop at
+            // the chapter's edge, where the buttons go past it.
+            val taps = if (model.seekEnabled && screen.audio?.skipsByAction != true) Modifier.seekOnDoubleTap(viewModel) else Modifier
+            RemoteArtwork(viewModel, artwork, image, veiled, screen.audio?.emptyArtwork, screen.imageHeaders, Modifier.align(place).then(taps))
             // Over the image and never over the titles or the controls; the skip band and the seek pill are drawn
-            // over it. Touches on the card stay on it.
-            if (viewModel.showTechnicalInfo && viewModel.capabilities.technicalInfo) {
+            // over it. Touches on the card stay on it. It waits under a failure's veil.
+            if (infoPlace == TechnicalInfoPlace.ARTWORK) {
                 Box(
                     (if (couched) Modifier.matchParentSize() else Modifier.size(artwork))
                         .padding(PlayerConstants.REMOTE_TECHNICAL_INFO_INSET_DP.dp),
@@ -262,41 +320,57 @@ private fun Slot(
                     )
                 }
             }
-            Box(Modifier.size(image).clip(RoundedCornerShape(8.dp))) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    // A failure is said on the image, whatever the TV does, with Play here when it offers it.
-                    model.failure?.let { message ->
-                        val playHere = viewModel.strings.get("playHere", "Play on this device").takeIf { model.canPlayHere }
-                        // Within the artwork, however small it is and however long the message: the button stays whole.
-                        RemoteFailureCard(message, playHere, screen::playHere, Modifier.weight(1f, fill = false))
-                    }
+            Box(Modifier.align(place).size(artwork), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(image).clip(RoundedCornerShape(8.dp))) {
+                    if (failure != null && veiled) RemoteFailureVeil(failure, playHere, skipRoom, screen::playHere, Modifier.matchParentSize())
                     // The segment skip rests with the bar too, as it did above it, and waits while Play here is there.
-                    RemoteSkipBanner(viewModel, enabled = model.seekEnabled, allowed = model.showsSkip)
-                }
-                // The chrome's pill, on the half that was tapped.
-                viewModel.doubleTapSeekForward?.let { forward ->
-                    Box(Modifier.matchParentSize(), contentAlignment = seekPillAlignment(forward)) {
-                        DoubleTapSeekPill(
-                            forward = forward,
-                            seconds = if (forward) viewModel.uiOptions.seekForwardSec else viewModel.uiOptions.seekBackwardSec,
-                        )
+                    RemoteSkipBanner(viewModel, enabled = model.seekEnabled, allowed = model.showsSkip, Modifier.align(Alignment.BottomCenter))
+                    // The chrome's pill, on the half that was tapped.
+                    viewModel.doubleTapSeekForward?.let { forward ->
+                        Box(Modifier.matchParentSize(), contentAlignment = seekPillAlignment(forward)) {
+                            DoubleTapSeekPill(
+                                forward = forward,
+                                seconds = if (forward) viewModel.uiOptions.seekForwardSec else viewModel.uiOptions.seekBackwardSec,
+                            )
+                        }
                     }
                 }
             }
+            if (failure != null && !veiled) {
+                // At the bottom of the artwork's box, over the skip band when it shows; taller than the box, it grows
+                // the slot rather than losing its button.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = artwork.height)
+                        // Wide, the box beside the column has no gutter: the panel keeps the artwork's margin.
+                        .padding(horizontal = if (layout == RemoteLayout.WIDE) PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP.dp else 0.dp)
+                        .padding(bottom = skipRoom.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    RemoteFailurePanel(failure, playHere, screen::playHere)
+                }
+            }
         }
-        // Couched, the title's capitals start level with the image's top.
-        RemoteSlot.TITLES -> RemoteTitles(viewModel, capsAtTop = couched, modifier = Modifier.fillMaxWidth(), onExtraHeight = onTitlesExtra)
+        RemoteSlot.TITLES -> RemoteTitles(viewModel, screen, modifier = Modifier.fillMaxWidth(), onExtraHeight = onTitlesExtra)
         RemoteSlot.BAR -> Column(Modifier.fillMaxWidth()) {
             // The list the TV got is over and the phone knows what comes after it: offered, never counted down.
             viewModel.nextEpisode?.takeIf { model.nextUpVisible }?.let { next ->
                 NextUpCard(viewModel, next, screen.imageHeaders, screen::continueNextUp)
             }
             // Couched, the track's ink runs from one edge of the column to the other.
-            RemoteBar(viewModel, enabled = model.seekEnabled, inkToEdges = couched, modifier = Modifier.inert(!model.seekEnabled))
+            RemoteBar(
+                viewModel,
+                screen,
+                enabled = model.seekEnabled,
+                inkToEdges = couched,
+                modifier = Modifier.inert(!model.seekEnabled, dimmed = model.barDimmed),
+            )
         }
         RemoteSlot.TRANSPORT -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             RemoteTransportRow(
                 viewModel,
+                screen,
                 layout,
                 spinner = model.playShowsSpinner,
                 enabled = model.transportEnabled,
@@ -304,7 +378,7 @@ private fun Slot(
                 modifier = Modifier.inert(!model.transportEnabled),
             )
         }
-        RemoteSlot.BOTTOM_ROW -> RemoteBottomRow(viewModel, targetName, model)
+        RemoteSlot.BOTTOM_ROW -> RemoteBottomRow(viewModel, screen, targetName, model)
     }
 }
 

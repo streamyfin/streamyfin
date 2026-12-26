@@ -111,6 +111,7 @@ interface Props {
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
   playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
   transcodeReasons?: string[];
+  autoQuality?: string;
 }
 
 const CONTROLS_ANIMATION_CONFIG = {
@@ -156,6 +157,7 @@ export const Controls: FC<Props> = ({
   getTechnicalInfo,
   playMethod,
   transcodeReasons,
+  autoQuality,
 }) => {
   const offline = useOfflineMode();
   const { downloadedItem } = usePlayerContext();
@@ -735,6 +737,7 @@ export const Controls: FC<Props> = ({
               getTechnicalInfo={getTechnicalInfo}
               playMethod={playMethod}
               transcodeReasons={transcodeReasons}
+              autoQuality={autoQuality}
               mediaSource={mediaSource}
               item={item}
             />

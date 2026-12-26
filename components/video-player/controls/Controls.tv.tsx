@@ -140,6 +140,7 @@ interface Props {
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
   playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
   transcodeReasons?: string[];
+  autoQuality?: string;
   downloadedFiles?: DownloadedItem[];
 }
 
@@ -273,6 +274,7 @@ export const Controls: FC<Props> = ({
   getTechnicalInfo,
   playMethod,
   transcodeReasons,
+  autoQuality,
   downloadedFiles,
 }) => {
   const typography = useScaledTVTypography();
@@ -1461,6 +1463,7 @@ export const Controls: FC<Props> = ({
           getTechnicalInfo={getTechnicalInfo}
           playMethod={playMethod}
           transcodeReasons={transcodeReasons}
+          autoQuality={autoQuality}
           mediaSource={mediaSource}
           item={item}
           currentAudioIndex={audioIndex}

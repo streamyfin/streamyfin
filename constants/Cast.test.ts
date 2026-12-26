@@ -6,6 +6,7 @@ import {
   RECEIVER_NEXT_ITEM_WAIT_MS,
   RECEIVER_PLAYBACK_ERROR,
   RECEIVER_UNCAPPED_BITRATE,
+  RECEIVER_UNKNOWN_COMMAND,
   SWITCH_CARRY_WAIT_MS,
 } from "./Cast";
 
@@ -130,5 +131,19 @@ describe("native mirrors of constants/Cast.ts", () => {
       )?.[1],
       read(`${IOS}/CastEngine.swift`).match(/playbackError = "([^"]+)"/)?.[1],
     ]).toEqual([RECEIVER_PLAYBACK_ERROR, RECEIVER_PLAYBACK_ERROR]);
+  });
+
+  // An answer starting so is no load error, in the native readers as in the TypeScript one.
+  test("both receiver readers know the answer to a command the receiver does not know", () => {
+    // As the receiver writes it (streamyfin-cast, CommandHandler.defaultHandler).
+    expect(RECEIVER_UNKNOWN_COMMAND).toBe("Unknown command: ");
+    expect([
+      read(`${ANDROID}/receiver/ReceiverProtocol.kt`).match(
+        /UNKNOWN_COMMAND = "([^"]+)"/,
+      )?.[1],
+      read(`${IOS}/ReceiverProtocol.swift`).match(
+        /unknownCommand = "([^"]+)"/,
+      )?.[1],
+    ]).toEqual([RECEIVER_UNKNOWN_COMMAND, RECEIVER_UNKNOWN_COMMAND]);
   });
 });

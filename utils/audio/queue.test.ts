@@ -10,6 +10,7 @@ import {
   previousIndex,
   type QueueEntry,
   removeAt,
+  replaceHeld,
   setRepeat,
   setShuffled,
   upcomingEntries,
@@ -85,6 +86,30 @@ describe("audio queue", () => {
       ["k0", "kx", "k1", "k2", "ky"].filter((key) => key !== removedKey),
     );
     expect(currentEntry(back)?.key).toBe("k0");
+  });
+
+  // [entries, held by the player, its queue, playing in it] -> [entries, index]
+  it.each([
+    ["keeps what lies around", "ab", "ba", 1, "bacde", 1],
+    [
+      "keeps an entry inside after the one before it",
+      "acd",
+      "ad",
+      0,
+      "abde",
+      0,
+    ],
+    ["follows the entry before it where it went", "acd", "dca", 2, "dcabe", 2],
+    ["takes entries it did not hold", "abc", "axc", 0, "axcde", 0],
+  ])("a player's window %s", (_name, held, window, playing, result, index) => {
+    const letters = (word: string) =>
+      [...word].map((letter) => ({ key: letter, item: letter }));
+    let at = 0;
+    const queue = createQueue([..."abcde"], { nextKey: () => "abcde"[at++] });
+    const next = replaceHeld(queue, [...held], letters(window), playing);
+    expect(keys(next.entries).join("")).toBe(result);
+    expect(next.original).toBe(next.entries);
+    expect(next.index).toBe(index);
   });
 
   it("keeps the current entry current through an insert, a removal before it and a move", () => {
