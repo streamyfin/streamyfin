@@ -48,3 +48,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/ci/retry-runner-acquisition.ts "${{ github.event.workflow_run.id }}" "${{ github.event.workflow_run.run_attempt }}"
+
+      # notification.yml stays quiet on an attempt this job is about to re-run, so
+      # a retry that breaks reports itself. Cancelled is what a timeout gives.
+      - name: 🚨 Notify Discord when the retry breaks
+        if: ${{ failure() || cancelled() }}
+        uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.WEBHOOK_FAILED_JOB_URL }}
+          DISCORD_AVATAR: https://avatars.githubusercontent.com/u/193271640
+        with:
+          args: |
+            🚨 **Automatic retry broke** in **${{ github.repository }}**
+            **Run left as it failed:** {{ EVENT_PAYLOAD.workflow_run.html_url }}
+            **Retry log:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
