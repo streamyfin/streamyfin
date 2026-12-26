@@ -13,6 +13,7 @@ import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
 import "@/augmentations/number";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -577,6 +578,28 @@ describe("the question before the headers go to another address", () => {
     expect(focusedLast()).toBe(`setting-${KEY}`);
   });
 
+  // Apple TV drops what is asked while the keyboard closes, and leaves the
+  // focus in the tab bar.
+  it("asks for the focus of Cancel until a row has it", async () => {
+    await show("integrations");
+    await typeAddress(NEW);
+    await waitFor(() => expect(focusedLast()).toBe("setting-confirm-cancel"));
+    const asked = mockRequestTVFocus.mock.calls.length;
+    await waitFor(() =>
+      expect(mockRequestTVFocus.mock.calls.length).toBeGreaterThan(asked),
+    );
+
+    await fireEvent(row("confirm-cancel")!, "focus");
+    mockRequestTVFocus.mockClear();
+    await act(
+      () =>
+        new Promise<void>((done) => {
+          setTimeout(done, 3 * TVSheetTiming.focusRetryMs);
+        }),
+    );
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
+  });
+
   it("sends nothing and keeps the old address on a no", async () => {
     await show("integrations");
     await typeAddress(NEW);
@@ -609,9 +632,11 @@ describe("the question before the headers go to another address", () => {
     ).toBeOnTheScreen();
     expect(getIntegrationHeaders("streamystats", NEW)).toEqual({});
 
+    mockRequestTVFocus.mockClear();
     await press(send);
     expect(getIntegrationHeaders("streamystats", NEW)).toEqual(HEADERS);
     expect(row(send)).toBeNull();
+    expect(focusedLast()).toBe("setting-streamystats-headers");
     expect(row("marlin-send-headers")).toBeNull();
   });
 });
