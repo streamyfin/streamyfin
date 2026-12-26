@@ -1093,9 +1093,9 @@ export const Controls: FC<Props> = ({
 
   // Callback for up/down D-pad - show controls with play button focused
   const handleVerticalDpad = useCallback(() => {
-    // Skip/countdown has focus, don't show controls. Skip Credits can stay up
-    // to the very end, and Next is in the controls.
-    if (isSkipOrCountdownVisible && (isCountdownActive || !isOutroActive)) {
+    // Skip/countdown has focus, don't show controls. Skip Credits stays up to
+    // the end when no next episode card is to come, and Next is in the controls.
+    if (isSkipOrCountdownVisible && (willShowNextEpisode || !isOutroActive)) {
       return;
     }
     setFocusPlayButton(true);
@@ -1103,7 +1103,7 @@ export const Controls: FC<Props> = ({
   }, [
     setShowControls,
     isSkipOrCountdownVisible,
-    isCountdownActive,
+    willShowNextEpisode,
     isOutroActive,
   ]);
 

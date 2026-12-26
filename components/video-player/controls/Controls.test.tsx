@@ -713,6 +713,7 @@ describe("at the end of an episode", () => {
     Player: typeof Controls | typeof TVControls,
     settings: Partial<Settings> = {},
     showControls = true,
+    creditsEndMs = RUNTIME_MS,
   ) => {
     store.set(settingsAtom, { ...defaultValues, ...settings });
     const progress = makeSharedValue(0);
@@ -732,12 +733,11 @@ describe("at the end of an episode", () => {
       progress: progress as unknown as SharedValue<number>,
       isSeeking: makeSharedValue(false) as unknown as SharedValue<boolean>,
       cacheProgress: makeSharedValue(0) as unknown as SharedValue<number>,
-      // Credits that run to the end of the file.
       downloadedFiles: [
         {
           item: episode("ep1"),
           creditSegments: [
-            { startTime: CREDITS_MS / 1000, endTime: RUNTIME_MS / 1000 },
+            { startTime: CREDITS_MS / 1000, endTime: creditsEndMs / 1000 },
           ],
         },
       ] as unknown as DownloadedItem[],
@@ -982,6 +982,16 @@ describe("at the end of an episode", () => {
     await act(async () => mockRemote({ eventType: "up" } as TVRemoteKeyEvent));
 
     expect(setShowControls).toHaveBeenCalledWith(true);
+  });
+
+  // Its card takes the focus from Skip Credits only with the controls away.
+  test("leaves them hidden there when the next episode's card is to come", async () => {
+    const { to } = await start(TVControls, {}, false, RUNTIME_MS - 20_000);
+    await to(CREDITS_MS + 10_000);
+    expect(screen.getByText("player.skip_credits")).toBeTruthy();
+    await act(async () => mockRemote({ eventType: "up" } as TVRemoteKeyEvent));
+
+    expect(setShowControls).not.toHaveBeenCalled();
   });
 
   describe("the TV's session", () => {
