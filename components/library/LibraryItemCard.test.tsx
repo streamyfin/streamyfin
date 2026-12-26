@@ -5,12 +5,17 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
+import i18next from "i18next";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { initReactI18next } from "react-i18next";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { useSettings } from "@/utils/atoms/settings";
 import { LibraryItemCard } from "./LibraryItemCard";
 
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
 jest.mock("@/providers/JellyfinProvider", () =>
   jest
     .requireActual("@/test-utils/jellyfinProvider")
@@ -57,6 +62,19 @@ const renderCard = async (library: BaseItemDto = LIBRARY) => {
   await act(async () => {});
   return { store, errors };
 };
+
+// "cimode" shows the keys, which is what most of these specs read.
+beforeAll(() =>
+  i18next.use(initReactI18next).init({
+    lng: "cimode",
+    resources: {
+      en: { translation: { library: { item_types: { movies: "Movies" } } } },
+      fr: { translation: { library: { item_types: { movies: "Films" } } } },
+    },
+  }),
+);
+
+afterEach(() => act(() => i18next.changeLanguage("cimode")));
 
 describe("LibraryItemCard", () => {
   // Sentry REACT-NATIVE-D7: the card mounted before the api was restored and
@@ -118,6 +136,21 @@ describe("LibraryItemCard", () => {
       addCurrentProgram: "false",
     });
     expect(errors).toEqual([]);
+  });
+
+  // The library page stays mounted in its tab while the language changes in the
+  // settings: the cards it had drawn kept "Movies" until the app restarted.
+  test("names the items in the new language after a language change", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Items\?/).reply(200, { Items: [], TotalRecordCount: 12 });
+    await act(() => i18next.changeLanguage("en"));
+    const { store } = await renderCard();
+    await act(async () => store.set(apiAtom, api));
+    await waitFor(() => expect(screen.getByText("12 Movies")).toBeTruthy());
+
+    await act(() => i18next.changeLanguage("fr"));
+
+    expect(screen.getByText("12 Films")).toBeTruthy();
   });
 
   // getItemImageUrl answers null for a library without a Primary image, where
