@@ -5,6 +5,7 @@ import {
   EpisodeList,
   seasonIndexAtom,
 } from "@/components/video-player/controls/EpisodeList";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -50,7 +51,7 @@ const stubServer = () => {
         Items: makeItems(24, `S${season}`, "Episode").map((episode) => ({
           ...episode,
           Overview: `Overview of ${episode.Name}`,
-          RunTimeTicks: 42 * 60 * 10_000_000,
+          RunTimeTicks: 42 * 60 * JELLYFIN_TICKS_PER_SECOND,
         })),
       },
     ];

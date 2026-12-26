@@ -1,7 +1,6 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -10,7 +9,6 @@ import { useAtom, useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { DownloadedAudiobooksRow } from "@/components/audiobooks/DownloadedAudiobooksRow";
 import { Button } from "@/components/Button";
@@ -20,6 +18,7 @@ import {
 } from "@/components/cards/adapters/downloads";
 import type { CardData } from "@/components/cards/CardData";
 import { CardRow } from "@/components/cards/CardRow";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
@@ -27,6 +26,7 @@ import { DownloadSize } from "@/components/downloads/DownloadSize";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useDownload } from "@/providers/DownloadProvider";
 import { type DownloadedItem } from "@/providers/Downloads/types";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";

@@ -29,8 +29,9 @@ import {
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import {
   getItemImageUrl,
   resolveItemImageUrl,
@@ -169,7 +170,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 );
 
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
-  const topInset = useTVTopInset();
+  const { top: topInset } = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   // Extra top padding for tvOS to clear the menu bar
   const tvosTopPadding = scaleSize(145);
@@ -447,7 +448,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   // Get subtitle for episodes
   const episodeSubtitle = useMemo(() => {
     if (activeItem?.Type !== "Episode") return null;
-    return `S${activeItem.ParentIndexNumber} E${activeItem.IndexNumber} · ${activeItem.Name}`;
+    return (
+      [episodeCode(activeItem, " "), activeItem.Name]
+        .filter(Boolean)
+        .join(" · ") || null
+    );
   }, [activeItem]);
 
   // Memoize renderItem for FlatList

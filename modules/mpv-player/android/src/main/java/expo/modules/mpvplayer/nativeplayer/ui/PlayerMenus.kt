@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.nativeplayer.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,16 +83,19 @@ fun SpeedMenu(
 @Composable
 fun AudioMenu(
     viewModel: PlayerViewModel,
+    /** False while the remote screen's track menus are inactive: an open menu closes. */
+    enabled: Boolean = true,
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
     Box {
         button {
             expanded = true
             viewModel.menuInteractionStarted()
         }
         DropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = {
                 expanded = false
                 viewModel.scheduleAutoHide()
@@ -108,7 +113,7 @@ fun AudioMenu(
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(item.label)
+                            TrackRowLabel(item.label, item.detail)
                             if (item.selected) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 ChosenCheck()
@@ -225,16 +230,19 @@ fun AudioMenu(
 @Composable
 fun SubtitleMenu(
     viewModel: PlayerViewModel,
+    /** False while the remote screen's track menus are inactive: an open menu closes. */
+    enabled: Boolean = true,
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
     Box {
         button {
             expanded = true
             viewModel.menuInteractionStarted()
         }
         DropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = {
                 expanded = false
                 viewModel.scheduleAutoHide()
@@ -252,7 +260,7 @@ fun SubtitleMenu(
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(item.label)
+                            TrackRowLabel(item.label, item.detail)
                             if (item.selected) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 ChosenCheck()
@@ -449,6 +457,11 @@ fun MoreMenu(
                             Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(viewModel.strings.get("technicalInfo", "Technical Info"))
+                            // Checked while the panel is up, as the menu's other rows.
+                            if (viewModel.showTechnicalInfo) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                ChosenCheck()
+                            }
                         }
                     },
                     onClick = {
@@ -526,4 +539,13 @@ private fun ChosenCheck() {
         modifier = Modifier.size(16.dp),
         tint = LocalPlayerActiveColor.current ?: LocalContentColor.current,
     )
+}
+
+/** A track's label, with its format and flags on a second line when JS gave some. */
+@Composable
+private fun TrackRowLabel(label: String, detail: String?) {
+    Column {
+        Text(label)
+        TrackRowText.detailLine(detail)?.let { Text(it, fontSize = 12.sp, color = Color.Gray) }
+    }
 }

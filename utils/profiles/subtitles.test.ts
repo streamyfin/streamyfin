@@ -19,7 +19,7 @@ describe("getSubtitleProfiles", () => {
 
   // A .vtt sidecar probes as codec "webvtt"; offering that name for External
   // delivery makes the server rewrite the file and drop every cue (#1892).
-  it.each(["mpv", "download"] as const)(
+  it.each(["mpv"] as const)(
     "never offers webvtt as an External format for target %s",
     (target) => {
       const profiles = getSubtitleProfiles({ target });
@@ -45,28 +45,26 @@ describe("getSubtitleProfiles", () => {
     });
   });
 
-  it("returns 4 entries for target exoplayer", () => {
+  // Media3 reads SubRip from the container itself: the server sends the file as
+  // is instead of reading all of it to extract the track as a sidecar first.
+  // ASS stays burned in: Media3 drops most of its styling and prints its vector
+  // drawings as text. WebVTT stays a sidecar: ffmpeg writes it to Matroska and
+  // WebM as D_WEBVTT, which Media3 skips.
+  it("plays only SubRip embedded for target exoplayer, in mkv", () => {
     const profiles = getSubtitleProfiles({ target: "exoplayer" });
-    expect(profiles).toEqual([
+    expect(profiles.filter((p) => p.Method === "Embed")).toEqual([
+      { Format: "subrip", Method: "Embed", Container: "mkv" },
+    ]);
+  });
+
+  it("keeps the sidecar and burn-in paths for target exoplayer", () => {
+    const profiles = getSubtitleProfiles({ target: "exoplayer" });
+    expect(profiles.filter((p) => p.Method !== "Embed")).toEqual([
       { Format: "srt", Method: "External" },
       { Format: "vtt", Method: "External" },
       { Format: "ttml", Method: "External" },
       { Format: "pgssub", Method: "Encode" },
     ]);
-  });
-
-  it("delivers text subtitles externally and burns image ones in for target download", () => {
-    const profiles = getSubtitleProfiles({ target: "download" });
-    expect(profiles.length).toBe(25);
-
-    // Text formats come down as sidecar files the offline player can switch.
-    expect(profiles).toContainEqual({ Format: "srt", Method: "External" });
-    expect(profiles).toContainEqual({ Format: "ass", Method: "External" });
-    // Image formats have no external path, so the server burns them in.
-    expect(profiles).toContainEqual({ Format: "pgs", Method: "Encode" });
-    expect(profiles).toContainEqual({ Format: "vobsub", Method: "Encode" });
-    expect(profiles).toContainEqual({ Format: "xsub", Method: "Encode" });
-    expect(profiles.filter((p) => p.Method === "Encode").length).toBe(7);
   });
 
   it("returns empty array for target music", () => {

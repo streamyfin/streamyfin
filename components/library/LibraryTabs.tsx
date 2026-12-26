@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { SEGMENTED_CONTROL_HEIGHT } from "@/constants/Values";
 import {
   LIBRARY_TAB_LABEL_KEYS,
   type LibraryTab,
@@ -19,12 +20,6 @@ const {
 const { pickerStyle, tag } = Platform.isTV
   ? ({} as typeof import("@expo/ui/swift-ui/modifiers"))
   : require("@expo/ui/swift-ui/modifiers");
-
-/**
- * The height the system gives a segmented control. A Host cannot size itself
- * to its content, so it is told.
- */
-const SEGMENTED_CONTROL_HEIGHT = 36;
 
 interface Props {
   tabs: LibraryTab[];

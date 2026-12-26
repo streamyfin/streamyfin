@@ -1,16 +1,44 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
+import { Platform } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import { eventBus } from "@/utils/eventBus";
 import { storage } from "@/utils/mmkv";
 import { Home } from "./Home";
+
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouterModule"),
+  useSegments: () => ["(auth)", "(tabs)", "(home)"],
+}));
+
+const mockScrollTo = jest.fn();
+jest.mock("react-native/Libraries/Components/ScrollView/ScrollView", () => {
+  const { useImperativeHandle } = jest.requireActual("react");
+  const { default: ScrollView } = jest.requireActual(
+    "react-native/Libraries/Components/ScrollView/ScrollView",
+  );
+  return {
+    __esModule: true,
+    default: ({ ref, ...props }: { ref?: Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ scrollTo: mockScrollTo }));
+      return <ScrollView {...props} />;
+    },
+  };
+});
 
 jest.mock("@/modules", () => ({
   HeroCarouselView: () => null,
@@ -228,6 +256,64 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
   });
 
+  // As in the app's own Upcoming row: the show first, then the episode.
+  it("names the show of each episode in an upcoming section of the server's layout", async () => {
+    stubServer();
+    api.mock.onGet(/\/Shows\/Upcoming/).reply(200, {
+      Items: [
+        {
+          Id: "episode",
+          Type: "Episode",
+          Name: "Cold Harbor",
+          SeriesName: "Severance",
+          ParentIndexNumber: 2,
+          IndexNumber: 10,
+        },
+      ],
+    });
+    setMockSettings({
+      home: { sections: [{ title: "Airing soon", upcoming: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing soon")).toBeTruthy();
+    const labels = await screen.findAllByText(/Severance|Cold Harbor/);
+    expect(labels.map((label) => label.props.children)).toEqual([
+      "Severance",
+      "S2:E10 - Cold Harbor",
+    ]);
+    await flushQueryUpdates();
+  });
+
+  // The plugin's limit is a page, not a total: a full page smaller than the
+  // home's own must not read as the last one.
+  it.each([
+    ["an upcoming", /\/Shows\/Upcoming/, { upcoming: { limit: 5 } }],
+    ["an items", /\/Items\?/, { items: { limit: 5 } }],
+  ])(
+    "asks for the next page of %s section whose page is shorter than the home's",
+    async (_kind, route, resolver) => {
+      stubServer();
+      const airing = makeItems(8, "Airing", "Movie");
+      api.mock.onGet(route).reply((config) => {
+        const params = new URL(config.url!).searchParams;
+        const start = Number(params.get("startIndex"));
+        const limit = Number(params.get("limit"));
+        return [200, { Items: airing.slice(start, start + limit) }];
+      });
+      setMockSettings({
+        home: { sections: [{ title: "Airing soon", ...resolver }] },
+      });
+
+      await render(<Home />, { wrapper: QueryWrapper });
+      await fireEvent(await screen.findByText("Airing 0"), "endReached");
+
+      expect(await screen.findByText("Airing 7")).toBeTruthy();
+      await flushQueryUpdates();
+    },
+  );
+
   // Regression: pull-to-refresh clears loadedSections before invalidating
   // queries. Without resetting hasCalledOnLoaded while isFetching is true,
   // priority 1 sections never called markSectionLoaded again and index >= 2
@@ -383,5 +469,31 @@ describe("Home (mobile)", () => {
     await waitFor(() => expect(section2Requests).toBe(1));
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
     await flushQueryUpdates();
+  });
+
+  describe("when the Home tab is pressed", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const pressHomeTab = async (os: typeof Platform.OS) => {
+      stubServer();
+      await render(<Home />, { wrapper: QueryWrapper });
+      await screen.findByText("Resume 0");
+      jest.replaceProperty(Platform, "OS", os);
+      await act(async () => eventBus.emit("scrollToTop"));
+      await flushQueryUpdates();
+    };
+
+    // Regression: the native tab already scrolls to the top below the header.
+    // A scrollTo cannot reach that offset, it is negative and React Native
+    // clamps it to 0, so it pulled the first section up under the header.
+    it("leaves the scrolling to the native tab on iOS", async () => {
+      await pressHomeTab("ios");
+      expect(mockScrollTo).not.toHaveBeenCalled();
+    });
+
+    it("scrolls to the top on Android", async () => {
+      await pressHomeTab("android");
+      expect(mockScrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
+    });
   });
 });

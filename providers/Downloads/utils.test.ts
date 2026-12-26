@@ -1,74 +1,44 @@
-import type {
-  BaseItemDto,
-  MediaStream,
-} from "@jellyfin/sdk/lib/generated-client/models";
+import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
 import {
-  generateFilename,
   liveActivityPosterFileName,
+  mediaFileName,
   rebaseOntoAppDirectory,
   rebaseOntoDocuments,
   subtitleFileName,
   trickplayDirName,
 } from "./utils";
 
-const episode: BaseItemDto = {
-  Id: "item-1",
-  Type: "Episode",
-  SeriesName: "The Show!",
-  ParentIndexNumber: 1,
-  IndexNumber: 2,
-};
 const subtitle: MediaStream = { Type: "Subtitle", Index: 2, Codec: "subrip" };
 
-// Downloads already on disk are found again by these names, so the values a real server sends
-// have to come out exactly as they always did.
-describe("names of downloads that already exist", () => {
-  test.each<[string, BaseItemDto, string]>([
-    ["an episode", episode, "the_show__s01e02"],
-    [
-      "a movie",
-      { Type: "Movie", Name: "Some Movie", ProductionYear: 1999 },
-      "some_movie_1999",
-    ],
-    [
-      "a movie with no year",
-      { Type: "Movie", Name: "Some Movie" },
-      "some_movie_",
-    ],
-    [
-      "another item type, named after its id",
-      { Type: "Video", Id: "0a1B2c3d4e5f60718293a4b5c6d7e8f9" },
-      "0a1B2c3d4e5f60718293a4b5c6d7e8f9",
-    ],
-    [
-      "an id in the dashed GUID form",
-      { Type: "Video", Id: "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9" },
-      "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
-    ],
-  ])("keeps the name of %s", (_label, item, name) => {
-    expect(generateFilename(item)).toBe(name);
+const GUID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+
+describe("the names of a download's files", () => {
+  test("come from the item and the version, which no other download has", () => {
+    expect(mediaFileName(GUID, "source-1", "mp4")).toBe(`${GUID}.source-1.mp4`);
   });
 
-  test("keeps the subtitle and trickplay names", () => {
-    expect(subtitleFileName(episode, subtitle)).toBe(
-      "the_show__s01e02_subtitle_2.subrip",
+  // An older version named the video after its title. Its other files are found again from the
+  // name in the download's record, so they have to come out exactly as they were written.
+  test.each([
+    ["a new download", `${GUID}.source-1.mp4`, `${GUID}.source-1`],
+    ["an older episode", "the_show__s01e02.mp4", "the_show__s01e02"],
+    ["an older movie", "some_movie_1999.mp4", "some_movie_1999"],
+    ["an older movie with no year", "some_movie_.mp4", "some_movie_"],
+    ["an older item of another type", `${GUID}.mp4`, GUID],
+    ["the first downloads, dots and all", "Mr._Movie.mp4", "Mr._Movie"],
+  ])("start alike, for %s", (_label, video, stem) => {
+    expect(subtitleFileName(video, subtitle)).toBe(`${stem}_subtitle_2.subrip`);
+    expect(subtitleFileName(video, { ...subtitle, Codec: "mov_text" })).toBe(
+      `${stem}_subtitle_2.mov_text`,
     );
-    expect(subtitleFileName(episode, { ...subtitle, Codec: "mov_text" })).toBe(
-      "the_show__s01e02_subtitle_2.mov_text",
+    expect(subtitleFileName(video, { ...subtitle, Codec: null })).toBe(
+      `${stem}_subtitle_2.srt`,
     );
-    expect(subtitleFileName(episode, { ...subtitle, Codec: null })).toBe(
-      "the_show__s01e02_subtitle_2.srt",
-    );
-    expect(trickplayDirName(episode)).toBe("the_show__s01e02_trickplay");
+    expect(trickplayDirName(video)).toBe(`${stem}_trickplay`);
   });
 
-  test("keeps the Live Activity poster name", () => {
-    expect(liveActivityPosterFileName(episode)).toBe("item-1.jpg");
-    expect(
-      liveActivityPosterFileName({
-        Id: "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
-      }),
-    ).toBe("0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9.jpg");
+  test("keep the Live Activity poster apart", () => {
+    expect(liveActivityPosterFileName({ Id: GUID })).toBe(`${GUID}.jpg`);
   });
 });
 
@@ -76,82 +46,45 @@ describe("names of downloads that already exist", () => {
 // numbers, but nothing checks that at runtime, so a string can arrive in any of them.
 describe("names built from values the server chooses", () => {
   const asNumber = (value: string) => value as unknown as number;
+  const asString = (value: unknown) => value as string;
 
-  test.each<[string, BaseItemDto, MediaStream]>([
-    [
-      "an item id with a parent-directory prefix",
-      { Type: "Video", Id: "../../Library/x" },
-      subtitle,
-    ],
-    [
-      "an item id with a nested path",
-      { Type: "Video", Id: "sub/dir" },
-      subtitle,
-    ],
-    [
-      "an item id with a backslash",
-      { Type: "Video", Id: "sub\\dir" },
-      subtitle,
-    ],
-    [
-      "an item id that is a parent directory",
-      { Type: "Video", Id: ".." },
-      subtitle,
-    ],
-    [
-      "a codec with a path in it",
-      episode,
-      { ...subtitle, Codec: "srt/../../x" },
-    ],
+  test.each<[string, string, string, MediaStream]>([
+    ["an item id with a parent-directory prefix", "../../x", "s", subtitle],
+    ["an item id with a nested path", "sub/dir", "s", subtitle],
+    ["an item id with a backslash", "sub\\dir", "s", subtitle],
+    ["an item id that is a parent directory", "..", "s", subtitle],
+    ["a media source id with a path in it", "i", "../../x", subtitle],
+    ["a media source id that is a parent directory", "i", "..", subtitle],
+    ["a codec with a path in it", "i", "s", { ...subtitle, Codec: "srt/../x" }],
     [
       "a codec that is a parent directory",
-      episode,
+      "i",
+      "s",
       { ...subtitle, Codec: ".." },
     ],
     [
       "a stream index that is a path",
-      episode,
+      "i",
+      "s",
       { ...subtitle, Index: asNumber("../x") },
     ],
-    [
-      "a season number that is a path",
-      { ...episode, ParentIndexNumber: asNumber("../x") },
-      subtitle,
-    ],
-    [
-      "an episode number that is a path",
-      { ...episode, IndexNumber: asNumber("../x") },
-      subtitle,
-    ],
-    [
-      "a production year that is a path",
-      { Type: "Movie", Name: "Movie", ProductionYear: asNumber("/../x") },
-      subtitle,
-    ],
     // The reverse of the cases above: a number or an object where the types say string.
+    ["an item id that is a number", asString(123), "s", subtitle],
     [
-      "a series name that is a number",
-      { ...episode, SeriesName: 123 as unknown as string },
+      "a media source id that is an object",
+      "i",
+      asString({ path: "../x" }),
       subtitle,
     ],
-    [
-      "a movie name that is an object",
-      { Type: "Movie", Name: { path: "../x" } as unknown as string },
-      subtitle,
-    ],
-  ])("are plain file names, given %s", (_label, item, stream) => {
-    const names = [
-      `${generateFilename(item)}.mp4`,
-      subtitleFileName(item, stream),
-      trickplayDirName(item),
-      liveActivityPosterFileName(item),
-    ];
+  ])("are plain file names, given %s", (_label, itemId, sourceId, stream) => {
+    const video = mediaFileName(itemId, sourceId, "mp4");
 
-    // Safe characters only, and no dot but the one the app puts before the extension: nothing
-    // in a name can be a separator or form a "." or ".." segment.
-    for (const name of names) {
-      expect(name).toMatch(/^[\w-]+(\.[\w-]+)?$/);
-    }
+    // Safe characters only, and no dot but the ones the app puts between the parts: nothing in
+    // a name can be a separator or form a "." or ".." segment.
+    expect(video).toMatch(/^[\w-]+\.[\w-]+\.mp4$/);
+    expect(subtitleFileName(video, stream)).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(trickplayDirName(video)).toMatch(/^[\w-]+\.[\w-]+$/);
+    expect(liveActivityPosterFileName({ Id: itemId })).toMatch(/^[\w-]+\.jpg$/);
   });
 });
 

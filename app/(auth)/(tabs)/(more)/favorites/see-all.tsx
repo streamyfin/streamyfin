@@ -11,10 +11,10 @@ import { t } from "i18next";
 import { useAtom } from "jotai";
 import { useCallback, useMemo } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 type FavoriteTypes =

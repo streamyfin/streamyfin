@@ -20,17 +20,27 @@ import type {
 } from "./NativePlayerPresentation.types";
 
 import type {
+  RemotePlayerFailure,
   RemotePlayerPresentConfig,
   RemotePlayerTint,
+  RemoteTechnicalLine,
 } from "./RemotePlayerPresentation.types";
 
 export declare class NativePlayerModuleType extends NativeModule<NativePlayerEvents> {
   presentPlayer(config: NativePlayerConfig): Promise<void>;
   presentRemotePlayer(config: RemotePlayerPresentConfig): Promise<void>;
   updateRemotePlayerTint(tint: RemotePlayerTint): Promise<void>;
+  /** The whole config of the remote screen up, in place; false when none is up. */
+  updateRemotePlayer(config: RemotePlayerPresentConfig): Promise<boolean>;
+  /** A failed send on the remote screen; null takes it away. */
+  showRemotePlayerFailure(failure: RemotePlayerFailure | null): Promise<void>;
+  /** The lines of the remote screen's technical info panel; nothing when no remote screen is up. */
+  updateRemoteTechnicalInfo(lines: RemoteTechnicalLine[]): Promise<void>;
   load(config: NativePlayerConfig): Promise<void>;
   dismiss(): Promise<void>;
   isPresented(): boolean;
+  /** iOS only. */
+  showPlayer?(): Promise<void>;
   updateSegments(segments: NativePlayerSegment[]): Promise<void>;
   updateNextEpisode(next: NativePlayerNextEpisode | null): Promise<void>;
   updateChapters(chapters: NativePlayerChapter[]): Promise<void>;

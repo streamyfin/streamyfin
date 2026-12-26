@@ -1,0 +1,32 @@
+diff --git a/build/SymbolView.js b/build/SymbolView.js
+index b0d4a93cb93514ca1dee77175d96182f0da86193..59b45f85196245c53e01344d524dd538698830a5 100644
+--- a/build/SymbolView.js
++++ b/build/SymbolView.js
+@@ -46,6 +46,11 @@ export function SymbolView({ name: nameProp, fallback, type, scale, weight, colo
+         style: style,
+         children: /*#__PURE__*/ _jsx(Text, {
+             "aria-hidden": true,
++            // Turn font scaling off: the glyph is a Text in a box fixed at `size`, so a
++            // larger Android font size grows the glyph past the box and clips it. iOS
++            // draws a native SF Symbol, which never scales.
++            // https://github.com/streamyfin/streamyfin/issues/2330
++            allowFontScaling: false,
+             style: {
+                 fontFamily: font.name,
+                 color: tintColor ?? DEFAULT_SYMBOL_COLOR,
+diff --git a/src/SymbolView.tsx b/src/SymbolView.tsx
+index 0b8535e67cee33e7e46fb8d70cb8dde6ad685a89..e70ae1a10bfd3437dd537fc98130ca0c004f5404 100644
+--- a/src/SymbolView.tsx
++++ b/src/SymbolView.tsx
+@@ -51,6 +51,11 @@ export function SymbolView({
+     <View collapsable={false} {...viewProps} style={style}>
+       <Text
+         aria-hidden
++        // Turn font scaling off: the glyph is a Text in a box fixed at `size`, so a
++        // larger Android font size grows the glyph past the box and clips it. iOS
++        // draws a native SF Symbol, which never scales.
++        // https://github.com/streamyfin/streamyfin/issues/2330
++        allowFontScaling={false}
+         style={{
+           fontFamily: font.name,
+           color: tintColor ?? DEFAULT_SYMBOL_COLOR,

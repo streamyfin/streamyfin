@@ -1,5 +1,10 @@
+import { useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { useMemo } from "react";
-import { TVTypographyScale, useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  TVTypographyScale,
+} from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
 /**
@@ -56,14 +61,21 @@ export type ScaledTVTypography = {
   callout: number;
 };
 
+// Subscribe only to the scale: useSettings() would re-render consumers on
+// every change to any setting (plugin refresh included).
+export const tvTypographyScaleAtom = selectAtom(
+  effectiveSettingsAtom,
+  (settings) => settings.tvTypographyScale,
+);
+
 /**
  * Hook that returns scaled TV typography values based on user settings.
  * Use this instead of the static TVTypography constant for dynamic scaling.
  */
 export const useScaledTVTypography = (): ScaledTVTypography => {
-  const { settings } = useSettings();
+  const tvTypographyScale = useAtomValue(tvTypographyScaleAtom);
   const scale =
-    scaleMultipliers[settings.tvTypographyScale] ??
+    scaleMultipliers[tvTypographyScale] ??
     scaleMultipliers[TVTypographyScale.Default];
 
   return useMemo(

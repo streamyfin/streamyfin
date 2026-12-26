@@ -5,6 +5,7 @@ import {
   createCastDoubleState,
   emitCastEvent,
   emitRemoteTarget,
+  requestRemotePlayer,
 } from "@/test-utils/cast";
 import {
   type CastMediaStatus,
@@ -17,18 +18,21 @@ import {
   castDevices,
   castState,
   connectToCastDevice,
+  consumePendingRemotePlayerRequest,
   currentCastSession,
   disconnectRemoteTarget,
   isCastAvailable,
   onCastSessionEvent,
   onOutputPickerAction,
+  onReceiverStopping,
+  onRemotePlayerRequested,
   onRemoteTargetChanged,
   playServicesState,
   presentOutputPicker,
   remoteTarget,
+  reportReceiverStopped,
   setRemoteTargetMuted,
   setRemoteTargetVolume,
-  showExpandedControls,
   showPlayServicesErrorDialog,
 } from "./cast";
 
@@ -65,7 +69,7 @@ test("every call is a no-op when the module says it is unavailable", async () =>
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
-  await expect(showExpandedControls()).resolves.toBe(false);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
 
   const channel = await addCastChannel(NAMESPACE, () => {});
   expect(channel.connected).toBe(false);
@@ -432,6 +436,24 @@ test("disconnectRemoteTarget stops the receiver's playback unless asked not to",
   expect(mockCast.disconnectCalls).toEqual([true, false]);
 });
 
+test("onReceiverStopping names the receiver whose stop a Stop waits for", () => {
+  const seen: string[] = [];
+  const subscription = onReceiverStopping((deviceId) => seen.push(deviceId));
+
+  emitCastEvent(mockCast, "onReceiverStopping", { deviceId: "device-a" });
+  subscription.remove();
+  emitCastEvent(mockCast, "onReceiverStopping", { deviceId: "device-a" });
+
+  expect(seen).toEqual(["device-a"]);
+  expect(mockCast.listeners.onReceiverStopping).toHaveLength(0);
+});
+
+test("reportReceiverStopped tells native the server has that receiver's stop", async () => {
+  await reportReceiverStopped("device-a");
+
+  expect(mockCast.receiverStopReports).toEqual(["device-a"]);
+});
+
 test("setRemoteTargetVolume sends the level to native", async () => {
   mockCast.remoteTarget = castDoubleTarget("connected");
 
@@ -486,6 +508,25 @@ test("onOutputPickerAction relays remote", () => {
 
   expect(seen).toEqual(["remote"]);
   expect(mockCast.listeners.onOutputPickerAction).toHaveLength(0);
+});
+
+// The remote player took their place: the Cast notification and the local player's Remote ask for it, and a
+// request native kept is taken once.
+test("the Cast module no longer offers the expanded controls", () => {
+  expect(jest.requireActual("./cast")).not.toHaveProperty(
+    "showExpandedControls",
+  );
+  let heard = 0;
+  const subscription = onRemotePlayerRequested(() => heard++);
+
+  requestRemotePlayer(mockCast);
+  subscription.remove();
+
+  expect(heard).toBe(1);
+  // Its age, then nothing: taken once.
+  expect(consumePendingRemotePlayerRequest()).toBe(0);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
+  expect(mockCast.listeners.onRemotePlayerRequested).toHaveLength(0);
 });
 
 test("onRemoteTargetChanged hands each state the module publishes", () => {

@@ -2,14 +2,14 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import React, { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
 
 export type PlaylistSortOption = "SortName" | "DateCreated";
@@ -125,6 +125,17 @@ export const PlaylistSortSheet: React.FC<Props> = ({
                 {index > 0 && <View style={styles.separator} />}
                 <TouchableOpacity
                   onPress={() => handleSortSelect(option.key)}
+                  accessibilityRole='button'
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityValue={{
+                    text: isSelected
+                      ? t(
+                          sortOrder === "Ascending"
+                            ? "library.filters.asc"
+                            : "library.filters.desc",
+                        )
+                      : "",
+                  }}
                   className='flex-row items-center px-4 py-3.5'
                 >
                   <Ionicons

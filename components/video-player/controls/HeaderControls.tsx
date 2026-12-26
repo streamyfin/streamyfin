@@ -106,6 +106,10 @@ export const HeaderControls: FC<HeaderControlsProps> = ({
         },
       ]}
       pointerEvents={showControls ? "auto" : "none"}
+      // "none" turns a flattened view into a native one. When a link pauses the
+      // app, the controls hide as this screen is removed, and moving the buttons
+      // then crashes Android (software-mansion/react-native-screens#5202).
+      collapsable={false}
       className='flex flex-row justify-between'
     >
       <View className='mr-auto' pointerEvents='box-none'>

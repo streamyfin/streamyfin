@@ -3,6 +3,7 @@ import useRouter from "@/hooks/useAppRouter";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import type { MediaRequestBody, MediaType } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 interface ShowRequestModalParams {
   requestBody: MediaRequestBody;
@@ -24,6 +25,7 @@ export const useTVRequestModal = () => {
         mediaType: params.mediaType,
         onRequested: params.onRequested,
       });
+      armPressedOpener();
       router.push("/(auth)/tv-request-modal");
     },
     [router],

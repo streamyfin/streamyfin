@@ -13,16 +13,27 @@ class MPVNowPlayingManager {
     private var artist: String?
     private var albumTitle: String?
     private var cachedArtwork: MPMediaItemArtwork?
+    /// Where `cachedArtwork` comes from, or the one on its way.
+    private var artworkUrl: String?
     private var duration: TimeInterval = 0
     private var position: TimeInterval = 0
     private var isPlaying: Bool = false
+    private var rate: Double = 1
     private var isCommandsSetup = false
     private var skipForwardSeconds: Double = 15
     private var skipBackwardSeconds: Double = 15
     /// A Live TV channel: no duration, no position to move to, no skip.
     private var isLive = false
+    /// The lock screen shows skips in place of previous and next: music turns them off.
+    private var showsSkips = true
+    /// The next and previous targets added here. Only those are taken off and turned off at cleanup:
+    /// the command center is shared, and the music player keeps its own across a video.
+    private var trackCommandTargets: [(command: MPRemoteCommand, target: Any)] = []
     
     private var artworkTask: URLSessionDataTask?
+
+    /// Whose commands are up: the audio engine and the video share this one manager.
+    private var holder = SharedMediaHolder()
     
     private init() {}
 
@@ -48,23 +59,31 @@ class MPVNowPlayingManager {
 
     private func applySeekCommandsEnabled() {
         let cc = MPRemoteCommandCenter.shared()
-        cc.skipForwardCommand.isEnabled = !isLive
-        cc.skipBackwardCommand.isEnabled = !isLive
+        cc.skipForwardCommand.isEnabled = showsSkips && !isLive
+        cc.skipBackwardCommand.isEnabled = showsSkips && !isLive
         cc.changePlaybackPositionCommand.isEnabled = !isLive
     }
 
     // MARK: - Remote Commands
     
+    /// The player that starts replaces the other's commands, whose own cleanup can come later.
     func setupRemoteCommands(
+        for purpose: PlayerAudioSession.Purpose = .video,
         playHandler: @escaping () -> Void,
         pauseHandler: @escaping () -> Void,
         toggleHandler: @escaping () -> Void,
         seekHandler: @escaping (TimeInterval) -> Void,
         skipForward: @escaping (TimeInterval) -> Void,
-        skipBackward: @escaping (TimeInterval) -> Void
+        skipBackward: @escaping (TimeInterval) -> Void,
+        nextTrack: (() -> Void)? = nil,
+        previousTrack: (() -> Void)? = nil,
+        skips: Bool = true
     ) {
+        // The title stays: the new player can have set its own already.
+        if holder.take(for: purpose) { removeCommands() }
         guard !isCommandsSetup else { return }
         isCommandsSetup = true
+        showsSkips = skips
         
         DispatchQueue.main.async {
             UIApplication.shared.beginReceivingRemoteControlEvents()
@@ -97,12 +116,31 @@ class MPVNowPlayingManager {
             if let ev = e as? MPChangePlaybackPositionCommandEvent { seekHandler(ev.positionTime) }
             return .success
         }
+
+        if let nextTrack {
+            cc.nextTrackCommand.isEnabled = true
+            trackCommandTargets.append((cc.nextTrackCommand, cc.nextTrackCommand.addTarget { _ in nextTrack(); return .success }))
+        }
+        if let previousTrack {
+            cc.previousTrackCommand.isEnabled = true
+            trackCommandTargets.append((cc.previousTrackCommand, cc.previousTrackCommand.addTarget { _ in previousTrack(); return .success }))
+        }
         applySeekCommandsEnabled()
         
         print("[NowPlaying] Remote commands ready")
     }
     
-    func cleanupRemoteCommands() {
+    /// False once the other player took the lock screen.
+    func belongs(to purpose: PlayerAudioSession.Purpose) -> Bool {
+        holder.belongs(to: purpose)
+    }
+
+    func cleanupRemoteCommands(for purpose: PlayerAudioSession.Purpose = .video) {
+        guard holder.belongs(to: purpose) else { return }
+        removeCommands()
+    }
+
+    private func removeCommands() {
         guard isCommandsSetup else { return }
         
         let cc = MPRemoteCommandCenter.shared()
@@ -112,6 +150,11 @@ class MPVNowPlayingManager {
         cc.skipForwardCommand.removeTarget(nil)
         cc.skipBackwardCommand.removeTarget(nil)
         cc.changePlaybackPositionCommand.removeTarget(nil)
+        for (command, target) in trackCommandTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        trackCommandTargets = []
         
         DispatchQueue.main.async {
             UIApplication.shared.endReceivingRemoteControlEvents()
@@ -131,8 +174,10 @@ class MPVNowPlayingManager {
         
         print("[NowPlaying] Metadata: \(title ?? "nil")")
         
-        // Load artwork async
+        // Load artwork async. The one shown stays while the address does: a book's next chapter keeps its cover.
         artworkTask?.cancel()
+        if artworkUrl != self.artworkUrl { cachedArtwork = nil }
+        self.artworkUrl = artworkUrl
         if let urlString = artworkUrl, let url = URL(string: urlString) {
             var request = URLRequest(url: url)
             artworkHeaders?.forEach { key, value in
@@ -140,9 +185,13 @@ class MPVNowPlayingManager {
             }
             artworkTask = URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
                 if let data = data, let image = UIImage(data: data) {
-                    self?.cachedArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                    print("[NowPlaying] Artwork loaded")
-                    DispatchQueue.main.async { self?.refresh() }
+                    DispatchQueue.main.async {
+                        // Cancelled too late: it belongs to what played before.
+                        guard let self, self.artworkUrl == urlString else { return }
+                        self.cachedArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                        print("[NowPlaying] Artwork loaded")
+                        self.refresh()
+                    }
                 }
             }
             artworkTask?.resume()
@@ -152,26 +201,34 @@ class MPVNowPlayingManager {
     }
     
     /// Update playback state (position, duration, playing)
-    func updatePlayback(position: TimeInterval, duration: TimeInterval, isPlaying: Bool) {
+    func updatePlayback(position: TimeInterval, duration: TimeInterval, isPlaying: Bool, rate: Double = 1) {
         self.position = position
         self.duration = duration
         self.isPlaying = isPlaying
+        self.rate = rate
         refresh()
     }
     
-    /// Clear everything
-    func clear() {
+    /// Clear everything, unless the other player took over meanwhile
+    func clear(for purpose: PlayerAudioSession.Purpose = .video) {
+        guard holder.release(for: purpose) else { return }
+        forget()
+    }
+
+    private func forget() {
         artworkTask?.cancel()
         title = nil
         artist = nil
         albumTitle = nil
         cachedArtwork = nil
+        artworkUrl = nil
         duration = 0
         position = 0
         isPlaying = false
         // The command center is shared with the music player: leave its
         // seek commands as a film leaves them.
         isLive = false
+        showsSkips = true
         applySeekCommandsEnabled()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         print("[NowPlaying] Cleared")
@@ -197,7 +254,8 @@ class MPVNowPlayingManager {
             info = [
                 MPMediaItemPropertyPlaybackDuration: duration,
                 MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? rate : 0.0,
+                MPNowPlayingInfoPropertyDefaultPlaybackRate: rate
             ]
         }
         
@@ -207,6 +265,6 @@ class MPVNowPlayingManager {
         if let cachedArtwork { info[MPMediaItemPropertyArtwork] = cachedArtwork }
         
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        print("[NowPlaying] ✅ Set info: title=\(title ?? "nil"), live=\(isLive), dur=\(Int(duration))s, pos=\(Int(position))s, rate=\(isPlaying ? 1.0 : 0.0)")
+        print("[NowPlaying] ✅ Set info: title=\(title ?? "nil"), live=\(isLive), dur=\(Int(duration))s, pos=\(Int(position))s, rate=\(isPlaying ? rate : 0.0)")
     }
 }

@@ -1,19 +1,21 @@
-import type React from "react";
+import { useCallback } from "react";
 import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Loader } from "@/components/Loader";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
 import { SEERR_TV_ROW_CARD_GAP } from "@/constants/Seerr";
 import {
+  getTVContentTop,
   TV_GRID_LOAD_MORE_DISTANCE,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type SeerrTitlesSource,
   useSeerrDiscoverTitles,
 } from "@/hooks/useSeerrDiscoverTitles";
 import { scaleSize } from "@/utils/scaleSize";
+import type { MovieResult, TvResult } from "@/utils/seerr/types";
 
 /**
  * A genre's, a network's or a studio's titles on the TV, the phone's page
@@ -27,12 +29,21 @@ export const TVSeerrTitlesPage: React.FC<{
   const insets = useSafeAreaInsets();
   const sizes = useScaledTVSizes();
   const router = useRouter();
-  const { titles, loadMore, isLoading } = useSeerrDiscoverTitles(source);
+  const { titles, loadMore, isLoading, seerrApi, seerrUser } =
+    useSeerrDiscoverTitles(source);
+  const handleItemPress = useCallback(
+    (item: MovieResult | TvResult) =>
+      router.push({
+        pathname: "/(auth)/(tabs)/(search)/seerr/page",
+        params: { id: String(item.id), mediaType: item.mediaType },
+      }),
+    [router],
+  );
 
   return (
     <ScrollView
       contentContainerStyle={{
-        paddingTop: insets.top + 100,
+        paddingTop: getTVContentTop(insets.top),
         paddingBottom: insets.bottom + 60,
         paddingHorizontal: sizes.padding.horizontal,
       }}
@@ -64,12 +75,9 @@ export const TVSeerrTitlesPage: React.FC<{
               key={item.id}
               item={item}
               hasTVPreferredFocus={index === 0}
-              onPress={() =>
-                router.push({
-                  pathname: "/(auth)/(tabs)/(search)/seerr/page",
-                  params: { id: String(item.id), mediaType: item.mediaType },
-                })
-              }
+              seerrApi={seerrApi}
+              permissions={seerrUser?.permissions ?? 0}
+              onPress={handleItemPress}
             />
           ))}
         </View>

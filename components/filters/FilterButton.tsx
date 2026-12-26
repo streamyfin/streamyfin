@@ -1,5 +1,6 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { useId, useRef } from "react";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -7,7 +8,6 @@ import { FilterSheetContent } from "./FilterSheetContent";
 
 interface FilterButtonProps<T> extends ViewProps {
   id: string;
-  queryKey: string;
   values: T[];
   title: string;
   set: (value: T[]) => void;
@@ -18,9 +18,13 @@ interface FilterButtonProps<T> extends ViewProps {
 
 // One or the other: a chip given neither would render and never open.
 type FilterSource<T> =
-  | { queryFn: (params: any) => Promise<any>; options?: undefined }
+  | {
+      queryKey: string;
+      queryFn: (params: any) => Promise<any>;
+      options?: undefined;
+    }
   // Options the caller already holds. The query is skipped.
-  | { options: T[]; queryFn?: undefined };
+  | { options: T[]; queryKey?: undefined; queryFn?: undefined };
 
 export const FilterButton = <T,>({
   id,
@@ -36,9 +40,12 @@ export const FilterButton = <T,>({
   ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
+  const chipId = useId();
 
   const { data } = useQuery<T[]>({
-    queryKey: ["filters", title, queryKey, id],
+    // Not the title, which is in the app's language: after a change of
+    // language the chip finds the options it cached, offline too.
+    queryKey: ["filters", queryKey, id],
     // Not undefined: React Query logs a missing queryFn on every render, even
     // for a disabled query. The token also disables it.
     queryFn: queryFn ?? skipToken,
@@ -47,14 +54,27 @@ export const FilterButton = <T,>({
   });
   const filters = options ?? data;
 
+  // Written by the list too, not only by a render: applying a choice makes the
+  // library page build its chips again, and this one then never renders.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const apply = (next: T[]) => {
+    latestValues.current = next;
+    set(next);
+  };
+
   const openSheet = () => {
     if (!filters?.length) return;
     showModal(
       <FilterSheetContent<T>
+        // The modal swaps its content in place, and the list keeps the rows it
+        // opened with: another chip's list must not inherit them. Not keyed by
+        // the title, which two chips share in some languages.
+        key={chipId}
         title={title}
         data={filters}
-        initialValues={values}
-        set={set}
+        initialValues={() => latestValues.current}
+        set={apply}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
         onClose={hideModal}

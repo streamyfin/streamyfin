@@ -44,6 +44,10 @@ jest.mock(
   () => jest.requireActual("@/test-utils/notifications").notificationsModule,
 );
 jest.mock(
+  "expo-splash-screen",
+  () => jest.requireActual("@/test-utils/splashScreen").splashScreenModule,
+);
+jest.mock(
   "@expo/ui/swift-ui",
   () => jest.requireActual("@/test-utils/swiftUi").swiftUiModule,
 );
@@ -79,6 +83,10 @@ jest.mock(
 );
 jest.mock("@/utils/serverUrl/probes/jellyfin", () =>
   jest.requireActual("@/test-utils/stubModules").jellyfinProbeModule(),
+);
+jest.mock(
+  "@/modules/system-log",
+  () => jest.requireActual("@/test-utils/stubModules").systemLogModule,
 );
 jest.mock(
   "@/modules/wifi-ssid",

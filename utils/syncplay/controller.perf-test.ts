@@ -1,4 +1,5 @@
 import { measureAsyncFunction } from "reassure";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { SYNCPLAY_CLOCK_FAST_INTERVAL_MS } from "@/constants/SyncPlay";
 import { SyncPlayController } from "./controller";
 import type {
@@ -144,7 +145,7 @@ test("syncplay session: join, clock sync, command burst, drift ticks", async () 
         // A burst of user requests: queue edits, a track switch, seeks.
         await controller.queueItems(["pl-5", "pl-6", "pl-7"], "Queue");
         await controller.requestPlaylistItem("pl-2");
-        await controller.requestSeek(120 * 10_000_000);
+        await controller.requestSeek(120 * JELLYFIN_TICKS_PER_SECOND);
         await controller.movePlaylistItem("pl-9", 1);
         await controller.setRepeatMode("RepeatAll");
 
@@ -155,7 +156,7 @@ test("syncplay session: join, clock sync, command burst, drift ticks", async () 
           PlaylistItemId: "pl-0",
           When: iso(-1_000),
           EmittedAt: iso(2_000),
-          PositionTicks: 300 * 10_000_000,
+          PositionTicks: 300 * JELLYFIN_TICKS_PER_SECOND,
           Command: "Unpause",
         });
         await jest.advanceTimersByTimeAsync(0);
@@ -165,7 +166,7 @@ test("syncplay session: join, clock sync, command burst, drift ticks", async () 
         // tick reaches the seek.
         jest.setSystemTime(Date.now() + 60_000);
         for (let tick = 0; tick < DRIFT_TICKS; tick++) {
-          state.positionTicks -= 20 * 10_000_000;
+          state.positionTicks -= 20 * JELLYFIN_TICKS_PER_SECOND;
           controller.notifyProgress();
           jest.setSystemTime(Date.now() + 6_000);
         }

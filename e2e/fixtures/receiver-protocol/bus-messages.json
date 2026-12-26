@@ -307,6 +307,66 @@
       }
     },
     {
+      "name": "a command the receiver does not know is an error naming it, not played as PlayNow",
+      "input": {
+        "message": "Unknown command: SetPlaybackRate",
+        "type": "error"
+      },
+      "expected": {
+        "message": "Unknown command: SetPlaybackRate",
+        "type": "error"
+      }
+    },
+    {
+      "name": "Identify during playback is answered with a playback start carrying what plays, never a stop",
+      "input": {
+        "data": {
+          "PlayState": {
+            "AudioStreamIndex": 1,
+            "CanSeek": true,
+            "IsMuted": false,
+            "IsPaused": true,
+            "ItemId": "item-1",
+            "MediaSourceId": "ms-1",
+            "PlayMethod": "DirectPlay",
+            "PlaySessionId": "ps-1",
+            "PositionTicks": 600000000,
+            "RepeatMode": "RepeatNone",
+            "SubtitleStreamIndex": -1,
+            "VolumeLevel": 100
+          },
+          "NowPlayingItem": {
+            "Id": "item-1",
+            "RunTimeTicks": 60000000000
+          }
+        },
+        "type": "playbackstart"
+      },
+      "expected": {
+        "data": {
+          "PlayState": {
+            "AudioStreamIndex": 1,
+            "CanSeek": true,
+            "IsMuted": false,
+            "IsPaused": true,
+            "ItemId": "item-1",
+            "MediaSourceId": "ms-1",
+            "PlayMethod": "DirectPlay",
+            "PlaySessionId": "ps-1",
+            "PositionTicks": 600000000,
+            "RepeatMode": "RepeatNone",
+            "SubtitleStreamIndex": -1,
+            "VolumeLevel": 100
+          },
+          "NowPlayingItem": {
+            "Id": "item-1",
+            "RunTimeTicks": 60000000000
+          }
+        },
+        "type": "playbackstart"
+      }
+    },
+    {
       "name": "something that is not JSON is passed on unparsed",
       "input": "not json at all",
       "expected": {

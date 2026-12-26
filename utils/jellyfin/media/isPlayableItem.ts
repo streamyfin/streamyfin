@@ -50,6 +50,17 @@ const UNPLAYABLE_KINDS: ReadonlySet<BaseItemKind> = new Set<BaseItemKind>([
   ...UNPLAYABLE_LEAF_KINDS,
 ]);
 
+/**
+ * Live TV is negotiated through the channel, not a file, and has its own
+ * failure modes: its location type must never be what stops a channel.
+ */
+const LIVE_TV_KINDS: ReadonlySet<BaseItemKind> = new Set<BaseItemKind>([
+  "Program",
+  "TvChannel",
+  "LiveTvChannel",
+  "LiveTvProgram",
+]);
+
 const SERVER_EXPANDED_KINDS: ReadonlySet<BaseItemKind> = new Set(
   CONTAINER_KINDS,
 );
@@ -63,11 +74,35 @@ const SERVER_EXPANDED_KINDS: ReadonlySet<BaseItemKind> = new Set(
  * a photo that way whatever the item kind is called.
  */
 export const isPlayableItem = (
-  item: Pick<BaseItemDto, "Type" | "MediaType">,
+  item: Pick<BaseItemDto, "Type" | "MediaType" | "LocationType">,
 ): boolean => {
   if (item.MediaType === "Book" || item.MediaType === "Photo") return false;
+  if (hasNoSource(item)) return false;
   return !item.Type || !UNPLAYABLE_KINDS.has(item.Type);
 };
+
+/**
+ * Whether the server lists this item without any file behind it: a missing or
+ * unaired episode, or a plugin title (Gelato) with no source yet. It cannot be
+ * streamed or downloaded; the player buffered on a black screen forever
+ * (#2618).
+ */
+export const hasNoSource = (
+  item: Pick<BaseItemDto, "Type" | "LocationType">,
+): boolean =>
+  item.LocationType === "Virtual" &&
+  !(item.Type && LIVE_TV_KINDS.has(item.Type));
+
+/**
+ * The translation key that says why the item page offers no Play button. A
+ * missing episode is the right kind of item, it only has nothing to play.
+ */
+export const unplayableReasonKey = (
+  item: Pick<BaseItemDto, "Type" | "LocationType">,
+): "player.no_playable_source" | "player.unsupported_item_type" =>
+  hasNoSource(item)
+    ? "player.no_playable_source"
+    : "player.unsupported_item_type";
 
 /**
  * Whether a Play command for this item is worth sending to another session.
@@ -81,6 +116,6 @@ export const isPlayableItem = (
  * DTO, and it is false for the by-name kinds the server expands just the same.
  */
 export const canPlayInRemoteSession = (
-  item: Pick<BaseItemDto, "Type" | "MediaType">,
+  item: Pick<BaseItemDto, "Type" | "MediaType" | "LocationType">,
 ): boolean =>
   isPlayableItem(item) || (!!item.Type && SERVER_EXPANDED_KINDS.has(item.Type));

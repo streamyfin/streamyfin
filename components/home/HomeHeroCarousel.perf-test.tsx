@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "react-native";
 import { measureRenders } from "reassure";
 import { HomeHeroCarousel } from "@/components/home/HomeHeroCarousel";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { resetPerfRunState } from "@/test-utils/perfRun";
@@ -35,7 +36,7 @@ const RESUME: BaseItemDto[] = [
     Type: "Movie",
     UserData: { PlayedPercentage: 42, Key: "movie-0" },
     ProductionYear: 2021,
-    RunTimeTicks: 90 * 60 * 10_000_000,
+    RunTimeTicks: 90 * 60 * JELLYFIN_TICKS_PER_SECOND,
   },
   {
     Id: "episode-resume-1",
@@ -81,7 +82,7 @@ const LATEST_MOVIES: BaseItemDto[] = Array.from({ length: 12 }, (_, index) => ({
   Name: `Latest Movie ${index}`,
   Type: "Movie",
   ProductionYear: 2024,
-  RunTimeTicks: 100 * 60 * 10_000_000,
+  RunTimeTicks: 100 * 60 * JELLYFIN_TICKS_PER_SECOND,
 }));
 
 const LATEST_TV: BaseItemDto[] = [

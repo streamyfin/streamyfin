@@ -112,9 +112,9 @@ final class SystemBrightnessController: ObservableObject {
 		}
 	}
 
-	/// The screen the player's scene is on, rather than `UIScreen.main`.
+	/// The device's screen, never the external display's, rather than `UIScreen.main`.
 	private static var screen: UIScreen? {
-		SceneGeometry.windowScene()?.screen
+		ApplicationScene.current()?.screen
 	}
 
 	private static var screenBrightness: Double? {

@@ -7,7 +7,6 @@
     "invalid_url": "Введите корректный адрес"
   },
   "login": {
-    "username_required": "Имя пользователя обязательно",
     "error_title": "Ошибка",
     "login_title": "Вход",
     "login_to_title": "Вход в",
@@ -18,6 +17,8 @@
     "password_placeholder": "Пароль",
     "login_button": "Войти",
     "quick_connect": "Быстрое подключение",
+    "login_with_browser": "Войти через SSO / ключ доступа",
+    "browser_not_finished": "Ещё не вошли? Продолжите в браузере",
     "quick_connect_instructions": "Введите этот код на устройстве, на котором вы уже вошли в аккаунт. Вход будет выполнен автоматически.",
     "tap_code_to_copy": "Нажмите на код, чтобы скопировать",
     "code_copied": "Код скопирован",
@@ -25,8 +26,10 @@
     "got_it": "Принято",
     "connection_failed": "Соединение не удалось",
     "could_not_connect_to_server": "Не удалось подключиться к серверу. Пожалуйста, проверьте URL и ваше интернет-соединение.",
+    "https_answered_http_not_tried": "Этот адрес ответил по https, но не как сервер Jellyfin. Проверьте адрес и пользовательские заголовки. Если ваш сервер использует только http, введите http:// перед адресом: тогда пользовательские заголовки будут отправляться без шифрования.",
     "an_unexpected_error_occurred": "Возникла непредвиденная ошибка",
     "change_server": "Поменять сервер",
+    "server_changed": "До завершения этого входа был выбран другой сервер. Войдите снова.",
     "invalid_username_or_password": "Неправильное имя пользователя или пароль",
     "user_does_not_have_permission_to_log_in": "Пользователь не имеет прав на вход",
     "server_is_taking_too_long_to_respond_try_again_later": "Сервер долго не отвечает, попробуйте позже",
@@ -82,6 +85,7 @@
     "enter_pin": "Введите PIN-код",
     "enter_pin_for": "Введите PIN-код для {{username}}",
     "enter_4_digits": "Введите 4 цифры",
+    "digits_entered": "Введено цифр: {{count}} из {{total}}",
     "invalid_pin": "Некорректный PIN-код",
     "setup_pin": "Установить PIN-код",
     "confirm_pin": "Подтвердите PIN-код",
@@ -128,7 +132,7 @@
       "features_description": "У Streamyfin много функций, и он работает с другим программным обеспечением. Вы найдёте их в меню настроек:",
       "seerr_feature_description": "Подключитесь к своему серверу Seerr и запрашивайте фильмы прямо в приложении.",
       "downloads_feature_title": "Загрузки",
-      "downloads_feature_description": "Скачивайте фильмы и сериалы для просмотра без интернета. Используйте стандартный способ или установите сервер оптимизации для загрузки файлов в фоновом режиме.",
+      "downloads_feature_description": "Скачивайте фильмы и сериалы для просмотра без интернета.",
       "chromecast_feature_description": "Транслируйте фильмы и сериалы на ваши устройства с поддержкой Chromecast.",
       "centralised_settings_plugin_title": "Плагин для централизованной настройки",
       "centralised_settings_plugin_description": "Настраивайте параметры централизованно на сервере Jellyfin. Клиентские настройки каждого пользователя синхронизируются автоматически.",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Настройки",
       "disabled_by_admin": "Отключено администратором",
+      "disabled_reasons": {
+        "autoplay_off": "Чтобы изменить этот параметр, включите «Автоматически воспроизводить следующий эпизод».",
+        "hold_to_speed_off": "Чтобы изменить этот параметр, включите «Удерживать для изменения скорости».",
+        "subtitles_on_mute_off": "Чтобы изменить этот параметр, включите «Включать субтитры при отключённом звуке».",
+        "subtitle_background_off": "Чтобы изменить этот параметр, включите «Фон субтитров».",
+        "lookahead_off": "Чтобы изменить этот параметр, включите «Включить предкеширование».",
+        "no_streamystats_url": "Чтобы изменить этот параметр, введите URL вашего сервера Streamystats.",
+        "hero_carousel_off": "Чтобы изменить этот параметр, включите «Главная карусель».",
+        "needs_tvos_26": "Требуется tvOS 26. Обновите Apple TV, чтобы использовать эту функцию."
+      },
+      "units": {
+        "seconds": "{{value}} с",
+        "minutes": "{{value}} мин",
+        "megabytes": "{{value}} МБ",
+        "gigabytes": "{{value}} ГБ",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Мбит/с",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Выйти",
       "switch_user": {
         "title": "Сменить пользователя",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Категории"
       },
-      "playback_controls": {
-        "title": "Воспроизведение и управление"
+      "remote_quality": {
+        "title": "Качество на удалённом устройстве",
+        "description": "Качество, в котором воспроизводит приёмник. Качество, выбранное на странице элемента, действует только на этом устройстве.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Как на Chromecast",
+        "chromecast_stick_auto": "На Chromecast в виде HDMI-адаптера режим «Автоматически» не превышает {{bitrate}}: адаптер зависает на более тяжёлых потоках, которые сервер отправил бы ему без преобразования.",
+        "forget": "Забыть это устройство"
+      },
+      "cast_receiver": {
+        "title": "Приёмник Cast",
+        "version": "Версия",
+        "stable": "Стабильная",
+        "beta": "Бета",
+        "beta_warning": "Бета-версия первой получает все изменения и может работать с ошибками.",
+        "applies_next_launch": "Вступит в силу при следующем открытии Streamyfin.",
+        "ends_cast_in_progress": "Изменение завершит текущую трансляцию."
       },
       "audio_subtitles": {
         "title": "Аудио и субтитры"
@@ -171,14 +208,16 @@
         "hide_remote_session_button_hint": "Скрыть кнопки удалённого сеанса из заголовка домашней страницы.",
         "show_home_backdrop": "Динамический фон главной",
         "show_hero_carousel": "Главная карусель",
-        "show_hero_carousel_hint": "Показывать вверху главного экрана большую карусель, которую можно листать.",
+        "show_hero_carousel_hint": "Большой ряд вверху главного экрана, который можно листать. В нём собрано содержимое разделов «Продолжить», «Далее» и «Недавно добавлено».",
         "show_series_poster_on_episode": "Показывать постер сериала на эпизодах",
         "theme_music": "Музыкальная тема",
         "display_size": "Размер отображения",
         "display_size_small": "Малый",
         "display_size_default": "Средний",
         "display_size_large": "Большой",
-        "display_size_extra_large": "Очень крупный"
+        "display_size_extra_large": "Очень крупный",
+        "hero_sections": "Скрыть разделы в главной карусели",
+        "hero_media_types": "Скрыть медиа в главной карусели"
       },
       "network": {
         "title": "Сеть",
@@ -238,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Управление воспроизведением",
         "forward_skip_length": "Шаг перемотки вперёд",
-        "rewind_length": "Шаг перемотки назад",
-        "seconds_unit": "c"
+        "rewind_length": "Шаг перемотки назад"
       },
       "video_player": {
         "title": "Видеоплеер",
@@ -252,7 +290,10 @@
         "mpv_note": "MPV на телевизорах пока не передаёт метаданные HDR на экран, поэтому контент HDR10/HDR10+ преобразуется в SDR (тональное отображение). Переключитесь на ExoPlayer для вывода HDR.",
         "native_tv": "Нативный плеер (экспериментально)",
         "native_tv_note": "Использовать новый полностью нативный плеер Apple TV. Отключите его, чтобы вернуться к прежнему плееру, если возникнут проблемы с воспроизведением.",
-        "native_android_tv_note": "Использовать новый полностью нативный плеер Android TV с тем же движком MPV или ExoPlayer, который выбран выше. Отключите его, чтобы вернуться к прежнему плееру, если возникнут проблемы с воспроизведением."
+        "native_android_tv_note": "Использовать новый полностью нативный плеер Android TV с тем же движком MPV или ExoPlayer, который выбран выше. Отключите его, чтобы вернуться к прежнему плееру, если возникнут проблемы с воспроизведением.",
+        "match_refresh_rate": "Подстраивать частоту обновления экрана",
+        "match_refresh_rate_note": "Переключает телевизор на частоту обновления, соответствующую частоте кадров видео, например 50 Гц для 25 кадров/с, чтобы движение было плавным, без рывков. При смене частоты экран ненадолго мигает. Только для Android TV.",
+        "engine": "Движок воспроизведения"
       },
       "buffer": {
         "title": "Настройки буфера",
@@ -309,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Субтитры",
-        "language_behavior_title": "Язык и поведение",
-        "language_behavior_hint": "Выберите предпочитаемые аудиодорожки и субтитры, а также то, как запоминается выбор.",
         "subtitle_appearance_title": "Внешний вид субтитров",
         "subtitle_appearance_hint": "Настройте шрифт, цвет, размер, положение и фон субтитров.",
         "subtitle_language": "Язык субтитров",
@@ -331,8 +370,8 @@
         "subtitle_font": "Шрифт субтитров",
         "subtitle_color": "Цвет субтитров",
         "unknown_language": "Неизвестный",
+        "preview_title": "Предпросмотр субтитров",
         "preview_load_error": "Не удалось загрузить предпросмотр",
-        "color_accessibility_label": "Цвет субтитров: {{color}}",
         "fonts": {
           "system": "Системный",
           "sans_serif": "Без засечек",
@@ -437,7 +476,10 @@
         "caching_description": "Предстоящие песни из очереди сохраняются заранее. Самые старые из них удаляются по достижении лимита размера.",
         "lookahead_enabled": "Включить предкеширование",
         "lookahead_count": "Сколько треков предкешировать",
-        "max_cache_size": "Максимальное число предкешированных треков"
+        "lookahead_songs_one": "{{count}} песня",
+        "lookahead_songs_other": "Песен: {{count}}",
+        "lookahead_songs": "Песен: {{count}}",
+        "max_cache_size": "Максимальный размер кэша"
       },
       "plugins": {
         "plugins_title": "Плагины",
@@ -476,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Включить Marlin Search",
           "url": "URL-адрес",
           "server_url_placeholder": "http(s)://domain.org:port",
-          "marlin_search_hint": "Введите URL для Marlin сервера. URL должен включать http or https и опционально порт.",
-          "read_more_about_marlin": "Узнать больше о Marlin.",
-          "save_button": "Сохранить",
-          "toasts": {
-            "saved": "Сохранено"
-          }
+          "marlin_search_hint": "Введите URL для Marlin сервера. URL должен включать http или https и опционально порт.",
+          "read_more_about_marlin": "Узнать больше о Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Выключить Streamystats",
-          "enable_search": "Использовать в поиске",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Введите URL вашего сервера Streamystats. URL должен включать http/https и порт при необходимости.",
           "read_more_about_streamystats": "Узнать больше про Streamystats.",
-          "save": "Сохранить",
-          "features_title": "Функции",
           "enable_movie_recommendations": "Рекомендации фильмов",
           "enable_series_recommendations": "Рекомендации сериалов",
           "enable_promoted_watchlists": "Продвигаемые списки просмотра",
@@ -503,7 +537,6 @@
           "recommended_movies": "Рекомендованные фильмы",
           "recommended_series": "Рекомендованные сериалы",
           "toasts": {
-            "saved": "Сохранено",
             "refreshed": "Настройки обновлены с сервера",
             "refresh_failed": "Не удалось обновить настройки с сервера",
             "disabled": "Streamystats отключен"
@@ -512,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Включить интеграцию со списками просмотра"
-        }
+        },
+        "search_engine": "Поисковая система"
       },
       "storage": {
         "storage_title": "Хранилище",
@@ -530,6 +564,9 @@
         "delete_all_downloaded_songs": "Удалить все скачанные песни",
         "downloaded_songs_size": "Скачано: {{size}}",
         "downloaded_songs_deleted": "Скачанные песни удалены",
+        "clear_cache": "Очистить кэш",
+        "clear_cache_description": "Постеры, фоны и взятые из них цвета снова загрузятся с сервера. Загрузки, аккаунты, настройки и история сохранятся.",
+        "cache_cleared": "Кэш очищен",
         "clear_all_cache": "Очистить весь кэш",
         "clear_all_cache_confirm": "Очистить весь кэш?",
         "clear_all_cache_confirm_desc": "Вы уверены, что хотите очистить все кэшированные данные? Это очистит все кэшированные изображения, музыкальные файлы, субтитры и кэш запросов. Ваши настройки и сеанс входа останутся.",
@@ -557,6 +594,23 @@
       },
       "toasts": {
         "error_deleting_files": "Ошибка при удалении файлов"
+      },
+      "quality": {
+        "title": "Качество",
+        "description": "В режиме «Автоматически» перед воспроизведением измеряется скорость соединения с сервером и запрашивается подходящий поток. Во время воспроизведения качество снижается, если поток прерывается, и снова повышается, когда соединение это позволяет. Строки под первым переключателем задают способ измерения.",
+        "never_transcode_at_max": "Не транскодировать в качестве Max",
+        "never_transcode_at_max_hint": "Воспроизводит исходный файл. Некоторые файлы могут не воспроизводиться.",
+        "share": "Доля измеренной скорости",
+        "remeasure_after": "Измерять снова через",
+        "in_network_min": "Минимум в сети сервера",
+        "in_network_min_none": "Нет",
+        "adapt": "Подстраивать при воспроизведении",
+        "last_measure": "Скорость в режиме «Автоматически»",
+        "last_measure_none": "Ещё не измерено",
+        "last_measure_failed": "Не удалось измерить: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, последнее измерение не удалось: {{cause}}",
+        "measure_now": "Измерить сейчас",
+        "measuring": "Измерение…"
       },
       "security": {
         "title": "Безопасность",
@@ -648,6 +702,24 @@
           "help": "Для каждого типа уведомлений, в настройках Android"
         },
         "account_footer": "Эти настройки действуют для вашего аккаунта на всех устройствах."
+      },
+      "sections": {
+        "video_audio": "Видео и звук",
+        "personalization": "Персонализация",
+        "connections": "Подключения",
+        "advanced": "Расширенные настройки"
+      },
+      "pages": {
+        "playback": "Воспроизведение",
+        "gestures": "Жесты и управление",
+        "segment_skip": "Пропуск сегментов",
+        "home": "Главная",
+        "interface": "Интерфейс",
+        "downloads": "Загрузки",
+        "integrations": "Интеграции",
+        "storage": "Хранилище и кэш",
+        "logs": "Логи и диагностика",
+        "about": "О приложении"
       }
     },
     "sessions": {
@@ -681,6 +753,7 @@
       "something_went_wrong": "Что-то пошло не так",
       "could_not_get_stream_url_from_jellyfin": "Не удалось получить ссылку трансляции из Jellyfin",
       "eta": "Осталось {{eta}}",
+      "stalled": "Ожидание данных",
       "live_activity": {
         "downloading": "Загрузка",
         "completed": "Загружено",
@@ -699,7 +772,6 @@
         "could_not_delete_download": "Не удалось удалить загрузку",
         "download_completed": "Завершено",
         "download_failed": "Не удалось загрузить",
-        "download_failed_for_item": "Загрузка {{item}} провалилась с ошибкой: {{error}}",
         "download_completed_for_item": "{{item}} успешно загружен",
         "download_started_for_item": "Загрузка {{item}} началась",
         "failed_to_start_download": "Не удалось начать загрузку",
@@ -709,6 +781,13 @@
         "could_not_get_download_url_for_item": "Не удалось получить URL для загрузки {{itemName}}",
         "no_media_source_to_download": "Этот элемент нельзя скачать",
         "file_deleted": "Удалено: {{item}}"
+      },
+      "failure": {
+        "conversion": "Сервер не смог преобразовать {{item}} для загрузки. Попробуйте ещё раз или загрузите в качестве Max.",
+        "refused": "Сервер отказался отправить {{item}} (HTTP {{status}}).",
+        "no_space": "На этом устройстве недостаточно свободного места для {{item}}.",
+        "connection": "Соединение с сервером прервалось во время загрузки {{item}}.",
+        "other": "Во время загрузки {{item}} произошла ошибка. Подробности — в журналах приложения."
       }
     }
   },
@@ -724,6 +803,9 @@
     "none": "Отсутствует",
     "track": "Трек",
     "original_audio": "Оригинал",
+    "track_forced": "Принудительные",
+    "track_default": "По умолчанию",
+    "track_external": "Внешние",
     "cancel": "Отмена",
     "stop": "Остановить",
     "open_menu": "Открыть меню",
@@ -779,7 +861,14 @@
     "tmdb_studio": "TMDB Студии",
     "tmdb_network": "TMDB Сеть",
     "tmdb_movie_streaming_services": "TMDB Потоковые сервисы фильмов",
-    "tmdb_tv_streaming_services": "TMDB Потоковые сервисы сериалов"
+    "tmdb_tv_streaming_services": "TMDB Потоковые сервисы сериалов",
+    "library_sort": {
+      "Relevance": "Релевантность",
+      "Name": "Название",
+      "CommunityRating": "Рейтинг",
+      "ProductionYear": "Год",
+      "DateCreated": "Дата добавления"
+    }
   },
   "library": {
     "no_results": "Нет результатов",
@@ -848,8 +937,8 @@
     "noData": "Элементы, которые вы отмечаете как избранные, отображаются здесь."
   },
   "custom_links": {
-    "no_links": "Нет ссылок",
-    "could_not_open_link": "Не удалось открыть ссылку"
+    "could_not_open_link": "Не удалось открыть ссылку",
+    "load_failed": "Не удалось загрузить ссылки"
   },
   "player": {
     "live": "ПРЯМОЙ ЭФИР",
@@ -867,7 +956,8 @@
       "speed": "Скорость",
       "playback_options": "Параметры воспроизведения",
       "show_technical_info": "Показать техническую информацию",
-      "hide_technical_info": "Скрыть техническую информацию"
+      "hide_technical_info": "Скрыть техническую информацию",
+      "subtitle_burned_in": "{{subtitle}} (вшитые)"
     },
     "technical_info": {
       "video": "Видео:",
@@ -881,6 +971,13 @@
       "transcode_progress": "Транскодировано: {{percent}}%",
       "transcode_speed": "Скорость транскодирования: {{fps}} к/с",
       "transcode_hardware": "Аппаратное ускорение: {{type}}",
+      "play_method": "Способ воспроизведения",
+      "container": "Контейнер",
+      "video_codec": "Видеокодек",
+      "audio_codec": "Аудиокодек",
+      "stream_bitrate": "Битрейт",
+      "resolution": "Разрешение",
+      "transcode_reasons": "Причины транскодирования",
       "loading": "Загрузка..."
     },
     "mpv_player_title": "Плеер MPV",
@@ -891,14 +988,22 @@
     "error": "Ошибка",
     "failed_to_get_stream_url": "Не удалось получить URL потока",
     "unsupported_item_type": "Streamyfin не может воспроизводить элементы этого типа",
+    "no_playable_source": "Для этого элемента нет источника, который можно воспроизвести",
     "an_error_occurred_while_playing_the_video": "Возникла Неожиданная ошибка во время воспроизведения. Проверьте логи в настройках.",
     "client_error": "Ошибка клиента",
     "could_not_create_stream_for_chromecast": "Не удалось создать поток для Chromecast",
     "chromecast_playback_failed": "Chromecast не смог воспроизвести этот поток",
-    "chromecast_server_unreachable": "Chromecast не удалось подключиться к вашему серверу Jellyfin",
+    "chromecast_playback_request_failed": "Не удалось выполнить запрос Chromecast на воспроизведение к вашему серверу Jellyfin",
     "chromecast_did_not_start": "Chromecast не начал воспроизведение. Убедитесь, что он может подключиться к вашему серверу Jellyfin.",
+    "remote_did_not_start": "Chromecast не начал воспроизведение. Подключитесь к нему снова или убедитесь, что ему доступен ваш сервер Jellyfin.",
+    "play_on": "Воспроизвести на {{name}}",
+    "connecting_to": "Подключение к {{name}}…",
+    "play_here": "Воспроизвести на этом устройстве",
+    "download_plays_here": "Загрузки воспроизводятся на этом устройстве",
     "message_from_server": "Сообщение от сервера: {{message}}",
+    "untitled_message_from_server": "Сообщение от сервера",
     "next_episode": "Следующая серия",
+    "previous_episode": "Предыдущая серия",
     "up_next": "Далее",
     "continue_watching": "Продолжить просмотр",
     "go_back": "Назад",
@@ -906,10 +1011,14 @@
     "downloaded_file_message": "Хотите воспроизвести скачанный файл?",
     "downloaded_file_yes": "Да",
     "downloaded_file_no": "Нет",
+    "play_downloaded_file": "Воспроизвести загруженный файл",
+    "stream_file": "Смотреть с сервера",
     "downloaded_file_cancel": "Отмена",
     "swipe_down_settings": "Смахните вниз для настроек",
     "ends_at": "Закончится в {{time}}",
     "zoom_to_fill": "Масштаб во весь экран",
+    "picture_in_picture": "Картинка в картинке",
+    "playing_on_external_display": "Воспроизводится на внешнем экране",
     "subtitle_sync": "Синхронизация субтитров",
     "audio_sync": "Синхронизация звука",
     "volume_boost": "Усиление громкости",
@@ -964,13 +1073,14 @@
     "cast_and_crew": "Актеры и съемочная группа",
     "series": "Серии",
     "seasons": "Сезоны",
-    "season": "Сезон",
+    "episode_number": "Серия {{episode_number}}",
     "from_this_series": "Из этого сериала",
     "more_from_this_season": "Ещё из этого сезона",
     "view_series": "Открыть сериал",
     "view_season": "Открыть сезон",
     "select_season": "Выбрать сезон",
     "no_episodes_for_this_season": "В этом сезоне нет серий",
+    "episodes_load_failed": "Не удалось загрузить список серий.",
     "missing": "Отсутствует",
     "not_yet_aired": "Ещё не вышло",
     "overview": "Обзор",
@@ -982,6 +1092,7 @@
     "more_details": "Больше деталей",
     "media_options": "Опции медиа",
     "quality": "Качество",
+    "quality_auto": "Автоматически",
     "audio": "Звук",
     "subtitles": {
       "label": "Субтитры",
@@ -1128,6 +1239,7 @@
     "advanced": "Расширенные настройки",
     "request_as": "Запросить как",
     "tags": "Теги",
+    "no_tags": "Нет тегов",
     "quality_profile": "Профиль качества",
     "root_folder": "Корневая папка",
     "season_all": "Сезон (все)",
@@ -1207,8 +1319,52 @@
   "accessibility": {
     "play_button": "Кнопка воспроизведения",
     "play_hint": "Нажмите для воспроизведения",
+    "cast_button": "Кнопка Cast",
+    "cast_connected": "Подключено",
+    "cast_not_connected": "Нет соединения",
+    "playback_position": "Позиция воспроизведения",
     "toggle_orientation": "Переключить ориентацию экрана",
     "toggle_orientation_hint": "Переключает ориентацию экрана между портретной и альбомной"
+  },
+  "cast": {
+    "output": {
+      "title": "Воспроизвести на",
+      "this_phone": "Этот телефон",
+      "this_tablet": "Этот планшет",
+      "this_iphone": "Этот iPhone",
+      "this_ipad": "Этот iPad",
+      "playing": "Воспроизводится",
+      "continue_here": "Продолжить здесь",
+      "continue_here_failed": "Не удалось продолжить это видео здесь, поэтому оно по-прежнему воспроизводится на приёмнике.",
+      "continue_here_stopped": "Это видео остановилось на приёмнике, но продолжить его здесь не удалось.",
+      "switch_failed_going_back": "Не удалось переключиться на этот телевизор, поэтому воспроизведение возвращается на {{name}}.",
+      "receiver_failed_title": "Воспроизведение на {{name}} остановлено",
+      "receiver_failed": "Не удалось воспроизвести там {{title}}.",
+      "receiver_failed_play_here": "Вы можете продолжить здесь с места остановки.",
+      "cast_caption": "Chromecast",
+      "searching": "Поиск устройств",
+      "no_devices": "Устройства не найдены",
+      "play_services_missing": "Для трансляции нужны сервисы Google Play",
+      "play_services_update": "Для трансляции нужно обновить сервисы Google Play",
+      "play_services_action": "Получить",
+      "connecting": "Подключение",
+      "connected": "Chromecast, подключено",
+      "reconnecting": "Переподключение",
+      "change": "Изменить",
+      "mute": "Выключить звук",
+      "unmute": "Включить звук",
+      "volume": "Громкость",
+      "remote": "Пульт",
+      "remote_player_busy": "Пульт нельзя открыть, пока открыт другой плеер.",
+      "remote_nothing_playing": "На {{name}} ничего не воспроизводится.",
+      "disconnect": "Отключить",
+      "device_gone": "Этого устройства больше нет в сети",
+      "receiver_unavailable": "Не удалось запустить приёмник Streamyfin на этом устройстве",
+      "network": "Соединение с этим устройством потеряно",
+      "failed": "Не удалось подключиться",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Для видео только звук. Чтобы передать изображение, используйте «Повтор экрана»."
+    }
   },
   "not_found": {
     "title": "Этот экран не существует.",
@@ -1220,7 +1376,11 @@
     "library": "Библиотека",
     "custom_links": "Ссылки",
     "favorites": "Избранное",
-    "settings": "Параметры"
+    "settings": "Параметры",
+    "more": "Ещё"
+  },
+  "more": {
+    "your_media": "Ваша медиатека"
   },
   "music": {
     "title": "Музыка",
@@ -1228,6 +1388,7 @@
     "queue_empty": "Очередь пуста",
     "playing_from_queue": "Проигрывание из очереди",
     "up_next": "Следующий",
+    "next_track": "Следующий трек",
     "now_playing": "Воспроизводится",
     "missing_library_id": "Отсутствует ID музыкальной библиотеки.",
     "tabs": {
@@ -1242,6 +1403,7 @@
     "frequently_played": "Часто играет",
     "top_tracks": "Топ",
     "play": "Воспроизвести",
+    "pause": "Пауза",
     "shuffle": "Перемешать",
     "play_top_tracks": "Воспроизвести топ",
     "no_suggestions": "Нет рекомендаций",
@@ -1283,6 +1445,7 @@
       "failed_to_remove": "Не удалось удалить из плейлиста",
       "failed_to_create": "Не удалось создать плейлист",
       "delete_playlist": "Удалить плейлист",
+      "playlist_options": "Параметры плейлиста",
       "delete_confirm": "Вы уверены, что хотите удалить \"{{name}}\"? Это действие необратимо.",
       "deleted": "Плейлист удалён",
       "failed_to_delete": "Не удалось удалить плейлист"
@@ -1291,6 +1454,105 @@
       "title": "Сортировка",
       "alphabetical": "По алфавиту",
       "date_created": "По дате создания"
+    }
+  },
+  "audiobooks": {
+    "title": "Аудиокниги",
+    "tabs": {
+      "listen_now": "Слушать",
+      "books": "Книги",
+      "authors": "Авторы"
+    },
+    "continue_listening": "Продолжить прослушивание",
+    "recently_added": "Недавно добавлено",
+    "downloaded": "Загружено",
+    "no_books": "В этой библиотеке нет аудиокниг",
+    "no_downloaded_books": "Нет загруженных аудиокниг. Загрузите книгу, чтобы слушать офлайн.",
+    "no_authors": "Авторы не найдены. Авторы берутся из тега «исполнитель альбома» в файлах.",
+    "failed_to_load_library": "Не удалось загрузить библиотеку",
+    "failed_to_load": "Не удалось открыть эту книгу",
+    "not_downloaded": "Эта книга не загружена",
+    "book_not_found": "Книга не найдена",
+    "search_placeholder": "Название, автор или чтец",
+    "sort": {
+      "title": "Сортировка",
+      "by_title": "Название",
+      "by_author": "Автор",
+      "by_added": "Недавно добавлено",
+      "by_listened": "Недавно прослушано"
+    },
+    "filter": {
+      "title": "Показать",
+      "all": "Все книги",
+      "unstarted": "Не начатые",
+      "started": "В процессе",
+      "finished": "Прослушанные"
+    },
+    "book_count": "Книг: {{count}}",
+    "book_count_one": "{{count}} книга",
+    "book_count_other": "Книг: {{count}}",
+    "chapter_count": "Глав: {{count}}",
+    "chapter_count_one": "{{count}} глава",
+    "chapter_count_other": "Глав: {{count}}",
+    "chapter_of": "{{current}} из {{total}}",
+    "length_hours": "{{hours}} ч {{minutes}} мин",
+    "length_minutes": "{{minutes}} мин",
+    "time_left_hours": "Осталось {{hours}} ч {{minutes}} мин",
+    "time_left_minutes": "Осталось {{minutes}} мин",
+    "book_left_percent": "{{left}} · {{percent}} %",
+    "read_by": "Читает: {{names}}",
+    "play": "Воспроизвести",
+    "pause": "Пауза",
+    "resume": "Продолжить",
+    "listen_again": "Послушать снова",
+    "play_from_start": "Слушать с начала",
+    "finished": "Прослушано",
+    "mark_finished": "Отметить как прослушанное",
+    "mark_unfinished": "Отметить как непрослушанное",
+    "download": "Загрузить",
+    "cancel_download": "Отменить загрузку",
+    "delete_download": "Удалить загрузку",
+    "download_unavailable": "Некоторые части доступны только в потоке с транскодированием и не были загружены",
+    "go_to_author": "Перейти к автору",
+    "more": "Ещё",
+    "less": "Свернуть",
+    "now_playing": "Воспроизводится",
+    "nothing_playing": "Книга не воспроизводится",
+    "up_next": "Далее",
+    "queue_empty": "В очереди нет книг. Добавьте книгу из её меню.",
+    "previous_chapter": "Предыдущая глава",
+    "next_chapter": "Следующая глава",
+    "skip_back_seconds": "Назад на {{seconds}} с",
+    "skip_forward_seconds": "Вперёд на {{seconds}} с",
+    "output": "Вывод",
+    "bookmark": "Закладка",
+    "bookmarks": "Закладки",
+    "add_bookmark": "Добавить закладку здесь",
+    "bookmark_added": "Закладка добавлена: {{time}}",
+    "no_bookmarks": "Закладок пока нет",
+    "sleep": {
+      "title": "Таймер сна",
+      "off": "Выкл.",
+      "minutes": "{{count}} мин",
+      "minutes_one": "{{count}} минута",
+      "minutes_other": "{{count}} мин",
+      "end_of_chapter": "Конец главы",
+      "chapter_short": "Глава"
+    },
+    "settings": {
+      "playback_title": "Воспроизведение",
+      "playback_description": "Кнопки перемотки также задают шаг перемотки на экране блокировки и в наушниках.",
+      "skip_back": "Перемотка назад",
+      "skip_forward": "Перемотка вперёд",
+      "auto_rewind": "Отматывать при возобновлении",
+      "auto_rewind_hint": "Возвращает на несколько секунд назад после паузы: чем дольше пауза, тем больше.",
+      "storage_title": "Загрузки и кэш",
+      "storage_description": "Следующая часть книги из нескольких файлов заранее загружается в аудиокэш, общий с музыкой.",
+      "cache_next_part": "Кэшировать следующую часть",
+      "delete_downloads": "Удалить загруженные аудиокниги",
+      "delete_downloads_confirm": "Удалить все загруженные аудиокниги с этого устройства?",
+      "downloads_deleted": "Загруженные аудиокниги удалены",
+      "delete_downloads_failed": "Не удалось удалить некоторые загруженные аудиокниги"
     }
   },
   "watchlists": {
@@ -1311,7 +1573,15 @@
     "is_public_label": "Публичный",
     "is_public_description": "Разрешить остальным пользователям видеть этот список",
     "allowed_type_label": "Тип контента",
+    "all_types": "Все типы",
+    "movies_only": "Только фильмы",
+    "series_only": "Только сериалы",
+    "episodes_only": "Только серии",
     "sort_order_label": "Сортировка по умолчанию",
+    "sort_custom": "Свой порядок",
+    "sort_name": "Название",
+    "sort_date_added": "Дата добавления",
+    "sort_release_date": "Дата релиза",
     "empty_title": "Нет списков",
     "empty_description": "Создайте список, чтобы собрать в одном месте всё, что хотите посмотреть",
     "empty_watchlist": "Этот список пуст",
@@ -1319,12 +1589,15 @@
     "not_configured_title": "Streamystats не настроен",
     "not_configured_description": "Настройте Streamystats для использования функционала списков",
     "go_to_settings": "В настройки",
+    "load_failed_title": "Не удалось загрузить ваши списки просмотров",
+    "load_failed_description": "Сервер Streamystats недоступен или вернул ошибку. Попробуйте ещё раз.",
     "add_to_watchlist": "Добавить в список просмотра",
     "remove_from_watchlist": "Удалить из списка просмотра",
     "select_watchlist": "Выбрать список",
     "create_new": "Создать новый список",
-    "item": "элемент",
-    "items": "элементы",
+    "item_count_one": "{{count}} элемент",
+    "item_count_other": "Элементов: {{count}}",
+    "item_count": "Элементов: {{count}}",
     "public": "Публичный",
     "private": "Личный",
     "you": "Ваш",
@@ -1336,7 +1609,21 @@
     "remove_item_message": "Удалить \"{{name}}\" из списка?",
     "loading": "Загрузка списков...",
     "no_compatible_watchlists": "Нет совместимых списков",
-    "create_one_first": "Создайте список просмотра с подходящим типом контента"
+    "create_one_first": "Создайте список просмотра с подходящим типом контента",
+    "toasts": {
+      "created": "Список просмотров создан",
+      "updated": "Список просмотров обновлён",
+      "deleted": "Список просмотров удалён",
+      "added_to": "Добавлено в {{name}}",
+      "added": "Добавлено в список просмотров",
+      "removed_from": "Удалено из {{name}}",
+      "removed": "Удалено из списка просмотров",
+      "create_failed": "Не удалось создать список просмотров",
+      "update_failed": "Не удалось сохранить список просмотров",
+      "delete_failed": "Не удалось удалить список просмотров",
+      "add_failed": "Не удалось добавить в список просмотров",
+      "remove_failed": "Не удалось удалить из списка просмотров"
+    }
   },
   "playback_speed": {
     "title": "Скорость воспроизведения",

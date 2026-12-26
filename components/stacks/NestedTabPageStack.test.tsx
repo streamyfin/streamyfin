@@ -8,6 +8,7 @@ import { requireOnPlatform } from "@/test-utils/reactNative";
 type ScreenProps = {
   name: string;
   options?: {
+    title?: string;
     presentation?: string;
     headerShown?: boolean;
     headerTransparent?: boolean;
@@ -75,6 +76,26 @@ describe("watchlist sheets", () => {
           ?.presentation;
       expect(presentation("watchlists/create")).toBe("modal");
       expect(presentation("watchlists/edit/[watchlistId]")).toBe("modal");
+    },
+  );
+});
+
+// An undeclared screen shows its route name as the title.
+describe("a video playlist", () => {
+  beforeEach(() => {
+    mockScreens.length = 0;
+  });
+
+  test.each(["(home)", "(libraries)", "(search)", "(more)"])(
+    "%s registers its page with an empty title",
+    async (tab) => {
+      const Layout = LAYOUTS[tab]();
+      await render(<Layout />);
+
+      const page = mockScreens.find(
+        (screen) => screen.name === "playlist/[libraryId]",
+      );
+      expect(page?.options).toMatchObject({ title: "", headerShown: true });
     },
   );
 });

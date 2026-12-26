@@ -3,19 +3,18 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, ScrollView, View } from "react-native";
 import heart from "@/assets/icons/heart.fill.png";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { Colors } from "@/constants/Colors";
+import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 const HORIZONTAL_PADDING = 60;
-const TOP_PADDING = 100;
 const SECTION_GAP = 10;
 
 type FavoriteTypes =
@@ -31,7 +30,7 @@ export const Favorites = () => {
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const topInset = useTVTopInset();
+  const isAppleTV = Platform.OS === "ios";
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   // Signing out clears the api, the user and the query cache while this tab
@@ -181,13 +180,17 @@ export const Favorites = () => {
     );
   }
 
+  // UIKit already applies the safe-area insets to this scroll view on Apple TV.
+  const contentInsets = isAppleTV ? { top: 0, bottom: 0 } : insets;
+
   return (
     <ScrollView
+      contentInsetAdjustmentBehavior={isAppleTV ? "automatic" : undefined}
       nestedScrollEnabled
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        paddingTop: topInset + TOP_PADDING,
-        paddingBottom: insets.bottom + 60,
+        paddingTop: getTVContentTop(contentInsets.top),
+        paddingBottom: contentInsets.bottom + 60,
       }}
     >
       <View style={{ gap: SECTION_GAP }}>

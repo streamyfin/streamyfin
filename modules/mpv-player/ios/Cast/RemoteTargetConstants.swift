@@ -14,6 +14,9 @@ enum RemoteTargetConstants {
   /// How long a connection may go without an answer before the hub gives it up. Connections took 2.5 to 3.2 s on the
   /// bench (02/12); past the 20 s above for a receiver to show again, and a Play's own wait.
   static let connectTimeoutMs = 30_000.0
+  /// How long a Stop waits for the receiver to report the stop of its media before it closes the receiver app anyway.
+  /// The server had that stop 2.2 to 3.4 s after the media stop on both TVs (bench, 15/12), plus a slow server's margin.
+  static let receiverStopWaitMs = 6_000.0
 
   // Long enough for a tier 1 flow to see each state.
   static let fakeConnectDelayMs = 600.0
@@ -32,4 +35,10 @@ enum RemoteTargetConstants {
   static let volumeEchoTolerance = 0.05
   /// The popover's width, in points, as on Android.
   static let popoverWidth: CGFloat = 380
+  /// The connected TV's panel, a little airier than the list (Gauvain, 09/12): the space added above it under the
+  /// sheet's grabber, between its rows, and from the TV's name to the first row, in points. iOS only: Android's
+  /// sheet keeps the list's spacing, already roomy enough there (Gauvain, 10/12).
+  static let connectedTopExtra: CGFloat = 8
+  static let connectedRowGap: CGFloat = 14
+  static let connectedHeaderGap: CGFloat = 20
 }

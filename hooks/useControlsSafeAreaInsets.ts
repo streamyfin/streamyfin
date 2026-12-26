@@ -1,7 +1,5 @@
-import {
-  type EdgeInsets,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { type EdgeInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSettings } from "@/utils/atoms/settings";
 
 const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };

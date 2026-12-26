@@ -12,8 +12,14 @@ import re
 import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
-TICKS_PER_SECOND = 10_000_000
+if __name__ == "__main__":
+    # Run as `python3 e2e/bench/sessions.py`: put `e2e/` on the path so `bench.*` imports work.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bench.jellyfin import TICKS_PER_SECOND
+
 EXTRA_FRACTION_DIGITS = re.compile(r"(\.\d{6})\d+")
 
 
@@ -222,8 +228,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    # Run as `python3 e2e/bench/sessions.py`: put `e2e/` on the path so `bench.*` imports work.
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     sys.exit(main())

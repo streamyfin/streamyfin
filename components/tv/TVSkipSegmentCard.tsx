@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { FC } from "react";
-import { useEffect } from "react";
+import { memo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Pressable,
@@ -64,87 +64,89 @@ export interface TVSkipSegmentCardProps {
 const BOTTOM_WITH_CONTROLS = scaleSize(220);
 const BOTTOM_WITHOUT_CONTROLS = scaleSize(120);
 
-export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = ({
-  show,
-  onPress,
-  type,
-  controlsVisible = false,
-  refSetter,
-  hasTVPreferredFocus = true,
-  playButtonRef: downDestination,
-}) => {
-  const typography = useScaledTVTypography();
-  const { t } = useTranslation();
-  const { focused, handleFocus, handleBlur, animatedStyle } =
-    useTVFocusAnimation({
-      scaleAmount: 1.1,
-      duration: 120,
-    });
+export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
+  ({
+    show,
+    onPress,
+    type,
+    controlsVisible = false,
+    refSetter,
+    hasTVPreferredFocus = true,
+    playButtonRef: downDestination,
+  }) => {
+    const typography = useScaledTVTypography();
+    const { t } = useTranslation();
+    const { focused, handleFocus, handleBlur, animatedStyle } =
+      useTVFocusAnimation({
+        scaleAmount: 1.1,
+        duration: 120,
+      });
 
-  // Animated position based on controls visibility
-  const bottomPosition = useSharedValue(
-    controlsVisible ? BOTTOM_WITH_CONTROLS : BOTTOM_WITHOUT_CONTROLS,
-  );
+    // Animated position based on controls visibility
+    const bottomPosition = useSharedValue(
+      controlsVisible ? BOTTOM_WITH_CONTROLS : BOTTOM_WITHOUT_CONTROLS,
+    );
 
-  useEffect(() => {
-    const target = controlsVisible
-      ? BOTTOM_WITH_CONTROLS
-      : BOTTOM_WITHOUT_CONTROLS;
-    bottomPosition.value = withTiming(target, {
-      duration: 300,
-      easing: Easing.out(Easing.quad),
-    });
-  }, [controlsVisible, bottomPosition]);
+    useEffect(() => {
+      const target = controlsVisible
+        ? BOTTOM_WITH_CONTROLS
+        : BOTTOM_WITHOUT_CONTROLS;
+      bottomPosition.value = withTiming(target, {
+        duration: 300,
+        easing: Easing.out(Easing.quad),
+      });
+    }, [controlsVisible, bottomPosition]);
 
-  const containerAnimatedStyle = useAnimatedStyle(() => ({
-    bottom: bottomPosition.value,
-  }));
+    const containerAnimatedStyle = useAnimatedStyle(() => ({
+      bottom: bottomPosition.value,
+    }));
 
-  const labelText = t(SEGMENT_SKIP_KEY[SEGMENT_NAME_BY_CARD_TYPE[type]]);
+    const labelText = t(SEGMENT_SKIP_KEY[SEGMENT_NAME_BY_CARD_TYPE[type]]);
 
-  if (!show) return null;
+    if (!show) return null;
 
-  return (
-    <Animated.View
-      style={[styles.container, containerAnimatedStyle]}
-      pointerEvents='box-none'
-    >
-      <Pressable
-        ref={refSetter}
-        onPress={onPress}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        hasTVPreferredFocus={hasTVPreferredFocus}
+    return (
+      <Animated.View
+        style={[styles.container, containerAnimatedStyle]}
+        pointerEvents='box-none'
       >
-        <RNAnimated.View
-          style={[
-            styles.button,
-            animatedStyle,
-            {
-              backgroundColor: focused
-                ? "rgba(255,255,255,0.3)"
-                : "rgba(255,255,255,0.1)",
-              borderColor: focused
-                ? "rgba(255,255,255,0.8)"
-                : "rgba(255,255,255,0.2)",
-            },
-          ]}
+        <Pressable
+          ref={refSetter}
+          onPress={onPress}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          hasTVPreferredFocus={hasTVPreferredFocus}
         >
-          <Ionicons name='play-forward' size={scaleSize(20)} color='#fff' />
-          <Text style={[styles.label, { fontSize: typography.callout }]}>
-            {labelText}
-          </Text>
-        </RNAnimated.View>
-      </Pressable>
-      {downDestination && (
-        <TVFocusGuideView
-          destinations={[downDestination]}
-          style={styles.returnFocusGuide}
-        />
-      )}
-    </Animated.View>
-  );
-};
+          <RNAnimated.View
+            style={[
+              styles.button,
+              animatedStyle,
+              {
+                backgroundColor: focused
+                  ? "rgba(255,255,255,0.3)"
+                  : "rgba(255,255,255,0.1)",
+                borderColor: focused
+                  ? "rgba(255,255,255,0.8)"
+                  : "rgba(255,255,255,0.2)",
+              },
+            ]}
+          >
+            <Ionicons name='play-forward' size={scaleSize(20)} color='#fff' />
+            <Text style={[styles.label, { fontSize: typography.callout }]}>
+              {labelText}
+            </Text>
+          </RNAnimated.View>
+        </Pressable>
+        {downDestination && (
+          <TVFocusGuideView
+            destinations={[downDestination]}
+            style={styles.returnFocusGuide}
+          />
+        )}
+      </Animated.View>
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   container: {

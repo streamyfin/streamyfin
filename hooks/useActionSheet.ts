@@ -3,11 +3,9 @@ import {
   useActionSheet as useLibraryActionSheet,
 } from "@expo/react-native-action-sheet";
 import { useCallback, useEffect } from "react";
-import {
-  type EdgeInsets,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { type EdgeInsets } from "react-native-safe-area-context";
 import { Colors, SheetColors } from "@/constants/Colors";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
 // The insets a sheet is padded with, read when it opens. One component keeps

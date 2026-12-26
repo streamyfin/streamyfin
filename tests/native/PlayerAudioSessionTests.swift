@@ -33,6 +33,36 @@ enum PlayerAudioSessionTests {
       held.signal()
     }
 
+    // Music, then a video, then a book: each request runs in the order it was asked, so the last player
+    // started is the one the session is set for. The completions come back on main, drained here.
+    do {
+      var order: [String] = []
+      PlayerAudioSession.shared.activate(for: .music) { order.append("music") }
+      PlayerAudioSession.shared.activate { order.append("video") }
+      PlayerAudioSession.shared.activate(for: .spokenAudio) { order.append("spokenAudio") }
+      PlayerAudioSession.shared.waitForPendingChanges()
+      RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+      check("activationsForDifferentPurposesRunInTheOrderTheyWereAsked", order == ["music", "video", "spokenAudio"])
+    }
+
+    // The audio engine's stop can wait behind a TLS handshake while a video starts: carried out then, it cut
+    // the video's sound. The same the other way, for a video closed after music took over.
+    do {
+      func givesUp(_ stopping: PlayerAudioSession.Purpose, after started: [PlayerAudioSession.Purpose]) -> Bool? {
+        var answer: Bool?
+        started.forEach { PlayerAudioSession.shared.activate(for: $0) }
+        PlayerAudioSession.shared.tearDown(for: stopping) { answer = $0 }
+        PlayerAudioSession.shared.waitForPendingChanges()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        return answer
+      }
+      check("aLateMusicStopLeavesTheVideoItsSession", givesUp(.music, after: [.music, .video]) == false)
+      check("theVideoStillGivesItsSessionUp", givesUp(.video, after: []) == true)
+      check("aLateVideoStopLeavesTheBookItsSession", givesUp(.video, after: [.video, .spokenAudio]) == false)
+      check("musicAfterABookIsTheSamePlayer", givesUp(.music, after: [.spokenAudio]) == true)
+      check("aStopWithNothingStartedStillTearsDown", givesUp(.music, after: []) == true)
+    }
+
     if failures.isEmpty {
       print("PASS: player audio session (" + String(cases) + " cases)")
     } else {

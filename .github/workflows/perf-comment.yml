@@ -64,31 +64,42 @@ jobs:
             require("node:fs").writeFileSync(`${process.env.RUNNER_TEMP}/reassure.zip`, Buffer.from(zip.data));
 
       # The PR's run made the artifact and could put anything in it, links
-      # included, and unzip writes every entry: only the two files this job reads
+      # included, and unzip writes every entry: only the files this job reads
       # come out, flat, and an artifact holding anything else stops here.
       - name: 📂 Unpack results
+        id: unpack
         if: github.event.workflow_run.conclusion == 'success'
         run: |
           entries=$(unzip -Z1 "$RUNNER_TEMP/reassure.zip" | LC_ALL=C sort)
-          if [ "$entries" != "$(printf 'output.json\npr-number')" ]; then
-            echo "::error::The artifact holds something other than output.json and pr-number." >&2
+          if [ "$entries" = pr-number ]; then
+            unzip -o -j "$RUNNER_TEMP/reassure.zip" pr-number -d "$RUNNER_TEMP/reassure"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "$entries" = "$(printf 'control.json\noutput.json\npr-number')" ]; then
+            unzip -o -j "$RUNNER_TEMP/reassure.zip" control.json output.json pr-number -d "$RUNNER_TEMP/reassure"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::The artifact holds something other than output.json, control.json and pr-number." >&2
             exit 1
           fi
-          unzip -o -j "$RUNNER_TEMP/reassure.zip" output.json pr-number -d "$RUNNER_TEMP/reassure"
 
       - name: 🔎 Check results
         id: check
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          SKIP_RESULTS: ${{ steps.unpack.outputs.skip }}
         with:
           script: |
             let number;
             if (context.payload.workflow_run.conclusion === "success") {
               const fs = require("node:fs");
-              // Both files were written by the PR's own run. unzip keeps symlinks
+              // These files were written by the PR's own run. unzip keeps symlinks
               // and readFileSync follows them, so a link to /proc/self/environ
               // would be read as the report: only a regular file is.
               const dir = `${process.env.RUNNER_TEMP}/reassure`;
-              for (const name of ["output.json", "pr-number"]) {
+              const names = process.env.SKIP_RESULTS === "true"
+                ? ["pr-number"]
+                : ["output.json", "control.json", "pr-number"];
+              for (const name of names) {
                 const path = `${dir}/${name}`;
                 if (!fs.existsSync(path) || !fs.lstatSync(path).isFile()) {
                   core.setFailed(`${name} is missing or not a regular file.`);
@@ -133,10 +144,13 @@ jobs:
               core.notice(`PR #${number} is no longer at the commit this run measured.`);
               return;
             }
+            if (process.env.SKIP_RESULTS === "true") {
+              core.notice(`PR #${number} has no performance measurement to post.`);
+            }
             core.setOutput("number", number);
 
       - name: 🛒 Checkout default branch
-        if: steps.check.outputs.number
+        if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -146,14 +160,14 @@ jobs:
           persist-credentials: false
 
       - name: 🍞 Setup Bun
-        if: steps.check.outputs.number
+        if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
           bun-version: "1.4.5"
 
       - name: ✍️ Render the comment
-        if: steps.check.outputs.number
+        if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'
         env:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -163,11 +177,15 @@ jobs:
           if [ "$CONCLUSION" = failure ]; then
             bun trusted/scripts/reassure-report.ts --failed rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"
           else
-            bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL"
+            control_args=()
+            if [ -f "$RUNNER_TEMP/reassure/control.json" ]; then
+              control_args=(--control "$RUNNER_TEMP/reassure/control.json")
+            fi
+            bun trusted/scripts/reassure-report.ts "$RUNNER_TEMP/reassure/output.json" rendered/comment.md --head-sha "$HEAD_SHA" --run-url "$RUN_URL" "${control_args[@]}"
           fi
 
       - name: 🏷️ Adopt legacy performance comment
-        if: steps.check.outputs.number
+        if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           PR_NUMBER: ${{ steps.check.outputs.number }}
@@ -191,7 +209,7 @@ jobs:
             });
 
       - name: 💬 Comment on the PR
-        if: steps.check.outputs.number
+        if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         with:
           number: ${{ steps.check.outputs.number }}

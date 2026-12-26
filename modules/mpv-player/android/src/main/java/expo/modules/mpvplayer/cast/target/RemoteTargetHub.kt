@@ -4,6 +4,9 @@ package expo.modules.mpvplayer.cast.target
 interface RemoteTargetListener {
     fun targetChanged(snapshot: RemoteTargetSnapshot)
     fun devicesChanged(devices: List<TargetDevice>)
+
+    /** A Stop waits for the server to have [device]'s receiver stop: the module asks JS to look for it there. */
+    fun receiverStopping(device: TargetDevice) = Unit
 }
 
 /**
@@ -111,6 +114,11 @@ class RemoteTargetHub {
         port?.setMuted(muted)
     }
 
+    /** JS read the stop of [deviceId]'s receiver on the server: a Stop waiting for it closes the receiver app. */
+    fun receiverStopReported(deviceId: String) {
+        port?.receiverStopReported(deviceId)
+    }
+
     fun clearFailure() {
         if (machine.clearFailure()) publish()
     }
@@ -125,6 +133,13 @@ class RemoteTargetHub {
 
     fun stopDiscovery(owner: String) {
         if (discoveryOwners.remove(owner) && discoveryOwners.isEmpty()) port?.stopDiscovery()
+    }
+
+    /** A scan keeps the route selector it started with: after a receiver change, one in progress starts again. */
+    fun restartDiscovery() {
+        if (discoveryOwners.isEmpty()) return
+        port?.stopDiscovery()
+        port?.startDiscovery()
     }
 
     // Each port gets its own events: one replaced, or stopped late, is no longer heard.
@@ -155,6 +170,10 @@ class RemoteTargetHub {
 
         override fun devicesChanged(devices: List<TargetDevice>) {
             if (this@RemoteTargetHub.port === port) updateDevices(devices)
+        }
+
+        override fun receiverStopping(device: TargetDevice) {
+            if (this@RemoteTargetHub.port === port) listeners.toList().forEach { it.receiverStopping(device) }
         }
     }
 

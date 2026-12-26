@@ -2,7 +2,6 @@ import { FlashList } from "@shopify/flash-list";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshControl, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { HorizontalScroll } from "@/components/common/HorizontalScroll";
@@ -14,6 +13,7 @@ import {
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import { isInProgress } from "@/utils/audiobooks/progress";

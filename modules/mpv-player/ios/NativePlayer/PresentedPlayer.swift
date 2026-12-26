@@ -24,12 +24,12 @@ func jsTransportTarget(_ presented: PresentedPlayer?) -> PlayerViewModel? {
 }
 
 /// The view controller a player presents from: the module's, unless it already presents something, else
-/// the top of the key window's presented chain.
+/// the top of the presented chain of the app's own key window, never the external display's.
 func resolvePlayerPresenter(from fromContext: UIViewController?) -> UIViewController? {
 	if let fromContext, fromContext.presentedViewController == nil {
 		return fromContext
 	}
-	var top = SceneGeometry.keyWindow()?.rootViewController
+	var top = ApplicationScene.keyWindow()?.rootViewController
 	while let presented = top?.presentedViewController, !presented.isBeingDismissed {
 		top = presented
 	}

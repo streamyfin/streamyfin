@@ -14,9 +14,9 @@ import Animated, {
   useAnimatedStyle,
   useScrollViewOffset,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ParallaxPageColors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 /**
  * The page's scroll, for content that follows it, such as a header that stays

@@ -1,6 +1,7 @@
 import type { ImageProps } from "@expo/ui/swift-ui";
 import { Ionicons } from "@expo/vector-icons";
 import { Platform, TouchableOpacity, View } from "react-native";
+import { SEGMENTED_CONTROL_HEIGHT } from "@/constants/Values";
 
 // @expo/ui's SwiftUI native module (ExpoUI) does not exist in tvOS builds.
 // A static top-level import crashes the route tree on tvOS at module load.
@@ -11,12 +12,6 @@ const { Host, Image, Picker } = Platform.isTV
 const { accessibilityLabel, pickerStyle, tag } = Platform.isTV
   ? ({} as typeof import("@expo/ui/swift-ui/modifiers"))
   : (require("@expo/ui/swift-ui/modifiers") as typeof import("@expo/ui/swift-ui/modifiers"));
-
-/**
- * The height the system gives a segmented control. A Host cannot size itself
- * to its content, so it is told.
- */
-const SEGMENTED_CONTROL_HEIGHT = 36;
 
 export type AudiobookPlayerTab = "player" | "chapters" | "bookmarks" | "queue";
 

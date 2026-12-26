@@ -1,5 +1,5 @@
-import type React from "react";
-import { FlatList, View } from "react-native";
+import { useCallback } from "react";
+import { FlatList, type ListRenderItem, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import {
   SEERR_TV_ROW_CARD_GAP,
@@ -7,7 +7,10 @@ import {
   SEERR_TV_ROW_PADDING,
   SEERR_TV_ROW_TITLE_GAP,
 } from "@/constants/Seerr";
-import { useScaledTVSizes } from "@/constants/TVSizes";
+import {
+  TVHorizontalListBatching,
+  useScaledTVSizes,
+} from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -27,6 +30,10 @@ export const TVSeerrRow = <T,>({
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
+  const renderCard = useCallback<ListRenderItem<T>>(
+    ({ item, index }) => renderItem(item, index),
+    [renderItem],
+  );
 
   return (
     <View style={{ marginBottom: scaleSize(SEERR_TV_ROW_GAP) }}>
@@ -55,7 +62,9 @@ export const TVSeerrRow = <T,>({
         style={{ overflow: "visible" }}
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}
-        renderItem={({ item, index }) => renderItem(item, index)}
+        {...TVHorizontalListBatching}
+        removeClippedSubviews={false}
+        renderItem={renderCard}
       />
     </View>
   );

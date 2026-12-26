@@ -6,6 +6,7 @@ import {
 import type { CastSessionEvent } from "@/modules/mpv-player/src/cast";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import {
+  CAST_DOUBLE_DEVICE_ID,
   castDoubleDevice,
   createCastDoubleState,
   emitCastSessionEvent,
@@ -83,6 +84,7 @@ describe("playOnJellyfinReceiver", () => {
       accessToken: "SECRET_TOKEN",
       userId: "user-1",
       receiverName: "Salon",
+      receiverId: CAST_DOUBLE_DEVICE_ID,
       maxBitrate: 8_000_000,
       options: {
         items: [
@@ -194,6 +196,41 @@ describe("playOnJellyfinReceiver", () => {
       expect(sentOn(lastChannel())[0]).toMatchObject({ command, options: {} });
     },
   );
+});
+
+describe("sendJellyfinCastCommand", () => {
+  const session = () => ({
+    api: makeApi(),
+    userId: "user-1",
+    receiverName: "Salon",
+  });
+
+  // The receiver takes it as its DeviceId: two TVs with the same name stay two
+  // devices on the server, and video and music land on the same one.
+  test("sends the Cast device's id as receiverId", async () => {
+    setCastSession(mockCast, "session-device-a", {
+      ...castDoubleDevice(),
+      deviceId: "device-a",
+    });
+
+    await sendJellyfinCastCommand("Pause", session());
+
+    expect(sentOn(lastChannel())[0]).toMatchObject({
+      receiverName: "Salon",
+      receiverId: "device-a",
+    });
+  });
+
+  test.each([
+    ["no device", null],
+    ["a device without an id", { ...castDoubleDevice(), deviceId: "" }],
+  ])("leaves receiverId out for %s", async (label, device) => {
+    setCastSession(mockCast, `session-${label}`, device);
+
+    await sendJellyfinCastCommand("Pause", session());
+
+    expect(sentOn(lastChannel())[0]).not.toHaveProperty("receiverId");
+  });
 });
 
 describe("receiver channel", () => {

@@ -1,14 +1,20 @@
 {
   "platforms": ["apple", "android", "web"],
   "apple": {
-    "modules": ["MpvPlayerModule", "NativePlayerModule", "CastModule"],
+    "modules": [
+      "MpvPlayerModule",
+      "NativePlayerModule",
+      "CastModule",
+      "StreamyfinAudioModule"
+    ],
     "appDelegateSubscribers": ["CastAppDelegate"]
   },
   "android": {
     "modules": [
       "expo.modules.mpvplayer.MpvPlayerModule",
       "expo.modules.mpvplayer.nativeplayer.NativePlayerModule",
-      "expo.modules.mpvplayer.cast.CastModule"
+      "expo.modules.mpvplayer.cast.CastModule",
+      "expo.modules.mpvplayer.audio.AudioModule"
     ]
   }
 }

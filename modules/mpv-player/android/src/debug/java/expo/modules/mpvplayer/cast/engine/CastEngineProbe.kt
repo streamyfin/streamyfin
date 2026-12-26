@@ -221,6 +221,7 @@ internal class CastEngineProbe(
             accessToken = token,
             userId = userId,
             receiverName = message.optString("receiverName").ifEmpty { null },
+            receiverId = message.optString("receiverId").ifEmpty { null },
             maxBitrate = message.optLong("maxBitrate").takeIf { it > 0 },
         )
     }

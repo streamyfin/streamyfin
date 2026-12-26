@@ -8,7 +8,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";
@@ -18,6 +17,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type AudiobookFilter,
   type AudiobookSort,
@@ -31,7 +31,7 @@ const GRID_GAP = 14;
 /** Every book in the library, in a grid, with a search, a sort and a filter. */
 export default function AudiobookBooksScreen() {
   const libraryId = useAudiobookLibraryId();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
@@ -51,8 +51,14 @@ export default function AudiobookBooksScreen() {
     (windowWidth - GRID_PADDING * 2 - GRID_GAP * (columns - 1)) / columns;
 
   const shown = useMemo(
-    () => filterAndSortBooks(books, progress, { search, sort, filter }),
-    [books, progress, search, sort, filter],
+    () =>
+      filterAndSortBooks(books, progress, {
+        search,
+        sort,
+        filter,
+        language: i18n.language,
+      }),
+    [books, progress, search, sort, filter, i18n.language],
   );
 
   const sortGroups = useMemo(

@@ -25,15 +25,29 @@ interface UseSegmentSkipperProps {
   segments: MediaTimeSegment[];
   segmentType: SegmentType;
   currentTime: number;
+  /**
+   * Live playhead read for the skip-target guard. `currentTime` may be a
+   * quantized sample that only moves on boundary crossings, so comparing the
+   * seek target against it could rewind to a position already passed.
+   */
+  getCurrentTimeSeconds: () => number;
   totalDuration?: number;
   seek: (time: number) => void;
 }
 
 interface UseSegmentSkipperReturn {
   currentSegment: MediaTimeSegment | null;
-  skipSegment: (useHaptics?: boolean) => void;
+  skipSegment: (useHaptics?: boolean) => boolean;
   skipMode: SegmentSkipMode;
 }
+
+export const findSegmentAt = (
+  segments: MediaTimeSegment[],
+  seconds: number,
+) => {
+  "worklet";
+  return segments.find((s) => seconds >= s.startTime && seconds < s.endTime);
+};
 
 /**
  * Generic hook for a single media segment type (intro, outro, recap, commercial, preview).
@@ -45,6 +59,7 @@ export const useSegmentSkipper = ({
   segments,
   segmentType,
   currentTime,
+  getCurrentTimeSeconds,
   totalDuration,
   seek,
 }: UseSegmentSkipperProps): UseSegmentSkipperReturn => {
@@ -57,10 +72,7 @@ export const useSegmentSkipper = ({
     settings?.[SEGMENT_TO_SETTING[segmentType]] ?? "ask";
 
   const currentSegment = useMemo(
-    () =>
-      segments.find(
-        (s) => currentTime >= s.startTime && currentTime < s.endTime,
-      ) ?? null,
+    () => findSegmentAt(segments, currentTime) ?? null,
     [segments, currentTime],
   );
 
@@ -76,7 +88,7 @@ export const useSegmentSkipper = ({
 
   const skipSegment = useCallback(
     (useHaptics = true) => {
-      if (!currentSegment || skipMode === "none") return;
+      if (!currentSegment || skipMode === "none") return false;
 
       // Outro endTime sometimes exceeds the actual file duration. Keep a 2s
       // buffer so the player's natural end-of-video flow (next-episode
@@ -89,17 +101,22 @@ export const useSegmentSkipper = ({
         target >= totalDuration
       ) {
         target = Math.max(0, totalDuration - 2);
-        // Deep inside such an outro the clamped target sits behind the
-        // playhead, and seeking there would rewind. Nothing left to skip, so
-        // let playback run into the end-of-video flow on its own.
-        if (target <= currentTime) return;
       }
 
+      // Late segment data or a clamped outro can put the target behind playback.
+      if (target <= getCurrentTimeSeconds()) return false;
       seekRef.current(target);
 
       if (useHaptics) hapticRef.current();
+      return true;
     },
-    [currentSegment, segmentType, totalDuration, skipMode, currentTime],
+    [
+      currentSegment,
+      segmentType,
+      totalDuration,
+      skipMode,
+      getCurrentTimeSeconds,
+    ],
   );
 
   return {

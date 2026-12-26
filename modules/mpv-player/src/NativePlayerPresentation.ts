@@ -91,6 +91,14 @@ export const dismissNativePlayer = (): Promise<void> =>
 export const isNativePlayerPresented = (): boolean =>
   NativePlayerNativeModule?.isPresented() ?? false;
 
+/**
+ * Full screen again for a player whose screen closed for picture in picture
+ * (onPlayerScreenChange). Does nothing with the app in the background, where
+ * the return to the app does it, nor on Android, whose player never closes.
+ */
+export const showNativePlayer = (): Promise<void> =>
+  NativePlayerNativeModule?.showPlayer?.() ?? Promise.resolve();
+
 export const updateNativePlayerSegments = (
   segments: NativePlayerSegment[],
 ): Promise<void> =>

@@ -1,0 +1,8 @@
+{
+  "name": "network-session",
+  "version": "1.0.0",
+  "platforms": ["apple"],
+  "apple": {
+    "appDelegateSubscribers": ["NetworkSessionAppDelegate"]
+  }
+}

@@ -4,6 +4,7 @@ import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import { seasonIndexAtom } from "@/components/series/SeasonPicker";
 import { TVSeriesPage } from "@/components/series/TVSeriesPage";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { resetPerfRunState } from "@/test-utils/perfRun";
@@ -81,7 +82,7 @@ const episodes = (season: number): BaseItemDto[] =>
     SeriesName: series.Name,
     ParentIndexNumber: season,
     IndexNumber: index + 1,
-    RunTimeTicks: 45 * 60 * 10_000_000,
+    RunTimeTicks: 45 * 60 * JELLYFIN_TICKS_PER_SECOND,
   }));
 
 const allEpisodes = seasons.flatMap((season) => episodes(season.IndexNumber!));

@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.playback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -19,8 +20,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PlaybackTaskRemovedTest {
-    private class Target(private val endsItself: (() -> Unit)? = null) : MediaPlaybackTarget {
+    private class Target(
+        private val endsItself: (() -> Unit)? = null,
+        override val keepsServiceAfterTaskRemoved: Boolean = false,
+    ) : MediaPlaybackTarget {
         var pauses = 0
+        var taskRemovals = 0
         override val isPlaying = true
         override val isBuffering = false
         override val positionSeconds = 0.0
@@ -35,6 +40,7 @@ class PlaybackTaskRemovedTest {
         override fun seekTo(seconds: Double) {}
         override fun seekBy(seconds: Double) {}
         override fun onTaskRemoved() {
+            taskRemovals++
             endsItself?.invoke() ?: super.onTaskRemoved()
         }
     }
@@ -71,5 +77,23 @@ class PlaybackTaskRemovedTest {
         service.onTaskRemoved(null)
 
         assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    // Music goes on when the app is swiped away, as the current music player does: the service and
+    // the process stay, and the player is told nothing.
+    @Test
+    fun aTargetThatKeepsTheServiceIsNotStoppedWhenTheTaskIsRemoved() {
+        val target = Target(keepsServiceAfterTaskRemoved = true)
+        val controller = MediaPlaybackController(app, target, "Test")
+        PlaybackService.attach(app, controller)
+        // Answered, so a pending start does not keep it from stopping on its own.
+        val service = Robolectric.buildService(PlaybackService::class.java).create().startCommand(0, 1).get()
+
+        service.onTaskRemoved(null)
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        assertEquals(0, target.taskRemovals)
+        assertEquals(0, target.pauses)
+        PlaybackService.detach(app, controller)
     }
 }

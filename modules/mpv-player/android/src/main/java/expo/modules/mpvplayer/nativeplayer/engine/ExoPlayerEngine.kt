@@ -1139,6 +1139,9 @@ class ExoPlayerEngine(private val context: Context) : PlayerEngine {
                     "id" to entry.id,
                     "title" to (entry.format.label ?: ""),
                     "lang" to (entry.format.language ?: ""),
+                    // Media3 turns every text and image track into cues and
+                    // moves the MIME type of the track in the file to codecs.
+                    "codec" to (entry.format.codecs ?: entry.format.sampleMimeType ?: ""),
                 )
                 // Mirror mpv's external / externalFilename fields for side-loaded
                 // tracks. Media3's MergingMediaPeriod prefixes every merged

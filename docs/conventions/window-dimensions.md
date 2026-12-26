@@ -32,6 +32,10 @@ landscape: on the now playing screen the title and controls start just below it.
   captures the launch-time value forever.
 - Do not bake `Dimensions.get` results into `StyleSheet.create` or constants computed
   once at import time.
+- Avoid NativeWind's `w-screen` and `h-screen` in native UI. These classes can
+  retain the dimensions resolved at stylesheet registration after a window
+  resize. Use `flex: 1` for a view that fills its parent, or
+  `StyleSheet.absoluteFill` for an overlay.
 
 `utils/scaleSize.ts` is a known exception in progress: it snapshots the window at
 module load to scale TV sizes. It is shared infrastructure, not a pattern to copy —
@@ -50,6 +54,9 @@ It is still a snapshot; for reactive screen layout in React, subscribe to
 `Dimensions` changes as described in `docs/research/dimensions-vs-usewindowdimensions.md`.
 
 ## Enforcement
+
+`biome-plugins/no-nativewind-viewport-size.grit` flags literal `w-screen` and
+`h-screen` classes in JSX `className` values, including variant-prefixed classes.
 
 `biome-plugins/no-dimensions-window-in-ui.grit` errors on `Dimensions.get("window")`
 in `app/`, `components/`, `hooks/` and `providers/`, `.ts` and `.tsx` files alike.

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import {
   buildFailureReport,
   buildReport,
+  CONTROL_MARGIN,
   type ComparedEntry,
   HIGH_VARIANCE_CV,
   MAX_COMMENT_LENGTH,
@@ -365,12 +366,22 @@ describe("buildReport", () => {
 
   it("appends a validated run URL at the bottom", () => {
     const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
-    const report = buildReport(output({}), { runUrl });
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      { runUrl },
+    );
     expect(
       report
         .trimEnd()
         .endsWith(`[Full report in the job summary](<${runUrl}>)`),
     ).toBe(true);
+  });
+
+  it("leaves the job summary link out of an empty-scope report", () => {
+    const runUrl = "https://github.com/streamyfin/streamyfin/actions/runs/123";
+    const report = buildReport(output({}), { runUrl });
+    expect(report).toContain("No scenario covers the files this PR changed.");
+    expect(report).not.toContain("Full report in the job summary");
   });
 
   it.each([
@@ -388,6 +399,82 @@ describe("buildReport", () => {
         "--run-url must be an https://github.com/ URL without whitespace or brackets",
       ),
     );
+  });
+
+  it("drops a duration change smaller than the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("LibraryPage", 100, 120)],
+        }),
+      },
+    );
+    expect(report).toContain("✅ No regressions");
+    expect(report).not.toContain("| ` LibraryPage ` |");
+    expect(report).toContain("1 scenario compared · 1 scenario within noise.");
+  });
+
+  it("keeps a duration change at the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("LibraryPage", 100, 100 + 30 / CONTROL_MARGIN)],
+        }),
+      },
+    );
+    expect(report).toContain("🔴 1 regression");
+    expect(report).toContain(
+      "| ` LibraryPage ` | 100.0 | 130.0 | +30.0 | +30% |",
+    );
+  });
+
+  it("keeps a duration change the control did not measure", () => {
+    const report = buildReport(
+      output({ significant: [entry("LibraryPage", 100, 130)] }),
+      {
+        control: output({
+          significant: [entry("Unrelated", 100, 120)],
+        }),
+      },
+    );
+    expect(report).toContain("🔴 1 regression");
+    expect(report).toContain("LibraryPage");
+  });
+
+  it("drops a notable change smaller than the control drift margin", () => {
+    const report = buildReport(
+      output({ significant: [entry("Small", 100, 105)] }),
+      {
+        control: output({
+          significant: [entry("Small", 100, 103)],
+        }),
+      },
+    );
+    expect(report).not.toContain("Other notable changes");
+    expect(report).toContain("1 scenario compared · 1 scenario within noise.");
+  });
+
+  it("uses the empty-scope message when no scenario was compared", () => {
+    const report = buildReport(output({}), { headSha: "abcdef1234567" });
+    expect(report).toContain("✅ No regressions");
+    expect(report).toContain("`abcdef1`");
+    expect(report).not.toContain("unknown");
+    expect(report).toContain("No scenario covers the files this PR changed.");
+    expect(report).not.toContain("0 scenarios compared");
+  });
+
+  it("keeps the empty-scope message out of a report with added scenarios", () => {
+    const report = buildReport(
+      output({
+        added: [
+          { name: "Brand new", current: { meanDuration: 5, meanCount: 1 } },
+        ],
+      }),
+    );
+    expect(report).toContain("Added scenarios");
+    expect(report).not.toContain("No scenario covers");
   });
 
   it("caps the comment below GitHub's limit and says rows were omitted", () => {
@@ -658,5 +745,61 @@ describe("CLI", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("https://github.com/");
+  });
+
+  it("renders with a control file", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-"));
+    const input = writeInput(directory);
+    const control = join(directory, "control.json");
+    writeFileSync(
+      control,
+      JSON.stringify(output({ significant: [entry("LibraryPage", 100, 120)] })),
+    );
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--control", control],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(readFileSync(markdown, "utf8")).toContain("✅ No regressions");
+  });
+
+  it("rejects a repeated control argument", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-repeat-"));
+    const input = writeInput(directory);
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [
+        script,
+        input,
+        markdown,
+        "--control",
+        "one.json",
+        "--control",
+        "two.json",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Usage:");
+    expect(existsSync(markdown)).toBe(false);
+  });
+
+  it("rejects malformed control JSON instead of writing a comment", () => {
+    const directory = mkdtempSync(join(tmpdir(), "reassure-control-bad-"));
+    const input = writeInput(directory);
+    const control = join(directory, "control.json");
+    writeFileSync(control, JSON.stringify({ significant: {} }));
+    const markdown = join(directory, "comment.md");
+    const result = spawnSync(
+      "bun",
+      [script, input, markdown, "--control", control],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("significant is not a list");
+    expect(existsSync(markdown)).toBe(false);
   });
 });

@@ -1,24 +1,22 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { Loader } from "@/components/Loader";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import {
+  getTVContentTop,
   TV_GRID_LOAD_MORE_DISTANCE,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useStudioItems } from "@/hooks/useStudioItems";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { scaleSize } from "@/utils/scaleSize";
 
-// The room every TV page leaves above and below its content, and under a
-// page's heading.
-const TOP_PADDING = 100;
 const BOTTOM_PADDING = 60;
 const HEADING_GAP = 40;
 
@@ -54,7 +52,7 @@ export const TVStudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
       onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
       onContentSizeChange={(_width, height) => setContentHeight(height)}
       contentContainerStyle={{
-        paddingTop: insets.top + TOP_PADDING,
+        paddingTop: getTVContentTop(insets.top),
         paddingBottom: insets.bottom + BOTTOM_PADDING,
         paddingHorizontal: sizes.padding.horizontal,
       }}

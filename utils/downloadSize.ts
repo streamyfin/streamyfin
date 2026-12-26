@@ -2,8 +2,8 @@ import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models"
 import {
   DOWNLOAD_BITS_PER_BYTE,
   DOWNLOAD_SIZE_OVERHEAD,
-  DOWNLOAD_TICKS_PER_SECOND,
 } from "@/constants/Downloads";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 
 /**
  * Estimates the download file size based on bitrate and video duration.
@@ -21,7 +21,7 @@ export function estimateDownloadSize(
   if (!runTimeTicks || runTimeTicks <= 0) return undefined;
 
   // Convert ticks to seconds (1 tick = 100 nanoseconds)
-  const durationSeconds = runTimeTicks / DOWNLOAD_TICKS_PER_SECOND;
+  const durationSeconds = runTimeTicks / JELLYFIN_TICKS_PER_SECOND;
 
   // Calculate size in bytes: (bitrate * duration) / 8
   // Add 10% overhead for container and metadata

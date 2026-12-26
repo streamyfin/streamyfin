@@ -3,7 +3,7 @@ import { useLocalSearchParams } from "expo-router";
 import type React from "react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -60,7 +60,7 @@ const Page: React.FC = () => {
 
   if (isError)
     return (
-      <View className='flex flex-col items-center justify-center h-screen w-screen'>
+      <View className='flex-1 items-center justify-center'>
         <Text>{t("item_card.could_not_load_item")}</Text>
       </View>
     );
@@ -79,8 +79,8 @@ const Page: React.FC = () => {
         {!item && (
           <Animated.View
             pointerEvents={"none"}
-            style={[animatedStyle]}
-            className='absolute top-0 left-0 flex flex-col items-start h-screen w-screen z-50 bg-black'
+            style={[StyleSheet.absoluteFill, animatedStyle]}
+            className='items-start z-50 bg-black'
           >
             {Platform.isTV && ItemContentSkeletonTV ? (
               <ItemContentSkeletonTV />

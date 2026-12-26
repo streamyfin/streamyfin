@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import orderBy from "lodash/orderBy";
+import { textCollator } from "@/utils/collation";
 
 /** Which way a sort runs. */
 export type SortOrder = "asc" | "desc";
@@ -61,7 +62,9 @@ const libraryValue: Record<
   Exclude<LibrarySort, "Relevance">,
   (item: BaseItemDto) => string | number | undefined
 > = {
-  Name: (item) => (item.SortName ?? item.Name ?? undefined)?.toLowerCase(),
+  // The name as shown, in the app's language: the server's SortName puts a
+  // song's track number and an episode's numbers before the name.
+  Name: (item) => item.Name ?? undefined,
   CommunityRating: (item) => item.CommunityRating ?? undefined,
   ProductionYear: (item) => item.ProductionYear ?? undefined,
   DateCreated: (item) =>
@@ -71,18 +74,21 @@ const libraryValue: Record<
 /**
  * Orders the Library search's results in the app, so the same ten most
  * relevant results come back whatever the search engine, only in another
- * order. What has no value for the sort goes last, in either order.
+ * order. Names go in `language`'s order. What has no value for the sort goes
+ * last, in either order.
  */
 export const sortLibraryResults = (
   items: BaseItemDto[] | undefined,
   sort: LibrarySort,
   order: SortOrder,
+  language: string | undefined,
 ): BaseItemDto[] | undefined => {
   if (!items || sort === "Relevance") return items;
   const value = libraryValue[sort];
   const direction = order === "asc" ? 1 : -1;
-  // Each item's key is derived once: DateCreated parses and name lowercasing
-  // inside the comparator ran O(n log n) times instead of O(n).
+  const collator = textCollator(language);
+  // Each item's key is derived once: DateCreated parses inside the comparator
+  // ran O(n log n) times instead of O(n).
   return items
     .map((item) => ({ item, value: value(item) }))
     .sort((a, b) => {
@@ -91,7 +97,7 @@ export const sortLibraryResults = (
       if (x === undefined) return y === undefined ? 0 : 1;
       if (y === undefined) return -1;
       if (typeof x === "string" && typeof y === "string") {
-        return x.localeCompare(y) * direction;
+        return collator.compare(x, y) * direction;
       }
       return ((x as number) - (y as number)) * direction;
     })

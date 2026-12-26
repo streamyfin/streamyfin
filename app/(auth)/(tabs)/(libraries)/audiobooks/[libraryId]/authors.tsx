@@ -3,13 +3,13 @@ import { FlashList } from "@shopify/flash-list";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { groupByAuthor } from "@/utils/audiobooks/listing";
 
 const COVER_SIZE = 52;
@@ -17,11 +17,14 @@ const COVER_SIZE = 52;
 /** The library's authors, with how many of their books it holds. */
 export default function AudiobookAuthorsScreen() {
   const libraryId = useAudiobookLibraryId();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
-  const authors = useMemo(() => groupByAuthor(books), [books]);
+  const authors = useMemo(
+    () => groupByAuthor(books, i18n.language),
+    [books, i18n.language],
+  );
 
   if (isLoading && books.length === 0) {
     return (

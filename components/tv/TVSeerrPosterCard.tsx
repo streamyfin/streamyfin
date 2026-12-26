@@ -1,8 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { TVSeerrBadges } from "@/components/tv/TVSeerrBadges";
-import { useSeerr } from "@/hooks/useSeerr";
+import type { SeerrApi } from "@/hooks/useSeerr";
+import { titleOf, yearOf } from "@/utils/seerr/media";
 import { canRequest } from "@/utils/seerr/requests";
 import type {
   MovieDetails,
@@ -12,14 +13,18 @@ import type {
   TvResult,
 } from "@/utils/seerr/types";
 
-export interface TVSeerrPosterCardProps {
-  /** A search or Discover result, a person's role, or details with a type. */
-  item:
-    | MovieResult
-    | TvResult
-    | PersonCreditCast
-    | ((MovieDetails | TvDetails) & { mediaType: "movie" | "tv" });
-  onPress: () => void;
+/** A search or Discover result, a person's role, or details with a type. */
+type PosterItem =
+  | MovieResult
+  | TvResult
+  | PersonCreditCast
+  | ((MovieDetails | TvDetails) & { mediaType: "movie" | "tv" });
+
+export interface TVSeerrPosterCardProps<T extends PosterItem = PosterItem> {
+  item: T;
+  seerrApi?: SeerrApi;
+  permissions: number;
+  onPress: (item: T) => void;
   hasTVPreferredFocus?: boolean;
 }
 
@@ -30,50 +35,55 @@ export interface TVSeerrPosterCardProps {
  * Seerr's own badges sit over the poster, as on the phone: the type at the
  * top left, where the title stands at the top right.
  */
-export const TVSeerrPosterCard: React.FC<TVSeerrPosterCardProps> = ({
+function SeerrPosterCard<T extends PosterItem>({
   item,
+  seerrApi,
+  permissions,
   onPress,
   hasTVPreferredFocus = false,
-}) => {
-  // One useSeerr for the card, each building its own client: a TV grid
-  // mounts every poster at once.
-  const { seerrApi, seerrUser, getTitle, getYear } = useSeerr();
-  const requestable = !!seerrUser && canRequest(item, seerrUser.permissions);
-
-  const posterUrl = item.posterPath
-    ? seerrApi?.imageProxy(item.posterPath, "w342")
-    : undefined;
-
+}: TVSeerrPosterCardProps<T>) {
   const dtoItem = useMemo<BaseItemDto>(() => {
-    const year = getYear(item);
+    const year = yearOf(item);
     return {
       Id: String(item.id),
-      Name: getTitle(item),
+      Name: titleOf(item),
       Type: item.mediaType === "movie" ? "Movie" : "Series",
       ProductionYear: Number.isNaN(year) ? undefined : year,
     };
-    // getTitle/getYear are pure helpers recreated by useSeerr each
-    // render; keying on them would defeat the memo.
   }, [item]);
+  const posterUrl = item.posterPath
+    ? seerrApi?.imageProxy(item.posterPath, "w342")
+    : undefined;
+  const requestable = canRequest(item, permissions);
+  const handlePress = useCallback(() => onPress(item), [item, onPress]);
+  const imageUrlGetter = useCallback(() => posterUrl, [posterUrl]);
+  const overlay = useMemo(
+    () => (
+      <TVSeerrBadges
+        mediaType={item.mediaType}
+        status={item.mediaInfo?.status}
+        canRequest={requestable}
+      />
+    ),
+    [item.mediaType, item.mediaInfo?.status, requestable],
+  );
 
   return (
     <TVPosterCard
       item={dtoItem}
-      onPress={onPress}
+      onPress={handlePress}
       hasTVPreferredFocus={hasTVPreferredFocus}
-      imageUrlGetter={() => posterUrl}
+      imageUrlGetter={imageUrlGetter}
       showProgress={false}
       showWatchedIndicator={false}
       // One line, as on the phone: a row takes the height of its tallest
       // card, so one long name spread the rows apart.
       titleLines={1}
-      overlay={
-        <TVSeerrBadges
-          mediaType={item.mediaType}
-          status={item.mediaInfo?.status}
-          canRequest={requestable}
-        />
-      }
+      overlay={overlay}
     />
   );
-};
+}
+
+export const TVSeerrPosterCard = React.memo(
+  SeerrPosterCard,
+) as typeof SeerrPosterCard;

@@ -17,6 +17,7 @@ import {
   hasDependencyChanges,
   hasTrackedChanges,
   isScenarioFile,
+  writeFullScope,
 } from "./reassure-baseline";
 
 // Throwaway commits: never call the developer's signer (a global
@@ -247,6 +248,35 @@ describe("hasTrackedChanges", () => {
   });
 });
 
+describe("writeFullScope", () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "reassure-full-scope-"));
+  });
+
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  it("widens an existing scope to every scenario", () => {
+    mkdirSync(join(directory, ".reassure"));
+    writeFileSync(
+      join(directory, ".reassure", "scope.txt"),
+      "home.perf-test.ts\n",
+    );
+    writeFullScope(directory);
+    expect(
+      readFileSync(join(directory, ".reassure", "scope.txt"), "utf8"),
+    ).toBe("all\n");
+  });
+
+  it("creates the .reassure directory when there is none", () => {
+    writeFullScope(directory);
+    expect(
+      readFileSync(join(directory, ".reassure", "scope.txt"), "utf8"),
+    ).toBe("all\n");
+  });
+});
+
 describe("measuring the base", () => {
   const realBun = execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
   let repo: string;
@@ -271,6 +301,8 @@ describe("measuring the base", () => {
   const measure = `const fs = require("fs");
 fs.mkdirSync(".reassure", { recursive: true });
 fs.writeFileSync(".reassure/baseline.perf", "header\\n");
+fs.writeFileSync(".reassure/output.json", "{\\n}");
+if (process.argv.includes("perf") && process.env.FAIL_CONTROL) process.exit(1);
 if (fs.existsSync("jest.perf.config.js")) {
   fs.appendFileSync(".reassure/baseline.perf", "config:" + fs.readFileSync("jest.perf.config.js", "utf8").trim() + "\\n");
 }
@@ -306,7 +338,12 @@ process.exit(failed ? 1 : 0);
     git("init", "-q", "-b", "main");
     write(
       "package.json",
-      JSON.stringify({ scripts: { "perf:baseline": "node measure.js" } }),
+      JSON.stringify({
+        scripts: {
+          "perf:baseline": "node measure.js",
+          perf: "node measure.js perf",
+        },
+      }),
     );
     write("bun.lock", "{}\n");
     write("jest.perf.config.js", "module.exports = { tag: 'base' };\n");
@@ -365,6 +402,10 @@ process.exit(failed ? 1 : 0);
     expect(
       readFileSync(join(repo, ".reassure/baseline.perf"), "utf8"),
     ).toContain("home.perf-test.ts");
+    // The PR run reads scope.txt, so it widens with the base measurement.
+    expect(readFileSync(join(repo, ".reassure/scope.txt"), "utf8")).toBe(
+      "all\n",
+    );
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
     expect(git("status", "--porcelain", "--untracked-files=no")).toBe("");
   });
@@ -381,6 +422,55 @@ process.exit(failed ? 1 : 0);
     ).toContain("config:module.exports = { tag: 'branch' };");
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
     expect(git("status", "--porcelain", "--untracked-files=no")).toBe("");
+  });
+
+  it("copies the base-versus-base comparison as the control", () => {
+    const { status, invocations } = measureBase();
+
+    expect(status).toBe(0);
+    expect(invocations.some((line) => line.includes(" run perf"))).toBe(true);
+    expect(readFileSync(join(repo, ".reassure/control.json"), "utf8")).toBe(
+      "{\n}",
+    );
+  });
+
+  it("fails when the control measurement fails", () => {
+    const { status } = measureBase({ FAIL_CONTROL: "1" });
+
+    expect(status).not.toBe(0);
+    expect(existsSync(join(repo, ".reassure/control.json"))).toBe(false);
+    expect(git("symbolic-ref", "--short", "HEAD")).toBe("feature");
+  });
+
+  it("passes the scoped scenarios to the baseline and control runs", () => {
+    mkdirSync(join(repo, ".reassure"), { recursive: true });
+    write(".reassure/scope.txt", "home.perf-test.ts\n");
+
+    const { status, invocations } = measureBase();
+
+    expect(status).toBe(0);
+    expect(
+      invocations.some((line) =>
+        line.includes(
+          "run --if-present perf:baseline --runTestsByPath home.perf-test.ts",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      invocations.some((line) =>
+        line.includes("run perf --runTestsByPath home.perf-test.ts"),
+      ),
+    ).toBe(true);
+  });
+
+  it("skips measurement when the scope is empty", () => {
+    mkdirSync(join(repo, ".reassure"), { recursive: true });
+    write(".reassure/scope.txt", "");
+
+    const { status, invocations } = measureBase();
+
+    expect(status).toBe(0);
+    expect(invocations).toEqual([]);
   });
 
   it("installs once on the base and skips reinstall on restore when manifests match", () => {
@@ -446,7 +536,11 @@ process.exit(failed ? 1 : 0);
     write(
       "package.json",
       JSON.stringify({
-        scripts: { "perf:baseline": "node measure.js", extra: "echo ok" },
+        scripts: {
+          "perf:baseline": "node measure.js",
+          perf: "node measure.js perf",
+          extra: "echo ok",
+        },
       }),
     );
     git("commit", "-qam", "update package.json");

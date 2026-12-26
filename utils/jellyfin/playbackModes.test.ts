@@ -91,13 +91,14 @@ describe("supportedCommands", () => {
   test("a phone or tablet takes repeat and shuffle commands", () => {
     expect(supportedCommands(false)).toEqual([
       "Play",
+      "DisplayMessage",
       "SetRepeatMode",
       "SetShuffleQueue",
     ]);
   });
 
   // The music player is a stub on TV: a button there would do nothing.
-  test("a TV only takes Play", () => {
-    expect(supportedCommands(true)).toEqual(["Play"]);
+  test("a TV takes no repeat or shuffle commands", () => {
+    expect(supportedCommands(true)).toEqual(["Play", "DisplayMessage"]);
   });
 });

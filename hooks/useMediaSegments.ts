@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  runOnJS,
+  type SharedValue,
+  useAnimatedReaction,
+} from "react-native-reanimated";
 import type { MediaTimeSegment } from "@/providers/Downloads/types";
 import type { SegmentSkipMode } from "@/utils/atoms/settings";
 import type { SegmentBuckets } from "@/utils/segments";
-import { type SegmentType, useSegmentSkipper } from "./useSegmentSkipper";
+import {
+  findSegmentAt,
+  type SegmentType,
+  useSegmentSkipper,
+} from "./useSegmentSkipper";
 
 const noop = () => {};
 
@@ -24,14 +33,14 @@ const SKIPPED_NOTICE_MS = 3000;
 export interface ActiveSegment {
   type: SegmentType;
   currentSegment: MediaTimeSegment;
-  skipSegment: (useHaptics?: boolean) => void;
+  skipSegment: (useHaptics?: boolean) => boolean;
   skipMode: SegmentSkipMode;
 }
 
 interface UseMediaSegmentsProps {
   segments: SegmentBuckets | undefined;
-  /** Current playback position, in ms. */
-  currentTime: number;
+  /** Live playback position, in ms. */
+  progress: SharedValue<number>;
   /** Total media duration, in ms. */
   maxMs?: number;
   /** Player seek, expects ms. */
@@ -77,17 +86,51 @@ export interface UseMediaSegmentsReturn {
  */
 export const useMediaSegments = ({
   segments,
-  currentTime,
+  progress,
   maxMs,
   seek,
   play,
   isPlaying,
   isBuffering = false,
 }: UseMediaSegmentsProps): UseMediaSegmentsReturn => {
-  // Keep sub-second precision: segment boundaries are fractional seconds, so
-  // flooring currentTime would detect segments up to ~1s late / end them early.
-  const currentTimeSeconds = currentTime / 1000;
   const maxSeconds = maxMs ? maxMs / 1000 : undefined;
+
+  // The position as React state only needs to resolve which segments contain
+  // it, and that answer only changes on a boundary crossing — a per-second
+  // feed would just re-render the controls tree for nothing. The reaction
+  // does the comparisons on the UI thread and crosses to JS only on a
+  // transition; the skippers read the live position for their seek guard via
+  // getCurrentTimeSeconds. Boundaries are fractional seconds, so no flooring.
+  const [currentTimeSeconds, setCurrentTimeSeconds] = useState(0);
+  const segmentLists = useMemo<MediaTimeSegment[][]>(
+    () => Object.values(segments ?? {}).filter((list) => list.length),
+    [segments],
+  );
+  useAnimatedReaction(
+    () => progress.value / 1000,
+    (seconds, previous) => {
+      if (
+        previous == null ||
+        segmentLists.some(
+          (list) =>
+            findSegmentAt(list, seconds) !== findSegmentAt(list, previous),
+        )
+      ) {
+        runOnJS(setCurrentTimeSeconds)(seconds);
+      }
+    },
+  );
+  // Segments resolve after playback starts, and the reaction reports only
+  // boundary crossings: on restart it compares against a kept previous
+  // sample, so a changed list produces no update on its own. Resync the
+  // JS-side position whenever the lists change.
+  useEffect(() => {
+    setCurrentTimeSeconds(progress.get() / 1000);
+  }, [segmentLists, progress]);
+  const getCurrentTimeSeconds = useCallback(
+    () => progress.get() / 1000,
+    [progress],
+  );
 
   // Seek-with-delayed-play workaround: some seeks otherwise resume from the
   // pre-seek position. playingRef avoids a stale closure on isPlaying.
@@ -114,36 +157,36 @@ export const useMediaSegments = ({
     [seek, play],
   );
 
+  const skipperProps = {
+    currentTime: currentTimeSeconds,
+    getCurrentTimeSeconds,
+    seek: seekSeconds,
+  };
   const introSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.introSegments ?? [],
     segmentType: "Intro",
-    currentTime: currentTimeSeconds,
-    seek: seekSeconds,
   });
   const outroSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.creditSegments ?? [],
     segmentType: "Outro",
-    currentTime: currentTimeSeconds,
     totalDuration: maxSeconds,
-    seek: seekSeconds,
   });
   const recapSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.recapSegments ?? [],
     segmentType: "Recap",
-    currentTime: currentTimeSeconds,
-    seek: seekSeconds,
   });
   const commercialSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.commercialSegments ?? [],
     segmentType: "Commercial",
-    currentTime: currentTimeSeconds,
-    seek: seekSeconds,
   });
   const previewSkipper = useSegmentSkipper({
+    ...skipperProps,
     segments: segments?.previewSegments ?? [],
     segmentType: "Preview",
-    currentTime: currentTimeSeconds,
-    seek: seekSeconds,
   });
 
   // Priority when multiple segments overlap: Commercial > Recap > Intro > Preview > Outro.
@@ -220,8 +263,8 @@ export const useMediaSegments = ({
     const { startTime, endTime } = activeSegment.currentSegment;
     const segmentId = `${activeSegment.type}:${startTime}-${endTime}`;
     if (autoSkipTriggeredRef.current === segmentId) return;
+    if (!activeSegment.skipSegment(false)) return;
     autoSkipTriggeredRef.current = segmentId;
-    activeSegment.skipSegment(false);
     // Say what happened: an automatic skip is otherwise silent and reads as
     // the video jumping on its own.
     setSkippedNotice(activeSegment.type);

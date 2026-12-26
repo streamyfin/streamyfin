@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Endpoints, useSeerr } from "@/hooks/useSeerr";
+import { Endpoints, type SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { canSeeRecentlyAdded } from "@/utils/seerr/permissions";
 import { genresOf } from "@/utils/seerr/sliders";
 import {
@@ -39,15 +39,15 @@ export const useSeerrRecentlyAdded = () => {
     refetchOnMount: true,
     staleTime: 0,
   });
-  return { visible, media };
+  return { visible, media, seerrApi, seerrUser };
 };
 
 /** A title's details, by its type and TMDB number. */
 export const useSeerrTitleDetails = (
+  seerrApi: SeerrApi | undefined,
   mediaType: string | undefined,
   tmdbId: number | undefined,
 ) => {
-  const { seerrApi } = useSeerr();
   return useQuery({
     queryKey: ["seerr", "detail", mediaType, tmdbId],
     queryFn: async () =>

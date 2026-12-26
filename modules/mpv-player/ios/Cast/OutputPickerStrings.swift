@@ -53,10 +53,10 @@ struct OutputPickerStrings {
     "stopPlayback": "Stop playback",
     "disconnect": "Disconnect",
     "deviceGone": "This device is no longer on the network",
-    "receiverUnavailable": "The Jellyfin receiver could not start on this device",
+    "receiverUnavailable": "The Streamyfin receiver could not start on this device",
     "network": "The connection to this device was lost",
     "failed": "The connection failed",
     "airPlay": "AirPlay…",
-    "airPlayCaption": "System picker",
+    "airPlayCaption": "Sound only for videos. Use Screen Mirroring for the picture.",
   ]
 }

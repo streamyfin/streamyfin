@@ -186,4 +186,18 @@ class PlayerViewModelCapabilitiesTest {
         assertEquals("Cast button", viewModel.castButtonLabel)
         assertEquals(listOf("Not connected", "Connecting", "Connected"), listOf(idle, connecting, viewModel.castButtonState))
     }
+
+    // The play button's name comes from the app's language, spinner or not; English only without strings.
+    @Test
+    fun thePlayButtonSaysPlayOrPauseInTheAppsLanguage() {
+        val viewModel = PlayerViewModel()
+        val untranslated = viewModel.playPauseLabel
+        viewModel.strings = PlayerStrings(mapOf("play" to "Lecture", "pause" to "Pause FR"))
+        viewModel.onPauseChanged(isPaused = true)
+        val paused = viewModel.playPauseLabel
+        viewModel.onPauseChanged(isPaused = false)
+
+        assertEquals("Play", untranslated)
+        assertEquals(listOf("Lecture", "Pause FR"), listOf(paused, viewModel.playPauseLabel))
+    }
 }

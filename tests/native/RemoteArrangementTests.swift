@@ -17,12 +17,14 @@ enum RemoteArrangementTests {
 		check(a.topBar.isEmpty && a.beside == nil && a.bottom.isEmpty, "uprightStacksTheSixSlotsTopToBottom: nothing else")
 	}
 
-	static func couchedPutsTheTitlesAndMenusInTheTopBar() {
+	// The large image on the left, the titles, the bar and the transport on the right (Gauvain, 19/11).
+	static func couchedPutsTheMenusInTheTopBarAndTheRestBesideTheArtwork() {
 		let a = RemoteArrangement.of(.landscape)
-		check(a.topBar == [.header, .titles, .bottomRow], "couchedPutsTheTitlesAndMenusInTheTopBar: top bar")
-		check(a.beside == .artwork, "couchedPutsTheTitlesAndMenusInTheTopBar: artwork")
-		check(a.column == [.transport], "couchedPutsTheTitlesAndMenusInTheTopBar: column")
-		check(a.bottom == [.bar], "couchedPutsTheTitlesAndMenusInTheTopBar: bottom")
+		let name = "couchedPutsTheMenusInTheTopBarAndTheRestBesideTheArtwork"
+		check(a.topBar == [.header, .bottomRow], "\(name): top bar")
+		check(a.beside == .artwork, "\(name): artwork")
+		check(a.column == [.titles, .bar, .transport], "\(name): column")
+		check(a.bottom.isEmpty, "\(name): bottom")
 	}
 
 	static func wideKeepsTheUprightColumnBesideTheArtwork() {
@@ -40,10 +42,49 @@ enum RemoteArrangementTests {
 		}
 	}
 
+	// The pause and skip buttons stand a little further from the bar's times above them and the TV's row below them
+	// than the other slots from each other (Gauvain, 09/12, on an iPhone held sideways with an episode image).
+	static func theTransportStandsFurtherFromItsNeighbours() {
+		let wider = PlayerConstants.remoteTransportSlotGap
+		let common = PlayerConstants.remoteSlotGap
+		check(wider > common, "theTransportStandsFurtherFromItsNeighbours: wider")
+		for layout in [RemoteLayout.portrait, .landscape, .wide] {
+			let a = RemoteArrangement.of(layout)
+			check(a.gapAbove(0) == 0, "theTransportStandsFurtherFromItsNeighbours: \(layout) first")
+			for i in 1..<a.column.count {
+				let besideTransport = a.column[i] == .transport || a.column[i - 1] == .transport
+				check(a.gapAbove(i) == (besideTransport ? wider : common), "theTransportStandsFurtherFromItsNeighbours: \(layout) \(a.column[i])")
+			}
+		}
+	}
+
+	// Couched on a 360dp phone held sideways (800 x 360), the column beside the image has 268 of room; a title on two
+	// lines made its slots 229.3 tall, 269.3 with the gaps of 16 and 24, and it scrolled by 1.3 (10/12). The fixed gaps
+	// now give way, all by the same share, before the column scrolls, and no slot shrinks; with room, or before the
+	// slots are measured, they keep the design's sizes; never below zero, past which the column scrolls as before.
+	static func theColumnsGapsGiveWayBeforeItScrolls() {
+		let name = "theColumnsGapsGiveWayBeforeItScrolls"
+		for layout in [RemoteLayout.portrait, .landscape, .wide] {
+			let a = RemoteArrangement.of(layout)
+			let design = a.column.indices.map { a.gapAbove($0) }
+			check(a.fittingGaps(viewport: 1000, slots: 200) == design, "\(name): \(layout) room")
+			check(a.fittingGaps(viewport: 268, slots: 0) == design, "\(name): \(layout) unmeasured")
+			check(a.fittingGaps(viewport: 268, slots: 300) == design.map { _ in 0 }, "\(name): \(layout) floor")
+		}
+		let couched = RemoteArrangement.of(.landscape)
+		let slots = 269.3 - 40
+		let gaps = couched.fittingGaps(viewport: 268, slots: slots)
+		check(abs(slots + gaps.reduce(0, +) - 268) < 1e-9, "\(name): couched total \(slots + gaps.reduce(0, +))")
+		let share = (268 - slots) / 40
+		for (i, gap) in gaps.enumerated() {
+			check(abs(gap - couched.gapAbove(i) * share) < 1e-9, "\(name): couched gap \(i) \(gap)")
+		}
+	}
+
 	// The column's free height, when the screen is taller than its slots: upright it splits above and below the
 	// artwork, which floats in the middle of its zone while the titles, the bar, the transport and the TV's row stay
-	// together at the bottom (as Spotify's player does); couched and wide it splits around the middle, so the
-	// transport sits level with the artwork.
+	// together at the bottom (as Spotify's player does); wide it splits around the middle, so the transport sits
+	// level with the artwork.
 	static func uprightLeavesTheFreeHeightAroundTheArtwork() {
 		let a = RemoteArrangement.of(.portrait)
 		check(
@@ -52,9 +93,13 @@ enum RemoteArrangementTests {
 		)
 	}
 
-	static func couchedCentersTheTransportBesideTheArtwork() {
+	// As tall as the image: the titles level with its top, the transport with its bottom, the bar between.
+	static func couchedSharesTheFreeHeightAroundTheBar() {
 		let a = RemoteArrangement.of(.landscape)
-		check(a.spaces == [0, a.column.count], "couchedCentersTheTransportBesideTheArtwork")
+		check(
+			a.spaces == [a.column.firstIndex(of: .bar)!, a.column.firstIndex(of: .transport)!],
+			"couchedSharesTheFreeHeightAroundTheBar: \(a.spaces)"
+		)
 	}
 
 	static func wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow() {
@@ -95,11 +140,13 @@ enum RemoteArrangementTests {
 
 	static func main() {
 		uprightStacksTheSixSlotsTopToBottom()
-		couchedPutsTheTitlesAndMenusInTheTopBar()
+		couchedPutsTheMenusInTheTopBarAndTheRestBesideTheArtwork()
 		wideKeepsTheUprightColumnBesideTheArtwork()
 		everyLayoutPlacesEachSlotOnce()
+		theTransportStandsFurtherFromItsNeighbours()
+		theColumnsGapsGiveWayBeforeItScrolls()
 		uprightLeavesTheFreeHeightAroundTheArtwork()
-		couchedCentersTheTransportBesideTheArtwork()
+		couchedSharesTheFreeHeightAroundTheBar()
 		wideCentersTheMiddleBetweenTheHeaderAndTheBottomRow()
 		theTransportKeepsTheChromeSizes()
 		theTransportGapNarrowsOnlyUpright()

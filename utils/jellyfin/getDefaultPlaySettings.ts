@@ -58,21 +58,28 @@ export interface PreviousIndexes {
  * the "pt-BR" track over a bare "por" one, and the other way round. The
  * default-track rule then applies within that set.
  *
- * @param forcedOnly - If true, only match forced subtitles
+ * @param forced - "only" matches forced tracks alone; "last" keeps them as the
+ * last resort, since a forced track only covers foreign-language lines; "any"
+ * lets the default flag decide, forced or not.
  */
 function findTrackByLanguage(
   streams: MediaStream[],
   languageCode: string | undefined,
   streamType: "Audio" | "Subtitle",
-  forcedOnly = false,
+  forced: "only" | "last" | "any" = "any",
 ): number | undefined {
   if (!languageCode) return undefined;
 
-  const candidates = closestLanguageMatches(
-    streams.filter((s) => s.Type === streamType && (!forcedOnly || s.IsForced)),
-    languageCode,
-    (s) => s.Language,
+  const ofType = streams.filter(
+    (s) => s.Type === streamType && (forced !== "only" || s.IsForced),
   );
+  const match = (pool: MediaStream[]) =>
+    closestLanguageMatches(pool, languageCode, (s) => s.Language);
+  // Full tracks are ranked on their own, so a closer tag on a forced track
+  // ("fra" against "fr-FR") cannot shut them out.
+  const full =
+    forced === "last" ? match(ofType.filter((s) => !s.IsForced)) : [];
+  const candidates = full.length > 0 ? full : match(ofType);
 
   // Prefer default track if multiple match
   const defaultTrack = candidates.find((s) => s.IsDefault);
@@ -98,6 +105,10 @@ function applySubtitleMode(
 ): number {
   const subtitleStreams = streams.filter((s) => s.Type === "Subtitle");
   const mode = settings.subtitleMode ?? SubtitlePlaybackMode.Default;
+  // Always and Smart fall back to it when no track matches the preferred
+  // language, or none is set: a forced track only when there is no full one.
+  const firstFull =
+    subtitleStreams.find((s) => !s.IsForced) ?? subtitleStreams[0];
 
   switch (mode) {
     case SubtitlePlaybackMode.None:
@@ -110,7 +121,7 @@ function applySubtitleMode(
         streams,
         subtitleLanguageCode,
         "Subtitle",
-        true,
+        "only",
       );
       if (forcedMatch !== undefined) return forcedMatch;
       // Fallback to any forced subtitle
@@ -124,10 +135,10 @@ function applySubtitleMode(
         streams,
         subtitleLanguageCode,
         "Subtitle",
+        "last",
       );
       if (alwaysMatch !== undefined) return alwaysMatch;
-      // Fallback to first available or current default
-      return subtitleStreams[0]?.Index ?? defaultIndex;
+      return firstFull?.Index ?? defaultIndex;
     }
 
     case SubtitlePlaybackMode.Smart: {
@@ -143,8 +154,9 @@ function applySubtitleMode(
         streams,
         subtitleLanguageCode,
         "Subtitle",
+        "last",
       );
-      return smartMatch ?? subtitleStreams[0]?.Index ?? -1;
+      return smartMatch ?? firstFull?.Index ?? -1;
     }
     default:
       // Use language preference if set, else keep Jellyfin default
@@ -328,6 +340,7 @@ export function getDefaultPlaySettings(
             streams,
             memory.subtitleLang,
             "Subtitle",
+            memory.subtitleForced ? "only" : "last",
           );
           if (match !== undefined) {
             subtitleIndex = match;

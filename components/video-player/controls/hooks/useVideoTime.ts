@@ -9,13 +9,35 @@ interface UseVideoTimeProps {
   progress: SharedValue<number>;
   max: SharedValue<number>;
   isSeeking: SharedValue<boolean>;
+  /**
+   * Master switch for the per-second state updates. Pass false while every
+   * display reading these values is hidden: each update costs a re-render of
+   * whatever component holds the hook.
+   */
+  enabled?: boolean;
+  /**
+   * Keep updating every tick while this close to the media end (ms) even when
+   * `enabled` is false. The next-episode countdown and the still-watching
+   * prompt live in that window, so the position there must stay live.
+   */
+  liveNearEndMs?: number;
 }
 
 /**
  * Hook to manage video time display.
  * MPV player uses milliseconds for time values.
+ *
+ * While disabled, the reaction sends JS the first sample after a seek,
+ * zero crossings, every tick inside the countdown window and the first
+ * tick after leaving it.
  */
-export function useVideoTime({ progress, max, isSeeking }: UseVideoTimeProps) {
+export function useVideoTime({
+  progress,
+  max,
+  isSeeking,
+  enabled = true,
+  liveNearEndMs = 0,
+}: UseVideoTimeProps) {
   const [currentTime, setCurrentTime] = useState(0);
   // Start at 0 (not Infinity) so the controls' first paint — before the first
   // progress/max update — shows "0:00" instead of formatting Infinity into
@@ -58,12 +80,24 @@ export function useVideoTime({ progress, max, isSeeking }: UseVideoTimeProps) {
       max: max.value,
       isSeeking: isSeeking.value,
     }),
-    (result) => {
-      if (!result.isSeeking) {
-        runOnJS(updateTimes)(result.progress, result.max);
+    (result, prev) => {
+      if (result.isSeeking) return;
+      // A skipped seek sample can already be on the far side of a boundary.
+      if (!enabled && !prev?.isSeeking) {
+        // max stays 0 on live streams and items with no runtime — there is no
+        // "near the end" for those, and the check would always say inside.
+        const inTail =
+          result.max > 0 && result.max - result.progress <= liveNearEndMs;
+        const wasInTail =
+          prev != null &&
+          prev.max > 0 &&
+          prev.max - prev.progress <= liveNearEndMs;
+        const wasPositive = (prev?.progress ?? 0) > 0;
+        const isPositive = result.progress > 0;
+        if (!inTail && !wasInTail && isPositive === wasPositive) return;
       }
+      runOnJS(updateTimes)(result.progress, result.max);
     },
-    [updateTimes],
   );
 
   return {

@@ -1329,7 +1329,13 @@ function runXcodeBuildCommand(
 
   if (result.status !== 0) {
     log.error(`${errorContext} failed`);
-    if (!options.verbose && result.stderr) {
+    const timedOut =
+      (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    if (timedOut) {
+      log.error(
+        `xcodebuild was killed after ${options.buildTimeout / 60000} minutes. Raise it with --timeout <seconds>.`,
+      );
+    } else if (!options.verbose && result.stderr) {
       const stderr = result.stderr.toString();
       const stdout = result.stdout?.toString() || "";
       displayBuildError(stderr, stdout);

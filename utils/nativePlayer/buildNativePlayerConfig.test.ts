@@ -12,6 +12,7 @@ import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
+  buildMetadata,
   buildNativePlayerConfig,
   buildNativePlayerStrings,
 } from "./buildNativePlayerConfig";
@@ -27,6 +28,8 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
 // a say in the headers.
 jest.mock("@/utils/atoms/settings", () => ({
   getActivePlayerType: jest.fn(() => "mpv"),
+  // The gestures fall back to the real defaults for an unset switch.
+  defaultValues: jest.requireActual("@/utils/atoms/settings").defaultValues,
 }));
 // The sidecar cache, faked so the external-subtitle pass can be exercised
 // hermetically (same double as externalSubtitles.test.ts).
@@ -91,6 +94,8 @@ const streamHeaders = async (stream: {
     getDownloadedItemById: () => undefined,
     strings: {} as NativePlayerStrings,
     originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
     qualityLabel: (bitrate: { key: string }) =>
       bitrate.key === "Auto" ? "Auto" : bitrate.key,
     item,
@@ -201,6 +206,8 @@ describe("the native player's video output driver", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -208,6 +215,59 @@ describe("the native player's video output driver", () => {
 
     expect(built?.config.engine).toBe("mpv");
     expect(built?.config.voDriver).toBeUndefined();
+  });
+});
+
+describe("the native player's item length", () => {
+  const metadataFor = async (
+    runTimeTicks: number | undefined,
+    versionRunTimeTicks?: number,
+  ) => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/1/stream.mkv`,
+      sessionId: "session-1",
+      mediaSource: {
+        Id: "source-1",
+        MediaStreams: [],
+        RunTimeTicks: versionRunTimeTicks,
+      },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+
+    const built = await buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: false },
+      getDownloadedItemById: () => undefined,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) =>
+        bitrate.key === "Auto" ? "Auto" : bitrate.key,
+      item: { ...item, RunTimeTicks: runTimeTicks },
+    });
+    // Returned as undefined, it would pass for a length left out.
+    const metadata = built?.config.metadata;
+    if (!metadata) throw new Error("The config has no metadata");
+    return metadata;
+  };
+
+  test("is the server's, for the scrubber while the stream opens", async () => {
+    expect((await metadataFor(72_000_000_000)).durationSec).toBe(7200);
+  });
+
+  // The item's own length is its primary version's.
+  test("is the one of the version played", async () => {
+    const metadata = await metadataFor(72_000_000_000, 94_800_000_000);
+    expect(metadata.durationSec).toBe(9480);
+  });
+
+  test("is left out when the server does not know it", async () => {
+    expect((await metadataFor(undefined)).durationSec).toBeUndefined();
   });
 });
 
@@ -231,6 +291,8 @@ describe("the native player's exit confirmation", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -262,6 +324,7 @@ describe("the native player's quality", () => {
     played: BaseItemDto = item,
     maxStreamingBitrate?: { value: number | undefined },
     linkInUse?: boolean,
+    neverTranscodeAtMax = false,
   ) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/1/stream.mkv`,
@@ -276,11 +339,14 @@ describe("the native player's quality", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
         defaultBitrate,
+        neverTranscodeAtMax,
       } as Settings,
       req: { itemId: "item-1", offline: false, bitrateValue },
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Automatique" : bitrate.key,
       item: played,
@@ -403,6 +469,38 @@ describe("the native player's quality", () => {
     );
   });
 
+  // The default quality stands in for a request that names none: a SyncPlay
+  // group, a Play command from another client.
+  test.each([
+    ["Max", "max", AUTO, item, true],
+    ["a default of Max", undefined, { key: "Max" }, item, true],
+    ["Auto", "auto", AUTO, item, false],
+    ["a fixed quality", 8_000_000, AUTO, item, false],
+    ["a channel", undefined, AUTO, CHANNEL, false],
+    ["a channel at Max by hand", "max", AUTO, CHANNEL, false],
+  ] as const)(
+    "never transcoding at Max, %s",
+    async (_, request, defaultBitrate, played, forced) => {
+      const seed = async (neverTranscodeAtMax: boolean) => {
+        const built = await build(
+          request,
+          defaultBitrate as Settings["defaultBitrate"],
+          played,
+          undefined,
+          undefined,
+          neverTranscodeAtMax,
+        );
+        const asked = jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0];
+        // What the session keeps is what the stream was asked for.
+        expect(built?.seed.forceOriginal).toBe(asked?.forceOriginal);
+        return built?.seed.forceOriginal;
+      };
+
+      expect(await seed(true)).toBe(forced);
+      expect(await seed(false)).toBe(false);
+    },
+  );
+
   test("asks for a fixed quality as it is", async () => {
     await build(8_000_000);
 
@@ -442,6 +540,8 @@ describe("the native player's quality, when the request names none", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -488,8 +588,8 @@ describe("the native player's quality, when the request names none", () => {
   });
 });
 
-describe("the native player's swipe gestures", () => {
-  const swipeOptions = async (swipeSettings: Partial<Settings>) => {
+describe("the native player's gestures", () => {
+  const gestureOptions = async (gestureSettings: Partial<Settings>) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/1/stream.mkv`,
       sessionId: "session-1",
@@ -505,12 +605,17 @@ describe("the native player's swipe gestures", () => {
         enableHorizontalSwipeSkip: true,
         enableLeftSideBrightnessSwipe: true,
         enableRightSideVolumeSwipe: true,
-        ...swipeSettings,
+        enableHoldToSpeed: true,
+        enablePinchToZoom: true,
+        enableDoubleTapToSeek: true,
+        ...gestureSettings,
       } as Settings,
       req: { itemId: "item-1", offline: false },
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -520,7 +625,19 @@ describe("the native player's swipe gestures", () => {
       horizontalSwipeSeekEnabled: ui?.horizontalSwipeSeekEnabled,
       brightnessSwipeEnabled: ui?.brightnessSwipeEnabled,
       volumeSwipeEnabled: ui?.volumeSwipeEnabled,
+      holdToSpeedEnabled: ui?.holdToSpeedEnabled,
+      pinchToZoomEnabled: ui?.pinchToZoomEnabled,
+      doubleTapToSeekEnabled: ui?.doubleTapToSeekEnabled,
     };
+  };
+
+  const allOn = {
+    horizontalSwipeSeekEnabled: true,
+    brightnessSwipeEnabled: true,
+    volumeSwipeEnabled: true,
+    holdToSpeedEnabled: true,
+    pinchToZoomEnabled: true,
+    doubleTapToSeekEnabled: true,
   };
 
   // #2217: the native players scrubbed and changed brightness and volume
@@ -530,25 +647,30 @@ describe("the native player's swipe gestures", () => {
     ["enableLeftSideBrightnessSwipe", "brightnessSwipeEnabled"],
     ["enableRightSideVolumeSwipe", "volumeSwipeEnabled"],
   ] as const)("turning off %s turns off only %s", async (setting, option) => {
-    expect(await swipeOptions({ [setting]: false })).toEqual({
-      horizontalSwipeSeekEnabled: true,
-      brightnessSwipeEnabled: true,
-      volumeSwipeEnabled: true,
+    expect(await gestureOptions({ [setting]: false })).toEqual({
+      ...allOn,
       [option]: false,
     });
   });
 
   test("keeps every swipe on when the settings are unset", async () => {
     expect(
-      await swipeOptions({
+      await gestureOptions({
         enableHorizontalSwipeSkip: undefined,
         enableLeftSideBrightnessSwipe: undefined,
         enableRightSideVolumeSwipe: undefined,
       }),
-    ).toEqual({
-      horizontalSwipeSeekEnabled: true,
-      brightnessSwipeEnabled: true,
-      volumeSwipeEnabled: true,
+    ).toEqual(allOn);
+  });
+
+  test("turns every gesture off with the master switch", async () => {
+    expect(await gestureOptions({ enablePlayerGestures: false })).toEqual({
+      horizontalSwipeSeekEnabled: false,
+      brightnessSwipeEnabled: false,
+      volumeSwipeEnabled: false,
+      holdToSpeedEnabled: false,
+      pinchToZoomEnabled: false,
+      doubleTapToSeekEnabled: false,
     });
   });
 });
@@ -601,6 +723,8 @@ describe("external sidecar subtitles", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -615,6 +739,14 @@ describe("external sidecar subtitles", () => {
 
   afterEach(() => {
     getActivePlayerType.mockReturnValue("mpv");
+  });
+
+  test("negotiates for the engine it plays with", async () => {
+    await buildWithSidecar();
+
+    expect(jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0].player).toBe(
+      "exoplayer",
+    );
   });
 
   test("does not wait for sidecar downloads — the build starts none", async () => {
@@ -684,6 +816,8 @@ describe("the native player's Cast button", () => {
       getDownloadedItemById: () => downloaded as never,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -734,6 +868,8 @@ describe("the native player's audio only mode", () => {
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
       qualityLabel: (bitrate: { key: string }) =>
         bitrate.key === "Auto" ? "Auto" : bitrate.key,
       item,
@@ -761,6 +897,77 @@ describe("the native player's audio only mode", () => {
   });
 });
 
+describe("a download with a subtitle burned into its video", () => {
+  /** The next episode of an offline binge: its tracks come from the language preferences. */
+  const openDownload = (
+    userData: { isTranscoded: boolean },
+    subtitleIndex = 4,
+  ) =>
+    buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: true, audioIndex: 1, subtitleIndex },
+      getDownloadedItemById: () =>
+        ({
+          item,
+          videoFilePath: "file:///downloads/movie.mp4",
+          mediaSource: {
+            Id: "source-1",
+            MediaStreams: [
+              {
+                Type: "Subtitle",
+                Index: 3,
+                IsTextSubtitleStream: false,
+                DisplayTitle: "English - PGSSUB",
+                DeliveryMethod: "Encode",
+              },
+              {
+                Type: "Subtitle",
+                Index: 4,
+                IsTextSubtitleStream: true,
+                DisplayTitle: "French - SUBRIP",
+                DeliveryMethod: "External",
+                DeliveryUrl: "file:///downloads/movie.fre.srt",
+              },
+            ],
+          },
+          userData: {
+            ...userData,
+            audioStreamIndex: 1,
+            subtitleStreamIndex: 3,
+          },
+        }) as never,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => `${subtitle} (burned in)`,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) => bitrate.key,
+      item,
+    });
+
+  // The text file drew over the burned-in one, and the menu, which holds the
+  // burned-in row alone, had no way to turn it off. Asked for none, the
+  // session reported subtitles off with one on the picture.
+  test.each([
+    ["the text file", 4],
+    ["none", -1],
+  ])("plays that subtitle alone when asked for %s", async (_, asked) => {
+    const built = await openDownload({ isTranscoded: true }, asked);
+
+    expect(built?.seed.subtitleIndex).toBe(3);
+  });
+
+  test("leaves the pick alone when the download is the original file", async () => {
+    const built = await openDownload({ isTranscoded: false });
+
+    expect(built?.seed.subtitleIndex).toBe(4);
+  });
+});
+
 describe("the native player's playback position bar", () => {
   test("has a name for TalkBack and VoiceOver", () => {
     const english = i18next.createInstance();
@@ -773,6 +980,39 @@ describe("the native player's playback position bar", () => {
     expect(buildNativePlayerStrings(english.t).playbackPosition).toBe(
       "Playback position",
     );
+  });
+});
+
+describe("the remote player's TV button", () => {
+  test("says the session is coming back while it reconnects", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+
+    expect(buildNativePlayerStrings(english.t).reconnecting).toBe(
+      "Reconnecting",
+    );
+  });
+});
+
+// VoiceOver read the symbols' names, "Go To End" on previous and "Go To Start" on next.
+describe("the previous and next buttons", () => {
+  test("have a name for VoiceOver", () => {
+    const english = i18next.createInstance();
+    english.init({
+      lng: "en",
+      resources: { en: { translation: en } },
+      initAsync: false,
+    });
+    const strings = buildNativePlayerStrings(english.t);
+
+    expect([strings.previousEpisode, strings.nextEpisode]).toEqual([
+      "Previous episode",
+      "Next episode",
+    ]);
   });
 });
 
@@ -790,4 +1030,34 @@ describe("the native player's play button", () => {
     const strings = buildNativePlayerStrings(english.t);
     expect([strings.play, strings.pause]).toEqual(["Play", "Pause"]);
   });
+});
+
+// The player's title bar left the number out for an episode with no season
+// number, and read "SnullE1100" when the server sent null.
+describe("the line under the player's title", () => {
+  test.each([
+    ["both numbers", 1, 2, "Example Show · S1E2"],
+    ["a special", 0, 2, "Example Show · S0E2"],
+    ["no season", undefined, 1100, "Example Show · E1100"],
+    ["a null season", null, 1100, "Example Show · E1100"],
+    ["no episode", 1, undefined, "Example Show"],
+    ["a null episode", 1, null, "Example Show"],
+    ["neither", undefined, undefined, "Example Show"],
+  ])(
+    "for an episode with %s",
+    (_name, ParentIndexNumber, IndexNumber, expected) => {
+      expect(
+        buildMetadata(
+          {
+            Id: "episode-1",
+            Type: "Episode",
+            SeriesName: "Example Show",
+            ParentIndexNumber,
+            IndexNumber,
+          },
+          api,
+        ).subtitle,
+      ).toBe(expected);
+    },
+  );
 });

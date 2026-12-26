@@ -40,6 +40,8 @@ export const MAX_SCENARIO_NAME_LENGTH = 120;
 export const MAX_ENTRIES_PER_SECTION = 1000;
 /** Actions workflow URLs are short; a longer one only fills the comment. */
 export const MAX_RUN_URL_LENGTH = 500;
+/** A duration change must be at least this many times the base-versus-base drift. */
+export const CONTROL_MARGIN = 2;
 
 export interface Run {
   meanDuration: number;
@@ -96,6 +98,7 @@ interface TableSection {
 export interface ReportOptions {
   headSha?: string;
   runUrl?: string;
+  control?: unknown;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -309,10 +312,32 @@ export const parseReassureOutput = (value: unknown): ReassureOutput => {
 };
 
 type DurationChange = ComparedEntry & { relativeDurationDiff: number };
+type ControlDiffs = Map<string, number>;
 
-const isRealDurationChange = (entry: ComparedEntry): entry is DurationChange =>
+const controlDiffs = (untrustedControl: unknown): ControlDiffs => {
+  const control = parseReassureOutput(untrustedControl);
+  const diffs: ControlDiffs = new Map();
+  for (const entry of [...control.significant, ...control.meaningless]) {
+    diffs.set(entry.name, Math.abs(entry.durationDiff));
+  }
+  return diffs;
+};
+
+const passesControl = (entry: ComparedEntry, control?: ControlDiffs) => {
+  const controlDiff = control?.get(entry.name);
+  return (
+    controlDiff === undefined ||
+    Math.abs(entry.durationDiff) >= CONTROL_MARGIN * controlDiff
+  );
+};
+
+const isRealDurationChange = (
+  entry: ComparedEntry,
+  control?: ControlDiffs,
+): entry is DurationChange =>
   entry.relativeDurationDiff !== null &&
   entry.isDurationDiffSignificant &&
+  passesControl(entry, control) &&
   ((Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS &&
     Math.abs(entry.relativeDurationDiff) >= MIN_RELATIVE_DURATION_DIFF) ||
     (Math.abs(entry.durationDiff) >= MIN_LARGE_DURATION_DIFF_MS &&
@@ -479,8 +504,12 @@ export const buildReport = (
 ): string => {
   const output = parseReassureOutput(untrustedOutput);
   const { headSha, runUrl } = validateOptions(options);
+  const control =
+    options.control === undefined ? undefined : controlDiffs(options.control);
 
-  const real = output.significant.filter(isRealDurationChange);
+  const real = output.significant.filter((entry) =>
+    isRealDurationChange(entry, control),
+  );
   const regressions = real
     .filter((entry) => entry.durationDiff > 0)
     .sort(byRelativeChange);
@@ -496,11 +525,13 @@ export const buildReport = (
   const notable = [
     ...output.significant.filter(
       (entry) =>
-        !isRealDurationChange(entry) &&
+        !isRealDurationChange(entry, control) &&
+        passesControl(entry, control) &&
         Math.abs(entry.durationDiff) >= MIN_DURATION_DIFF_MS,
     ),
     ...output.meaningless.filter(
       (entry) =>
+        passesControl(entry, control) &&
         Math.abs(entry.durationDiff) >= MIN_NOTABLE_UNCONFIRMED_DIFF_MS,
     ),
   ]
@@ -565,10 +596,14 @@ export const buildReport = (
   ].some(isHighVariance);
   const totalCompared = output.significant.length + output.meaningless.length;
   const quiet = Math.max(0, totalCompared - real.length - notable.length);
-  const summaryLine = `${plural(totalCompared, "scenario")} compared · ${plural(
-    quiet,
-    "scenario",
-  )} within noise.`;
+  const nothingCompared =
+    totalCompared === 0 && output.added.length + output.removed.length === 0;
+  const summaryLine = nothingCompared
+    ? "No scenario covers the files this PR changed."
+    : `${plural(totalCompared, "scenario")} compared · ${plural(
+        quiet,
+        "scenario",
+      )} within noise.`;
   const targetCommit =
     headSha === undefined ? output.metadata?.current : { commitHash: headSha };
   const mergeSuffix =
@@ -577,7 +612,11 @@ export const buildReport = (
     output.metadata.current.commitHash !== headSha
       ? ` (merge ${sha(output.metadata.current)})`
       : "";
-  const comparison = `${sha(output.metadata?.baseline)} → ${sha(targetCommit)}${mergeSuffix}`;
+  const comparison = `${
+    nothingCompared && !output.metadata?.baseline
+      ? ""
+      : `${sha(output.metadata?.baseline)} → `
+  }${sha(targetCommit)}${mergeSuffix}`;
 
   const notableRows = notable.slice(0, MAX_NOTABLE_ROWS).map(durationRow);
   const renderNotable = (rowCap: number) => {
@@ -612,7 +651,10 @@ export const buildReport = (
       : []),
     summaryLine,
     "",
-    ...(runUrl ? [`[Full report in the job summary](<${runUrl}>)`, ""] : []),
+    // An empty scope writes no comparison, so the job summary has no report.
+    ...(runUrl && !nothingCompared
+      ? [`[Full report in the job summary](<${runUrl}>)`, ""]
+      : []),
   ];
   const lengthOf = (parts: string[]) =>
     parts.reduce((length, part) => length + part.length, 0) + parts.length - 1;
@@ -652,29 +694,38 @@ interface CliArguments {
   failed: boolean;
   headSha?: string;
   runUrl?: string;
+  control?: string;
 }
 
 const usage =
-  "Usage: bun scripts/reassure-report.ts [input-json] [output-md] [--head-sha <sha>] [--run-url <url>]\n       bun scripts/reassure-report.ts --failed [output-md] [--head-sha <sha>] [--run-url <url>]";
+  "Usage: bun scripts/reassure-report.ts [input-json] [output-md] [--head-sha <sha>] [--run-url <url>] [--control <path>]\n       bun scripts/reassure-report.ts --failed [output-md] [--head-sha <sha>] [--run-url <url>]";
 
 const parseCliArguments = (args: string[]): CliArguments => {
   const positional: string[] = [];
   let failed = false;
   let headSha: string | undefined;
   let runUrl: string | undefined;
+  let control: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--failed") {
       if (failed) throw new Error(usage);
       failed = true;
-    } else if (argument === "--head-sha" || argument === "--run-url") {
+    } else if (
+      argument === "--head-sha" ||
+      argument === "--run-url" ||
+      argument === "--control"
+    ) {
       if (index + 1 >= args.length) throw new Error(usage);
       if (argument === "--head-sha") {
         if (headSha !== undefined) throw new Error(usage);
         headSha = args[index + 1];
-      } else {
+      } else if (argument === "--run-url") {
         if (runUrl !== undefined) throw new Error(usage);
         runUrl = args[index + 1];
+      } else {
+        if (control !== undefined) throw new Error(usage);
+        control = args[index + 1];
       }
       index += 1;
     } else if (argument.startsWith("--")) {
@@ -692,18 +743,23 @@ const parseCliArguments = (args: string[]): CliArguments => {
     failed,
     headSha,
     runUrl,
+    control,
   };
 };
 
 if (require.main === module) {
   try {
-    const { input, output, failed, headSha, runUrl } = parseCliArguments(
-      process.argv.slice(2),
-    );
+    const { input, output, failed, headSha, runUrl, control } =
+      parseCliArguments(process.argv.slice(2));
     const options = { headSha, runUrl };
     const report = failed
       ? buildFailureReport(options)
-      : buildReport(JSON.parse(readFileSync(input, "utf8")), options);
+      : buildReport(JSON.parse(readFileSync(input, "utf8")), {
+          ...options,
+          ...(control === undefined
+            ? {}
+            : { control: JSON.parse(readFileSync(control, "utf8")) }),
+        });
     mkdirSync(dirname(output), { recursive: true });
     writeFileSync(output, report);
   } catch (error) {

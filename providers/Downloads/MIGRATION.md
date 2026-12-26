@@ -50,7 +50,6 @@ const {
   
   // Database operations
   getDownloadedItems,
-  getDownloadsDatabase,
   getDownloadedItemById,
   getDownloadedItemSize,
   
@@ -88,7 +87,7 @@ These methods exist but do nothing in the new version:
 
 ### For Users
 
-- **No action required** - the new system uses the same database format
+- **No action required** - the downloads made before are carried over on the first launch
 - **Existing downloads** will still be accessible
 - **New downloads** will use the improved background system
 
@@ -106,7 +105,8 @@ Planned features to add back:
 
 ## Database Structure
 
-The database structure remains unchanged:
+Each download has its own entry in `store/`, see `README.md`. The previous database, one JSON
+under `downloads.v2.json`, is carried over once and then left as it was:
 
 ```typescript
 interface DownloadsDatabase {

@@ -56,6 +56,9 @@ class MediaPlaybackController(
         // A position report further than this from where the session's
         // extrapolation says it should be is a seek or a stall: republish.
         private const val POSITION_DRIFT_REPUBLISH_MS = 1500L
+        // How long a pause asked by a focus loss may take to come back as a paused state. The player applies it
+        // on its own thread within milliseconds; the bound only matters when a play arrived merged with it.
+        internal const val INTERRUPTION_PAUSE_WAIT_MS = 1000L
         // The locks hold while playback advances. A load that failed or a stream
         // that died never leaves the playing state (mpv reports neither), and they
         // were held until the player closed, all night with the phone locked.
@@ -68,6 +71,10 @@ class MediaPlaybackController(
         // no more often than this, so it shows up once the network is back.
         private const val ARTWORK_RETRY_MS = 30_000L
         private const val ARTWORK_TIMEOUT_MS = 8000
+
+        // Session custom actions of a target with jump controls (a book).
+        internal const val CUSTOM_ACTION_JUMP_BACK = "expo.modules.mpvplayer.playback.JUMP_BACK"
+        internal const val CUSTOM_ACTION_JUMP_FORWARD = "expo.modules.mpvplayer.playback.JUMP_FORWARD"
     }
 
     private val context: Context = context.applicationContext
@@ -80,6 +87,26 @@ class MediaPlaybackController(
 
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    // Lost for a while (a call): its return resumes what the loss paused.
+    private var focusLostTransiently = false
+    // A loss paused the target and the pause is on its way: until the target reports it, a state saying it
+    // plays was published before, and asking for the focus then would take it back from whoever has it.
+    private var interruptionPausePending = false
+    // The wait is bounded: a target already paused reports no pause, and a play right behind the pause can reach
+    // the controller merged with it, as one state that still says it plays. Past the bound, a target that plays
+    // asks for the focus, unless it says the pause is still on its way: that state is the one from before the
+    // loss, and the wait goes on.
+    private val interruptionPauseWaitOver: Runnable = object : Runnable {
+        override fun run() {
+            if (!interruptionPausePending) return
+            if (target.pauseInFlight) {
+                mainHandler.postDelayed(this, INTERRUPTION_PAUSE_WAIT_MS)
+                return
+            }
+            interruptionPausePending = false
+            if (target.isPlaying) updatePlaybackState()
+        }
+    }
     private var isDucked = false
     private var noisyReceiverRegistered = false
 
@@ -140,6 +167,7 @@ class MediaPlaybackController(
                     if (target.canSkipToPrevious && target.canSeek) target.skipToPrevious()
                 }
                 override fun onStop() = target.stop()
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) = handleCustomAction(action)
             })
             launchPendingIntent()?.let { setSessionActivity(it) }
             isActive = true
@@ -170,8 +198,8 @@ class MediaPlaybackController(
 
     // MARK: - State
 
-    fun updatePlaybackState() {
-        val session = mediaSession ?: return
+    /** The state the session publishes, built from the target. */
+    internal fun buildPlaybackState(): PlaybackState {
         val playing = target.isPlaying
         val state = when {
             target.isBuffering && playing -> PlaybackState.STATE_BUFFERING
@@ -193,20 +221,46 @@ class MediaPlaybackController(
         }
         if (target.canSkipToNext) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
 
-        session.setPlaybackState(
-            PlaybackState.Builder()
-                .setActions(actions)
-                .setState(state, positionMs, speed)
-                .build()
-        )
-        publishedPositionMs = positionMs
+        val builder = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, positionMs, speed)
+        if (target.jumpControls && target.canSeek) {
+            builder.addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    CUSTOM_ACTION_JUMP_BACK, "Back ${target.seekBackSeconds.toInt()} s", android.R.drawable.ic_media_rew,
+                ).build()
+            )
+            builder.addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    CUSTOM_ACTION_JUMP_FORWARD, "Forward ${target.seekForwardSeconds.toInt()} s", android.R.drawable.ic_media_ff,
+                ).build()
+            )
+        }
+        return builder.build()
+    }
+
+    /** A session custom action, pressed on the lock screen or the notification. */
+    internal fun handleCustomAction(action: String) {
+        if (!target.canSeek) return
+        when (action) {
+            CUSTOM_ACTION_JUMP_BACK -> target.seekBy(-target.seekBackSeconds)
+            CUSTOM_ACTION_JUMP_FORWARD -> target.seekBy(target.seekForwardSeconds)
+        }
+    }
+
+    fun updatePlaybackState() {
+        val session = mediaSession ?: return
+        val playing = target.isPlaying
+        val published = buildPlaybackState()
+        session.setPlaybackState(published)
+        publishedPositionMs = published.position
         publishedAtRealtime = SystemClock.elapsedRealtime()
-        publishedSpeed = speed
+        publishedSpeed = published.playbackSpeed
 
         if (playing) {
             // Never play over whoever holds the focus (a call): refused,
             // the player pauses and this runs again with playing false.
-            if (!hasAudioFocus && !requestAudioFocus()) {
+            if (!hasAudioFocus && !interruptionPausePending && !requestAudioFocus()) {
                 Log.i(TAG, "Audio focus refused — pausing")
                 target.pauseForRefusedFocus()
                 return
@@ -219,6 +273,7 @@ class MediaPlaybackController(
             // retried on the next play the user makes in front of it.
             PlaybackService.ensureStarted(context, this)
         } else {
+            endInterruptionPauseWait()
             releaseLocks()
         }
         retryArtworkIfDue()
@@ -383,8 +438,12 @@ class MediaPlaybackController(
         // Android 13+ draws the controls from the session; these actions are
         // what older versions show.
         val canSeek = target.canSeek
+        val tracks = target.trackControls
         if (canSeek) {
-            builder.addAction(action(service, android.R.drawable.ic_media_rew, "Rewind", PlaybackService.ACTION_REWIND))
+            builder.addAction(
+                if (tracks) action(service, android.R.drawable.ic_media_previous, "Previous", PlaybackService.ACTION_PREVIOUS)
+                else action(service, android.R.drawable.ic_media_rew, "Rewind", PlaybackService.ACTION_REWIND)
+            )
         }
         if (playing) {
             builder.addAction(action(service, android.R.drawable.ic_media_pause, "Pause", PlaybackService.ACTION_PAUSE))
@@ -392,7 +451,10 @@ class MediaPlaybackController(
             builder.addAction(action(service, android.R.drawable.ic_media_play, "Play", PlaybackService.ACTION_PLAY))
         }
         if (canSeek) {
-            builder.addAction(action(service, android.R.drawable.ic_media_ff, "Fast forward", PlaybackService.ACTION_FORWARD))
+            builder.addAction(
+                if (tracks) action(service, android.R.drawable.ic_media_next, "Next", PlaybackService.ACTION_NEXT)
+                else action(service, android.R.drawable.ic_media_ff, "Fast forward", PlaybackService.ACTION_FORWARD)
+            )
         }
 
         val style = if (canSeek) {
@@ -416,8 +478,12 @@ class MediaPlaybackController(
             PlaybackService.ACTION_PAUSE -> target.pause()
             PlaybackService.ACTION_REWIND -> if (target.canSeek) target.seekBy(-target.seekBackSeconds)
             PlaybackService.ACTION_FORWARD -> if (target.canSeek) target.seekBy(target.seekForwardSeconds)
+            PlaybackService.ACTION_PREVIOUS -> if (target.canSkipToPrevious && target.canSeek) target.skipToPrevious()
+            PlaybackService.ACTION_NEXT -> if (target.canSkipToNext) target.skipToNext()
         }
     }
+
+    internal val keepsServiceAfterTaskRemoved: Boolean get() = target.keepsServiceAfterTaskRemoved
 
     /** The user swiped the app away from recents. */
     internal fun onTaskRemoved() {
@@ -458,24 +524,40 @@ class MediaPlaybackController(
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Log.i(TAG, "Audio focus lost — pausing")
                 hasAudioFocus = false
-                target.pauseForInterruption()
+                focusLostTransiently = false
+                pauseForFocusLoss()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 // A call or an assistant prompt. A Play pressed meanwhile
                 // asks for the focus again instead of playing over it.
                 Log.i(TAG, "Audio focus lost transiently — pausing")
                 hasAudioFocus = false
-                target.pauseForInterruption()
+                focusLostTransiently = true
+                pauseForFocusLoss()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                isDucked = true
-                target.duck(30)
+                if (audioFocusRequest?.willPauseWhenDucked() == true) {
+                    // Spoken content, which Android does not duck: a voice under a prompt is lost, so it
+                    // pauses as for a call and the focus coming back resumes it.
+                    Log.i(TAG, "Audio focus lost to a prompt — pausing spoken content")
+                    hasAudioFocus = false
+                    focusLostTransiently = true
+                    pauseForFocusLoss()
+                } else {
+                    isDucked = true
+                    target.duck(30)
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
+                endInterruptionPauseWait()
                 if (isDucked) {
                     isDucked = false
                     target.duck(null)
+                }
+                if (focusLostTransiently) {
+                    focusLostTransiently = false
+                    target.resumeAfterInterruption()
                 }
             }
         }
@@ -483,24 +565,50 @@ class MediaPlaybackController(
 
     /** True when the focus is granted. */
     private fun requestAudioFocus(): Boolean {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-            .build()
-        val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(attributes)
-            .setAcceptsDelayedFocusGain(false)
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener(focusListener, mainHandler)
-            .build()
-            .also { audioFocusRequest = it }
+        val contentType = target.focusContentType
+        // Built again when the content changed: music, then a book on the same session.
+        val request = audioFocusRequest?.takeIf { it.audioAttributes.contentType == contentType }
+            ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(contentType)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(false)
+                // Android ducks music and films itself; spoken content it tells the listener about instead.
+                .setWillPauseWhenDucked(contentType == AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setOnAudioFocusChangeListener(focusListener, mainHandler)
+                .build()
+                .also { audioFocusRequest = it }
         hasAudioFocus = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         return hasAudioFocus
+    }
+
+    /** The target's content changed: a focus it holds is asked for again, describing what plays now. */
+    fun refreshAudioFocus() {
+        if (released || !hasAudioFocus) return
+        if (audioFocusRequest?.audioAttributes?.contentType == target.focusContentType) return
+        requestAudioFocus()
     }
 
     private fun abandonAudioFocus() {
         audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         hasAudioFocus = false
+        endInterruptionPauseWait()
+    }
+
+    private fun pauseForFocusLoss() {
+        // Armed whatever the target says now: what it published can lag a play still on its way to it.
+        interruptionPausePending = true
+        mainHandler.removeCallbacks(interruptionPauseWaitOver)
+        mainHandler.postDelayed(interruptionPauseWaitOver, INTERRUPTION_PAUSE_WAIT_MS)
+        target.pauseForInterruption()
+    }
+
+    private fun endInterruptionPauseWait() {
+        interruptionPausePending = false
+        mainHandler.removeCallbacks(interruptionPauseWaitOver)
     }
 
     private fun registerNoisyReceiver() {

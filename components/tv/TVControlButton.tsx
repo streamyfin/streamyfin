@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { FC } from "react";
+import { type FC, memo } from "react";
 import {
   Pressable,
   Animated as RNAnimated,
@@ -28,54 +28,56 @@ export interface TVControlButtonProps {
   focusable?: boolean;
 }
 
-export const TVControlButton: FC<TVControlButtonProps> = ({
-  icon,
-  onPress,
-  onLongPress,
-  onPressOut,
-  disabled,
-  hasTVPreferredFocus,
-  size = 32,
-  delayLongPress = 300,
-  refSetter,
-  focusable = true,
-}) => {
-  const { focused, handleFocus, handleBlur, animatedStyle } =
-    useTVFocusAnimation({ scaleAmount: 1.15, duration: 120 });
+export const TVControlButton: FC<TVControlButtonProps> = memo(
+  ({
+    icon,
+    onPress,
+    onLongPress,
+    onPressOut,
+    disabled,
+    hasTVPreferredFocus,
+    size = 32,
+    delayLongPress = 300,
+    refSetter,
+    focusable = true,
+  }) => {
+    const { focused, handleFocus, handleBlur, animatedStyle } =
+      useTVFocusAnimation({ scaleAmount: 1.15, duration: 120 });
 
-  return (
-    <Pressable
-      ref={refSetter}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      onPressOut={onPressOut}
-      delayLongPress={delayLongPress}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      disabled={disabled}
-      focusable={focusable && !disabled}
-      hasTVPreferredFocus={hasTVPreferredFocus && !disabled && focusable}
-    >
-      <RNAnimated.View
-        style={[
-          styles.button,
-          animatedStyle,
-          {
-            backgroundColor: focused
-              ? "rgba(255,255,255,0.3)"
-              : "rgba(255,255,255,0.1)",
-            borderColor: focused
-              ? "rgba(255,255,255,0.8)"
-              : "rgba(255,255,255,0.2)",
-            opacity: disabled ? 0.3 : 1,
-          },
-        ]}
+    return (
+      <Pressable
+        ref={refSetter}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        onPressOut={onPressOut}
+        delayLongPress={delayLongPress}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        disabled={disabled}
+        focusable={focusable && !disabled}
+        hasTVPreferredFocus={hasTVPreferredFocus && !disabled && focusable}
       >
-        <Ionicons name={icon} size={scaleSize(size)} color='#fff' />
-      </RNAnimated.View>
-    </Pressable>
-  );
-};
+        <RNAnimated.View
+          style={[
+            styles.button,
+            animatedStyle,
+            {
+              backgroundColor: focused
+                ? "rgba(255,255,255,0.3)"
+                : "rgba(255,255,255,0.1)",
+              borderColor: focused
+                ? "rgba(255,255,255,0.8)"
+                : "rgba(255,255,255,0.2)",
+              opacity: disabled ? 0.3 : 1,
+            },
+          ]}
+        >
+          <Ionicons name={icon} size={scaleSize(size)} color='#fff' />
+        </RNAnimated.View>
+      </Pressable>
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   button: {

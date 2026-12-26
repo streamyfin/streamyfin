@@ -1,13 +1,11 @@
 import type { Audiobook } from "@/utils/audiobooks/books";
-import { naturalCompare } from "@/utils/audiobooks/books";
 import { isInProgress, type ResumePoint } from "@/utils/audiobooks/progress";
+import { textCollator } from "@/utils/collation";
 
 export type AudiobookSort = "title" | "author" | "added" | "listened";
 export type AudiobookFilter = "all" | "unstarted" | "started" | "finished";
 
 type ProgressMap = ReadonlyMap<string, { point: ResumePoint }>;
-
-const UNKNOWN_AUTHOR_SORT = "￿";
 
 // "The Hobbit" files under H, as shelves do.
 const sortTitle = (title: string) =>
@@ -32,26 +30,46 @@ const passesFilter = (
   return !point.finished && !isInProgress(point);
 };
 
-/** The books a library grid shows, for its search, filter and sort. */
+// ISO dates, which sort as plain text.
+const byNewest = (a: Audiobook, b: Audiobook) => {
+  const left = a.dateCreated ?? "";
+  const right = b.dateCreated ?? "";
+  return left === right ? 0 : left < right ? 1 : -1;
+};
+
+/**
+ * The books a library grid shows, for its search, filter and sort. Titles and
+ * authors go in `options.language`'s order.
+ */
 export const filterAndSortBooks = (
   books: Audiobook[],
   progress: ProgressMap,
-  options: { search: string; sort: AudiobookSort; filter: AudiobookFilter },
+  options: {
+    search: string;
+    sort: AudiobookSort;
+    filter: AudiobookFilter;
+    language: string | undefined;
+  },
 ): Audiobook[] => {
+  const collator = textCollator(options.language);
   const byTitle = (a: Audiobook, b: Audiobook) =>
-    naturalCompare(sortTitle(a.title), sortTitle(b.title));
+    collator.compare(sortTitle(a.title), sortTitle(b.title));
+  // A book whose tags name no author goes last.
+  const byAuthor = (a: Audiobook, b: Audiobook) => {
+    const left = a.authors[0];
+    const right = b.authors[0];
+    if (left === undefined || right === undefined) {
+      return (left === undefined ? 1 : 0) - (right === undefined ? 1 : 0);
+    }
+    return collator.compare(left, right);
+  };
   const comparators: Record<
     AudiobookSort,
     (a: Audiobook, b: Audiobook) => number
   > = {
     title: byTitle,
-    author: (a, b) =>
-      naturalCompare(
-        a.authors[0] ?? UNKNOWN_AUTHOR_SORT,
-        b.authors[0] ?? UNKNOWN_AUTHOR_SORT,
-      ) || byTitle(a, b),
-    added: (a, b) =>
-      (b.dateCreated ?? "").localeCompare(a.dateCreated ?? "") || byTitle(a, b),
+    author: (a, b) => byAuthor(a, b) || byTitle(a, b),
+    added: (a, b) => byNewest(a, b) || byTitle(a, b),
     listened: (a, b) =>
       (progress.get(b.id)?.point.at ?? 0) -
         (progress.get(a.id)?.point.at ?? 0) || byTitle(a, b),
@@ -71,10 +89,14 @@ export interface AuthorEntry {
 }
 
 /**
- * The library's authors, each with their books, by name. A book with several
- * authors is under each; one with none is left out, its tags name nobody.
+ * The library's authors, each with their books, by name in `language`'s
+ * order. A book with several authors is under each; one with none is left
+ * out, its tags name nobody.
  */
-export const groupByAuthor = (books: Audiobook[]): AuthorEntry[] => {
+export const groupByAuthor = (
+  books: Audiobook[],
+  language: string | undefined,
+): AuthorEntry[] => {
   const byKey = new Map<string, AuthorEntry>();
   for (const book of books) {
     for (const author of book.authors) {
@@ -84,7 +106,8 @@ export const groupByAuthor = (books: Audiobook[]): AuthorEntry[] => {
       else byKey.set(key, { name: author, books: [book] });
     }
   }
-  return [...byKey.values()].sort((a, b) => naturalCompare(a.name, b.name));
+  const collator = textCollator(language);
+  return [...byKey.values()].sort((a, b) => collator.compare(a.name, b.name));
 };
 
 /** The books of one author, matched without regard to case. */

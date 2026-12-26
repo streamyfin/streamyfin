@@ -7,6 +7,7 @@ import {
   MUSIC_CAST_START_FAILURE_WINDOW_MS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
 } from "@/constants/Cast";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
 import {
   CastIdleReason,
@@ -72,8 +73,6 @@ const PLAYING_STATES: readonly string[] = [
   CastMediaPlayerState.BUFFERING,
   CastMediaPlayerState.LOADING,
 ];
-
-const TICKS_PER_SECOND = 10_000_000;
 
 /**
  * Where an item the receiver reports sits in the queue. The status names the
@@ -245,7 +244,7 @@ export const useMusicCastRemote = ({
       rate: playing ? status.playbackRate || 1 : 0,
       duration:
         (current.queue[index]?.RunTimeTicks ?? media.runtimeTicks ?? 0) /
-        TICKS_PER_SECOND,
+        JELLYFIN_TICKS_PER_SECOND,
     };
   }
   // An error soon after the receiver first reports on a queue is its failing
@@ -267,7 +266,7 @@ export const useMusicCastRemote = ({
     const currentTrack = current.queue[queueIndex];
     const duration =
       (currentTrack?.RunTimeTicks ?? media.runtimeTicks ?? 0) /
-      TICKS_PER_SECOND;
+      JELLYFIN_TICKS_PER_SECOND;
     const elapsed = playing
       ? ((Date.now() - statusAt) / 1000) * (status?.playbackRate || 1)
       : 0;
@@ -354,7 +353,7 @@ export const useMusicCastRemote = ({
       queueIndex: next,
       currentTrack: nextTrack,
       progress: 0,
-      duration: (nextTrack.RunTimeTicks ?? 0) / TICKS_PER_SECOND,
+      duration: (nextTrack.RunTimeTicks ?? 0) / JELLYFIN_TICKS_PER_SECOND,
     };
   }
   // Without a client the status went with the session, as on a switch of TV: not the receiver stopping.

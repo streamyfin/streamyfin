@@ -25,6 +25,7 @@ jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ title: 1, heading: 1, body: 1, callout: 1 }),
 }));
 jest.mock("@/constants/TVSizes", () => ({
+  ...jest.requireActual("@/constants/TVSizes"),
   useScaledTVSizes: () => ({
     padding: { horizontal: 0, scale: 0 },
     gaps: { item: 0, section: 0 },

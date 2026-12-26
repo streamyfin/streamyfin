@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -54,6 +55,7 @@ fun SubtitleSearchSheet(
     var showLangMenu by remember { mutableStateOf(false) }
 
     val languages = viewModel.uiOptions.subtitleSearchLanguages
+    val enabled = viewModel.downloadingResultId == null
     val currentLangObj = languages.firstOrNull { it.code == viewModel.subtitleSearchLanguage }
     val langDisplayName = currentLangObj?.name ?: viewModel.subtitleSearchLanguage.uppercase()
 
@@ -89,7 +91,7 @@ fun SubtitleSearchSheet(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White.copy(alpha = 0.1f))
-                                .clickable { showLangMenu = true }
+                                .clickable(enabled = enabled) { showLangMenu = true }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -113,6 +115,7 @@ fun SubtitleSearchSheet(
                         ) {
                             languages.forEach { lang ->
                                 DropdownMenuItem(
+                                    enabled = enabled,
                                     text = { Text(lang.name) },
                                     onClick = {
                                         viewModel.searchSubtitles(lang.code)
@@ -152,6 +155,14 @@ fun SubtitleSearchSheet(
                     }
                 }
                 else -> {
+                    viewModel.subtitleSearchError?.let { message ->
+                        Text(
+                            text = message,
+                            color = Color.Red.copy(alpha = 0.8f),
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        )
+                    }
                     if (viewModel.subtitleSearchResults.isEmpty() && viewModel.subtitleSearchStatus != "idle") {
                         Box(
                             modifier = Modifier
@@ -173,6 +184,7 @@ fun SubtitleSearchSheet(
                             items(viewModel.subtitleSearchResults) { result ->
                                 SubtitleResultRow(
                                     result = result,
+                                    enabled = enabled,
                                     isDownloading = (viewModel.downloadingResultId == result.id),
                                     onDownload = { viewModel.downloadSubtitle(result.id) }
                                 )
@@ -190,6 +202,7 @@ fun SubtitleSearchSheet(
 @Composable
 private fun SubtitleResultRow(
     result: SubtitleSearchResultRecord,
+    enabled: Boolean,
     isDownloading: Boolean,
     onDownload: () -> Unit
 ) {
@@ -260,13 +273,14 @@ private fun SubtitleResultRow(
             )
         } else {
             IconButton(
+                enabled = enabled,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerAccentColor),
                 onClick = onDownload,
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Download,
-                    contentDescription = "Download Subtitle",
-                    tint = PlayerAccentColor
+                    contentDescription = "Download Subtitle"
                 )
             }
         }

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -20,10 +19,11 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useAddToWatchlist,
   useRemoveFromWatchlist,
@@ -32,6 +32,7 @@ import {
   useItemInWatchlists,
   useMyWatchlistsQuery,
 } from "@/hooks/useWatchlists";
+import { textCollator } from "@/utils/collation";
 import type { StreamystatsWatchlist } from "@/utils/streamystats/types";
 
 export interface WatchlistSheetRef {
@@ -61,6 +62,8 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
     <TouchableOpacity
       onPress={onToggle}
       disabled={disabled || isLoading}
+      accessibilityRole='button'
+      accessibilityState={{ selected: isInWatchlist }}
       className={`bg-neutral-800 px-4 py-3 flex-row items-center justify-between ${disabled ? "opacity-40" : ""}`}
       activeOpacity={0.7}
     >
@@ -110,7 +113,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   item,
   onClose,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -128,6 +131,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   const sortedWatchlists = useMemo(() => {
     if (!myWatchlists) return [];
 
+    const collator = textCollator(i18n.language);
     return [...myWatchlists].sort((a, b) => {
       const aInWatchlist = watchlistsContainingItem?.includes(a.id) ?? false;
       const bInWatchlist = watchlistsContainingItem?.includes(b.id) ?? false;
@@ -143,10 +147,10 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       if (aCompatible && !bCompatible) return -1;
       if (!aCompatible && bCompatible) return 1;
 
-      // Then alphabetically
-      return a.name.localeCompare(b.name);
+      // Then by name, in the app's language
+      return collator.compare(a.name, b.name);
     });
-  }, [myWatchlists, watchlistsContainingItem, item.Type]);
+  }, [myWatchlists, watchlistsContainingItem, item.Type, i18n.language]);
 
   const handleToggle = useCallback(
     async (watchlist: StreamystatsWatchlist) => {

@@ -1,6 +1,13 @@
 /** What a Jellyfin server calls itself in its public system info. */
 export const JELLYFIN_PRODUCT_NAME = "Jellyfin Server";
 
+/** The header a Jellyfin server gives a message sent without one, as every message from its dashboard is. */
+export const DEFAULT_MESSAGE_HEADER = "Message from Server";
+
+/** Jellyfin positions and durations are in ticks of 100 ns. */
+export const JELLYFIN_TICKS_PER_SECOND = 10_000_000;
+export const JELLYFIN_TICKS_PER_MS = 10_000;
+
 // A GUID written with its dashes, which the bracketed forms wrap.
 const DASHED_GUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";

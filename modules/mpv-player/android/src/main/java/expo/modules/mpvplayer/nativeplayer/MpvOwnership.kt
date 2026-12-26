@@ -15,21 +15,29 @@ package expo.modules.mpvplayer.nativeplayer
  * the renderer to stop. Without that, a preview on a screen under the player
  * held it for as long as that screen stayed, and the player never started. A
  * player is never asked to stop, and keeps its turn behind the players before it.
+ *
+ * Audio never waits: [tryClaim] takes mpv only when nobody holds it, and any
+ * claim preempts it (the audio engine stops, then releases), so starting a
+ * video stops the music and the music never plays over a video.
  */
 object MpvOwnership {
     enum class Owner {
         NONE,
         EMBEDDED_VIEW,
         NATIVE_SESSION,
+        AUDIO,
     }
 
-    private data class Claim(
+    private class Claim(
         val owner: Owner,
         val token: Any,
         val onPreempted: (() -> Unit)?,
         val onAcquired: () -> Unit,
     ) {
         val isPreview: Boolean get() = owner == Owner.EMBEDDED_VIEW && onPreempted != null
+
+        // The audio engine is asked once: its stop already releases the token.
+        var audioPreempted = false
     }
 
     private var currentClaim: Claim? = null
@@ -64,11 +72,22 @@ object MpvOwnership {
             } else {
                 pendingClaims.add(claim)
             }
+            if (current.owner == Owner.AUDIO && !current.audioPreempted) {
+                current.audioPreempted = true
+                preempt = current.onPreempted
+            }
             false
         }
 
         if (acquired) onAcquired()
         preempt?.invoke()
+    }
+
+    /** For audio: false at once when anything holds mpv, never queued. */
+    fun tryClaim(owner: Owner, token: Any, onPreempted: () -> Unit): Boolean = synchronized(this) {
+        if (currentClaim != null) return false
+        currentClaim = Claim(owner, token, onPreempted) {}
+        true
     }
 
     @Synchronized
