@@ -70,7 +70,7 @@ export const listOfOthers = (): DownloadRecord[] =>
   listRecords().filter((record) => isOnItsWay(record) && !isOurs(record));
 
 /** Gives them up, with the bytes they kept. */
-export const cancelOfOthers = (): void => cancelEach(listOfOthers());
+export const cancelOfOthers = (): number => cancelEach(listOfOthers());
 
 /** One that shows how its download ended, for the moment before it leaves the screen. */
 export const isOver = ({ status }: JobStatus): boolean =>
@@ -78,9 +78,15 @@ export const isOver = ({ status }: JobStatus): boolean =>
 
 function refreshed(card: JobStatus, status: JobStatus["status"]): JobStatus {
   if (card.status === status) return card;
-  const startTime =
-    status === "downloading" ? (card.startTime ?? new Date()) : card.startTime;
-  return { ...card, status, startTime };
+  if (status !== "downloading") return { ...card, status };
+  // Each try is as fast, and as quiet, as it is itself.
+  return {
+    ...card,
+    status,
+    startTime: new Date(),
+    lastProgressUpdateTime: undefined,
+    speed: undefined,
+  };
 }
 
 /**

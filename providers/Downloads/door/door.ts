@@ -376,27 +376,36 @@ export function cancelItem(itemId: string): void {
   }
 }
 
-/** Gives up several. One the storage refuses does not keep the others. */
-export function cancelEach(records: DownloadRecord[]): void {
+/**
+ * Gives up several. One the storage refuses does not keep the others.
+ *
+ * @returns how many it refused.
+ */
+export function cancelEach(records: DownloadRecord[]): number {
+  let failed = 0;
   for (const { id } of records) {
     try {
       cancelDownload(id);
     } catch (error) {
+      failed++;
       writeErrorLog("Could not remove a download with others", error);
     }
   }
+  return failed;
 }
 
 /**
  * Gives up the titles that failed or are paused, with the bytes they kept: no screen lists them,
  * so they go with the finished ones.
+ *
+ * @returns how many the storage refused to remove.
  */
 export function cancelStopped(
   isConcerned: (record: DownloadRecord) => boolean = () => true,
-): void {
+): number {
   const isStopped = ({ state }: DownloadRecord) =>
     state === "failed" || state === "paused";
-  cancelEach(
+  return cancelEach(
     listRecords().filter(
       (record) =>
         isStopped(record) && !isFinished(record) && isConcerned(record),

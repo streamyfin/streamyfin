@@ -131,7 +131,11 @@ function settle(
 ): void {
   const { id, lastError } = record;
   const isPaused = record.state === "paused";
-  if (!isInQueue(record) && !isPaused) return;
+  if (!isInQueue(record) && !isPaused) {
+    // Left there when the app was closed right after the record was saved: it holds the token.
+    deleteTransfer(id);
+    return;
+  }
   const isOurs = isOfAccount(record, context);
 
   // Its event may have been heard already, and the title be on its way to its next try.
@@ -155,7 +159,8 @@ function settle(
   const video = native ? undefined : videoOf(record);
   if (video) {
     const next = finishTransfer(record, video);
-    if (next) settled[next.state === "done" ? "finished" : "failed"].push(next);
+    if (next?.state === "done") settled.finished.push(next);
+    if (next?.state === "failed") settled.failed.push(next);
     return;
   }
 

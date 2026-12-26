@@ -148,6 +148,28 @@ describe("the cards on screen", () => {
     expect(job?.startTime).toBeInstanceOf(Date);
   });
 
+  // Else the new try reads as stalled for as long as its server prepares the file.
+  test("forget how the try before went when a new one starts", () => {
+    const record = given("waiting");
+    const before = {
+      ...(listJobs([])[0] as JobStatus),
+      progress: 40,
+      bytesDownloaded: 400,
+      speed: 10,
+      startTime: new Date(0),
+      lastProgressUpdateTime: new Date(1),
+    };
+    putRecord({ ...record, state: "running" });
+
+    const [job] = listJobs([before]);
+
+    expect(job?.speed).toBeUndefined();
+    expect(job?.lastProgressUpdateTime).toBeUndefined();
+    expect(job?.startTime?.getTime()).toBeGreaterThan(1);
+    // Native goes on from the bytes it kept.
+    expect(job).toMatchObject({ progress: 40, bytesDownloaded: 400 });
+  });
+
   test("leave when their title does, but for one that shows how it ended", () => {
     given("running", { itemId: "gone" });
     given("running", { itemId: "over" });

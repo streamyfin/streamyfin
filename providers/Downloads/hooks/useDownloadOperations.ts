@@ -18,7 +18,7 @@ import {
   removeDownloadedItem,
 } from "../database";
 import { cancelItem, cancelStopped, requestDownload } from "../door/door";
-import { videoOf } from "../door/handOver";
+import { bytesOnDevice } from "../door/handOver";
 import { giveToNative } from "../door/nativeQueue";
 import { currentDoorContext } from "../door/openings";
 import { isOnItsWay, listJobs } from "../door/processes";
@@ -27,6 +27,7 @@ import {
   deleteAllAssociatedFiles,
   deleteFilesOfVersions,
 } from "../fileOperations";
+import { isFinished } from "../store/downloadedItem";
 import { recordId } from "../store/files";
 import { getRecord, listRecords } from "../store/store";
 import type { DownloadedItem, JobStatus } from "../types";
@@ -202,7 +203,7 @@ export function useDownloadOperations({
 
   const deleteAllFiles = useCallback(async () => {
     // Before the others: a file they share is still wanted then, and goes with the last one.
-    cancelStopped();
+    const stuck = cancelStopped();
     // Out of the database first: downloads that share a file name would otherwise keep each
     // other's files alive.
     const removed = clearAllDownloadedItems();
@@ -211,7 +212,7 @@ export function useDownloadOperations({
 
     onDataChange?.();
     // A title the storage refused to remove is still in the list. The screen reports the error.
-    const left = getAllDownloadedItems().length;
+    const left = getAllDownloadedItems().length + stuck;
     if (left > 0 || failed > 0) {
       throw new Error(
         `${left} downloads and the files of ${failed} could not be deleted`,
@@ -222,13 +223,13 @@ export function useDownloadOperations({
 
   const deleteFileByType = useCallback(
     async (itemType: string) => {
-      cancelStopped(({ media }) => media?.item.Type === itemType);
+      let failed = cancelStopped(({ media }) => media?.item.Type === itemType);
       const allItems = getAllDownloadedItems();
       const itemsToDelete = allItems.filter(
         (item) => item.item.Type === itemType,
       );
 
-      if (itemsToDelete.length === 0) {
+      if (itemsToDelete.length === 0 && failed === 0) {
         console.log(`[DELETE] No items found with type: ${itemType}`);
         return;
       }
@@ -248,7 +249,6 @@ export function useDownloadOperations({
         titles.set(id, [...(titles.get(id) ?? []), download]);
       }
 
-      let failed = 0;
       for (const [id, versions] of titles) {
         try {
           deleteFilesOfVersions(versions);
@@ -291,11 +291,10 @@ export function useDownloadOperations({
   const appSizeUsage = useCallback(async () => {
     let totalSize = calculateTotalDownloadedSize();
 
-    // Also count in-progress downloads (they write straight to their final
-    // path) so the growing file shows up as app usage instead of drifting
-    // into the generic device share until completion.
+    // Also count what is not finished, failed ones included, instead of leaving
+    // it in the generic device share.
     for (const record of listRecords()) {
-      if (isOnItsWay(record)) totalSize += videoOf(record)?.size ?? 0;
+      if (!isFinished(record)) totalSize += bytesOnDevice(record);
     }
 
     // The volume that holds Documents, where downloads are written.

@@ -23,6 +23,7 @@ import {
   downloadFailureReason,
   recordFailureReason,
 } from "../downloadErrors";
+import { failureCode } from "../engine/transitions";
 import { notifyDownloadFailure } from "../failureNotice";
 import {
   getNotificationContent,
@@ -250,6 +251,11 @@ export function useDownloadEventHandlers({
           await failDownload(record, recordFailureReason(record));
           return;
         }
+        // Its file ended short, but the user has paused it: it starts over once resumed.
+        if (record.state !== "done") {
+          setProcesses(listJobs);
+          return;
+        }
 
         console.log(`[COMPLETE] Video download complete: ${media.item.Name}`);
         const finishedCard = findCard(itemId);
@@ -270,6 +276,7 @@ export function useDownloadEventHandlers({
     findCard,
     removeCardLater,
     failDownload,
+    setProcesses,
     onSuccess,
     onDataChange,
     t,
@@ -300,9 +307,15 @@ export function useDownloadEventHandlers({
           });
         }
 
+        // Refused, then given a second try that ended for a reason of its own: only the record has it.
+        const isFromEvent =
+          record.lastError?.code ===
+          failureCode(event.failure ?? { kind: "other" });
         await failDownload(
           record,
-          downloadFailureReason(String(event.error), isTranscoded(record)),
+          isFromEvent
+            ? downloadFailureReason(String(event.error), isTranscoded(record))
+            : recordFailureReason(record),
         );
       },
     );

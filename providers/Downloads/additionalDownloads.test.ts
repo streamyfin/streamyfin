@@ -32,7 +32,7 @@ let maxInFlight = 0;
 const broken = new Set<string>();
 /** Paths whose next download is cut halfway, which on Android leaves what came under that name. */
 const cut = new Set<string>();
-const leftovers = new Set<string>();
+const onDisk = new Set<string>();
 
 class mockFakeDirectory {
   uri: string;
@@ -50,10 +50,10 @@ class mockFakeFile {
   uri: string;
   get exists() {
     if (broken.has(this.uri)) throw new Error("EIO");
-    return leftovers.has(this.uri);
+    return onDisk.has(this.uri);
   }
   delete() {
-    leftovers.delete(this.uri);
+    onDisk.delete(this.uri);
   }
   size = 0;
   constructor(...parts: (string | mockFakeDirectory | mockFakeFile)[]) {
@@ -71,9 +71,14 @@ class mockFakeFile {
     await new Promise((resolve) => setTimeout(resolve, 1));
     inFlight--;
     if (cut.delete(destination.uri)) {
-      leftovers.add(destination.uri);
+      onDisk.add(destination.uri);
       throw new Error("unexpected end of stream");
     }
+    // As native does, once the server has answered.
+    if (onDisk.has(destination.uri)) {
+      throw new Error("Destination already exists");
+    }
+    onDisk.add(destination.uri);
     downloads.push({ url, destination: destination.uri, options });
     return destination;
   };
@@ -134,7 +139,7 @@ beforeEach(() => {
   maxInFlight = 0;
   broken.clear();
   cut.clear();
-  leftovers.clear();
+  onDisk.clear();
   store.set(apiAtom, api);
 });
 
@@ -238,6 +243,34 @@ describe("downloadSubtitles", () => {
 
     expect(downloads.length).toBe(3);
     expect(maxInFlight).toBe(1);
+  });
+
+  // The server can take a minute to extract one: time to cancel the title and ask for it again.
+  test("keeps the file of another start of the title that got it first", async () => {
+    const start = () =>
+      downloadSubtitles(
+        {
+          MediaStreams: [
+            {
+              Type: "Subtitle",
+              DeliveryMethod: "External",
+              DeliveryUrl: "/Videos/item-1/subs/3/Stream.srt",
+              Index: 3,
+              Codec: "srt",
+            },
+          ],
+        },
+        VIDEO,
+        api,
+      );
+    const file = "file:///documents/item-1.source-1_subtitle_3.srt";
+
+    const results = await Promise.all([start(), start()]);
+
+    expect([...onDisk]).toEqual([file]);
+    for (const { MediaStreams } of results) {
+      expect(MediaStreams?.[0].DeliveryUrl).toBe(file);
+    }
   });
 });
 
@@ -414,7 +447,7 @@ describe("downloadAdditionalAssets", () => {
     ])("fetches a %s cut halfway again the next time", async (_file, uri) => {
       cut.add(uri);
       await fetchAssets();
-      expect(leftovers).toEqual(new Set());
+      expect(onDisk).not.toContain(uri);
       downloads.length = 0;
 
       await fetchAssets();
