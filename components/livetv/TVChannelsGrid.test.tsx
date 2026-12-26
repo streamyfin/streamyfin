@@ -196,13 +196,19 @@ test("takes a paging press while the next page is still loading", async () => {
   await screen.findByText("Cached channel");
 });
 
-test("goes back to the last page when the lineup shrinks", async () => {
+test("goes back to the last page when the lineup shrinks, and asks for it again", async () => {
   const api = makeApi();
-  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
-  channels.replyOnce(200, firstPage);
-  channels.reply(200, {
-    Items: [],
-    TotalRecordCount: TV_CHANNEL_GRID_PAGE_SIZE,
+  const requests: number[] = [];
+  api.mock.onGet(/\/LiveTv\/Channels\?/).reply(({ url }) => {
+    const start = Number(
+      new URL(url!, api.basePath).searchParams.get("startIndex"),
+    );
+    requests.push(start);
+    if (requests.length === 1) return [200, firstPage];
+    return [
+      200,
+      { Items: start === 0 ? firstPage.Items : [], TotalRecordCount: 1 },
+    ];
   });
   await renderChannelsGrid(api);
   await screen.findByText("Cached channel");
@@ -211,6 +217,10 @@ test("goes back to the last page when the lineup shrinks", async () => {
 
   await screen.findByText("Cached channel");
   expect(screen.queryByText("live_tv.no_channels")).toBeNull();
+  // The cached first page still counts three pages.
+  await waitFor(() =>
+    expect(requests).toEqual([0, TV_CHANNEL_GRID_PAGE_SIZE, 0]),
+  );
 });
 
 // Android TV focuses the first tab, which opens, when the focused button goes.
@@ -245,6 +255,31 @@ test("shows no paging row for a lineup of one page", async () => {
 
   await screen.findByText("Cached channel");
   expect(screen.queryByText("live_tv.next")).toBeNull();
+});
+
+test("offers Retry on an empty page after the focus has left it", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(200, firstPage);
+  channels.replyOnce(503);
+  channels.reply(200, { ...firstPage, Items: [] });
+  await renderChannelsGrid(api);
+  await screen.findByText("Cached channel");
+  await fireEvent.press(screen.getByText("live_tv.next"));
+  const retry = await screen.findByRole("button", { name: "home.retry" });
+  await fireEvent(retry, "focus");
+  await fireEvent.press(retry);
+  await screen.findByText("live_tv.no_channels");
+
+  await fireEvent(retry, "blur");
+  expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+
+  await fireEvent.press(screen.getByText("live_tv.previous"));
+  await screen.findByText("Cached channel");
+  expect(screen.queryByText("home.retry")).toBeNull();
+  await fireEvent.press(screen.getByText("live_tv.next"));
+  await screen.findByRole("button", { name: "home.retry" });
+  expect(screen.getByText("live_tv.no_channels")).toBeOnTheScreen();
 });
 
 test("keeps Retry usable when the retried page comes back empty", async () => {

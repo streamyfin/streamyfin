@@ -1,4 +1,7 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import type {
+  BaseItemDto,
+  BaseItemDtoQueryResult,
+} from "@jellyfin/sdk/lib/generated-client";
 import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
@@ -26,6 +29,11 @@ import { TVGuidePageNavigation } from "./TVGuidePageNavigation";
 
 const HORIZONTAL_PADDING = 60;
 const GRID_GAP = 16;
+
+const countPages = ({ TotalRecordCount, Items }: BaseItemDtoQueryResult) =>
+  Math.ceil(
+    (TotalRecordCount ?? Items?.length ?? 0) / TV_CHANNEL_GRID_PAGE_SIZE,
+  );
 
 export const TVChannelsGrid: React.FC = () => {
   const { t } = useTranslation();
@@ -71,22 +79,26 @@ export const TVChannelsGrid: React.FC = () => {
     },
     enabled: !!api && !!user?.Id,
     placeholderData: keepPreviousData,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    // A page cached before the lineup changed still counts the old pages.
+    staleTime: ({ state }) =>
+      lastKnownTotalPages > 0 &&
+      state.data &&
+      countPages(state.data) !== lastKnownTotalPages
+        ? 0
+        : 5 * 60 * 1000, // 5 minutes
   });
 
   const channels = data?.Items ?? [];
+  const hasChannels = channels.length > 0;
+  const isEmptyPage = !!data && !isPlaceholderData && !hasChannels;
   const retrySucceeded =
     retryStarted && data !== undefined && !isPlaceholderData;
   const showRetry =
-    isLoadingError || (retryStarted && (!retrySucceeded || retryFocused));
+    isLoadingError ||
+    isEmptyPage ||
+    (retryStarted && (!retrySucceeded || retryFocused));
   const retryInProgress = showRetry && fetchStatus !== "idle";
-  const totalPages = data
-    ? Math.ceil(
-        (data.TotalRecordCount ?? channels.length) / TV_CHANNEL_GRID_PAGE_SIZE,
-      )
-    : lastKnownTotalPages;
-
-  const hasChannels = channels.length > 0;
+  const totalPages = data ? countPages(data) : lastKnownTotalPages;
 
   // The lineup can shrink between two pages, leaving this one past the end.
   const lastPage = Math.max(totalPages, 1);
@@ -155,7 +167,7 @@ export const TVChannelsGrid: React.FC = () => {
         </Text>
       )}
       <View style={styles.container}>
-        {showRetry && !retrySucceeded ? null : isLoading ||
+        {showRetry && !retrySucceeded && !isEmptyPage ? null : isLoading ||
           isPlaceholderData ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size='large' color='#FFFFFF' />
