@@ -790,6 +790,23 @@ class DownloadQueueTest {
     assertTrue(transfers.single().stopped)
   }
 
+  /** What [DownloadRuntime.resume] does. */
+  private fun openApp(queue: DownloadQueue) {
+    keeper.onAppOpened()
+    queue.advance()
+  }
+
+  @Test
+  fun `opening the app tries a conversion that a full disk stopped again`() {
+    val queue = openKept()
+    queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    fail(NO_SPACE)
+    assertEquals(listOf("a 1 waiting"), queue.states())
+
+    openApp(queue)
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
   // After the process died.
 
   @Test
