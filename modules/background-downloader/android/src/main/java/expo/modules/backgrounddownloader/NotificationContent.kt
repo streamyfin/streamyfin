@@ -38,7 +38,7 @@ internal data class NotificationContent(
         percent = percent,
         isBarMoving = percent == null && shown.state == QueueState.RUNNING,
         channel = labels["channel"]?.ifEmpty { null },
-        hasBar = shown.state != QueueState.WAITING_SERVER && shown.state != QueueState.WAITING_SPACE
+        hasBar = shown.state == QueueState.RUNNING
       )
     }
 
