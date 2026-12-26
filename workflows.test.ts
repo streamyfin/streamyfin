@@ -116,6 +116,22 @@ describe("native-tests.yml", () => {
     expect(workflow).toContain("bash scripts/ios/run-native-checks.sh");
   });
 
+  // Maven Central answers 429 to hosted runners. Gradle and Robolectric each
+  // download on their own, so both have to be sent to the mirror, before the
+  // tests. The Gradle cache key hashes every .gradle file of the repository:
+  // the script has to stay out of it.
+  test("reads Maven Central through a mirror", () => {
+    const [before, tests] = withoutComments(
+      readWorkflow("native-tests.yml"),
+    ).split("./gradlew");
+    expect(tests).toBeDefined();
+    expect(before).toMatch(/> ~\/\.gradle\/init\.d\/[\w-]+\.gradle\b/);
+    expect(before).toContain("useMirror(repositories)");
+    expect(before).toContain(
+      "systemProperty 'robolectric.dependency.repo.url', mirror",
+    );
+  });
+
   // The JUnit and Swift readers replay the receiver vectors, and the Swift
   // checks live outside modules/: a change to any of them must start the job.
   test("starts on a change to what the native checks read", () => {
