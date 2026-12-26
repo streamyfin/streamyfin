@@ -425,7 +425,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       storage.set("user", JSON.stringify(User));
       // As every other sign-in does: without it the plugin's locks and
       // Seerr address waited for the next return to the foreground.
-      await refreshStreamyfinPluginSettings({ atSignIn: true });
+      await refreshStreamyfinPluginSettings();
     },
   });
 
@@ -614,9 +614,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
               }
             }
 
-            const recentPluginSettings = await refreshStreamyfinPluginSettings({
-              atSignIn: true,
-            });
+            const recentPluginSettings =
+              await refreshStreamyfinPluginSettings();
             // With a plugin-provided API key the auto-connect effect signs in
             // without a password — don't start a password session here, and
             // don't store the password either. With the automatic sign-in off,
@@ -927,7 +926,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
         // Replaces the previous account's plugin settings, or drops them when
         // the server does not answer.
-        await refreshStreamyfinPluginSettings({ atSignIn: true });
+        await refreshStreamyfinPluginSettings();
       } catch (error) {
         // Check for axios error
         if (axios.isAxiosError(error)) {
@@ -1062,7 +1061,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
         // Replaces the previous account's plugin settings, or drops them when
         // the server does not answer.
-        await refreshStreamyfinPluginSettings({ atSignIn: true });
+        await refreshStreamyfinPluginSettings();
       }
     },
     onError: (error) => {

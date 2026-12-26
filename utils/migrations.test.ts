@@ -326,6 +326,32 @@ describe("the addresses of Streamystats and Marlin", () => {
     });
   });
 
+  // The device's copy is gone by then: the account's is the only one.
+  test("stay with the account when the end of the move is tried again", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    runStorageMigrations({
+      ...store,
+      set: (key, value) => {
+        if (key === "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS") {
+          throw new Error("disk full");
+        }
+        store.set(key, value);
+      },
+    });
+    expect(version()).toBe(5);
+
+    runStorageMigrations(store);
+
+    expect(read("settingsByAccount")["home:alice"]).toEqual({
+      settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+      applied: { streamyStatsServerUrl: STATS },
+    });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+  });
+
   test("leave a device that never had one as it is", () => {
     data.set("token", "abc");
     data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));

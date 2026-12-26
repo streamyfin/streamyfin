@@ -1309,102 +1309,99 @@ export const useSettings = () => {
     setPluginSettings(withoutSignIns(jotaiStore.get(pluginSettingsAtom)));
   }, [jotaiStore, setPluginSettings]);
 
-  const refreshStreamyfinPluginSettings = useCallback(
-    async ({ atSignIn = false }: { atSignIn?: boolean } = {}) => {
-      // Read when called, not when rendered: a sign-in sets the new api and
-      // refreshes straight away, before a render hands this callback the new
-      // one.
-      const api = jotaiStore.get(apiAtom);
-      if (!api) {
-        return;
+  const refreshStreamyfinPluginSettings = useCallback(async () => {
+    // Read when called, not when rendered: a sign-in sets the new api and
+    // refreshes straight away, before a render hands this callback the new
+    // one.
+    const api = jotaiStore.get(apiAtom);
+    if (!api) {
+      return;
+    }
+    // The answer belongs to the session that asked. A sign-out or an account
+    // switch while it was on its way has moved on, and writing it now would
+    // hand the previous user's settings, credentials included, to the next.
+    // Compared by session rather than by object: the same session's api is
+    // rebuilt at launch, once the stored session is read back, and when the
+    // network changes the server's address, and its answer is still its own.
+    const stillCurrent = () => {
+      const current = jotaiStore.get(apiAtom);
+      return !!current && current.accessToken === api.accessToken;
+    };
+    // What applies now is this account's, nothing included.
+    const recordAccount = () => {
+      const account = jotaiStore.get(accountAtom);
+      if (account) storage.set(PLUGIN_SETTINGS_ACCOUNT_KEY, account);
+      else storage.remove(PLUGIN_SETTINGS_ACCOUNT_KEY);
+      jotaiStore.set(pluginSettingsAccountAtom, account);
+    };
+    let newPluginSettings: PluginLockableSettings | undefined;
+    try {
+      newPluginSettings = await fetchPluginSettings(api);
+    } catch (error) {
+      // No answer about the plugin, so what is stored stands. This runs on
+      // every return to the foreground, where a request fails for no better
+      // reason than the network not being back yet, and clearing here
+      // dropped the admin's locks and the tabs the plugin turns on until a
+      // later refresh got through.
+      //
+      // An HTTP failure is the server's or the network's and is left quiet,
+      // and so is an answer that is not the plugin's, which the transport
+      // marks expected: something in front of the server sent it. Anything
+      // else broke while reading an answer that did arrive, and would
+      // otherwise fail the same way on every refresh without a trace.
+      if (!isAxiosError(error) && !isExpectedError(error)) {
+        logAndCaptureError("Refreshing plugin settings failed", error);
       }
-      // The answer belongs to the session that asked. A sign-out or an account
-      // switch while it was on its way has moved on, and writing it now would
-      // hand the previous user's settings, credentials included, to the next.
-      // Compared by session rather than by object: the same session's api is
-      // rebuilt at launch, once the stored session is read back, and when the
-      // network changes the server's address, and its answer is still its own.
-      const stillCurrent = () => {
-        const current = jotaiStore.get(apiAtom);
-        return !!current && current.accessToken === api.accessToken;
-      };
-      // What applies now is this account's, nothing included.
-      const recordAccount = () => {
+      // Except when it was given to another account, and kept only until this
+      // answer.
+      if (jotaiStore.get(pluginSettlingAtom) && stillCurrent()) {
+        setPluginSettings(undefined);
+        recordAccount();
+      }
+      return undefined;
+    }
+    if (!stillCurrent()) {
+      return undefined;
+    }
+
+    // This runs at launch and on every return to the foreground: an answer
+    // equal to what is applied would render every useSettings() consumer
+    // again for nothing.
+    if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
+      setPluginSettings(newPluginSettings);
+    }
+    recordAccount();
+
+    // Write against the atom's value at apply time, not the hook's render
+    // snapshot: this runs while the user can be changing settings (the intro
+    // sheet is up during first-run login), and a merge built from the
+    // snapshot resurrected whatever the user had just overwritten.
+    if (newPluginSettings) {
+      setSettings((currentSettings) => {
+        if (!currentSettings) return currentSettings;
+
         const account = jotaiStore.get(accountAtom);
-        if (account) storage.set(PLUGIN_SETTINGS_ACCOUNT_KEY, account);
-        else storage.remove(PLUGIN_SETTINGS_ACCOUNT_KEY);
-        jotaiStore.set(pluginSettingsAccountAtom, account);
-      };
-      let newPluginSettings: PluginLockableSettings | undefined;
-      try {
-        newPluginSettings = await fetchPluginSettings(api);
-      } catch (error) {
-        // No answer about the plugin, so what is stored stands. This runs on
-        // every return to the foreground, where a request fails for no better
-        // reason than the network not being back yet, and clearing here
-        // dropped the admin's locks and the tabs the plugin turns on until a
-        // later refresh got through.
-        //
-        // An HTTP failure is the server's or the network's and is left quiet,
-        // and so is an answer that is not the plugin's, which the transport
-        // marks expected: something in front of the server sent it. Anything
-        // else broke while reading an answer that did arrive, and would
-        // otherwise fail the same way on every refresh without a trace.
-        if (!isAxiosError(error) && !isExpectedError(error)) {
-          logAndCaptureError("Refreshing plugin settings failed", error);
-        }
-        // Except at a sign-in: what is stored is then the previous account's,
-        // kept only until this answer.
-        if (atSignIn && stillCurrent()) {
-          setPluginSettings(undefined);
-          recordAccount();
-        }
-        return undefined;
-      }
-      if (!stillCurrent()) {
-        return undefined;
-      }
+        const applied = loadAppliedPluginDefaults(account);
+        const result = pluginRefreshOverlay(
+          newPluginSettings,
+          applied,
+          normalizePluginValue,
+        );
+        if (!result) return currentSettings;
 
-      // This runs at launch and on every return to the foreground: an answer
-      // equal to what is applied would render every useSettings() consumer
-      // again for nothing.
-      if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
-        setPluginSettings(newPluginSettings);
-      }
-      recordAccount();
+        const newSettings = {
+          ...defaultValues,
+          ...currentSettings,
+          ...result.overlay,
+        } as Settings;
+        saveSettings(newSettings, account);
+        saveAppliedPluginDefaults(result.applied, account);
+        return newSettings;
+      });
+    }
 
-      // Write against the atom's value at apply time, not the hook's render
-      // snapshot: this runs while the user can be changing settings (the intro
-      // sheet is up during first-run login), and a merge built from the
-      // snapshot resurrected whatever the user had just overwritten.
-      if (newPluginSettings) {
-        setSettings((currentSettings) => {
-          if (!currentSettings) return currentSettings;
-
-          const account = jotaiStore.get(accountAtom);
-          const applied = loadAppliedPluginDefaults(account);
-          const result = pluginRefreshOverlay(
-            newPluginSettings,
-            applied,
-            normalizePluginValue,
-          );
-          if (!result) return currentSettings;
-
-          const newSettings = {
-            ...defaultValues,
-            ...currentSettings,
-            ...result.overlay,
-          } as Settings;
-          saveSettings(newSettings, account);
-          saveAppliedPluginDefaults(result.applied, account);
-          return newSettings;
-        });
-      }
-
-      return newPluginSettings;
-    },
-    [jotaiStore, setPluginSettings, setSettings],
-  );
+    return newPluginSettings;
+  }, [jotaiStore, setPluginSettings, setSettings]);
 
   const updateSettings = (update: Partial<Settings>) => {
     // Admin-locked settings are enforced at write time too: a control that

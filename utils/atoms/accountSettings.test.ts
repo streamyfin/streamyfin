@@ -297,7 +297,7 @@ describe("the address given to the previous account", () => {
       },
     } as never);
     await act(async () => {
-      await result.current.refreshStreamyfinPluginSettings({ atSignIn: true });
+      await result.current.refreshStreamyfinPluginSettings();
     });
     expect(store.get(pluginSettlingAtom)).toBe(false);
     expect(tab.current).toBe(false);
@@ -307,6 +307,25 @@ describe("the address given to the previous account", () => {
     await refreshWith(WORK_STATS);
     expect(tab.current).toBe(true);
     expect(searchEngineInUse(inForce())).toBe("Streamystats");
+  });
+
+  // A sign-in's refresh can still be on its way when the return to the
+  // foreground asks again, and gets its answer first.
+  test("is not dropped by a failure that comes after the answer", async () => {
+    const { promise, reject } = Promise.withResolvers<undefined>();
+    const { result } = await renderHook(() => useSettings());
+    await signIn(CARL);
+    store.set(apiAtom, { getStreamyfinPluginSettings: () => promise } as never);
+    const late = result.current.refreshStreamyfinPluginSettings();
+    await refreshWith(WORK_STATS);
+
+    await act(async () => {
+      reject(new AxiosError("Network Error", "ERR_NETWORK"));
+      await late;
+    });
+    expect(store.get(pluginSettingsAtom)).toEqual({
+      streamyStatsServerUrl: { locked: false, value: WORK_STATS },
+    });
   });
 
   // The Watchlists tab going and coming back takes the app down on Apple TV.

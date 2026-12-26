@@ -7,7 +7,12 @@ import {
   SEERR_USER_STORAGE_KEY,
 } from "@/constants/Seerr";
 import { accountKeyFor } from "@/utils/accountKey";
-import { SETTINGS_BY_ACCOUNT_KEY, splitByOwner } from "@/utils/accountSettings";
+import {
+  SETTINGS_BY_ACCOUNT_KEY,
+  type SettingsByAccount,
+  splitByOwner,
+  withAccountRecord,
+} from "@/utils/accountSettings";
 import type { PluginLockableSettings } from "@/utils/atoms/settings";
 import {
   readIntegrationBlocks,
@@ -207,13 +212,19 @@ const MIGRATIONS: Migration[] = [
         Object.values(settings.own).some(Boolean) ||
         Object.keys(applied.own).length > 0;
       if (account && hasOwn) {
+        // Written by an earlier run that failed after this point, and took
+        // some of them out of the device's already.
+        const byAccount = (readStoredObject(store, SETTINGS_BY_ACCOUNT_KEY) ??
+          {}) as SettingsByAccount;
+        const moved = byAccount[account];
         store.set(
           SETTINGS_BY_ACCOUNT_KEY,
-          JSON.stringify({
-            // Written by an earlier run that failed after this point.
-            ...readStoredObject(store, SETTINGS_BY_ACCOUNT_KEY),
-            [account]: { settings: settings.own, applied: applied.own },
-          }),
+          JSON.stringify(
+            withAccountRecord(byAccount, account, {
+              settings: { ...moved?.settings, ...settings.own },
+              applied: { ...moved?.applied, ...applied.own },
+            }),
+          ),
         );
       }
       for (const [key, { own, device }] of [
