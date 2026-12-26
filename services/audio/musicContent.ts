@@ -241,10 +241,15 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   };
 
   const jumpToIndex = async (index: number) => {
-    const { index: current, live, state } = session.getSnapshot();
+    const {
+      index: current,
+      live,
+      state,
+      playWhenReady,
+    } = session.getSnapshot();
     if (index !== current) await session.jumpToIndex(index);
-    // The row that plays is left alone; stopped, it plays.
-    else if (!live || state === "error") await play();
+    // The row that plays is left alone; paused or stopped, it plays.
+    else if (!live || !playWhenReady || state === "error") await play();
   };
 
   const handleRemoteRequest = (request: "next" | "previous" | "play") => {

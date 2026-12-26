@@ -687,7 +687,7 @@ describe("music on the audio session", () => {
     });
   });
 
-  it("a tap on the row that plays leaves it playing; once finished, it plays again", async () => {
+  it("a tap on the row that plays leaves it playing; paused or finished, it plays", async () => {
     const { content, output } = started(setup());
     await content.start(items("a"), { index: 0 });
     output.emit({
@@ -703,6 +703,10 @@ describe("music on the audio session", () => {
     output.calls.length = 0;
     await content.jumpToIndex(0);
     expect(output.callNames()).toEqual([]);
+
+    await content.toggle();
+    await content.jumpToIndex(0);
+    expect(output.callNames()).toEqual(["pause", "play"]);
 
     output.emit({ type: "ended", key: "k0", positionSeconds: 200 });
     await flush();
