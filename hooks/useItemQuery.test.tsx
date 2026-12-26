@@ -25,7 +25,7 @@ const setup = async (items: BaseItemDto[], isOffline?: boolean) => {
   const api = makeApi({ Items: items });
   const store = createStore();
   store.set(apiAtom, api);
-  store.set(userAtom, { Id: "user-1" });
+  store.set(userAtom, { Id: "user-1", ServerId: "server-1" });
   const client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, retry: false } },
   });
@@ -83,8 +83,10 @@ test.each(["server", "user"])(
     }
 
     await act(async () => {
-      if (scope === "server") store.set(apiAtom, otherApi);
-      else store.set(userAtom, { Id: "user-2" });
+      if (scope === "server") {
+        store.set(apiAtom, otherApi);
+        store.set(userAtom, { Id: "user-1", ServerId: "server-2" });
+      } else store.set(userAtom, { Id: "user-2", ServerId: "server-1" });
     });
 
     await waitFor(() => expect(result.current.data).toEqual(otherItem));
@@ -95,6 +97,18 @@ test.each(["server", "user"])(
     );
   },
 );
+
+test("keeps the item when the same server is reached at another address", async () => {
+  const { result, store } = await setup([online]);
+  await waitFor(() => expect(result.current.data).toEqual(online));
+  const localApi = makeApi();
+  localApi.update({ basePath: "http://192.0.2.10:8096" });
+  localApi.mock.onAny().networkError();
+
+  await act(async () => store.set(apiAtom, localApi));
+
+  expect(result.current.data).toEqual(online);
+});
 
 test("omitted and false offline flags share the online cache", async () => {
   const { result, rerender, api } = await setup([online]);

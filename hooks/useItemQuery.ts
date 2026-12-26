@@ -51,7 +51,9 @@ export const useItemQueryOptions = (
       itemId,
       {
         source: isOffline ? "download" : "server",
-        server: api?.basePath,
+        // Not the address: it changes when the app moves between the local and
+        // the remote url of one server, and the open page would lose its item.
+        server: user?.ServerId,
         userId: user?.Id,
       },
       finalFields,
