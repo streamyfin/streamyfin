@@ -297,8 +297,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let followGeneration = 0;
   /** Items another sender put on the TV, read from the server once per load. */
   const fetchedItems = new Map<string, BaseItemDto>();
-  /** The version whose items could not be fetched: nothing is edited on it. */
-  let unfollowed: number | null = null;
   let keyCount = 0;
   const keyPrefix = `tv${Date.now().toString(36)}`;
   const canEditQueue = () =>
@@ -729,9 +727,16 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!published) {
       if (askedQueue) return;
       askedQueue = true;
-      await requestReceiverQueue(castSession(account), () => !active).catch(
-        (error) => logAndCaptureError("Cast music GetQueue failed", error),
-      );
+      const onLoad = load;
+      const asked = await requestReceiverQueue(
+        castSession(account),
+        () => !active,
+      ).catch((error) => {
+        logAndCaptureError("Cast music GetQueue failed", error);
+        return false;
+      });
+      // It never went: the next edit asks again. A queue sent since asks its own.
+      if (!asked && load === onLoad) askedQueue = false;
       return;
     }
     // Moved on, or edited by another sender: its next publication says so.
@@ -797,27 +802,29 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       const account = deps.session();
       if (!account) return;
       following = true;
+      let found: BaseItemDto[] | null = null;
       try {
-        const found = await (deps.fetchItems ?? fetchItemsFromServer)(
+        found = await (deps.fetchItems ?? fetchItemsFromServer)(
           account,
           unknown,
         );
-        for (const item of found) {
-          if (item.Id) fetchedItems.set(item.Id, item);
-        }
       } catch (error) {
         logAndCaptureError("Cast music queue items failed", error);
-        if (gen === followGeneration) unfollowed = queue.version;
-        return;
-      } finally {
-        if (gen === followGeneration) following = false;
       }
+      // Another load came meanwhile, on another server maybe: not its items.
       if (gen !== followGeneration || !active) return;
+      following = false;
+      for (const item of found ?? []) {
+        if (item.Id) fetchedItems.set(item.Id, item);
+      }
       // The TV published again meanwhile: that queue is the one to follow.
       if (published !== queue) {
         void syncQueue();
         return;
       }
+      // Asked again with what the TV publishes next, its next track at the
+      // latest. A track that ended meanwhile is published too, with its index.
+      if (!found || currentKey !== current.key) return;
     }
     // An item the server no longer has stays on the TV until the next edit
     // removes it: the session never shows it.
@@ -848,7 +855,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** What the receiver published since the last load: follow it, or send the next edit. */
   const syncQueue = async () => {
     if (!published || editing !== null || following) return;
-    if (unfollowed === published.version) return;
     if (!sameItems(published)) {
       await followReceiver(published);
       return;
@@ -1222,7 +1228,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       repeatSessionId = session.id;
       // Another receiver, or ours started again: its versions start over.
       floorVersion = -1;
-      unfollowed = null;
     }
     if (client?.sessionId !== session.id) client = castClientFor(session);
     if (active) return true;

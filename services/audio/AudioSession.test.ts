@@ -1328,6 +1328,38 @@ describe("the audio session", () => {
     expect(reports()).toEqual(["stop k0 1999000000", "start k0 0"]);
   });
 
+  it("a shuffled queue edited on the TV comes back to the album's order", async () => {
+    const { session, output } = setup();
+    // k0, k2, k3, k1: what is left of it is not in the album's order either.
+    const random = jest.spyOn(Math, "random").mockReturnValue(0);
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 0,
+      shuffled: true,
+    });
+    random.mockRestore();
+    await flush();
+    const { entries } = session.getSnapshot();
+    const removed = entries[1];
+    // Another phone removes a track, plays one next and adds one at the end.
+    const next = { key: "tv-1", item: item("n") };
+    const last = { key: "tv-2", item: item("z") };
+    const held = [entries[0], next, ...entries.slice(2), last];
+    output.emit({
+      type: "queue",
+      entries: held,
+      index: 0,
+      replaced: keysOf(entries),
+    });
+    expect(session.getSnapshot().entries).toEqual(held);
+
+    session.setShuffled(false);
+    expect(keysOf(session.getSnapshot().entries)).toEqual(
+      ["k0", "tv-1", "k1", "k2", "k3", "tv-2"].filter(
+        (key) => key !== removed.key,
+      ),
+    );
+  });
+
   it("a music start with its modes gives the output the shuffled order and reports no mode change", async () => {
     const { session, output, reports } = setup();
     await session.playEntries("music", items("a", "b", "c", "d"), {

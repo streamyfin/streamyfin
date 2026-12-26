@@ -1297,6 +1297,157 @@ describe("the queue on a TV that edits it", () => {
     expect(ids(session.getSnapshot().entries)).toEqual(["a", "x"]);
   });
 
+  /** A session on the TV whose reads of added items wait for `answers`. */
+  const followWithFetches = async (...ids: string[]) => {
+    const answers: { resolve: () => void; reject: () => void }[] = [];
+    const output = createCastOutput({
+      session: () => castAccount,
+      load: async () => ({ status: "loaded" }),
+      fetchItems: (account, wanted) =>
+        new Promise((resolve, reject) => {
+          answers.push({
+            resolve: () =>
+              resolve(
+                wanted.map((id) => ({
+                  ...track(id),
+                  Name: `${id} on ${account.api.basePath}`,
+                })),
+              ),
+            reject: () => reject(new Error("no server")),
+          });
+        }),
+    });
+    made.push(output);
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      ids.map((id) => track(id)),
+      { index: 0 },
+    );
+    await flush();
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(1, 0, ids);
+    const shown = () => session.getSnapshot().entries;
+    return { answers, output, session, shown };
+  };
+
+  test("a queue published while items are fetched is followed when the fetch fails", async () => {
+    const { answers, shown } = await followWithFetches("a", "b", "c");
+    await publish(2, 0, ["a", "x", "b", "c"]);
+    // Another phone takes x and b back off: nothing is left to fetch.
+    await publish(3, 0, ["a", "c"]);
+    answers[0].reject();
+    await flush();
+
+    expect(ids(shown())).toEqual(["a", "c"]);
+  });
+
+  test("items that could not be fetched are asked again when the TV goes on", async () => {
+    const { answers, shown } = await followWithFetches("a", "b", "c");
+    await publish(2, 0, ["a", "b", "c", "x"]);
+    answers[0].reject();
+    await flush();
+    expect(ids(shown())).toEqual(["a", "b", "c"]);
+
+    // The next track: the same version, another index.
+    await receiverStatus("b", "ps-2", "playing", 0);
+    await publish(2, 1, ["a", "b", "c", "x"]);
+    answers[1]?.resolve();
+    await flush();
+
+    expect(answers).toHaveLength(2);
+    expect(ids(shown())).toEqual(["a", "b", "c", "x"]);
+  });
+
+  test("items of the server left are not shown for the next one", async () => {
+    const { answers, output } = await followWithFetches("a", "b");
+    await publish(2, 0, ["a", "x", "b"]);
+    castAccount = { api: apiB, userId: "user-b" };
+    const queue = entries("c", "d");
+    await startOn(output, queue);
+    // The first server answers late.
+    answers[0].resolve();
+    await flush();
+    await receiverStatus("c", "ps-2", "playing", 10);
+    const events = recordEvents(output);
+    await publish(3, 0, ["c", "x", "d"]);
+    answers[1]?.resolve();
+    await flush();
+
+    const followed = events.find((event) => event.type === "queue");
+    expect(followed?.type === "queue" && followed.entries[1].item.Name).toBe(
+      "x on https://b.example",
+    );
+  });
+
+  test("a track that ends while items are fetched leaves them to the next publication", async () => {
+    const { answers, shown } = await followWithFetches("a", "b");
+    await publish(2, 0, ["a", "b", "x"]);
+    await receiverStatus("b", "ps-2", "playing", 0);
+    answers[0].resolve();
+    await flush();
+    await publish(2, 1, ["a", "b", "x"]);
+    answers[1]?.resolve();
+    await flush();
+
+    expect(ids(shown())).toEqual(["a", "b", "x"]);
+    expect(queueCommands()).toEqual([]);
+  });
+
+  test("the TV's queue is asked again after a request that did not go", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue);
+    announce();
+    castNative().sendMessage.mockRejectedValueOnce(new Error("not sent"));
+    await receiverStatus("a", "ps-1", "playing", 10);
+    const asked = () =>
+      sentCommands().filter((sent) => sent.command === "GetQueue").length;
+    const before = asked();
+
+    await output.setUpcoming([queue[2]]);
+    await flush();
+    expect(asked() - before).toBe(1);
+
+    // On its way, it is not asked twice.
+    await output.setUpcoming([queue[1]]);
+    await flush();
+    expect(asked() - before).toBe(1);
+  });
+
+  test("a track moved next stays when another phone edits the TV's queue first", async () => {
+    const output = makeOutput(3);
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      ["a", "b", "c", "d", "e", "f"].map((id) => track(id)),
+      { index: 0 },
+    );
+    await flush();
+    announce();
+    await receiverStatus("a", "ps-1", "playing", 10);
+    await publish(1, 0, ["a", "b", "c"]);
+    await publish(2, 0, ["a", "b", "c", "d"]);
+    session.move(5, 1);
+    await flush();
+    // The TV gives d back first: it never held f.
+    expect(queueCommands().at(-1)?.command).toBe("QueueRemove");
+    // Another phone removed b before that edit came.
+    refuse(3, "stale");
+    await publish(3, 0, ["a", "c", "d"]);
+
+    expect(ids(session.getSnapshot().entries)).toEqual([
+      "a",
+      "f",
+      "c",
+      "d",
+      "e",
+    ]);
+  });
+
   // The TV holds a window of a long queue: the rest stays the session's.
   test("following the TV keeps what the TV does not hold", async () => {
     const output = makeOutput(3);

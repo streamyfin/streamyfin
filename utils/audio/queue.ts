@@ -213,6 +213,63 @@ export const clearUpcoming = <T>(queue: AudioQueue<T>): AudioQueue<T> => {
 };
 
 /**
+ * Takes `entries`, `index` being the one playing, from a player that holds a
+ * window of the queue, in place of the `held` ones. What it never held stays
+ * where it was, after the same entry inside the window, or around it.
+ */
+export const replaceHeld = <T>(
+  queue: AudioQueue<T>,
+  held: string[],
+  entries: QueueEntry<T>[],
+  index: number,
+): AudioQueue<T> => {
+  const playing = entries[index];
+  const kept = new Set(entries.map((entry) => entry.key));
+  const window = new Set([...held, ...kept]);
+  const inWindow = (entry: QueueEntry<T>) => window.has(entry.key);
+  const first = Math.max(queue.entries.findIndex(inWindow), 0);
+  const end = queue.entries.findLastIndex(inWindow) + 1;
+  const inside = [...entries];
+  let after: string | null = null;
+  for (const entry of queue.entries.slice(first, end)) {
+    if (!window.has(entry.key)) {
+      const place = inside.findIndex((other) => other.key === after) + 1;
+      inside.splice(place, 0, entry);
+    } else if (!kept.has(entry.key)) {
+      continue;
+    }
+    after = entry.key;
+  }
+  const next = [
+    ...queue.entries.slice(0, first),
+    ...inside,
+    ...queue.entries.slice(end),
+  ];
+
+  // The original order keeps what is left of it. As with an edit made here,
+  // what was added next follows the entry playing, the rest goes at the end.
+  const known = new Set(queue.original.map((entry) => entry.key));
+  const isKnown = (entry: QueueEntry<T>) => known.has(entry.key);
+  const upcoming = entries.slice(index + 1);
+  const run = upcoming.findIndex(isKnown);
+  const addedNext = run < 0 ? upcoming : upcoming.slice(0, run);
+  const addedLast = entries.filter(
+    (entry) => !isKnown(entry) && !addedNext.includes(entry),
+  );
+  const original = queue.original
+    .filter((entry) => !window.has(entry.key) || kept.has(entry.key))
+    .flatMap((entry) =>
+      entry.key === playing.key ? [entry, ...addedNext] : [entry],
+    );
+  return withEntries(
+    queue,
+    next,
+    [...original, ...addedLast],
+    next.indexOf(playing),
+  );
+};
+
+/**
  * Shuffled: the current entry first, every other entry after it in a random
  * order. Back: the original order, on the entry that was current.
  */
