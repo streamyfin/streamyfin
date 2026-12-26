@@ -147,11 +147,7 @@ export const SeasonPicker: React.FC<Props> = ({
                     />
                   )
                 ) : chosen ? (
-                  <Ionicons
-                    name='checkmark'
-                    size={15}
-                    color={Colors.foreground}
-                  />
+                  <Ionicons name='checkmark' size={15} color={Colors.white} />
                 ) : null}
               </View>
               <View style={{ flex: 1 }}>

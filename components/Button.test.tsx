@@ -28,6 +28,24 @@ describe("Button", () => {
     });
     expect(row.children).toHaveLength(3);
   });
+
+  // The foreground is an off-white that falls under 4.5:1 on the red fill.
+  test.each([
+    ["purple", "solid", Colors.white],
+    ["red", "solid", Colors.white],
+    ["black", "solid", Colors.foreground],
+    ["white", "solid", Colors.black],
+    ["purple", "border", Colors.foreground],
+  ] as const)("a %s %s button's label", async (color, variant, expected) => {
+    await render(
+      <Button color={color} variant={variant}>
+        Connect
+      </Button>,
+    );
+    expect(
+      StyleSheet.flatten(screen.getByText("Connect").props.style).color,
+    ).toBe(expected);
+  });
 });
 
 describe("Button on TV", () => {

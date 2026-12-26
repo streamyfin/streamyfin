@@ -111,7 +111,7 @@ export default function AudiobookListenNowScreen() {
   if (sections.length === 0) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-foreground-disabled text-center'>
+        <Text className='text-foreground-muted text-center'>
           {isError
             ? t("audiobooks.failed_to_load_library")
             : isOffline

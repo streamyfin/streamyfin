@@ -142,9 +142,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
         <Text className='font-bold text-2xl mb-2'>
           {t("music.track_options.add_to_playlist")}
         </Text>
-        <Text className='text-foreground-disabled mb-4'>
-          {trackToAdd?.Name}
-        </Text>
+        <Text className='text-foreground-muted mb-4'>{trackToAdd?.Name}</Text>
 
         {showSearch && (
           <Input
@@ -162,7 +160,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
           className='flex-row items-center bg-primary-subtle rounded-xl px-4 py-3.5 mb-4'
         >
           <View className='w-12 h-12 rounded-lg bg-primary items-center justify-center mr-3'>
-            <Ionicons name='add' size={28} color={Colors.foreground} />
+            <Ionicons name='add' size={28} color={Colors.white} />
           </View>
           <Text className='text-accent font-semibold text-base'>
             {t("music.playlists.create_new")}
@@ -175,7 +173,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
           </View>
         ) : filteredPlaylists.length === 0 ? (
           <View className='py-8 items-center'>
-            <Text className='text-foreground-disabled'>
+            <Text className='text-foreground-muted'>
               {search ? t("search.no_results") : t("music.no_playlists")}
             </Text>
           </View>
@@ -227,7 +225,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
                       >
                         {playlist.Name}
                       </Text>
-                      <Text className='text-foreground-disabled text-sm'>
+                      <Text className='text-foreground-muted text-sm'>
                         {playlist.ChildCount} {t("music.tabs.tracks")}
                       </Text>
                     </View>

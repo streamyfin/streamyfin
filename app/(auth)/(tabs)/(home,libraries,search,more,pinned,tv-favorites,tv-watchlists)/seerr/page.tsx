@@ -448,10 +448,10 @@ const MobilePage: React.FC = () => {
                         color='purple'
                         className='flex-1'
                         onPress={request}
-                        iconLeft={<SeerrRequestIcon />}
+                        iconLeft={<SeerrRequestIcon color={Colors.white} />}
                       >
                         {/* Play's size, beside it. */}
-                        <Text className='text-sm'>
+                        <Text className='text-white text-sm'>
                           {requestMore
                             ? t("seerr.request_more")
                             : t("seerr.request_button")}

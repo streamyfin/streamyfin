@@ -578,7 +578,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
             series.length === 0 && (
               <Text
                 style={{
-                  color: Colors.foregroundDisabled,
+                  color: Colors.foregroundMuted,
                   fontSize: typography.callout,
                   marginLeft: SCALE_PADDING,
                 }}

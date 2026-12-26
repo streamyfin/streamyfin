@@ -205,7 +205,7 @@ export const DraggableQueueList: React.FC<Props> = ({
                 {!!item.subtitle && (
                   <Text
                     numberOfLines={1}
-                    className='text-foreground-disabled text-sm'
+                    className='text-foreground-muted text-sm'
                   >
                     {item.subtitle}
                   </Text>

@@ -71,9 +71,7 @@ export const UnplayedCountBadge: React.FC<{ item: BaseItemDto }> = React.memo(
 
     return (
       <View style={[mobileBadgeBase, { minWidth: 20, paddingHorizontal: 5 }]}>
-        <Text
-          style={{ fontSize: 12, fontWeight: "700", color: Colors.foreground }}
-        >
+        <Text style={{ fontSize: 12, fontWeight: "700", color: Colors.white }}>
           {label}
         </Text>
       </View>
@@ -114,7 +112,7 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
       {/* Fully watched Series/BoxSet → small purple checkmark */}
       {isAggregate && isPlayed && (
         <View style={[mobileBadgeBase, { width: 20 }]}>
-          <Ionicons name='checkmark' size={13} color={Colors.foreground} />
+          <Ionicons name='checkmark' size={13} color={Colors.white} />
         </View>
       )}
 

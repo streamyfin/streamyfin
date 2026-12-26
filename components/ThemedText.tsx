@@ -1,4 +1,4 @@
-import { StyleSheet, Text, type TextProps } from "react-native";
+import { Platform, StyleSheet, Text, type TextProps } from "react-native";
 import { Colors } from "@/constants/Colors";
 
 export type ThemedTextProps = TextProps & {
@@ -48,6 +48,7 @@ const styles = StyleSheet.create({
   link: {
     lineHeight: 30,
     fontSize: 16,
-    color: Colors.info,
+    // No purple accent on TV: docs/conventions/tv.md.
+    color: Platform.isTV ? Colors.foreground : Colors.accent,
   },
 });

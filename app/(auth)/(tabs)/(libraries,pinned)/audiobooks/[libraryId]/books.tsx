@@ -122,7 +122,7 @@ export default function AudiobookBooksScreen() {
             value={search}
             onChangeText={setSearch}
             placeholder={t("audiobooks.search_placeholder")}
-            placeholderTextColor={Colors.foregroundDisabled}
+            placeholderTextColor={Colors.foregroundMuted}
             autoCorrect={false}
             clearButtonMode='while-editing'
             returnKeyType='search'
@@ -169,7 +169,7 @@ export default function AudiobookBooksScreen() {
           )
         }
         ListEmptyComponent={
-          <Text className='text-foreground-disabled text-center mt-10'>
+          <Text className='text-foreground-muted text-center mt-10'>
             {books.length === 0
               ? isError
                 ? t("audiobooks.failed_to_load_library")

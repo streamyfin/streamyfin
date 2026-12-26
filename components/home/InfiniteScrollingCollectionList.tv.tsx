@@ -298,7 +298,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
       {isLoading === false && allItems.length === 0 && (
         <Text
           style={{
-            color: Colors.foregroundDisabled,
+            color: Colors.foregroundMuted,
             fontSize: typography.callout,
             marginLeft: sizes.padding.horizontal,
           }}

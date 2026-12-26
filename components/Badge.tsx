@@ -104,7 +104,7 @@ export const Badge: React.FC<Props> = ({
       <Text
         style={{
           fontSize: 12,
-          color: Colors.foreground,
+          color: variant === "purple" ? Colors.white : Colors.foreground,
         }}
       >
         {text}

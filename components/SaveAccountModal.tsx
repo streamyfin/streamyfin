@@ -238,7 +238,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
                         <Ionicons
                           name='checkmark'
                           size={14}
-                          color={Colors.foreground}
+                          color={Colors.white}
                         />
                       )}
                     </View>

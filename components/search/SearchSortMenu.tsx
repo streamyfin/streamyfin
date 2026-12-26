@@ -197,11 +197,7 @@ const AndroidSearchSortMenu = <T extends string>({
               <View className='bg-surface-raised rounded-full px-2 py-1'>
                 <RNText className='p-1'>
                   {" "}
-                  <Ionicons
-                    name='filter'
-                    size={14}
-                    color={Colors.foreground}
-                  />{" "}
+                  <Ionicons name='filter' size={14} color={Colors.white} />{" "}
                 </RNText>
               </View>
             </Pressable>

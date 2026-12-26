@@ -85,7 +85,7 @@ export const TVStudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
         <Text
           style={{
             fontSize: typography.body,
-            color: Colors.foregroundDisabled,
+            color: Colors.foregroundMuted,
             textAlign: "center",
           }}
         >

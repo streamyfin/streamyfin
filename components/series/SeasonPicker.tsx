@@ -231,7 +231,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
         return (
           <Text
             numberOfLines={3}
-            className='text-xs text-foreground-disabled mt-2'
+            className='text-xs text-foreground-muted mt-2'
           >
             {overview}
           </Text>
@@ -322,7 +322,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
         )}
         {episodeRow !== "loading" && (episodes?.length || 0) === 0 ? (
           <View className='flex flex-col'>
-            <Text className='text-foreground-disabled'>
+            <Text className='text-foreground-muted'>
               {episodeRow === "failed"
                 ? t("item_card.episodes_load_failed")
                 : t("item_card.no_episodes_for_this_season")}

@@ -412,9 +412,9 @@ export const TrackOptionsSheet: React.FC<Props> = ({
                 <Ionicons
                   name='cloud-done-outline'
                   size={22}
-                  color={Colors.foregroundDisabled}
+                  color={Colors.foregroundMuted}
                 />
-                <Text className='text-foreground-disabled ml-4 text-base'>
+                <Text className='text-foreground-muted ml-4 text-base'>
                   {t("music.track_options.cached")}
                 </Text>
               </View>

@@ -168,7 +168,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
         return (
           <Text
             numberOfLines={7}
-            className='text-xs text-foreground-disabled mt-1'
+            className='text-xs text-foreground-muted mt-1'
           >
             {overview}
           </Text>

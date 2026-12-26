@@ -73,7 +73,7 @@ export const Libraries: React.FC = () => {
   if (!libraries)
     return (
       <View className='h-full w-full flex justify-center items-center'>
-        <Text className='text-lg text-foreground-disabled'>
+        <Text className='text-lg text-foreground-muted'>
           {t("library.no_libraries_found")}
         </Text>
       </View>

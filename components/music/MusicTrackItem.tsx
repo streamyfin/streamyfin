@@ -200,7 +200,7 @@ export const MusicTrackItem: React.FC<Props> = ({
         </View>
         <Text
           numberOfLines={1}
-          className='text-foreground-disabled text-xs mt-0.5'
+          className='text-foreground-muted text-xs mt-0.5'
         >
           {track.Artists?.join(", ") || track.AlbumArtist}
         </Text>
@@ -224,7 +224,7 @@ export const MusicTrackItem: React.FC<Props> = ({
       )}
 
       {/* Duration */}
-      <Text className='text-foreground-disabled text-xs'>{duration}</Text>
+      <Text className='text-foreground-muted text-xs'>{duration}</Text>
 
       {/* Options button */}
       {onOptionsPress && (

@@ -118,7 +118,7 @@ export const CreatePlaylistModal: React.FC<Props> = ({
         </Text>
         <BottomSheetTextInput
           placeholder={t("music.playlists.enter_name")}
-          placeholderTextColor={Colors.foregroundDisabled}
+          placeholderTextColor={Colors.foregroundMuted}
           value={name}
           onChangeText={setName}
           autoFocus
@@ -141,10 +141,10 @@ export const CreatePlaylistModal: React.FC<Props> = ({
           className={`py-4 rounded-xl ${isValid ? "bg-primary" : "bg-surface-high"}`}
         >
           {createPlaylist.isPending ? (
-            <ActivityIndicator color={Colors.foreground} />
+            <ActivityIndicator color={Colors.white} />
           ) : (
             <Text
-              className={`text-center font-semibold ${isValid ? "text-foreground" : "text-foreground-disabled"}`}
+              className={`text-center font-semibold ${isValid ? "text-white" : "text-foreground-disabled"}`}
             >
               {t("music.playlists.create")}
             </Text>

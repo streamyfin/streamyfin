@@ -108,7 +108,11 @@ export const CardArtwork: React.FC<Props> = ({
             backgroundColor: card.live ? Colors.danger : Colors.primary,
           }}
         >
-          <Text style={{ fontSize: 11, fontWeight: "700" }}>{badgeLabel}</Text>
+          <Text
+            style={{ fontSize: 11, fontWeight: "700", color: Colors.white }}
+          >
+            {badgeLabel}
+          </Text>
         </View>
       ) : (
         card.unwatched && (

@@ -276,7 +276,7 @@ export const SeerrSettings = () => {
                 className='mt-4'
                 title={t("home.settings.plugins.seerr.auto_login_title")}
                 description={
-                  <Text className='text-xs text-foreground-disabled'>
+                  <Text className='text-xs text-foreground-muted'>
                     {t("home.settings.plugins.seerr.auto_login_description")}
                   </Text>
                 }

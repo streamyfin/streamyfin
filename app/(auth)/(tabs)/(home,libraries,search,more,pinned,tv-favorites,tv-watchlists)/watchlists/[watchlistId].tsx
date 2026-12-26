@@ -228,7 +228,7 @@ export default function WatchlistDetailScreen() {
               </Text>
             </View>
             {!isOwner && (
-              <Text className='text-foreground-disabled text-sm'>
+              <Text className='text-foreground-muted text-sm'>
                 {t("watchlists.by_owner")}
               </Text>
             )}
@@ -250,7 +250,7 @@ export default function WatchlistDetailScreen() {
           {t("watchlists.empty_watchlist")}
         </Text>
         {isOwner && (
-          <Text className='text-foreground-disabled text-center mt-2 text-sm'>
+          <Text className='text-foreground-muted text-center mt-2 text-sm'>
             {t("watchlists.empty_watchlist_hint")}
           </Text>
         )}
@@ -359,7 +359,7 @@ export default function WatchlistDetailScreen() {
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: Colors.foregroundDisabled,
+                  color: Colors.foregroundMuted,
                 }}
               >
                 {t("watchlists.by_owner")}

@@ -109,7 +109,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
       onPress={() => handleDeleteAccount(account)}
       className='bg-danger-dark justify-center items-center px-5'
     >
-      <Ionicons name='trash' size={20} color={Colors.foreground} />
+      <Ionicons name='trash' size={20} color={Colors.white} />
     </TouchableOpacity>
   );
 
@@ -177,7 +177,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
                     <Text className='text-foreground font-medium'>
                       {account.username}
                     </Text>
-                    <Text className='text-foreground-disabled text-sm'>
+                    <Text className='text-foreground-muted text-sm'>
                       {account.securityType === "none"
                         ? t("save_account.no_protection")
                         : account.securityType === "pin"
@@ -198,7 +198,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
           </View>
 
           {/* Hint */}
-          <Text className='text-xs text-foreground-disabled mb-4 ml-1'>
+          <Text className='text-xs text-foreground-muted mb-4 ml-1'>
             {t("server.swipe_to_remove")}
           </Text>
 
@@ -211,8 +211,8 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
             color='purple'
           >
             <View className='flex-row items-center justify-center'>
-              <Ionicons name='add' size={20} color={Colors.foreground} />
-              <Text className='text-foreground font-semibold ml-2'>
+              <Ionicons name='add' size={20} color={Colors.white} />
+              <Text className='text-white font-semibold ml-2'>
                 {t("server.add_account")}
               </Text>
             </View>

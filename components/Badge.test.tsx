@@ -1,0 +1,23 @@
+import { render, screen } from "@testing-library/react-native";
+import { Platform, StyleSheet } from "react-native";
+import { Colors } from "@/constants/Colors";
+import { Badge } from "./Badge";
+
+describe("Badge on Android", () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, "OS", "android");
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ["purple", Colors.white],
+    ["gray", Colors.foreground],
+  ] as const)("the text of a %s badge", async (variant, expected) => {
+    await render(<Badge text='4K' variant={variant} />);
+    expect(StyleSheet.flatten(screen.getByText("4K").props.style).color).toBe(
+      expected,
+    );
+  });
+});

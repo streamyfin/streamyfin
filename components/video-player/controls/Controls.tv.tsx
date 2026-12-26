@@ -1747,7 +1747,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   liveBadgeText: {
-    color: Colors.foreground,
+    color: Colors.white,
     fontWeight: "bold",
   },
   controlButtonsRow: {

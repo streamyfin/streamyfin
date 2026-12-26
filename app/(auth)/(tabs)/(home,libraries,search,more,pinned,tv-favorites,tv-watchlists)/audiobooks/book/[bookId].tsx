@@ -124,7 +124,7 @@ export default function AudiobookScreen() {
         {isLoading ? (
           <Loader />
         ) : (
-          <Text className='text-foreground-disabled text-center'>
+          <Text className='text-foreground-muted text-center'>
             {isOffline
               ? t("audiobooks.not_downloaded")
               : t("audiobooks.book_not_found")}
@@ -191,7 +191,7 @@ export default function AudiobookScreen() {
             {t("audiobooks.read_by", { names: book.narrators.join(", ") })}
           </Text>
         )}
-        <Text className='text-foreground-disabled text-xs mt-1.5'>{meta}</Text>
+        <Text className='text-foreground-muted text-xs mt-1.5'>{meta}</Text>
       </View>
 
       {(started || finished) && (
@@ -224,17 +224,15 @@ export default function AudiobookScreen() {
           accessibilityRole='button'
         >
           {isCurrent && player.isLoading ? (
-            <ActivityIndicator color={Colors.foreground} />
+            <ActivityIndicator color={Colors.white} />
           ) : (
             <>
               <Ionicons
                 name={isPlayingThis ? "pause" : "play"}
                 size={20}
-                color={Colors.foreground}
+                color={Colors.white}
               />
-              <Text className='text-foreground font-semibold ml-2'>
-                {playLabel}
-              </Text>
+              <Text className='text-white font-semibold ml-2'>{playLabel}</Text>
             </>
           )}
         </TouchableOpacity>
@@ -373,7 +371,7 @@ export default function AudiobookScreen() {
                   color={Colors.accent}
                 />
               ) : (
-                <Text className='text-foreground-disabled text-sm'>
+                <Text className='text-foreground-muted text-sm'>
                   {index + 1}
                 </Text>
               )}
@@ -389,11 +387,11 @@ export default function AudiobookScreen() {
               >
                 {chapterName(chapter, index)}
               </Text>
-              <Text className='text-foreground-disabled text-xs mt-0.5'>
+              <Text className='text-foreground-muted text-xs mt-0.5'>
                 {formatClock(chapter.start)}
               </Text>
             </View>
-            <Text className='text-foreground-disabled text-xs ml-2'>
+            <Text className='text-foreground-muted text-xs ml-2'>
               {formatBookLength(chapter.end - chapter.start, t)}
             </Text>
           </TouchableOpacity>

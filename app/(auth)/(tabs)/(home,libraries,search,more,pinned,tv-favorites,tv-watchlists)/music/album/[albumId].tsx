@@ -163,7 +163,7 @@ export default function AlbumDetailScreen() {
   if (!album) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-foreground-disabled'>
+        <Text className='text-foreground-muted'>
           {t("music.album_not_found")}
         </Text>
       </View>

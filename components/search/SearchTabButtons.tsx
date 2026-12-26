@@ -66,14 +66,14 @@ export const SearchTabButtons: React.FC<SearchTabButtonsProps> = ({
       <TouchableOpacity onPress={() => setSearchType("Library")}>
         <Tag
           text={t("search.library")}
-          textClass='p-1'
+          textClass={searchType === "Library" ? "p-1 text-white" : "p-1"}
           className={searchType === "Library" ? "bg-primary" : undefined}
         />
       </TouchableOpacity>
       <TouchableOpacity onPress={() => setSearchType("Discover")}>
         <Tag
           text={t("search.discover")}
-          textClass='p-1'
+          textClass={searchType === "Discover" ? "p-1 text-white" : "p-1"}
           className={searchType === "Discover" ? "bg-primary" : undefined}
         />
       </TouchableOpacity>

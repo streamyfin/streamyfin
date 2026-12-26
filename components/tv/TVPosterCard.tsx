@@ -443,7 +443,7 @@ const TVPosterCardContentComponent: React.FC<
     >
       <Text
         style={{
-          color: Colors.foreground,
+          color: Colors.white,
           fontSize: resolvedCalloutFontSize,
           fontWeight: "700",
         }}

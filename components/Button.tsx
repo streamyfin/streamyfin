@@ -71,6 +71,15 @@ const getColorClasses = (
   }
 };
 
+// On a color fill the text is white: `foreground` falls under 4.5:1 on red.
+const SOLID_TEXT_CLASSES = {
+  purple: "text-white",
+  red: "text-white",
+  black: "text-foreground",
+  transparent: "text-foreground",
+  white: "text-black",
+} as const;
+
 // Each side on its own, as NativeWind writes them: they win over borderColor.
 const FOCUSED_BORDER = {
   borderTopColor: Colors.white,
@@ -126,7 +135,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   const lightHapticFeedback = useHaptic("light");
 
   const textColorClass =
-    color === "white" && variant === "solid" ? "text-black" : "text-foreground";
+    variant === "solid" ? SOLID_TEXT_CLASSES[color] : "text-foreground";
 
   return Platform.isTV ? (
     <Pressable

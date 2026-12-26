@@ -85,6 +85,8 @@ export const FilterButton = <T,>({
     );
   };
 
+  const active = values.length > 0;
+
   return (
     <TouchableOpacity onPress={openSheet}>
       <View
@@ -101,7 +103,7 @@ export const FilterButton = <T,>({
       >
         <Text
           className={`
-            text-foreground text-xs font-semibold`}
+            ${active ? "text-white" : "text-foreground"} text-xs font-semibold`}
         >
           {title}
         </Text>
@@ -109,14 +111,14 @@ export const FilterButton = <T,>({
           <Ionicons
             name='filter'
             size={14}
-            color={Colors.foreground}
+            color={active ? Colors.white : Colors.foreground}
             style={{ opacity: 0.5 }}
           />
         ) : (
           <FontAwesome
             name='sort'
             size={14}
-            color={Colors.foreground}
+            color={active ? Colors.white : Colors.foreground}
             style={{ opacity: 0.5 }}
           />
         )}

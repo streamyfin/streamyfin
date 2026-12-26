@@ -154,7 +154,7 @@ export function CustomHeaderSheet({
             onAddPreset={() => setShowPresets(true)}
           />
 
-          <Text className='text-xs text-foreground-disabled'>
+          <Text className='text-xs text-foreground-muted'>
             {t("custom_headers.security_note")}
           </Text>
 

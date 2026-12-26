@@ -79,7 +79,7 @@ export function Input(props: InputProps) {
         <TextInput
           ref={inputRef}
           allowFontScaling={false}
-          placeholderTextColor={Colors.foregroundDisabled}
+          placeholderTextColor={Colors.foregroundMuted}
           style={[
             {
               flex: 1,

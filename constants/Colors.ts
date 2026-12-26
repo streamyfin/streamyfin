@@ -8,20 +8,20 @@ import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
  */
 export const Colors = {
   /**
-   * Brand color for fills: primary buttons, selection, progress. Purple says
-   * something, a state or a thing to press.
+   * Brand color for fills: primary buttons, selection, progress. Never text.
+   * Purple says something, a state or a thing to press.
    */
   primary: "#9334E9",
-  /** Borders on a primary fill. */
+  /** Borders on a primary fill, and that fill while pressed. */
   primaryDark: "#7e22ce",
-  /** Lighter brand color for text, icons, spinners and switches on a dark surface. */
+  /** Lighter brand color for text, links, icons and spinners on a dark surface. */
   accent: "#c084fc",
 
-  /** Text and icons. */
-  foreground: "#FFFFFF",
-  /** Secondary text, section headers, inactive icons. */
-  foregroundMuted: "#a3a3a3",
-  /** Disabled and placeholder text, chevrons, controls that are off, empty state icons. */
+  /** Text and icons on a dark surface. */
+  foreground: "#ECEDEE",
+  /** Secondary text, section headers, placeholders, inactive icons. */
+  foregroundMuted: "#9CA3AF",
+  /** Labels of disabled controls, chevrons, controls that are off, empty state icons. */
   foregroundDisabled: "#737373",
 
   /** Sheets, cards and panels. */
@@ -33,7 +33,7 @@ export const Colors = {
   /** Separators and outlines. */
   outline: "#404040",
 
-  /** White fills such as focused TV buttons, their borders and glows. */
+  /** Text and icons on a primary or danger fill. White fills, their borders and glows. */
   white: "#FFFFFF",
   /** Page background, text on white, shadows. */
   black: "#000000",
@@ -52,7 +52,7 @@ export const Colors = {
   warning: "#f59e0b",
   /** Warning text and icons, ratings, borders on a warning fill. */
   warningLight: "#fbbf24",
-  /** Links, informational badges, processing states. */
+  /** Informational badges, processing states. */
   info: "#3b82f6",
   /** Info text on a dark surface, borders on an info fill. */
   infoLight: "#60a5fa",

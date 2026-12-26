@@ -3,6 +3,8 @@ import SwiftUI
 import WidgetKit
 
 private let brandTint = Color(red: 147 / 255, green: 52 / 255, blue: 233 / 255)  // #9334E9, Colors.primary
+// Text and icons: brandTint is too dark to read on the dark backgrounds.
+private let brandForeground = Color(red: 192 / 255, green: 132 / 255, blue: 252 / 255)  // #C084FC, Colors.accent
 
 /// Live Activity for the active download.
 ///
@@ -45,12 +47,12 @@ struct DownloadActivityWidget: Widget {
         }
       } compactLeading: {
         Image(systemName: leadingSymbol(for: context))
-          .foregroundStyle(isProgressStale(context) ? Color.secondary : brandTint)
+          .foregroundStyle(isProgressStale(context) ? Color.secondary : brandForeground)
       } compactTrailing: {
         CompactTrailing(context: context)
       } minimal: {
         Image(systemName: leadingSymbol(for: context))
-          .foregroundStyle(isProgressStale(context) ? Color.secondary : brandTint)
+          .foregroundStyle(isProgressStale(context) ? Color.secondary : brandForeground)
       }
       .keylineTint(brandTint)
     }
@@ -148,7 +150,7 @@ private struct PercentLabel: View {
           .font(.caption.weight(.semibold))
           .monospacedDigit()
           .contentTransition(.numericText())
-          .foregroundStyle(isProgressStale(context) ? Color.secondary : brandTint)
+          .foregroundStyle(isProgressStale(context) ? Color.secondary : brandForeground)
       }
     }
   }
@@ -181,7 +183,7 @@ private struct CompactTrailing: View {
     Text(percentText(for: context))
       .monospacedDigit()
       .contentTransition(.numericText())
-      .foregroundStyle(isProgressStale(context) ? Color.secondary : brandTint)
+      .foregroundStyle(isProgressStale(context) ? Color.secondary : brandForeground)
   }
 }
 
@@ -200,7 +202,7 @@ private struct PosterView: View {
           Color.white.opacity(0.12)
           Image(systemName: "arrow.down.circle.fill")
             .font(.system(size: size * 0.4))
-            .foregroundStyle(brandTint)
+            .foregroundStyle(brandForeground)
         }
       }
     }

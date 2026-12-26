@@ -612,16 +612,15 @@ export const Login: React.FC = () => {
           <View className='flex flex-col flex-1 items-center justify-center w-full'>
             <View className='flex flex-col gap-y-2 px-4 w-full -mt-36'>
               <Image
-                style={{
-                  width: 100,
-                  height: 100,
-                  marginLeft: -23,
-                  marginBottom: -20,
-                }}
-                source={require("@/assets/images/icon-ios-plain.png")}
+                accessible
+                accessibilityRole='image'
+                accessibilityLabel='Streamyfin'
+                style={{ height: 48, aspectRatio: 4.5, marginBottom: 8 }}
+                contentFit='contain'
+                contentPosition='left'
+                source={require("@/assets/images/streamyfin-horizontal--color-on-dark.svg")}
               />
-              <Text className='text-3xl font-bold'>Streamyfin</Text>
-              <Text className='text-foreground-disabled'>
+              <Text className='text-foreground-muted'>
                 {t("server.enter_url_to_jellyfin_server")}
               </Text>
               <Input

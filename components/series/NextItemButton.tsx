@@ -63,9 +63,9 @@ export const NextItemButton: React.FC<Props> = ({
       {...props}
     >
       {type === "next" ? (
-        <Ionicons name='chevron-forward' size={24} color={Colors.foreground} />
+        <Ionicons name='chevron-forward' size={24} color={Colors.white} />
       ) : (
-        <Ionicons name='chevron-back' size={24} color={Colors.foreground} />
+        <Ionicons name='chevron-back' size={24} color={Colors.white} />
       )}
     </Button>
   );

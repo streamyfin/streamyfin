@@ -41,7 +41,7 @@ export const StorageUsage = () => {
         <View className='flex flex-row items-center justify-between'>
           <Text className=''>{t("home.settings.storage.storage_title")}</Text>
           {size && (
-            <Text className='text-foreground-disabled'>
+            <Text className='text-foreground-muted'>
               {t("home.settings.storage.size_used", {
                 used: Number(size.total - size.remaining).bytesToReadable(),
                 total: size.total?.bytesToReadable(),

@@ -124,7 +124,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({
   const downloadBadge = allDownloaded ? (
     <Ionicons name='checkmark-circle' size={18} color={Colors.success} />
   ) : hasDownloads ? (
-    <Text className='text-foreground-disabled text-xs'>
+    <Text className='text-foreground-muted text-xs'>
       {downloadStatus.downloaded}/{downloadStatus.total}
     </Text>
   ) : null;

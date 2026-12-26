@@ -40,11 +40,11 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
           className='flex flex-row items-center bg-primary px-6 py-3 rounded-full mr-3'
         >
           {isStarting ? (
-            <ActivityIndicator size={20} color={Colors.foreground} />
+            <ActivityIndicator size={20} color={Colors.white} />
           ) : (
-            <Ionicons name='play' size={20} color={Colors.foreground} />
+            <Ionicons name='play' size={20} color={Colors.white} />
           )}
-          <Text className='text-foreground font-medium ml-2'>
+          <Text className='text-white font-medium ml-2'>
             {t("library.play_all")}
           </Text>
         </TouchableOpacity>
@@ -71,9 +71,7 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
         </View>
       )}
       {subtitle ? (
-        <Text className='text-foreground-disabled text-sm mt-3'>
-          {subtitle}
-        </Text>
+        <Text className='text-foreground-muted text-sm mt-3'>{subtitle}</Text>
       ) : null}
     </View>
   );

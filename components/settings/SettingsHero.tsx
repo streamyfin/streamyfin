@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  initialText: { fontSize: 22, fontWeight: "bold" },
+  initialText: { fontSize: 22, fontWeight: "bold", color: Colors.white },
   text: { flex: 1 },
   name: { fontSize: 18, fontWeight: "bold" },
   server: { flexDirection: "row", alignItems: "center", marginTop: 2 },

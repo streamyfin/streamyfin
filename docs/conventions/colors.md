@@ -12,8 +12,9 @@ import { Colors } from "@/constants/Colors";
 ```
 
 `tailwind.config.js` cannot import TypeScript, so it repeats the values. Change a color
-in both files. `constants/Colors.test.ts` fails when they differ. Restart Metro with
-`--clear` after editing `tailwind.config.js`, or the old classes stay in its cache.
+in both files. `constants/Colors.test.ts` fails when they differ. After editing
+`tailwind.config.js`, restart Metro with `--clear` and run `bunx jest --clearCache`, or
+the old classes stay in their caches.
 
 Never build a class name at runtime. Tailwind generates only the classes it can read
 whole in the source, so `bg-${token}` renders nothing, with no error. Choose between
@@ -61,22 +62,22 @@ every purple, so review for the rest.
 | Token | Tailwind | Use it for |
 | --- | --- | --- |
 | `primary` | `bg-primary` | Brand color for fills: primary buttons, selection, progress. Too dark for text and icons |
-| `primaryDark` | `border-primary-dark` | Borders on a primary fill |
-| `accent` | `text-accent` | Lighter brand color for text, icons, spinners and switches on a dark surface |
-| `foreground` | `text-foreground` | Text and icons |
-| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, inactive icons |
-| `foregroundDisabled` | `text-foreground-disabled` | Disabled and placeholder text, chevrons, controls that are off, empty state icons |
+| `primaryDark` | `border-primary-dark` | Borders on a primary fill, and that fill while pressed |
+| `accent` | `text-accent` | Lighter brand color for text, links, icons and spinners on a dark surface. Not on TV, see [tv.md](tv.md) |
+| `foreground` | `text-foreground` | Text and icons on a dark surface |
+| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, placeholders, inactive icons |
+| `foregroundDisabled` | `text-foreground-disabled` | Labels of disabled controls, chevrons, controls that are off, empty state icons. Never text the user has to read |
 | `surface` | `bg-surface` | Sheets, cards and panels |
 | `surfaceRaised` | `bg-surface-raised` | Rows, inputs and anything sitting on a surface |
 | `surfaceHigh` | `bg-surface-high` | A fill on a raised surface: a chip, an avatar, a selected segment |
 | `outline` | `border-outline` | Separators and outlines |
-| `white` | `bg-white` | White fills such as a focused TV button, their borders and glows |
+| `white` | `text-white`, `bg-white` | Text and icons on a `primary` or danger fill. White fills such as a focused TV button, their borders and glows |
 | `black` | `bg-black` | Page background, text on white, shadows |
 | `danger`, `dangerLight` | `text-danger`, `text-danger-light` | Errors and destructive actions |
 | `dangerDark` | `bg-danger-dark` | A danger fill with white text or an icon on it, such as a red button |
 | `success`, `successLight` | `text-success`, `text-success-light` | Success and available states |
 | `warning`, `warningLight` | `bg-warning`, `text-warning-light` | Warnings, pending states, ratings |
-| `info`, `infoLight` | `text-info`, `text-info-light` | Links, informational badges, processing states |
+| `info`, `infoLight` | `text-info`, `text-info-light` | Informational badges, processing states |
 | `favorite` | `text-favorite` | The favorite heart |
 
 A `Light` shade is for text and icons on a dark surface, and for the border of a fill in
@@ -92,9 +93,32 @@ Translucent colors have tokens too:
 
 ## White
 
-`foreground` and `white` have the same value and different jobs. Text and icons are
-`foreground`. A fill, a border or a glow is `white`, and the text on a white fill is
-`black`.
+`foreground` is a soft white for text and icons on a dark surface. `white` is pure white:
+a fill, a border or a glow, and the text and icons on a `primary` or danger fill. The text
+on a white fill is `black`.
+
+The shared `Text` starts at `foreground`, so a `Text` or an icon passed to a purple or red
+`Button` sets `white` itself.
+
+## Contrast
+
+Normal text needs a contrast of 4.5 with its background, by the WCAG formula. Disabled
+controls are exempt. `constants/Colors.test.ts` checks these pairs:
+
+| Text | Background |
+| --- | --- |
+| `foreground`, `foregroundMuted`, `accent` | `black`, `surface`, `surfaceRaised` |
+| `white` | `primary`, `dangerDark` |
+| `black` | `white` |
+
+`primary` reaches 3.3 on `surface` and `foregroundDisabled` 3.8, so neither is for text.
+Lowering the opacity of text lowers its contrast too: pick a token instead.
+
+## Native code
+
+The native player, the Cast sheet and the download Live Activity hold their own copies of
+`primary` and `accent`, for the same two jobs. `constants/Colors.test.ts` fails when a
+copy differs.
 
 ## Types
 

@@ -117,7 +117,7 @@ export const TVUpcoming: React.FC<Props> = ({ parentId }) => {
         <Text
           style={{
             fontSize: typography.body,
-            color: Colors.foregroundDisabled,
+            color: Colors.foregroundMuted,
             marginLeft: padding,
           }}
         >

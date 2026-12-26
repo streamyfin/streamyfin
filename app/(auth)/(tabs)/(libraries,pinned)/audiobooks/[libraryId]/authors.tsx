@@ -42,7 +42,7 @@ export default function AudiobookAuthorsScreen() {
         keyExtractor={(entry) => entry.name}
         contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
         ListEmptyComponent={
-          <Text className='text-foreground-disabled text-center mt-10 px-6'>
+          <Text className='text-foreground-muted text-center mt-10 px-6'>
             {isError
               ? t("audiobooks.failed_to_load_library")
               : t("audiobooks.no_authors")}
@@ -66,7 +66,7 @@ export default function AudiobookAuthorsScreen() {
               <Text numberOfLines={1} className='text-foreground text-base'>
                 {entry.name}
               </Text>
-              <Text className='text-foreground-disabled text-xs mt-0.5'>
+              <Text className='text-foreground-muted text-xs mt-0.5'>
                 {t("audiobooks.book_count", { count: entry.books.length })}
               </Text>
             </View>

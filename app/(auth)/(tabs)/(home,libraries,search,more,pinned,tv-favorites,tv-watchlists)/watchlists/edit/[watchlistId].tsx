@@ -145,7 +145,7 @@ export default function EditWatchlistScreen() {
             value={name}
             onChangeText={setName}
             placeholder={t("watchlists.name_placeholder")}
-            placeholderTextColor={Colors.foregroundDisabled}
+            placeholderTextColor={Colors.foregroundMuted}
             className='bg-surface-raised text-foreground px-4 py-3 rounded-lg text-base'
           />
         </View>
@@ -159,7 +159,7 @@ export default function EditWatchlistScreen() {
             value={description}
             onChangeText={setDescription}
             placeholder={t("watchlists.description_placeholder")}
-            placeholderTextColor={Colors.foregroundDisabled}
+            placeholderTextColor={Colors.foregroundMuted}
             className='bg-surface-raised text-foreground px-4 py-3 rounded-lg text-base'
             multiline
             numberOfLines={3}
@@ -196,7 +196,7 @@ export default function EditWatchlistScreen() {
                 <Text
                   className={
                     allowedItemType === type.value
-                      ? "text-foreground font-medium"
+                      ? "text-white font-medium"
                       : "text-white/80"
                   }
                 >
@@ -222,7 +222,7 @@ export default function EditWatchlistScreen() {
                 <Text
                   className={
                     defaultSortOrder === sort.value
-                      ? "text-foreground font-medium"
+                      ? "text-white font-medium"
                       : "text-white/80"
                   }
                 >
@@ -241,15 +241,11 @@ export default function EditWatchlistScreen() {
             className={`py-3 ${!name.trim() ? "opacity-50" : ""}`}
           >
             {updateWatchlist.isPending ? (
-              <ActivityIndicator color={Colors.foreground} />
+              <ActivityIndicator color={Colors.white} />
             ) : (
               <View className='flex-row items-center'>
-                <Ionicons
-                  name='checkmark'
-                  size={20}
-                  color={Colors.foreground}
-                />
-                <Text className='text-foreground font-semibold text-base'>
+                <Ionicons name='checkmark' size={20} color={Colors.white} />
+                <Text className='text-white font-semibold text-base'>
                   {t("watchlists.save_button")}
                 </Text>
               </View>

@@ -34,7 +34,7 @@ export const ResetFiltersButton: React.FC<Props> = ({
       // After the spread so a forwarded onPress can't disable the reset.
       onPress={resetAllFilters}
     >
-      <Ionicons name='close' size={20} color={Colors.foreground} />
+      <Ionicons name='close' size={20} color={Colors.white} />
     </TouchableOpacity>
   );
 };

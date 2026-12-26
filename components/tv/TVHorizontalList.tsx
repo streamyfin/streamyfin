@@ -114,7 +114,7 @@ export function TVHorizontalList<T>({
         )}
         <Text
           style={{
-            color: Colors.foregroundDisabled,
+            color: Colors.foregroundMuted,
             fontSize: typography.callout,
             marginLeft: sizes.padding.scale,
           }}

@@ -155,7 +155,7 @@ const TVPasswordInput: React.FC<{
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={Colors.foregroundDisabled}
+          placeholderTextColor={Colors.foregroundMuted}
           secureTextEntry
           autoCapitalize='none'
           autoCorrect={false}

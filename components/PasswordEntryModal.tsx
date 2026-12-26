@@ -138,7 +138,7 @@ export const PasswordEntryModal: React.FC<PasswordEntryModalProps> = ({
                 setError(null);
               }}
               placeholder={t("login.password_placeholder")}
-              placeholderTextColor={Colors.foregroundDisabled}
+              placeholderTextColor={Colors.foregroundMuted}
               secureTextEntry
               autoFocus
               autoCapitalize='none'
@@ -173,7 +173,7 @@ export const PasswordEntryModal: React.FC<PasswordEntryModalProps> = ({
               disabled={isLoading || !password}
             >
               {isLoading ? (
-                <ActivityIndicator size='small' color={Colors.foreground} />
+                <ActivityIndicator size='small' color={Colors.white} />
               ) : (
                 t("common.login")
               )}

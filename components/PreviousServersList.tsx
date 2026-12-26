@@ -263,7 +263,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
           className='bg-danger-dark justify-center items-center px-5'
           accessibilityLabel={t("server.remove_server")}
         >
-          <Ionicons name='trash' size={20} color={Colors.foreground} />
+          <Ionicons name='trash' size={20} color={Colors.white} />
         </TouchableOpacity>
       </View>
     ),
@@ -328,7 +328,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
           textColor='red'
         />
       </ListGroup>
-      <Text className='text-xs text-foreground-disabled mt-2 ml-4'>
+      <Text className='text-xs text-foreground-muted mt-2 ml-4'>
         {t("server.swipe_for_options")}
       </Text>
 

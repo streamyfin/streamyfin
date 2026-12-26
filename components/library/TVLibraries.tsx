@@ -414,7 +414,7 @@ export const TVLibraries: React.FC = () => {
         <Text
           style={{
             fontSize: typography.body,
-            color: Colors.foregroundDisabled,
+            color: Colors.foregroundMuted,
           }}
         >
           {t("library.no_libraries_found")}

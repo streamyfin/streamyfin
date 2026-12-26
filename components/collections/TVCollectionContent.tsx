@@ -386,7 +386,7 @@ export function TVCollectionContent({
               loader
             ) : (
               <Text
-                className='font-bold text-foreground-disabled'
+                className='font-bold text-foreground-muted'
                 style={{ fontSize: typography.body }}
               >
                 {t("search.no_results")}

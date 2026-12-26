@@ -133,7 +133,9 @@ const NotConfiguredState: React.FC = () => {
         }
         className='px-6'
       >
-        <Text className='font-semibold'>{t("watchlists.go_to_settings")}</Text>
+        <Text className='text-white font-semibold'>
+          {t("watchlists.go_to_settings")}
+        </Text>
       </Button>
     </View>
   );
@@ -179,7 +181,11 @@ const LoadFailedState: React.FC<{
         {isTV && retrying ? (
           <Loader />
         ) : (
-          <Text className='font-semibold'>{t("home.retry")}</Text>
+          <Text
+            className={`font-semibold ${isTV ? "text-foreground" : "text-white"}`}
+          >
+            {t("home.retry")}
+          </Text>
         )}
       </Button>
     </View>

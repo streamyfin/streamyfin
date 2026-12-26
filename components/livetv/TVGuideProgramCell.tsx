@@ -142,7 +142,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   liveBadgeText: {
-    color: Colors.foreground,
+    color: Colors.white,
     fontWeight: "bold",
   },
   programName: {

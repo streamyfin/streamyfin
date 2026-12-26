@@ -16,7 +16,7 @@ export const MusicLoadError: React.FC<Props> = ({ onRetry }) => {
 
   return (
     <View className='flex-1 justify-center items-center bg-black px-6'>
-      <Text className='text-foreground-disabled text-center mb-4'>
+      <Text className='text-foreground-muted text-center mb-4'>
         {t("common.something_went_wrong")}
       </Text>
       <TouchableOpacity
@@ -24,7 +24,7 @@ export const MusicLoadError: React.FC<Props> = ({ onRetry }) => {
         accessibilityRole='button'
         className='bg-primary px-6 py-3 rounded-full'
       >
-        <Text className='text-foreground font-semibold'>{t("home.retry")}</Text>
+        <Text className='text-white font-semibold'>{t("home.retry")}</Text>
       </TouchableOpacity>
     </View>
   );

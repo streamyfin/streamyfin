@@ -127,7 +127,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
             {library.Name}
           </Text>
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs text-foreground-disabled text-start ml-auto'>
+            <Text className='font-bold text-xs text-foreground-muted text-start ml-auto'>
               {itemsCount} {itemTypeName}
             </Text>
           )}
@@ -200,7 +200,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
             {library.Name}
           </Text>
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs text-foreground-disabled text-start px-4'>
+            <Text className='font-bold text-xs text-foreground-muted text-start px-4'>
               {itemsCount} {itemTypeName}
             </Text>
           )}

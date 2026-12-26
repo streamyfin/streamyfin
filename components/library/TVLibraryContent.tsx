@@ -772,7 +772,7 @@ export function TVLibraryContent({
               <Text
                 style={{
                   fontSize: typography.body,
-                  color: Colors.foregroundDisabled,
+                  color: Colors.foregroundMuted,
                 }}
               >
                 {t("library.no_results")}
@@ -812,9 +812,7 @@ export function TVLibraryNotFound() {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
   return (
-    <Text
-      style={{ fontSize: typography.body, color: Colors.foregroundDisabled }}
-    >
+    <Text style={{ fontSize: typography.body, color: Colors.foregroundMuted }}>
       {t("not_found.title")}
     </Text>
   );

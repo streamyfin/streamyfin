@@ -82,7 +82,7 @@ export function CustomHeaderSelector({
         </Text>
       ) : null}
       {description ? (
-        <Text className='text-xs text-foreground-disabled mb-3'>
+        <Text className='text-xs text-foreground-muted mb-3'>
           {description}
         </Text>
       ) : null}
@@ -113,7 +113,7 @@ export function CustomHeaderSelector({
 
       {config.source === "jellyfin" ? (
         <View className='bg-surface rounded-xl p-3'>
-          <Text className='text-xs text-foreground-disabled mb-2'>
+          <Text className='text-xs text-foreground-muted mb-2'>
             {t("custom_headers.using_jellyfin_headers")}
           </Text>
           {jellyfinHeaderNames.length === 0 ? (
@@ -145,7 +145,7 @@ export function CustomHeaderSelector({
 
       {config.source === "none" ? (
         <View className='bg-surface rounded-xl p-3'>
-          <Text className='text-xs text-foreground-disabled'>
+          <Text className='text-xs text-foreground-muted'>
             {t("custom_headers.integration_none")}
           </Text>
         </View>
@@ -186,7 +186,7 @@ function SourceButton({
         size={16}
         color={
           selected
-            ? Colors.foreground
+            ? Colors.white
             : disabled
               ? Colors.foregroundDisabled
               : Colors.foregroundMuted
@@ -198,7 +198,7 @@ function SourceButton({
         style={{ fontSize: 10 }}
         className={`mt-0.5 ${
           selected
-            ? "text-foreground"
+            ? "text-white"
             : disabled
               ? "text-foreground-disabled"
               : "text-foreground-muted"

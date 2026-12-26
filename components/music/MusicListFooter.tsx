@@ -33,7 +33,7 @@ export const MusicListFooter: React.FC<Props> = ({
 
   return (
     <View className='items-center px-6 py-4'>
-      <Text className='text-foreground-disabled text-center mb-3'>
+      <Text className='text-foreground-muted text-center mb-3'>
         {t("common.something_went_wrong")}
       </Text>
       <TouchableOpacity
@@ -41,7 +41,7 @@ export const MusicListFooter: React.FC<Props> = ({
         accessibilityRole='button'
         className='bg-primary px-6 py-3 rounded-full'
       >
-        <Text className='text-foreground font-semibold'>{t("home.retry")}</Text>
+        <Text className='text-white font-semibold'>{t("home.retry")}</Text>
       </TouchableOpacity>
     </View>
   );

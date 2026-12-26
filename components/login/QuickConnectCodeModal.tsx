@@ -144,7 +144,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                   style={{ opacity: 0.4, marginLeft: 16 }}
                 />
               </TouchableOpacity>
-              <Text className='mt-2 text-foreground-disabled text-center text-xs'>
+              <Text className='mt-2 text-foreground-muted text-center text-xs'>
                 {t("login.tap_code_to_copy")}
               </Text>
               <Text className='mt-3 mb-5 text-foreground-muted text-center px-4'>

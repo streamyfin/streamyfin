@@ -89,7 +89,7 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
             {watchlist.description}
           </Text>
         )}
-        <Text className='text-xs text-foreground-disabled mt-1'>
+        <Text className='text-xs text-foreground-muted mt-1'>
           {t("watchlists.item_count", { count: watchlist.itemCount ?? 0 })}
         </Text>
       </View>
@@ -244,7 +244,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
           <Text className='text-foreground-muted text-center mt-4'>
             {t("watchlists.empty_title")}
           </Text>
-          <Text className='text-foreground-disabled text-center text-sm mt-1'>
+          <Text className='text-foreground-muted text-center text-sm mt-1'>
             {t("watchlists.empty_description")}
           </Text>
         </View>

@@ -1082,7 +1082,7 @@ const LibraryPage = () => {
             {isLoading ? (
               <Loader />
             ) : (
-              <Text className='font-bold text-xl text-foreground-disabled'>
+              <Text className='font-bold text-xl text-foreground-muted'>
                 {t("library.no_results")}
               </Text>
             )}
@@ -1162,7 +1162,7 @@ const LibraryNotFound = () => {
       {Platform.isTV ? (
         <TVLibraryNotFound />
       ) : (
-        <Text className='font-bold text-xl text-foreground-disabled text-center'>
+        <Text className='font-bold text-xl text-foreground-muted text-center'>
           {t("not_found.title")}
         </Text>
       )}

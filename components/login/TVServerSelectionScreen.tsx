@@ -70,26 +70,18 @@ export const TVServerSelectionScreen: React.FC<
         }}
       >
         {/* Logo */}
-        <View style={{ alignItems: "center", marginBottom: scaleSize(16) }}>
-          <Image
-            source={require("@/assets/images/icon-ios-plain.png")}
-            style={{ width: scaleSize(150), height: scaleSize(150) }}
-            contentFit='contain'
-          />
-        </View>
-
-        {/* Title */}
-        <Text
+        <Image
+          accessible
+          accessibilityRole='image'
+          accessibilityLabel='Streamyfin'
+          source={require("@/assets/images/streamyfin-horizontal--color-on-dark.svg")}
           style={{
-            fontSize: typography.title,
-            fontWeight: "bold",
-            color: Colors.foreground,
-            textAlign: "center",
-            marginBottom: scaleSize(8),
+            height: scaleSize(110),
+            aspectRatio: 4.5,
+            marginBottom: scaleSize(32),
           }}
-        >
-          Streamyfin
-        </Text>
+          contentFit='contain'
+        />
         <Text
           style={{
             fontSize: typography.body,

@@ -41,7 +41,7 @@ export default function SessionsPage() {
   if (!sessions || sessions.length === 0)
     return (
       <View className='h-full w-full flex justify-center items-center'>
-        <Text className='text-lg text-foreground-disabled'>
+        <Text className='text-lg text-foreground-muted'>
           {t("home.sessions.no_active_sessions")}
         </Text>
       </View>

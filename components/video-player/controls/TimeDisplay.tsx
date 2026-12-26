@@ -34,7 +34,7 @@ export const TimeDisplay: FC<TimeDisplayProps> = ({
         <Text className='text-[12px] text-foreground-muted'>
           -{formatTimeString(remainingTime, "ms")}
         </Text>
-        <Text className='text-[10px] text-foreground-disabled opacity-70'>
+        <Text className='text-[10px] text-foreground-muted'>
           {t("player.ends_at", { time: finishTime })}
         </Text>
       </View>

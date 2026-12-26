@@ -71,7 +71,7 @@ const HeaderAction = ({
         minimumFontScale={0.75}
         style={
           filled
-            ? { fontSize: 15, fontWeight: "600" }
+            ? { fontSize: 15, fontWeight: "600", color: Colors.white }
             : {
                 fontSize: 16,
                 color: disabled ? Colors.foregroundDisabled : Colors.foreground,
