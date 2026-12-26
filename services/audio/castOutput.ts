@@ -239,6 +239,20 @@ interface LoadState {
   released: boolean;
 }
 
+/** A timer sent, its end too, that the TV has not answered: it may never have come. */
+interface UnheardSleep {
+  request: ReceiverSleepTimerRequest;
+  /** The time played since it was asked, as of `at`: a duration counts no other. */
+  playedMs: number;
+  at: number;
+  /** When a status last had the TV asked for its timer, 0 before. */
+  askedAt: number;
+  /** The TV's answers since. */
+  answers: number;
+  /** It goes no more: sent again already, or the TV may have ended it. */
+  settled: boolean;
+}
+
 /** Where the receiver last played, as of its report: the position counts on from it while it plays. */
 interface Report {
   key: string;
@@ -349,10 +363,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     receiverCapabilities().features.sleepTimer !== undefined;
   /** A clear goes out only for a timer it runs. */
   let tvTimer = NO_TIMER;
-  /** A clear went out, and the TV has not said its timer is off: lost, it would still stop the queue. */
-  let clearUnheard = false;
-  /** The account that clear went out for: only it asks. */
-  let clearOwner: string | null = null;
+  /** The timer last sent, until the TV says the one it runs: with the network cut, the Cast SDK says it went all the same. */
+  let unheardSleep: UnheardSleep | null = null;
   /** A timer asked while the TV plays no queue of ours: it goes once it plays one. */
   let wantedSleep: {
     request: ReceiverSleepTimerRequest;
@@ -460,7 +472,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     load = null;
     // What a TV said is not the next one's.
     tvTimer = NO_TIMER;
-    clearUnheard = false;
+    unheardSleep = null;
     report = null;
     stopped = null;
   };
@@ -642,7 +654,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
-  const sendSleepTimer = async (request: ReceiverSleepTimerRequest) => {
+  const sendSleepTimer = async (
+    request: ReceiverSleepTimerRequest,
+    again = false,
+  ) => {
     if (!canSetSleepTimer()) return;
     const owner = ownerOf(deps.session());
     // No queue of ours on the TV yet (another sender's media, a load on its
@@ -664,13 +679,20 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       at: Date.now(),
     };
     tvTimer = asked;
-    clearUnheard = request.mode === "off";
-    clearOwner = owner;
+    const wasUnheard = unheardSleep;
+    unheardSleep = {
+      request,
+      playedMs: 0,
+      at: asked.at,
+      askedAt: 0,
+      answers: 0,
+      settled: again,
+    };
     if (await command("SetSleepTimer", request, owner)) return;
-    clearUnheard = false;
     // The TV spoke since, or another timer was asked: that one counts.
     if (tvTimer !== asked) return;
     tvTimer = was;
+    unheardSleep = wasUnheard;
     if (!active || ownerOf(deps.session()) !== owner) return;
     // The session shows the timer asked: back to the one the TV runs.
     if (was.remainingMs === null) {
@@ -683,11 +705,63 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     await command("GetCapabilities", {}, owner);
   };
 
-  /** Asked what it can do, the TV also says the timer it runs, if any: the session shows it again. */
-  const checkTimerOff = async () => {
-    if (clearUnheard) {
-      await command("GetCapabilities", {}, clearOwner);
+  /**
+   * On a status of the TV: asked what it can do, it also says the timer it
+   * runs, right after, if any. Asked twice, its second answer says it runs
+   * none. A burst of statuses asks once.
+   */
+  const checkTimer = async () => {
+    const unheard = unheardSleep;
+    if (!unheard) return;
+    if (Date.now() - unheard.askedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
+    unheard.askedAt = Date.now();
+    const { owner } = tvTimer;
+    await command("GetCapabilities", {}, owner);
+    if (unheard.request.mode === "off") return;
+    await command("GetCapabilities", {}, owner);
+  };
+
+  /** Counts the time played since the last report, before another one replaces it. */
+  const countPlayed = (unheard: UnheardSleep) => {
+    const now = Date.now();
+    if (report && report.rate > 0) unheard.playedMs += now - unheard.at;
+    unheard.at = now;
+  };
+
+  /**
+   * The TV runs no timer, the one sent never came: it goes again, once, with
+   * the time left. One that is over, or lost again, is no longer shown.
+   */
+  const onTimerLost = async (unheard: UnheardSleep) => {
+    const { request } = unheard;
+    if (!load?.reported || ownerOf(deps.session()) !== tvTimer.owner) return;
+    const over =
+      request.mode === "position" &&
+      positionAt(Date.now()) >= request.positionSeconds;
+    if (unheard.settled || stopped || over) {
+      unheardSleep = null;
+      tvTimer = NO_TIMER;
+      emitTimer(NO_TIMER);
+      return;
     }
+    unheard.settled = true;
+    unheard.answers = 0;
+    countPlayed(unheard);
+    await sendSleepTimer(
+      request.mode === "duration"
+        ? receiverSleepDuration(request.seconds * 1000 - unheard.playedMs)
+        : request,
+      true,
+    );
+  };
+
+  /** An answer to the question of `checkTimer`. */
+  const onTimerAnswer = () => {
+    if (!unheardSleep?.askedAt) return;
+    unheardSleep.answers += 1;
+    // A timer that still runs follows the answer, and shows again.
+    if (unheardSleep.request.mode === "off") unheardSleep = null;
+    else if (unheardSleep.answers > 1) void onTimerLost(unheardSleep);
   };
 
   /** The TV plays our queue: the timer asked meanwhile goes, for the account that asked. */
@@ -847,7 +921,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * TV loads no next item: its idle at the end is the end.
    */
   const onSleepTimer = (timer: ReceiverSleepTimer) => {
-    clearUnheard = false;
+    unheardSleep = null;
     tvTimer =
       timer.expired || timer.mode === "off"
         ? NO_TIMER
@@ -1143,8 +1217,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (canSetSleepTimer()) onSleepTimer(timer);
       return;
     }
-    // Its answer: a timer that still runs follows it.
-    if (parseReceiverCapabilities(message)) clearUnheard = false;
+    if (parseReceiverCapabilities(message)) onTimerAnswer();
     if (!canEditQueue()) return;
     if (parseReceiverQueueRejection(message)) {
       refused = true;
@@ -1362,6 +1435,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (firstReport) replacedItems.clear();
     if (newLoad) {
       resentItems = null;
+      // Its chapter, or what it was to stop, is over.
+      if (
+        unheardSleep &&
+        (stopped || (moved && unheardSleep.request.mode === "position"))
+      ) {
+        unheardSleep.settled = true;
+      }
       atPlaySession = media.playSessionId;
       finished = null;
       stopped = null;
@@ -1401,6 +1481,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const now = Date.now();
     if (status && status.playerState !== CastMediaPlayerState.IDLE) {
       const playing = status.playerState === CastMediaPlayerState.PLAYING;
+      if (unheardSleep) countPlayed(unheardSleep);
       report = {
         key,
         position: receiverPositionInItem(status.streamPosition, media),
@@ -1410,7 +1491,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       };
       if (showsRate(status)) followRate(status.playbackRate);
       void checkQueueOnStatus();
-      void checkTimerOff();
+      void checkTimer();
       emitState(
         key,
         stateOf(status.playerState),
@@ -1597,6 +1678,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     forgetPublished();
     confirmed = window.items;
     load = sent;
+    // The TV may have stopped at its end: it is not to stop this one.
+    if (unheardSleep && stopped) unheardSleep.settled = true;
     stopped = null;
     at = -1;
     atPlaySession = null;
