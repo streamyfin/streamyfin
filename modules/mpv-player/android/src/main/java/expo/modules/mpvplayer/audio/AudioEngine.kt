@@ -115,7 +115,8 @@ class AudioEngine internal constructor(
     private var requestedVolume = 1.0
 
     // A next track whose headers differ from the playing one's is not queued in mpv: the headers are global,
-    // so it loads when the playing one ends, and the idle in between is not an end.
+    // so it loads when the playing one ends, and the idle in between is not an end. Nor is one set once the file is
+    // over in mpv, its end still to be read here: mpv would never start it.
     private var deferredNext: AudioTrack? = null
     private var awaitingDeferred = false
 
@@ -274,7 +275,7 @@ class AudioEngine internal constructor(
         nextEntryId?.let { id -> indexOfEntry(id)?.let { lib.command(arrayOf("playlist-remove", it.toString())) } }
         nextEntryId = null
         if (track == null) return
-        if (track.headers != currentHeaders) {
+        if (track.headers != currentHeaders || !AudioMpv.startsAppended(playlist())) {
             deferredNext = track
             return
         }

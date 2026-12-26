@@ -1,11 +1,18 @@
 package expo.modules.mpvplayer.audio
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import kotlin.math.log10
 import kotlin.math.pow
 
-/** The Swift twin (tests/native/AudioMpvTests.swift) pins the same values. */
+/**
+ * The Swift twin (tests/native/AudioMpvTests.swift) pins the same values, the playlist apart: it knows a file by its
+ * entry. Robolectric only provides a real org.json.
+ */
+@RunWith(RobolectricTestRunner::class)
 class AudioMpvTest {
     @Test
     fun `a stream is held ten minutes ahead, in 40 MiB at most`() {
@@ -24,5 +31,18 @@ class AudioMpvTest {
         }
         assertEquals(0.0, AudioMpv.volume(0.0), 0.0)
         assertEquals(100.0, AudioMpv.volume(1.0), 0.0)
+    }
+
+    @Test
+    fun `a file appended once the list has run out does not start by itself`() {
+        fun starts(playlist: String) = JSONArray(playlist).let { entries ->
+            AudioMpv.startsAppended((0 until entries.length()).map(entries::getJSONObject))
+        }
+        assertEquals(true, starts("""[{"id":1,"filename":"a","current":true,"playing":true}]"""))
+        // A load just sent: chosen, not opened yet.
+        assertEquals(true, starts("""[{"id":1,"filename":"a","current":true}]"""))
+        // The file ended, or was cut, with none behind it: mpv is idle.
+        assertEquals(false, starts("""[{"id":1,"filename":"a"}]"""))
+        assertEquals(true, AudioMpv.startsAppended(null))
     }
 }
