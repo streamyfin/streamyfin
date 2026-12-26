@@ -131,7 +131,12 @@ interface OpenChannel {
 }
 
 let open: OpenChannel | null = null;
-const listeners = new Set<(message: ReceiverMessage) => void>();
+/** Hears a message with the Cast session its channel was opened for, which may no longer be the current one. */
+type ReceiverMessageListener = (
+  message: ReceiverMessage,
+  castSessionId: string | undefined,
+) => void;
+const listeners = new Set<ReceiverMessageListener>();
 
 /**
  * The receiver sends JSON, but both native modules hand the payload to JS as
@@ -155,7 +160,7 @@ const parseReceiverMessage = (message: ReceiverMessage): ReceiverMessage => {
  * on the idle screen.
  */
 export const subscribeToJellyfinReceiverMessages = (
-  listener: (message: ReceiverMessage) => void,
+  listener: ReceiverMessageListener,
 ): (() => void) => {
   listeners.add(listener);
   return () => {
@@ -199,7 +204,7 @@ const openChannel = async (
   await closeChannel();
   const channel = await addCastChannel(JELLYFIN_CAST_NAMESPACE, (message) => {
     const parsed = parseReceiverMessage(message);
-    for (const listener of listeners) listener(parsed);
+    for (const listener of listeners) listener(parsed, sessionId);
   });
 
   if (!channel.connected) {

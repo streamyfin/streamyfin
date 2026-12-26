@@ -141,7 +141,12 @@ def parse_bus_message(raw: str) -> BusMessage:
 
 
 def _is_speed(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except OverflowError:  # An integer past what a float holds: the app reads it as Infinity.
+        return False
 
 
 def _is_integer(value: Any) -> bool:

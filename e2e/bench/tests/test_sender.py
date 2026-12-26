@@ -111,6 +111,11 @@ class SharedVectorTests(unittest.TestCase):
                 bus = [] if case["input"] is None else [parse_bus_message(json.dumps(case["input"]))]
                 self.assertEqual(sender.wait_for_capabilities(bus, 0, timeout=0), case["expected"])
 
+    def test_a_speed_too_large_to_read_leaves_the_other_features(self):
+        # The app reads such a number as Infinity, and leaves the speed out.
+        raw = '{"type": "capabilities", "data": {"version": "1", "features": {"m4b": {}, "playbackRate": {"min": 1, "max": 1' + "0" * 400 + "}}}}"
+        self.assertEqual(sender.read_capabilities(parse_bus_message(raw)), {"version": "1", "features": {"m4b": {}}})
+
     def test_queue_edits_match_shared_vector(self):
         for case in vector("queue-edit.json")["cases"]:
             with self.subTest(case["name"]):

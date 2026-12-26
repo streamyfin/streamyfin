@@ -1055,6 +1055,40 @@ describe("what the receiver can do", () => {
     expect(loads).toHaveLength(2);
   });
 
+  // Every message signs the TV in with its sender.
+  test.each([
+    [
+      "the account switched",
+      (_output: AudioOutput) => {
+        castAccount = { api: apiB, userId: "user-b" };
+      },
+    ],
+    [
+      "the music stopped",
+      (output: AudioOutput) => {
+        void output.stop();
+      },
+    ],
+  ])(
+    "is asked nothing when %s before the question went",
+    async (_name, leave) => {
+      let release = () => {};
+      mockCast.holdAdd = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const output = makeOutput();
+      const starting = startOn(output, entries("a", "b"));
+      await flush();
+      leave(output);
+      mockCast.holdAdd = null;
+      release();
+      await starting;
+      await flush();
+
+      expect(allSent()).toEqual([]);
+    },
+  );
+
   // A phone on another account joins a TV that plays the first one's music.
   // Every message signs the receiver in with its sender, whatever the
   // receiver: the phone that takes the TV says nothing before a load.

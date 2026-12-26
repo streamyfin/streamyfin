@@ -1388,11 +1388,12 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       // Attached again to a session asked already (after a loss), it asks
       // again: the answer brings the timer the TV runs, this phone's or not.
       const account = deps.session();
+      const left = () => !active || ownerOf(deps.session()) !== owner;
       if (account && ownerOf(account) === owner) {
         if (attaching && canSetSleepTimer()) {
           void command("GetCapabilities", {}, owner);
         } else {
-          void requestReceiverCapabilities(castSession(account));
+          void requestReceiverCapabilities(castSession(account), left);
         }
       }
       // A book goes as a queue of its parts. One whose file the receiver cannot play (m4b before it says so, its
@@ -1403,7 +1404,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         };
         let known = receiverCapabilities();
         if (account && !canCastBook(book, known)) {
-          known = await requestReceiverCapabilities(castSession(account));
+          known = await requestReceiverCapabilities(castSession(account), left);
           if (thisStart !== generation || !active) return;
         }
         if (!canCastBook(book, known)) {

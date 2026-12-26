@@ -87,11 +87,15 @@ export const parseReceiverCapabilities = (
 };
 
 let capabilities = NO_RECEIVER_CAPABILITIES;
-/** The Cast session last asked, and the answer on its way. */
-let asked: {
+interface CapabilitiesRequest {
   castSessionId: string;
+  /** The question went to the TV: whoever asked, its answer is the TV's. */
+  sent: boolean;
+  isStale?: () => boolean;
   answer: Promise<ReceiverCapabilities>;
-} | null = null;
+}
+/** The request of the Cast session last asked. */
+let asked: CapabilitiesRequest | null = null;
 const listeners = new Set<(capabilities: ReceiverCapabilities) => void>();
 let listening = false;
 
@@ -107,18 +111,27 @@ const keep = (castSessionId: string, next: ReceiverCapabilities) => {
 const listen = () => {
   if (listening) return;
   listening = true;
-  subscribeToJellyfinReceiverMessages((message) => {
+  subscribeToJellyfinReceiverMessages((message, castSessionId) => {
     const answer = parseReceiverCapabilities(message);
-    const castSessionId = currentCastSession()?.id;
-    if (answer && castSessionId) keep(castSessionId, answer);
+    // A TV left behind can still say something: nobody reads it any more.
+    if (answer && castSessionId && castSessionId === currentCastSession()?.id) {
+      keep(castSessionId, answer);
+    }
   });
 };
 
 const ask = (
   session: JellyfinCastSession,
   castSessionId: string,
-): Promise<ReceiverCapabilities> =>
-  new Promise((resolve) => {
+  isStale?: () => boolean,
+): CapabilitiesRequest => {
+  const request: CapabilitiesRequest = {
+    castSessionId,
+    sent: false,
+    isStale,
+    answer: Promise.resolve(NO_RECEIVER_CAPABILITIES),
+  };
+  request.answer = new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
     let stopListening = () => {};
@@ -133,18 +146,21 @@ const ask = (
     };
     // A send that did not go out is asked again by the next request.
     const forget = () => {
-      if (asked?.castSessionId === castSessionId) asked = null;
+      if (asked === request) asked = null;
       settle(NO_RECEIVER_CAPABILITIES, "not_sent");
     };
-    stopListening = subscribeToJellyfinReceiverMessages((message) => {
+    stopListening = subscribeToJellyfinReceiverMessages((message, from) => {
+      // Another TV's word, once the Cast session changed.
+      if (from !== castSessionId) return;
       const answer = parseReceiverCapabilities(message);
       if (answer) settle(answer, "answer");
       else if (isUnknownCommandAnswer(message, "GetCapabilities")) {
         settle(NO_RECEIVER_CAPABILITIES, "unknown_command");
       }
     });
-    sendJellyfinCastCommand("GetCapabilities", session).then(
+    sendJellyfinCastCommand("GetCapabilities", session, {}, isStale).then(
       (sent) => {
+        request.sent = sent;
         if (!sent) forget();
         else if (!settled) {
           timer = setTimeout(
@@ -161,17 +177,29 @@ const ask = (
       },
     );
   });
+  return request;
+};
 
-/** Asks once per Cast session, right after the channel opens; empty on no answer. */
+/**
+ * Asks once per Cast session, right after the channel opens; empty on no
+ * answer. Every message signs the TV in with its sender: once `isStale`, a
+ * question that has not gone yet is dropped, and the next request asks again.
+ */
 export const requestReceiverCapabilities = (
   session: JellyfinCastSession,
+  isStale?: () => boolean,
 ): Promise<ReceiverCapabilities> => {
   const castSessionId = session.castSessionId ?? currentCastSession()?.id;
   if (!castSessionId) return Promise.resolve(NO_RECEIVER_CAPABILITIES);
-  if (asked?.castSessionId === castSessionId) return asked.answer;
+  if (
+    asked?.castSessionId === castSessionId &&
+    (asked.sent || !asked.isStale?.())
+  ) {
+    return asked.answer;
+  }
   listen();
   // Everything the question waits for comes later: the session is the one asked from here.
-  asked = { castSessionId, answer: ask(session, castSessionId) };
+  asked = ask(session, castSessionId, isStale);
   // What another TV said is not this one's.
   keep(castSessionId, NO_RECEIVER_CAPABILITIES);
   return asked.answer;

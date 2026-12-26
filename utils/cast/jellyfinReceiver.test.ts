@@ -363,6 +363,24 @@ describe("receiver channel", () => {
     ]);
   });
 
+  test("says which Cast session a message came from, once another one is current too", async () => {
+    const from: unknown[] = [];
+    const unsubscribe = subscribeToJellyfinReceiverMessages((_, id) =>
+      from.push(id),
+    );
+    await sendJellyfinCastCommand("Pause", {
+      api: makeApi(),
+      userId: "user-1",
+    });
+    const own = mockCast.session?.id;
+    receiveOnChannel(mockCast, lastChannel(), { type: "error" });
+    setCastSession(mockCast, "the-next-tv");
+    receiveOnChannel(mockCast, lastChannel(), { type: "error" });
+    unsubscribe();
+
+    expect(from).toEqual([own, own]);
+  });
+
   test("passes receiver messages to subscribers until they unsubscribe", async () => {
     const received: unknown[] = [];
     const unsubscribe = subscribeToJellyfinReceiverMessages((message) =>

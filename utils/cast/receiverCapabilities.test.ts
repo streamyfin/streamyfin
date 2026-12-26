@@ -53,6 +53,7 @@ beforeEach(() => {
   session += 1;
   setCastSession(mockCast, `session-${session}`);
   mockCast.channels = [];
+  mockCast.sent = [];
   mockCast.connectOnAdd = true;
   jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick"] });
 });
@@ -187,6 +188,61 @@ describe("requestReceiverCapabilities", () => {
     expect(asked()).toBe(2);
     jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
     expect(await next).toEqual(NO_RECEIVER_CAPABILITIES);
+  });
+
+  test("the next TV's answer is not the one before's", async () => {
+    const first = requestReceiverCapabilities(account);
+    await flush();
+    setCastSession(mockCast, `next-${session}`);
+    const second = requestReceiverCapabilities(account);
+    await flush();
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), answer({ m4b: {} }));
+
+    expect((await second).features).toEqual({ m4b: {} });
+    jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
+    expect(await first).toEqual(NO_RECEIVER_CAPABILITIES);
+    expect(receiverCapabilities().features).toEqual({ m4b: {} });
+  });
+
+  test("a late word of the TV before says nothing of the next one", async () => {
+    const request = requestReceiverCapabilities(account);
+    await flush();
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), answer({}));
+    await request;
+    const heard: ReceiverCapabilities[] = [];
+    const stop = onReceiverCapabilitiesChanged((next) => heard.push(next));
+
+    setCastSession(mockCast, `next-${session}`);
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), answer({ m4b: {} }));
+    stop();
+
+    expect(heard).toEqual([]);
+    expect(receiverCapabilities()).toEqual(NO_RECEIVER_CAPABILITIES);
+  });
+
+  test("another account that asks while the first one's request waits gets its own", async () => {
+    let release = () => {};
+    mockCast.holdAdd = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let left = false;
+    const first = requestReceiverCapabilities(account, () => left);
+    left = true;
+    const second = requestReceiverCapabilities({
+      api: { basePath: "https://b.example", accessToken: "token-b" } as Api,
+      userId: "user-b",
+    });
+    mockCast.holdAdd = null;
+    release();
+    await flush();
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), answer({ m4b: {} }));
+
+    expect(await first).toEqual(NO_RECEIVER_CAPABILITIES);
+    expect((await second).features).toEqual({ m4b: {} });
+    expect(receiverCapabilities().features).toEqual({ m4b: {} });
+    expect(mockCast.sent.map(({ message }) => JSON.parse(message))).toEqual([
+      expect.objectContaining({ userId: "user-b", accessToken: "token-b" }),
+    ]);
   });
 
   test("a request that could not be sent is asked again", async () => {
