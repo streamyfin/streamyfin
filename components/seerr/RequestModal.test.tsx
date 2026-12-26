@@ -170,6 +170,18 @@ describe("the defaults of a series request", () => {
   });
 });
 
+// Sonarr can be slow to answer, or down: the request still leaves, and an empty
+// list would have Seerr drop its own default tags.
+test("a request sent without the server's details leaves the tags to Seerr", async () => {
+  mockListsStatus = 503;
+  await render(sheet(false));
+
+  await waitFor(async () =>
+    expect(await sentBody()).toMatchObject({ serverId: 0 }),
+  );
+  expect((await sentBody()).tags).toBeUndefined();
+});
+
 // Seerr's settings can change while a title's page is up. It reads them again
 // when another title is opened from it, or when the network comes back.
 describe("the picks of a request once Seerr's settings changed", () => {

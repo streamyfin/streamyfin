@@ -354,7 +354,8 @@ const RequestModal = forwardRef<
           is4k: defaultService?.is4k || defaultServiceDetails?.server.is4k,
           profileId: defaultProfile?.id,
           rootFolder: defaultFolder?.path,
-          tags: defaultTags.map((t) => t.id),
+          // Left out until they are known: an empty list asks for no tag.
+          tags: defaultServiceDetails && defaultTags.map((t) => t.id),
         }),
         ...requestBody,
         ...(advanced && requestOverrides),
@@ -378,6 +379,7 @@ const RequestModal = forwardRef<
       defaultProfile,
       defaultFolder,
       defaultTags,
+      defaultServiceDetails,
     ]);
 
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");
