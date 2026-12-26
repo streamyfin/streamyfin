@@ -18,7 +18,7 @@ import {
   removeDownloadedItem,
 } from "../database";
 import { cancelItem, cancelStopped, requestDownload } from "../door/door";
-import { videoOf } from "../door/handOver";
+import { bytesOnDevice } from "../door/handOver";
 import { currentDoorContext } from "../door/openings";
 import { isOnItsWay, listJobs } from "../door/processes";
 import {
@@ -26,6 +26,7 @@ import {
   deleteAllAssociatedFiles,
   deleteFilesOfVersions,
 } from "../fileOperations";
+import { isFinished } from "../store/downloadedItem";
 import { recordId } from "../store/files";
 import { getRecord, listRecords } from "../store/store";
 import type { DownloadedItem, JobStatus } from "../types";
@@ -275,11 +276,10 @@ export function useDownloadOperations({
   const appSizeUsage = useCallback(async () => {
     let totalSize = calculateTotalDownloadedSize();
 
-    // Also count in-progress downloads (they write straight to their final
-    // path) so the growing file shows up as app usage instead of drifting
-    // into the generic device share until completion.
+    // Also count what is not finished, failed ones included, instead of leaving
+    // it in the generic device share.
     for (const record of listRecords()) {
-      if (isOnItsWay(record)) totalSize += videoOf(record)?.size ?? 0;
+      if (!isFinished(record)) totalSize += bytesOnDevice(record);
     }
 
     // The volume that holds Documents, where downloads are written.

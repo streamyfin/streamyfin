@@ -1,4 +1,5 @@
 import { File } from "expo-file-system";
+import { DOWNLOAD_PART_FILE_SUFFIX } from "@/constants/Downloads";
 import BackgroundDownloader, {
   type DownloadActivityMetadata,
   managedDownload,
@@ -33,6 +34,23 @@ export function videoOf(record: DownloadRecord): File | undefined {
     return file.exists && file.size ? file : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * What an unfinished title takes on the device. Android has the bytes next to the final name; iOS
+ * keeps them to itself, and only the record says how many there were when it last stopped.
+ */
+export function bytesOnDevice(record: DownloadRecord): number {
+  const { keptBytes } = engineResume(record);
+  try {
+    const path = destinationPathOf(record);
+    const partial = new File(
+      filePathToUri(`${path}${DOWNLOAD_PART_FILE_SUFFIX}`),
+    );
+    return videoOf(record)?.size ?? (partial.exists ? partial.size : keptBytes);
+  } catch {
+    return keptBytes;
   }
 }
 

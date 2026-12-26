@@ -63,7 +63,6 @@ jest.mock("@/utils/customHeaders", () =>
   jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
 );
 
-import { File } from "expo-file-system";
 import { toast } from "sonner-native";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { storage } from "@/utils/mmkv";
@@ -1082,39 +1081,53 @@ describe("appSizeUsage", () => {
     ["a new download", "item-1.source-1.mp4"],
     ["one an older version started", "show_s01e01.mp4"],
   ])("counts the video of %s while it arrives", async (_label, name) => {
-    // The fake disk has no sizes of its own.
-    const size = jest.fn(() => 100);
-    Object.defineProperty(File.prototype, "size", {
-      configurable: true,
-      get: size,
+    const arrived = (fileName: string) => {
+      fakeFiles.add(`${DOCUMENTS}/${fileName}`);
+      fakeFiles.setSize(`${DOCUMENTS}/${fileName}`, 100);
+    };
+    putOnItsWay({
+      itemId: "item-1",
+      status: "downloading",
+      enqueuedAt: "2026-10-04T12:00:00.000Z",
+      inputUrl: url,
+      videoFileName: name,
+      item,
+      mediaSource,
+      maxBitrate: { key: "Max", value: undefined },
+      deviceId: "device-1",
     });
-    try {
-      putOnItsWay({
-        itemId: "item-1",
-        status: "downloading",
-        enqueuedAt: "2026-10-04T12:00:00.000Z",
-        inputUrl: url,
-        videoFileName: name,
-        item,
-        mediaSource,
-        maxBitrate: { key: "Max", value: undefined },
-        deviceId: "device-1",
-      });
-      fakeFiles.add(`${DOCUMENTS}/${name}`);
-      const { operations } = await renderOperations([
-        { id: "item-1", item } as JobStatus,
-      ]);
+    arrived(name);
+    const { operations } = await renderOperations([
+      { id: "item-1", item } as JobStatus,
+    ]);
 
-      expect((await operations.appSizeUsage()).appSize).toBe(100);
+    expect((await operations.appSizeUsage()).appSize).toBe(100);
 
-      // Finished, it is counted with the others, and no longer here as well.
-      forgetOnItsWay("item-1");
-      given("done", { itemId: "finished" });
-      fakeFiles.add(`${DOCUMENTS}/finished.src.mkv`);
-      expect((await operations.appSizeUsage()).appSize).toBe(100);
-    } finally {
-      Reflect.deleteProperty(File.prototype, "size");
-    }
+    // Finished, it is counted with the others, and no longer here as well.
+    forgetOnItsWay("item-1");
+    given("done", { itemId: "finished" });
+    arrived("finished.src.mkv");
+    expect((await operations.appSizeUsage()).appSize).toBe(100);
+  });
+
+  it("counts the bytes Android has next to the final name", async () => {
+    given("running");
+    const partial = `${DOCUMENTS}/film.src.mkv.part`;
+    fakeFiles.add(partial);
+    fakeFiles.setSize(partial, 500);
+    const { operations } = await renderOperations();
+
+    expect((await operations.appSizeUsage()).appSize).toBe(500);
+  });
+
+  // iOS has them in a folder of its own.
+  it("counts what a failed or a paused original kept, which no file shows", async () => {
+    const resume = { keptBytes: 300, reachedBytes: 300, tries: 0 };
+    given("failed", { itemId: "failed", resume });
+    given("paused", { itemId: "paused", resume });
+    const { operations } = await renderOperations();
+
+    expect((await operations.appSizeUsage()).appSize).toBe(600);
   });
 });
 
