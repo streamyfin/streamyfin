@@ -473,25 +473,12 @@ const TranscodingView = ({ session }: SessionCardProps) => {
     )[0];
   }, [session]);
 
-  const audioStream = useMemo(() => {
-    const index = session.PlayState?.AudioStreamIndex;
-    return index !== null && index !== undefined
-      ? session.NowPlayingItem?.MediaStreams?.[index]
-      : undefined;
-  }, [
-    session.PlayState?.AudioStreamIndex,
-    session.NowPlayingItem?.MediaStreams,
-  ]);
-
-  const subtitleStream = useMemo(() => {
-    const index = session.PlayState?.SubtitleStreamIndex;
-    return index !== null && index !== undefined
-      ? session.NowPlayingItem?.MediaStreams?.[index]
-      : undefined;
-  }, [
-    session.PlayState?.SubtitleStreamIndex,
-    session.NowPlayingItem?.MediaStreams,
-  ]);
+  const streams = session.NowPlayingItem?.MediaStreams;
+  const audioIndex = session.PlayState?.AudioStreamIndex;
+  const subtitleIndex = session.PlayState?.SubtitleStreamIndex;
+  const audioStream = audioIndex != null ? streams?.[audioIndex] : undefined;
+  const subtitleStream =
+    subtitleIndex != null ? streams?.[subtitleIndex] : undefined;
 
   const isTranscoding = useMemo(() => {
     return (

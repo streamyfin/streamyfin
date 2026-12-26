@@ -440,13 +440,16 @@ test("asks for nothing when the library id arrives as a list", async () => {
   expect(requested).toEqual([]);
 });
 
-const libraryList = () => {
-  const lists = screen.container.queryAll(
-    (node) => node.type === "RCTScrollView" && !node.props.horizontal,
+const onlyScrollView = (horizontal: boolean) => {
+  const views = screen.container.queryAll(
+    (node) =>
+      node.type === "RCTScrollView" && !!node.props.horizontal === horizontal,
   );
-  expect(lists).toHaveLength(1);
-  return lists[0];
+  expect(views).toHaveLength(1);
+  return views[0];
 };
+
+const libraryList = () => onlyScrollView(false);
 
 const shows = (total: number) =>
   Array.from({ length: total }, (_, index) => ({
@@ -470,20 +473,14 @@ test("renders the phone filter header without mounting TV sheets", async () => {
   expect(useTVItemActionModal).not.toHaveBeenCalled();
 });
 
-const chipStrip = () => {
-  const strips = screen.container.queryAll(
-    (node) => node.type === "RCTScrollView" && !!node.props.horizontal,
-  );
-  expect(strips).toHaveLength(1);
-  return strips[0];
-};
+const chipStrip = () => onlyScrollView(true);
 
 // The options land after the bar is up, and change nothing in the list.
 test("keeps the phone filter bar mounted when its options arrive", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   let answer!: (filters: object) => void;
-  filterAnswer = new Promise<never>((resolve) => {
-    answer = resolve as (filters: object) => void;
+  filterAnswer = new Promise<object>((resolve) => {
+    answer = resolve;
   });
   await renderLibrary(LIBRARY_ID, shows(1));
   await screen.findByText("library.filters.genres");

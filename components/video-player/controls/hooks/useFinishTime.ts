@@ -6,13 +6,16 @@ const subscribeToClock = (onTick: () => void) => {
   return () => clearInterval(id);
 };
 
+const noClock = () => () => {};
+
 /**
  * Wall clock time at which the item ends if it plays from now. The clock is
  * read as an external store: paused, the position stops updating while the end
- * keeps moving, and a render only follows when the shown minute changes.
+ * keeps moving, and a render only follows when the shown minute changes. Pass
+ * enabled false while the time cannot be seen.
  */
-export function useFinishTime(remainingMs: number): string {
-  return useSyncExternalStore(subscribeToClock, () => {
+export function useFinishTime(remainingMs: number, enabled: boolean): string {
+  return useSyncExternalStore(enabled ? subscribeToClock : noClock, () => {
     if (!Number.isFinite(remainingMs)) return "—";
     return new Date(Date.now() + remainingMs).toLocaleTimeString([], {
       hour: "2-digit",

@@ -40,7 +40,7 @@ export const TVTimeDisplay = memo(
       enabled,
     });
 
-    const finishTime = useFinishTime(remainingTime);
+    const finishTime = useFinishTime(remainingTime, enabled && !isLiveTV);
 
     return (
       <View style={styles.timeContainer}>

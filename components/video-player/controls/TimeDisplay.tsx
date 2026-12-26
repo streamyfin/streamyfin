@@ -8,6 +8,8 @@ import { useFinishTime } from "./hooks/useFinishTime";
 interface TimeDisplayProps {
   currentTime: number;
   remainingTime: number;
+  /** True while the row can be seen: the clock stops while it is hidden. */
+  enabled: boolean;
 }
 
 /**
@@ -17,10 +19,11 @@ interface TimeDisplayProps {
 export const TimeDisplay: FC<TimeDisplayProps> = ({
   currentTime,
   remainingTime,
+  enabled,
 }) => {
   const { t } = useTranslation();
 
-  const finishTime = useFinishTime(remainingTime);
+  const finishTime = useFinishTime(remainingTime, enabled);
 
   return (
     <View className='flex flex-row items-center justify-between mt-2'>
