@@ -412,6 +412,18 @@ describe("a title native does not have", () => {
     });
   });
 
+  test("stays paused, and is not told as failed, when it is cut short during a pause", async () => {
+    given("paused", { source: { ...original, Size: 100_000_000 } });
+    putTransfer(ID, { ...transfer(), hasContentLength: false });
+    arrived();
+
+    const settled = await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("paused");
+    expect(settled).toEqual({ finished: [], failed: [] });
+    expect(new File(VIDEO).exists).toBe(false);
+  });
+
   test("keeps its video, and is not asked for again, when the end cannot be saved", async () => {
     given("running");
     arrived();
@@ -537,6 +549,20 @@ describe("before the first comparison of a new process", () => {
     expect(new File(VIDEO).exists).toBe(true);
   });
 });
+
+// The app was killed between the record and the address, which holds the token.
+test.each(["done", "failed"] as const)(
+  "a title that is %s keeps no address",
+  async (state) => {
+    given(state);
+    putTransfer(ID, transfer());
+
+    await reconcile(context);
+
+    expect(getTransfer(ID)).toBeUndefined();
+    expect(getRecord(ID)?.state).toBe(state);
+  },
+);
 
 describe("a transfer nothing wants", () => {
   test("is stopped by its task", async () => {

@@ -352,19 +352,24 @@ export function cancelItem(itemId: string): void {
 /**
  * Gives up the titles that failed or are paused, with the bytes they kept: no screen lists them,
  * so they go with the finished ones.
+ *
+ * @returns how many the storage refused to remove. They do not keep the others from going.
  */
 export function cancelStopped(
   isConcerned: (record: DownloadRecord) => boolean = () => true,
-): void {
+): number {
+  let failed = 0;
   for (const record of listRecords()) {
     const isStopped = record.state === "failed" || record.state === "paused";
     if (!isStopped || isFinished(record) || !isConcerned(record)) continue;
     try {
       cancelDownload(record.id);
     } catch (error) {
+      failed++;
       writeErrorLog("Could not remove a download that had stopped", error);
     }
   }
+  return failed;
 }
 
 /** Finishes the removals the app was closed in the middle of. */

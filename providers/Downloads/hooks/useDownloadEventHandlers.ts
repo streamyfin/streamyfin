@@ -23,6 +23,7 @@ import {
   downloadFailureReason,
   recordFailureReason,
 } from "../downloadErrors";
+import { failureCode } from "../engine/transitions";
 import { notifyDownloadFailure } from "../failureNotice";
 import {
   getNotificationContent,
@@ -306,9 +307,15 @@ export function useDownloadEventHandlers({
           });
         }
 
+        // Refused, then given a second try that ended for a reason of its own: only the record has it.
+        const isFromEvent =
+          record.lastError?.code ===
+          failureCode(event.failure ?? { kind: "other" });
         await failDownload(
           record,
-          downloadFailureReason(String(event.error), isTranscoded(record)),
+          isFromEvent
+            ? downloadFailureReason(String(event.error), isTranscoded(record))
+            : recordFailureReason(record),
         );
       },
     );
