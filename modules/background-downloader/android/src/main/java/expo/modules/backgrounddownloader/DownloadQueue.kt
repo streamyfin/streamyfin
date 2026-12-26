@@ -147,6 +147,12 @@ internal class DownloadQueue(
   /** Starts what can start. For any moment where that may have changed. */
   fun advance() = synchronized(lock) { settle() }
 
+  /** [advance] for the app that comes to the front, see [QueueRules.onAppOpened]. */
+  fun onAppOpened() = synchronized(lock) {
+    downloads = downloads.map(QueueRules::onAppOpened)
+    settle()
+  }
+
   /**
    * Adds a download, or refreshes the one with the same destination, which keeps its place. One
    * that is running is left alone.

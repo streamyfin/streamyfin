@@ -793,7 +793,7 @@ class DownloadQueueTest {
   /** What [DownloadRuntime.resume] does. */
   private fun openApp(queue: DownloadQueue) {
     keeper.onAppOpened()
-    queue.advance()
+    queue.onAppOpened()
   }
 
   @Test
@@ -803,6 +803,64 @@ class DownloadQueueTest {
     fail(NO_SPACE)
     assertEquals(listOf("a 1 waiting"), queue.states())
 
+    openApp(queue)
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  @Test
+  fun `with still no room, a conversion gets one try each time the app is opened`() {
+    val queue = openKept()
+    queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    fail(NO_SPACE)
+    for (tries in 2..3) {
+      openApp(queue)
+      assertEquals(tries, transfers.size)
+      fail(NO_SPACE)
+      host.time += 3_600_000
+      queue.advance()
+      assertEquals(listOf("a 1 waiting"), queue.states())
+      assertEquals(tries, transfers.size)
+    }
+  }
+
+  @Test
+  fun `a conversion without room lets the others go on, and has its place back once the app opens`() {
+    val queue = openKept()
+    queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    queue.enqueue(title("b"))
+    queue.enqueue(title("c"))
+    fail(NO_SPACE)
+    assertEquals(listOf("a 1 waiting", "b 2 running", "c -1 queued"), queue.states())
+
+    openApp(queue)
+    assertFalse(transfers.last().stopped)
+    assertEquals(listOf("a 1 queued", "b 2 running", "c -1 queued"), queue.states())
+    end(TransferResult.Completed)
+    assertEquals(listOf("a 1 running", "c -1 queued"), queue.states())
+  }
+
+  @Test
+  fun `opening the app does not bring forward a look at the disk that has its time`() {
+    val queue = openKept()
+    queue.enqueue(title("a").copy(totalBytes = 100))
+    host.free = 50
+    fail(NO_SPACE)
+    val wake = host.wake
+
+    host.free = 100
+    openApp(queue)
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(wake, host.wake)
+  }
+
+  @Test
+  fun `a conversion without room is tried by a new process once the app is in front, not before`() {
+    openKept().enqueue(title("a", limit = 1).copy(transcoded = true))
+    fail(NO_SPACE)
+
+    val queue = openKept()
+    queue.advance()
+    assertEquals(listOf("a -1 waiting"), queue.states())
     openApp(queue)
     assertEquals(listOf("a 1 running"), queue.states())
   }

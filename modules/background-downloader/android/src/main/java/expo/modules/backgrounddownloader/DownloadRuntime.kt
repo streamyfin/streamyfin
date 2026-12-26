@@ -88,7 +88,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
   /** The app is in front. The keeper hears of it here, so in the same order as of [leave]. */
   fun resume() {
     keeper.onAppOpened()
-    threads.execute { queue.advance() }
+    threads.execute { queue.onAppOpened() }
   }
 
   /** The app is no longer in front. */
