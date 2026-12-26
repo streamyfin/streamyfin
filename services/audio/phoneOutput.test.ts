@@ -132,6 +132,22 @@ describe("the phone output", () => {
     expect(slot()).toEqual(["stream:b", null, "stream:c", "stream:c"]);
   });
 
+  it("a start is over once its track is loaded, the next one still on its way", async () => {
+    const { output, calls } = setup((target) =>
+      target.key === "k1"
+        ? new Promise(() => {})
+        : Promise.resolve(resolvedFor(target)),
+    );
+    await output.start({
+      current: entry("k0", "a"),
+      upcoming: [entry("k1", "b")],
+      startSeconds: 0,
+      play: true,
+      rate: 1,
+    });
+    expect(calls()).toEqual(["load"]);
+  });
+
   it("a resolved track is announced before it plays", async () => {
     const { output, events, calls } = setup();
     let callsAtResolved: string[] = [];
@@ -209,6 +225,7 @@ describe("the phone output", () => {
       play: true,
       rate: 1,
     });
+    await flush();
     const [current] = loaded("load");
     const [next] = loaded("setNext");
     expect(current?.id).not.toBe(next?.id);
@@ -329,6 +346,7 @@ describe("the phone output", () => {
       play: true,
       rate: 1,
     });
+    await flush();
     const [next] = loaded("setNext");
     emitAudioEvent(mockAudio, "onAudioError", {
       trackId: next?.id ?? "",

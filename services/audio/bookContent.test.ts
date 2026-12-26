@@ -1804,12 +1804,15 @@ describe("the part after the one playing", () => {
         stream(size) as Awaited<ReturnType<typeof getAudioStreamUrl>>,
       );
     const context = started(setup());
+    const rearmNext = jest.spyOn(context.session, "rearmNext");
     await context.content.resumeBook(bookWith(), { position: 100 });
     await flush();
 
     expect(
       jest.mocked(downloadTrack).mock.calls.map((call) => call[0]),
     ).toEqual(cached);
+    // Armed again, it waits for that copy instead of streaming beside it.
+    expect(rearmNext.mock.calls.flat()).toEqual(cached);
   });
 
   it("is not cached when the setting is off", async () => {

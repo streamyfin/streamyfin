@@ -43,7 +43,7 @@ const messageOf = (error: unknown) =>
 export const createPhoneOutput = (deps: {
   resolve: (
     entry: SessionEntry,
-    options: { skipLocalCopy: boolean },
+    options: { skipLocalCopy: boolean; slot: "current" | "next" },
   ) => Promise<ResolvedTrack>;
 }): AudioOutput => {
   const listeners = new Set<(event: OutputEvent) => void>();
@@ -80,7 +80,7 @@ export const createPhoneOutput = (deps: {
   ): Promise<AudioEngineTrack | null> => {
     let resolved: ResolvedTrack;
     try {
-      resolved = await deps.resolve(entry, { skipLocalCopy });
+      resolved = await deps.resolve(entry, { skipLocalCopy, slot });
     } catch (error) {
       if (isCurrent()) {
         emit({
@@ -251,7 +251,8 @@ export const createPhoneOutput = (deps: {
           resolvingCurrent = false;
         }
       }
-      await armNext(latestUpcoming);
+      // Not waited on: the next track can wait for its copy on the phone.
+      void armNext(latestUpcoming).catch(() => {});
     },
     async setUpcoming(upcoming) {
       latestUpcoming = upcoming;

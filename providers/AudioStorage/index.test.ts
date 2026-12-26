@@ -29,6 +29,7 @@ const mockStartDownload = jest.fn(async (..._args: unknown[]) => 1);
 const mockCancelDownload = jest.fn((_taskId: number) => {});
 // What native would call when a download finishes.
 let mockCompleteListener: ((event: unknown) => void) | undefined;
+let mockErrorListener: ((event: unknown) => void) | undefined;
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     startDownload: (...args: unknown[]) => mockStartDownload(...args),
@@ -37,12 +38,20 @@ jest.mock("@/modules", () => ({
       mockCompleteListener = listener;
       return { remove() {} };
     },
-    addErrorListener: () => ({ remove() {} }),
+    addErrorListener: (listener: (event: unknown) => void) => {
+      mockErrorListener = listener;
+      return { remove() {} };
+    },
     addProgressListener: () => ({ remove() {} }),
   },
 }));
 
-import { downloadTrack, isPermanentDownloading } from "./index";
+import {
+  downloadTrack,
+  getLocalPath,
+  isPermanentDownloading,
+  whenDownloaded,
+} from "./index";
 
 /** The path native is told to write the track to. */
 const destinationOf = async (
@@ -120,6 +129,53 @@ describe("where a track is downloaded to", () => {
       );
     },
   );
+});
+
+describe("waiting for a copy", () => {
+  const flush = async () => {
+    for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+  };
+  const waitFor = (itemId: string) => {
+    const seen = { done: false };
+    void whenDownloaded(itemId).then(() => {
+      seen.done = true;
+    });
+    return seen;
+  };
+
+  it("ends at once for a track not being downloaded", async () => {
+    const wait = waitFor("not-asked");
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends with the copy in place, whatever else arrives before", async () => {
+    mockStartDownload.mockResolvedValueOnce(51).mockResolvedValueOnce(52);
+    await destinationOf("other-copy", "mp3", false);
+    const path = await destinationOf("own-copy", "mp3", false);
+    const wait = waitFor("own-copy");
+
+    mockCompleteListener?.({ taskId: 51, filePath: "/cache/other-copy.mp3" });
+    await flush();
+    expect(wait.done).toBe(false);
+
+    fakeFiles.add(`file://${path}`);
+    mockCompleteListener?.({ taskId: 52, filePath: path });
+    await flush();
+    expect(wait.done).toBe(true);
+    expect(getLocalPath("own-copy")).toBe(`file://${path}`);
+  });
+
+  it("ends when the copy fails", async () => {
+    mockStartDownload.mockResolvedValueOnce(53);
+    await destinationOf("failed-copy", "mp3", false);
+    const wait = waitFor("failed-copy");
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockErrorListener?.({ taskId: 53, error: "network" });
+    logged.mockRestore();
+    await flush();
+    expect(wait.done).toBe(true);
+  });
 });
 
 // Reported on #2532 (D17): a book downloaded while the look-ahead cache was

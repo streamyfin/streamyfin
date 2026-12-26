@@ -31,9 +31,19 @@ jest.mock("@/utils/audio/trackSource", () => ({
     isTranscoding: false,
   }),
 }));
+const mockKept = new Set<string>();
+const mockArrivals: Record<string, () => void> = {};
 jest.mock("@/providers/AudioStorage", () => ({
   getLocalPath: (itemId: string) =>
-    itemId.startsWith("kept") ? `file:///cache/${itemId}` : null,
+    itemId.startsWith("kept") || mockKept.has(itemId)
+      ? `file:///cache/${itemId}`
+      : null,
+  whenDownloaded: (itemId: string) =>
+    itemId.startsWith("copying") && !mockKept.has(itemId)
+      ? new Promise<void>((resolve) => {
+          mockArrivals[itemId] = resolve;
+        })
+      : Promise.resolve(),
 }));
 
 const { state: engine } = jest.requireMock<{ state: AudioDoubleState }>(
@@ -95,4 +105,19 @@ test("a copy on the phone that cannot be opened gives way to the server's stream
   ]);
   // The next track still plays from its own copy.
   expect(urlsOf("setNext").at(-1)).toBe("file:///cache/kept-b");
+});
+
+// The look-ahead copy and the engine's own stream of the next track fetched it twice.
+test("a next track being copied waits for its copy, and plays from it", async () => {
+  engine.calls.length = 0;
+  await audioSession.playEntries("music", [{ Id: "a" }, { Id: "copying-b" }], {
+    index: 0,
+  });
+  await flush();
+  expect(urlsOf("setNext")).toEqual([]);
+
+  mockKept.add("copying-b");
+  mockArrivals["copying-b"]();
+  await flush();
+  expect(urlsOf("setNext")).toEqual(["file:///cache/copying-b"]);
 });

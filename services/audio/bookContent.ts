@@ -424,6 +424,7 @@ export const createBookContent = ({
         container: audiobookFileExtension(stream.mediaSource?.Container),
         headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
       });
+      session.rearmNext(next.Id);
     } catch {
       // Caching ahead is best effort: the part streams instead.
     }

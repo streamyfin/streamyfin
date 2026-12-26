@@ -452,6 +452,21 @@ export function isDownloading(itemId: string | undefined): boolean {
   return downloadingItems.has(itemId);
 }
 
+/** Resolves once the track is no longer on its way: stored, failed, or never asked for. */
+export function whenDownloaded(itemId: string): Promise<void> {
+  if (!isDownloading(itemId)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const settle = (event: { itemId: string }) => {
+      if (event.itemId !== itemId) return;
+      audioStorageEvents.off("complete", settle);
+      audioStorageEvents.off("error", settle);
+      resolve();
+    };
+    audioStorageEvents.on("complete", settle);
+    audioStorageEvents.on("error", settle);
+  });
+}
+
 /**
  * Check if a track is currently being permanently downloaded (user-initiated)
  * Use this for UI indicators - we don't want to show spinners for auto-caching

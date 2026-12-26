@@ -583,6 +583,17 @@ describe("music on the audio session", () => {
       },
     );
 
+    it("arms the next track again once its copy is on its way", async () => {
+      jest
+        .mocked(getAudioStreamUrl)
+        .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+      const { content, session } = started(setup());
+      const rearmNext = jest.spyOn(session, "rearmNext");
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      expect(rearmNext.mock.calls).toEqual([["b"]]);
+    });
+
     it("stops caching when the queue goes to a TV while an address is asked", async () => {
       const answers: (() => void)[] = [];
       jest.mocked(getAudioStreamUrl).mockImplementation(

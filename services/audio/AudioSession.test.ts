@@ -508,6 +508,25 @@ describe("the audio session", () => {
     expect(isPlayingOf(book.session.getSnapshot())).toBe(false);
   });
 
+  it("the next track is armed again once its copy is on its way, another one is left alone", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    reset();
+
+    session.rearmNext("c");
+    await flush();
+    expect(output.callNames()).toEqual([]);
+
+    session.rearmNext("b");
+    await flush();
+    // Off the engine first: it would go on fetching the stream.
+    expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([
+      [],
+      ["k1", "k2"],
+    ]);
+  });
+
   describe("a short network cut while a track plays", () => {
     const failNext = (output: FakeAudioOutput, key: string) =>
       output.emit({ type: "error", key, slot: "next", message: "offline" });

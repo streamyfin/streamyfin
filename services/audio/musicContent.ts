@@ -144,6 +144,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
             container: stream.mediaSource?.Container || undefined,
             headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
           })
+          .then(() => session.rearmNext(itemId))
           .catch(() => {});
       }
     })().catch(() => {});

@@ -177,6 +177,8 @@ export interface AudioSession {
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
+  /** The phone started to copy a track: the next one, if it is that one, is armed again and plays from the copy. */
+  rearmNext(itemId: string): void;
   removeAt(index: number): void;
   move(from: number, to: number): void;
   clearUpcoming(): void;
@@ -1314,6 +1316,14 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       kind ??= "music";
       edit(appendToQueue(queue, items, nextKey));
     },
+    rearmNext(itemId) {
+      const next = queue.entries.find((entry) => entry.key === armedNextKey);
+      if (!started || next?.item.Id !== itemId) return;
+      // Off the output first, or the engine goes on fetching the stream.
+      output.setUpcoming([]).catch(ignore);
+      armedNextKey = null;
+      rearm();
+    },
     removeAt(index) {
       edit(removeFromQueue(queue, index));
     },
@@ -1447,15 +1457,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
 // ------------------------------------------------------------ the app's one instance
 
+// Required on first use: AudioStorage loads the native downloader, which a
+// spec of the session has no reason to stand up.
+const audioStorage = () =>
+  require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
+
+const prefersLocalCopies = () =>
+  store.get(settingsAtom)?.preferLocalAudio !== false;
+
 /** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
-export const localCopyOf = (itemId: string | undefined): string | null => {
-  if (store.get(settingsAtom)?.preferLocalAudio === false) return null;
-  // Required on first use: AudioStorage loads the native downloader, which
-  // a spec of the session has no reason to stand up.
-  return (
-    require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage")
-  ).getLocalPath(itemId);
-};
+export const localCopyOf = (itemId: string | undefined): string | null =>
+  prefersLocalCopies() ? audioStorage().getLocalPath(itemId) : null;
 
 let appAccount: AudioAccount | null = null;
 let appSession: AudioSession | null = null;
@@ -1468,9 +1480,13 @@ const musicVolume = (item: BaseItemDto) =>
   );
 
 const appOutput = createPhoneOutput({
-  resolve: (entry, { skipLocalCopy }) => {
+  resolve: async (entry, { skipLocalCopy, slot }) => {
+    // The next track streamed beside its look-ahead copy is fetched twice. The
+    // one to play now does not wait.
+    if (slot === "next" && entry.item.Id && prefersLocalCopies())
+      await audioStorage().whenDownloaded(entry.item.Id);
     const account = appAccount;
-    if (!account) return Promise.reject(new Error("No account to play from"));
+    if (!account) throw new Error("No account to play from");
     return resolveTrackSource(entry, {
       api: account.api,
       userId: account.userId,
