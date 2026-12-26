@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render } from "@testing-library/react-native";
+import { act, render } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
@@ -91,8 +91,13 @@ jest.mock("@/modules/mpv-player", () => ({
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
+let mockTurnPhone: (orientation: number) => void;
 jest.mock("@/hooks/useOrientation", () => ({
-  useOrientation: () => ({ isLandscape: false, orientation: 1 }),
+  useOrientation: () => {
+    const [orientation, turn] = jest.requireActual("react").useState(1);
+    mockTurnPhone = turn;
+    return { isLandscape: orientation !== 1, orientation };
+  },
 }));
 jest.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
@@ -128,9 +133,11 @@ type PlayButtonProps = {
   loadCompleteItem?: () => Promise<BaseItemDto | null>;
 };
 let mockPlayButtonProps: PlayButtonProps | null = null;
+const mockPlayButtonGone = jest.fn();
 jest.mock("@/components/PlayButton", () => ({
   PlayButton: (props: PlayButtonProps) => {
     mockPlayButtonProps = props;
+    jest.requireActual("react").useEffect(() => mockPlayButtonGone, []);
     return null;
   },
 }));
@@ -179,6 +186,7 @@ const renderPage = async (
 
 beforeEach(() => {
   mockPlayButtonProps = null;
+  mockPlayButtonGone.mockClear();
   mockVersionItem = null;
   mockFullItem = movieWithSources;
 });
@@ -236,4 +244,13 @@ test("takes the resume point from the page's item, not from a full item loaded b
   expect(
     (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
   ).toBe(5);
+});
+
+// A play is dropped with the button that asked for it (usePlayMedia).
+test("keeps its Play button when the phone turns", async () => {
+  await renderPage(movieWithSources);
+
+  await act(async () => mockTurnPhone(5));
+
+  expect(mockPlayButtonGone).not.toHaveBeenCalled();
 });

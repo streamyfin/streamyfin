@@ -1503,11 +1503,11 @@ const NativePlayerProviderInner: React.FC<{
     ): Promise<boolean> => {
       const currentSettings = settingsRef.current;
       if (!currentSettings) return false;
-      const isCurrent = () =>
+      const mayPlay = () =>
         aliveRef.current &&
-        !options.signal?.aborted &&
         options.isCurrent?.() !== false &&
         (!options.remotePlay || canPlayRemotely());
+      const isCurrent = () => !options.signal?.aborted && mayPlay();
       if (!isCurrent()) return true;
       // Another session took the player before this swap got here (an episode
       // picked while its item was still being fetched, the player closed and
@@ -1767,7 +1767,9 @@ const NativePlayerProviderInner: React.FC<{
           carryPlayerAudio();
           // A newer request started during that round trip: yield to it, as
           // the token check above does, so the newest request still wins.
-          if (token !== playRequestTokenRef.current || !isCurrent()) {
+          // A page left during it changes nothing: the old stream is over on
+          // the server, and its player would be left on it.
+          if (token !== playRequestTokenRef.current || !mayPlay()) {
             releaseLiveStream(session);
             return true;
           }

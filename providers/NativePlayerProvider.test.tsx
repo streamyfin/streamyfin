@@ -2826,6 +2826,24 @@ describe("a play whose page the viewer left", () => {
     expect(abandonedNegotiations().at(-1)).toBe(false);
     expect(endedConversions()).toEqual([]);
   });
+
+  // The film in the picture in picture window is over for the server by then:
+  // kept, it would stall there and lose its place.
+  test("goes on once the film it replaces was reported as stopped", async () => {
+    mockNegotiation.prepared = true;
+    await mount();
+    await open("item-1");
+    const releaseStops = holdStopReports();
+    const page = new AbortController();
+    await start(() => playFrom(page, "item-2"));
+
+    page.abort();
+    await releaseStops();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(endedConversions()).toEqual([]);
+    expect(serverReports().at(-1)).toBe("start play-session-2");
+  });
 });
 
 describe("a conversion started ahead of the player", () => {

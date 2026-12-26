@@ -58,7 +58,7 @@ const Page: React.FC = () => {
     }
   }, [item, opacity]);
 
-  if (isError)
+  if (isError && !item)
     return (
       <View className='flex-1 items-center justify-center'>
         <Text>{t("item_card.could_not_load_item")}</Text>
