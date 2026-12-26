@@ -103,7 +103,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
     }
 
     return nameStr;
-  }, [library.CollectionType]);
+  }, [library.CollectionType, t]);
 
   const { data: itemsCount } = useQuery({
     queryKey: ["library-count", library.Id],
