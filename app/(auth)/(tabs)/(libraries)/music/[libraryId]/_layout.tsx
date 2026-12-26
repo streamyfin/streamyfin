@@ -63,6 +63,14 @@ const Layout = () => {
             name='playlists'
             options={{ title: t("music.tabs.playlists") }}
           />
+          <TopTabs.Screen
+            name='songs'
+            options={{ title: t("music.tabs.tracks") }}
+          />
+          <TopTabs.Screen
+            name='folders'
+            options={{ title: t("music.tabs.folders") }}
+          />
         </TopTabs>
       </MusicLibraryIdContext>
     </>

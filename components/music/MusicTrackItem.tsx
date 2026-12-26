@@ -26,6 +26,8 @@ interface Props {
   track: BaseItemDto;
   index?: number;
   queue?: BaseItemDto[];
+  /** Plays the song in place of `queue`, for a list that is not all loaded. */
+  onPlay?: (track: BaseItemDto) => void;
   showArtwork?: boolean;
   onOptionsPress?: (track: BaseItemDto) => void;
 }
@@ -34,6 +36,7 @@ export const MusicTrackItem: React.FC<Props> = ({
   track,
   index: _index,
   queue,
+  onPlay,
   showArtwork = true,
   onOptionsPress,
 }) => {
@@ -114,8 +117,9 @@ export const MusicTrackItem: React.FC<Props> = ({
 
   const handlePress = useCallback(() => {
     if (isUnavailableOffline) return;
-    playTrack(track, queue);
-  }, [playTrack, track, queue, isUnavailableOffline]);
+    if (onPlay) onPlay(track);
+    else playTrack(track, queue);
+  }, [playTrack, onPlay, track, queue, isUnavailableOffline]);
 
   const handleLongPress = useCallback(() => {
     onOptionsPress?.(track);

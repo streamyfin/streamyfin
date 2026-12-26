@@ -116,7 +116,10 @@ jest.mock(
   "react-native-track-player",
   () => ({
     __esModule: true,
-    Event: { PlaybackQueueEnded: "playback-queue-ended" },
+    Event: {
+      PlaybackQueueEnded: "playback-queue-ended",
+      RemoteStop: "remote-stop",
+    },
     Capability: {
       Play: "play",
       Pause: "pause",
@@ -5504,5 +5507,170 @@ describe("MusicPlayerProvider after an audiobook stopped", () => {
     await run((p) => p.playQueue(ALBUM));
 
     expect(mockNative.options).toEqual([]);
+  });
+});
+
+// CodeRabbit on #2265: Play all asks the server first, and its late answer
+// replaced a song tapped meanwhile.
+describe("a play that waits for its queue", () => {
+  test("stays the latest one until something else plays", async () => {
+    await mount();
+    let isLatestPlay = player.claimPlay();
+    expect(isLatestPlay()).toBe(true);
+
+    await run((p) => p.playTrack(ALBUM[1], ALBUM));
+    expect(isLatestPlay()).toBe(false);
+
+    isLatestPlay = player.claimPlay();
+    await run((p) => p.playQueue(ALBUM));
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  test("gives way to a later press that waits too", async () => {
+    await mount();
+    const first = player.claimPlay();
+    const second = player.claimPlay();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+  });
+
+  test("still starts after the phone was paused or skipped", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM));
+    const isLatestPlay = player.claimPlay();
+    await run((p) => p.pause());
+    await run((p) => p.next());
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  test("does not start once the player was closed", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM));
+    const isLatestPlay = player.claimPlay();
+    await run((p) => p.stop());
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  // The queue is still on the TV while the receiver answers the stop.
+  test("does not start while the receiver is being stopped", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await receiverStatus("t0", "playing", 5);
+    const isLatestPlay = player.claimPlay();
+    await act(async () => {
+      const stopping = player.stop();
+      expect(isLatestPlay()).toBe(false);
+      await stopping;
+    });
+  });
+
+  /** Stop pressed on the receiver, `meanwhile` before it answers, then its answer. */
+  const stopReceiverWith = async (meanwhile: () => void) => {
+    let answer = () => {};
+    castNative().stop.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    // Not awaited: the stop ends only with that answer.
+    await act(async () => {
+      player.stop();
+    });
+    await act(async () => meanwhile());
+    await settle();
+    await act(async () => answer());
+    await settle();
+  };
+
+  // CodeRabbit on #2265: the stop went on to end whatever was pressed since.
+  test("starts when it was pressed after a stop the receiver answers late", async () => {
+    await castAlbum();
+    let isLatestPlay = () => false;
+    await stopReceiverWith(() => {
+      isLatestPlay = player.claimPlay();
+    });
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  test("a song tapped before the receiver answers a stop stays in the player", async () => {
+    await castAlbum();
+    await stopReceiverWith(() => player.playTrack(TRACK));
+    expect(
+      playNows()
+        .at(-1)
+        ?.options.items.map((item) => item.Id),
+    ).toEqual([TRACK.Id]);
+    expect(player.currentTrack?.Id).toBe(TRACK.Id);
+    expect(player.queue.map((item) => item.Id)).toEqual([TRACK.Id]);
+  });
+
+  test("a stop the receiver answers late still empties the player and the saved queue", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    expect(storage.getString("music_player_queue")).toBeDefined();
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await receiverStatus("t0", "playing", 5);
+    await stopReceiverWith(() => {});
+    expect(player.currentTrack).toBeNull();
+    expect(player.queue).toEqual([]);
+    expect(storage.getString("music_player_queue")).toBeUndefined();
+  });
+
+  // CodeRabbit on #2265: Play all pressed before the receiver answered, which
+  // then fails, finds no songs or is left behind, kept the stopped queue paused.
+  test("a play still waiting leaves nothing of the queue stopped before it", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await receiverStatus("t0", "playing", 5);
+    let isLatestPlay = () => false;
+    await stopReceiverWith(() => {
+      isLatestPlay = player.claimPlay();
+    });
+    expect(player.currentTrack).toBeNull();
+    expect(player.queue).toEqual([]);
+    expect(storage.getString("music_player_queue")).toBeUndefined();
+    // The wait outlives the emptied queue, and what it brings still plays.
+    expect(isLatestPlay()).toBe(true);
+    await run((p) => p.playQueue([TRACK]));
+    expect(player.currentTrack?.Id).toBe(TRACK.Id);
+  });
+
+  test("does not start after Stop on the lock screen", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM));
+    const isLatestPlay = player.claimPlay();
+    await act(async () => {
+      await mockNative.listeners.get("remote-stop")?.({});
+    });
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  test.each([
+    ["signed out", null],
+    ["switched account", { Id: "other", ServerId: "server" }],
+  ])("does not start in the session that follows, %s", async (_, next) => {
+    await mount();
+    const isLatestPlay = player.claimPlay();
+    await act(async () => {
+      getDefaultStore().set(userAtom, next);
+    });
+    await settle();
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  test("does not take the player from an audiobook started meanwhile", async () => {
+    await mount();
+    const isLatestPlay = player.claimPlay();
+    await act(async () => claimAudioOwner("audiobook"));
+    expect(isLatestPlay()).toBe(false);
   });
 });
