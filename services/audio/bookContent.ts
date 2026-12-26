@@ -715,12 +715,15 @@ export const createBookContent = ({
 
   // The book queue: the old player's rules, moved.
   const addToQueue = (book: Audiobook) => {
-    if (state.book?.id === book.id) return;
+    // With nothing loaded there is nothing to wait for.
+    if (!state.book) return void resumeBook(book);
+    if (state.book.id === book.id) return;
     if (state.queue.some((queued) => queued.id === book.id)) return;
     setState({ queue: [...state.queue, book] });
   };
   const playNext = (book: Audiobook) => {
-    if (state.book?.id === book.id) return;
+    if (!state.book) return void resumeBook(book);
+    if (state.book.id === book.id) return;
     setState({
       queue: [book, ...state.queue.filter((queued) => queued.id !== book.id)],
     });

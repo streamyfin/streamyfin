@@ -187,6 +187,21 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     triggerLookahead();
   };
 
+  /** A book's queue holds its parts: songs queued there start a queue of their own instead. */
+  const queueSongs = (items: BaseItemDto[], add: () => void) => {
+    if (session.getSnapshot().kind === "book") void start(items, { index: 0 });
+    else add();
+  };
+  const addToQueue = (items: BaseItemDto[]) =>
+    queueSongs(items, () => session.append(items));
+  // The TV appends what it is sent at the end of its queue, PlayNext included: so does the queue shown.
+  const playNext = (items: BaseItemDto[]) =>
+    queueSongs(items, () =>
+      session.getSnapshot().features.queueEdit
+        ? session.insertNext(items)
+        : session.append(items),
+    );
+
   /** Stops the music, a start still on its way included. */
   const stop = async () => {
     startGeneration += 1;
@@ -369,6 +384,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     next,
     previous,
     jumpToIndex,
+    addToQueue,
+    playNext,
     sleepGeneration: () => sleepGeneration,
     elapsedSleepMs,
     setRepeat,

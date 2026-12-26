@@ -145,6 +145,27 @@ describe("music on the audio session", () => {
     ).toEqual([true]);
   });
 
+  it.each(["playNext", "addToQueue"] as const)(
+    "a song queued (%s) while a book is loaded starts a queue of its own",
+    async (queued) => {
+      const { content, session, output } = started(setup());
+      await session.playEntries("book", items("p1", "p2"), { index: 0 });
+      await flush();
+
+      content[queued](items("song"));
+      await flush();
+      const { kind, entries } = session.getSnapshot();
+      expect(kind).toBe("music");
+      expect(entries.map((entry) => entry.item.Id)).toEqual(["song"]);
+      expect(output.argsOf("start").at(-1)).toMatchObject({ play: true });
+
+      content[queued](items("other"));
+      expect(
+        session.getSnapshot().entries.map((entry) => entry.item.Id),
+      ).toEqual(["song", "other"]);
+    },
+  );
+
   it("a shuffle asked by the screen wins over the saved one", async () => {
     const { content, session } = started(setup());
     content.setShuffled(true);

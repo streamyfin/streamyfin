@@ -197,6 +197,7 @@ describe("the end of a book", () => {
     ],
   ] as const)("%s", async (_label, timer, plays) => {
     const context = started(setup());
+    await context.content.resumeBook(bookWith());
     context.content.addToQueue(other);
     if (timer === "chapter") {
       await context.content.setBookSleepTimer({ mode: "chapter" });
@@ -212,6 +213,7 @@ describe("the end of a book", () => {
 
   it("a queued book started from its page leaves the queue", async () => {
     const context = started(setup());
+    await context.content.resumeBook(bookWith());
     context.content.addToQueue(other);
 
     await context.content.resumeBook(other);
@@ -233,6 +235,20 @@ describe("the end of a book", () => {
     expect(start?.startSeconds).toBe(0);
     expect(context.content.getState().isFinished).toBe(false);
   });
+
+  it.each(["playNext", "addToQueue"] as const)(
+    "a book queued (%s) with none loaded plays at once",
+    async (queued) => {
+      const context = started(setup());
+      context.content[queued](bookWith());
+      await flush();
+      expect(context.starts().map((start) => start.play)).toEqual([true]);
+      expect(context.content.getState()).toMatchObject({
+        book: { id: "p1" },
+        queue: [],
+      });
+    },
+  );
 
   it("with nothing queued, the book shows as finished", async () => {
     const context = started(setup());
