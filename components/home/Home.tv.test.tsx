@@ -390,6 +390,45 @@ describe("Home.tv behaviours", () => {
     expect(hasPreferredFocus(screen.toJSON())).toBe(false);
   });
 
+  // A failed background refresh replaced the whole home with the error screen.
+  test("keeps the home on screen when refreshing the libraries fails", async () => {
+    withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    const client = makeQueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    await render(<Home />, { wrapper });
+    await screen.findByText("Resume 0");
+
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await act(() => client.refetchQueries({ queryKey: ["home", "userViews"] }));
+
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["home", "userViews", "user-1"])?.status,
+      ).toBe("error"),
+    );
+    // The query tells the screen on a timer.
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(screen.queryByText("home.oops")).toBeNull();
+    expect(screen.getByText("Resume 0")).toBeTruthy();
+  });
+
+  test("loads the home from the error screen's retry button", async () => {
+    withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("home.oops");
+
+    stubServer();
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByText("home.oops")).toBeNull();
+  });
+
   test("reads a plain-array hero cache from before source coverage flags", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
     const client = makeQueryClient();

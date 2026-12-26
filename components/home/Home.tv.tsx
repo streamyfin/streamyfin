@@ -199,8 +199,9 @@ export const Home = () => {
 
   const {
     data,
-    isError: e1,
+    isError,
     isLoading: l1,
+    refetch: refetchViews,
   } = useQuery({
     queryKey: ["home", "userViews", user?.Id],
     queryFn: async () => {
@@ -219,6 +220,8 @@ export const Home = () => {
     refetchInterval: 60 * 1000,
   });
   useRemapHiddenLibraries(data, user?.Id);
+  // A refresh that fails keeps the libraries it had, and the home with them.
+  const e1 = isError && !data;
 
   // Fetch hero items (Continue Watching + Next Up combined)
   const { data: heroData, isLoading: heroLoading } = useQuery({
@@ -873,6 +876,11 @@ export const Home = () => {
         >
           {t("home.error_message")}
         </Text>
+        <View style={{ marginTop: 24 }}>
+          <Button color='black' onPress={() => refetchViews()} className='px-4'>
+            {t("home.retry")}
+          </Button>
+        </View>
       </View>
     );
 
