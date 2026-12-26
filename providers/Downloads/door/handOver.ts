@@ -65,6 +65,21 @@ function keepTask(recordId: string, url: string, taskId: number): void {
   }
 }
 
+/**
+ * Drops what the response of an earlier transfer said of its length: a file cut short is told by
+ * it, and the next response says its own.
+ */
+function forgetLength(recordId: string, url: string): void {
+  const current = getTransfer(recordId);
+  if (current?.url !== url || current.hasContentLength === undefined) return;
+  try {
+    putTransfer(recordId, { ...current, hasContentLength: undefined });
+  } catch (error) {
+    // The first progress of the new transfer corrects it.
+    writeErrorLog("Could not forget the length of a download", error);
+  }
+}
+
 export interface HandOverOptions {
   /** Native has the title already, and only gets its request again. */
   isInNative?: boolean;
@@ -91,6 +106,8 @@ export async function handOver(
   headers: Record<string, string> | undefined,
   { isInNative = false }: HandOverOptions = {},
 ): Promise<number> {
+  // Before native has it: it can start before it answers.
+  if (!isInNative) forgetLength(record.id, transfer.url);
   const taskId = await BackgroundDownloader.enqueueDownload(
     transfer.url,
     destinationPathOf(record),
