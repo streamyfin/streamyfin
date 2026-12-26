@@ -98,6 +98,7 @@
           "title": "Gesture controls",
           "description": null,
           "settings": [
+            "enablePlayerGestures",
             "enableHorizontalSwipeSkip",
             "enableLeftSideBrightnessSwipe",
             "enableRightSideVolumeSwipe",
@@ -1863,7 +1864,11 @@
       "step": null,
       "unit": null,
       "dependsOn": {
-        "enabledWhen": null,
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
         "visibleWhen": {
           "kind": "player",
           "is": "native"
@@ -1905,7 +1910,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -1942,7 +1954,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -1979,7 +1998,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -2017,12 +2043,53 @@
       "step": null,
       "unit": null,
       "dependsOn": {
-        "enabledWhen": null,
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
         "visibleWhen": {
           "kind": "player",
           "is": "native"
         }
       },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enablePlayerGestures",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Player gestures",
+      "description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
       "internal": null,
       "scope": "deviceType"
     },
@@ -2059,7 +2126,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
