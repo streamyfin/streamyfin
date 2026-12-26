@@ -27,6 +27,10 @@ extension DownloadActivityState {
     }
   }
 
+  /// Whether it can stop being true without the app: iOS goes on with a transfer while the app is
+  /// suspended, one that had stalled too.
+  var getsOld: Bool { self == .downloading || self == .stalled }
+
   /// The interval of a bar that iOS moves by itself, app suspended or not. Nil for a bar that stays
   /// where it is: only a download that gets its bytes may move without us, and no further than the
   /// end it was thought to have, past which the activity is stale.

@@ -38,7 +38,8 @@
     /// Low alpha: heavily favour history over the newest sample. Download throughput is spiky, and
     /// a responsive average just renders as a number that will not sit still.
     private static let speedSmoothingAlpha = 0.15
-    /// How long a pushed update stays "current" when there is no completion projection yet.
+    /// How long a pushed update stays "current" without a completion projection: none yet, or a
+    /// transfer that stalled.
     private static let staleInterval: TimeInterval = 5 * 60
     /// Pessimistic haircut on the smoothed speed when projecting the completion time. The
     /// projection drives a bar that advances on its own while the app is suspended, so it must
@@ -132,8 +133,7 @@
         speed: 0,
         state: snapshot.state
       )
-      // What a wait says does not get old.
-      let staleDate = snapshot.state.isWaiting ? nil : now.addingTimeInterval(Self.staleInterval)
+      let staleDate = snapshot.state.getsOld ? now.addingTimeInterval(Self.staleInterval) : nil
 
       if var tracker, tracker.taskId == taskId {
         // One that downloads is up to update(), which knows its speed.

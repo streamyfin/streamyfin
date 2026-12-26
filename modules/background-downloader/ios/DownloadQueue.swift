@@ -198,13 +198,14 @@ struct DownloadQueue: Codable {
   /// The titles that start by themselves after this one.
   var queuedCount: Int { entries.filter { $0.state == .queued && $0.isReady }.count }
 
-  /// The title the Live Activity is about: the one that runs, else the first that waits, else one
-  /// that only the app can start again. A music track is a transfer like another, but nothing shows
-  /// it.
+  /// The title the Live Activity is about: the one that gets its bytes, else one that runs, else the
+  /// first that waits, else one that only the app can start again. A music track is a transfer like
+  /// another, but nothing shows it.
   var shownTitle: DownloadEntry? {
     let shown = entries.filter { $0.metadata != nil }
     let waiting = shown.filter { $0.state == .waiting }
-    return shown.first(where: \.isRunning) ?? waiting.first(where: \.hasTransfer)
+    return shown.first { $0.activityState == .downloading } ?? shown.first(where: \.isRunning)
+      ?? waiting.first(where: \.hasTransfer)
       ?? waiting.first(where: \.isReady) ?? shown.first { $0.taskId != nil }
   }
 

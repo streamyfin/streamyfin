@@ -218,7 +218,8 @@ interface ActiveDownload {
   come. iOS does not say that it holds a transfer back, so a title is `queued` until its first byte
   (`DownloadEntry.activityState`). Nor does it say that the server went away in the middle of a
   transfer: after `stallAfterMs` without a byte the title is `stalled`, as long as the app runs. With
-  the app suspended the bar follows its estimate, then goes back to the last measure
+  the app suspended the bar follows its estimate, then goes back to the last measure, and a title that
+  was `stalled` turns grey after a while: its data may have come back
 - The pure files have checks that run on a Mac without a simulator: `scripts/ios/test-download-*.sh`,
   `test-transfer-failure.sh`, `test-resume-data-store.sh` and `test-serial-tasks.sh`
 

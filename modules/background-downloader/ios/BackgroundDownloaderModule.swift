@@ -675,9 +675,13 @@ public class BackgroundDownloaderModule: Module {
     guard Self.refusal(of: task) == nil else { return }
     stateQueue.async {
       guard let id = self.titleId(of: task) else { return }
+      let wasDownloading = self.queue[id]?.activityState == .downloading
       if self.queue.progressed(id, received: bytesWritten, expected: totalBytes, now: Date()) {
         self.queueDidChangeLocked()
         self.announceStartLocked(id)
+      } else if !wasDownloading {
+        // It may take the Live Activity over from one that has stalled.
+        self.showTitleLocked()
       }
       self.lookForStallsLocked(due: Date())
       guard let entry = self.queue[id], let taskId = entry.taskId else { return }

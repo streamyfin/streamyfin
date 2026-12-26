@@ -22,6 +22,12 @@ enum DownloadActivityStateTests {
         precondition(
             DownloadActivityState.downloading.movingBar(from: start, to: end, isStale: true) == nil)
 
+        // Bytes can come in again with the app suspended, and nothing says so. The other waits end
+        // with the app.
+        precondition(
+            (still + [.downloading]).filter(\.getsOld) == [.stalled, .downloading],
+            "only what iOS changes without the app gets old")
+
         // The bar stops where the download really is.
         for state in waiting + [.downloading, .failed] {
             precondition(state.barProgress(0.42) == 0.42, "\(state)")

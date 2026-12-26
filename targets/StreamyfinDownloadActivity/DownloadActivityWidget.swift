@@ -229,11 +229,12 @@ private struct PosterView: View {
 
 // MARK: - Formatting
 
-/// True when the last pushed update has passed its stale date while still claiming to download —
+/// True when the last pushed update has passed its stale date while claiming something that may no
+/// longer be true, that it downloads or that no data comes in —
 /// i.e. the app has been suspended and the numbers are frozen, not current. The transfer itself
 /// usually continues out-of-process; this treatment just stops a frozen 16% from looking live.
 private func isProgressStale(_ context: ActivityViewContext<DownloadActivityAttributes>) -> Bool {
-  context.isStale && context.state.state == .downloading
+  context.isStale && context.state.state.getsOld
 }
 
 private func progressTint(for context: ActivityViewContext<DownloadActivityAttributes>) -> Color {

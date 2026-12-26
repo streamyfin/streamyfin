@@ -627,6 +627,18 @@ enum DownloadQueueTests {
         _ = queue.progressed(a, received: 10, expected: 100, now: start)
         precondition(state(queue, a) == .running && state(queue, b) == .running)
 
+        // The one that gets its bytes comes before the one that went quiet, whichever is first.
+        precondition(queue.shownTitle?.id == a)
+        _ = queue.progressed(b, received: 20, expected: 100, now: start + 14)
+        _ = queue.lookForStalls(now: start + 15, due: start + 15)
+        precondition(shown(queue, a) == .stalled && shown(queue, b) == .downloading)
+        precondition(queue.shownTitle?.id == b, "a gets nothing")
+        _ = queue.lookForStalls(now: start + 29, due: start + 29)
+        precondition(shown(queue, b) == .stalled && queue.shownTitle?.id == a, "both are quiet")
+        _ = queue.progressed(b, received: 30, expected: 100, now: start + 30)
+        precondition(queue.shownTitle?.id == b)
+        _ = queue.progressed(a, received: 20, expected: 100, now: start + 30)
+
         // The first to end leaves the activity to the other.
         queue.remove(a)
         precondition(queue.hasNext, "b still downloads")
