@@ -53,6 +53,7 @@ export function useLoginLink({ connect, signIn }: Options) {
     password: string;
   }>();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per link, the effect clears the params it reads
   useEffect(() => {
     if (!server) return;
     const username = first(params.username);
@@ -88,6 +89,7 @@ export function useLoginLink({ connect, signIn }: Options) {
     });
   }, [server]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: signs in when the link's server is selected, not when signIn changes
   useEffect(() => {
     if (!pending || api?.basePath !== pending.address) return;
     setPending(undefined);

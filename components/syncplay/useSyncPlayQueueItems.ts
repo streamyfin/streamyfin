@@ -14,6 +14,7 @@ export function useSyncPlayQueueItems() {
   const [attempt, setAttempt] = useState(0);
   const ids = syncPlayLookupKey(playlist);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt is the retry button
   useEffect(() => {
     let active = true;
     if (!ids) setItems({});

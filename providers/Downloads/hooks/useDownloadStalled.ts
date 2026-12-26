@@ -25,6 +25,7 @@ export function useDownloadStalled(process: JobStatus): boolean {
   const isAlreadyStalled = remaining !== undefined && remaining <= 0;
   const [stalledForTimestamp, setStalledForTimestamp] = useState<number>();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remaining is new on every render and would restart the timer
   useEffect(() => {
     if (
       !isRunning ||

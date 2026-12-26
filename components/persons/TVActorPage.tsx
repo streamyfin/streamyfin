@@ -152,6 +152,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
   const layer0Opacity = useRef(new Animated.Value(1)).current;
   const layer1Opacity = useRef(new Animated.Value(0)).current;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the fade sets activeLayer when it ends, listing it would start it again forever
   useEffect(() => {
     let isCancelled = false;
 
@@ -237,7 +238,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
     return () => {
       isCancelled = true;
     };
-  }, [backdropUrl, api?.basePath]);
+  }, [backdropUrl, api?.basePath, layer0Opacity, layer1Opacity]);
 
   // Get actor image URL
   const actorImageUrl = useMemo(
@@ -265,7 +266,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
       offset: (posterSizes.poster + ITEM_GAP) * index,
       index,
     }),
-    [],
+    [posterSizes.poster, ITEM_GAP],
   );
 
   // Render movie filmography item
@@ -283,7 +284,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
         />
       </View>
     ),
-    [handleItemPress, showItemActions, posterSizes.poster],
+    [handleItemPress, showItemActions, posterSizes.poster, ITEM_GAP],
   );
 
   // Render series filmography item
@@ -301,7 +302,13 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
         />
       </View>
     ),
-    [handleItemPress, showItemActions, posterSizes.poster, movies.length],
+    [
+      handleItemPress,
+      showItemActions,
+      posterSizes.poster,
+      movies.length,
+      ITEM_GAP,
+    ],
   );
 
   if (isLoadingActor) {

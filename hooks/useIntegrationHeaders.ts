@@ -20,6 +20,7 @@ export function useIntegrationHeaders(integrationKey: IntegrationKey): {
 } {
   const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new customHeadersVersion reads the saved headers again
   return useMemo(() => {
     const headers = getIntegrationHeaders(integrationKey);
     return { headers, resolveOptions: { headers } };

@@ -132,6 +132,7 @@ export function JellyfinCastStopReporter() {
   );
 
   // A pending report belongs to the server and account it started with.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cancels when the server or the account changes
   useEffect(
     () => () => cancelPendingReport(),
     [api?.basePath, api?.accessToken, user?.Id, cancelPendingReport],

@@ -33,6 +33,7 @@ export const ItemImage: FC<Props> = ({
 }) => {
   const [api] = useAtom(apiAtom);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: called while rendering, a new onError on each render would be called again
   const source = useMemo(() => {
     if (!api) {
       onError?.();

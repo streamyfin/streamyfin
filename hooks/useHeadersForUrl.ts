@@ -29,6 +29,7 @@ export function useHeadersForUrl(
   const seerrServerUrl = useAtomValue(seerrServerUrlAtom);
   const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new customHeadersVersion reads the saved headers again
   return useMemo(
     () =>
       getHeadersForUrl(uri, {

@@ -106,6 +106,7 @@ function PlayerPage() {
     run?.();
   }, [isPlaybackStopped]);
   const isUnderNextFilm = useStopBeforeLeaving(useRef(stop), stopped);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opens and closes with the film, as the player page does
   useEffect(() => {
     stopPage = stop;
     log.push(`open ${openedOn}`);

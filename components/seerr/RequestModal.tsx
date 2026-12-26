@@ -220,7 +220,7 @@ const RequestModal = forwardRef<
       return t("seerr.season_number", {
         season_number: requestBody.seasons[0],
       });
-    }, [requestBody?.seasons]);
+    }, [requestBody?.seasons, t]);
 
     // The service's active directory may not match any root folder (changed
     // or removed server-side), so `defaultFolder` — despite its type — can be
@@ -368,6 +368,12 @@ const RequestModal = forwardRef<
       defaultProfile,
       defaultFolder,
       defaultTags,
+      defaultService?.is4k,
+      defaultServiceDetails?.server.is4k,
+      requestMedia,
+      title,
+      seasonTitle,
+      onRequested,
     ]);
 
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");

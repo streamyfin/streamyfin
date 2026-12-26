@@ -58,6 +58,7 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const wasServerConnected = useRef<boolean | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new customHeadersVersion tests the server again
   const validateConnection = useCallback(async () => {
     if (!api?.basePath) return false;
     const reachable = await checkApiReachable(api.basePath);
