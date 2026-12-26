@@ -48,6 +48,10 @@ const failureRun = {
   status: "completed",
   conclusion: "failure",
   run_attempt: 1,
+  event: "pull_request",
+  head_branch: "fix/a#b",
+  head_sha: "abc",
+  head_repository: { full_name: "fork/repo" },
 };
 
 const cancelledJob = (id: number, name: string) => ({
@@ -362,6 +366,10 @@ describe("main", () => {
     jobsErrors?: string[];
     /** The same for the re-run request. */
     rerunErrors?: string[];
+    /** Fields of the run that differ from failureRun. */
+    run?: object;
+    /** The commit the run's branch is at, undefined once it is deleted. */
+    branchHead?: string;
   };
 
   const answerGh = ({
@@ -369,7 +377,10 @@ describe("main", () => {
     notes = acquisitionNote,
     jobsErrors = [],
     rerunErrors = [],
+    run = {},
+    ...rest
   }: Answers) => {
+    const branchHead = "branchHead" in rest ? rest.branchHead : "abc";
     const attempts = [...runAttempts];
     const failures = { jobs: [...jobsErrors], rerun: [...rerunErrors] };
     const failNext = (call: keyof typeof failures) => {
@@ -392,8 +403,12 @@ describe("main", () => {
         const content = Buffer.from(WORKFLOW).toString("base64");
         return JSON.stringify({ content });
       }
+      if (path.includes("/git/ref/heads/")) {
+        if (!branchHead) throw ghError("gh: Not Found (HTTP 404)\n");
+        return JSON.stringify({ object: { sha: branchHead } });
+      }
       const runAttempt = attempts.length > 1 ? attempts.shift() : attempts[0];
-      return JSON.stringify({ ...failureRun, run_attempt: runAttempt });
+      return JSON.stringify({ ...failureRun, ...run, run_attempt: runAttempt });
     });
   };
 
@@ -418,6 +433,69 @@ describe("main", () => {
       expect(callsWith("rerun")).toBe(0);
     },
   );
+
+  it("reads the branch of a fork in the fork", async () => {
+    answerGh({});
+
+    await start();
+
+    expect(callsWith("repos/fork/repo/git/ref/heads/fix/a%23b")).toBe(1);
+    expect(callsWith("rerun")).toBe(1);
+  });
+
+  // A re-run shares the concurrency group of the newer run and cancels it, and
+  // the group of a merge queue entry that left holds a Mac for nobody.
+  it.each<[string, Answers]>([
+    ["a pull request pushed again", { branchHead: "def" }],
+    [
+      "a merge queue entry whose branch is gone",
+      { run: { event: "merge_group" }, branchHead: undefined },
+    ],
+    ["a fork that is gone", { run: { head_repository: null } }],
+    ["develop, moved on", { run: { event: "push" }, branchHead: "def" }],
+  ])("does not re-run %s, nor ask for a ping", async (_, answers) => {
+    answerGh(answers);
+
+    await start();
+    await start("--check");
+
+    expect(callsWith("rerun")).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe("retry=true\n");
+  });
+
+  it("still asks for a ping when a replaced commit failed for real", async () => {
+    answerGh({ notes: [], run: { event: "push" }, branchHead: "def" });
+
+    await start("--check");
+
+    expect(readFileSync(output, "utf8")).toBe("retry=false\n");
+  });
+
+  // No push repeats the weekly full build, nor a run somebody asked for.
+  it.each(["schedule", "workflow_dispatch"])(
+    "re-runs a %s run after its branch moved on",
+    async (event) => {
+      answerGh({ run: { event }, branchHead: "def" });
+
+      await start();
+
+      expect(callsWith("rerun")).toBe(1);
+    },
+  );
+
+  it("fails when the branch cannot be read", async () => {
+    answerGh({});
+    const answer = jest.mocked(execFileSync).getMockImplementation();
+    const stderr = "gh: Forbidden (HTTP 403)\n";
+    jest.mocked(execFileSync).mockImplementation((file, args) => {
+      if (args?.[1]?.includes("/git/ref/heads/")) throw ghError(stderr);
+      return answer?.(file, args) ?? "";
+    });
+
+    await expect(start()).rejects.toMatchObject({ stderr });
+
+    expect(callsWith("rerun")).toBe(0);
+  });
 
   // Run 51158507918: one 502 on the job list lost the re-run.
   it.each([

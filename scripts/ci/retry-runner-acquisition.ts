@@ -12,10 +12,15 @@ import { setTimeout as delay } from "node:timers/promises";
  * downstream failure must have its own missing-input guard annotation and
  * every unsuccessful need must trace back to a runner acquisition failure.
  *
+ * Nothing is re-run once the run's branch has left its commit: the re-run would
+ * cancel the newer run of a pull request, or hold a Mac for a merge queue entry
+ * that is gone.
+ *
  * Usage: `bun scripts/ci/retry-runner-acquisition.ts <run id> <attempt> [--check]`
  * with GH_TOKEN and GITHUB_REPOSITORY set, from a checkout of the default branch.
  * `--check` re-runs nothing and writes `retry=true|false` to GITHUB_OUTPUT, so
- * the failure notification can stay quiet for an attempt that is being retried.
+ * the failure notification can stay quiet for an attempt that is being retried
+ * or that a newer run replaces.
  */
 
 export const ACQUISITION_FAILURE =
@@ -34,6 +39,10 @@ type Run = {
   conclusion?: string;
   run_attempt?: number;
   head_sha?: string;
+  head_branch?: string;
+  /** Null once the fork is deleted. */
+  head_repository?: { full_name: string } | null;
+  event?: string;
   path?: string;
 };
 
@@ -201,6 +210,9 @@ const TRANSIENT_ERROR =
 const isTransient = (error: unknown) =>
   TRANSIENT_ERROR.test(String((error as { stderr?: unknown }).stderr));
 
+const isNotFound = (error: unknown) =>
+  /\bHTTP 404\b/.test(String((error as { stderr?: unknown }).stderr));
+
 const gh = (args: string[]) => execFileSync("gh", args, { encoding: "utf8" });
 
 const api = async (path: string) => {
@@ -228,6 +240,26 @@ const attemptJobs = async (
     if (records.length < 100) return jobs;
   }
   throw new Error("attempt job list exceeds bounded review budget");
+};
+
+// A push starts these again on the new commit. The weekly full build and a
+// manual run have no such successor.
+const REPLACED_BY_A_PUSH = new Set(["pull_request", "merge_group", "push"]);
+
+/** True when the run's branch is gone or has left the run's commit. */
+const isReplaced = async (run: Run): Promise<boolean> => {
+  if (!REPLACED_BY_A_PUSH.has(run.event ?? "")) return false;
+  if (!run.head_repository || !run.head_branch) return true;
+  const branch = run.head_branch.split("/").map(encodeURIComponent).join("/");
+  try {
+    const ref = await api(
+      `repos/${run.head_repository.full_name}/git/ref/heads/${branch}`,
+    );
+    return ref.object.sha !== run.head_sha;
+  } catch (error) {
+    if (isNotFound(error)) return true;
+    throw error;
+  }
 };
 
 const writeRetryOutput = (retry: boolean) => {
@@ -323,11 +355,16 @@ export const main = async () => {
     needsByName,
   );
   console.log(decision.reason);
+  const replaced = decision.retry && (await isReplaced(run));
+  if (replaced) {
+    console.log(`${run.head_branch} is no longer at ${run.head_sha}`);
+  }
   if (check) {
+    // A replaced run asks for no ping either: the run that replaced it reports.
     writeRetryOutput(decision.retry);
     return;
   }
-  if (decision.retry) {
+  if (decision.retry && !replaced) {
     await rerunFailedJobs(repository, runId, attempt);
     console.log(
       `Re-ran failed jobs of run ${runId} as attempt ${Number(attempt) + 1}`,
