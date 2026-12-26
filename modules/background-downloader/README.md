@@ -213,8 +213,16 @@ interface ActiveDownload {
   `forgetPausedDownload(destinationPath)`, since no queue holds it any more
 - Custom proxy headers are never written with the queue: after a relaunch such a title waits, as
   `queued`, for the app to enqueue it again with them. `Authorization` is made again from the address
+- The Live Activity says what a title waits for: its turn, the server or room on the device. While a
+  title waits its bar stays where it is, and the activity stays open as long as a title is still to
+  come. iOS does not say that it holds a transfer back, so a title is `queued` until its first byte
+  (`DownloadEntry.activityState`). Nor does it say that the server went away in the middle of a
+  transfer: after `stallAfterMs` without a byte the title is `stalled`, only while the app is in the
+  foreground, as iOS stops reporting progress soon after the phone is locked. In the background, phone
+  locked or not, the bar follows its estimate, then goes back to the last measure, and a title that
+  was `stalled` turns grey after a while: its data may have come back
 - The pure files have checks that run on a Mac without a simulator: `scripts/ios/test-download-*.sh`,
-  `test-transfer-failure.sh` and `test-resume-data-store.sh`
+  `test-transfer-failure.sh`, `test-resume-data-store.sh` and `test-serial-tasks.sh`
 
 ### Android Background Downloads
 
@@ -232,7 +240,9 @@ interface ActiveDownload {
   `destinationPath`. When the system kills the process and starts the service or the job again, the queue
   goes on without the app. After a reboot, before Android 14, it waits until the app is opened
 - A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
-  reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final
+  reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final.
+  After a full disk, a conversion that got larger than its estimate waits for the app: nothing tells
+  how much room it needs
 - The bytes go to `<destination>.part`, and `<destination>.part.validator` says which file of the
   server they are from. An original resumes from the byte it stopped at once the server has proved
   that the file is still the same (`ResumeValidation.kt`). A conversion starts over
@@ -297,5 +307,6 @@ npx expo prebuild -p android
 
 - iOS cancels the running transfers when the user force-quits the app. A managed download starts again at the next launch
 - The OS manages download priority and may pause downloads to save battery
-- Android shows a system notification for ongoing downloads
+- Android shows a system notification for ongoing downloads. With `metadata`, it has the title and what
+  the download does or waits for, in the words of `metadata.labels`
 - Downloads over cellular are allowed by default on both platforms

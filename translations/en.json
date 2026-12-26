@@ -811,7 +811,9 @@
         "downloading": "Downloading",
         "completed": "Downloaded",
         "failed": "Download failed",
-        "queued": "Queued"
+        "queued": "Queued",
+        "waiting_server": "Waiting for server",
+        "no_space": "Not enough space"
       },
       "toasts": {
         "you_are_not_allowed_to_download_files": "You are not allowed to download files.",

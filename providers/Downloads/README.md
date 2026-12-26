@@ -29,7 +29,8 @@ is the only code that talks to both. The hooks show what the door answers and te
   and how the user is told
 - **`cancelledTransfers.ts`** - The native tasks cancelled in this session, whose events can still
   arrive
-- **`liveActivity.ts`** - What the iOS Live Activity shows
+- **`liveActivity.ts`** - What native shows of a download: the iOS Live Activity, the Android
+  notification
 - **`downloadHeaders.ts`**, **`downloadRequest.ts`** - Headers and address of a video
 - **`utils.ts`**, **`types.ts`** - File names, URI conversion, types
 

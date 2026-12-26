@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 import os
 
 /// Unified-log diagnostics for the background wake chain. `print` is invisible in release builds;
@@ -25,6 +26,7 @@ struct DownloadMetadataRecord: Record {
   @Field var posterFileName: String?
   @Field var estimatedTotalBytes: Double = 0
   @Field var labels: [String: String] = [:]
+  @Field var stallAfterMs: Double?
 
   func toMetadata() -> DownloadActivityMetadata {
     DownloadActivityMetadata(
@@ -33,7 +35,8 @@ struct DownloadMetadataRecord: Record {
       subtitle: subtitle,
       posterFileName: posterFileName,
       estimatedTotalBytes: Int64(max(estimatedTotalBytes, 0)),
-      labels: labels
+      labels: labels,
+      stallAfter: stallAfterMs.map { $0 / 1000 }
     )
   }
 }
@@ -147,6 +150,9 @@ public class BackgroundDownloaderModule: Module {
   /// in this one.
   private var isQueueRead = false
   private var isLookingForRoom = false
+  private var isLookingForStalls = false
+  /// An app that is inactive, under Control Center for one, still is in the foreground.
+  private var isInForeground = false
   /// Mirrors the JS `showDownloadLiveActivity` setting. Gates both the module's own activity
   /// (also gated inside the controller) and the continued-processing keeper, whose system UI is
   /// equally lock-screen download UI the user asked to turn off.
@@ -184,9 +190,24 @@ public class BackgroundDownloaderModule: Module {
         self.initializeSessionLocked()
         self.goOnAfterReadLocked()
       }
+      // The events only tell what changes from here on, and iOS also launches the app in the
+      // background.
+      DispatchQueue.main.async {
+        self.noteForeground(UIApplication.shared.applicationState != .background)
+      }
+    }
+
+    OnAppEntersBackground {
+      self.noteForeground(false)
+    }
+
+    OnAppBecomesActive {
+      // A launch may enter the foreground before the module hears about it.
+      self.noteForeground(true)
     }
 
     OnAppEntersForeground {
+      self.noteForeground(true)
       self.stateQueue.async {
         // The app can stay suspended for days without a new launch.
         self.resumeData.sweep(now: Date())
@@ -411,6 +432,7 @@ public class BackgroundDownloaderModule: Module {
     // No-op while a restored transfer is in flight. If it is actually gone (a swipe cancels
     // transfers), the session says so shortly after reconnecting and the queue goes on from there.
     advanceLocked()
+    lookForStallsLocked()
     cancelUnknownTransfersLocked()
     // From here and not from the launch: what ended before a late read found no title to end.
     stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
@@ -463,6 +485,28 @@ public class BackgroundDownloaderModule: Module {
     }
   }
 
+  /// Called on the main thread, which keeps what it is told in order.
+  private func noteForeground(_ isInForeground: Bool) {
+    stateQueue.async {
+      guard self.isInForeground != isInForeground else { return }
+      self.isInForeground = isInForeground
+      self.lookForStallsLocked()
+    }
+  }
+
+  /// A transfer that goes quiet sends no event: only a timer can notice.
+  private func lookForStallsLocked() {
+    // Ahead of the guard: a timer may still be pending when the app leaves or comes back.
+    let next = queue.lookForStalls(now: Date(), inForeground: isInForeground)
+    guard !isLookingForStalls, let next else { return }
+    isLookingForStalls = true
+    stateQueue.asyncAfter(deadline: .now() + next.timeIntervalSinceNow) {
+      self.isLookingForStalls = false
+      self.lookForStallsLocked()
+      self.showTitleLocked()
+    }
+  }
+
   private func startLocked(_ id: UUID, notBefore: Date?, in session: URLSession) {
     guard let entry = queue[id] else { return }
     guard
@@ -511,7 +555,7 @@ public class BackgroundDownloaderModule: Module {
 
   private func announceStartLocked(_ id: UUID) {
     guard let entry = queue[id], let taskId = entry.taskId else { return }
-    startLiveActivity(taskId: taskId, metadata: entry.metadata)
+    startLiveActivity(taskId: taskId, of: entry)
     startContinuedProcessingLocked(metadata: entry.metadata)
     send("onDownloadStarted", about: entry, ["url": entry.url])
   }
@@ -660,10 +704,15 @@ public class BackgroundDownloaderModule: Module {
     guard Self.refusal(of: task) == nil else { return }
     stateQueue.async {
       guard let id = self.titleId(of: task) else { return }
-      if self.queue.progressed(id, received: bytesWritten, expected: totalBytes) {
+      let wasDownloading = self.queue[id]?.activityState == .downloading
+      if self.queue.progressed(id, received: bytesWritten, expected: totalBytes, now: Date()) {
         self.queueDidChangeLocked()
         self.announceStartLocked(id)
+      } else if !wasDownloading {
+        // It may take the Live Activity over from one that has stalled.
+        self.showTitleLocked()
       }
+      self.lookForStallsLocked()
       guard let entry = self.queue[id], let taskId = entry.taskId else { return }
 
       // Fed every callback, not just the throttled ones — the controller does its own rate limiting
@@ -895,18 +944,25 @@ public class BackgroundDownloaderModule: Module {
   // confines its own state to its own queue; calls from here never block.
 
   /// Called after every change to the queue: persists it (so it survives process death) and tells
-  /// the Live Activity and the keeper. The controller keeps its own copy of the count because its
-  /// updates come from the delegate callbacks.
+  /// the Live Activity, what the title it shows waits for included, and the keeper. The controller
+  /// keeps its own copy of the count because its updates come from the delegate callbacks.
   private func queueDidChangeLocked() {
     if isQueueRead { taskStore.save(queue) }
-    #if os(iOS)
-      if #available(iOS 16.2, *) {
-        DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
-      }
-    #endif
+    showTitleLocked()
     #if os(iOS) && compiler(>=6.2)
       if #available(iOS 26.0, *), queue.isIdle {
         DownloadContinuedProcessingKeeper.shared.finish()
+      }
+    #endif
+  }
+
+  private func showTitleLocked() {
+    #if os(iOS)
+      guard #available(iOS 16.2, *) else { return }
+      DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
+      if let shown = queue.shownTitle, let taskId = shown.taskId, let metadata = shown.metadata {
+        DownloadLiveActivityController.shared.show(
+          taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: shown))
       }
     #endif
   }
@@ -916,10 +972,14 @@ public class BackgroundDownloaderModule: Module {
   /// that UI for background execution and it cannot be suppressed — but the card is the element
   /// that survives everything: when the keeper expires (stop tap, stalled progress), the card is
   /// already live and degrades to the timer projection instead of leaving the lock screen empty.
-  private func startLiveActivity(taskId: Int, metadata: DownloadActivityMetadata?) {
+  private func startLiveActivity(taskId: Int, of entry: DownloadEntry) {
     #if os(iOS)
-      guard #available(iOS 16.2, *), let metadata else { return }
-      DownloadLiveActivityController.shared.start(taskId: taskId, metadata: metadata)
+      // Two run at once when a long wait ends during another transfer: one of them is shown.
+      guard #available(iOS 16.2, *), let metadata = entry.metadata,
+        queue.shownTitle?.id == entry.id
+      else { return }
+      DownloadLiveActivityController.shared.start(
+        taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: entry))
     #endif
   }
 
@@ -934,17 +994,19 @@ public class BackgroundDownloaderModule: Module {
     #endif
   }
 
+  /// Called once the title has left the queue, like `cancelLiveActivity`: it is not the next one.
   private func finishLiveActivity(taskId: Int, state: DownloadActivityState) {
     #if os(iOS)
       guard #available(iOS 16.2, *) else { return }
-      DownloadLiveActivityController.shared.finish(taskId: taskId, state: state)
+      DownloadLiveActivityController.shared.finish(
+        taskId: taskId, state: state, hasNext: queue.hasNext)
     #endif
   }
 
   private func cancelLiveActivity(taskId: Int) {
     #if os(iOS)
       guard #available(iOS 16.2, *) else { return }
-      DownloadLiveActivityController.shared.cancel(taskId: taskId)
+      DownloadLiveActivityController.shared.cancel(taskId: taskId, hasNext: queue.hasNext)
     #endif
   }
 

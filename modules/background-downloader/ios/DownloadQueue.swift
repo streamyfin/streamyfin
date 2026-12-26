@@ -9,6 +9,9 @@ struct DownloadActivityMetadata: Codable {
   var posterFileName: String?
   var estimatedTotalBytes: Int64
   var labels: [String: String]
+  /// Seconds without a byte before a transfer is said to be stalled. Optional, to read a queue saved
+  /// before it was given.
+  var stallAfter: TimeInterval?
 }
 
 /// `ManagedDownloadOptions` (src/BackgroundDownloader.types.ts), without what iOS has no use for:
@@ -76,16 +79,23 @@ struct DownloadEntry: Codable {
   fileprivate(set) var retryAt: Date?
   /// The free space to wait for, after the disk was full, and not before `retryAt`.
   fileprivate(set) var roomNeeded: Int64?
+  /// The server did not answer, or cut the transfer, and nothing has come in since. Optional, to
+  /// read a queue saved before this was noted.
+  fileprivate var waitsForServer: Bool?
   fileprivate(set) var restarted = false
   /// Times iOS stopped the title since a byte last came in.
   fileprivate var interruptions = 0
   fileprivate var receivedBytes: Int64 = 0
   fileprivate var expectedBytes: Int64 = 0
+  /// Since when nothing has come in, as far as the app saw in the foreground, and whether that is too
+  /// long ago. Not saved: a new process has seen nothing yet.
+  fileprivate var quietSince: Date?
+  fileprivate var isStalled = false
 
   private enum CodingKeys: String, CodingKey {
     case id, url, destinationPath, metadata, options, needsAppHeaders, createdAt, state, taskId,
       attempt, unnamedTaskId, keptBytes, reachedBytes, attempts, tries, retryAt, roomNeeded,
-      restarted, interruptions, receivedBytes, expectedBytes
+      waitsForServer, restarted, interruptions, receivedBytes, expectedBytes
   }
 
   init(
@@ -112,7 +122,27 @@ struct DownloadEntry: Codable {
     }
   }
 
+  /// What the Live Activity says of the title.
+  var activityState: DownloadActivityState {
+    if roomNeeded != nil { return .noSpace }
+    if waitsForServer == true { return .waitingServer }
+    // iOS can hold a transfer for minutes, and does not say so: only a byte proves that it runs.
+    // The one place that decides it.
+    guard isRunning, receivedBytes > 0 else { return .queued }
+    return isStalled ? .stalled : .downloading
+  }
+  /// Where its bar stands: what is kept, during a wait for another try.
+  var activityBytes: Int64 {
+    [.downloading, .stalled].contains(activityState) ? receivedBytes : keptBytes
+  }
+  /// 0 when nothing tells the size.
+  var activityTotal: Int64 {
+    expectedBytes > 0 ? expectedBytes : metadata?.estimatedTotalBytes ?? 0
+  }
+
   var hasTransfer: Bool { attempt != nil || unnamedTaskId != nil }
+
+  fileprivate var isRunning: Bool { state == .running || state == .pausing }
 
   fileprivate var isReady: Bool { !needsAppHeaders || headers != nil }
 
@@ -127,6 +157,8 @@ struct DownloadEntry: Codable {
     unnamedTaskId = nil
     retryAt = nil
     roomNeeded = nil
+    quietSince = nil
+    isStalled = false
   }
 
   /// Whether the transfer made for this title is no longer the one it is asked with. Headers that
@@ -163,6 +195,30 @@ struct DownloadQueue: Codable {
 
   /// The titles that start by themselves after this one.
   var queuedCount: Int { entries.filter { $0.state == .queued && $0.isReady }.count }
+
+  /// The title the Live Activity is about: the one that gets its bytes, else one that runs, else the
+  /// first that waits, else one that only the app can start again. A music track is a transfer like
+  /// another, but nothing shows it.
+  var shownTitle: DownloadEntry? {
+    let shown = entries.filter { $0.metadata != nil }
+    let waiting = shown.filter { $0.state == .waiting }
+    return shown.first { $0.activityState == .downloading } ?? shown.first(where: \.isRunning)
+      ?? waiting.first(where: \.hasTransfer)
+      ?? waiting.first(where: \.isReady) ?? shown.first { $0.taskId != nil }
+  }
+
+  func activitySnapshot(of entry: DownloadEntry) -> DownloadActivitySnapshot {
+    DownloadActivitySnapshot(
+      state: entry.activityState, bytes: entry.activityBytes, total: entry.activityTotal,
+      queuedCount: queuedCount)
+  }
+
+  /// Whether another title takes the Live Activity over from one that left the queue, now or after
+  /// a wait: with the app closed, iOS does not let another one start.
+  var hasNext: Bool {
+    shownTitle != nil
+      || entries.contains { $0.metadata != nil && $0.state == .queued && $0.isReady }
+  }
 
   /// Nothing is moving, and nothing will without the app, room on the disk or a server that has
   /// been away for a while.
@@ -203,6 +259,7 @@ struct DownloadQueue: Codable {
       if entries[known].isOutdated(by: entry) {
         // What it had kept went to the transfer, and belongs to the former request.
         entries[known].forgetTransfer()
+        entries[known].waitsForServer = nil
         entries[known].state = .queued
         entries[known].keptBytes = 0
         entries[known].reachedBytes = 0
@@ -344,18 +401,52 @@ struct DownloadQueue: Codable {
   }
 
   /// - Returns: whether these are the first bytes of a transfer that had to wait.
-  mutating func progressed(_ id: UUID, received: Int64, expected: Int64) -> Bool {
+  mutating func progressed(_ id: UUID, received: Int64, expected: Int64, now: Date) -> Bool {
     var started = false
     update(id) { entry in
       entry.receivedBytes = received
       entry.expectedBytes = expected
       entry.interruptions = 0
+      entry.waitsForServer = nil
+      entry.quietSince = now
+      entry.isStalled = false
       guard entry.state == .waiting else { return }
       entry.state = .running
       entry.retryAt = nil
       started = true
     }
     return started
+  }
+
+  /// Notes the transfers that went quiet. When the server goes away iOS tries again by itself, for
+  /// as long as it takes, and does not tell the app.
+  ///
+  /// - Parameter inForeground: in the background a silence proves nothing. iOS stops reporting what
+  ///   comes in seconds after the phone is locked, even to an app that still runs. So a real stall is
+  ///   not told there either, phone locked or not, and the silence counts from the return. What was
+  ///   said before stays until a byte comes in.
+  /// - Returns: when to look again, nil when nothing is left that can go quiet.
+  mutating func lookForStalls(now: Date, inForeground: Bool) -> Date? {
+    var next: Date?
+    for index in entries.indices {
+      guard entries[index].activityState == .downloading,
+        let limit = entries[index].metadata?.stallAfter
+      else { continue }
+      guard inForeground else {
+        entries[index].quietSince = nil
+        continue
+      }
+      // It is after now when the clock went back.
+      let since = min(entries[index].quietSince ?? now, now)
+      entries[index].quietSince = since
+      let stallsAt = since.addingTimeInterval(limit)
+      if stallsAt <= now {
+        entries[index].isStalled = true
+      } else {
+        next = min(next ?? stallsAt, stallsAt)
+      }
+    }
+    return next
   }
 
   /// iOS stopped the transfer and nobody asked for it. The title keeps its place and starts again,
@@ -371,6 +462,7 @@ struct DownloadQueue: Codable {
     update(id) { entry in
       entry.forgetTransfer()
       entry.note(keptBytes: keptBytes)
+      entry.waitsForServer = nil
       entry.interruptions += 1
       if entry.interruptions == 1 { entry.state = .queued } else { entry.wait(from: now) }
     }
@@ -392,6 +484,7 @@ struct DownloadQueue: Codable {
     update(id) { entry in
       entry.forgetTransfer()
       entry.note(keptBytes: kept)
+      entry.waitsForServer = nil
     }
 
     let rule = FailureRule(failure)
@@ -400,6 +493,7 @@ struct DownloadQueue: Codable {
       if rule == .count, self[id]!.attempts >= options.retryLimit { break }
       update(id) { entry in
         entry.wait(from: now)
+        entry.waitsForServer = true
         if rule == .count { entry.attempts += 1 }
       }
       return .retrying(self[id]!)

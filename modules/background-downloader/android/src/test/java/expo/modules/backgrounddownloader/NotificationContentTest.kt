@@ -7,7 +7,13 @@ import java.util.Locale
 class NotificationContentTest {
   private val details = DownloadDetails(
     title = "Le Voyage",
-    labels = mapOf("downloading" to "Téléchargement", "queued" to "En attente")
+    labels = mapOf(
+      "downloading" to "Téléchargement",
+      "queued" to "En file",
+      "waiting_server" to "En attente du serveur",
+      "no_space" to "Plus de place",
+      "channel" to "Téléchargements"
+    )
   )
 
   private fun content(
@@ -21,7 +27,7 @@ class NotificationContentTest {
   @Test
   fun `a running download shows its title and how far it is`() {
     assertEquals(
-      NotificationContent("Le Voyage", "Téléchargement · 42%", 42),
+      NotificationContent("Le Voyage", "Téléchargement · 42%", 42, false, "Téléchargements"),
       content(bytes = 42, total = 100)
     )
   }
@@ -53,27 +59,54 @@ class NotificationContentTest {
 
   @Test
   fun `without any size there is no percentage`() {
-    assertEquals(NotificationContent("Le Voyage", "Téléchargement", null), content(bytes = 42))
+    assertEquals(
+      NotificationContent("Le Voyage", "Téléchargement", null, true, "Téléchargements"),
+      content(bytes = 42)
+    )
   }
 
   @Test
-  fun `a download that waits says so`() {
-    for (state in listOf(QueueState.QUEUED, QueueState.WAITING_SERVER, QueueState.WAITING_SPACE)) {
-      assertEquals("En attente · 42%", content(state = state, bytes = 42, total = 100).text)
+  fun `a download that waits says what for, and keeps how far it is`() {
+    val said = mapOf(
+      QueueState.QUEUED to "En file · 42%",
+      QueueState.WAITING_SERVER to "En attente du serveur · 42%",
+      QueueState.WAITING_SPACE to "Plus de place · 42%"
+    )
+    for ((state, text) in said) {
+      val content = content(state = state, bytes = 42, total = 100)
+      assertEquals(text, content.text)
+      assertEquals(42, content.percent)
     }
+  }
+
+  // A bar without a size runs from side to side, as if the bytes came in.
+  @Test
+  fun `the bar only moves by itself for a running download of unknown size`() {
+    assertEquals(true, content(bytes = 42).isBarMoving)
+    assertEquals(false, content(bytes = 42, total = 100).isBarMoving)
+    for (state in QueueState.entries - QueueState.RUNNING) {
+      assertEquals(state.name, false, content(state = state, bytes = 42).isBarMoving)
+    }
+  }
+
+  @Test
+  fun `the channel is named as the app says`() {
+    assertEquals("Téléchargements", content().channel)
+    assertEquals(null, content(details.copy(labels = emptyMap())).channel)
+    assertEquals(null, content(details.copy(labels = mapOf("channel" to ""))).channel)
   }
 
   @Test
   fun `what the app did not say is left out`() {
     val nothing = DownloadDetails(title = "")
-    assertEquals(NotificationContent("Streamyfin", null, null), content(nothing))
-    assertEquals(NotificationContent("Streamyfin", "42%", 42), content(nothing, bytes = 42, total = 100))
+    assertEquals(NotificationContent("Streamyfin", null, null, true), content(nothing))
+    assertEquals(NotificationContent("Streamyfin", "42%", 42, false), content(nothing, bytes = 42, total = 100))
   }
 
   @Test
   fun `a download outside of the queue only has the name of the app`() {
     assertEquals(
-      NotificationContent("Streamyfin", null, null),
+      NotificationContent("Streamyfin", null, null, true),
       NotificationContent.of(null, "Streamyfin", Locale.ENGLISH)
     )
   }

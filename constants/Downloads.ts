@@ -49,8 +49,8 @@ export const DOWNLOAD_SPEED_WINDOW_MS = 15_000;
 // The least time the window must span before the card shows a speed: one burst read over half a
 // second would show a rate the download never keeps.
 export const DOWNLOAD_SPEED_MIN_ELAPSED_MS = 2_000;
-// How long a running download goes without progress before its card says so instead of keeping
-// the last speed on screen.
+// How long a running download goes without progress before its card, and the iOS Live Activity, say
+// so instead of keeping the last speed on screen.
 export const DOWNLOAD_STALL_AFTER_MS = 15_000;
 // Sanity cap on calculated download speed (1 GB/s): a rate above this indicates a bogus spike
 // from a bad timestamp or byte jump and is discarded instead of shown.

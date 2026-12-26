@@ -3,7 +3,10 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Directory, File } from "expo-file-system";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
-import { DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT } from "@/constants/Downloads";
+import {
+  DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT,
+  DOWNLOAD_STALL_AFTER_MS,
+} from "@/constants/Downloads";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import BackgroundDownloader from "@/modules/background-downloader";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
@@ -12,32 +15,33 @@ import { getItemImage } from "@/utils/getItemImage";
 import { liveActivityPosterFileName } from "./utils";
 
 /**
- * Builds the payload for the iOS download Live Activity.
+ * Builds what native shows of a download: the Live Activity on iOS, the notification on Android
+ * (`modules/background-downloader/android/.../DownloadNotification.kt`).
  *
- * The activity is driven natively from the URLSession delegate, which keeps running after iOS has
- * torn down the JS runtime. Nothing here can therefore be resolved later — every string and the
- * poster file must be in place before the download starts.
- *
- * iOS-only. Android already shows download progress in the notification of
- * `modules/background-downloader/android/.../DownloadNotification.kt`.
+ * Both are driven natively, also once the JS runtime is gone. Nothing here can therefore be
+ * resolved later — every string and the poster file must be in place before the download starts.
  */
 
-const isSupported = Platform.OS === "ios" && !Platform.isTV;
+const isSupported = !Platform.isTV;
+const hasLiveActivity = Platform.OS === "ios" && isSupported;
 
 /**
  * Title/subtitle for the activity, matching the phrasing `getNotificationContent` uses for the
- * completion notification so the two never disagree.
+ * completion notification so the two never disagree. The Android notification has a title alone.
  */
 function getActivityText(item: BaseItemDto): {
   title: string;
   subtitle: string;
 } {
   if (item.Type === "Episode") {
+    const code = episodeCode(item, "", 2);
+    const join = (...parts: BaseItemDto["Name"][]) =>
+      parts.filter(Boolean).join(" · ");
     return {
-      title: item.SeriesName || item.Name || "",
-      subtitle: [episodeCode(item, "", 2), item.Name]
-        .filter(Boolean)
-        .join(" · "),
+      title: hasLiveActivity
+        ? item.SeriesName || item.Name || ""
+        : join(item.SeriesName, code, item.Name),
+      subtitle: join(code, item.Name),
     };
   }
 
@@ -128,7 +132,9 @@ export async function buildDownloadActivityMetadata({
   if (!isSupported || !item.Id) return undefined;
 
   const { title, subtitle } = getActivityText(item);
-  const posterFileName = await stagePoster(item, api);
+  const posterFileName = hasLiveActivity
+    ? await stagePoster(item, api)
+    : undefined;
 
   return {
     itemId: item.Id,
@@ -136,17 +142,23 @@ export async function buildDownloadActivityMetadata({
     subtitle,
     posterFileName,
     estimatedTotalBytes: estimatedTotalBytes ?? 0,
-    // Resolved here rather than in Swift so translations stay in translations/*.json only.
+    stallAfterMs: DOWNLOAD_STALL_AFTER_MS,
+    // Resolved here rather than in native code so translations stay in translations/*.json only.
     labels: {
       downloading: t("home.downloads.live_activity.downloading"),
       completed: t("home.downloads.live_activity.completed"),
       failed: t("home.downloads.live_activity.failed"),
       queued: t("home.downloads.live_activity.queued"),
+      waiting_server: t("home.downloads.live_activity.waiting_server"),
+      no_space: t("home.downloads.live_activity.no_space"),
+      stalled: t("home.downloads.stalled"),
+      // The name of the notification channel, in the settings of Android.
+      channel: t("home.downloads.downloads_title"),
     },
   };
 }
 
 export function setDownloadLiveActivityEnabled(enabled: boolean): void {
-  if (!isSupported) return;
+  if (!hasLiveActivity) return;
   BackgroundDownloader.setLiveActivityEnabled(enabled);
 }
