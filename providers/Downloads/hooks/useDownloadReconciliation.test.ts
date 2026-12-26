@@ -45,7 +45,7 @@ import {
   getAllDownloadedItems,
   getDownloadedItemById,
 } from "../database";
-import { resetStoreCache } from "../store/store";
+import { listRecords, putRecord, resetStoreCache } from "../store/store";
 import { getDownloadToastId } from "../utils";
 import { useDownloadReconciliation } from "./useDownloadReconciliation";
 
@@ -177,6 +177,10 @@ describe("the downloads a relaunch finds", () => {
     });
     addSized("no-runtime.source-1.mp4", 20_000_000);
     putOnItsWay(transcode("cut-transcode"));
+    // It had its new try already.
+    for (const cut of listRecords()) {
+      if (cut.itemId === "cut-transcode") putRecord({ ...cut, attempts: 1 });
+    }
     fakeFiles.add(documents("cut-transcode.source-1.mp4"));
     fakeFiles.setContent(
       documents("cut-transcode.source-1.mp4"),

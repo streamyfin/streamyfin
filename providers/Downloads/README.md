@@ -113,12 +113,15 @@ function MyComponent() {
 
 2. **On its way**
    - Native says it started, progresses, or tries again by itself: the record and the card follow
+   - A cut costs a conversion its new try, unless the network goes within 10 seconds of it
    - A first refusal (401, 403) hands the title over once more, with a new address
 
 3. **Over**
    - Whole: the record is done, the title is in the list, the user is notified
-   - Cut short, or given up by native: the record stays as failed, with the bytes that can still
-     serve, and the user is told why. Asking for the title again goes on from there
+   - A conversion cut short: its file goes, and the title is handed over once more by itself, as
+     another conversion. It has one new try in all, one that native made for a cut included
+   - Cut short again, or given up by native: the record stays as failed, with the bytes that can
+     still serve, and the user is told why. Asking for the title again goes on from there
 
 4. **Cancelled or deleted**
    - The transfer is stopped, then the files, the address and the record go
@@ -126,6 +129,13 @@ function MyComponent() {
 
 ## Known limits
 
+- A new try native makes for a cut while the app is closed is not known to the record. When that
+  conversion then ends short, it gets one more
+- A cut stays counted when the app is not told in time that the network went, as when iOS has it
+  suspended. That conversion has no new try left if it is handed over again, or ends short
+- When the server stops in the middle of a conversion, the title can stay in line without a message:
+  its new try needs an address the server is not there to give. It starts again when the app is
+  opened or comes back to the front
 - No screen lists a failed or paused download. "Delete all" and "delete by type" take them along
 - A card shows a title that waits for the network, the server or room on the device as in line
 - A title waiting on one server fails once the user signs in to another. Its own server refuses the

@@ -1,8 +1,10 @@
-import NetInfo from "@react-native-community/netinfo";
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { DOWNLOAD_PENDING_CARRIED_KEY } from "@/constants/Downloads";
+import type { ManagedDownloadOptions } from "@/modules/background-downloader";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import {
   context,
+  conversion,
   enqueued,
   film,
   given,
@@ -12,6 +14,7 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { transcodedMp4 } from "@/test-utils/mp4";
 import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import {
   appStateRemovalCount,
@@ -24,6 +27,8 @@ import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { getRecord, resetStoreCache } from "../store/store";
+import { pauseDownloads, resumeDownloads } from "./door";
+import { applyCompleted, applyRetrying, applyStarted } from "./nativeEvents";
 import { currentDoorContext, watchOpenings } from "./openings";
 import type { Settled } from "./reconcile";
 import { deleteTransfer } from "./transferStore";
@@ -52,6 +57,16 @@ const httpError = (status: number) =>
 const native = jest.requireMock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
 ).default;
+
+// The door listens to the system once, from the first time it asks.
+currentDoorContext();
+const sayNetwork = jest.mocked(NetInfo.addEventListener).mock.calls[0][0];
+const say = (isConnected: boolean) =>
+  sayNetwork({
+    type: isConnected ? "wifi" : "none",
+    isConnected,
+    details: isConnected ? { isConnectionExpensive: false } : null,
+  } as NetInfoState);
 
 let stop = () => {};
 /** Watches as the app does. The result fills up as openings are settled. */
@@ -321,5 +336,114 @@ describe("the app is opened", () => {
     signIn();
     await settle();
     expect(asked).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The transfer breaks first, and the system says why a moment later.
+describe("a conversion cut on the way", () => {
+  const source = { ...conversion, RunTimeTicks: 36_000_000_000 };
+  const cut = async () => {
+    given("running", { source, taskId: 7 });
+    nativeDownloads.setActive([
+      { taskId: 7, itemId: "film", url: urlOf("film"), state: "running" },
+    ]);
+    watch();
+    await settle();
+    applyRetrying(
+      {
+        taskId: 7,
+        itemId: "film",
+        failure: { kind: "cut" },
+        keptBytes: 0,
+        retryAt: Date.now() + 1_000,
+      },
+      currentDoorContext(),
+    );
+    expect(getRecord(ID)?.attempts).toBe(1);
+  };
+  const limitOnceResumed = async () => {
+    await pauseDownloads();
+    await resumeDownloads(currentDoorContext());
+    const [call] = nativeDownloads.callsTo("enqueueDownload");
+    return (call?.[5] as ManagedDownloadOptions | undefined)?.retry.limit;
+  };
+  afterEach(() => say(true));
+
+  test("keeps its new try when the network was gone", async () => {
+    await cut();
+    say(false);
+    say(true);
+    expect(await limitOnceResumed()).toBe(1);
+  });
+
+  test("keeps it too when the network goes while it is paused", async () => {
+    await cut();
+    await pauseDownloads();
+    say(false);
+    say(true);
+    expect(await limitOnceResumed()).toBe(1);
+  });
+
+  // iOS leaves the new try running, to wait for the network by itself.
+  test("keeps it when the network goes once the new try runs", async () => {
+    await cut();
+    applyStarted(
+      { taskId: 7, itemId: "film", url: urlOf("film") },
+      currentDoorContext(),
+    );
+    say(false);
+    expect(getRecord(ID)).toMatchObject({ state: "running", attempts: 0 });
+  });
+
+  // Native tells each failure once: a record changed meanwhile would be passed over.
+  test("still fails when the network goes while native is asked", async () => {
+    await cut();
+    nativeDownloads.setActive([]);
+    jest.spyOn(native, "takeFailedDownloads").mockImplementation(async () => {
+      say(false);
+      return [
+        {
+          itemId: "film",
+          destinationPath: "/documents/film.src.mkv",
+          failure: { kind: "other" },
+          keptBytes: 0,
+          failedAt: Date.now() + 1,
+        },
+      ];
+    });
+    leaveAndReturn();
+    await settle();
+    expect(getRecord(ID)?.state).toBe("failed");
+  });
+
+  test("still has it for a file that then ends short", async () => {
+    await cut();
+    say(false);
+    say(true);
+    const video = `${DOCUMENTS}/film.src.mkv`;
+    fakeFiles.add(video);
+    fakeFiles.setContent(video, transcodedMp4({ mediaSeconds: 600 }));
+    mockStreamUrl.mockResolvedValue({
+      url: `${urlOf("film")}?again=1`,
+      mediaSource: source,
+    });
+    const record = await applyCompleted(
+      { taskId: 7, itemId: "film", filePath: video, url: urlOf("film") },
+      currentDoorContext(),
+    );
+    expect(record?.state).toBe("queued");
+    expect(enqueued()).toHaveLength(1);
+  });
+
+  test("has used it when the network was there", async () => {
+    await cut();
+    expect(await limitOnceResumed()).toBe(0);
+  });
+
+  test("is left as it is once nobody watches", async () => {
+    await cut();
+    stop();
+    say(false);
+    expect(getRecord(ID)?.attempts).toBe(1);
   });
 });

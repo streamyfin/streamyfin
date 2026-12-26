@@ -239,11 +239,16 @@ export function useDownloadEventHandlers({
       async (event: DownloadCompleteEvent) => {
         // Nothing for one that was cancelled as it ended, nor for one that could not be saved: its
         // card stays, and the next opening of the app settles it.
-        const record = applyCompleted(event);
+        const record = await applyCompleted(event, currentDoorContext());
         if (!record?.media) return;
         const { itemId, media } = record;
         if (record.state === "failed") {
           await failDownload(record, recordFailureReason(record));
+          return;
+        }
+        // Its conversion ended short: it starts over, or stays paused.
+        if (record.state !== "done") {
+          setProcesses(listJobs);
           return;
         }
 
@@ -266,6 +271,7 @@ export function useDownloadEventHandlers({
     findCard,
     removeCardLater,
     failDownload,
+    setProcesses,
     onSuccess,
     onDataChange,
     t,

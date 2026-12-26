@@ -1,4 +1,8 @@
-import { DOWNLOAD_PENDING_CARRIED_KEY } from "@/constants/Downloads";
+import {
+  DOWNLOAD_PENDING_CARRIED_KEY,
+  DOWNLOAD_QUEUE_PAUSED_KEY,
+} from "@/constants/Downloads";
+import type { ManagedDownloadOptions } from "@/modules/background-downloader";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import {
   context,
@@ -14,17 +18,19 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { transcodedMp4 } from "@/test-utils/mp4";
 import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import { storage } from "@/utils/mmkv";
 import { canRetry } from "../engine/transitions";
 import type { TransferFailure } from "../engine/types";
 import { getRecord, listRecords, resetStoreCache } from "../store/store";
 import type { DownloadRecord } from "../store/types";
-import { cancelDownload } from "./door";
+import { cancelDownload, resumeDownloads } from "./door";
 import {
   applyCompleted,
   applyError,
   applyLength,
+  applyNetwork,
   applyRetrying,
   applyStarted,
 } from "./nativeEvents";
@@ -312,7 +318,7 @@ describe("a transfer native tries again", () => {
   });
 
   test.each<[string, TransferFailure, Partial<DownloadRecord>]>([
-    ["the last try was used up", { kind: "cut" }, { attempts: 5 }],
+    ["the last try was used up", http(500), { attempts: 5 }],
     ["trying again looks useless", { kind: "other" }, {}],
     [
       "the file changed twice",
@@ -335,10 +341,19 @@ describe("a transfer native tries again", () => {
     expect(getTransfer(ID)).toEqual(transfer("film", 7));
   });
 
+  // Android stops a transfer by itself, or waits to know whether the network went: no try is used.
+  test("counts nothing for a cut without a next try", () => {
+    given("running", { taskId: 7, source: conversion });
+
+    applyRetrying(retrying({ kind: "cut" }), context);
+
+    expect(getRecord(ID)).toMatchObject({ state: "queued", attempts: 0 });
+  });
+
   test("counts for a title whose start was not heard", () => {
     given("queued");
 
-    applyRetrying(retrying({ kind: "cut" }, 40), context);
+    applyRetrying(retrying({ kind: "cut" }, 40, 1_000), context);
 
     expect(getRecord(ID)).toMatchObject({ state: "waiting", attempts: 1 });
     expect(kept()).toBe(40);
@@ -493,6 +508,16 @@ describe("a transfer the server refuses", () => {
     },
   );
 
+  test("gives a conversion its own new try, whatever the original had used", async () => {
+    given("running", { taskId: 7, attempts: 3 });
+    mockStreamUrl.mockResolvedValue({ url: NEW_URL, mediaSource: conversion });
+
+    await applyError(failed(http(403)), context);
+
+    const [call] = nativeDownloads.callsTo("enqueueDownload");
+    expect(call[5]).toMatchObject({ transcoded: true, retry: { limit: 1 } });
+  });
+
   test("fails the second time", async () => {
     given("running", { taskId: 7 });
     nativeDownloads.answerEnqueue(() => 8);
@@ -562,6 +587,22 @@ describe("a transfer the server refuses", () => {
     });
   });
 
+  test("waits with the paused queue, then gets one new address, whatever the network does", async () => {
+    given("running", { taskId: 7 });
+    storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+
+    await applyError(failed(http(403), 40), context);
+    applyNetwork("none");
+
+    expect(getRecord(ID)?.state).toBe("paused");
+    expect(enqueued()).toEqual([]);
+
+    await resumeDownloads(context);
+
+    expect(enqueued()).toMatchObject([{ url: NEW_URL, keptBytes: 40 }]);
+    expect(mockStreamUrl).toHaveBeenCalledTimes(1);
+  });
+
   test("is not handed over once cancelled while the address was asked for", async () => {
     given("running", { taskId: 7 });
     mockStreamUrl.mockImplementation(async () => {
@@ -593,10 +634,10 @@ describe("a transfer that completes", () => {
   // Paused as its last bytes came in: the whole file is there all the same.
   test.each(["queued", "running", "waiting", "paused"] as const)(
     "finishes a %s title",
-    (state) => {
+    async (state) => {
       given(state);
 
-      expect(applyCompleted(completed())?.state).toBe("done");
+      expect((await applyCompleted(completed(), context))?.state).toBe("done");
 
       expect(getRecord(ID)?.state).toBe("done");
       expect(getTransfer(ID)).toBeUndefined();
@@ -604,57 +645,155 @@ describe("a transfer that completes", () => {
     },
   );
 
-  test("leaves a title already finished as it is, with its file", () => {
+  test("leaves a title already finished as it is, with its file", async () => {
     const before = given("done");
 
-    expect(applyCompleted(completed())).toBeUndefined();
+    expect(await applyCompleted(completed(), context)).toBeUndefined();
 
     expect(getRecord(ID)).toEqual(before);
     expect(fakeFiles.remaining()).toEqual([VIDEO]);
   });
 
-  test("deletes the video of a title cancelled as it ended", () => {
-    expect(applyCompleted(completed())).toBeUndefined();
+  test("deletes the video of a title cancelled as it ended", async () => {
+    expect(await applyCompleted(completed(), context)).toBeUndefined();
 
     expect(listRecords()).toEqual([]);
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
-  test("does not finish a title with the file of another version", () => {
+  test("does not finish a title with the file of another version", async () => {
     const other = `${DOCUMENTS}/film.other.mkv`;
     fakeFiles.add(other);
     given("running");
 
-    expect(applyCompleted(completed(7, "film.other.mkv"))).toBeUndefined();
+    expect(
+      await applyCompleted(completed(7, "film.other.mkv"), context),
+    ).toBeUndefined();
 
     expect(getRecord(ID)?.state).toBe("running");
     expect(fakeFiles.remaining()).toEqual([VIDEO]);
   });
 
-  test("does not finish a title with a transfer it replaced", () => {
+  test("does not finish a title with a transfer it replaced", async () => {
     given("running", { taskId: 8 });
 
-    expect(applyCompleted(completed(7))).toBeUndefined();
+    expect(await applyCompleted(completed(7), context)).toBeUndefined();
 
     expect(getRecord(ID)?.state).toBe("running");
     expect(fakeFiles.remaining()).toEqual([VIDEO]);
   });
 
-  test("leaves the title as it was when the file is not there", () => {
+  test("leaves the title as it was when the file is not there", async () => {
     fakeFiles.clear();
     const before = given("running", { taskId: 7 });
 
-    expect(applyCompleted(completed())).toBeUndefined();
+    expect(await applyCompleted(completed(), context)).toBeUndefined();
 
     expect(getRecord(ID)).toEqual(before);
     expect(getTransfer(ID)?.taskId).toBe(7);
   });
 
-  test("leaves the files of a transfer without an item id alone", () => {
+  test("leaves the files of a transfer without an item id alone", async () => {
     expect(
-      applyCompleted({ ...completed(), itemId: undefined }),
+      await applyCompleted({ ...completed(), itemId: undefined }, context),
     ).toBeUndefined();
 
     expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  });
+
+  describe("cut short, for a conversion", () => {
+    const long = { ...conversion, RunTimeTicks: 36_000_000_000 };
+    const short = (taskId = 7) => {
+      fakeFiles.add(VIDEO);
+      fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 600 }));
+      return applyCompleted(completed(taskId), context);
+    };
+    const limits = () =>
+      nativeDownloads
+        .callsTo("enqueueDownload")
+        .map(
+          ([, , , , , options]) =>
+            (options as ManagedDownloadOptions).retry.limit,
+        );
+
+    beforeEach(() => {
+      mockStreamUrl.mockResolvedValue({ url: NEW_URL, mediaSource: long });
+      nativeDownloads.answerEnqueue(() => 8);
+    });
+
+    test("starts over once by itself, as another conversion", async () => {
+      given("running", { source: long, taskId: 7 });
+
+      expect((await short())?.state).toBe("running");
+
+      expect(enqueued()).toEqual([
+        { url: NEW_URL, path: "/documents/film.src.mkv", keptBytes: 0 },
+      ]);
+      expect(limits()).toEqual([0]);
+      expect(getTransfer(ID)).toMatchObject({ url: NEW_URL, taskId: 8 });
+      expect(fakeFiles.remaining()).toEqual([]);
+    });
+
+    test("fails the second time, and can be tried again", async () => {
+      given("running", { source: long, taskId: 7 });
+      await short();
+
+      const record = await short(8);
+
+      expect(record).toMatchObject({
+        state: "failed",
+        lastError: { code: "incomplete" },
+      });
+      expect(canRetry(record!)).toBe(true);
+      expect(enqueued()).toHaveLength(1);
+    });
+
+    test("has no other try after one that native made for a cut", async () => {
+      given("running", { source: long, taskId: 7 });
+      applyRetrying(retrying({ kind: "cut" }, 0, 1_000), context);
+      applyStarted(started(), context);
+
+      expect((await short())?.state).toBe("failed");
+
+      expect(enqueued()).toEqual([]);
+    });
+
+    test("is finished when the new one is whole", async () => {
+      given("running", { source: long, taskId: 7 });
+      await short();
+      fakeFiles.add(VIDEO);
+      fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3600 }));
+
+      expect((await applyCompleted(completed(8), context))?.state).toBe("done");
+
+      expect(getRecord(ID)?.attempts).toBe(0);
+      expect(fakeFiles.remaining()).toEqual([VIDEO]);
+    });
+
+    test("stays in line when its address cannot be asked for now", async () => {
+      given("running", { source: long, taskId: 7 });
+      mockStreamUrl.mockRejectedValue(new Error("Network Error"));
+
+      expect((await short())?.state).toBe("queued");
+
+      expect(enqueued()).toEqual([]);
+    });
+
+    test("waits with the others when the queue is paused", async () => {
+      given("running", { source: long, taskId: 7 });
+      storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+
+      expect((await short())?.state).toBe("paused");
+
+      expect(enqueued()).toEqual([]);
+    });
+
+    test("is not handed over while the user has it paused", async () => {
+      given("paused", { source: long });
+
+      expect((await short())?.state).toBe("paused");
+
+      expect(enqueued()).toEqual([]);
+    });
   });
 });

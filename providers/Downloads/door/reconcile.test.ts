@@ -27,6 +27,7 @@ import {
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { transcodedMp4 } from "@/test-utils/mp4";
 import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import { storage } from "@/utils/mmkv";
 import type { PendingDownload } from "../pendingDownloads";
@@ -370,6 +371,47 @@ describe("a title native does not have", () => {
     expect(new File(VIDEO).exists).toBe(false);
   });
 
+  describe("whose conversion ended short", () => {
+    const long = { ...conversion, RunTimeTicks: 36_000_000_000 };
+    const endedShort = (attempts = 0) => {
+      given("running", { source: long, taskId: 3, attempts });
+      arrived();
+      fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 600 }));
+      mockStreamUrl.mockResolvedValue({ url: NEW_URL, mediaSource: long });
+    };
+
+    test("starts over once, and nobody is told", async () => {
+      endedShort();
+
+      const settled = await reconcile(context);
+
+      expect(settled).toEqual({ finished: [], failed: [] });
+      expect(getRecord(ID)).toMatchObject({ state: "queued", attempts: 1 });
+      expect(enqueued()).toEqual([{ url: NEW_URL, path: FILE, keptBytes: 0 }]);
+      expect(new File(VIDEO).exists).toBe(false);
+    });
+
+    test("failed when it had its new try", async () => {
+      endedShort(1);
+
+      const settled = await reconcile(context);
+
+      expect(getRecord(ID)?.state).toBe("failed");
+      expect(settled?.failed.map(({ id }) => id)).toEqual([ID]);
+      expect(enqueued()).toEqual([]);
+    });
+
+    test("waits with the others when the queue is paused", async () => {
+      endedShort();
+      storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+
+      await reconcile(context);
+
+      expect(getRecord(ID)?.state).toBe("paused");
+      expect(enqueued()).toEqual([]);
+    });
+  });
+
   test("keeps its video, and is not asked for again, when the end cannot be saved", async () => {
     given("running");
     arrived();
@@ -484,10 +526,13 @@ describe("before the first comparison of a new process", () => {
     expect(getTransfer("show.src")?.taskId).toBe(201);
   });
 
-  test("a video that ends under a new number is not taken for a leftover", () => {
+  test("a video that ends under a new number is not taken for a leftover", async () => {
     relaunch();
     arrived();
-    applyCompleted({ itemId: "film", taskId: 203, filePath: FILE, url: "" });
+    await applyCompleted(
+      { itemId: "film", taskId: 203, filePath: FILE, url: "" },
+      context,
+    );
     expect(getRecord(ID)?.state).toBe("done");
     expect(new File(VIDEO).exists).toBe(true);
   });
