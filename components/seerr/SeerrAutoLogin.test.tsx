@@ -245,6 +245,19 @@ describe("signing in to Seerr at launch", () => {
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
   });
 
+  test("tries once more when they go while the sign-in without them still runs", async () => {
+    const { promise, reject } = Promise.withResolvers<undefined>();
+    mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+    store.set(mockHeldBackAtom, "https://seerr.test");
+    await renderAutoLogin();
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    await act(async () => reject(new Error("refused")));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
   // A sign-out or an account switch clears the Seerr data, and a sign-in still
   // on its way would bring the previous account's session back for the next.
   test("drops the session of an account that left while its stored password signed it in", async () => {

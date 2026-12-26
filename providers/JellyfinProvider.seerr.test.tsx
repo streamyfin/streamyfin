@@ -5,6 +5,7 @@ import MockAdapter from "axios-mock-adapter";
 import * as SecureStore from "expo-secure-store";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
+import { QUICK_CONNECT_POLL_INTERVAL_MS } from "@/constants/QuickConnect";
 import {
   SEERR_COOKIES_STORAGE_KEY,
   SEERR_USER_STORAGE_KEY,
@@ -13,7 +14,15 @@ import { useSeerr } from "@/hooks/useSeerr";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import {
+  pluginSettingsAtom,
+  pluginSettlingAtom,
+  settingsAtom,
+} from "@/utils/atoms/settings";
+import {
+  acceptOrigin,
+  updateIntegrationHeaderConfig,
+} from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { saveAccountCredential } from "@/utils/secureCredentials";
 import { saveSeerrPassword } from "@/utils/seerrPassword";
@@ -154,6 +163,31 @@ describe("the Seerr sign-in with the plugin's API key", () => {
     expect(signInsAskedOfSeerr()).toEqual([
       `${SEERR}/api/v1/user/jellyfin/user-1`,
     ]);
+  });
+
+  // The gateway in front of Seerr refuses what comes without them.
+  test("tries once more when the headers held back from Seerr go at last", async () => {
+    storedSettings({ autoLoginSeerr: true });
+    updateIntegrationHeaderConfig(
+      "seerr",
+      {
+        source: "custom",
+        customHeaders: [{ key: "X-Gate", value: "gate", enabled: true }],
+      },
+      undefined,
+    );
+    server.onGet(/\/api\/v1\/user\/jellyfin\//).reply(403);
+    await renderProvider();
+    await settle();
+    const asked = `${SEERR}/api/v1/user/jellyfin/user-1`;
+    expect(signInsAskedOfSeerr()).toEqual([asked]);
+
+    await act(async () => acceptOrigin("seerr", SEERR));
+    await settle();
+    expect(signInsAskedOfSeerr()).toEqual([asked, asked]);
+    expect(server.history.get.at(-1)?.headers).toMatchObject({
+      "X-Gate": "gate",
+    });
   });
 
   // Off means nothing reaches Seerr until the user asks for it.
@@ -597,4 +631,43 @@ describe("a Seerr one account typed", () => {
     expect(settings?.seerrServerUrl).toBeUndefined();
     expect(settings?.seerrApiKey).toBeUndefined();
   });
+});
+
+// Quick Connect replaces them as the other sign-ins do: without an answer they
+// stayed the previous account's, and the next one's own waited behind them.
+test("a sign-in by Quick Connect drops the plugin's settings its server does not give", async () => {
+  jest.useFakeTimers({ doNotFake: ["setImmediate"] });
+  try {
+    storage.set("serverUrl", JELLYFIN);
+    storedSettings({});
+    server.onGet(/streamyfin\//i).reply(503);
+    server
+      .onPost(/QuickConnect\/Initiate/)
+      .reply(200, { Code: "123456", Secret: "secret" });
+    server.onGet(/QuickConnect\/Connect/).reply(200, { Authenticated: true });
+    server
+      .onPost(/AuthenticateWithQuickConnect/)
+      .reply(200, { AccessToken: TOKEN, User: USER });
+    const provider = await renderProvider();
+    await act(async () => provider().setServer({ address: JELLYFIN }));
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        skipIntro: { locked: true, value: "auto" },
+      } as never),
+    );
+
+    await act(async () => {
+      await provider().initiateQuickConnect();
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(QUICK_CONNECT_POLL_INTERVAL_MS + 1);
+    });
+    await settle();
+
+    expect(store.get(userAtom)?.Id).toBe(USER.Id);
+    expect(store.get(pluginSettingsAtom)).toBeUndefined();
+    expect(store.get(pluginSettlingAtom)).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
 });

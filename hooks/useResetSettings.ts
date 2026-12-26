@@ -14,8 +14,8 @@ import {
 } from "@/utils/atoms/settings";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { forgetSeerrPassword } from "@/utils/seerrPassword";
-import { type ResetScope, resetPlan } from "@/utils/settings/reset";
+import { forgetSeerrPassword, seerrPasswordLeft } from "@/utils/seerrPassword";
+import { type ResetScope, resetPlan, SEERR_KEYS } from "@/utils/settings/reset";
 import type { SettingKey } from "@/utils/settings/types";
 
 /** What writes the settings that do not go through updateSettings alone. */
@@ -51,6 +51,14 @@ const waitingResetsAtom = atom(0);
  */
 export const resetPendingAtom = atom((get) => get(waitingResetsAtom) > 0);
 
+/** Whose Seerr password it is: the Jellyfin server's address and the user. */
+const passwordOwner = (
+  userId: string | null | undefined,
+): [serverUrl: string, userId: string] | null => {
+  const jellyfinUrl = storage.getString("serverUrl");
+  return jellyfinUrl && userId ? [jellyfinUrl, userId] : null;
+};
+
 /** The addresses and keys a reset would take away now: it asks first when there are. */
 export const useErasedByReset = () => {
   const store = useStore();
@@ -74,7 +82,14 @@ export const useResetSettings = () => {
     const account = accountKeyFor(store.get(userAtom));
     const plan = resetPlan(scope, context, writers.profileReady);
     let passwordGone: Promise<boolean> | undefined;
-    if (Object.keys(plan.seerr).length > 0) {
+    // An earlier reset can have brought Seerr's settings back and failed to
+    // erase its password: nothing is left to change, and it is still there.
+    const owner = passwordOwner(store.get(userAtom)?.Id);
+    const passwordLeft =
+      plan.keys.some((key) => SEERR_KEYS.has(key)) &&
+      owner !== null &&
+      seerrPasswordLeft(...owner);
+    if (Object.keys(plan.seerr).length > 0 || passwordLeft) {
       if (!writers.resetSeerr) {
         throw new Error(`The reset of ${scope} has no way to clear Seerr.`);
       }
@@ -129,10 +144,8 @@ export const useSeerrReset = (): SeerrReset => {
         );
       }
       updateSettings(seerr);
-      const userId = store.get(userAtom)?.Id;
-      const jellyfinUrl = storage.getString("serverUrl");
-      if (!jellyfinUrl || !userId) return true;
-      return forgetSeerrPassword(jellyfinUrl, userId);
+      const owner = passwordOwner(store.get(userAtom)?.Id);
+      return owner === null || forgetSeerrPassword(...owner);
     },
     [store, updateSettings, clearAllSeerrData],
   );

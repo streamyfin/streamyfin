@@ -1,5 +1,5 @@
 import { useAtomValue } from "jotai";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHeldBackOrigin } from "@/hooks/useHeldBackHeaders";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -45,6 +45,10 @@ export const SeerrAutoLogin: React.FC = () => {
     /** Its headers were held back from the address. */
     withoutHeaders: boolean;
   } | null>(null);
+
+  // Counts the attempts that ended without the headers: they can have been
+  // agreed to meanwhile, and the end of an attempt changes nothing else.
+  const [endedWithoutHeaders, setEndedWithoutHeaders] = useState(0);
 
   const serverUrl = settings?.seerrServerUrl;
   // The user's own Seerr gets neither the password kept for the plugin's nor
@@ -163,6 +167,9 @@ export const SeerrAutoLogin: React.FC = () => {
         if (current.state === "running") {
           current.state = stillCurrent() ? "spent" : "cut";
         }
+        if (current.withoutHeaders) {
+          setEndedWithoutHeaders((count) => count + 1);
+        }
       }
     })();
   }, [
@@ -178,6 +185,7 @@ export const SeerrAutoLogin: React.FC = () => {
     setSeerrUser,
     signingIn,
     heldBack,
+    endedWithoutHeaders,
   ]);
 
   return null;

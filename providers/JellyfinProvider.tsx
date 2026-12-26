@@ -25,6 +25,7 @@ import {
   PUSH_REGISTRATION_TIMEOUT_MS,
 } from "@/constants/Notifications";
 import useRouter from "@/hooks/useAppRouter";
+import { useHeldBackOrigin } from "@/hooks/useHeldBackHeaders";
 import {
   type QuickConnectStatus,
   useQuickConnect,
@@ -230,7 +231,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   //
   // Either way this covers Quick Connect and OIDC logins to Jellyfin, where no
   // password is ever available. One attempt per server each time an account
-  // comes in, so a failing server cannot turn into a retry loop.
+  // comes in, so a failing server cannot turn into a retry loop; one more when
+  // the custom headers held back from it go at last.
   const seerrAutoConnectAttempt = useRef<string | null>(null);
   // Null until storage loads: until then `settings` holds the defaults, which
   // turn this on and give the plugin's address in place of the user's own.
@@ -241,6 +243,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     settings?.seerrApiKey,
     pluginSettings,
   );
+  const withoutHeaders = useHeldBackOrigin("seerr") !== null;
   // An account switched back to comes in again: leaving it ended its Seerr
   // session. Its own effect, because an account the plugin gives no key stops
   // the one below before it gets to the guard.
@@ -255,14 +258,17 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     // SeerrAutoLogin's; gating this on the key keeps the two from both
     // running Quick Connect for the same user and racing to open a session.
     if (!serverUrl || !seerrApiKey || seerrUser) return;
-    const attemptKey = `${serverUrl}:${user.Id}`;
+    const attemptKey = `${serverUrl}:${user.Id}${withoutHeaders ? ":without headers" : ""}`;
     if (seerrAutoConnectAttempt.current === attemptKey) return;
     seerrAutoConnectAttempt.current = attemptKey;
 
     const userId = user.Id;
     // Three round trips is long enough to log out or switch account in, and
-    // the Seerr session belongs to whoever approved the code.
-    const stillCurrent = () => store.get(userAtom)?.Id === userId;
+    // the Seerr session belongs to whoever approved the code. An attempt that
+    // follows takes the place of this one: they would open two sessions.
+    const stillCurrent = () =>
+      store.get(userAtom)?.Id === userId &&
+      seerrAutoConnectAttempt.current === attemptKey;
     const seerr = new SeerrApi(
       serverUrl,
       getIntegrationHeaders("seerr", serverUrl),
@@ -287,6 +293,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     seerrApiKey,
     seerrUser,
     setSeerrUser,
+    withoutHeaders,
   ]);
 
   // --- Session-expiry handling ----------------------------------------------
@@ -418,7 +425,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       storage.set("user", JSON.stringify(User));
       // As every other sign-in does: without it the plugin's locks and
       // Seerr address waited for the next return to the foreground.
-      await refreshStreamyfinPluginSettings();
+      await refreshStreamyfinPluginSettings({ atSignIn: true });
     },
   });
 

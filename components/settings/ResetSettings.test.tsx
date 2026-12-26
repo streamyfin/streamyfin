@@ -858,6 +858,23 @@ describe("the reset of every setting", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  // The first reset brought the settings back: nothing of Seerr's is left to
+  // change, and the password is still there.
+  it("tries the Seerr password again at the next reset", async () => {
+    set({ seerrServerUrl: "https://mine.example" });
+    await ask();
+    await signInToSeerr();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    refuseSecureStoreDeletes();
+    await answer("Reset");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    await answer("Reset");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   // The search tab stays mounted, and its queries do not name their engine.
   it("asks the searches again, away from the integrations' page", async () => {
     set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });

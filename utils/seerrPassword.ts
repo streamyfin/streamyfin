@@ -31,6 +31,11 @@ const inTurn = <T>(
   return turn;
 };
 
+/** The accounts whose password could not be erased since the app started. */
+const notErased = new Set<string>();
+export const seerrPasswordLeft = (serverUrl: string, userId: string) =>
+  notErased.has(seerrPasswordKey(serverUrl, userId));
+
 /**
  * Remember the Jellyfin password so Seerr can be signed in automatically
  * on launch.
@@ -57,6 +62,7 @@ export function saveSeerrPassword(
     await SecureStore.deleteItemAsync(
       seerrPasswordKey(serverUrl, userId, LEGACY_SEERR_PASSWORD_KEY_PREFIX),
     );
+    notErased.delete(seerrPasswordKey(serverUrl, userId));
   });
 }
 
@@ -103,6 +109,7 @@ export function deleteSeerrPassword(
     );
     const failed = deletions.find(({ status }) => status === "rejected");
     if (failed) throw (failed as PromiseRejectedResult).reason;
+    notErased.delete(seerrPasswordKey(serverUrl, userId));
   });
 }
 
@@ -120,13 +127,13 @@ export async function forgetSeerrPassword(
   } catch (e) {
     writeErrorLog(`Failed to delete Seerr password: ${e}`);
   }
-  try {
-    const left = await Promise.all(
-      bothKeys(serverUrl, userId).map((key) => SecureStore.getItemAsync(key)),
-    );
-    return left.every((password) => password === null);
-  } catch {
-    // Unreadable is not gone.
-    return false;
-  }
+  // Unreadable is not gone.
+  const left = await Promise.all(
+    bothKeys(serverUrl, userId).map((key) => SecureStore.getItemAsync(key)),
+  ).catch(() => ["unreadable"]);
+  const gone = left.every((password) => password === null);
+  const account = seerrPasswordKey(serverUrl, userId);
+  if (gone) notErased.delete(account);
+  else notErased.add(account);
+  return gone;
 }
