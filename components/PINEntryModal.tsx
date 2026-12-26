@@ -1,7 +1,6 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type React from "react";
@@ -15,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -201,6 +201,7 @@ export const PINEntryModal: React.FC<PINEntryModalProps> = ({
               value={pinCode}
               onChangeText={handlePinChange}
               length={4}
+              secret
               style={{ paddingHorizontal: 16 }}
               autoFocus
             />

@@ -246,6 +246,17 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
 
   // Video and audio > Gestures and controls
+  enablePlayerGestures: {
+    kind: "boolean",
+    default: true,
+    control: SWITCH,
+    titleKey: "home.settings.gesture_controls.player_gestures",
+    descriptionKey:
+      "home.settings.gesture_controls.player_gestures_description",
+    platforms: phoneOnly(NO_TOUCH),
+    scope: "deviceType",
+    lockable: true,
+  },
   enableHorizontalSwipeSkip: {
     kind: "boolean",
     default: true,
@@ -254,6 +265,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey:
       "home.settings.gesture_controls.horizontal_swipe_skip_description",
     platforms: phoneOnly(NO_TOUCH),
+    enabledWhen: { kind: "setting", key: "enablePlayerGestures", equals: true },
     scope: "deviceType",
     lockable: true,
   },
@@ -265,6 +277,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey:
       "home.settings.gesture_controls.left_side_brightness_description",
     platforms: phoneOnly(NO_TOUCH),
+    enabledWhen: { kind: "setting", key: "enablePlayerGestures", equals: true },
     scope: "deviceType",
     lockable: true,
   },
@@ -276,6 +289,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey:
       "home.settings.gesture_controls.right_side_volume_description",
     platforms: phoneOnly(NO_TOUCH),
+    enabledWhen: { kind: "setting", key: "enablePlayerGestures", equals: true },
     scope: "deviceType",
     lockable: true,
   },
@@ -287,6 +301,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     searchKey: "home.settings.search.words.hold_to_speed",
     descriptionKey: "home.settings.gesture_controls.hold_to_speed_description",
     platforms: phoneOnly(NO_TOUCH),
+    enabledWhen: { kind: "setting", key: "enablePlayerGestures", equals: true },
     scope: "deviceType",
     lockable: true,
   },
@@ -307,6 +322,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     titleKey: "home.settings.gesture_controls.pinch_to_zoom",
     descriptionKey: "home.settings.gesture_controls.pinch_to_zoom_description",
     platforms: phoneOnly(NO_TOUCH),
+    enabledWhen: { kind: "setting", key: "enablePlayerGestures", equals: true },
     visibleWhen: { kind: "player", is: "native" },
     scope: "deviceType",
     lockable: true,
@@ -319,6 +335,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     descriptionKey:
       "home.settings.gesture_controls.double_tap_to_seek_description",
     platforms: phoneOnly(NO_TOUCH),
+    enabledWhen: { kind: "setting", key: "enablePlayerGestures", equals: true },
     visibleWhen: { kind: "player", is: "native" },
     scope: "deviceType",
     lockable: true,

@@ -199,6 +199,32 @@ test("leaves the build number alone outside a repack", () => {
   expect(resolved.ios?.buildNumber).toBe(appJson.expo.ios?.buildNumber);
 });
 
+/** The resolved Android config with GOOGLE_SERVICES_JSON set to a path, or unset. */
+const androidWithGoogleServices = (path?: string) => {
+  const previous = process.env.GOOGLE_SERVICES_JSON;
+  if (path === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+  else process.env.GOOGLE_SERVICES_JSON = path;
+  try {
+    return resolveConfig({
+      config: structuredClone(appJson.expo),
+    } as ConfigContext).android;
+  } finally {
+    if (previous === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+    else process.env.GOOGLE_SERVICES_JSON = previous;
+  }
+};
+
+test("takes the Google services file from the environment and keeps the rest of the Android config", () => {
+  expect(androidWithGoogleServices("/tmp/from-env.json")).toEqual({
+    ...appJson.expo.android,
+    googleServicesFile: "/tmp/from-env.json",
+  });
+});
+
+test("keeps the committed Google services file without the environment override", () => {
+  expect(androidWithGoogleServices()).toEqual(appJson.expo.android);
+});
+
 const readPngDimensions = (assetPath: string) => {
   const png = readFileSync(join(__dirname, assetPath));
   // PNG signature followed by IHDR chunk (width at offset 16, height at 20).
@@ -208,9 +234,11 @@ const readPngDimensions = (assetPath: string) => {
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
 };
 
-// Android TV's Leanback launcher displays a 320x180 xhdpi banner for each app;
-// without androidTVBanner, config-tv emits no android:banner attribute at all.
-test("configures a 320x180 PNG banner for Android TV", () => {
+// Without androidTVBanner, config-tv emits no android:banner attribute at all.
+// It copies the one file to every density, so a 4K launcher scales the nominal
+// 320x180 up and blurs it. Twice that size is sharp in 4K; 1280x720 is not
+// better there, and its edges turn jagged when a 1080p launcher shrinks it.
+test("configures a 640x360 PNG banner for Android TV", () => {
   const tvPlugin = resolvedPlugins(true).find(
     (plugin): plugin is [string, { androidTVBanner?: string }] =>
       Array.isArray(plugin) && plugin[0] === "@react-native-tvos/config-tv",
@@ -219,8 +247,8 @@ test("configures a 320x180 PNG banner for Android TV", () => {
   expect(bannerPath).toEqual(expect.any(String));
 
   expect(readPngDimensions(bannerPath as string)).toEqual({
-    width: 320,
-    height: 180,
+    width: 640,
+    height: 360,
   });
 });
 

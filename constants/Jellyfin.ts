@@ -52,3 +52,10 @@ export const SIGN_OUT_SESSION_END_TIMEOUT_MS = 15_000;
  * that never does must not keep anyone out.
  */
 export const ACCOUNT_REMOVAL_WAIT_MS = 10_000;
+
+/**
+ * How long a change of the user's profile waits for a read of that profile
+ * before it goes out over the one already known. Past it, a server that never
+ * answers would hold the change back for good.
+ */
+export const PROFILE_READ_WAIT_MS = 5_000;
