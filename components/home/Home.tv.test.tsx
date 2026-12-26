@@ -1055,6 +1055,27 @@ describe("Home.tv behaviours", () => {
     expect(await screen.findByText("Airing 0")).toBeTruthy();
   });
 
+  // A served layout replaces the app's own rows, and used to take this one away.
+  test("the server's layout ends with the upcoming row when the setting is on", async () => {
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: items("Airing", "Episode") });
+    withSettings({
+      showHeroCarousel: false,
+      showUpcomingOnHome: true,
+      home: { sections: [{ title: "Movies first", items: {} }] },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+    const titles = screen.getAllByText(/^(Movies first|upcoming\.title)$/);
+    expect(titles.map((title) => title.props.children)).toEqual([
+      "Movies first",
+      "upcoming.title",
+    ]);
+  });
+
   // The plugin's limit is a page, not a total: a full page smaller than the
   // home's own must not read as the last one.
   test.each([

@@ -1,7 +1,7 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetView,
+  BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type {
   BaseItemDto,
@@ -530,7 +530,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         keyboardBehavior='interactive'
         keyboardBlurBehavior='restore'
       >
-        <BottomSheetView>
+        {/* The sheet stops at the screen's height, which a phone held sideways
+            reaches: Download is then a scroll away instead of out of reach. */}
+        <BottomSheetScrollView>
           <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
             <View>
               <Text className='font-bold text-2xl text-neutral-100'>
@@ -640,7 +642,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
               {t("item_card.download.download_button")}
             </Button>
           </View>
-        </BottomSheetView>
+        </BottomSheetScrollView>
       </BottomSheetModal>
     </View>
   );

@@ -166,6 +166,13 @@ interface MusicPlayerContextType extends MusicPlayerState {
   playQueue: (queue: BaseItemDto[], startIndex?: number) => void;
   playAlbum: (albumId: string, startIndex?: number) => void;
   playPlaylist: (playlistId: string, startIndex?: number) => void;
+  /**
+   * For a play that has to ask the server for its queue first. Claimed at the
+   * press, it returns whether that press is still the latest one: `playTrack`,
+   * `playQueue`, a later claim, a stop and the end of the session all
+   * supersede it.
+   */
+  claimPlay: () => () => boolean;
   pause: () => void;
   resume: () => void;
   togglePlayPause: () => void;
@@ -254,6 +261,7 @@ const TVMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     playQueue: noop,
     playAlbum: noop,
     playPlaylist: noop,
+    claimPlay: () => () => false,
     pause: noop,
     resume: noop,
     togglePlayPause: noop,
@@ -1918,8 +1926,34 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [castOnReceiver],
   );
 
+  // Its own count, not the start sequence or the cast picks: those also move
+  // when the phone hands its queue to a receiver, which supersedes no press.
+  // The generation moves on a stop, another account and an audiobook, which do.
+  const playClaimRef = useRef({ generation: 0 });
+  const claimPlay = useCallback(() => {
+    const claim = { generation: sessionGenerationRef.current };
+    playClaimRef.current = claim;
+    return () =>
+      claim === playClaimRef.current &&
+      claim.generation === sessionGenerationRef.current;
+  }, []);
+  // Picks that did start playing, where a claim may still wait for its songs.
+  const playStartsRef = useRef(0);
+
+  // Stop on the lock screen or a headset reaches the player through
+  // PlaybackService, not through `stop`.
+  useEffect(() => {
+    if (!TrackPlayer || !TPEvent) return;
+    const subscription = TrackPlayer.addEventListener(TPEvent.RemoteStop, () =>
+      claimPlay(),
+    );
+    return () => subscription.remove();
+  }, [claimPlay]);
+
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
+      claimPlay();
+      playStartsRef.current += 1;
       const newQueue = queue || [track];
       const queueIndex = newQueue.findIndex((t) => t.Id === track.Id);
       // Ready, not just connected: iOS reads connected before the session has
@@ -1931,12 +1965,13 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       loadAndPlayQueue(newQueue, Math.max(queueIndex, 0));
     },
-    [loadAndPlayQueue, castReady, castTapped],
+    [loadAndPlayQueue, castReady, castTapped, claimPlay],
   );
 
   const playQueue = useCallback(
     (queue: BaseItemDto[], startIndex = 0) => {
       if (queue.length === 0) return;
+      claimPlay();
 
       let finalQueue = queue;
       let finalIndex = startIndex;
@@ -1955,6 +1990,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
         }
       }
 
+      playStartsRef.current += 1;
+
       // Apply shuffle if enabled
       if (state.shuffleEnabled) {
         finalQueue = shuffleArray(finalQueue, finalIndex);
@@ -1967,7 +2004,14 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       }
       loadAndPlayQueue(finalQueue, finalIndex);
     },
-    [state.shuffleEnabled, loadAndPlayQueue, isOffline, castReady, castTapped],
+    [
+      state.shuffleEnabled,
+      loadAndPlayQueue,
+      isOffline,
+      castReady,
+      castTapped,
+      claimPlay,
+    ],
   );
 
   const playAlbum = useCallback(
@@ -2395,12 +2439,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [playerReadyForControl, state.streamUrl, state.currentTrack],
   );
 
-  const stop = useCallback(async () => {
+  // Empties the player and leaves the latest claim standing: `stop` drops it,
+  // a stop the receiver answers late does not when it was made since.
+  const emptyPlayer = useCallback(async () => {
     if (!TrackPlayer) return;
     // Starts and queue edits waiting behind a wait check the generation
     // before touching the player: a stop must cancel them too, or one behind
     // the setup would play after the queue it stood for is gone.
     sessionGenerationRef.current += 1;
+    playClaimRef.current.generation = sessionGenerationRef.current;
     // A downloaded track, or one played again after the queue ended, plays in a session without a play session id.
     if (
       state.currentTrack &&
@@ -2466,6 +2513,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     state.shuffleEnabled,
     reportPlaybackStopped,
   ]);
+
+  const stop = useCallback(async () => {
+    claimPlay();
+    await emptyPlayer();
+  }, [claimPlay, emptyPlayer]);
 
   // Queue management
   const addToQueue = useCallback(
@@ -3210,9 +3262,22 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [remotePlaying, pauseRemote, resumeRemote],
   );
   const stopRemote = useCallback(async () => {
+    // Drops a waiting play now, not once the receiver answered: by then a newer
+    // press may own the player, and it is not this stop's to end. One that only
+    // waits for its songs keeps waiting, but the stopped queue goes all the
+    // same: if nothing comes of that press, it would stay paused on the phone.
+    claimPlay();
+    const generation = sessionGenerationRef.current;
+    const starts = playStartsRef.current;
     await stopOnReceiver();
-    await stop();
-  }, [stopOnReceiver, stop]);
+    if (
+      generation !== sessionGenerationRef.current ||
+      starts !== playStartsRef.current
+    ) {
+      return;
+    }
+    await emptyPlayer();
+  }, [stopOnReceiver, emptyPlayer, claimPlay]);
   // The mode shows once the receiver has it: a command held back or lost
   // would leave the player showing one the receiver does not play in.
   const setRepeatModeRemote = useCallback(
@@ -3262,6 +3327,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       playQueue,
       playAlbum,
       playPlaylist,
+      claimPlay,
       pause: remoteView ? pauseRemote : pause,
       resume: remoteView ? resumeRemote : resume,
       togglePlayPause: remoteView ? togglePlayPauseRemote : togglePlayPause,
@@ -3295,6 +3361,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
       playQueue,
       playAlbum,
       playPlaylist,
+      claimPlay,
       pause,
       resume,
       togglePlayPause,
