@@ -280,8 +280,8 @@ const matches = (rule: string, file: string) => {
 const GLOB_SYNTAX = /[()[\]{}?!+@]/;
 
 // Free disk space, dependencies, prebuild and the APK build: about 28 minutes
-// in the first runs of the workflow, and the throwaway server for the sheet
-// flow, about 3 more.
+// when the APK held three architectures, and the throwaway server for the sheet
+// flow, about 3 more. It holds one now; the bound stays, for a run without caches.
 const MINUTES_BEFORE_THE_EMULATOR = 33;
 
 describe("e2e-tier1-android.yml", () => {
@@ -364,6 +364,25 @@ describe("e2e-tier1-android.yml", () => {
       ).toEqual([]);
     });
 
+    test("leaves out the player module's iOS code, and nothing else of it", () => {
+      // The Swift code cannot change what the Android emulator shows. tests/
+      // holds a standalone Swift check: an Android test added there fails here.
+      const moduleFiles = files.filter((file) =>
+        file.startsWith("modules/mpv-player/"),
+      );
+      const isIosOnly = (file: string) =>
+        file.startsWith("modules/mpv-player/ios/") || file.endsWith(".swift");
+      const isCounted = (file: string) =>
+        rules.some((rule) => matches(rule, file));
+      expect(moduleFiles.some(isIosOnly)).toBe(true);
+      expect(
+        moduleFiles.filter((file) => isIosOnly(file) && isCounted(file)),
+      ).toEqual([]);
+      expect(
+        moduleFiles.filter((file) => !isIosOnly(file) && !isCounted(file)),
+      ).toEqual([]);
+    });
+
     test("spells its globs the way the filter reads them", () => {
       expect(
         rules.filter((rule) => GLOB_SYNTAX.test(rule) && !files.includes(rule)),
@@ -408,6 +427,22 @@ describe("e2e-tier1-android.yml", () => {
         ),
       ).toBe(false);
     });
+  });
+
+  test("builds the APK for the emulator's architecture only", () => {
+    // app.json lists three, and each one compiles all the native code again.
+    const build = withoutComments(workflow)
+      .split(/\n(?=[ \t]*- name: )/)
+      .filter((step) => step.includes("run: bun run build:android:local"));
+    expect(build).toHaveLength(1);
+    const built = build[0].match(
+      /^ +ORG_GRADLE_PROJECT_reactNativeArchitectures: (\S+)$/m,
+    )?.[1];
+    const emulated = [
+      ...withoutComments(workflow).matchAll(/^ +arch: (\S+)$/gm),
+    ].map((match) => match[1]);
+    expect(emulated).not.toEqual([]);
+    expect([...new Set(emulated)]).toEqual([built]);
   });
 
   describe("the emulator steps", () => {
