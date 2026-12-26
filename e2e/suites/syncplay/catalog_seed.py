@@ -29,6 +29,14 @@ def identifier(entry):
     return ident
 
 
+def write_if_changed(path, content):
+    if path.is_file() and path.read_text() == content:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    return True
+
+
 def nfo(path, tag, fields, provider_ids=None):
     root = ET.Element(tag)
     for key, value in fields.items():
@@ -36,11 +44,7 @@ def nfo(path, tag, fields, provider_ids=None):
             ET.SubElement(root, key).text = str(value)
     for name, value in sorted((provider_ids or {}).items()):
         ET.SubElement(root, "uniqueid", {"type": name.lower()}).text = str(value)
-    content = ET.tostring(root, encoding="unicode") + "\n"
-    if path.is_file() and path.read_text() == content:
-        return False
-    path.write_text(content)
-    return True
+    return write_if_changed(path, ET.tostring(root, encoding="unicode") + "\n")
 
 
 def video_template(target):

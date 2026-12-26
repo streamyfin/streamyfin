@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Параметри",
       "disabled_by_admin": "Вимкнено адміністратором",
+      "disabled_reasons": {
+        "autoplay_off": "Щоб змінити цей параметр, увімкніть «Автовідтворення наступного епізоду».",
+        "hold_to_speed_off": "Щоб змінити цей параметр, увімкніть «Утримувати, щоб змінити швидкість».",
+        "subtitles_on_mute_off": "Щоб змінити цей параметр, увімкніть «Вмикати субтитри при вимкненому звуці».",
+        "subtitle_background_off": "Щоб змінити цей параметр, увімкніть «Фон субтитрів».",
+        "lookahead_off": "Щоб змінити цей параметр, увімкніть «Увімкнути попереднє кешування».",
+        "no_streamystats_url": "Щоб змінити цей параметр, введіть URL вашого сервера Streamystats.",
+        "hero_carousel_off": "Щоб змінити цей параметр, увімкніть «Головна каруселя».",
+        "needs_tvos_26": "Потрібна tvOS 26. Оновіть Apple TV, щоб користуватися цією функцією."
+      },
+      "units": {
+        "seconds": "{{value}} с",
+        "minutes": "{{value}} хв",
+        "megabytes": "{{value}} МБ",
+        "gigabytes": "{{value}} ГБ",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Мбіт/с",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Вихід",
       "switch_user": {
         "title": "Змінити користувача",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Категорії"
-      },
-      "playback_controls": {
-        "title": "Відтворення та керування"
       },
       "remote_quality": {
         "title": "Якість на віддаленому пристрої",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Приховує кнопку віддалених сеансів у заголовку головної сторінки.",
         "show_home_backdrop": "Динамічне тло головної сторінки",
         "show_hero_carousel": "Головна каруселя",
-        "show_hero_carousel_hint": "Показувати вгорі головного екрана велику карусель, яку можна гортати.",
+        "show_hero_carousel_hint": "Великий ряд угорі головного екрана, який можна гортати. У ньому зібрано вміст розділів «Продовжити перегляд», «Далі» і «Нещодавно додане».",
         "show_series_poster_on_episode": "Показувати постер серіалу на епізодах",
         "theme_music": "Музична тема",
         "display_size": "Розмір відображення",
         "display_size_small": "Малий",
         "display_size_default": "Стандартний",
         "display_size_large": "Великий",
-        "display_size_extra_large": "Дуже великий"
+        "display_size_extra_large": "Дуже великий",
+        "hero_sections": "Сховати розділи в головній каруселі",
+        "hero_media_types": "Сховати медіа в головній каруселі"
       },
       "network": {
         "title": "Мережа",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Керування Медіа",
         "forward_skip_length": "Довжина перемотування вперед",
-        "rewind_length": "Довжина перемотування назад",
-        "seconds_unit": "с"
+        "rewind_length": "Довжина перемотування назад"
       },
       "video_player": {
         "title": "Відеоплеєр",
@@ -275,7 +292,8 @@
         "native_tv_note": "Використовувати новий повністю нативний плеєр Apple TV. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням.",
         "native_android_tv_note": "Використовувати новий повністю нативний плеєр Android TV з тим самим рушієм MPV або ExoPlayer, який вибрано вище. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням.",
         "match_refresh_rate": "Узгоджувати частоту оновлення екрана",
-        "match_refresh_rate_note": "Перемикає телевізор на частоту оновлення, що відповідає частоті кадрів відео, наприклад 50 Гц для 25 кадрів/с, щоб рух був плавним, без ривків. Під час зміни частоти екран ненадовго блимає. Лише для Android TV."
+        "match_refresh_rate_note": "Перемикає телевізор на частоту оновлення, що відповідає частоті кадрів відео, наприклад 50 Гц для 25 кадрів/с, щоб рух був плавним, без ривків. Під час зміни частоти екран ненадовго блимає. Лише для Android TV.",
+        "engine": "Рушій відтворення"
       },
       "buffer": {
         "title": "Налаштування буфера",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Субтитри",
-        "language_behavior_title": "Мова та поведінка",
-        "language_behavior_hint": "Виберіть бажані аудіодоріжки та субтитри, а також те, як запамʼятовується вибір.",
         "subtitle_appearance_title": "Вигляд субтитрів",
         "subtitle_appearance_hint": "Налаштуйте шрифт, колір, розмір, положення та фон субтитрів.",
         "subtitle_language": "Мова субтитрів",
@@ -354,8 +370,8 @@
         "subtitle_font": "Шрифт субтитрів",
         "subtitle_color": "Колір субтитрів",
         "unknown_language": "Невідома",
+        "preview_title": "Попередній перегляд субтитрів",
         "preview_load_error": "Не вдалося завантажити попередній перегляд",
-        "color_accessibility_label": "Колір субтитрів: {{color}}",
         "fonts": {
           "system": "Системний",
           "sans_serif": "Без зарубок",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Увімкнути Marlin Search",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Введіть URL-адресу сервера Marlin. Адреса повинна містити http або https і, за бажанням, порт.",
-          "read_more_about_marlin": "Дізнайтеся більше про Marlin.",
-          "save_button": "Зберегти",
-          "toasts": {
-            "saved": "Збережено"
-          }
+          "read_more_about_marlin": "Дізнайтеся більше про Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Вимкнути Streamystats",
-          "enable_search": "Використовувати для пошуку",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Введіть URL-адресу сервера Streamystats. Адреса має містити http або https і, за потреби, порт.",
           "read_more_about_streamystats": "Докладніше про Streamystats.",
-          "save": "Зберегти",
-          "features_title": "Можливості",
           "enable_movie_recommendations": "Рекомендації фільмів",
           "enable_series_recommendations": "Рекомендації серіалів",
           "enable_promoted_watchlists": "Рекомендовані списки перегляду",
@@ -529,7 +537,6 @@
           "recommended_movies": "Рекомендовані фільми",
           "recommended_series": "Рекомендовані серіали",
           "toasts": {
-            "saved": "Збережено",
             "refreshed": "Налаштування оновлено з сервера",
             "refresh_failed": "Не вдалося оновити налаштування з сервера",
             "disabled": "Streamystats вимкнено"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Увімкнути інтеграцію списків перегляду"
-        }
+        },
+        "search_engine": "Пошукова система"
       },
       "storage": {
         "storage_title": "Сховище",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Видалити всі завантажені пісні",
         "downloaded_songs_size": "{{size}} завантажено",
         "downloaded_songs_deleted": "Завантажені пісні видалено",
+        "clear_cache": "Очистити кеш",
+        "clear_cache_description": "Постери, фони та взяті з них кольори знову завантажаться із сервера. Завантаження, акаунти, налаштування та історія залишаться.",
+        "cache_cleared": "Кеш очищено",
         "clear_all_cache": "Очистити весь кеш",
         "clear_all_cache_confirm": "Очистити весь кеш?",
         "clear_all_cache_confirm_desc": "Ви впевнені, що хочете очистити всі дані кешу? Буде очищено кешовані зображення, музичні файли, субтитри та кеші запитів. Ваші налаштування та сеанс входу збережуться.",
@@ -691,6 +702,24 @@
           "help": "Для кожного типу сповіщень, у налаштуваннях Android"
         },
         "account_footer": "Ці налаштування діють для вашого акаунта на всіх пристроях."
+      },
+      "sections": {
+        "video_audio": "Відео та звук",
+        "personalization": "Персоналізація",
+        "connections": "Підключення",
+        "advanced": "Розширені налаштування"
+      },
+      "pages": {
+        "playback": "Відтворення",
+        "gestures": "Жести та керування",
+        "segment_skip": "Пропуск сегментів",
+        "home": "Головна",
+        "interface": "Інтерфейс",
+        "downloads": "Завантаження",
+        "integrations": "Інтеграції",
+        "storage": "Сховище та кеш",
+        "logs": "Журнал і діагностика",
+        "about": "Про застосунок"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Кнопки перемотування також визначають крок перемотування на екрані блокування та в навушниках.",
       "skip_back": "Перемотування назад",
       "skip_forward": "Перемотування вперед",
-      "seconds": "{{count}} с",
-      "seconds_one": "{{count}} секунда",
-      "seconds_other": "{{count}} с",
       "auto_rewind": "Відмотувати під час відновлення",
       "auto_rewind_hint": "Повертає на кілька секунд назад після паузи: що довша пауза, то більше.",
       "storage_title": "Завантаження та кеш",

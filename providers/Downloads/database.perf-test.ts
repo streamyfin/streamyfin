@@ -1,8 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { measureFunction } from "reassure";
 
-// The database reads Paths.document for the path rebasing.
+// The database reads Paths.document for the path rebasing, and the carry-over looks up each file.
 jest.mock("expo-file-system", () => ({
+  File: class {
+    exists = true;
+    size = 1;
+  },
   Paths: {
     document: {
       uri: "file:///var/mobile/Containers/Data/Application/9F8E7D6C-0000-4000-8000-000000000002/Documents/",
@@ -23,7 +27,7 @@ const DOCUMENTS =
 const SERIES = 4;
 const SEASONS = 5;
 const EPISODES = 20;
-const MOVIES = 20;
+const MOVIES = 100;
 
 // What a launch looks like: a handful of movies, several partly downloaded
 // series, and every local location still naming the container an iOS update
@@ -119,32 +123,80 @@ const allEpisodes = (): DownloadedItem[] =>
     ),
   );
 
+type Database = typeof import("./database");
+type Stored = [key: string, value: string | boolean][];
+
+// The database caches what it read in module state, so a cold read needs
+// fresh modules, over the storage a launch finds.
+const launch = (stored: Stored): Database => {
+  globalThis.gc?.();
+  jest.resetModules();
+  const { storage } = require("@/utils/mmkv");
+  for (const [key, value] of stored) storage.set(key, value);
+  return require("./database");
+};
+
+const beforeTheUpdate = (): Stored => [["downloads.v2.json", storedDatabase()]];
+
+/** What the first launch leaves for the next ones: everything carried over. */
+const afterTheUpdate = (): Stored => {
+  launch(beforeTheUpdate()).getAllDownloadedItems();
+  const { storage } = require("@/utils/mmkv");
+  return storage
+    .getAllKeys()
+    .map((key: string) => [
+      key,
+      storage.getString(key) ?? storage.getBoolean(key),
+    ]);
+};
+
+const STORED = MOVIES + SERIES * SEASONS * EPISODES;
+
+/** A lookup that throws is logged and counts as found: it would be measured without a word. */
+const expectNoErrorLogged = () => {
+  const { readFromLog } = require("@/utils/log");
+  const errors = readFromLog().filter(
+    ({ level }: { level: string }) => level === "ERROR",
+  );
+  expect(errors).toEqual([]);
+};
+
 test("cold-loading the downloads database", async () => {
-  const blob = storedDatabase();
+  const stored = afterTheUpdate();
+  let database: Database;
+  let loaded: DownloadedItem[];
 
-  // The database caches its parse in module state, so a cold read needs a
-  // fresh module: reset and seed in the unmeasured beforeEach, then measure
-  // the one cold getDownloadsDatabase() — JSON parse, the section fix-up, and
-  // the iOS path rebasing of every stored location.
-  let database: typeof import("./database");
-  let storage: typeof import("@/utils/mmkv").storage;
-  let loaded: ReturnType<typeof database.getDownloadsDatabase>;
-
+  // One cold read: the JSON of every entry, and the iOS path rebasing of every
+  // stored location. The carry-over is a launch of its own, measured below.
   await measureFunction(
     () => {
-      loaded = database.getDownloadsDatabase();
+      loaded = database.getAllDownloadedItems();
     },
     {
       beforeEach: () => {
-        globalThis.gc?.();
-        jest.resetModules();
-        database = require("./database");
-        storage = require("@/utils/mmkv").storage;
-        storage.set("downloads.v2.json", blob);
+        database = launch(stored);
+      },
+      afterEach: () => expect(loaded).toHaveLength(STORED),
+    },
+  );
+});
+
+test("carrying the downloads over on the first launch after the update", async () => {
+  const stored = beforeTheUpdate();
+  let database: Database;
+  let loaded: DownloadedItem[];
+
+  await measureFunction(
+    () => {
+      loaded = database.getAllDownloadedItems();
+    },
+    {
+      beforeEach: () => {
+        database = launch(stored);
       },
       afterEach: () => {
-        expect(Object.keys(loaded.movies)).toHaveLength(MOVIES);
-        expect(Object.keys(loaded.series)).toHaveLength(SERIES);
+        expect(loaded).toHaveLength(STORED);
+        expectNoErrorLogged();
       },
     },
   );

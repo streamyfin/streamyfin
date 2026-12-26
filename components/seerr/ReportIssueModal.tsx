@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetTextInput,
 } from "@gorhom/bottom-sheet";
 import type { BottomSheetModalMethods } from "@gorhom/bottom-sheet/lib/typescript/types";
@@ -17,6 +16,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Keyboard, Platform, TouchableOpacity, View } from "react-native";
 import { Button } from "@/components/Button";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
@@ -216,12 +216,9 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
       [],
     );
 
-    // iOS groups the sheet by default, hiding its controls from the accessibility tree.
-    // https://reactnative.dev/docs/accessibility#accessible
     return (
       <BottomSheetModal
         ref={ref}
-        accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
         enableDynamicSizing
         enableDismissOnClose
         onChange={(index) => {

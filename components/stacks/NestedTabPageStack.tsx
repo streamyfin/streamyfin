@@ -57,6 +57,7 @@ const routes = [
   "music/album/[albumId]",
   "music/artist/[artistId]",
   "music/playlist/[playlistId]",
+  "music/folder/[folderId]",
   "playlist/[libraryId]",
   "audiobooks/book/[bookId]",
   "audiobooks/author/[author]",

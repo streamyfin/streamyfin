@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Configuració",
       "disabled_by_admin": "Desactivat per l'administrador",
+      "disabled_reasons": {
+        "autoplay_off": "Activa l'opció «Reprodueix automàticament l'episodi següent» per canviar aquest ajust.",
+        "hold_to_speed_off": "Activa l'opció «Mantén premut per canviar la velocitat» per canviar aquest ajust.",
+        "subtitles_on_mute_off": "Activa l'opció «Activa els subtítols quan el so estigui silenciat» per canviar aquest ajust.",
+        "subtitle_background_off": "Activa l'opció «Fons dels subtítols» per canviar aquest ajust.",
+        "lookahead_off": "Activa l'opció «Activa la precàrrega» per canviar aquest ajust.",
+        "no_streamystats_url": "Introdueix l'URL del teu servidor Streamystats per canviar aquest ajust.",
+        "hero_carousel_off": "Activa l'opció «Carrusel destacat» per canviar aquest ajust.",
+        "needs_tvos_26": "Requereix tvOS 26. Actualitza el teu Apple TV per fer-lo servir."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Tanca sessió",
       "switch_user": {
         "title": "Canvia d'usuari",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Categories"
-      },
-      "playback_controls": {
-        "title": "Reproducció i controls"
       },
       "remote_quality": {
         "title": "Qualitat de reproducció remota",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Amaga el botó de sessions remotes de la capçalera d'inici.",
         "show_home_backdrop": "Fons dinàmic a l'inici",
         "show_hero_carousel": "Carrusel destacat",
-        "show_hero_carousel_hint": "Mostra el carrusel gran lliscable a la part superior de la pantalla d'inici.",
+        "show_hero_carousel_hint": "Una fila gran i lliscable a la part superior de la pantalla d'inici, amb contingut de «Continua mirant», «A continuació» i «Afegit recentment».",
         "show_series_poster_on_episode": "Mostra el pòster de la sèrie als episodis",
         "theme_music": "Música del tema",
         "display_size": "Mida de visualització",
         "display_size_small": "Petit",
         "display_size_default": "Predeterminat",
         "display_size_large": "Gran",
-        "display_size_extra_large": "Molt gran"
+        "display_size_extra_large": "Molt gran",
+        "hero_sections": "Oculta seccions del carrusel destacat",
+        "hero_media_types": "Oculta contingut del carrusel destacat"
       },
       "network": {
         "title": "Xarxa",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Controls multimèdia",
         "forward_skip_length": "Durada del salt endavant",
-        "rewind_length": "Durada del salt enrere",
-        "seconds_unit": "s"
+        "rewind_length": "Durada del salt enrere"
       },
       "video_player": {
         "title": "Reproductor de vídeo",
@@ -275,7 +292,8 @@
         "native_tv_note": "Utilitza el nou reproductor d'Apple TV totalment natiu. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció.",
         "native_android_tv_note": "Utilitza el nou reproductor d'Android TV totalment natiu amb el mateix motor MPV o ExoPlayer que has seleccionat a dalt. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció.",
         "match_refresh_rate": "Adapta la freqüència de la pantalla",
-        "match_refresh_rate_note": "Posa el televisor a una freqüència d'actualització adequada a la del vídeo, per exemple 50 Hz per a 25 fps, perquè els moviments siguin fluids i sense sacsejades. La pantalla parpelleja breument quan canvia la freqüència. Només Android TV."
+        "match_refresh_rate_note": "Posa el televisor a una freqüència d'actualització adequada a la del vídeo, per exemple 50 Hz per a 25 fps, perquè els moviments siguin fluids i sense sacsejades. La pantalla parpelleja breument quan canvia la freqüència. Només Android TV.",
+        "engine": "Motor de reproducció"
       },
       "buffer": {
         "title": "Configuració de la memòria intermèdia",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Subtítols",
-        "language_behavior_title": "Idioma i comportament",
-        "language_behavior_hint": "Tria les pistes d'àudio i de subtítols preferides i com es recorden les seleccions.",
         "subtitle_appearance_title": "Aparença dels subtítols",
         "subtitle_appearance_hint": "Personalitza el tipus de lletra, el color, la mida, la posició i el fons dels subtítols.",
         "subtitle_language": "Idioma dels subtítols",
@@ -354,8 +370,8 @@
         "subtitle_font": "Tipus de lletra dels subtítols",
         "subtitle_color": "Color dels subtítols",
         "unknown_language": "Desconegut",
+        "preview_title": "Previsualització dels subtítols",
         "preview_load_error": "No s'ha pogut carregar la previsualització",
-        "color_accessibility_label": "Color dels subtítols: {{color}}",
         "fonts": {
           "system": "Sistema",
           "sans_serif": "Sense serifa",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Activa la cerca de Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domini.org:port",
           "marlin_search_hint": "Introdueix l'URL del servidor Marlin. L'URL ha d'incloure http o https i opcionalment el port.",
-          "read_more_about_marlin": "Mostra més sobre Marlin.",
-          "save_button": "Desa",
-          "toasts": {
-            "saved": "Desat"
-          }
+          "read_more_about_marlin": "Mostra més sobre Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Desactiva Streamystats",
-          "enable_search": "Fes servir per a la cerca",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Introdueix l'URL del teu servidor Streamystats. L'URL ha d'incloure http o https i, opcionalment, el port.",
           "read_more_about_streamystats": "Més informació sobre Streamystats.",
-          "save": "Desa",
-          "features_title": "Funcions",
           "enable_movie_recommendations": "Recomanacions de pel·lícules",
           "enable_series_recommendations": "Recomanacions de sèries",
           "enable_promoted_watchlists": "Llistes de seguiment destacades",
@@ -529,7 +537,6 @@
           "recommended_movies": "Pel·lícules recomanades",
           "recommended_series": "Sèries recomanades",
           "toasts": {
-            "saved": "Desat",
             "refreshed": "Configuració actualitzada des del servidor",
             "refresh_failed": "No s'ha pogut actualitzar la configuració des del servidor",
             "disabled": "Streamystats desactivat"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Activa la integració amb les llistes de seguiment"
-        }
+        },
+        "search_engine": "Motor de cerca"
       },
       "storage": {
         "storage_title": "Emmagatzematge",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Suprimeix totes les cançons descarregades",
         "downloaded_songs_size": "{{size}} descarregat",
         "downloaded_songs_deleted": "S'han suprimit les cançons descarregades",
+        "clear_cache": "Buida la memòria cau",
+        "clear_cache_description": "Els cartells, els fons i els colors que se n'extreuen es tornen a carregar des del servidor. Les descàrregues, els comptes, la configuració i l'historial es conserven.",
+        "cache_cleared": "S'ha buidat la memòria cau",
         "clear_all_cache": "Buida tota la memòria cau",
         "clear_all_cache_confirm": "Vols buidar tota la memòria cau?",
         "clear_all_cache_confirm_desc": "Segur que vols buidar totes les dades de la memòria cau? Se suprimiran les imatges, els fitxers de música, els subtítols i les consultes desades. La teva configuració i la sessió es mantindran.",
@@ -691,6 +702,24 @@
           "help": "Per a cada tipus de notificació, a la configuració d'Android"
         },
         "account_footer": "Aquestes preferències segueixen el teu compte a tots els dispositius."
+      },
+      "sections": {
+        "video_audio": "Vídeo i àudio",
+        "personalization": "Personalització",
+        "connections": "Connexions",
+        "advanced": "Avançat"
+      },
+      "pages": {
+        "playback": "Reproducció",
+        "gestures": "Gestos i controls",
+        "segment_skip": "Omissió de segments",
+        "home": "Inici",
+        "interface": "Interfície",
+        "downloads": "Descàrregues",
+        "integrations": "Integracions",
+        "storage": "Emmagatzematge i memòria cau",
+        "logs": "Registres i diagnòstic",
+        "about": "Quant a"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Els botons de salt també defineixen el salt des de la pantalla de bloqueig i els auriculars.",
       "skip_back": "Salt enrere",
       "skip_forward": "Salt endavant",
-      "seconds": "{{count}} segons",
-      "seconds_one": "{{count}} segon",
-      "seconds_other": "{{count}} segons",
       "auto_rewind": "Rebobina en reprendre",
       "auto_rewind_hint": "Retrocedeix uns segons després d'una pausa, més si ha estat llarga.",
       "storage_title": "Descàrregues i memòria cau",

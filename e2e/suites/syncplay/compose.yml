@@ -13,6 +13,7 @@ services:
       - ./.state/catalog/movies:/catalog/movies:ro
       - ./.state/catalog/shows:/catalog/shows:ro
       - ./.state/catalog/music:/catalog/music:ro
+      - ./.state/showcase:/showcase:ro
     environment:
       JELLYFIN_PublishedServerUrl: "http://${SYNCPLAY_HOST:-127.0.0.1}:${SYNCPLAY_PORT:-18096}"
     restart: "no"

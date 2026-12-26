@@ -54,8 +54,11 @@ An Unpause that runs late starts at the position the group has reached by then.
 
 **Readiness.** Ready and Buffering are sent one at a time, in the order they happened,
 so a late Buffering response cannot overtake Ready. Ready after a seek waits until the
-decoder is actually within tolerance of the target. A member that cannot load, or stays
-unready past the timeout, leaves so the others are not held.
+decoder is actually within tolerance of the target. Ready after a launch answers with the
+start asked for, wherever the file's first frame is. A member that cannot load, or stays
+unready past the timeout, leaves so the others are not held. A file that opens gives its
+member that timeout once more, as its first frame can still be seconds away, and runs the
+command that waited for it.
 
 **Requests.** User requests are sent one at a time in the order they were made, and each
 has a timeout: the SDK client has none, and one request that never settles would hold

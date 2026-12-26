@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "設定",
       "disabled_by_admin": "已被管理員停用",
+      "disabled_reasons": {
+        "autoplay_off": "開啟「自動播放下一集」後才能變更此設定。",
+        "hold_to_speed_off": "開啟「長按變更播放速度」後才能變更此設定。",
+        "subtitles_on_mute_off": "開啟「靜音時開啟字幕」後才能變更此設定。",
+        "subtitle_background_off": "開啟「字幕背景」後才能變更此設定。",
+        "lookahead_off": "開啟「啟用預先快取」後才能變更此設定。",
+        "no_streamystats_url": "輸入您的 Streamystats 伺服器網址後才能變更此設定。",
+        "hero_carousel_off": "開啟「主打輪播」後才能變更此設定。",
+        "needs_tvos_26": "需要 tvOS 26。請更新 Apple TV 後使用。"
+      },
+      "units": {
+        "seconds": "{{value}} 秒",
+        "minutes": "{{value}} 分鐘",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "登出",
       "switch_user": {
         "title": "切換使用者",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "分類"
-      },
-      "playback_controls": {
-        "title": "播放與控制"
       },
       "remote_quality": {
         "title": "遠端播放畫質",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "在首頁頂端列中隱藏遠端工作階段按鈕。",
         "show_home_backdrop": "動態首頁背景",
         "show_hero_carousel": "主打輪播",
-        "show_hero_carousel_hint": "在首頁頂端顯示可滑動的大型輪播。",
+        "show_hero_carousel_hint": "首頁頂端可滑動的大型橫列，內容來自「繼續觀看」、「下一個」和「最近新增」。",
         "show_series_poster_on_episode": "在單集上顯示影集海報",
         "theme_music": "主題音樂",
         "display_size": "顯示大小",
         "display_size_small": "小",
         "display_size_default": "預設",
         "display_size_large": "大",
-        "display_size_extra_large": "特大"
+        "display_size_extra_large": "特大",
+        "hero_sections": "在主打輪播中隱藏區塊",
+        "hero_media_types": "在主打輪播中隱藏媒體"
       },
       "network": {
         "title": "網路",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "媒體控制",
         "forward_skip_length": "快進秒數",
-        "rewind_length": "倒帶秒數",
-        "seconds_unit": "秒"
+        "rewind_length": "倒帶秒數"
       },
       "video_player": {
         "title": "影片播放器",
@@ -275,7 +292,8 @@
         "native_tv_note": "使用全新的完全原生 Apple TV 播放器。如果遇到播放問題，可將其關閉以回復先前的播放器。",
         "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，並沿用您在上方選擇的 MPV 或 ExoPlayer 引擎。如果遇到播放問題，可將其關閉以回復先前的播放器。",
         "match_refresh_rate": "配合顯示器更新率",
-        "match_refresh_rate_note": "將電視切換到與影片影格率相符的更新率，例如 25 fps 的影片使用 50 Hz，讓動態畫面流暢不抖動。切換更新率時螢幕會短暫閃爍。僅限 Android TV。"
+        "match_refresh_rate_note": "將電視切換到與影片影格率相符的更新率，例如 25 fps 的影片使用 50 Hz，讓動態畫面流暢不抖動。切換更新率時螢幕會短暫閃爍。僅限 Android TV。",
+        "engine": "播放引擎"
       },
       "buffer": {
         "title": "緩衝設定",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "字幕",
-        "language_behavior_title": "語言與行為",
-        "language_behavior_hint": "選擇偏好的音軌和字幕軌道，以及如何記住您的選擇。",
         "subtitle_appearance_title": "字幕外觀",
         "subtitle_appearance_hint": "自訂字幕的字型、顏色、大小、位置和背景。",
         "subtitle_language": "字幕語言",
@@ -354,8 +370,8 @@
         "subtitle_font": "字幕字型",
         "subtitle_color": "字幕顏色",
         "unknown_language": "未知",
+        "preview_title": "字幕預覽",
         "preview_load_error": "無法載入預覽",
-        "color_accessibility_label": "字幕顏色：{{color}}",
         "fonts": {
           "system": "系統",
           "sans_serif": "無襯線",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "啟用 Marlin 搜尋",
           "url": "網址",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "輸入 Marlin 伺服器的 URL。URL 應包括 http(s) 和連接埠 (可選)。",
-          "read_more_about_marlin": "閱讀更多關於 Marlin 的資訊。",
-          "save_button": "儲存",
-          "toasts": {
-            "saved": "已儲存"
-          }
+          "read_more_about_marlin": "閱讀更多關於 Marlin 的資訊。"
         },
         "streamystats": {
           "disable_streamystats": "停用 Streamystats",
-          "enable_search": "用於搜尋",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "輸入您的 Streamystats 伺服器網址。網址需包含 http 或 https，必要時加上連接埠。",
           "read_more_about_streamystats": "進一步了解 Streamystats。",
-          "save": "儲存",
-          "features_title": "功能",
           "enable_movie_recommendations": "電影推薦",
           "enable_series_recommendations": "影集推薦",
           "enable_promoted_watchlists": "推廣的觀看清單",
@@ -529,7 +537,6 @@
           "recommended_movies": "推薦電影",
           "recommended_series": "推薦影集",
           "toasts": {
-            "saved": "已儲存",
             "refreshed": "已從伺服器重新整理設定",
             "refresh_failed": "無法從伺服器重新整理設定",
             "disabled": "已停用 Streamystats"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "啟用觀看清單整合"
-        }
+        },
+        "search_engine": "搜尋引擎"
       },
       "storage": {
         "storage_title": "儲存空間",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "刪除所有已下載的歌曲",
         "downloaded_songs_size": "已下載 {{size}}",
         "downloaded_songs_deleted": "已刪除下載的歌曲",
+        "clear_cache": "清除快取",
+        "clear_cache_description": "海報、背景圖以及從中擷取的顏色會重新從伺服器載入。下載內容、帳號、設定和歷史記錄都會保留。",
+        "cache_cleared": "已清除快取",
         "clear_all_cache": "清除所有快取",
         "clear_all_cache_confirm": "清除所有快取？",
         "clear_all_cache_confirm_desc": "確定要清除所有快取資料嗎？這會清除所有快取的圖片、音樂檔案、字幕和查詢快取。您的設定和登入狀態會保留。",
@@ -691,6 +702,24 @@
           "help": "在 Android 設定中為每種通知分別設定"
         },
         "account_footer": "這些選項會跟著您的帳號同步到所有裝置。"
+      },
+      "sections": {
+        "video_audio": "影片與音訊",
+        "personalization": "個人化",
+        "connections": "連線",
+        "advanced": "進階設定"
+      },
+      "pages": {
+        "playback": "播放",
+        "gestures": "手勢與控制",
+        "segment_skip": "略過片段",
+        "home": "主頁",
+        "interface": "介面",
+        "downloads": "下載",
+        "integrations": "整合",
+        "storage": "儲存空間與快取",
+        "logs": "日誌與診斷",
+        "about": "關於"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "跳轉按鈕的設定也決定鎖定畫面和耳機的跳轉秒數。",
       "skip_back": "倒轉",
       "skip_forward": "快轉",
-      "seconds": "{{count}} 秒",
-      "seconds_one": "{{count}} 秒",
-      "seconds_other": "{{count}} 秒",
       "auto_rewind": "繼續播放時倒轉",
       "auto_rewind_hint": "暫停後倒轉幾秒，暫停越久倒轉越多。",
       "storage_title": "下載與快取",

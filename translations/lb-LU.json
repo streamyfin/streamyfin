@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Astellungen",
       "disabled_by_admin": "Vum Administrator desaktivéiert",
+      "disabled_reasons": {
+        "autoplay_off": "Schalt „Automatesch nächst Episod ofspillen“ an, fir dëst z'änneren.",
+        "hold_to_speed_off": "Schalt „Gedréckt hale fir Vitess“ an, fir dëst z'änneren.",
+        "subtitles_on_mute_off": "Schalt „Ënnetitele bei Stommschaltung aschalten“ an, fir dëst z'änneren.",
+        "subtitle_background_off": "Schalt „Ënnertitelhannergrond“ an, fir dëst z'änneren.",
+        "lookahead_off": "Schalt „Look-Ahead-Caching aktivéieren“ an, fir dëst z'änneren.",
+        "no_streamystats_url": "Gëff d'URL vun dengem Streamystats-Server an, fir dëst z'änneren.",
+        "hero_carousel_off": "Schalt „Hero-Karussell“ an, fir dëst z'änneren.",
+        "needs_tvos_26": "Brauch tvOS 26. Aktualiséier däin Apple TV, fir dëst ze benotzen."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} Min.",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Ofmellen",
       "switch_user": {
         "title": "Benotzer wiesselen",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategorien"
-      },
-      "playback_controls": {
-        "title": "Ofspillung & Steierung"
       },
       "remote_quality": {
         "title": "Qualitéit op aneren Apparater",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Verstoppt de Knäppche fir Remote-Sessiounen an der Kappzeil vun der Startsäit.",
         "show_home_backdrop": "Dynamesche Startsäitenhannergrond",
         "show_hero_carousel": "Hero-Karussell",
-        "show_hero_carousel_hint": "Weist dat grousst wëschbart Karussell uewen um Startbildschierm.",
+        "show_hero_carousel_hint": "Eng grouss wëschbar Rei uewen um Startbildschierm mat Inhalter aus „Weiderkucken“, „Als Nächst“ a „Kierzlech bäigesat“.",
         "show_series_poster_on_episode": "Seriëposter bei Episoden uweisen",
         "theme_music": "Titelmusek",
         "display_size": "Usiichtsgréisst",
         "display_size_small": "Kleng",
         "display_size_default": "Standard",
         "display_size_large": "Grouss",
-        "display_size_extra_large": "Extra grouss"
+        "display_size_extra_large": "Extra grouss",
+        "hero_sections": "Sektiounen am Hero-Karussell verstoppen",
+        "hero_media_types": "Medien am Hero-Karussell verstoppen"
       },
       "network": {
         "title": "Netzwierk",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Mediesteierung",
         "forward_skip_length": "Virspullängt",
-        "rewind_length": "Réckspullängt",
-        "seconds_unit": "s"
+        "rewind_length": "Réckspullängt"
       },
       "video_player": {
         "title": "Videoplayer",
@@ -275,7 +292,8 @@
         "native_tv_note": "Verwenn den neien, vollstänneg nativen Apple-TV-Player. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen.",
         "native_android_tv_note": "Verwenn den neien, vollstänneg nativen Android-TV-Player mat der selwechter MPV- oder ExoPlayer-Engine, déi s du uewen ausgewielt hues. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen.",
         "match_refresh_rate": "Bildfrequenz vum Bildschierm upassen",
-        "match_refresh_rate_note": "Stellt d'TV op eng Frequenz, déi bei d'Bildrat vum Video passt, zum Beispill 50 Hz fir 25 fps, fir datt Beweegunge flësseg sinn an net ruckelen. De Bildschierm blénkt kuerz, wann d'Frequenz wiesselt. Nëmmen Android TV."
+        "match_refresh_rate_note": "Stellt d'TV op eng Frequenz, déi bei d'Bildrat vum Video passt, zum Beispill 50 Hz fir 25 fps, fir datt Beweegunge flësseg sinn an net ruckelen. De Bildschierm blénkt kuerz, wann d'Frequenz wiesselt. Nëmmen Android TV.",
+        "engine": "Ofspill-Engine"
       },
       "buffer": {
         "title": "Puffer-Astellungen",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Ënnertitelen",
-        "language_behavior_title": "Sprooch a Verhalen",
-        "language_behavior_hint": "Wiel déi bevirzucht Audio- an Ënnertitelspueren a wéi d'Auswiel gespäichert gëtt aus.",
         "subtitle_appearance_title": "Ënnertitel-Ausgesinn",
         "subtitle_appearance_hint": "Personaliséier d'Schrëftaart, d'Faarf, d'Gréisst an den Hannergrond vun den Ënnertitelen.",
         "subtitle_language": "Ënnertitel-Sprooch",
@@ -354,8 +370,8 @@
         "subtitle_font": "Ënnertitelschrëftaart",
         "subtitle_color": "Ënnertitelfaarf",
         "unknown_language": "Onbekannt Sprooch",
+        "preview_title": "Virschau vun den Ënnertitelen",
         "preview_load_error": "Virschau konnt net geluede ginn",
-        "color_accessibility_label": "Ënnertitelfaarf: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktivéier Marlin Search",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "URL fir de Marlin Server aginn. D'URL sollt http oder https an optional de Port enthalen.",
-          "read_more_about_marlin": "Erfuer méi iwwer Marlin.",
-          "save_button": "Späicheren",
-          "toasts": {
-            "saved": "Gespäichert"
-          }
+          "read_more_about_marlin": "Erfuer méi iwwer Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Streamsystats désaktivéieren",
-          "enable_search": "Fir ze siche benotzen",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "URL fir de Streamystats-Server aginn.",
           "read_more_about_streamystats": "Méi erfueren iwwer Streamystats.",
-          "save": "Späicheren",
-          "features_title": "Featuren",
           "enable_movie_recommendations": "Filmrecommandatiounen",
           "enable_series_recommendations": "Seriërecommandatiounen",
           "enable_promoted_watchlists": "Recommandéiert Mierklëschten",
@@ -529,7 +537,6 @@
           "recommended_movies": "Recommandéiert Filmer",
           "recommended_series": "Recommandéiert Serien",
           "toasts": {
-            "saved": "Gespäichert",
             "refreshed": "Astellunge vum Server aktualiséieren",
             "refresh_failed": "Astellunge konnten net vum Server aktualiséiert ginn",
             "disabled": "Streamystats desaktivéiert"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Mierklëschten-Integratioun aktivéieren"
-        }
+        },
+        "search_engine": "Sichmaschinn"
       },
       "storage": {
         "storage_title": "Späicher",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "All erofgelueden Titele läschen",
         "downloaded_songs_size": "{{size}} erofgelueden",
         "downloaded_songs_deleted": "Erofgelueden Titele geläscht",
+        "clear_cache": "Cache eidel maachen",
+        "clear_cache_description": "Posteren, Hannergrënn an d'Faarwen, déi dorausser geholl ginn, ginn nei vum Server gelueden. Downloaden, Konten, Astellungen a Verlaf bleiwen erhalen.",
+        "cache_cleared": "Cache eidel gemaach",
         "clear_all_cache": "Gesamte Cache läschen",
         "clear_all_cache_confirm": "Gesamte Cache läschen?",
         "clear_all_cache_confirm_desc": "Bass du sécher, datt s du all tëschegespäichert Date läsche wëlls? Doduerch ginn all tëschegespäichert Biller, Museksfichieren, Ënnertitelen an Offro-Caches geläscht. Deng Astellungen a Login-Sessioune gi bäibehal.",
@@ -691,6 +702,24 @@
           "help": "Fir all Zort vu Notifikatioun, an den Android-Astellungen"
         },
         "account_footer": "Dës Decisioune gëllen op allen Apparater fir däi Kont."
+      },
+      "sections": {
+        "video_audio": "Video an Audio",
+        "personalization": "Personaliséierung",
+        "connections": "Verbindungen",
+        "advanced": "Erweidert"
+      },
+      "pages": {
+        "playback": "Ofspillung",
+        "gestures": "Gesten a Steierung",
+        "segment_skip": "Segmenter iwwersprangen",
+        "home": "Startsäit",
+        "interface": "Uewerfläch",
+        "downloads": "Downloaden",
+        "integrations": "Integratiounen",
+        "storage": "Späicher a Cache",
+        "logs": "Protokoller an Diagnos",
+        "about": "Iwwer d'App"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "D'Sprangknäppercher bestëmmen och, ëm wéi vill um Spärbildschierm a mat de Kopfhörer gespronge gëtt.",
       "skip_back": "Zréck sprangen",
       "skip_forward": "No vir sprangen",
-      "seconds": "{{count}} Sekonnen",
-      "seconds_one": "{{count}} Sekonn",
-      "seconds_other": "{{count}} Sekonnen",
       "auto_rewind": "Beim Weiderspillen zréckspullen",
       "auto_rewind_hint": "Geet no enger Paus e puer Sekonnen zréck, a méi wäit no enger laanger Paus.",
       "storage_title": "Downloaden a Cache",

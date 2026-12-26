@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Einstellungen",
       "disabled_by_admin": "Vom Administrator deaktiviert",
+      "disabled_reasons": {
+        "autoplay_off": "Schalte „Automatisch nächste Episode abspielen“ ein, um dies zu ändern.",
+        "hold_to_speed_off": "Schalte „Gedrückt halten für Geschwindigkeit“ ein, um dies zu ändern.",
+        "subtitles_on_mute_off": "Schalte „Untertitel bei Stummschaltung einschalten“ ein, um dies zu ändern.",
+        "subtitle_background_off": "Schalte „Untertitel-Hintergrund“ ein, um dies zu ändern.",
+        "lookahead_off": "Schalte „Look-Ahead-Caching aktivieren“ ein, um dies zu ändern.",
+        "no_streamystats_url": "Gib die URL deines Streamystats-Servers ein, um dies zu ändern.",
+        "hero_carousel_off": "Schalte „Hero-Karussell“ ein, um dies zu ändern.",
+        "needs_tvos_26": "Erfordert tvOS 26. Aktualisiere dein Apple TV, um diese Funktion zu nutzen."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} Min.",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Abmelden",
       "switch_user": {
         "title": "Benutzer wechseln",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategorien"
-      },
-      "playback_controls": {
-        "title": "Wiedergabe & Steuerung"
       },
       "remote_quality": {
         "title": "Qualität der Remote-Wiedergabe",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Blendet den Button für Remote-Sitzungen in der Kopfzeile der Startseite aus.",
         "show_home_backdrop": "Dynamischer Startseiten-Hintergrund",
         "show_hero_carousel": "Hero-Karussell",
-        "show_hero_carousel_hint": "Zeigt das große, wischbare Karussell oben auf der Startseite an.",
+        "show_hero_carousel_hint": "Eine große, wischbare Reihe oben auf der Startseite mit Inhalten aus „Weiterschauen“, „Als Nächstes“ und „Kürzlich hinzugefügt“.",
         "show_series_poster_on_episode": "Serienposter bei Episoden anzeigen",
         "theme_music": "Titelmusik",
         "display_size": "Anzeigegröße",
         "display_size_small": "Klein",
         "display_size_default": "Standard",
         "display_size_large": "Groß",
-        "display_size_extra_large": "Sehr groß"
+        "display_size_extra_large": "Sehr groß",
+        "hero_sections": "Bereiche im Hero-Karussell ausblenden",
+        "hero_media_types": "Medien im Hero-Karussell ausblenden"
       },
       "network": {
         "title": "Netzwerk",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Mediensteuerung",
         "forward_skip_length": "Vorspullänge",
-        "rewind_length": "Rückspullänge",
-        "seconds_unit": "s"
+        "rewind_length": "Rückspullänge"
       },
       "video_player": {
         "title": "Videoplayer",
@@ -275,7 +292,8 @@
         "native_tv_note": "Verwende den neuen, vollständig nativen Apple-TV-Player. Schalte ihn aus, um bei Wiedergabeproblemen zum bisherigen Player zurückzukehren.",
         "native_android_tv_note": "Verwende den neuen, vollständig nativen Android-TV-Player mit derselben MPV- oder ExoPlayer-Engine wie oben ausgewählt. Schalte ihn aus, um bei Wiedergabeproblemen zum bisherigen Player zurückzukehren.",
         "match_refresh_rate": "Bildwiederholrate anpassen",
-        "match_refresh_rate_note": "Stellt den Fernseher auf eine Bildwiederholrate ein, die zur Bildrate des Videos passt, zum Beispiel 50 Hz bei 25 fps, damit Bewegungen flüssig statt ruckelig wirken. Der Bildschirm blinkt beim Wechsel kurz. Nur Android TV."
+        "match_refresh_rate_note": "Stellt den Fernseher auf eine Bildwiederholrate ein, die zur Bildrate des Videos passt, zum Beispiel 50 Hz bei 25 fps, damit Bewegungen flüssig statt ruckelig wirken. Der Bildschirm blinkt beim Wechsel kurz. Nur Android TV.",
+        "engine": "Wiedergabe-Engine"
       },
       "buffer": {
         "title": "Puffer-Einstellungen",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Untertitel",
-        "language_behavior_title": "Sprache und Verhalten",
-        "language_behavior_hint": "Wähle bevorzugte Audio- und Untertitelspuren und wie die Auswahl gespeichert wird.",
         "subtitle_appearance_title": "Untertiteldarstellung",
         "subtitle_appearance_hint": "Untertitel-Schriftart, Farbe, Größe, Position und Hintergrund anpassen.",
         "subtitle_language": "Untertitel-Sprache",
@@ -354,8 +370,8 @@
         "subtitle_font": "Untertitel-Schriftart",
         "subtitle_color": "Untertitelfarbe",
         "unknown_language": "Unbekannt",
+        "preview_title": "Untertitel-Vorschau",
         "preview_load_error": "Vorschau konnte nicht geladen werden",
-        "color_accessibility_label": "Untertitelfarbe: {{color}}",
         "fonts": {
           "system": "System",
           "sans_serif": "Sans-Serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktiviere Marlin Search",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "URL für den Marlin-Server eingeben. Die URL sollte http oder https enthalten und optional den Port.",
-          "read_more_about_marlin": "Erfahre mehr über Marlin.",
-          "save_button": "Speichern",
-          "toasts": {
-            "saved": "Gespeichert"
-          }
+          "read_more_about_marlin": "Erfahre mehr über Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Streamystats deaktivieren",
-          "enable_search": "Zum Suchen verwenden",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "URL für den Streamystats-Server eingeben. Die URL sollte http oder https enthalten und optional den Port.",
           "read_more_about_streamystats": "Mehr über Streamystats erfahren.",
-          "save": "Speichern",
-          "features_title": "Funktionen",
           "enable_movie_recommendations": "Filmempfehlungen",
           "enable_series_recommendations": "Serienempfehlungen",
           "enable_promoted_watchlists": "Empfohlene Merklisten",
@@ -529,7 +537,6 @@
           "recommended_movies": "Empfohlene Filme",
           "recommended_series": "Empfohlene Serien",
           "toasts": {
-            "saved": "Gespeichert",
             "refreshed": "Einstellungen vom Server aktualisiert",
             "refresh_failed": "Einstellungen konnten nicht vom Server aktualisiert werden",
             "disabled": "Streamystats deaktiviert"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Merklisten-Integration aktivieren"
-        }
+        },
+        "search_engine": "Suchmaschine"
       },
       "storage": {
         "storage_title": "Speicher",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Alle heruntergeladenen Titel löschen",
         "downloaded_songs_size": "{{size}} heruntergeladen",
         "downloaded_songs_deleted": "Heruntergeladene Titel gelöscht",
+        "clear_cache": "Cache leeren",
+        "clear_cache_description": "Poster, Hintergründe und die daraus gewonnenen Farben werden neu vom Server geladen. Downloads, Konten, Einstellungen und Verlauf bleiben erhalten.",
+        "cache_cleared": "Cache geleert",
         "clear_all_cache": "Gesamten Cache leeren",
         "clear_all_cache_confirm": "Gesamten Cache leeren?",
         "clear_all_cache_confirm_desc": "Bist du sicher, dass du alle zwischengespeicherten Daten löschen möchtest? Dadurch werden alle zwischengespeicherten Bilder, Musikdateien, Untertitel und Abfrage-Caches gelöscht. Deine Einstellungen und Login-Sitzung werden beibehalten.",
@@ -691,6 +702,24 @@
           "help": "Für jede Art von Benachrichtigung, in den Android-Einstellungen"
         },
         "account_footer": "Diese Einstellungen gelten für dein Konto auf allen Geräten."
+      },
+      "sections": {
+        "video_audio": "Video und Audio",
+        "personalization": "Personalisierung",
+        "connections": "Verbindungen",
+        "advanced": "Erweitert"
+      },
+      "pages": {
+        "playback": "Wiedergabe",
+        "gestures": "Gesten und Steuerung",
+        "segment_skip": "Segmente überspringen",
+        "home": "Startseite",
+        "interface": "Oberfläche",
+        "downloads": "Downloads",
+        "integrations": "Integrationen",
+        "storage": "Speicher und Cache",
+        "logs": "Logs und Diagnose",
+        "about": "Über die App"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Die Sprungtasten legen auch fest, wie weit Sperrbildschirm und Kopfhörer springen.",
       "skip_back": "Zurückspringen",
       "skip_forward": "Vorspringen",
-      "seconds": "{{count}} Sekunden",
-      "seconds_one": "{{count}} Sekunde",
-      "seconds_other": "{{count}} Sekunden",
       "auto_rewind": "Beim Fortsetzen zurückspulen",
       "auto_rewind_hint": "Springt nach einer Pause einige Sekunden zurück: je länger sie war, desto mehr.",
       "storage_title": "Downloads und Cache",

@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   ACQUISITION_FAILURE,
+  API_TRIES,
   decideRetry,
   main,
   parseArgs,
@@ -14,6 +16,8 @@ import {
 
 // `gh` is the script's only way to reach GitHub, for API reads and the rerun alike.
 jest.mock("node:child_process", () => ({ execFileSync: jest.fn() }));
+// The pauses between tries, skipped.
+jest.mock("node:timers/promises", () => ({ setTimeout: jest.fn() }));
 
 const WORKFLOW = `
 jobs:
@@ -44,6 +48,10 @@ const failureRun = {
   status: "completed",
   conclusion: "failure",
   run_attempt: 1,
+  event: "pull_request",
+  head_branch: "fix/a#b",
+  head_sha: "abc",
+  head_repository: { full_name: "fork/repo" },
 };
 
 const cancelledJob = (id: number, name: string) => ({
@@ -315,7 +323,7 @@ describe("supersededBy", () => {
   });
 });
 
-describe("main --check", () => {
+describe("main", () => {
   const { argv, env } = process;
   let directory: string;
   let output: string;
@@ -323,7 +331,6 @@ describe("main --check", () => {
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "retry-runner-"));
     output = join(directory, "output");
-    process.argv = ["bun", "retry-runner-acquisition.ts", "10", "1", "--check"];
     process.env = {
       ...env,
       GITHUB_REPOSITORY: "owner/repo",
@@ -339,12 +346,56 @@ describe("main --check", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const answerGh = (runAttempt: number, notes: object[]) =>
+  const start = (...options: string[]) => {
+    process.argv = ["bun", "retry-runner-acquisition.ts", "10", "1"];
+    process.argv.push(...options);
+    return main();
+  };
+
+  /** What execFileSync throws when gh exits 1. */
+  const ghError = (stderr: string) =>
+    Object.assign(new Error("Command failed: gh"), { status: 1, stderr });
+
+  const badGateway = "gh: Server Error (HTTP 502)\n";
+
+  type Answers = {
+    /** The attempt each read of the run finds; the last one repeats. */
+    runAttempts?: number[];
+    notes?: object[];
+    /** What gh prints for each failed read of the jobs, before it answers. */
+    jobsErrors?: string[];
+    /** The same for the re-run request. */
+    rerunErrors?: string[];
+    /** Fields of the run that differ from failureRun. */
+    run?: object;
+    /** The commit the run's branch is at, undefined once it is deleted. */
+    branchHead?: string;
+  };
+
+  const answerGh = ({
+    runAttempts = [1],
+    notes = acquisitionNote,
+    jobsErrors = [],
+    rerunErrors = [],
+    run = {},
+    ...rest
+  }: Answers) => {
+    const branchHead = "branchHead" in rest ? rest.branchHead : "abc";
+    const attempts = [...runAttempts];
+    const failures = { jobs: [...jobsErrors], rerun: [...rerunErrors] };
+    const failNext = (call: keyof typeof failures) => {
+      const stderr = failures[call].shift();
+      if (stderr !== undefined) throw ghError(stderr);
+    };
     jest.mocked(execFileSync).mockImplementation((_file, args) => {
       const [command, path] = args as string[];
-      if (command !== "api") return "";
+      if (command !== "api") {
+        failNext("rerun");
+        return "";
+      }
       if (path.includes("/annotations?")) return JSON.stringify(notes);
       if (path.includes("/jobs?")) {
+        failNext("jobs");
         const jobs = [cancelledJob(2, "🍎 Build iOS IPA (Phone - Unsigned)")];
         return JSON.stringify({ jobs });
       }
@@ -352,23 +403,177 @@ describe("main --check", () => {
         const content = Buffer.from(WORKFLOW).toString("base64");
         return JSON.stringify({ content });
       }
-      return JSON.stringify({ ...failureRun, run_attempt: runAttempt });
+      if (path.includes("/git/ref/heads/")) {
+        if (!branchHead) throw ghError("gh: Not Found (HTTP 404)\n");
+        return JSON.stringify({ object: { sha: branchHead } });
+      }
+      const runAttempt = attempts.length > 1 ? attempts.shift() : attempts[0];
+      return JSON.stringify({ ...failureRun, ...run, run_attempt: runAttempt });
     });
+  };
+
+  const callsWith = (part: string) =>
+    jest
+      .mocked(execFileSync)
+      .mock.calls.filter(([, args]) => args?.some((arg) => arg.includes(part)))
+      .length;
 
   it.each<[string, number, object[], string]>([
     ["true for a runner acquisition failure", 1, acquisitionNote, "true"],
     ["false for a real failure", 1, [], "false"],
     ["true when a newer attempt owns the result", 2, [], "true"],
-  ])("reports %s and re-runs nothing", (_, runAttempt, notes, retry) => {
-    answerGh(runAttempt, notes);
+  ])(
+    "reports %s and re-runs nothing with --check",
+    async (_, runAttempt, notes, retry) => {
+      answerGh({ runAttempts: [runAttempt], notes });
 
-    main();
+      await start("--check");
 
-    expect(readFileSync(output, "utf8")).toBe(`retry=${retry}\n`);
-    expect(execFileSync).not.toHaveBeenCalledWith(
-      "gh",
-      expect.arrayContaining(["rerun"]),
-      expect.anything(),
-    );
+      expect(readFileSync(output, "utf8")).toBe(`retry=${retry}\n`);
+      expect(callsWith("rerun")).toBe(0);
+    },
+  );
+
+  it("reads the branch of a fork in the fork", async () => {
+    answerGh({});
+
+    await start();
+
+    expect(callsWith("repos/fork/repo/git/ref/heads/fix/a%23b")).toBe(1);
+    expect(callsWith("rerun")).toBe(1);
+  });
+
+  // A re-run shares the concurrency group of the newer run and cancels it, and
+  // the group of a merge queue entry that left holds a Mac for nobody.
+  it.each<[string, Answers]>([
+    ["a pull request pushed again", { branchHead: "def" }],
+    [
+      "a merge queue entry whose branch is gone",
+      { run: { event: "merge_group" }, branchHead: undefined },
+    ],
+    ["a fork that is gone", { run: { head_repository: null } }],
+    ["develop, moved on", { run: { event: "push" }, branchHead: "def" }],
+  ])("does not re-run %s, nor ask for a ping", async (_, answers) => {
+    answerGh(answers);
+
+    await start();
+    await start("--check");
+
+    expect(callsWith("rerun")).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe("retry=true\n");
+  });
+
+  it("still asks for a ping when a replaced commit failed for real", async () => {
+    answerGh({ notes: [], run: { event: "push" }, branchHead: "def" });
+
+    await start("--check");
+
+    expect(readFileSync(output, "utf8")).toBe("retry=false\n");
+  });
+
+  // No push repeats the weekly full build, nor a run somebody asked for.
+  it.each(["schedule", "workflow_dispatch"])(
+    "re-runs a %s run after its branch moved on",
+    async (event) => {
+      answerGh({ run: { event }, branchHead: "def" });
+
+      await start();
+
+      expect(callsWith("rerun")).toBe(1);
+    },
+  );
+
+  it("fails when the branch cannot be read", async () => {
+    answerGh({});
+    const answer = jest.mocked(execFileSync).getMockImplementation();
+    const stderr = "gh: Forbidden (HTTP 403)\n";
+    jest.mocked(execFileSync).mockImplementation((file, args) => {
+      if (args?.[1]?.includes("/git/ref/heads/")) throw ghError(stderr);
+      return answer?.(file, args) ?? "";
+    });
+
+    await expect(start()).rejects.toMatchObject({ stderr });
+
+    expect(callsWith("rerun")).toBe(0);
+  });
+
+  // Run 51158507918: one 502 on the job list lost the re-run.
+  it.each([
+    ["a 502", badGateway],
+    ["a 503 without a message", "gh: HTTP 503\n"],
+    ["a failed DNS lookup", "error connecting to api.github.com\n"],
+    [
+      "a refused connection",
+      'Get "https://api.github.com/x": dial tcp: connect: connection refused\n',
+    ],
+    ["an answer cut short", "unexpected EOF\n"],
+  ])("reads again after %s", async (_, stderr) => {
+    answerGh({ jobsErrors: [stderr] });
+
+    await start();
+
+    expect(callsWith("/jobs?")).toBe(2);
+    expect(delay).toHaveBeenCalledTimes(1);
+    expect(callsWith("rerun")).toBe(1);
+  });
+
+  it("gives up on a read that keeps failing", async () => {
+    answerGh({ jobsErrors: Array(API_TRIES).fill(badGateway) });
+
+    await expect(start()).rejects.toMatchObject({ stderr: badGateway });
+
+    expect(callsWith("/jobs?")).toBe(API_TRIES);
+    expect(callsWith("rerun")).toBe(0);
+  });
+
+  it.each(["gh: Not Found (HTTP 404)\n", "gh: Forbidden (HTTP 403)\n"])(
+    "does not read again after %p",
+    async (stderr) => {
+      answerGh({ jobsErrors: [stderr] });
+
+      await expect(start()).rejects.toMatchObject({ stderr });
+
+      expect(callsWith("/jobs?")).toBe(1);
+    },
+  );
+
+  const rerunBadGateway =
+    "failed to rerun: HTTP 502: Server Error (https://api.github.com/x)\n";
+
+  it("does not ask twice for a re-run GitHub started despite its 502", async () => {
+    answerGh({ runAttempts: [1, 2], rerunErrors: [rerunBadGateway] });
+
+    await start();
+
+    expect(callsWith("rerun")).toBe(1);
+  });
+
+  it("asks again when the run is still at the failed attempt", async () => {
+    answerGh({ rerunErrors: [rerunBadGateway] });
+
+    await start();
+
+    expect(callsWith("rerun")).toBe(2);
+  });
+
+  it("does not ask again once the branch moved during the pause", async () => {
+    answerGh({ rerunErrors: [rerunBadGateway] });
+    jest
+      .mocked(delay)
+      .mockImplementationOnce(async () => answerGh({ branchHead: "def" }));
+
+    await start();
+
+    expect(delay).toHaveBeenCalledTimes(1);
+    expect(callsWith("rerun")).toBe(1);
+  });
+
+  it("fails on a refused re-run without asking again", async () => {
+    const stderr = "run 10 cannot be rerun; Resource not accessible\n";
+    answerGh({ rerunErrors: [stderr] });
+
+    await expect(start()).rejects.toMatchObject({ stderr });
+
+    expect(callsWith("rerun")).toBe(1);
   });
 });

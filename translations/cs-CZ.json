@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Nastavení",
       "disabled_by_admin": "Zakázáno administrátorem",
+      "disabled_reasons": {
+        "autoplay_off": "Chcete-li to změnit, zapněte možnost „Automaticky přehrát další epizodu“.",
+        "hold_to_speed_off": "Chcete-li to změnit, zapněte možnost „Podržením změnit rychlost“.",
+        "subtitles_on_mute_off": "Chcete-li to změnit, zapněte možnost „Zapnout titulky při ztlumení“.",
+        "subtitle_background_off": "Chcete-li to změnit, zapněte možnost „Pozadí titulků“.",
+        "lookahead_off": "Chcete-li to změnit, zapněte možnost „Zapnout přednačítání“.",
+        "no_streamystats_url": "Chcete-li to změnit, zadejte adresu URL svého serveru Streamystats.",
+        "hero_carousel_off": "Chcete-li to změnit, zapněte možnost „Hlavní karusel“.",
+        "needs_tvos_26": "Vyžaduje tvOS 26. Chcete-li tuto funkci používat, aktualizujte Apple TV."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Odhlásit se",
       "switch_user": {
         "title": "Přepnout uživatele",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategorie"
-      },
-      "playback_controls": {
-        "title": "Přehrávání a ovládání"
       },
       "remote_quality": {
         "title": "Kvalita vzdáleného přehrávání",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Skryje tlačítko vzdálených relací v záhlaví domovské obrazovky.",
         "show_home_backdrop": "Dynamické pozadí domovské obrazovky",
         "show_hero_carousel": "Hlavní karusel",
-        "show_hero_carousel_hint": "Zobrazí velký posuvný karusel v horní části domovské obrazovky.",
+        "show_hero_carousel_hint": "Velká posuvná řada v horní části domovské obrazovky s obsahem ze sekcí „Pokračovat ve sledování“, „Další v pořadí“ a „Nedávno přidané“.",
         "show_series_poster_on_episode": "Zobrazovat plakát seriálu u epizod",
         "theme_music": "Znělka",
         "display_size": "Velikost zobrazení",
         "display_size_small": "Malá",
         "display_size_default": "Výchozí",
         "display_size_large": "Velká",
-        "display_size_extra_large": "Extra velká"
+        "display_size_extra_large": "Extra velká",
+        "hero_sections": "Skrýt sekce v hlavním karuselu",
+        "hero_media_types": "Skrýt média v hlavním karuselu"
       },
       "network": {
         "title": "Síť",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Ovládání médií",
         "forward_skip_length": "Délka přeskočení vpřed",
-        "rewind_length": "Délka přetočení zpět",
-        "seconds_unit": "s"
+        "rewind_length": "Délka přetočení zpět"
       },
       "video_player": {
         "title": "Videopřehrávač",
@@ -275,7 +292,8 @@
         "native_tv_note": "Použije nový plně nativní přehrávač pro Apple TV. Vypněte jej, pokud narazíte na potíže s přehráváním, a vrátíte se k předchozímu přehrávači.",
         "native_android_tv_note": "Použije nový plně nativní přehrávač pro Android TV se stejným jádrem MPV nebo ExoPlayer, jaké jste vybrali výše. Vypněte jej, pokud narazíte na potíže s přehráváním, a vrátíte se k předchozímu přehrávači.",
         "match_refresh_rate": "Přizpůsobit obnovovací frekvenci",
-        "match_refresh_rate_note": "Přepne televizi na obnovovací frekvenci odpovídající snímkové frekvenci videa, například 50 Hz pro 25 sn./s, aby byl pohyb plynulý a netrhal se. Při změně frekvence obrazovka krátce problikne. Pouze Android TV."
+        "match_refresh_rate_note": "Přepne televizi na obnovovací frekvenci odpovídající snímkové frekvenci videa, například 50 Hz pro 25 sn./s, aby byl pohyb plynulý a netrhal se. Při změně frekvence obrazovka krátce problikne. Pouze Android TV.",
+        "engine": "Přehrávací modul"
       },
       "buffer": {
         "title": "Nastavení bufferu",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Titulky",
-        "language_behavior_title": "Jazyk a chování",
-        "language_behavior_hint": "Vyberte preferované zvukové stopy a titulky a nastavte, jak si aplikace výběr pamatuje.",
         "subtitle_appearance_title": "Vzhled titulků",
         "subtitle_appearance_hint": "Upravte písmo, barvu, velikost, umístění a pozadí titulků.",
         "subtitle_language": "Jazyk titulků",
@@ -354,8 +370,8 @@
         "subtitle_font": "Písmo titulků",
         "subtitle_color": "Barva titulků",
         "unknown_language": "Neznámý",
+        "preview_title": "Náhled titulků",
         "preview_load_error": "Nepodařilo se načíst náhled",
-        "color_accessibility_label": "Barva titulků: {{color}}",
         "fonts": {
           "system": "Systémové",
           "sans_serif": "Bezpatkové",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Zapnout vyhledávání Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Zadejte adresu URL serveru Marlin. URL by měla obsahovat http nebo https a volitelně port.",
-          "read_more_about_marlin": "Přečtěte si více o Marlinu.",
-          "save_button": "Uložit",
-          "toasts": {
-            "saved": "Uloženo"
-          }
+          "read_more_about_marlin": "Přečtěte si více o Marlinu."
         },
         "streamystats": {
           "disable_streamystats": "Vypnout Streamystats",
-          "enable_search": "Použít pro vyhledávání",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Zadejte adresu URL serveru Streamystats. Adresa musí obsahovat http nebo https a případně port.",
           "read_more_about_streamystats": "Více o Streamystats.",
-          "save": "Uložit",
-          "features_title": "Funkce",
           "enable_movie_recommendations": "Doporučené filmy",
           "enable_series_recommendations": "Doporučené seriály",
           "enable_promoted_watchlists": "Doporučené seznamy ke zhlédnutí",
@@ -529,7 +537,6 @@
           "recommended_movies": "Doporučené filmy",
           "recommended_series": "Doporučené seriály",
           "toasts": {
-            "saved": "Uloženo",
             "refreshed": "Nastavení bylo načteno ze serveru",
             "refresh_failed": "Nepodařilo se obnovit nastavení ze serveru",
             "disabled": "Streamystats vypnuto"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Zapnout propojení se seznamy ke zhlédnutí"
-        }
+        },
+        "search_engine": "Vyhledávač"
       },
       "storage": {
         "storage_title": "Úložiště",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Smazat všechny stažené skladby",
         "downloaded_songs_size": "{{size}} staženo",
         "downloaded_songs_deleted": "Stažené skladby byly smazány",
+        "clear_cache": "Vymazat mezipaměť",
+        "clear_cache_description": "Plakáty, pozadí a barvy z nich získané se znovu načtou ze serveru. Stažené soubory, účty, nastavení a historie zůstanou.",
+        "cache_cleared": "Mezipaměť byla vymazána",
         "clear_all_cache": "Vymazat celou mezipaměť",
         "clear_all_cache_confirm": "Vymazat celou mezipaměť?",
         "clear_all_cache_confirm_desc": "Opravdu chcete vymazat všechna data v mezipaměti? Vymažou se uložené obrázky, hudební soubory, titulky a mezipaměti dotazů. Vaše nastavení a přihlášení zůstanou zachovány.",
@@ -691,6 +702,24 @@
           "help": "Pro každý typ oznámení v nastavení Androidu"
         },
         "account_footer": "Tyto volby platí pro váš účet na všech zařízeních."
+      },
+      "sections": {
+        "video_audio": "Video a zvuk",
+        "personalization": "Přizpůsobení",
+        "connections": "Připojení",
+        "advanced": "Pokročilé"
+      },
+      "pages": {
+        "playback": "Přehrávání",
+        "gestures": "Gesta a ovládání",
+        "segment_skip": "Přeskakování segmentů",
+        "home": "Domů",
+        "interface": "Rozhraní",
+        "downloads": "Stahování",
+        "integrations": "Integrace",
+        "storage": "Úložiště a mezipaměť",
+        "logs": "Logy a diagnostika",
+        "about": "O aplikaci"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Tlačítka přeskočení určují také délku přeskočení na uzamčené obrazovce a ve sluchátkách.",
       "skip_back": "Přeskočit zpět",
       "skip_forward": "Přeskočit vpřed",
-      "seconds": "{{count}} s",
-      "seconds_one": "{{count}} sekunda",
-      "seconds_other": "{{count}} s",
       "auto_rewind": "Při pokračování vrátit zpět",
       "auto_rewind_hint": "Po pauze se vrátí o několik sekund zpět, o to víc, čím delší pauza byla.",
       "storage_title": "Stažené soubory a mezipaměť",

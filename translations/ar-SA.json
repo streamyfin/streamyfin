@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "الإعدادات",
       "disabled_by_admin": "معطل من قبل المسؤول",
+      "disabled_reasons": {
+        "autoplay_off": "فعّل خيار «تشغيل الحلقة التالية تلقائياً» لتغيير هذا الإعداد.",
+        "hold_to_speed_off": "فعّل خيار «الضغط المطوّل لتغيير السرعة» لتغيير هذا الإعداد.",
+        "subtitles_on_mute_off": "فعّل خيار «تشغيل الترجمة عند كتم الصوت» لتغيير هذا الإعداد.",
+        "subtitle_background_off": "فعّل خيار «خلفية الترجمة» لتغيير هذا الإعداد.",
+        "lookahead_off": "فعّل خيار «تفعيل التخزين المؤقت الاستباقي» لتغيير هذا الإعداد.",
+        "no_streamystats_url": "أدخل رابط خادم Streamystats الخاص بك لتغيير هذا الإعداد.",
+        "hero_carousel_off": "فعّل خيار «العرض الدوّار الرئيسي» لتغيير هذا الإعداد.",
+        "needs_tvos_26": "يتطلب tvOS 26. حدّث جهاز Apple TV لاستخدامه."
+      },
+      "units": {
+        "seconds": "{{value}} ث",
+        "minutes": "{{value}} د",
+        "megabytes": "{{value}} ميغابايت",
+        "gigabytes": "{{value}} غيغابايت",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} ميغابت/ث",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "تسجيل الخروج",
       "switch_user": {
         "title": "تبديل المستخدم",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "الأقسام"
-      },
-      "playback_controls": {
-        "title": "التشغيل والتحكم"
       },
       "remote_quality": {
         "title": "جودة التشغيل عن بُعد",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "يخفي زر الجلسات البعيدة من رأس الشاشة الرئيسية.",
         "show_home_backdrop": "خلفية ديناميكية للصفحة الرئيسية",
         "show_hero_carousel": "العرض الدوّار الرئيسي",
-        "show_hero_carousel_hint": "يُظهر العرض الدوّار الكبير القابل للسحب في أعلى الشاشة الرئيسية.",
+        "show_hero_carousel_hint": "صف كبير قابل للسحب في أعلى الشاشة الرئيسية، يعرض محتوى من «متابعة المشاهدة» و«التالي» و«أضيف مؤخرًا».",
         "show_series_poster_on_episode": "إظهار ملصق المسلسل في الحلقات",
         "theme_music": "موسيقى المقدمة",
         "display_size": "حجم العرض",
         "display_size_small": "صغير",
         "display_size_default": "افتراضي",
         "display_size_large": "كبير",
-        "display_size_extra_large": "كبير جدًا"
+        "display_size_extra_large": "كبير جدًا",
+        "hero_sections": "إخفاء أقسام من العرض الدوّار الرئيسي",
+        "hero_media_types": "إخفاء وسائط من العرض الدوّار الرئيسي"
       },
       "network": {
         "title": "الشبكة",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "عناصر التحكم بالوسائط",
         "forward_skip_length": "مدة التقديم السريع",
-        "rewind_length": "مدة الترجيع",
-        "seconds_unit": "ث"
+        "rewind_length": "مدة الترجيع"
       },
       "video_player": {
         "title": "مشغل الفيديو",
@@ -275,7 +292,8 @@
         "native_tv_note": "استخدم مشغّل Apple TV الجديد الأصلي بالكامل. عطّله للعودة إلى المشغّل السابق إذا واجهت مشاكل في التشغيل.",
         "native_android_tv_note": "استخدم مشغّل Android TV الجديد الأصلي بالكامل مع محرك MPV أو ExoPlayer نفسه الذي اخترته أعلاه. عطّله للعودة إلى المشغّل السابق إذا واجهت مشاكل في التشغيل.",
         "match_refresh_rate": "مطابقة معدل تحديث الشاشة",
-        "match_refresh_rate_note": "يحوّل التلفاز إلى معدل تحديث يطابق معدل إطارات الفيديو، مثل 50 Hz لفيديو 25 fps، لتكون الحركة سلسة دون تقطّع. تومض الشاشة لفترة وجيزة عند تغيّر المعدل. لأجهزة Android TV فقط."
+        "match_refresh_rate_note": "يحوّل التلفاز إلى معدل تحديث يطابق معدل إطارات الفيديو، مثل 50 Hz لفيديو 25 fps، لتكون الحركة سلسة دون تقطّع. تومض الشاشة لفترة وجيزة عند تغيّر المعدل. لأجهزة Android TV فقط.",
+        "engine": "محرك التشغيل"
       },
       "buffer": {
         "title": "إعدادات التخزين المؤقت",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "الترجمة",
-        "language_behavior_title": "اللغة والسلوك",
-        "language_behavior_hint": "اختر مسارات الصوت والترجمة المفضلة وطريقة تذكّر الاختيارات.",
         "subtitle_appearance_title": "مظهر الترجمة",
         "subtitle_appearance_hint": "خصّص خط الترجمة ولونها وحجمها وموضعها وخلفيتها.",
         "subtitle_language": "لغة الترجمة",
@@ -354,8 +370,8 @@
         "subtitle_font": "خط الترجمة",
         "subtitle_color": "لون الترجمة",
         "unknown_language": "غير معروفة",
+        "preview_title": "معاينة الترجمة",
         "preview_load_error": "تعذّر تحميل المعاينة",
-        "color_accessibility_label": "لون الترجمة: {{color}}",
         "fonts": {
           "system": "النظام",
           "sans_serif": "غير مذيّل",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "تمكين بحث مارلن",
           "url": "الرابط",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "أدخل رابط خادم مارلن. يجب أن يتضمن الرابط http أو https ويمكن أن يتضمن المنفذ اختياريًا.",
-          "read_more_about_marlin": "اقرأ المزيد عن مارلن.",
-          "save_button": "حفظ",
-          "toasts": {
-            "saved": "تم الحفظ"
-          }
+          "read_more_about_marlin": "اقرأ المزيد عن مارلن."
         },
         "streamystats": {
           "disable_streamystats": "تعطيل Streamystats",
-          "enable_search": "استخدم للبحث",
           "url": "الرابط",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "أدخل رابط خادم Streamystats الخاص بك. يجب أن يتضمن الرابط البروتوكول http أو https مع رقم المنفذ اختيارياً.",
           "read_more_about_streamystats": "اقرأ المزيد عن Streamystats.",
-          "save": "حفظ",
-          "features_title": "المميزات",
           "enable_movie_recommendations": "توصيات الأفلام",
           "enable_series_recommendations": "توصيات المسلسلات",
           "enable_promoted_watchlists": "قوائم مشاهدة مختارة",
@@ -529,7 +537,6 @@
           "recommended_movies": "أفلام موصى بها",
           "recommended_series": "مسلسلات موصى بها",
           "toasts": {
-            "saved": "تم الحفظ",
             "refreshed": "تم تحديث الإعدادات من الخادم",
             "refresh_failed": "تعذر تحديث الإعدادات من الخادم",
             "disabled": "تم تعطيل Streamystats"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "تفعيل الربط مع قائمة المشاهدة"
-        }
+        },
+        "search_engine": "محرك البحث"
       },
       "storage": {
         "storage_title": "التخزين",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "حذف جميع الأغاني التي تم تنزيلها",
         "downloaded_songs_size": "تم تنزيل {{size}}",
         "downloaded_songs_deleted": "تم حذف الأغاني التي تم تنزيلها",
+        "clear_cache": "مسح ذاكرة التخزين المؤقت",
+        "clear_cache_description": "يُعاد تحميل الملصقات والخلفيات والألوان المستخرجة منها من الخادم. وتبقى التنزيلات والحسابات والإعدادات والسجل كما هي.",
+        "cache_cleared": "تم مسح ذاكرة التخزين المؤقت",
         "clear_all_cache": "مسح كل التخزين المؤقت",
         "clear_all_cache_confirm": "مسح كل التخزين المؤقت؟",
         "clear_all_cache_confirm_desc": "هل أنت متأكد من مسح جميع البيانات المؤقتة؟ سيؤدي هذا إلى مسح الصور وملفات الموسيقى والترجمات ونتائج الاستعلامات المخزّنة مؤقتًا. ستبقى إعداداتك وجلسة تسجيل دخولك.",
@@ -691,6 +702,24 @@
           "help": "لكل نوع من الإشعارات، في إعدادات Android"
         },
         "account_footer": "تتبع هذه الاختيارات حسابك على كل الأجهزة."
+      },
+      "sections": {
+        "video_audio": "الفيديو والصوت",
+        "personalization": "التخصيص",
+        "connections": "الاتصالات",
+        "advanced": "متقدم"
+      },
+      "pages": {
+        "playback": "التشغيل",
+        "gestures": "الإيماءات والتحكم",
+        "segment_skip": "تخطي المقاطع",
+        "home": "الرئيسية",
+        "interface": "الواجهة",
+        "downloads": "التنزيلات",
+        "integrations": "عمليات التكامل",
+        "storage": "التخزين وذاكرة التخزين المؤقت",
+        "logs": "السجلات والتشخيص",
+        "about": "حول التطبيق"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "تحدد أزرار التخطي أيضًا مدة التخطي من شاشة القفل وسماعات الرأس.",
       "skip_back": "التخطي للخلف",
       "skip_forward": "التخطي للأمام",
-      "seconds": "{{count}} ث",
-      "seconds_one": "{{count}} ث",
-      "seconds_other": "{{count}} ث",
       "auto_rewind": "الترجيع عند الاستئناف",
       "auto_rewind_hint": "يرجع قليلًا بعد الإيقاف المؤقت، وتزداد المدة كلما طال الإيقاف.",
       "storage_title": "التنزيلات والتخزين المؤقت",

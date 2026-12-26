@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 
 /** Re-run a workflow attempt that failed only because no hosted runner was acquired.
  *
@@ -11,10 +12,15 @@ import { appendFileSync } from "node:fs";
  * downstream failure must have its own missing-input guard annotation and
  * every unsuccessful need must trace back to a runner acquisition failure.
  *
+ * Nothing is re-run once the run's branch has left its commit: the re-run would
+ * cancel the newer run of a pull request, or hold a Mac for a merge queue entry
+ * that is gone.
+ *
  * Usage: `bun scripts/ci/retry-runner-acquisition.ts <run id> <attempt> [--check]`
  * with GH_TOKEN and GITHUB_REPOSITORY set, from a checkout of the default branch.
  * `--check` re-runs nothing and writes `retry=true|false` to GITHUB_OUTPUT, so
- * the failure notification can stay quiet for an attempt that is being retried.
+ * the failure notification can stay quiet for an attempt that is being retried
+ * or that a newer run replaces.
  */
 
 export const ACQUISITION_FAILURE =
@@ -24,12 +30,19 @@ export const MISSING_INPUT_MESSAGES = new Set([
 ]);
 // Attempts 2..MAX_ATTEMPTS are automatic; GitHub allows far more re-runs per run.
 export const MAX_ATTEMPTS = 4;
+/** Tries of a call GitHub fails to answer, the first one included. */
+export const API_TRIES = 3;
+const API_PAUSE_MS = 10_000;
 
 type Run = {
   status?: string;
   conclusion?: string;
   run_attempt?: number;
   head_sha?: string;
+  head_branch?: string;
+  /** Null once the fork is deleted. */
+  head_repository?: { full_name: string } | null;
+  event?: string;
   path?: string;
 };
 
@@ -189,24 +202,68 @@ export const decideRetry = (
   };
 };
 
-const api = (path: string) =>
-  JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8" }));
+// What gh prints on stderr for a 5xx and for a connection that failed. Anything
+// else, a 4xx included, gets the same answer every time.
+const TRANSIENT_ERROR =
+  /\bHTTP 5\d\d\b|error connecting to|\b(Get|Post) "https?:|unexpected EOF|connection reset/;
 
-const attemptJobs = (
+const isTransient = (error: unknown) =>
+  TRANSIENT_ERROR.test(String((error as { stderr?: unknown }).stderr));
+
+const isNotFound = (error: unknown) =>
+  /\bHTTP 404\b/.test(String((error as { stderr?: unknown }).stderr));
+
+const gh = (args: string[]) => execFileSync("gh", args, { encoding: "utf8" });
+
+const api = async (path: string) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return JSON.parse(gh(["api", path]));
+    } catch (error) {
+      if (!isTransient(error) || tries === API_TRIES) throw error;
+      await delay(API_PAUSE_MS);
+    }
+  }
+};
+
+const attemptJobs = async (
   repository: string,
   runId: string,
   attempt: string,
-): Job[] => {
+): Promise<Job[]> => {
   const jobs: Job[] = [];
   for (let page = 1; page <= 10; page++) {
-    const records = api(
+    const { jobs: records }: { jobs: Job[] } = await api(
       `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
-    ).jobs as Job[];
+    );
     jobs.push(...records);
     if (records.length < 100) return jobs;
   }
   throw new Error("attempt job list exceeds bounded review budget");
 };
+
+// A push starts these again on the new commit. The weekly full build and a
+// manual run have no such successor.
+const REPLACED_BY_A_PUSH = new Set(["pull_request", "merge_group", "push"]);
+
+/** True when the run's branch is gone or has left the run's commit. */
+const isReplaced = async (run: Run): Promise<boolean> => {
+  if (!REPLACED_BY_A_PUSH.has(run.event ?? "")) return false;
+  if (!run.head_repository || !run.head_branch) return true;
+  const branch = run.head_branch.split("/").map(encodeURIComponent).join("/");
+  try {
+    const ref = await api(
+      `repos/${run.head_repository.full_name}/git/ref/heads/${branch}`,
+    );
+    return ref.object.sha !== run.head_sha;
+  } catch (error) {
+    if (isNotFound(error)) return true;
+    throw error;
+  }
+};
+
+const movedOn = (run: Run) =>
+  `${run.head_branch} is no longer at ${run.head_sha}`;
 
 const writeRetryOutput = (retry: boolean) => {
   if (process.env.GITHUB_OUTPUT) {
@@ -236,12 +293,36 @@ export const parseArgs = (args: string[]) => {
 export const supersededBy = (runAttempt: unknown, attempt: string) =>
   Number(runAttempt) > Number(attempt);
 
-export const main = () => {
+/** Asks for the re-run. False when a push made it pointless between two tries. */
+const rerunFailedJobs = async (
+  repository: string,
+  run: Run,
+  runId: string,
+  attempt: string,
+): Promise<boolean> => {
+  for (let tries = 1; ; tries++) {
+    try {
+      gh(["run", "rerun", runId, "--failed", "--repo", repository]);
+      return true;
+    } catch (error) {
+      // GitHub can answer 502 after it started the re-run, so the request is
+      // never sent again before the run is read again.
+      await delay(API_PAUSE_MS);
+      const now: Run = await api(`repos/${repository}/actions/runs/${runId}`);
+      if (supersededBy(now.run_attempt, attempt)) return true;
+      if (!isTransient(error) || tries === API_TRIES) throw error;
+      // The branch can move during the pause too.
+      if (await isReplaced(run)) return false;
+    }
+  }
+};
+
+export const main = async () => {
   const { runId, attempt, check } = parseArgs(process.argv.slice(2));
   const repository = process.env.GITHUB_REPOSITORY;
   if (!repository) throw new Error("GITHUB_REPOSITORY is not set");
 
-  const run: Run = api(`repos/${repository}/actions/runs/${runId}`);
+  const run: Run = await api(`repos/${repository}/actions/runs/${runId}`);
   if (String(run.run_attempt) !== attempt) {
     // A newer attempt already exists (for example a manual re-run); it owns its result.
     console.log(
@@ -250,12 +331,12 @@ export const main = () => {
     if (check) writeRetryOutput(supersededBy(run.run_attempt, attempt));
     return;
   }
-  const jobs = attemptJobs(repository, runId, attempt);
+  const jobs = await attemptJobs(repository, runId, attempt);
 
   // The dependency graph comes from the workflow file at the run's own commit:
   // data, not code, so the triggering ref cannot influence execution.
   const workflowPath = run.path ?? ".github/workflows/build-apps.yml";
-  const workflowFile = api(
+  const workflowFile = await api(
     `repos/${repository}/contents/${workflowPath}?ref=${run.head_sha}`,
   );
   const workflowYaml = Buffer.from(workflowFile.content, "base64").toString(
@@ -268,7 +349,9 @@ export const main = () => {
   for (const job of unsuccessful) {
     annotations.set(
       job.id,
-      api(`repos/${repository}/check-runs/${job.id}/annotations?per_page=100`),
+      await api(
+        `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`,
+      ),
     );
   }
 
@@ -279,20 +362,19 @@ export const main = () => {
     needsByName,
   );
   console.log(decision.reason);
+  const replaced = decision.retry && (await isReplaced(run));
+  if (replaced) console.log(movedOn(run));
   if (check) {
+    // A replaced run asks for no ping either: the run that replaced it reports.
     writeRetryOutput(decision.retry);
     return;
   }
-  if (decision.retry) {
-    execFileSync(
-      "gh",
-      ["run", "rerun", runId, "--failed", "--repo", repository],
-      {
-        stdio: "inherit",
-      },
-    );
+  if (decision.retry && !replaced) {
+    const asked = await rerunFailedJobs(repository, run, runId, attempt);
     console.log(
-      `Re-ran failed jobs of run ${runId} as attempt ${Number(attempt) + 1}`,
+      asked
+        ? `Re-ran failed jobs of run ${runId} as attempt ${Number(attempt) + 1}`
+        : movedOn(run),
     );
   }
 };
