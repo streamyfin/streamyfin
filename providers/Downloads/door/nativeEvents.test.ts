@@ -25,11 +25,12 @@ import { canRetry } from "../engine/transitions";
 import type { TransferFailure } from "../engine/types";
 import { getRecord, listRecords, resetStoreCache } from "../store/store";
 import type { DownloadRecord } from "../store/types";
-import { cancelDownload } from "./door";
+import { cancelDownload, resumeDownloads } from "./door";
 import {
   applyCompleted,
   applyError,
   applyLength,
+  applyNetwork,
   applyRetrying,
   applyStarted,
 } from "./nativeEvents";
@@ -584,6 +585,22 @@ describe("a transfer the server refuses", () => {
       state: "failed",
       lastError: { code: "http_403" },
     });
+  });
+
+  test("waits with the paused queue, then gets one new address, whatever the network does", async () => {
+    given("running", { taskId: 7 });
+    storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);
+
+    await applyError(failed(http(403), 40), context);
+    applyNetwork("none");
+
+    expect(getRecord(ID)?.state).toBe("paused");
+    expect(enqueued()).toEqual([]);
+
+    await resumeDownloads(context);
+
+    expect(enqueued()).toMatchObject([{ url: NEW_URL, keptBytes: 40 }]);
+    expect(mockStreamUrl).toHaveBeenCalledTimes(1);
   });
 
   test("is not handed over once cancelled while the address was asked for", async () => {
