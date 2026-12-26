@@ -112,6 +112,12 @@ them.
   URL while its external subtitles are on Jellyfin, those subtitles load
   without headers and fail. Fixing that needs a prefetch-to-local-file path for
   protected subtitle URLs.
+- **Android keeps them with the download queue**, so that it can go on without
+  the app. Address and headers are encrypted with an Android Keystore key that
+  never leaves the device, in a private file kept out of backups, and removed
+  when the download ends or is cancelled. If the phone cannot write that file
+  at that moment, a full disk for instance, they stay in it until the next
+  time it is written. A redirect to another host does not get them.
 - **Headers are not persisted with the iOS download queue.** The background
   downloader saves it to an App Group container, which is not encrypted;
   writing credentials there would undo the SecureStore protection. The queue
