@@ -11,7 +11,7 @@ on:
     workflows:
       - "🏗️ Build Apps"
       - "🧪 Native tests"
-      - "🚀 Release (EAS build + submit)"
+      - '🚀 Release (EAS build \+ submit)'
       - "🚦 Security & Quality Gate"
       - "🔒 Lockfile Consistency Check"
       - "🛡️ CodeQL Analysis"

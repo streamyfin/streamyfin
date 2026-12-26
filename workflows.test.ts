@@ -990,7 +990,8 @@ const nameOf = (file: string) =>
   readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
 
 describe("notification.yml", () => {
-  const followed = listUnder(triggersOf("notification.yml"), "workflows");
+  const patterns = listUnder(triggersOf("notification.yml"), "workflows");
+  const followed = patterns.map((pattern) => pattern.replace(/\\(.)/g, "$1"));
   const answersAnother = (file: string) =>
     /^ {2}workflow_run:/m.test(triggersOf(file));
 
@@ -1016,6 +1017,16 @@ describe("notification.yml", () => {
       .filter((file) => !answersAnother(file))
       .map(nameOf);
     expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // GitHub reads each entry as a glob pattern: an unescaped "+" repeats the
+  // character before it, and the entry no longer matches its own workflow.
+  test("escapes the pattern characters of each name", () => {
+    expect(
+      patterns.filter((pattern) =>
+        /[*+?[\]!]/.test(pattern.replace(/\\./g, "")),
+      ),
+    ).toEqual([]);
   });
 
   // GitHub gives a fork's pull request no secret, so its ping can only fail.
