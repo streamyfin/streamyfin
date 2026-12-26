@@ -91,13 +91,14 @@ export const TVChannelsGrid: React.FC = () => {
 
   const channels = data?.Items ?? [];
   const hasChannels = channels.length > 0;
-  const isEmptyPage = !!data && !isPlaceholderData && !hasChannels;
-  const retrySucceeded =
-    retryStarted && data !== undefined && !isPlaceholderData;
+  const pageLoaded = !!data && !isPlaceholderData;
+  // A focused Retry stays until the first card has the focus, also when the
+  // page recovers without a press, after a reconnection.
   const showRetry =
     isLoadingError ||
-    isEmptyPage ||
-    (retryStarted && (!retrySucceeded || retryFocused));
+    (pageLoaded && !hasChannels) ||
+    (retryStarted && !pageLoaded) ||
+    retryFocused;
   const retryInProgress = showRetry && fetchStatus !== "idle";
   const totalPages = data ? countPages(data) : lastKnownTotalPages;
 
@@ -120,18 +121,18 @@ export const TVChannelsGrid: React.FC = () => {
 
   const retryPage = () => {
     // An empty result keeps Retry on screen, so it has to ask again.
-    if (fetchStatus !== "idle" || (retrySucceeded && hasChannels)) return;
+    if (fetchStatus !== "idle" || (pageLoaded && hasChannels)) return;
     setRetryStarted(true);
     void refetch({ cancelRefetch: false });
   };
 
   useEffect(() => {
-    if (!retrySucceeded || !retryFocused || !hasChannels) return;
+    if (!pageLoaded || !retryFocused || !hasChannels) return;
     const frame = requestAnimationFrame(() =>
       requestTVFocus(retryDestination.current),
     );
     return () => cancelAnimationFrame(frame);
-  }, [retrySucceeded, retryFocused, hasChannels]);
+  }, [pageLoaded, retryFocused, hasChannels]);
 
   const setRetryDestination = useCallback((view: ViewInstance | null) => {
     retryDestination.current = view;
@@ -174,8 +175,7 @@ export const TVChannelsGrid: React.FC = () => {
         </Text>
       )}
       <View style={styles.container}>
-        {showRetry && !retrySucceeded && !isEmptyPage ? null : isLoading ||
-          isPlaceholderData ? (
+        {showRetry && !pageLoaded ? null : isLoading || isPlaceholderData ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size='large' color='#FFFFFF' />
           </View>

@@ -380,6 +380,34 @@ test("keeps Retry usable when the retried page comes back empty", async () => {
   await waitFor(() => expect(requestTVFocus).toHaveBeenCalledTimes(1));
 });
 
+// A reconnection refetches on its own: a focused Retry must not just go.
+test.each([
+  ["an empty page", 200, { Items: [], TotalRecordCount: 0 }],
+  ["a failed page", 503, undefined],
+])(
+  "hands Retry focus over when %s recovers without a press",
+  async (_, status, body) => {
+    const api = makeApi();
+    const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+    channels.replyOnce(status, body);
+    channels.reply(200, firstPage);
+    const { client } = await renderChannelsGrid(api);
+    const retry = await screen.findByRole("button", { name: "home.retry" });
+    await fireEvent(retry, "focus");
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["livetv", "channels-grid"] });
+    });
+
+    await screen.findByText("Cached channel");
+    expect(screen.getByRole("button", { name: "home.retry" })).toBe(retry);
+    await waitFor(() => expect(requestTVFocus).toHaveBeenCalledTimes(1));
+
+    await fireEvent(retry, "blur");
+    expect(screen.queryByRole("button", { name: "home.retry" })).toBeNull();
+  },
+);
+
 test("hands Retry focus to the first card after recovery", async () => {
   const api = makeApi();
   const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
