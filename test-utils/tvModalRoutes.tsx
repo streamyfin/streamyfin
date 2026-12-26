@@ -83,13 +83,16 @@ export const preferredCards = () =>
           .props.children,
     );
 
-/** The pressable a label sits in. */
-export const cardAround = (label: string) => {
-  let node = screen.getByText(label).parent;
+/** The pressable a text sits in: the text itself never carries `disabled`. */
+export const cardOf = (text: ReturnType<typeof screen.getByText>) => {
+  let node = text.parent;
   while (node && node.props.focusable === undefined) node = node.parent;
-  if (!node) throw new Error(`No card around ${label}`);
+  if (!node) throw new Error(`No card around ${text.props.children}`);
   return node;
 };
+
+/** The pressable a label sits in. */
+export const cardAround = (label: string) => cardOf(screen.getByText(label));
 
 /** How many times the page under the modals is dimmed. */
 export const backdropCount = () =>

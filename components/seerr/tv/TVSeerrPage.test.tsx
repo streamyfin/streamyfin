@@ -420,7 +420,8 @@ describe("TVSeerrPage pending request", () => {
       "seerr.approve",
       "seerr.decline",
     ]);
-    expect(screen.getByText("seerr.request_more")).toBeEnabled();
+    // Read on the button: the text never carries `disabled`.
+    expect(screen.getByText("seerr.request_more").parent).toBeEnabled();
     expect(mockSeasons.mock.lastCall?.[0].reloading).toBe(true);
 
     // Approved: Approve and Decline have left.

@@ -13,7 +13,7 @@ import TVRequestModalPage from "@/app/(auth)/tv-request-modal";
 import TVSeasonSelectModalPage from "@/app/(auth)/tv-season-select-modal";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { cardAround, openRoutes } from "@/test-utils/tvModalRoutes";
+import { cardAround, cardOf, openRoutes } from "@/test-utils/tvModalRoutes";
 import { MediaType } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
 import { TVSeerrPage } from "./TVSeerrPage";
@@ -153,7 +153,7 @@ test.each([
     );
     // The season sheet's button stays off until the quota is known.
     const send = () => screen.getAllByText("seerr.request_button").at(-1)!;
-    await waitFor(() => expect(send()).toBeEnabled());
+    await waitFor(() => expect(cardOf(send())).toBeEnabled());
     await fireEvent.press(send());
     expect(mockRequestMedia).toHaveBeenCalledTimes(1);
     expect(openRoutes(app)).toEqual(["index"]);
@@ -195,7 +195,7 @@ test("on Android TV the page is remounted by a reload", async () => {
     }),
   );
   const send = () => screen.getAllByText("seerr.request_button").at(-1)!;
-  await waitFor(() => expect(send()).toBeEnabled());
+  await waitFor(() => expect(cardOf(send())).toBeEnabled());
   await fireEvent.press(send());
   await waitFor(() => expect(screen.queryByText(OVERVIEW)).toBeNull());
 
