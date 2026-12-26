@@ -33,15 +33,15 @@ export const MusicListFooter: React.FC<Props> = ({
 
   return (
     <View className='items-center px-6 py-4'>
-      <Text className='text-neutral-500 text-center mb-3'>
+      <Text className='text-foreground-disabled text-center mb-3'>
         {t("common.something_went_wrong")}
       </Text>
       <TouchableOpacity
         onPress={() => fetchNextPage()}
         accessibilityRole='button'
-        className='bg-purple-600 px-6 py-3 rounded-full'
+        className='bg-primary px-6 py-3 rounded-full'
       >
-        <Text className='text-white font-semibold'>{t("home.retry")}</Text>
+        <Text className='text-foreground font-semibold'>{t("home.retry")}</Text>
       </TouchableOpacity>
     </View>
   );
