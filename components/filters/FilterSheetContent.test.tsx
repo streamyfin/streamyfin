@@ -236,8 +236,9 @@ describe("FilterSheetContent", () => {
   });
 
   test("shows what a search finds from the top", async () => {
-    const scrollToOffset = jest.spyOn(FlatList.prototype, "scrollToOffset");
     await renderList({ data: entries(20), multiple: true });
+    // From here on: the list also goes to the top as it opens.
+    const scrollToOffset = jest.spyOn(FlatList.prototype, "scrollToOffset");
 
     await searchFor("genre 1");
 
