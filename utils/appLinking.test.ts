@@ -193,3 +193,71 @@ describe("a login link", () => {
     );
   });
 });
+
+// The phone's settings sit in the More tab, which a TV does not have: Android TV
+// showed the phone's page there, whose Account row then crashed, and the native
+// tabs of Apple TV sent the link to Home.
+describe("a link to the settings", () => {
+  const SETTINGS_LINKS = [
+    "streamyfin:///settings",
+    "streamyfin://settings",
+    "streamyfin:///settings?from=docs",
+    "streamyfin:///settings/account",
+    "streamyfin://settings/logs/viewer",
+    // A page only the phone has.
+    "streamyfin:///settings/gestures",
+  ];
+  // The first is what sends a signed-out user to the login page
+  // (redirectForAuth in JellyfinProvider).
+  const landingNames = (url: string | null | undefined) => {
+    const names = landing(appLinking(), url).map((route) => route.name);
+    return [names[1], names[2], names.at(-1)];
+  };
+  const launchedWith = (link: string) => {
+    mockLaunchUrl = link;
+    jest.mocked(Linking.getInitialURL).mockResolvedValueOnce(link);
+    return appLinking().getInitialURL?.();
+  };
+  afterEach(() => jest.mocked(Linking.getInitialURL).mockReset());
+
+  const TV_MENU = ["(auth)/(tabs)", "(tv-settings)", "index"];
+
+  describe.each(["android", "ios"] as const)("on a TV running %s", (OS) => {
+    beforeEach(() => stubReactNative({ OS, isTV: true }));
+
+    test.each(SETTINGS_LINKS)(
+      "%s opens the TV's Settings tab in a running app",
+      async (link) => {
+        const navigate = await openWhileRunning(link);
+
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(landingNames(navigate.mock.calls[0][0])).toEqual(TV_MENU);
+      },
+    );
+
+    test.each(SETTINGS_LINKS)(
+      "%s starts the app on the TV's Settings tab",
+      async (link) => {
+        expect(landingNames(await launchedWith(link))).toEqual(TV_MENU);
+      },
+    );
+
+    test("leaves a link that only starts like it alone", async () => {
+      const link = "streamyfin://settingsfoo";
+      expect(await openWhileRunning(link)).toHaveBeenCalledWith(link);
+    });
+  });
+
+  test.each(["android", "ios"] as const)(
+    "still opens the page itself on a phone or tablet running %s",
+    async (OS) => {
+      stubReactNative({ OS });
+      const link = "streamyfin:///settings/account";
+      const page = ["(auth)/(tabs)", "(more)", "settings/account/index"];
+
+      expect(await openWhileRunning(link)).toHaveBeenCalledWith(link);
+      expect(landingNames(link)).toEqual(page);
+      expect(landingNames(await launchedWith(link))).toEqual(page);
+    },
+  );
+});
