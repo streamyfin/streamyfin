@@ -768,7 +768,7 @@ export const useSeerr = () => {
     if (settings?.seerrServerUrl && seerrUser && (cookies || apiKey)) {
       const api = new SeerrApi(
         settings.seerrServerUrl,
-        getIntegrationHeaders("seerr"),
+        getIntegrationHeaders("seerr", settings.seerrServerUrl),
         apiKey,
       );
       api.actAsUserId = seerrUser.id;

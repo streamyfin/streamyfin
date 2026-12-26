@@ -319,4 +319,43 @@ describe("the addresses of Streamystats and Marlin", () => {
     expect(data.has("settingsByAccount")).toBe(false);
     expect(read("settings")).toEqual({ searchEngine: "Jellyfin" });
   });
+
+  // The integrations' headers went to whatever address was in force: they
+  // still go there after the update, and nowhere else.
+  test("are the ones the custom headers may go to", () => {
+    data.set(
+      "settings",
+      JSON.stringify({
+        streamyStatsServerUrl: `${STATS}/base/`,
+        marlinServerUrl: MARLIN,
+        seerrServerUrl: "",
+      }),
+    );
+    data.set(
+      "STREAMYFIN_PLUGIN_SETTINGS",
+      JSON.stringify({
+        marlinServerUrl: { locked: true, value: "https://plugin.example" },
+        streamyStatsServerUrl: { locked: false, value: "https://no.example" },
+        seerrServerUrl: { locked: false, value: "https://seerr.example" },
+      }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(read("custom_headers_origins_streamystats")).toEqual([STATS]);
+    expect(read("custom_headers_origins_marlin")).toEqual([
+      "https://plugin.example",
+    ]);
+    expect(read("custom_headers_origins_seerr")).toEqual([
+      "https://seerr.example",
+    ]);
+  });
+
+  test("let the headers go nowhere when there is none", () => {
+    data.set("settings", JSON.stringify({ marlinServerUrl: "marlin" }));
+    runStorageMigrations(store);
+    expect(
+      [...data.keys()].filter((key) => key.startsWith("custom_headers_")),
+    ).toEqual([]);
+  });
 });

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
 import {
   type CustomHeader,
   customHeadersVersionAtom,
@@ -37,6 +38,8 @@ export function CustomHeaderSelector({
   const { t } = useTranslation();
   const serverUrl = storage.getString("serverUrl");
 
+  const { address, heldBack, send } = useHeldBackHeaders(integrationKey);
+
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integrationKey),
   );
@@ -44,9 +47,9 @@ export function CustomHeaderSelector({
   const persist = useCallback(
     (next: HeaderConfig) => {
       setConfig(next);
-      updateIntegrationHeaderConfig(integrationKey, next);
+      updateIntegrationHeaderConfig(integrationKey, next, address);
     },
-    [integrationKey],
+    [integrationKey, address],
   );
 
   const setSource = useCallback(
@@ -146,6 +149,23 @@ export function CustomHeaderSelector({
           <Text className='text-xs text-neutral-500'>
             {t("custom_headers.integration_none")}
           </Text>
+        </View>
+      ) : null}
+
+      {heldBack ? (
+        <View className='bg-neutral-900 rounded-xl p-3 mt-2'>
+          <Text className='text-xs text-neutral-300'>
+            {t("custom_headers.held_back", { address: heldBack })}
+          </Text>
+          <TouchableOpacity
+            accessibilityRole='button'
+            onPress={send}
+            style={{ paddingTop: 12, paddingBottom: 4 }}
+          >
+            <Text className='text-sm' style={{ color: Colors.primary }}>
+              {t("custom_headers.send_to", { address: heldBack })}
+            </Text>
+          </TouchableOpacity>
         </View>
       ) : null}
     </View>

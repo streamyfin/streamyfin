@@ -1,3 +1,4 @@
+export { acceptOrigin } from "./acceptedOrigins";
 export {
   getIntegrationHeaderConfig,
   INTEGRATION_CONFIG_KEY_PREFIX,
@@ -11,12 +12,15 @@ export {
   optionsWithOptionalHeaders,
   sourceWithOptionalHeaders,
 } from "./optionalHeaders";
+export { INTEGRATION_ADDRESS_KEYS } from "./origins";
 export { HEADER_PRESETS, type HeaderPreset, presetRows } from "./presets";
 export {
   getHeadersForUrl,
   getIntegrationHeaders,
   getJellyfinHeaders,
   getJellyfinHeadersForUrl,
+  heldBackOrigin,
+  originToAskAbout,
 } from "./resolve";
 export {
   bumpCustomHeadersVersion,

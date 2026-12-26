@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RowLook } from "@/components/settings/rows/look";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
+import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   type CustomHeader,
@@ -178,6 +179,7 @@ export const IntegrationHeaders = ({
 }) => {
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
+  const { address, heldBack, send } = useHeldBackHeaders(integration);
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integration),
   );
@@ -186,7 +188,7 @@ export const IntegrationHeaders = ({
 
   const save = (next: HeaderConfig) => {
     setConfig(next);
-    updateIntegrationHeaderConfig(integration, next);
+    updateIntegrationHeaderConfig(integration, next, address);
   };
   const title = t("custom_headers.title");
   const about = t("custom_headers.integration_description");
@@ -228,6 +230,17 @@ export const IntegrationHeaders = ({
           })
         }
       />
+      {heldBack ? (
+        <TVActionRow
+          id={`${integration}-send-headers`}
+          title={t("custom_headers.send_to", { address: heldBack })}
+          panel={{
+            title,
+            description: t("custom_headers.held_back", { address: heldBack }),
+          }}
+          onPress={send}
+        />
+      ) : null}
       {config.source === "custom" ? (
         <HeaderRows
           id={integration}

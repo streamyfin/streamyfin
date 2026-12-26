@@ -98,7 +98,7 @@ export const SeerrAutoLogin: React.FC = () => {
         // the silent behavior we want.
         const seerr = new SeerrApi(
           serverUrl,
-          getIntegrationHeaders("seerr"),
+          getIntegrationHeaders("seerr", serverUrl),
           undefined,
           stillCurrent,
         );

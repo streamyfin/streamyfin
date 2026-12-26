@@ -265,7 +265,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     const stillCurrent = () => store.get(userAtom)?.Id === userId;
     const seerr = new SeerrApi(
       serverUrl,
-      getIntegrationHeaders("seerr"),
+      getIntegrationHeaders("seerr", serverUrl),
       seerrApiKey,
       stillCurrent,
     );
@@ -625,7 +625,10 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
                 store.get(userAtom)?.Id === jellyfinUserId;
               const seerrApi = new SeerrApi(
                 recentPluginSettings.seerrServerUrl.value,
-                getIntegrationHeaders("seerr"),
+                getIntegrationHeaders(
+                  "seerr",
+                  recentPluginSettings.seerrServerUrl.value,
+                ),
                 undefined,
                 stillCurrent,
               );

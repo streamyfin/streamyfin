@@ -47,7 +47,7 @@ export const useIntegrationAddress = (
 ): {
   /** What the row shows: the address typed until its server answers. */
   readonly value: string | undefined;
-  readonly write: (typed: string) => Promise<void>;
+  readonly write: (typed: string) => void;
   /** What the server answered of the address shown, or null. */
   readonly answer: ServerUrlResolverState | null;
 } => {
@@ -55,7 +55,7 @@ export const useIntegrationAddress = (
   const { updateSettings } = useSettings();
   const queryClient = useNetworkAwareQueryClient();
   // Without the integration's headers, a server behind a gateway answers 403.
-  const { resolveOptions } = useIntegrationHeaders(integration);
+  const { resolveOptions, askBeforeTrial } = useIntegrationHeaders(integration);
   const resolver = useServerUrlResolver(
     reachabilityProbe,
     resolveOptions,
@@ -102,7 +102,7 @@ export const useIntegrationAddress = (
     }, 0);
   };
 
-  const write = async (typed: string) => {
+  const write = (typed: string) => {
     const save = Symbol(integration);
     store.set(addressSavesAtom, (saves) => ({ ...saves, [key]: save }));
     const raw = typed.trim();
@@ -117,21 +117,32 @@ export const useIntegrationAddress = (
     const before = inForce();
     const signedIn = () => accountKeyFor(store.get(userAtom));
     const account = signedIn();
-    setResolving({ save, typed, over: value });
-    const result = await resolver.resolve(raw);
     // A newer address was saved, here or on the page opened again: it writes.
     // Or a reset dropped this one.
-    if (store.get(addressSavesAtom)[key] !== save) return;
-    setResolving(null);
+    const superseded = () => store.get(addressSavesAtom)[key] !== save;
     // Another account is in: it did not type this address, which would be sent
     // that account's token.
-    if (inForce() !== before || signedIn() !== account) {
-      resolver.reset();
-      return;
-    }
-    const address = result.ok ? result.url : raw.replace(/\/$/, "");
-    setAnswered(address);
-    writeAddress(address);
+    const moved = () => inForce() !== before || signedIn() !== account;
+
+    const resolveAndWrite = async () => {
+      setResolving({ save, typed, over: value });
+      const result = await resolver.resolve(raw);
+      if (superseded()) return;
+      setResolving(null);
+      if (moved()) {
+        resolver.reset();
+        return;
+      }
+      const address = result.ok ? result.url : raw.replace(/\/$/, "");
+      setAnswered(address);
+      writeAddress(address);
+    };
+    // Until the yes, the row shows the address that stays on a no.
+    askBeforeTrial({
+      typed: raw,
+      stillWanted: () => !superseded() && !moved(),
+      proceed: resolveAndWrite,
+    });
   };
 
   return {

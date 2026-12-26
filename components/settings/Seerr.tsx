@@ -78,8 +78,7 @@ export const SeerrSettings = () => {
   );
   const keyFromAdmin = apiKeyLocked && keyInUse !== undefined;
 
-  const { headers: customHeaders, resolveOptions } =
-    useIntegrationHeaders("seerr");
+  const { resolveOptions } = useIntegrationHeaders("seerr");
 
   const loginToSeerrMutation = useMutation({
     onMutate: () => user?.Id,
@@ -102,9 +101,11 @@ export const SeerrSettings = () => {
       } else if (resolvedUrl && resolvedUrl === seerrServerUrl) {
         finalUrl = resolvedUrl;
       } else if (seerrServerUrl) {
-        const resolved = await resolveServerUrl(seerrServerUrl, seerrProbe, {
-          headers: customHeaders,
-        });
+        const resolved = await resolveServerUrl(
+          seerrServerUrl,
+          seerrProbe,
+          resolveOptions,
+        );
         if (!resolved.ok)
           throw markExpectedError(new Error("Invalid server url"));
         finalUrl = resolved.url;
@@ -124,7 +125,7 @@ export const SeerrSettings = () => {
       const stillCurrent = () => store.get(userAtom)?.Id === startedFor;
       const seerrTempApi = new SeerrApi(
         finalUrl,
-        customHeaders,
+        resolveOptions.headers?.(finalUrl),
         apiKey,
         stillCurrent,
       );

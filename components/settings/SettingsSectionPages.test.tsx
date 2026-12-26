@@ -20,7 +20,7 @@ import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
-import { Text } from "react-native";
+import { Alert, Text } from "react-native";
 import "@/augmentations/number";
 import { toast } from "sonner-native";
 import {
@@ -41,6 +41,10 @@ import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import {
+  getIntegrationHeaders,
+  updateIntegrationHeaderConfig,
+} from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { rowsOf } from "@/utils/settings/layout";
 import type { PageId } from "@/utils/settings/types";
@@ -103,17 +107,24 @@ const mockShowIntro = jest.fn();
 jest.mock("@/providers/IntroSheetProvider", () => ({
   useIntroSheet: () => ({ showIntro: mockShowIntro }),
 }));
+// The pages are drawn without a provider: one store for them and the app.
+jest.mock("@/utils/store", () => ({
+  store: jest.requireActual("jotai").getDefaultStore(),
+}));
 jest.mock("@/utils/version", () => ({
   getVersionInfo: () => ({ display: "0.55.2" }),
 }));
 // The network an address is resolved over: an https address answers, nothing else does.
-const mockProbe = jest.fn(async (url: string) => ({
+const mockProbe = jest.fn(async (url: string, _headers?: object) => ({
   status: url.startsWith("https://")
     ? ("ok" as const)
     : ("unreachable" as const),
 }));
 jest.mock("@/utils/serverUrl/probes/reachability", () => ({
-  reachabilityProbe: (url: string) => mockProbe(url),
+  reachabilityProbe: (url: string, _signal: AbortSignal, headers?: object) =>
+    headers && Object.keys(headers).length > 0
+      ? mockProbe(url, headers)
+      : mockProbe(url),
 }));
 // Pieces with specs of their own.
 jest.mock("@/components/settings/CustomHeadersSettings", () => ({
@@ -922,6 +933,159 @@ describe("the integrations page", () => {
       expect(screen.queryByText(answer)).toBeNull();
     },
   );
+
+  describe("an address typed while the integration has headers", () => {
+    const KEY = "streamyStatsServerUrl";
+    const OLD = "https://old.example.com";
+    const TEXTS = en.custom_headers;
+    const HEADERS = { "X-Gate": "s3cret" };
+    const field = () => screen.getByTestId(`setting-${KEY}`);
+    const alert = jest.spyOn(Alert, "alert");
+    const press = (text: string) =>
+      act(async () =>
+        alert.mock.calls
+          .at(-1)?.[2]
+          ?.find((button) => button.text === text)
+          ?.onPress?.(),
+      );
+    const withHeaders = () =>
+      updateIntegrationHeaderConfig(
+        "streamystats",
+        {
+          source: "custom",
+          customHeaders: [{ key: "X-Gate", value: "s3cret", enabled: true }],
+        },
+        OLD,
+      );
+    const withoutHeaders = () =>
+      updateIntegrationHeaderConfig(
+        "streamystats",
+        { source: "none", customHeaders: [] },
+        OLD,
+      );
+
+    beforeEach(() => {
+      alert.mockReset().mockImplementation(() => undefined);
+      storeSettings({ [KEY]: OLD });
+      withHeaders();
+    });
+    const signedIn = store.get(userAtom);
+    afterEach(() => {
+      withoutHeaders();
+      store.set(userAtom, signedIn);
+    });
+
+    it("is asked about before anything is sent, by its name", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "https://stats.example.com");
+
+      expect(mockProbe).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert.mock.calls[0].slice(0, 2)).toEqual([
+        TEXTS.send_title,
+        i18n.t("custom_headers.send_question", {
+          service: "Streamystats",
+          address: STATS,
+        }),
+      ]);
+      expect(alert.mock.calls[0][1]).toContain(STATS);
+      expect(field().props.value).toBe(OLD);
+
+      await press(TEXTS.send);
+      expect(mockProbe).toHaveBeenCalledWith(STATS, HEADERS);
+      expect(stored()[KEY]).toBe(STATS);
+    });
+
+    it("keeps the old one, and sends nothing, on a no", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "https://stats.example.com");
+      await press(en.common.cancel);
+
+      expect(mockProbe).not.toHaveBeenCalled();
+      expect(stored()[KEY]).toBeUndefined();
+      expect(field().props.value).toBe(OLD);
+    });
+
+    it("sends them over https alone when the scheme was left out", async () => {
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("http://") ? "ok" : "unreachable",
+      }));
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      expect(alert.mock.calls[0][1]).toContain(STATS);
+      await press(TEXTS.send);
+
+      const inClear = STATS.replace("https", "http");
+      expect(mockProbe.mock.calls).toEqual([[STATS, HEADERS], [inClear]]);
+      expect(stored()[KEY]).toBe(inClear);
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
+    // An address nobody typed here: another account's, or the plugin's.
+    it("says which address they are held back from, and sends them once asked to", async () => {
+      storeSettings({ [KEY]: `${STATS}/base` });
+      await renderPage("integrations");
+      const address = { address: STATS };
+      expect(
+        screen.getByText(i18n.t("custom_headers.held_back", address)),
+      ).toBeOnTheScreen();
+      expect(getIntegrationHeaders("streamystats", STATS)).toEqual({});
+
+      const send = i18n.t("custom_headers.send_to", address);
+      await fireEvent.press(screen.getByText(send));
+      expect(getIntegrationHeaders("streamystats", STATS)).toEqual(HEADERS);
+      expect(screen.queryByText(send)).toBeNull();
+    });
+
+    it.each([
+      ["the origin does not change", `${OLD}/base`, withHeaders],
+      ["it has no header to send", "https://stats.example.com", withoutHeaders],
+    ])("is not asked about when %s", async (_what, typed, configure) => {
+      configure();
+      await renderPage("integrations");
+      await typeInto(KEY, typed);
+      expect(alert).not.toHaveBeenCalled();
+      expect(stored()[KEY]).toBe(typed);
+    });
+
+    it("is not asked about when it is emptied", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "");
+      expect(alert).not.toHaveBeenCalled();
+      expect(stored()[KEY]).toBe("");
+    });
+
+    it.each([
+      [
+        "another account came in",
+        () => act(async () => store.set(userAtom, { Id: "user-2" } as never)),
+      ],
+      [
+        "Streamystats was turned off",
+        () =>
+          fireEvent.press(screen.getByTestId("setting-streamystats-disable")),
+      ],
+      [
+        "the page was reset",
+        () => fireEvent.press(screen.getByTestId("settings-reset-page")),
+      ],
+      [
+        "another address was typed",
+        () => typeInto(KEY, "https://later.example.com"),
+      ],
+    ])("sends nothing on a yes that comes after %s", async (_what, change) => {
+      await renderPage("integrations");
+      await typeInto(KEY, "https://stats.example.com");
+      const yes = alert.mock.calls[0][2]?.find(
+        ({ text }) => text === TEXTS.send,
+      );
+      await change();
+      await act(async () => yes?.onPress?.());
+      expect(mockProbe).not.toHaveBeenCalled();
+    });
+  });
 
   describe("while an address is being resolved", () => {
     const KEY = "streamyStatsServerUrl";

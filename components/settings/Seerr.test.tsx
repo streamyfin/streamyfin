@@ -54,8 +54,14 @@ jest.mock("@/utils/atoms/settings", () => ({
   }),
 }));
 jest.mock("@/hooks/useIntegrationHeaders", () => ({
-  useIntegrationHeaders: () => ({ headers: {}, resolveOptions: {} }),
+  useIntegrationHeaders: () => ({
+    resolveOptions: {},
+    askBeforeTrial: ({ proceed }: { proceed: () => void }) => proceed(),
+  }),
 }));
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 jest.mock("@/hooks/useSeerr", () => ({
   SeerrApi: jest.fn().mockImplementation(() => ({
     test: async () => ({ isValid: true, requiresPass: true }),

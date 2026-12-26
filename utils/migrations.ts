@@ -9,12 +9,19 @@ import {
 import { accountKeyFor } from "@/utils/accountKey";
 import { SETTINGS_BY_ACCOUNT_KEY, splitByOwner } from "@/utils/accountSettings";
 import { AUTO_BITRATE } from "@/utils/bitrate";
+import {
+  acceptedOriginsKey,
+  INTEGRATION_ADDRESS_KEYS,
+  originOf,
+} from "@/utils/customHeaders/origins";
+import type { IntegrationKey } from "@/utils/customHeaders/types";
 import { isPlainObject } from "@/utils/errors";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { redactStoredLog } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
+  PLUGIN_SETTINGS_KEY,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
 
@@ -72,6 +79,29 @@ const readStoredObject = (
     return isPlainObject(value) ? value : undefined;
   } catch {
     return undefined;
+  }
+};
+
+/**
+ * The integrations' custom headers went to whatever address was in force. From
+ * now on they go where the user agreed to: that address, for a start.
+ */
+const acceptAddressesInForce = (
+  store: MigrationStorage,
+  settings: Record<string, unknown>,
+) => {
+  const plugin = (readStoredObject(store, PLUGIN_SETTINGS_KEY) ?? {}) as Record<
+    string,
+    { locked?: boolean; value?: unknown } | undefined
+  >;
+  for (const [integration, key] of Object.entries(INTEGRATION_ADDRESS_KEYS)) {
+    const given = plugin[key];
+    const address = given?.locked ? given.value : settings[key] || given?.value;
+    const origin = typeof address === "string" ? originOf(address) : null;
+    const accepted = acceptedOriginsKey(integration as IntegrationKey);
+    // Settled by an earlier run that failed after this point.
+    if (!origin || store.getString(accepted) !== undefined) continue;
+    store.set(accepted, JSON.stringify([origin]));
   }
 };
 
@@ -140,9 +170,9 @@ const MIGRATIONS: Migration[] = [
     description:
       "give the addresses of Streamystats and Marlin, kept for the whole device until now, to the account signed in",
     run: (store) => {
-      const settings = splitByOwner(
-        readStoredObject(store, SETTINGS_KEY) ?? {},
-      );
+      const stored = readStoredObject(store, SETTINGS_KEY) ?? {};
+      acceptAddressesInForce(store, stored);
+      const settings = splitByOwner(stored);
       const applied = splitByOwner(
         readStoredObject(store, PLUGIN_APPLIED_DEFAULTS_KEY) ?? {},
       );

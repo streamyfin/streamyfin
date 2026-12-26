@@ -250,7 +250,7 @@ export default function SearchPage() {
 
         const response1 = await axios.get(url, {
           signal,
-          headers: getIntegrationHeaders("marlin"),
+          headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
         });
 
         const ids = response1.data.ids;

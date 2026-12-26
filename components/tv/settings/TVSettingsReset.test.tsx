@@ -22,6 +22,7 @@ import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import {
   getIntegrationHeaderConfig,
+  getIntegrationHeaders,
   updateIntegrationHeaderConfig,
 } from "@/utils/customHeaders";
 
@@ -85,6 +86,21 @@ jest.mock("expo-router", () => {
     },
   };
 });
+const mockProbe = jest.fn();
+jest.mock("@/utils/serverUrl/probes/reachability", () => ({
+  reachabilityProbe: async (
+    url: string,
+    _signal: AbortSignal,
+    headers: object,
+  ) => {
+    mockProbe(url, headers);
+    return { status: "ok" };
+  },
+}));
+// The screens are drawn without a provider: one store for them and the app.
+jest.mock("@/utils/store", () => ({
+  store: jest.requireActual("jotai").getDefaultStore(),
+}));
 const mockRequestTVFocus = jest.fn();
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
@@ -493,10 +509,14 @@ describe("the reset of every setting", () => {
   });
 
   it("keeps the private headers", async () => {
-    updateIntegrationHeaderConfig("marlin", {
-      source: "custom",
-      customHeaders: [{ key: "X-A", value: "b", enabled: true }],
-    });
+    updateIntegrationHeaderConfig(
+      "marlin",
+      {
+        source: "custom",
+        customHeaders: [{ key: "X-A", value: "b", enabled: true }],
+      },
+      undefined,
+    );
     const before = getIntegrationHeaderConfig("marlin");
     set({ skipIntro: "none" });
     await show("root");
@@ -506,6 +526,93 @@ describe("the reset of every setting", () => {
     expect(stored().skipIntro).toBe(defaultValues.skipIntro);
     expect(before.customHeaders).toHaveLength(1);
     expect(getIntegrationHeaderConfig("marlin")).toEqual(before);
+  });
+});
+
+describe("the question before the headers go to another address", () => {
+  const KEY = "streamyStatsServerUrl";
+  const HEADERS = { "X-Gate": "s3cret" };
+  const NEW = "https://stats.new.example";
+  const typeAddress = async (address: string) => {
+    await press(KEY);
+    const field = row(`${KEY}-field`)!;
+    await fireEvent.changeText(field, address);
+    await fireEvent(field, "endEditing");
+    // The row takes the focus as its field goes: only what comes after counts.
+    mockRequestTVFocus.mockClear();
+  };
+
+  beforeEach(() => {
+    set(MINE);
+    updateIntegrationHeaderConfig(
+      "streamystats",
+      {
+        source: "custom",
+        customHeaders: [{ key: "X-Gate", value: "s3cret", enabled: true }],
+      },
+      MINE.streamyStatsServerUrl,
+    );
+  });
+
+  it("is a page that names it, and sends them there at the yes", async () => {
+    await show("integrations");
+    await typeAddress(NEW);
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockProbe).not.toHaveBeenCalled();
+    expect(
+      question().getByText(
+        i18n.t("custom_headers.send_question", {
+          service: "Streamystats",
+          address: NEW,
+        }),
+      ),
+    ).toBeOnTheScreen();
+    expect(question().getByText("Settings › Integrations")).toBeOnTheScreen();
+
+    await press("confirm-accept");
+    await nextFrame();
+    expect(mockProbe).toHaveBeenCalledWith(NEW, HEADERS);
+    expect(stored()[KEY]).toBe(NEW);
+    expect(focusedLast()).toBe(`setting-${KEY}`);
+  });
+
+  it("sends nothing and keeps the old address on a no", async () => {
+    await show("integrations");
+    await typeAddress(NEW);
+    await press("confirm-cancel");
+    await nextFrame();
+
+    expect(mockProbe).not.toHaveBeenCalled();
+    expect(store.get(settingsAtom)).toMatchObject(MINE);
+    expect(focusedLast()).toBe(`setting-${KEY}`);
+  });
+
+  it("sends nothing on a yes given once another account is in", async () => {
+    const signedIn = store.get(userAtom);
+    await show("integrations");
+    await typeAddress(NEW);
+    await act(async () => store.set(userAtom, { Id: "user-2" } as never));
+    await press("confirm-accept");
+    expect(mockProbe).not.toHaveBeenCalled();
+    await act(async () => store.set(userAtom, signedIn));
+  });
+
+  it("is a row by the headers when the address came from elsewhere", async () => {
+    set({ ...MINE, [KEY]: NEW });
+    await show("integrations");
+    const send = "streamystats-send-headers";
+    expect(
+      within(screen.getByTestId(`setting-row-${send}`)).getByText(
+        i18n.t("custom_headers.send_to", { address: NEW }),
+      ),
+    ).toBeOnTheScreen();
+    expect(getIntegrationHeaders("streamystats", NEW)).toEqual({});
+
+    await press(send);
+    expect(getIntegrationHeaders("streamystats", NEW)).toEqual(HEADERS);
+    expect(row(send)).toBeNull();
+    expect(row("marlin-send-headers")).toBeNull();
   });
 });
 

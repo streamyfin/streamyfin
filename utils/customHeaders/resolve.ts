@@ -3,12 +3,16 @@ import {
   getPreviousServers,
   getServerCustomHeaders,
 } from "@/utils/secureCredentials";
+import { getServerUrlCandidates } from "@/utils/serverUrl/candidates";
 import { store } from "@/utils/store";
+import { isOriginAccepted } from "./acceptedOrigins";
 import {
   getIntegrationHeaderConfig,
   resolveIntegrationHeaders,
 } from "./integrations";
 import { normalizeCustomHeaders } from "./normalize";
+import { hasHeaders } from "./optionalHeaders";
+import { originOf } from "./origins";
 import { customHeadersVersionAtom } from "./secureValues";
 import type { IntegrationKey } from "./types";
 import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
@@ -21,6 +25,7 @@ import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
  */
 const serverHeaderCache = new Map<string, Record<string, string>>();
 const integrationHeaderCache = new Map<string, Record<string, string>>();
+const acceptedCache = new Map<string, boolean>();
 let cachedServerAddresses: string[] | null = null;
 let cachedVersion: number | null = null;
 
@@ -29,6 +34,7 @@ function withFreshCaches<T>(read: () => T): T {
   if (version !== cachedVersion) {
     serverHeaderCache.clear();
     integrationHeaderCache.clear();
+    acceptedCache.clear();
     cachedServerAddresses = null;
     cachedVersion = version;
   }
@@ -51,11 +57,14 @@ export function getJellyfinHeaders(
   });
 }
 
+const NO_HEADERS: Record<string, string> = {};
+
 /**
- * Effective headers for a self-hosted integration, resolving the "use the
- * Jellyfin headers" option against the currently connected server.
+ * The headers a self-hosted integration is set to send, wherever they may go,
+ * resolving the "use the Jellyfin headers" option against the currently
+ * connected server.
  */
-export function getIntegrationHeaders(
+function getConfiguredHeaders(
   integrationKey: IntegrationKey,
 ): Record<string, string> {
   return withFreshCaches(() => {
@@ -74,6 +83,53 @@ export function getIntegrationHeaders(
     integrationHeaderCache.set(cacheKey, headers);
     return headers;
   });
+}
+
+/**
+ * The headers an integration is sent at `url`: none at an origin the user has
+ * not agreed to send them to. They are secrets kept for the whole device,
+ * while the address changes with the account and with the plugin's settings.
+ */
+export function getIntegrationHeaders(
+  integrationKey: IntegrationKey,
+  url: string,
+): Record<string, string> {
+  const headers = getConfiguredHeaders(integrationKey);
+  if (!hasHeaders(headers)) return headers;
+
+  // Asked for every image Seerr serves, always with the same address.
+  const cacheKey = `${integrationKey}\u0000${url}`;
+  let accepted = acceptedCache.get(cacheKey);
+  if (accepted === undefined) {
+    accepted = isOriginAccepted(integrationKey, originOf(url));
+    acceptedCache.set(cacheKey, accepted);
+  }
+  return accepted ? headers : NO_HEADERS;
+}
+
+/** The origin of the address in force, when the headers do not go there. */
+export function heldBackOrigin(
+  integrationKey: IntegrationKey,
+  address: string | null | undefined,
+): string | null {
+  const origin = originOf(address);
+  const heldBack =
+    origin !== null &&
+    hasHeaders(getConfiguredHeaders(integrationKey)) &&
+    !isOriginAccepted(integrationKey, origin);
+  return heldBack ? origin : null;
+}
+
+/**
+ * The origin the headers would go to first if this address were tried, when
+ * the user has not agreed to it yet. Typed without a scheme, that is https:
+ * http is then tried without them.
+ */
+export function originToAskAbout(
+  integrationKey: IntegrationKey,
+  typed: string,
+): string | null {
+  return heldBackOrigin(integrationKey, getServerUrlCandidates(typed)[0]);
 }
 
 /**
@@ -148,7 +204,7 @@ export function getHeadersForUrl(
     seerrBaseUrl
       ? {
           baseUrl: seerrBaseUrl,
-          getHeaders: () => getIntegrationHeaders("seerr"),
+          getHeaders: () => getIntegrationHeaders("seerr", seerrBaseUrl),
         }
       : null,
   ]
