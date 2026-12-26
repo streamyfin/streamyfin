@@ -556,6 +556,18 @@ describe("main", () => {
     expect(callsWith("rerun")).toBe(2);
   });
 
+  it("does not ask again once the branch moved during the pause", async () => {
+    answerGh({ rerunErrors: [rerunBadGateway] });
+    jest
+      .mocked(delay)
+      .mockImplementationOnce(async () => answerGh({ branchHead: "def" }));
+
+    await start();
+
+    expect(delay).toHaveBeenCalledTimes(1);
+    expect(callsWith("rerun")).toBe(1);
+  });
+
   it("fails on a refused re-run without asking again", async () => {
     const stderr = "run 10 cannot be rerun; Resource not accessible\n";
     answerGh({ rerunErrors: [stderr] });

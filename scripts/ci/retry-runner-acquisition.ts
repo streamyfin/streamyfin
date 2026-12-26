@@ -262,6 +262,9 @@ const isReplaced = async (run: Run): Promise<boolean> => {
   }
 };
 
+const movedOn = (run: Run) =>
+  `${run.head_branch} is no longer at ${run.head_sha}`;
+
 const writeRetryOutput = (retry: boolean) => {
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `retry=${retry}\n`);
@@ -290,22 +293,26 @@ export const parseArgs = (args: string[]) => {
 export const supersededBy = (runAttempt: unknown, attempt: string) =>
   Number(runAttempt) > Number(attempt);
 
+/** Asks for the re-run. False when a push made it pointless between two tries. */
 const rerunFailedJobs = async (
   repository: string,
+  run: Run,
   runId: string,
   attempt: string,
-) => {
+): Promise<boolean> => {
   for (let tries = 1; ; tries++) {
     try {
       gh(["run", "rerun", runId, "--failed", "--repo", repository]);
-      return;
+      return true;
     } catch (error) {
       // GitHub can answer 502 after it started the re-run, so the request is
       // never sent again before the run is read again.
       await delay(API_PAUSE_MS);
-      const run: Run = await api(`repos/${repository}/actions/runs/${runId}`);
-      if (supersededBy(run.run_attempt, attempt)) return;
+      const now: Run = await api(`repos/${repository}/actions/runs/${runId}`);
+      if (supersededBy(now.run_attempt, attempt)) return true;
       if (!isTransient(error) || tries === API_TRIES) throw error;
+      // The branch can move during the pause too.
+      if (await isReplaced(run)) return false;
     }
   }
 };
@@ -356,18 +363,18 @@ export const main = async () => {
   );
   console.log(decision.reason);
   const replaced = decision.retry && (await isReplaced(run));
-  if (replaced) {
-    console.log(`${run.head_branch} is no longer at ${run.head_sha}`);
-  }
+  if (replaced) console.log(movedOn(run));
   if (check) {
     // A replaced run asks for no ping either: the run that replaced it reports.
     writeRetryOutput(decision.retry);
     return;
   }
   if (decision.retry && !replaced) {
-    await rerunFailedJobs(repository, runId, attempt);
+    const asked = await rerunFailedJobs(repository, run, runId, attempt);
     console.log(
-      `Re-ran failed jobs of run ${runId} as attempt ${Number(attempt) + 1}`,
+      asked
+        ? `Re-ran failed jobs of run ${runId} as attempt ${Number(attempt) + 1}`
+        : movedOn(run),
     );
   }
 };
