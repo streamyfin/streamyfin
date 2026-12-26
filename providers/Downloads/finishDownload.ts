@@ -1,3 +1,4 @@
+import { ensureCarriedOver } from "./database";
 import { deleteReplacedDownload } from "./fileOperations";
 import {
   finalizePendingDownload,
@@ -17,4 +18,6 @@ export function finishDownload(
 ): void {
   const replaced = finalizePendingDownload(record, videoFileSize, isTranscoded);
   for (const download of replaced) deleteReplacedDownload(download);
+  // Their room can be what an unfinished carry-over was waiting for.
+  if (replaced.length > 0) ensureCarriedOver();
 }
