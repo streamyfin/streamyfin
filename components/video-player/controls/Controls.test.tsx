@@ -315,6 +315,38 @@ describe("TV arrows with a sheet over the player", () => {
   );
 });
 
+test.each([
+  ["phone", Controls],
+  ["TV", TVControls],
+])(
+  "the technical info says what Auto asked for, on the %s",
+  async (_, Player) => {
+    await render(
+      <Player
+        item={episode("ep1")}
+        mediaSource={release("ep1-source")}
+        isPlaying={true}
+        isBuffering={false}
+        showControls={true}
+        setShowControls={() => {}}
+        togglePlay={() => {}}
+        play={() => {}}
+        pause={() => {}}
+        seek={() => {}}
+        progress={makeSharedValue(60_000) as unknown as SharedValue<number>}
+        isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+        cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+        showTechnicalInfo
+        getTechnicalInfo={async () => ({})}
+        autoQuality='Auto, up to 4 Mb/s'
+      />,
+      { wrapper: JotaiQueryWrapper },
+    );
+
+    expect(await screen.findByText("Auto, up to 4 Mb/s")).toBeTruthy();
+  },
+);
+
 test("TV can turn off subtitles before the track list is ready", async () => {
   const onSubtitleIndexChange = jest.fn();
   await render(

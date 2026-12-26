@@ -21,6 +21,8 @@ class StreamConfigRecord : Record {
     @Field var initialAudioMpvId: Int? = null
     @Field var playMethod: String? = null     // "DirectPlay" | "DirectStream" | "Transcode"
     @Field var transcodeReasons: List<String> = emptyList()
+    /** What Auto asked the server for, as the technical info says it; none for a picked quality. */
+    @Field var autoQuality: String? = null
     @Field var cacheConfig: CacheConfigRecord? = null
     @Field var videoWidth: Int? = null
     @Field var videoHeight: Int? = null

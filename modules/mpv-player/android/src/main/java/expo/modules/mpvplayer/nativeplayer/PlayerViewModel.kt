@@ -520,6 +520,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         metadata = config.metadata
         val previousUrl = sourceUrl
         sourceUrl = config.stream.url
+        autoQuality = config.stream.autoQuality
         chapters = config.chapters.sortedBy { it.startSec }
         segments = config.segments
         nextEpisode = config.nextEpisode
@@ -1067,6 +1068,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     /** What the technical info overlay shows: empty for an engine without a screen. */
     fun technicalInfo(): Map<String, Any> = technicalInfoOf(engine)
+
+    /** The panel's line on the quality, finished in JS: what Auto asked the server for this stream. */
+    var autoQuality by mutableStateOf<String?>(null)
+        private set
 
     /** The panel's lines when JS writes them (capabilities.technicalInfoFromJs): what the TV plays. */
     var technicalLines by mutableStateOf<List<Pair<String, String>>>(emptyList())
