@@ -84,8 +84,8 @@ export interface DownloadedSeries {
 }
 
 /**
- * The main structure for all downloaded content stored locally.
- * This object is what will be saved to your local storage.
+ * How the finished downloads were stored before `store/`, all in one JSON. It is only read now,
+ * to carry them over.
  */
 export interface DownloadsDatabase {
   /** A map of movie IDs to their downloaded movie data. */

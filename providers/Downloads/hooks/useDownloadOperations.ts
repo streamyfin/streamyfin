@@ -19,13 +19,17 @@ import { downloadAdditionalAssets } from "../additionalDownloads";
 import { cancelTransfer } from "../cancelledTransfers";
 import {
   clearAllDownloadedItems,
+  ensureCarriedOver,
   getAllDownloadedItems,
+  getDownloadedItemById,
+  getUnlistedCopies,
   removeDownloadedItem,
 } from "../database";
 import { withDownloadAuthorization } from "../downloadHeaders";
 import {
   calculateTotalDownloadedSize,
   deleteAllAssociatedFiles,
+  deleteFilesOfVersions,
   deletePendingDownloadFiles,
 } from "../fileOperations";
 import { buildDownloadActivityMetadata } from "../liveActivity";
@@ -36,7 +40,7 @@ import {
   savePendingDownload,
   updatePendingDownload,
 } from "../pendingDownloads";
-import type { JobStatus } from "../types";
+import type { DownloadedItem, JobStatus } from "../types";
 import { getDownloadToastId, mediaFileName, uriToFilePath } from "../utils";
 import { clearSpeedData } from "./useDownloadSpeedCalculator";
 
@@ -58,6 +62,22 @@ type StartInFlight = {
   videoFileName: string;
 };
 const startsInFlight = new Map<string, StartInFlight>();
+
+/** Deletes the files of downloads that left the list. Returns how many could not be deleted. */
+function deleteFilesOf(removed: DownloadedItem[]): number {
+  let failed = 0;
+  for (const download of removed) {
+    try {
+      deleteAllAssociatedFiles(download);
+    } catch (error) {
+      failed++;
+      console.error("Failed to delete files:", error);
+    }
+  }
+  // The room they leave can be what an unfinished carry-over was waiting for.
+  ensureCarriedOver();
+  return failed;
+}
 
 interface UseDownloadOperationsProps {
   processes: JobStatus[];
@@ -384,52 +404,60 @@ export function useDownloadOperations({
   );
 
   const deleteFile = useCallback(
-    async (id: string) => {
-      const itemToDelete = removeDownloadedItem(id);
-
-      if (itemToDelete) {
-        try {
-          deleteAllAssociatedFiles(itemToDelete);
+    async (id: string): Promise<boolean> => {
+      const removed = removeDownloadedItem(id);
+      let failed = 0;
+      if (removed.length > 0) {
+        failed = deleteFilesOf(removed);
+        // A version the storage refused to remove leaves the title in the list.
+        if (failed === 0 && !getDownloadedItemById(id)) {
           toast.success(
             t("home.downloads.toasts.file_deleted", {
-              item: itemToDelete.item.Name,
+              item: removed[0].item.Name,
             }),
           );
-          onDataChange?.();
-        } catch (error) {
-          console.error("Failed to delete files:", error);
         }
+        onDataChange?.();
       }
+      if (failed > 0 || getDownloadedItemById(id)) {
+        // The screens that call this do not show an error of their own. They drop the promise
+        // too, so the failure is returned: a rejection would go unhandled.
+        toast.error(t("home.settings.toasts.error_deleting_files"));
+        return false;
+      }
+      return true;
     },
     [t, onDataChange],
   );
 
   const deleteItems = useCallback(
-    async (ids: string[]) => {
+    async (ids: string[]): Promise<number> => {
+      let failed = 0;
       for (const id of ids) {
-        await deleteFile(id);
+        // One that stays must not keep the others from being deleted.
+        if (!(await deleteFile(id))) failed++;
       }
+      return failed;
     },
     [deleteFile],
   );
 
   const deleteAllFiles = useCallback(async () => {
-    const allItems = getAllDownloadedItems();
-
     // Out of the database first: downloads that share a file name would otherwise keep each
     // other's files alive.
-    clearAllDownloadedItems();
+    const removed = clearAllDownloadedItems();
 
-    for (const item of allItems) {
-      try {
-        deleteAllAssociatedFiles(item);
-      } catch (error) {
-        console.error("Failed to delete file:", error);
-      }
-    }
+    const failed = deleteFilesOf(removed);
 
-    toast.success(t("home.downloads.toasts.all_files_deleted"));
     onDataChange?.();
+    // A title the storage refused to remove is still in the list. The screen reports the error.
+    const left = getAllDownloadedItems().length;
+    if (left > 0 || failed > 0) {
+      throw new Error(
+        `${left} downloads and the files of ${failed} could not be deleted`,
+      );
+    }
+    toast.success(t("home.downloads.toasts.all_files_deleted"));
   }, [t, onDataChange]);
 
   const deleteFileByType = useCallback(
@@ -448,17 +476,38 @@ export function useDownloadOperations({
         `[DELETE] Deleting ${itemsToDelete.length} items of type: ${itemType}`,
       );
 
-      for (const item of itemsToDelete) {
+      // By title: taking one off the list takes all its versions, so their files go first.
+      // The copies are read now: the first title removed can finish the carry-over, which drops them.
+      const copies = getUnlistedCopies().filter(
+        ({ item }) => item.Type === itemType,
+      );
+      const titles = new Map<string, DownloadedItem[]>();
+      for (const download of [...itemsToDelete, ...copies]) {
+        const id = download.item.Id || "";
+        titles.set(id, [...(titles.get(id) ?? []), download]);
+      }
+
+      let failed = 0;
+      for (const [id, versions] of titles) {
         try {
-          deleteAllAssociatedFiles(item);
-          removeDownloadedItem(item.item.Id || "");
+          deleteFilesOfVersions(versions);
+          removeDownloadedItem(id);
+          if (getDownloadedItemById(id)) failed++;
         } catch (error) {
+          failed++;
           console.error(
-            `Failed to delete ${itemType} file ${item.item.Name}:`,
+            `Failed to delete ${itemType} file ${versions[0].item.Name}:`,
             error,
           );
         }
       }
+      // A title that fails is not taken off the list, which is what tries the carry-over again.
+      ensureCarriedOver();
+
+      onDataChange?.();
+      // What could not be deleted is still in the list. The screen reports the error.
+      if (failed > 0)
+        throw new Error(`${failed} downloads could not be deleted`);
 
       const itemLabel =
         itemType === "Movie"
@@ -474,8 +523,6 @@ export function useDownloadOperations({
           defaultValue: `${itemsToDelete.length} ${itemLabel} deleted`,
         }),
       );
-
-      onDataChange?.();
     },
     [t, onDataChange],
   );

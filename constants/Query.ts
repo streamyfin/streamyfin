@@ -5,3 +5,9 @@
  * utils/queryRetry.ts says which failures are not tried again at all.
  */
 export const MAX_QUERY_RETRIES = 3;
+
+/**
+ * How long a TV page left open waits before it asks again for a read that
+ * settled as an error and that one of its rows cannot open without.
+ */
+export const UNANSWERED_READ_RETRY_MS = 15_000;

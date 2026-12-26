@@ -19,10 +19,14 @@ export type ServerUrlResolverState =
  * `resolve(input)` cancels any in-flight resolution, drives the state machine
  * (idle → resolving → ok | error) and returns the raw result. Pass a stable
  * (module-level) probe; memoize `options` if you supply one.
+ *
+ * Leaving the screen cancels the resolution in flight, unless
+ * `finishAfterLeaving`: for a screen that saves what it resolves.
  */
 export function useServerUrlResolver(
   probe: ServerProbe,
   options?: ResolveOptions,
+  finishAfterLeaving = false,
 ) {
   const [state, setState] = useState<ServerUrlResolverState>({
     status: "idle",
@@ -64,7 +68,10 @@ export function useServerUrlResolver(
     setState({ status: "idle" });
   }, []);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    if (finishAfterLeaving) return;
+    return () => abortRef.current?.abort();
+  }, [finishAfterLeaving]);
 
   return { ...state, resolve, reset };
 }

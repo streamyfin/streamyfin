@@ -912,7 +912,7 @@ describe("perf-comment.yml contract", () => {
       source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
     ).toBeLessThan(source.indexOf("- name: 💬 Comment on the PR"));
     expect(workflow).toContain(
-      "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
+      "uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe",
     );
     expect(workflow).toMatch(
       /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,
@@ -962,6 +962,33 @@ describe("every workflow", () => {
         /\bpull_request_target\b/.test(withoutComments(readWorkflow(name))),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("retry-runner-acquisition.yml", () => {
+  const namesIn = (list: string | undefined): string[] =>
+    JSON.parse(list ?? "[]");
+  const followed = namesIn(
+    withoutComments(readWorkflow("retry-runner-acquisition.yml")).match(
+      /^ {4}workflows: (\[.+\])$/m,
+    )?.[1],
+  );
+
+  // A name no workflow answers to never fires: no error, no run.
+  test("follows workflows that exist", () => {
+    const names = workflowFiles.map(
+      (file) => readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1],
+    );
+    expect(followed).not.toEqual([]);
+    expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // A workflow missing there pings Discord for a run that is being retried.
+  test("follows the workflows notification.yml holds its ping for", () => {
+    const held = readWorkflow("notification.yml").match(
+      /RETRIED_WORKFLOW: \$\{\{ contains\(fromJSON\('(\[.+\])'\)/,
+    )?.[1];
+    expect(namesIn(held)).toEqual(followed);
   });
 });
 

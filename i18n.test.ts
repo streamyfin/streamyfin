@@ -38,11 +38,13 @@ describe("i18n", () => {
   // Norwegian file, and devices report the "zh" macrolanguage.
   const ALIASES: [string, string][] = [
     ["ar", "ar-SA"],
+    ["eo", "eo-UY"],
     ["nb", "no-NO"],
     ["no", "no-NO"],
-    ["nn", "nn"],
+    ["nn", "nn-NO"],
     ["pt", "pt-PT"],
     ["pt-BR", "pt-BR"],
+    ["sq", "sq-AL"],
     ["th", "th-TH"],
     ["tlh", "tlh-AA"],
     ["zh", "zh-CN"],
@@ -148,13 +150,21 @@ describe("i18n", () => {
     expect(i18n.t(key)).toBe(value);
   });
 
+  // A made up catalogue: a real one stops lacking keys once it is translated.
   it("falls back to English for a key a catalogue lacks", async () => {
-    const eo = new Map(flatten(readCatalogue("eo.json")));
-    const key = [...english.keys()].find((k) => !eo.has(k));
-    if (!key) throw new Error("eo.json has every key");
+    const [key, value] = [...english.entries()][0];
+    jest.doMock("./translations/de-DE.json", () => ({ only_here: "Nur hier" }));
+    let fresh: typeof i18n = i18n;
+    try {
+      jest.isolateModules(() => {
+        fresh = require("./i18n").default;
+      });
+      await fresh.changeLanguage("de");
+    } finally {
+      jest.dontMock("./translations/de-DE.json");
+    }
 
-    await i18n.changeLanguage("eo");
-
-    expect(i18n.t(key)).toBe(english.get(key));
+    expect(fresh.t("only_here")).toBe("Nur hier");
+    expect(fresh.t(key)).toBe(value);
   });
 });

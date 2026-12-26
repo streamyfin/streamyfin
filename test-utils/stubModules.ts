@@ -1,4 +1,4 @@
-// `unitSetup.ts` wires `deviceModule`, `wifiSsidModule` and
+// `unitSetup.ts` wires `deviceModule`, `wifiSsidModule`, `systemLogModule` and
 // `jellyfinProbeModule` for every unit spec, because they stand for native
 // code or the network. The rest stand for the app's own code, so a spec that
 // needs one mocks it itself.
@@ -34,6 +34,9 @@ export const wifiSsidModule = {
   getSSID: jest.fn(async () => ({ ssid: null, connectedToWifi: false })),
   openLocationSettings: () => {},
 };
+
+/** `@/modules/system-log`: `write` records the lines the app log sent to it. */
+export const systemLogModule = { write: jest.fn() };
 
 /** `@/providers/InactivityProvider` without the idle timer. */
 export const inactivityModule = {
