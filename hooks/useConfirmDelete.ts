@@ -10,6 +10,11 @@ interface ConfirmDeleteOptions {
   message?: string;
   /** Label for the destructive button. Defaults to `common.delete`. */
   confirmLabel?: string;
+  /**
+   * For a message of several sentences: asks in the system's dialog, which
+   * scrolls. The Android sheet does not, and loses the top of a long one.
+   */
+  longMessage?: boolean;
   onConfirm: () => void;
 }
 
@@ -18,19 +23,26 @@ interface ConfirmDeleteOptions {
  * every delete in the app gets the same buttons in the same order.
  *
  * Mobile gets a native action sheet, TV an Alert - action sheets can't be
- * navigated with a remote. Feedback on the result (haptics, toasts) is left
- * to the caller, which is the only one that knows whether the delete worked.
+ * navigated with a remote. A long message gets the Alert everywhere. Feedback
+ * on the result (haptics, toasts) is left to the caller, which is the only one
+ * that knows whether the delete worked.
  */
 export const useConfirmDelete = () => {
   const { t } = useTranslation();
   const { showActionSheetWithOptions } = useActionSheet();
 
   return useCallback(
-    ({ title, message, confirmLabel, onConfirm }: ConfirmDeleteOptions) => {
+    ({
+      title,
+      message,
+      confirmLabel,
+      longMessage,
+      onConfirm,
+    }: ConfirmDeleteOptions) => {
       const confirmText = confirmLabel ?? t("common.delete");
       const cancelText = t("common.cancel");
 
-      if (Platform.isTV) {
+      if (Platform.isTV || longMessage) {
         Alert.alert(title ?? confirmText, message, [
           { text: cancelText, style: "cancel" },
           { text: confirmText, style: "destructive", onPress: onConfirm },
