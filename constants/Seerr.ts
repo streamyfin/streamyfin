@@ -136,7 +136,10 @@ export const SEERR_TV_BIOGRAPHY_LINES = 4;
 export const SEERR_TV_BADGE_SIZE = 36;
 export const SEERR_TV_BADGE_INSET = 10;
 
-/** A season row the quota leaves no room for, greyed as on Seerr's site. */
+/**
+ * A Seerr control that takes no press for now, greyed as on Seerr's site: a
+ * season row the quota leaves no room for, a TV button while its page reloads.
+ */
 export const SEERR_BLOCKED_OPACITY = 0.45;
 
 /** The alpha a season's status colour takes behind its icon, about 18%. */
