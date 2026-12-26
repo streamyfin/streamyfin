@@ -924,9 +924,15 @@ describe("perf-comment.yml contract", () => {
 
 describe("linting.yml", () => {
   // CONTRIBUTING.md asks for `bun run test` before a pull request, and CI runs
-  // the same commands as one job each. Both lists are kept by hand: CI gained
-  // the bench's own tests and the local gate did not.
-  const ciCommands = listUnder(readWorkflow("linting.yml"), "command");
+  // the same commands: one job each for those develop requires by name, one job
+  // for the rest. Both lists are kept by hand: CI gained the bench's own tests
+  // and the local gate did not.
+  const linting = withoutComments(readWorkflow("linting.yml"));
+  const matrixCommands = listUnder(linting, "command");
+  const sharedJobCommands = [
+    ...linting.matchAll(/^ +run: bun run ([\w:-]+)$/gm),
+  ].map((match) => match[1]);
+  const ciCommands = [...matrixCommands, ...sharedJobCommands];
   const localGate: string[] = JSON.parse(
     readFileSync(join(root, "package.json"), "utf8"),
   )
@@ -944,8 +950,35 @@ describe("linting.yml", () => {
         (command) => !CI_ONLY.includes(command) && !localGate.includes(command),
       ),
     ).toEqual([]);
+    expect(
+      localGate.filter((command) => !ciCommands.includes(command)),
+    ).toEqual([]);
+  });
+
+  // develop requires "🔍 Lint & Test (<command>)" by name: a command that leaves
+  // the matrix would block every pull request on a check that never comes.
+  test("keeps a job for each command develop requires", () => {
+    expect(linting).toMatch(
+      /name: "🔍 Lint & Test \(\$\{\{ matrix\.command \}\}\)"/,
+    );
+    expect([...matrixCommands].sort()).toEqual([
+      "check",
+      "format",
+      "lint",
+      "typecheck",
+    ]);
   });
 });
+
+// The merge queue ran these on the very commit it pushes to develop.
+test.each(["linting.yml", "check-lockfile.yml"])(
+  "%s does not run again on develop",
+  (name) => {
+    const workflow = withoutComments(readWorkflow(name));
+    expect(workflow).toMatch(/^ {2}merge_group:/m);
+    expect(workflow).not.toMatch(/^ {2}push:/m);
+  },
+);
 
 const workflowFiles = readdirSync(join(root, ".github/workflows")).filter(
   (name) => /\.ya?ml$/.test(name),
