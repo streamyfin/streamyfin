@@ -550,7 +550,8 @@
           "toasts": {
             "refreshed": "Settings refreshed from server",
             "refresh_failed": "Couldn't refresh settings from server",
-            "disabled": "Streamystats disabled"
+            "disabled": "Streamystats disabled",
+            "still_on": "Streamystats is still on, because your server provides its address. The Streamystats settings you can change were reset."
           },
           "refresh_from_server": "Refresh settings from server"
         },

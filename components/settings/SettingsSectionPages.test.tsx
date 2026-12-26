@@ -10,6 +10,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -137,6 +138,9 @@ const personalization =
 const connections =
   require("./ConnectionPages") as typeof import("./ConnectionPages");
 const advanced = require("./AdvancedPages") as typeof import("./AdvancedPages");
+
+const { useDisableStreamystats } =
+  require("@/hooks/useIntegrationSettings") as typeof import("@/hooks/useIntegrationSettings");
 
 const { default: IntegrationsRoute } =
   require("@/app/(auth)/(tabs)/(more)/settings/integrations/index") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/index");
@@ -1193,6 +1197,43 @@ describe("the integrations page", () => {
       streamyStatsPromotedWatchlists: false,
       hideWatchlistsTab: false,
     });
+  });
+
+  it.each<[string, Record<string, unknown>, "disabled" | "still_on"]>([
+    ["off, with nothing from the server", {}, "disabled"],
+    [
+      "off, with a search engine locked on it and no address left",
+      { searchEngine: { locked: true, value: "Streamystats" } },
+      "disabled",
+    ],
+    [
+      "on, with the address the server gives without a lock",
+      { streamyStatsServerUrl: { locked: false, value: STATS } },
+      "still_on",
+    ],
+    [
+      "on, with an address locked once the button is on screen",
+      { streamyStatsServerUrl: { locked: true, value: STATS } },
+      "still_on",
+    ],
+  ])("says Streamystats is %s", async (_what, plugin, said) => {
+    storeSettings({
+      streamyStatsServerUrl: "https://mine.example.com",
+      searchEngine: "Streamystats",
+    });
+    const { result } = await renderHook(() => useDisableStreamystats());
+    // The press of an earlier render: a lock can land meanwhile.
+    const { disable } = result.current;
+    await act(async () => store.set(pluginSettingsAtom, plugin as never));
+
+    await act(async () => disable());
+
+    const texts = en.home.settings.plugins.streamystats.toasts;
+    const shown = [
+      ...jest.mocked(toast.success).mock.calls,
+      ...jest.mocked(toast.info).mock.calls,
+    ].map(([text]) => text);
+    expect(shown).toEqual([texts[said]]);
   });
 
   it.each<[string, boolean]>([

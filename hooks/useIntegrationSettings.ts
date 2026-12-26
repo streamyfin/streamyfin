@@ -169,9 +169,14 @@ export const useAskIntegrationsAgain = () => {
   ]);
 };
 
-/** Back to no Streamystats: Jellyfin answers the searches, its home rows and the watchlists tab go back. */
+/**
+ * Back to no Streamystats: Jellyfin answers the searches, its home rows and the
+ * watchlists tab go back. An address the server gives, locked or not, keeps it
+ * on, and the message says so.
+ */
 export const useDisableStreamystats = () => {
   const { t } = useTranslation();
+  const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
   return {
     locked: pluginSettings?.streamyStatsServerUrl?.locked === true,
@@ -185,7 +190,12 @@ export const useDisableStreamystats = () => {
         streamyStatsPromotedWatchlists: false,
         hideWatchlistsTab: false,
       });
-      toast.success(t("home.settings.plugins.streamystats.toasts.disabled"));
+      // Read after the write, which a lock refuses and the server's address fills.
+      if (store.get(effectiveSettingsAtom).streamyStatsServerUrl) {
+        toast.info(t("home.settings.plugins.streamystats.toasts.still_on"));
+      } else {
+        toast.success(t("home.settings.plugins.streamystats.toasts.disabled"));
+      }
     },
   };
 };
