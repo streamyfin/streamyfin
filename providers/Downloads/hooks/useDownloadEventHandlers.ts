@@ -250,6 +250,11 @@ export function useDownloadEventHandlers({
           await failDownload(record, recordFailureReason(record));
           return;
         }
+        // Its file ended short, but the user has paused it: it starts over once resumed.
+        if (record.state !== "done") {
+          setProcesses(listJobs);
+          return;
+        }
 
         console.log(`[COMPLETE] Video download complete: ${media.item.Name}`);
         const finishedCard = findCard(itemId);
@@ -270,6 +275,7 @@ export function useDownloadEventHandlers({
     findCard,
     removeCardLater,
     failDownload,
+    setProcesses,
     onSuccess,
     onDataChange,
     t,

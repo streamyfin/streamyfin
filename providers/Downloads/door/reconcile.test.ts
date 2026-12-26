@@ -370,6 +370,18 @@ describe("a title native does not have", () => {
     expect(new File(VIDEO).exists).toBe(false);
   });
 
+  test("stays paused, and is not told as failed, when it is cut short during a pause", async () => {
+    given("paused", { source: { ...original, Size: 100_000_000 } });
+    putTransfer(ID, { ...transfer(), hasContentLength: false });
+    arrived();
+
+    const settled = await reconcile(context);
+
+    expect(getRecord(ID)?.state).toBe("paused");
+    expect(settled).toEqual({ finished: [], failed: [] });
+    expect(new File(VIDEO).exists).toBe(false);
+  });
+
   test("keeps its video, and is not asked for again, when the end cannot be saved", async () => {
     given("running");
     arrived();

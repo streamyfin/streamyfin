@@ -88,7 +88,7 @@ import {
 import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
 import * as nativeEvents from "../door/nativeEvents";
 import { getTransfer } from "../door/transferStore";
-import { resetStoreCache } from "../store/store";
+import { listRecords, putRecord, resetStoreCache } from "../store/store";
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
@@ -1015,6 +1015,26 @@ describe("a completed download that is not all there", () => {
       expect(mockToastDismiss).toHaveBeenCalledWith(
         getDownloadToastId("item-1"),
       );
+    });
+
+    // It has no video any more, and starts over once resumed.
+    it("says nothing when the user paused it as its last bytes came in", async () => {
+      mockSendDownloadNotification.mockClear();
+      putOnItsWay({ ...record, mediaSource: { Size: 100_000_000 } });
+      const [paused] = listRecords();
+      putRecord({ ...paused!, state: "paused" });
+      fakeFiles.add(VIDEO);
+      jest.useFakeTimers();
+      const removeProcess = jest.fn();
+
+      await (await listenerFor("complete", removeProcess))(completed);
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+
+      expect(listRecords().map(({ state }) => state)).toEqual(["paused"]);
+      expect(fakeFiles.remaining()).toEqual([]);
+      expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+      expect(removeProcess).not.toHaveBeenCalled();
     });
 
     // The source was replaced by a small file since the last library scan: the HTTP stack
