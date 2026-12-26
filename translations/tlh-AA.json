@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "men",
       "disabled_by_admin": "pIn chu'Ha'moHpu'",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Dochvam choHlu'meH «lutHom veb SIbI' yIchu'» yIchu'.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Dochvam choHlu'meH «nom choHmeH yI'uch» yIchu'.",
         "subtitles_on_mute_off": "Dochvam choHlu'meH «wab Hutlhchugh De' chu' yIchu'» yIchu'.",
         "subtitle_background_off": "Dochvam choHlu'meH «De' chu' 'em» yIchu'.",
         "lookahead_off": "Dochvam choHlu'meH «nIteb polmeH yIchu'» yIchu'.",
         "no_streamystats_url": "Dochvam choHlu'meH Streamystats Ho'Do' veS URL yIghItlh.",
         "hero_carousel_off": "Dochvam choHlu'meH «nIH HaSta jIr» yIchu'.",
-        "needs_tvos_26": "tvOS 26 poQ. Dalo'meH Apple TVlIj yIchu'moH."
+        "needs_tvos_26": "tvOS 26 poQ. Dalo'meH Apple TVlIj yIchu'moH.",
+        "needs_native_player": "mung chu'wI' neH lo'laH."
+      },
+      "tv": {
+        "all_languages": "Hoch Holmey",
+        "hint_choose": "DawIvmeH yI'uy.",
+        "hint_keyboard": "ngutlh SeHlaw DapoSmoHmeH yI'uy.",
+        "hint_number": "mI' choH poS nIH je. tetlh DaleghmeH yI'uy.",
+        "hint_turn_off": "DaQIjmeH yI'uy.",
+        "hint_turn_on": "Dachu'meH yI'uy.",
+        "phone_keyboard_android": "ngutlh SeHlaw mojlaH ghogh HablIlIjDaq Google TV ghun.",
+        "phone_keyboard_apple": "ngutlh SeHlaw mojlaH iPhone'e' Sumbogh Apple TVlIj.",
+        "waiting": "jangmeH ServerlIj loSlI'."
       },
       "units": {
         "seconds": "{{value}} lup",
@@ -169,10 +183,8 @@
         "title": "lo'wI' yIchoH",
         "account": "laH",
         "switch_user": "ServervamDaq lo'wI' yIchoH",
+        "no_other_account": "ServervamvaD TVvamDaq latlh laH pollu'be'.",
         "current": "DaH"
-      },
-      "categories": {
-        "title": "Segh"
       },
       "remote_quality": {
         "title": "latlh De'wI' luj",
@@ -258,6 +270,10 @@
         "user": "tlhIngan",
         "server": "Ho'Do' veS",
         "token": "per De'",
+        "token_hidden": "So'lu'",
+        "copy_token": "per De' yIvelqa'moH",
+        "token_copied": "per De' velqa'moHlu'ta'",
+        "token_copy_failed": "per De' velqa'moHlaHbe'lu'",
         "app_version": "ghun wej"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "cha' wIv MPV jonta' rap lu'lo'; SeHwI' neH choH. mung chu'wI' iOS SeHwI' lo' 'ej SIbI' poSmoH. Qagh qaSchugh yIchegh.",
         "exoplayer_note": "ASS/SSA De' chu' nab 'ej De' chu' Daq ExoPlayer QapmoHbe'. DaneHchugh MPV yIlo'.",
         "mpv_note": "TVDaq HDR De' ngeHbe' MPV; vaj HDR10 SDR moj. HDR DaneHchugh ExoPlayer yIlo'.",
+        "native_apple_tv": "mung chu'wI'",
         "native_tv": "mung chu'wI' (nID)",
         "native_tv_note": "Apple TV mung chu'wI' chu' yIlo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh.",
         "native_android_tv_note": "Android TV mung chu'wI' chu' yIlo'; DungDaq DawIvpu'bogh jonta' (MPV ghap ExoPlayer ghap) lo'. Qagh qaSchugh yIchu'Ha' 'ej wa'Hu' chu'wI' yIchegh.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "QavwI' 'ej Qap",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "SaS mup loSmeH",
         "horizontal_swipe_skip_description": "So'lu'DI' SeHwI', juSmeH poS nIH ghap yISIq",
         "left_side_brightness": "poS wov SeH",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "motlh QoQ ret yIchu'",
         "set_audio_track": "namen Doch QoQ ret yISeH",
         "audio_language": "QoQ Hol",
-        "none": "pagh",
         "original_language": "mung Hol",
-        "language": "Hol",
         "transcode_mode": {
           "title": "QoQ choH",
           "description": "chuS QoQ (7.1, TrueHD, DTS-HD) SeH",
@@ -387,8 +404,6 @@
           "magenta": "nguv",
           "red": "Doq"
         },
-        "none": "pagh",
-        "language": "Hol",
         "modes": {
           "Default": "wa'",
           "Smart": "SonchIy",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "patlh",
         "video_orientation": "mu'tlhegh pegh",
-        "orientation": "pegh",
         "orientations": {
           "DEFAULT": "wa'",
           "ALL": "Hoch",
@@ -445,8 +458,6 @@
           "long": "tIq",
           "veryLong": "tIq law'"
         },
-        "segment_skip_settings": "'ay' juSmeH men",
-        "segment_skip_settings_description": "tagh, rIn De', latlh 'ay'mey je juSmeH mIw yIcher",
         "skip_intro": "tagh yIjuS",
         "skip_intro_description": "tagh 'ay' tu'lu'DI' vangmeH mIw",
         "skip_outro": "rIn De' yIjuS",
@@ -583,7 +594,6 @@
         "click_for_more_info": "latlh De' yIchIch",
         "level": "quv",
         "no_logs_available": "De' qon pagh",
-        "delete_all_logs": "Hoch De' qon yIQaw'",
         "copy": "vel",
         "copied": "velta'"
       },
@@ -702,6 +712,50 @@
           "help": "QIn Segh Hoch, Android menDaq"
         },
         "account_footer": "De'wI' Hoch laHlIj tlha' wIvmeyvam."
+      },
+      "search": {
+        "clear": "nejghach yIteq",
+        "open_page": "{{page}} yIpoSmoH",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} De' tu'lu'",
+        "results_one": "{{count}} De' tu'lu'",
+        "results_other": "{{count}} De' tu'lu'",
+        "words": {
+          "auto_play": "autoplay, binge, SIbI' chu'",
+          "orientation": "jIr, DIng, rotate, landscape, portrait",
+          "hold_to_speed": "'uy, nom, fast forward",
+          "haptics": "Qom, vibration, vibrate",
+          "safe_area": "notch, cutout, QIH",
+          "bitrate": "bitrate, bandwidth, resolution, Do",
+          "remote_quality": "Chromecast, cast, Hop",
+          "language": "mugh, mughghach, translation",
+          "seerr": "Jellyseerr, Overseerr, tlhob, requests",
+          "crash_reports": "pegh, privacy, telemetry, analytics",
+          "log_out": "mej, sign out, disconnect",
+          "local_network": "wifi, juH, SSID",
+          "pair_tv": "HaSta, 'el, rar, television"
+        }
+      },
+      "reset": {
+        "page": "navvam men yIchu'qa'",
+        "page_confirm_title": "navvam chu'qa'lu''a'?",
+        "erases_seerr_address": "Seerr SoQlIj Qaw'lu'.",
+        "erases_seerr_key": "Seerr API ngoqlIj Qaw'lu'.",
+        "erases_streamystats_address": "Streamystats SoQlIj Qaw'lu'.",
+        "erases_marlin_address": "Marlin SoQlIj Qaw'lu'.",
+        "erases_opensubtitles_key": "OpenSubtitles API ngoqlIj Qaw'lu'.",
+        "seerr_sign_in_again": "chaq Seerr Da'elqa'nIS.",
+        "all": "Hoch men yIchu'qa'",
+        "all_description": "choHbe' men SeHbogh loHwI'lI'.",
+        "all_confirm_title": "Hoch men chu'qa'lu''a'?",
+        "all_confirm_changes": "ServerlIj motlh patlh lo'qa' Hoch men. pagh nobchugh Server, ghun motlh patlh lo'qa'.",
+        "all_confirm_integrations": "Seerr, Streamystats, Marlin, OpenSubtitles je SoQmey ngoqmey je nobbe'chugh Server, Qaw'lu'. chaq Seerr Da'elqa'nIS.",
+        "all_confirm_integrations_tv": "Seerr, Streamystats, Marlin, OpenSubtitles je SoQmey ngoqmey je nobbe'chugh Server, Qaw'lu'. wej TV menDaq Seerr Da'ellaH.",
+        "all_confirm_kept": "choHbe' men SeHbogh loHwI'lI', Qagh De', laHmey, Servermey, nach De' chenmoHlu'bogh, rarwI' juH, Qaw' Doch je.",
+        "all_done": "men chu'qa'lu'ta'",
+        "nothing_changed": "navvamDaq pagh choHlu'pu'.",
+        "profile_left": "Jellyfin profile wab men, mu'tlhegh men je chu'qa'lu'be', jangbe'mo' Server pagh lajQo'mo'. tugh yInIDqa'.",
+        "changed": "motlh patlh rurbe'"
       },
       "sections": {
         "video_audio": "HaSta wab je",
@@ -1155,7 +1209,45 @@
       "download_movie": "DIS yIQaw'",
       "download_x_item": "{{item_count}} Doch yIQaw'",
       "download_unwatched_only": "bejbe'lu'bogh neH",
-      "download_button": "yIQaw'"
+      "download_button": "yIQaw'",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "bejlu'ta' 'e' yI'ang",
     "mark_unplayed": "bejbe'lu' 'e' yI'ang",
@@ -1659,7 +1751,6 @@
     "open_settings": "men yIpoSmoH"
   },
   "pairing": {
-    "pair_with_phone": "De'wI' yIrar",
     "pair_with_phone_title": "TVDaq yI'el",
     "scan_quick_connect": "Streamyfin ghun pagh ghoghHablI' mInDu' lo'taHvIS QR ngoq yIlaD.",
     "code_expired": "ngoqvam poH Dor.",

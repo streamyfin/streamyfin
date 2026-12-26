@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Cài đặt",
       "disabled_by_admin": "Đã bị quản trị viên tắt",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Bật tùy chọn “Tự động phát tập kế tiếp” để thay đổi cài đặt này.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Bật tùy chọn “Giữ để đổi tốc độ” để thay đổi cài đặt này.",
         "subtitles_on_mute_off": "Bật tùy chọn “Bật phụ đề khi tắt tiếng” để thay đổi cài đặt này.",
         "subtitle_background_off": "Bật tùy chọn “Nền phụ đề” để thay đổi cài đặt này.",
         "lookahead_off": "Bật tùy chọn “Bật lưu đệm trước” để thay đổi cài đặt này.",
         "no_streamystats_url": "Nhập URL máy chủ Streamystats của bạn để thay đổi cài đặt này.",
         "hero_carousel_off": "Bật tùy chọn “Băng chuyền nổi bật” để thay đổi cài đặt này.",
-        "needs_tvos_26": "Yêu cầu tvOS 26. Hãy cập nhật Apple TV để sử dụng."
+        "needs_tvos_26": "Yêu cầu tvOS 26. Hãy cập nhật Apple TV để sử dụng.",
+        "needs_native_player": "Chỉ hoạt động với trình phát gốc."
+      },
+      "tv": {
+        "all_languages": "Tất cả ngôn ngữ",
+        "hint_choose": "Nhấn để chọn.",
+        "hint_keyboard": "Nhấn để mở bàn phím.",
+        "hint_number": "Trái và phải để đổi giá trị. Nhấn để xem danh sách.",
+        "hint_turn_off": "Nhấn để tắt.",
+        "hint_turn_on": "Nhấn để bật.",
+        "phone_keyboard_android": "Có thể dùng ứng dụng Google TV trên điện thoại của bạn làm bàn phím.",
+        "phone_keyboard_apple": "Có thể dùng iPhone ở gần Apple TV của bạn làm bàn phím.",
+        "waiting": "Đang chờ máy chủ của bạn trả lời."
       },
       "units": {
         "seconds": "{{value}} giây",
@@ -169,10 +183,8 @@
         "title": "Đổi người dùng",
         "account": "Tài khoản",
         "switch_user": "Đổi người dùng trên máy chủ này",
+        "no_other_account": "Không có tài khoản nào khác được lưu trên TV này cho máy chủ này.",
         "current": "hiện tại"
-      },
-      "categories": {
-        "title": "Danh mục"
       },
       "remote_quality": {
         "title": "Chất lượng phát từ xa",
@@ -258,6 +270,10 @@
         "user": "Người dùng",
         "server": "Máy chủ",
         "token": "Mã thông báo",
+        "token_hidden": "Đã ẩn",
+        "copy_token": "Sao chép mã thông báo",
+        "token_copied": "Đã sao chép mã thông báo",
+        "token_copy_failed": "Không thể sao chép mã thông báo",
         "app_version": "Phiên bản ứng dụng"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Cả hai tùy chọn đều dùng cùng một engine MPV, chỉ thay đổi các điều khiển của trình phát. Trình phát gốc dùng điều khiển hệ thống của iOS và mở ngay lập tức. Hãy chuyển lại nếu bạn gặp sự cố phát lại.",
         "exoplayer_note": "ExoPlayer không hỗ trợ định dạng phụ đề ASS/SSA nâng cao hoặc căn chỉnh phụ đề theo chiều ngang. Hãy chuyển sang MPV nếu bạn cần các tính năng đó.",
         "mpv_note": "MPV trên TV hiện chưa truyền dữ liệu HDR đến màn hình, do đó nội dung HDR10/HDR10+ sẽ được chuyển đổi xuống SDR. Hãy chuyển sang ExoPlayer để có hình ảnh HDR.",
+        "native_apple_tv": "Trình phát gốc",
         "native_tv": "Trình phát gốc (thử nghiệm)",
         "native_tv_note": "Dùng trình phát Apple TV hoàn toàn gốc mới. Tắt đi để quay lại trình phát trước nếu bạn gặp sự cố phát lại.",
         "native_android_tv_note": "Dùng trình phát Android TV hoàn toàn gốc mới với cùng engine MPV hoặc ExoPlayer bạn đã chọn ở trên. Tắt đi để quay lại trình phát trước nếu bạn gặp sự cố phát lại.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Điều khiển bằng cử chỉ",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Vuốt ngang để tua",
         "horizontal_swipe_skip_description": "Vuốt trái/phải khi các điều khiển đang ẩn để tua",
         "left_side_brightness": "Điều chỉnh độ sáng bên trái",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Phát track âm thanh mặc định",
         "set_audio_track": "Chọn track âm thanh từ mục trước",
         "audio_language": "Ngôn ngữ âm thanh",
-        "none": "Không có",
         "original_language": "Ngôn ngữ gốc",
-        "language": "Ngôn ngữ",
         "transcode_mode": {
           "title": "Chuyển mã âm thanh",
           "description": "Kiểm soát cách xử lý âm thanh vòm (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Hồng sẫm",
           "red": "Đỏ"
         },
-        "none": "Không có",
-        "language": "Ngôn ngữ",
         "modes": {
           "Default": "Mặc định",
           "Smart": "Thông minh",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Khác",
         "video_orientation": "Hướng video",
-        "orientation": "Hướng",
         "orientations": {
           "DEFAULT": "Theo hướng thiết bị",
           "ALL": "Tất cả",
@@ -445,8 +458,6 @@
           "long": "Dài",
           "veryLong": "Rất dài"
         },
-        "segment_skip_settings": "Cài đặt bỏ qua đoạn",
-        "segment_skip_settings_description": "Thiết lập cách bỏ qua phần mở đầu, phần cuối và các đoạn khác",
         "skip_intro": "Bỏ qua phần mở đầu",
         "skip_intro_description": "Hành động khi phát hiện phần mở đầu",
         "skip_outro": "Bỏ qua phần cuối",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Nhấn để xem thêm thông tin",
         "level": "Mức độ",
         "no_logs_available": "Không có nhật ký",
-        "delete_all_logs": "Xóa tất cả nhật ký",
         "copy": "Sao chép",
         "copied": "Đã sao chép vào khay nhớ tạm"
       },
@@ -702,6 +712,50 @@
           "help": "Cho từng loại thông báo, trong cài đặt Android"
         },
         "account_footer": "Các lựa chọn này áp dụng cho tài khoản của bạn trên mọi thiết bị."
+      },
+      "search": {
+        "clear": "Xóa tìm kiếm",
+        "open_page": "Mở {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} kết quả",
+        "results_one": "{{count}} kết quả",
+        "results_other": "{{count}} kết quả",
+        "words": {
+          "auto_play": "autoplay, tự động phát, xem liên tục, cày phim",
+          "orientation": "xoay, xoay màn hình, ngang, dọc",
+          "hold_to_speed": "nhấn giữ, tua nhanh, tăng tốc",
+          "haptics": "rung, độ rung",
+          "safe_area": "tai thỏ, notch, phần khuyết, đục lỗ",
+          "bitrate": "bitrate, tốc độ bit, băng thông, độ phân giải",
+          "remote_quality": "Chromecast, cast, truyền",
+          "language": "bản dịch, dịch, khu vực",
+          "seerr": "Jellyseerr, Overseerr, yêu cầu",
+          "crash_reports": "đo từ xa, quyền riêng tư, riêng tư, phân tích, thống kê",
+          "log_out": "thoát, ngắt kết nối",
+          "local_network": "wifi, mạng gia đình, mạng nhà, SSID",
+          "pair_tv": "tivi, truyền hình, đăng nhập, kết nối"
+        }
+      },
+      "reset": {
+        "page": "Đặt lại cài đặt trên trang này",
+        "page_confirm_title": "Đặt lại trang này?",
+        "erases_seerr_address": "Địa chỉ Seerr của bạn sẽ bị xóa.",
+        "erases_seerr_key": "Khóa API Seerr của bạn sẽ bị xóa.",
+        "erases_streamystats_address": "Địa chỉ Streamystats của bạn sẽ bị xóa.",
+        "erases_marlin_address": "Địa chỉ Marlin của bạn sẽ bị xóa.",
+        "erases_opensubtitles_key": "Khóa API OpenSubtitles của bạn sẽ bị xóa.",
+        "seerr_sign_in_again": "Có thể bạn sẽ phải đăng nhập lại vào Seerr.",
+        "all": "Đặt lại tất cả cài đặt",
+        "all_description": "Các cài đặt do quản trị viên quản lý vẫn giữ nguyên.",
+        "all_confirm_title": "Đặt lại tất cả cài đặt?",
+        "all_confirm_changes": "Mỗi cài đặt trở về giá trị mặc định của máy chủ, hoặc của ứng dụng nếu máy chủ không đưa ra giá trị nào.",
+        "all_confirm_integrations": "Địa chỉ và khóa của Seerr, Streamystats, Marlin và OpenSubtitles sẽ bị xóa nếu máy chủ không cung cấp, và có thể bạn sẽ phải đăng nhập lại vào Seerr.",
+        "all_confirm_integrations_tv": "Địa chỉ và khóa của Seerr, Streamystats, Marlin và OpenSubtitles sẽ bị xóa nếu máy chủ không cung cấp. Hiện chưa thể đăng nhập vào Seerr từ phần cài đặt trên TV.",
+        "all_confirm_kept": "Các cài đặt do quản trị viên quản lý, báo cáo sự cố, tài khoản, máy chủ, header tùy chỉnh, mạng nội bộ và nội dung tải xuống vẫn giữ nguyên.",
+        "all_done": "Đã đặt lại cài đặt",
+        "nothing_changed": "Không có gì thay đổi trên trang này.",
+        "profile_left": "Cài đặt âm thanh và phụ đề trong hồ sơ Jellyfin của bạn chưa được đặt lại vì máy chủ không trả lời hoặc đã từ chối. Hãy thử lại sau.",
+        "changed": "Khác với mặc định"
       },
       "sections": {
         "video_audio": "Video và âm thanh",
@@ -1155,7 +1209,45 @@
       "download_movie": "Tải phim",
       "download_x_item": "Tải {{item_count}} nội dung",
       "download_unwatched_only": "Chỉ tập chưa xem",
-      "download_button": "Tải"
+      "download_button": "Tải",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Đánh dấu là đã xem",
     "mark_unplayed": "Đánh dấu là chưa xem",
@@ -1659,7 +1751,6 @@
     "open_settings": "Mở cài đặt"
   },
   "pairing": {
-    "pair_with_phone": "Ghép nối với điện thoại",
     "pair_with_phone_title": "Đăng nhập trên TV",
     "scan_quick_connect": "Quét mã QR bằng ứng dụng Streamyfin hoặc camera điện thoại.",
     "code_expired": "Mã này đã hết hạn.",

@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Inställningar",
       "disabled_by_admin": "Inaktiverad av administratören",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Slå på \"Spela upp nästa avsnitt automatiskt\" för att ändra detta.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Slå på \"Håll för 2× hastighet\" för att ändra detta.",
         "subtitles_on_mute_off": "Slå på \"Slå på undertexter vid ljud av\" för att ändra detta.",
         "subtitle_background_off": "Slå på \"Undertextbakgrund\" för att ändra detta.",
         "lookahead_off": "Slå på \"Aktivera cachelagring i förväg\" för att ändra detta.",
         "no_streamystats_url": "Ange URL:en till din Streamystats-server för att ändra detta.",
         "hero_carousel_off": "Slå på \"Hjältekarusell\" för att ändra detta.",
-        "needs_tvos_26": "Kräver tvOS 26. Uppdatera din Apple TV för att använda det."
+        "needs_tvos_26": "Kräver tvOS 26. Uppdatera din Apple TV för att använda det.",
+        "needs_native_player": "Fungerar bara med den inbyggda spelaren."
+      },
+      "tv": {
+        "all_languages": "Alla språk",
+        "hint_choose": "Tryck för att välja.",
+        "hint_keyboard": "Tryck för att öppna tangentbordet.",
+        "hint_number": "Vänster och höger ändrar värdet. Tryck för att se listan.",
+        "hint_turn_off": "Tryck för att stänga av.",
+        "hint_turn_on": "Tryck för att slå på.",
+        "phone_keyboard_android": "Google TV-appen på din telefon kan användas som tangentbord.",
+        "phone_keyboard_apple": "En iPhone nära din Apple TV kan användas som tangentbord.",
+        "waiting": "Väntar på svar från din server."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Byt användare",
         "account": "Konto",
         "switch_user": "Byt användare på den här servern",
+        "no_other_account": "Inget annat konto är sparat på den här TV:n för den här servern.",
         "current": "aktuell"
-      },
-      "categories": {
-        "title": "Kategorier"
       },
       "remote_quality": {
         "title": "Kvalitet för fjärruppspelning",
@@ -258,6 +270,10 @@
         "user": "Användare",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Dold",
+        "copy_token": "Kopiera token",
+        "token_copied": "Token kopierad",
+        "token_copy_failed": "Det gick inte att kopiera token",
         "app_version": "Appversion"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Båda alternativen använder samma MPV-motor, det här ändrar bara spelarens kontroller. Den inbyggda spelaren använder inbyggda systemkontroller och öppnas direkt. Byt tillbaka om du får uppspelningsproblem.",
         "exoplayer_note": "ExoPlayer stöder inte avancerad ASS/SSA-undertextstil eller horisontell undertextjustering. Byt till MPV om du behöver det.",
         "mpv_note": "MPV på TV skickar för närvarande inte HDR-metadata till skärmen, så HDR10-/HDR10+-innehåll konverteras till SDR. Byt till ExoPlayer för HDR-utdata.",
+        "native_apple_tv": "Inbyggd spelare",
         "native_tv": "Inbyggd spelare (experimentell)",
         "native_tv_note": "Använd den nya helt inbyggda Apple TV-spelaren. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem.",
         "native_android_tv_note": "Använd den nya helt inbyggda Android TV-spelaren med samma MPV- eller ExoPlayer-motor som du valde ovan. Stäng av för att använda den tidigare spelaren om du får uppspelningsproblem.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gestkontroller",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Horisontell svepning för att hoppa fram/bak",
         "horizontal_swipe_skip_description": "Svep vänster/höger när kontrollerna är dolda för att hoppa fram/tillbaka",
         "left_side_brightness": "Ljusstyrkekontroll på vänster sida",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Spela upp standardljudspår",
         "set_audio_track": "Ställ in ljudspår från tidigare video",
         "audio_language": "Ljudspråk",
-        "none": "Inga",
         "original_language": "Originalspråk",
-        "language": "Språk",
         "transcode_mode": {
           "title": "Omkodning av ljud",
           "description": "Kontrollerar hur surroundljud (7,1, TrueHD, DTS-HD) hanteras",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Röd"
         },
-        "none": "Inga",
-        "language": "Språk",
         "modes": {
           "Default": "Förval",
           "Smart": "Smart",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Övrigt",
         "video_orientation": "Videoriktning",
-        "orientation": "Riktning",
         "orientations": {
           "DEFAULT": "Följ enhetens riktning",
           "ALL": "Alla",
@@ -445,8 +458,6 @@
           "long": "Lång",
           "veryLong": "Mycket lång"
         },
-        "segment_skip_settings": "Hoppa över segment",
-        "segment_skip_settings_description": "Konfigurera hur intron, eftertexter och andra segment hoppas över",
         "skip_intro": "Hoppa över intro",
         "skip_intro_description": "Åtgärd när ett intro upptäcks",
         "skip_outro": "Hoppa över eftertexter",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Klicka för mer information",
         "level": "Nivå",
         "no_logs_available": "Inga loggar tillgängliga",
-        "delete_all_logs": "Radera alla loggar",
         "copy": "Kopiera",
         "copied": "Kopierad till urklipp"
       },
@@ -702,6 +712,50 @@
           "help": "För varje typ av avisering, i Androids inställningar"
         },
         "account_footer": "Dessa val följer ditt konto på alla enheter."
+      },
+      "search": {
+        "clear": "Rensa sökning",
+        "open_page": "Öppna {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} resultat",
+        "results_one": "{{count}} resultat",
+        "results_other": "{{count}} resultat",
+        "words": {
+          "auto_play": "autoplay, automatisk uppspelning, binge, maraton",
+          "orientation": "rotera, rotation, vrida, liggande, stående, orientering",
+          "hold_to_speed": "långt tryck, snabbspola, snabbare, hastighet",
+          "haptics": "vibration, vibrera, haptisk",
+          "safe_area": "notch, skåra, urtag",
+          "bitrate": "bitrate, bithastighet, bandbredd, upplösning",
+          "remote_quality": "Chromecast, cast, casta",
+          "language": "översättning, språk, region",
+          "seerr": "Jellyseerr, Overseerr, förfrågningar, önskemål",
+          "crash_reports": "telemetri, integritet, sekretess, statistik, analys",
+          "log_out": "logga av, koppla från",
+          "local_network": "wifi, hemnätverk, trådlöst, SSID",
+          "pair_tv": "television, teve, logga in, anslut"
+        }
+      },
+      "reset": {
+        "page": "Återställ inställningarna på den här sidan",
+        "page_confirm_title": "Återställa den här sidan?",
+        "erases_seerr_address": "Din Seerr-adress raderas.",
+        "erases_seerr_key": "Din API-nyckel för Seerr raderas.",
+        "erases_streamystats_address": "Din Streamystats-adress raderas.",
+        "erases_marlin_address": "Din Marlin-adress raderas.",
+        "erases_opensubtitles_key": "Din API-nyckel för OpenSubtitles raderas.",
+        "seerr_sign_in_again": "Du kan behöva logga in på Seerr igen.",
+        "all": "Återställ alla inställningar",
+        "all_description": "Inställningar som hanteras av din administratör ändras inte.",
+        "all_confirm_title": "Återställa alla inställningar?",
+        "all_confirm_changes": "Varje inställning återgår till serverns standardvärde, eller till appens om servern inte anger något.",
+        "all_confirm_integrations": "Adresser och nycklar för Seerr, Streamystats, Marlin och OpenSubtitles raderas om servern inte anger några, och du kan behöva logga in på Seerr igen.",
+        "all_confirm_integrations_tv": "Adresser och nycklar för Seerr, Streamystats, Marlin och OpenSubtitles raderas om servern inte anger några. Det går ännu inte att logga in på Seerr från TV:ns inställningar.",
+        "all_confirm_kept": "Inställningar som hanteras av din administratör, kraschrapporter, konton, servrar, anpassade rubriker, det lokala nätverket och nedladdningar ändras inte.",
+        "all_done": "Inställningarna återställda",
+        "nothing_changed": "Inget har ändrats på den här sidan.",
+        "profile_left": "Ljud- och undertextinställningarna i din Jellyfin-profil återställdes inte, eftersom servern inte svarade eller nekade dem. Försök igen senare.",
+        "changed": "Ändrad från standardvärdet"
       },
       "sections": {
         "video_audio": "Video och ljud",
@@ -1155,7 +1209,45 @@
       "download_movie": "Ladda ner film",
       "download_x_item": "Laddar ner {{item_count}} objekt",
       "download_unwatched_only": "Endast osedda",
-      "download_button": "Ladda ner"
+      "download_button": "Ladda ner",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Markera som sedd",
     "mark_unplayed": "Markera som osedd",
@@ -1659,7 +1751,6 @@
     "open_settings": "Öppna inställningar"
   },
   "pairing": {
-    "pair_with_phone": "Parkoppla med telefon",
     "pair_with_phone_title": "Logga in på TV:n",
     "scan_quick_connect": "Skanna QR-koden med Streamyfin-appen eller telefonens kamera.",
     "code_expired": "Koden har gått ut.",

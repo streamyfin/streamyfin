@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Ρυθμίσεις",
       "disabled_by_admin": "Απενεργοποιημένο από τον διαχειριστή",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Ενεργοποιήστε την επιλογή «Αυτόματη αναπαραγωγή επόμενου επεισοδίου» για να αλλάξετε αυτή τη ρύθμιση.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Ενεργοποιήστε την επιλογή «Παρατεταμένο πάτημα για αλλαγή ταχύτητας» για να αλλάξετε αυτή τη ρύθμιση.",
         "subtitles_on_mute_off": "Ενεργοποιήστε την επιλογή «Ενεργοποίηση υπότιτλων στη σίγαση» για να αλλάξετε αυτή τη ρύθμιση.",
         "subtitle_background_off": "Ενεργοποιήστε την επιλογή «Φόντο υποτίτλων» για να αλλάξετε αυτή τη ρύθμιση.",
         "lookahead_off": "Ενεργοποιήστε την επιλογή «Ενεργοποίηση προφόρτωσης» για να αλλάξετε αυτή τη ρύθμιση.",
         "no_streamystats_url": "Εισαγάγετε τη διεύθυνση URL του διακομιστή σας Streamystats για να αλλάξετε αυτή τη ρύθμιση.",
         "hero_carousel_off": "Ενεργοποιήστε την επιλογή «Κεντρικό καρουζέλ» για να αλλάξετε αυτή τη ρύθμιση.",
-        "needs_tvos_26": "Απαιτεί tvOS 26. Ενημερώστε το Apple TV σας για να το χρησιμοποιήσετε."
+        "needs_tvos_26": "Απαιτεί tvOS 26. Ενημερώστε το Apple TV σας για να το χρησιμοποιήσετε.",
+        "needs_native_player": "Λειτουργεί μόνο με το εγγενές πρόγραμμα αναπαραγωγής."
+      },
+      "tv": {
+        "all_languages": "Όλες οι γλώσσες",
+        "hint_choose": "Πατήστε για επιλογή.",
+        "hint_keyboard": "Πατήστε για να ανοίξει το πληκτρολόγιο.",
+        "hint_number": "Το αριστερό και το δεξί αλλάζουν την τιμή. Πατήστε για τη λίστα.",
+        "hint_turn_off": "Πατήστε για απενεργοποίηση.",
+        "hint_turn_on": "Πατήστε για ενεργοποίηση.",
+        "phone_keyboard_android": "Η εφαρμογή Google TV στο τηλέφωνό σας μπορεί να χρησιμοποιηθεί ως πληκτρολόγιο.",
+        "phone_keyboard_apple": "Ένα iPhone κοντά στο Apple TV σας μπορεί να χρησιμοποιηθεί ως πληκτρολόγιο.",
+        "waiting": "Αναμονή για απάντηση από τον διακομιστή σας."
       },
       "units": {
         "seconds": "{{value}} δλ",
@@ -169,10 +183,8 @@
         "title": "Αλλαγή χρήστη",
         "account": "Λογαριασμός",
         "switch_user": "Αλλαγή χρήστη σε αυτόν τον διακομιστή",
+        "no_other_account": "Δεν υπάρχει άλλος αποθηκευμένος λογαριασμός σε αυτή την τηλεόραση για αυτόν τον διακομιστή.",
         "current": "τρέχων"
-      },
-      "categories": {
-        "title": "Κατηγορίες"
       },
       "remote_quality": {
         "title": "Ποιότητα απομακρυσμένης αναπαραγωγής",
@@ -258,6 +270,10 @@
         "user": "Χρήστης",
         "server": "Διακομιστής",
         "token": "Διακριτικό",
+        "token_hidden": "Κρυφό",
+        "copy_token": "Αντιγραφή διακριτικού",
+        "token_copied": "Το διακριτικό αντιγράφηκε",
+        "token_copy_failed": "Δεν ήταν δυνατή η αντιγραφή του διακριτικού",
         "app_version": "Έκδοση Εφαρμογής"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Και οι δύο επιλογές χρησιμοποιούν την ίδια μηχανή MPV, αλλάζουν μόνο τα χειριστήρια του προγράμματος αναπαραγωγής. Το εγγενές πρόγραμμα χρησιμοποιεί τα χειριστήρια συστήματος του iOS και ανοίγει αμέσως. Επιστρέψτε αν αντιμετωπίσετε προβλήματα αναπαραγωγής.",
         "exoplayer_note": "Το ExoPlayer δεν υποστηρίζει προηγμένη μορφοποίηση υποτίτλων ASS/SSA ή οριζόντια στοίχιση υποτίτλων. Αλλάξτε σε MPV αν τα χρειάζεστε.",
         "mpv_note": "Το MPV στην τηλεόραση δεν μεταφέρει προς το παρόν τα μεταδεδομένα HDR στην οθόνη, επομένως το περιεχόμενο HDR10/HDR10+ μετατρέπεται (tone-mapped) σε SDR. Αλλάξτε σε ExoPlayer για έξοδο HDR.",
+        "native_apple_tv": "Εγγενές πρόγραμμα αναπαραγωγής",
         "native_tv": "Εγγενές πρόγραμμα αναπαραγωγής (πειραματικό)",
         "native_tv_note": "Χρησιμοποιήστε το νέο, πλήρως εγγενές πρόγραμμα αναπαραγωγής του Apple TV. Απενεργοποιήστε το για να επιστρέψετε στο προηγούμενο αν αντιμετωπίσετε προβλήματα αναπαραγωγής.",
         "native_android_tv_note": "Χρησιμοποιήστε το νέο, πλήρως εγγενές πρόγραμμα αναπαραγωγής του Android TV με την ίδια μηχανή MPV ή ExoPlayer που επιλέξατε παραπάνω. Απενεργοποιήστε το για να επιστρέψετε στο προηγούμενο αν αντιμετωπίσετε προβλήματα αναπαραγωγής.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Έλεγχοι Χειρονομιών",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Οριζόντια σάρωση για παράλειψη",
         "horizontal_swipe_skip_description": "Σύρετε αριστερά/δεξιά όταν τα χειριστήρια αποκρύπτονται για παράλειψη",
         "left_side_brightness": "Έλεγχος Φωτεινότητας Αριστερής Πλευράς",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Αναπαραγωγή προεπιλεγμένου κομματιού ήχου",
         "set_audio_track": "Ορισμός Κομματιού Ήχου Από Το Προηγούμενο Στοιχείο",
         "audio_language": "Γλώσσα Ήχου",
-        "none": "Κανένα",
         "original_language": "Αρχική γλώσσα",
-        "language": "Γλώσσα",
         "transcode_mode": {
           "title": "Μετακωδικοποίηση ήχου",
           "description": "Καθορίζει τον τρόπο διαχείρισης του ήχου surround (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Ματζέντα",
           "red": "Κόκκινο"
         },
-        "none": "Κανένα",
-        "language": "Γλώσσα",
         "modes": {
           "Default": "Προεπιλογή",
           "Smart": "Έξυπνο",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Άλλο",
         "video_orientation": "Προσανατολισμός Βίντεο",
-        "orientation": "Προσανατολισμός",
         "orientations": {
           "DEFAULT": "Προεπιλογή",
           "ALL": "Όλα",
@@ -445,8 +458,6 @@
           "long": "Μεγάλο",
           "veryLong": "Πολύ μεγάλο"
         },
-        "segment_skip_settings": "Ρυθμίσεις παράλειψης τμημάτων",
-        "segment_skip_settings_description": "Ρυθμίστε τη συμπεριφορά παράλειψης για εισαγωγές, τίτλους τέλους και άλλα τμήματα",
         "skip_intro": "Παράλειψη εισαγωγής",
         "skip_intro_description": "Ενέργεια όταν εντοπίζεται τμήμα εισαγωγής",
         "skip_outro": "Παράλειψη τίτλων τέλους",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Κάντε κλικ για περισσότερες πληροφορίες",
         "level": "Επίπεδο",
         "no_logs_available": "Δεν Υπάρχουν Διαθέσιμα Αρχεία Καταγραφής",
-        "delete_all_logs": "Διαγραφή Όλων Των Καταγραφών",
         "copy": "Αντιγραφή",
         "copied": "Αντιγράφηκε στο πρόχειρο"
       },
@@ -702,6 +712,50 @@
           "help": "Για κάθε είδος ειδοποίησης, στις ρυθμίσεις του Android"
         },
         "account_footer": "Αυτές οι επιλογές ακολουθούν τον λογαριασμό σας σε όλες τις συσκευές."
+      },
+      "search": {
+        "clear": "Εκκαθάριση αναζήτησης",
+        "open_page": "Άνοιγμα: {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} αποτελέσματα",
+        "results_one": "{{count}} αποτέλεσμα",
+        "results_other": "{{count}} αποτελέσματα",
+        "words": {
+          "auto_play": "autoplay, αυτόματη αναπαραγωγή, μαραθώνιος, binge",
+          "orientation": "περιστροφή, οριζόντια, κατακόρυφα, οριζόντιος, κατακόρυφος",
+          "hold_to_speed": "παρατεταμένο πάτημα, γρήγορη προώθηση, επιτάχυνση",
+          "haptics": "δόνηση, δονήσεις, απτική",
+          "safe_area": "εγκοπή, notch, κάμερα",
+          "bitrate": "bitrate, ρυθμός bit, εύρος ζώνης, ανάλυση",
+          "remote_quality": "Chromecast, cast, μετάδοση",
+          "language": "μετάφραση, γλώσσες, περιοχή",
+          "seerr": "Jellyseerr, Overseerr, αιτήματα",
+          "crash_reports": "τηλεμετρία, απόρρητο, ιδιωτικότητα, στατιστικά, ανάλυση",
+          "log_out": "έξοδος, αποσύνδεση, logout",
+          "local_network": "wifi, οικιακό δίκτυο, σπίτι, SSID",
+          "pair_tv": "τηλεόραση, TV, σύνδεση, είσοδος"
+        }
+      },
+      "reset": {
+        "page": "Επαναφορά των ρυθμίσεων αυτής της σελίδας",
+        "page_confirm_title": "Επαναφορά αυτής της σελίδας;",
+        "erases_seerr_address": "Η διεύθυνσή σας στο Seerr θα διαγραφεί.",
+        "erases_seerr_key": "Το κλειδί API του Seerr θα διαγραφεί.",
+        "erases_streamystats_address": "Η διεύθυνσή σας στο Streamystats θα διαγραφεί.",
+        "erases_marlin_address": "Η διεύθυνσή σας στο Marlin θα διαγραφεί.",
+        "erases_opensubtitles_key": "Το κλειδί API του OpenSubtitles θα διαγραφεί.",
+        "seerr_sign_in_again": "Ίσως χρειαστεί να συνδεθείτε ξανά στο Seerr.",
+        "all": "Επαναφορά όλων των ρυθμίσεων",
+        "all_description": "Οι ρυθμίσεις που διαχειρίζεται ο διαχειριστής σας δεν αλλάζουν.",
+        "all_confirm_title": "Επαναφορά όλων των ρυθμίσεων;",
+        "all_confirm_changes": "Κάθε ρύθμιση επιστρέφει στην προεπιλογή του διακομιστή σας ή, αν ο διακομιστής δεν ορίζει καμία, σε εκείνη της εφαρμογής.",
+        "all_confirm_integrations": "Οι διευθύνσεις και τα κλειδιά των Seerr, Streamystats, Marlin και OpenSubtitles διαγράφονται αν δεν τα ορίζει ο διακομιστής, και ίσως χρειαστεί να συνδεθείτε ξανά στο Seerr.",
+        "all_confirm_integrations_tv": "Οι διευθύνσεις και τα κλειδιά των Seerr, Streamystats, Marlin και OpenSubtitles διαγράφονται αν δεν τα ορίζει ο διακομιστής. Δεν είναι ακόμη δυνατή η σύνδεση στο Seerr από τις ρυθμίσεις της τηλεόρασης.",
+        "all_confirm_kept": "Οι ρυθμίσεις που διαχειρίζεται ο διαχειριστής σας, οι αναφορές κατάρρευσης, οι λογαριασμοί, οι διακομιστές, οι προσαρμοσμένες κεφαλίδες, το τοπικό δίκτυο και οι λήψεις δεν αλλάζουν.",
+        "all_done": "Έγινε επαναφορά των ρυθμίσεων",
+        "nothing_changed": "Δεν έχει αλλάξει τίποτα σε αυτή τη σελίδα.",
+        "profile_left": "Δεν έγινε επαναφορά των ρυθμίσεων ήχου και υποτίτλων του προφίλ σας στο Jellyfin, επειδή ο διακομιστής δεν απάντησε ή τις απέρριψε. Δοκιμάστε ξανά αργότερα.",
+        "changed": "Διαφέρει από την προεπιλογή"
       },
       "sections": {
         "video_audio": "Βίντεο και ήχος",
@@ -1155,7 +1209,45 @@
       "download_movie": "Λήψη Ταινίας",
       "download_x_item": "Λήψη Αντικειμένων {{item_count}}",
       "download_unwatched_only": "Μόνο Χωρίς Παρακολούθηση",
-      "download_button": "Λήψη"
+      "download_button": "Λήψη",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Σήμανση ως παρακολουθημένο",
     "mark_unplayed": "Σήμανση ως μη παρακολουθημένο",
@@ -1659,7 +1751,6 @@
     "open_settings": "Άνοιγμα ρυθμίσεων"
   },
   "pairing": {
-    "pair_with_phone": "Σύζευξη με τηλέφωνο",
     "pair_with_phone_title": "Σύνδεση στην τηλεόραση",
     "scan_quick_connect": "Σαρώστε τον κωδικό QR με την εφαρμογή Streamyfin ή την κάμερα του τηλεφώνου σας.",
     "code_expired": "Αυτός ο κωδικός έληξε.",

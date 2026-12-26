@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Einstellungen",
       "disabled_by_admin": "Vom Administrator deaktiviert",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Schalte „Automatisch nächste Episode abspielen“ ein, um dies zu ändern.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Schalte „Gedrückt halten für Geschwindigkeit“ ein, um dies zu ändern.",
         "subtitles_on_mute_off": "Schalte „Untertitel bei Stummschaltung einschalten“ ein, um dies zu ändern.",
         "subtitle_background_off": "Schalte „Untertitel-Hintergrund“ ein, um dies zu ändern.",
         "lookahead_off": "Schalte „Look-Ahead-Caching aktivieren“ ein, um dies zu ändern.",
         "no_streamystats_url": "Gib die URL deines Streamystats-Servers ein, um dies zu ändern.",
         "hero_carousel_off": "Schalte „Hero-Karussell“ ein, um dies zu ändern.",
-        "needs_tvos_26": "Erfordert tvOS 26. Aktualisiere dein Apple TV, um diese Funktion zu nutzen."
+        "needs_tvos_26": "Erfordert tvOS 26. Aktualisiere dein Apple TV, um diese Funktion zu nutzen.",
+        "needs_native_player": "Funktioniert nur mit dem nativen Player."
+      },
+      "tv": {
+        "all_languages": "Alle Sprachen",
+        "hint_choose": "Zum Auswählen drücken.",
+        "hint_keyboard": "Drücken, um die Tastatur zu öffnen.",
+        "hint_number": "Links und rechts ändern den Wert. Drücken, um die Liste zu öffnen.",
+        "hint_turn_off": "Zum Ausschalten drücken.",
+        "hint_turn_on": "Zum Einschalten drücken.",
+        "phone_keyboard_android": "Die Google-TV-App auf deinem Handy kann als Tastatur dienen.",
+        "phone_keyboard_apple": "Ein iPhone in der Nähe deines Apple TV kann als Tastatur dienen.",
+        "waiting": "Warten auf die Antwort deines Servers."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Benutzer wechseln",
         "account": "Benutzerkonto",
         "switch_user": "Benutzer auf diesem Server wechseln",
+        "no_other_account": "Auf diesem TV ist kein anderes Konto für diesen Server gespeichert.",
         "current": "aktuell"
-      },
-      "categories": {
-        "title": "Kategorien"
       },
       "remote_quality": {
         "title": "Qualität der Remote-Wiedergabe",
@@ -258,6 +270,10 @@
         "user": "Benutzer",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Verborgen",
+        "copy_token": "Token kopieren",
+        "token_copied": "Token kopiert",
+        "token_copy_failed": "Das Token konnte nicht kopiert werden",
         "app_version": "App-Version"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Beide Optionen nutzen dieselbe MPV-Engine, es ändern sich nur die Steuerelemente des Players. Der native Player nutzt die iOS-Systemsteuerung und öffnet sich sofort. Wechsle zurück, wenn Wiedergabeprobleme auftreten.",
         "exoplayer_note": "ExoPlayer unterstützt keine erweiterte ASS/SSA-Untertitelformatierung oder horizontale Untertitelausrichtung. Wechsle zu MPV, wenn du diese benötigst.",
         "mpv_note": "MPV gibt auf dem Fernseher aktuell keine HDR-Metadaten an das Display weiter, daher wird HDR10/HDR10+-Inhalt auf SDR heruntergerechnet. Wechsle zu ExoPlayer für HDR-Ausgabe.",
+        "native_apple_tv": "Nativer Player",
         "native_tv": "Nativer Player (experimentell)",
         "native_tv_note": "Verwende den neuen, vollständig nativen Apple-TV-Player. Schalte ihn aus, um bei Wiedergabeproblemen zum bisherigen Player zurückzukehren.",
         "native_android_tv_note": "Verwende den neuen, vollständig nativen Android-TV-Player mit derselben MPV- oder ExoPlayer-Engine wie oben ausgewählt. Schalte ihn aus, um bei Wiedergabeproblemen zum bisherigen Player zurückzukehren.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gestensteuerung",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Horizontal wischen zum Spulen",
         "horizontal_swipe_skip_description": "Wische nach links/rechts, wenn die Steuerelemente ausgeblendet sind, um zurück- oder vorzuspulen",
         "left_side_brightness": "Helligkeitsregler links",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Standard-Audiospur wiedergeben",
         "set_audio_track": "Audiospur aus dem vorherigen Element übernehmen",
         "audio_language": "Audio-Sprache",
-        "none": "Keine",
         "original_language": "Originalsprache",
-        "language": "Sprache",
         "transcode_mode": {
           "title": "Audio-Transcoding",
           "description": "Legt fest, wie Surround-Audio (7.1, TrueHD, DTS-HD) behandelt wird",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Rot"
         },
-        "none": "Keine",
-        "language": "Sprache",
         "modes": {
           "Default": "Standard",
           "Smart": "Smart",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Sonstiges",
         "video_orientation": "Videoausrichtung",
-        "orientation": "Ausrichtung",
         "orientations": {
           "DEFAULT": "Geräteausrichtung folgen",
           "ALL": "Alle",
@@ -445,8 +458,6 @@
           "long": "Lang",
           "veryLong": "Sehr lang"
         },
-        "segment_skip_settings": "Segmente überspringen",
-        "segment_skip_settings_description": "Überspringverhalten für Intros, Outros und andere Segmente konfigurieren",
         "skip_intro": "Intro überspringen",
         "skip_intro_description": "Aktion, wenn das Intro-Segment erkannt wird",
         "skip_outro": "Abspann überspringen",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Für mehr Informationen klicken",
         "level": "Stufe",
         "no_logs_available": "Keine Logs verfügbar",
-        "delete_all_logs": "Alle Logs löschen",
         "copy": "Kopieren",
         "copied": "In die Zwischenablage kopiert"
       },
@@ -702,6 +712,50 @@
           "help": "Für jede Art von Benachrichtigung, in den Android-Einstellungen"
         },
         "account_footer": "Diese Einstellungen gelten für dein Konto auf allen Geräten."
+      },
+      "search": {
+        "clear": "Suche löschen",
+        "open_page": "{{page}} öffnen",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} Ergebnisse",
+        "results_one": "{{count}} Ergebnis",
+        "results_other": "{{count}} Ergebnisse",
+        "words": {
+          "auto_play": "Autoplay, Binge, Serienmarathon",
+          "orientation": "drehen, Drehung, Rotation, Querformat, Hochformat",
+          "hold_to_speed": "lange drücken, vorspulen, schneller",
+          "haptics": "Vibration, vibrieren",
+          "safe_area": "Notch, Aussparung, Kamera",
+          "bitrate": "Bitrate, Bandbreite, Auflösung",
+          "remote_quality": "Chromecast, Cast, streamen",
+          "language": "Übersetzung, Sprachen, Region",
+          "seerr": "Jellyseerr, Overseerr, Anfragen",
+          "crash_reports": "Telemetrie, Datenschutz, Privatsphäre, Analyse",
+          "log_out": "ausloggen, Logout, trennen",
+          "local_network": "WLAN, WiFi, Heimnetz, SSID",
+          "pair_tv": "Fernseher, Fernsehen, anmelden, verbinden"
+        }
+      },
+      "reset": {
+        "page": "Einstellungen dieser Seite zurücksetzen",
+        "page_confirm_title": "Diese Seite zurücksetzen?",
+        "erases_seerr_address": "Deine Seerr-Adresse wird gelöscht.",
+        "erases_seerr_key": "Dein Seerr-API-Schlüssel wird gelöscht.",
+        "erases_streamystats_address": "Deine Streamystats-Adresse wird gelöscht.",
+        "erases_marlin_address": "Deine Marlin-Adresse wird gelöscht.",
+        "erases_opensubtitles_key": "Dein OpenSubtitles-API-Schlüssel wird gelöscht.",
+        "seerr_sign_in_again": "Möglicherweise musst du dich erneut bei Seerr anmelden.",
+        "all": "Alle Einstellungen zurücksetzen",
+        "all_description": "Von deinem Administrator verwaltete Einstellungen bleiben unverändert.",
+        "all_confirm_title": "Alle Einstellungen zurücksetzen?",
+        "all_confirm_changes": "Jede Einstellung wird auf den Standardwert deines Servers zurückgesetzt, oder auf den der App, wenn der Server keinen vorgibt.",
+        "all_confirm_integrations": "Die Adressen und Schlüssel von Seerr, Streamystats, Marlin und OpenSubtitles werden gelöscht, wenn der Server keine vorgibt, und möglicherweise musst du dich erneut bei Seerr anmelden.",
+        "all_confirm_integrations_tv": "Die Adressen und Schlüssel von Seerr, Streamystats, Marlin und OpenSubtitles werden gelöscht, wenn der Server keine vorgibt. In den Einstellungen am TV kannst du dich noch nicht bei Seerr anmelden.",
+        "all_confirm_kept": "Von deinem Administrator verwaltete Einstellungen, Absturzberichte, Konten, Server, benutzerdefinierte Header, das lokale Netzwerk und Downloads bleiben unverändert.",
+        "all_done": "Einstellungen zurückgesetzt",
+        "nothing_changed": "Auf dieser Seite wurde nichts geändert.",
+        "profile_left": "Die Audio- und Untertiteleinstellungen deines Jellyfin-Profils wurden nicht zurückgesetzt, weil der Server nicht geantwortet oder sie abgelehnt hat. Versuche es später erneut.",
+        "changed": "Weicht vom Standard ab"
       },
       "sections": {
         "video_audio": "Video und Audio",
@@ -1155,7 +1209,45 @@
       "download_movie": "Film herunterladen",
       "download_x_item": "{{item_count}} Elemente herunterladen",
       "download_unwatched_only": "Nur ungesehene",
-      "download_button": "Herunterladen"
+      "download_button": "Herunterladen",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Als gesehen markieren",
     "mark_unplayed": "Als ungesehen markieren",
@@ -1659,7 +1751,6 @@
     "open_settings": "Einstellungen öffnen"
   },
   "pairing": {
-    "pair_with_phone": "Mit Telefon koppeln",
     "pair_with_phone_title": "Auf dem TV anmelden",
     "scan_quick_connect": "Scanne den QR-Code mit der Streamyfin-App oder der Kamera deines Telefons.",
     "code_expired": "Dieser Code ist abgelaufen.",

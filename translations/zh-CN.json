@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "设置",
       "disabled_by_admin": "已被管理员禁用",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "开启“自动播放下一集”后才能更改此设置。",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "开启“长按更改播放速度”后才能更改此设置。",
         "subtitles_on_mute_off": "开启“静音时打开字幕”后才能更改此设置。",
         "subtitle_background_off": "开启“字幕背景”后才能更改此设置。",
         "lookahead_off": "开启“启用预缓存”后才能更改此设置。",
         "no_streamystats_url": "输入你的 Streamystats 服务器网址后才能更改此设置。",
         "hero_carousel_off": "开启“主打轮播”后才能更改此设置。",
-        "needs_tvos_26": "需要 tvOS 26。请更新 Apple TV 后使用。"
+        "needs_tvos_26": "需要 tvOS 26。请更新 Apple TV 后使用。",
+        "needs_native_player": "仅适用于原生播放器。"
+      },
+      "tv": {
+        "all_languages": "所有语言",
+        "hint_choose": "按下即可选择。",
+        "hint_keyboard": "按下即可打开键盘。",
+        "hint_number": "按左右键更改数值。按下可打开列表。",
+        "hint_turn_off": "按下即可关闭。",
+        "hint_turn_on": "按下即可开启。",
+        "phone_keyboard_android": "可将手机上的 Google TV 应用用作键盘。",
+        "phone_keyboard_apple": "可将 Apple TV 附近的 iPhone 用作键盘。",
+        "waiting": "正在等待服务器响应。"
       },
       "units": {
         "seconds": "{{value}} 秒",
@@ -169,10 +183,8 @@
         "title": "切换用户",
         "account": "账户",
         "switch_user": "在此服务器上切换用户",
+        "no_other_account": "此电视上没有保存此服务器的其他账户。",
         "current": "当前"
-      },
-      "categories": {
-        "title": "分类"
       },
       "remote_quality": {
         "title": "远程播放画质",
@@ -258,6 +270,10 @@
         "user": "用户",
         "server": "服务器",
         "token": "令牌",
+        "token_hidden": "已隐藏",
+        "copy_token": "复制令牌",
+        "token_copied": "已复制令牌",
+        "token_copy_failed": "无法复制令牌",
         "app_version": "应用版本"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "两个选项使用相同的 MPV 引擎，只是播放器控件不同。原生播放器使用系统原生控件，可立即打开。如果遇到播放问题，请切换回去。",
         "exoplayer_note": "ExoPlayer 不支持高级 ASS/SSA 字幕样式或字幕水平对齐。如需这些功能，请切换到 MPV。",
         "mpv_note": "电视版的 MPV 目前不会将 HDR 元数据传递给显示器，因此 HDR10/HDR10+ 内容会被色调映射为 SDR。如需 HDR 输出，请切换到 ExoPlayer。",
+        "native_apple_tv": "原生播放器",
         "native_tv": "原生播放器（实验性）",
         "native_tv_note": "使用全新的完全原生 Apple TV 播放器。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
         "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，并沿用你在上方选择的 MPV 或 ExoPlayer 引擎。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "手势控制",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "左右滑动快进快退",
         "horizontal_swipe_skip_description": "隐藏控件时左右滑动可快进快退",
         "left_side_brightness": "左侧亮度控制",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "播放默认音轨",
         "set_audio_track": "从上一个项目设置音轨",
         "audio_language": "音频语言",
-        "none": "无",
         "original_language": "原始语言",
-        "language": "语言",
         "transcode_mode": {
           "title": "音频转码",
           "description": "控制如何处理环绕声（7.1、TrueHD、DTS-HD）",
@@ -387,8 +404,6 @@
           "magenta": "品红色",
           "red": "红色"
         },
-        "none": "无",
-        "language": "语言",
         "modes": {
           "Default": "默认",
           "Smart": "智能",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "其他",
         "video_orientation": "视频方向",
-        "orientation": "屏幕方向",
         "orientations": {
           "DEFAULT": "跟随设备方向",
           "ALL": "全部",
@@ -445,8 +458,6 @@
           "long": "长",
           "veryLong": "很长"
         },
-        "segment_skip_settings": "片段跳过设置",
-        "segment_skip_settings_description": "配置片头、片尾及其他片段的跳过方式",
         "skip_intro": "跳过片头",
         "skip_intro_description": "检测到片头时的操作",
         "skip_outro": "跳过片尾",
@@ -583,7 +594,6 @@
         "click_for_more_info": "点击查看详情",
         "level": "级别",
         "no_logs_available": "无可用日志",
-        "delete_all_logs": "删除所有日志",
         "copy": "复制",
         "copied": "已复制到剪贴板"
       },
@@ -702,6 +712,50 @@
           "help": "在 Android 设置中为每种通知分别设置"
         },
         "account_footer": "这些选项会随您的账户同步到所有设备。"
+      },
+      "search": {
+        "clear": "清除搜索",
+        "open_page": "打开{{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} 个结果",
+        "results_one": "{{count}} 个结果",
+        "results_other": "{{count}} 个结果",
+        "words": {
+          "auto_play": "自动播放, 连播, 连续播放, 追剧, autoplay",
+          "orientation": "旋转, 屏幕旋转, 横屏, 竖屏",
+          "hold_to_speed": "长按, 快进, 倍速, 加速",
+          "haptics": "振动, 震动",
+          "safe_area": "刘海, 挖孔, 缺口",
+          "bitrate": "码率, 比特率, bitrate, 带宽, 分辨率, 清晰度",
+          "remote_quality": "Chromecast, cast, 投屏, 投放",
+          "language": "翻译, 地区, 区域",
+          "seerr": "Jellyseerr, Overseerr, 请求, 求片",
+          "crash_reports": "遥测, 隐私, 分析, 统计",
+          "log_out": "退出登录, 注销, 断开连接",
+          "local_network": "wifi, 无线, 家庭网络, 局域网, SSID",
+          "pair_tv": "电视机, TV, 登录, 连接"
+        }
+      },
+      "reset": {
+        "page": "重置此页面的设置",
+        "page_confirm_title": "要重置此页面吗？",
+        "erases_seerr_address": "您的 Seerr 地址将被清除。",
+        "erases_seerr_key": "您的 Seerr API 密钥将被清除。",
+        "erases_streamystats_address": "您的 Streamystats 地址将被清除。",
+        "erases_marlin_address": "您的 Marlin 地址将被清除。",
+        "erases_opensubtitles_key": "您的 OpenSubtitles API 密钥将被清除。",
+        "seerr_sign_in_again": "您可能需要重新登录 Seerr。",
+        "all": "重置所有设置",
+        "all_description": "由管理员管理的设置保持不变。",
+        "all_confirm_title": "要重置所有设置吗？",
+        "all_confirm_changes": "所有设置将恢复为服务器的默认值；如果服务器未提供，则恢复为应用的默认值。",
+        "all_confirm_integrations": "如果服务器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的地址和密钥将被清除，您可能需要重新登录 Seerr。",
+        "all_confirm_integrations_tv": "如果服务器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的地址和密钥将被清除。目前还无法在电视的设置中登录 Seerr。",
+        "all_confirm_kept": "由管理员管理的设置、崩溃报告、账户、服务器、自定义请求头、本地网络和下载内容保持不变。",
+        "all_done": "设置已重置",
+        "nothing_changed": "此页面上没有任何更改。",
+        "profile_left": "由于服务器未响应或拒绝了请求，您的 Jellyfin 个人资料中的音频和字幕设置未重置。请稍后重试。",
+        "changed": "已更改，与默认值不同"
       },
       "sections": {
         "video_audio": "视频与音频",
@@ -1155,7 +1209,45 @@
       "download_movie": "下载电影",
       "download_x_item": "下载 {{item_count}} 个项目",
       "download_unwatched_only": "仅未观看",
-      "download_button": "下载"
+      "download_button": "下载",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "标记为已观看",
     "mark_unplayed": "标记为未观看",
@@ -1659,7 +1751,6 @@
     "open_settings": "打开设置"
   },
   "pairing": {
-    "pair_with_phone": "与手机配对",
     "pair_with_phone_title": "在电视上登录",
     "scan_quick_connect": "使用 Streamyfin 应用或手机相机扫描二维码。",
     "code_expired": "此代码已过期。",

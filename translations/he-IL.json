@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "הגדרות",
       "disabled_by_admin": "מושבת על ידי מנהל השרת",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "כדי לשנות זאת, הפעילו את האפשרות «ניגון אוטומטי של הפרק הבא».",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "כדי לשנות זאת, הפעילו את האפשרות «לחיצה ארוכה לשינוי המהירות».",
         "subtitles_on_mute_off": "כדי לשנות זאת, הפעילו את האפשרות «הפעלת כתוביות כשההשמעה מושתקת».",
         "subtitle_background_off": "כדי לשנות זאת, הפעילו את האפשרות «רקע הכתוביות».",
         "lookahead_off": "כדי לשנות זאת, הפעילו את האפשרות «הפעלת טעינה מראש».",
         "no_streamystats_url": "כדי לשנות זאת, הזינו את כתובת שרת ה-Streamystats שלכם.",
         "hero_carousel_off": "כדי לשנות זאת, הפעילו את האפשרות «קרוסלה ראשית».",
-        "needs_tvos_26": "נדרשת tvOS 26. עדכנו את ה-Apple TV כדי להשתמש באפשרות הזו."
+        "needs_tvos_26": "נדרשת tvOS 26. עדכנו את ה-Apple TV כדי להשתמש באפשרות הזו.",
+        "needs_native_player": "פועל רק עם הנגן המקורי."
+      },
+      "tv": {
+        "all_languages": "כל השפות",
+        "hint_choose": "לחצו כדי לבחור.",
+        "hint_keyboard": "לחצו כדי לפתוח את המקלדת.",
+        "hint_number": "שמאלה וימינה משנים את הערך. לחצו כדי לראות את הרשימה.",
+        "hint_turn_off": "לחצו כדי לכבות.",
+        "hint_turn_on": "לחצו כדי להפעיל.",
+        "phone_keyboard_android": "אפליקציית Google TV בטלפון שלכם יכולה לשמש כמקלדת.",
+        "phone_keyboard_apple": "iPhone בקרבת ה-Apple TV שלכם יכול לשמש כמקלדת.",
+        "waiting": "ממתין לתשובת השרת שלכם."
       },
       "units": {
         "seconds": "{{value}} שנ׳",
@@ -169,10 +183,8 @@
         "title": "החלפת משתמש",
         "account": "חשבון",
         "switch_user": "החלפת משתמש בשרת הזה",
+        "no_other_account": "אין חשבון אחר שמור בטלוויזיה הזו עבור השרת הזה.",
         "current": "נוכחי"
-      },
-      "categories": {
-        "title": "קטגוריות"
       },
       "remote_quality": {
         "title": "איכות ניגון מרחוק",
@@ -258,6 +270,10 @@
         "user": "משתמש",
         "server": "שרת",
         "token": "טוקן",
+        "token_hidden": "מוסתר",
+        "copy_token": "העתקת הטוקן",
+        "token_copied": "הטוקן הועתק",
+        "token_copy_failed": "לא ניתן היה להעתיק את הטוקן",
         "app_version": "גרסת האפליקציה"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "שתי האפשרויות משתמשות באותו מנוע MPV, רק פקדי הנגן משתנים. הנגן המקורי משתמש בפקדי המערכת של iOS ונפתח מיד. חזרו לנגן הקודם אם נתקלתם בבעיות ניגון.",
         "exoplayer_note": "ExoPlayer אינו תומך בעיצוב כתוביות מתקדם מסוג ASS/SSA או ביישור כתוביות אופקי. עבור ל-MPV אם אתה זקוק לכך.",
         "mpv_note": "MPV בטלוויזיה אינו מעביר כרגע נתוני מטא של HDR למסך, ולכן תוכן HDR10/HDR10+ מומר (tone-mapped) ל-SDR. עבור ל-ExoPlayer לפלט HDR.",
+        "native_apple_tv": "נגן מקורי",
         "native_tv": "נגן מקורי (ניסיוני)",
         "native_tv_note": "שימוש בנגן ה-Apple TV החדש והמקורי לחלוטין. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון.",
         "native_android_tv_note": "שימוש בנגן ה-Android TV החדש והמקורי לחלוטין, עם אותו מנוע MPV או ExoPlayer שבחרתם למעלה. כבו אותו כדי לחזור לנגן הקודם אם נתקלתם בבעיות ניגון.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "פקדי מחוות",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "החלקה אופקית לדילוג",
         "horizontal_swipe_skip_description": "החלק שמאלה או ימינה כשהפקדים מוסתרים כדי לדלג",
         "left_side_brightness": "פקדי בהירות שמאליים",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "ניגון רצועת שמע ברירת מחדל",
         "set_audio_track": "בחר רצועת שמע מהפריט הקודם",
         "audio_language": "שפת שמע",
-        "none": "ללא",
         "original_language": "שפת המקור",
-        "language": "שפה",
         "transcode_mode": {
           "title": "המרת שמע",
           "description": "קובע כיצד מטופל שמע היקפי (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "מג'נטה",
           "red": "אדום"
         },
-        "none": "ללא",
-        "language": "שפה",
         "modes": {
           "Default": "ברירת מחדל",
           "Smart": "חכם",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "אחר",
         "video_orientation": "כיוון וידיאו",
-        "orientation": "כיוון",
         "orientations": {
           "DEFAULT": "ברירת מחדל",
           "ALL": "הכל",
@@ -445,8 +458,6 @@
           "long": "ארוך",
           "veryLong": "ארוך מאוד"
         },
-        "segment_skip_settings": "הגדרות דילוג על קטעים",
-        "segment_skip_settings_description": "הגדירו כיצד לדלג על פתיחים, קטעי סיום וקטעים אחרים",
         "skip_intro": "דילוג על הפתיח",
         "skip_intro_description": "הפעולה בעת זיהוי קטע פתיח",
         "skip_outro": "דילוג על קטע הסיום",
@@ -583,7 +594,6 @@
         "click_for_more_info": "לחץ למידע נוסף",
         "level": "רמה",
         "no_logs_available": "אין לוגים זמינים",
-        "delete_all_logs": "מחק את כל הלוגים",
         "copy": "העתק",
         "copied": "הועתק ללוח"
       },
@@ -702,6 +712,50 @@
           "help": "לכל סוג התראה, בהגדרות של Android"
         },
         "account_footer": "הבחירות האלה חלות על החשבון שלך בכל המכשירים."
+      },
+      "search": {
+        "clear": "ניקוי החיפוש",
+        "open_page": "פתיחת {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} תוצאות",
+        "results_one": "תוצאה {{count}}",
+        "results_other": "{{count}} תוצאות",
+        "words": {
+          "auto_play": "autoplay, הפעלה אוטומטית, ניגון אוטומטי, בינג'",
+          "orientation": "סיבוב, לסובב, לרוחב, לאורך",
+          "hold_to_speed": "לחיצה ארוכה, הרצה קדימה, האצה",
+          "haptics": "רטט, רטיטה, ויברציה",
+          "safe_area": "מגרעת, notch, חריץ, מצלמה",
+          "bitrate": "קצב סיביות, bitrate, רוחב פס, רזולוציה",
+          "remote_quality": "Chromecast, cast, שידור, הקרנה",
+          "language": "תרגום, שפות, אזור",
+          "seerr": "Jellyseerr, Overseerr, בקשות",
+          "crash_reports": "טלמטריה, פרטיות, סטטיסטיקה, ניתוח נתונים",
+          "log_out": "יציאה, התנתקות, ניתוק",
+          "local_network": "wifi, רשת ביתית, אלחוטי, SSID",
+          "pair_tv": "טלוויזיה, התחברות, כניסה, חיבור"
+        }
+      },
+      "reset": {
+        "page": "איפוס ההגדרות בדף הזה",
+        "page_confirm_title": "לאפס את הדף הזה?",
+        "erases_seerr_address": "כתובת ה-Seerr שלכם תימחק.",
+        "erases_seerr_key": "מפתח ה-API של Seerr יימחק.",
+        "erases_streamystats_address": "כתובת ה-Streamystats שלכם תימחק.",
+        "erases_marlin_address": "כתובת ה-Marlin שלכם תימחק.",
+        "erases_opensubtitles_key": "מפתח ה-API של OpenSubtitles יימחק.",
+        "seerr_sign_in_again": "ייתכן שתצטרכו להתחבר שוב ל-Seerr.",
+        "all": "איפוס כל ההגדרות",
+        "all_description": "הגדרות שמנוהלות על ידי מנהל השרת לא ישתנו.",
+        "all_confirm_title": "לאפס את כל ההגדרות?",
+        "all_confirm_changes": "כל הגדרה חוזרת לברירת המחדל של השרת שלכם, או לזו של האפליקציה אם השרת לא קובע אחת.",
+        "all_confirm_integrations": "הכתובות והמפתחות של Seerr, Streamystats, Marlin ו-OpenSubtitles נמחקים אם השרת לא מספק אותם, וייתכן שתצטרכו להתחבר שוב ל-Seerr.",
+        "all_confirm_integrations_tv": "הכתובות והמפתחות של Seerr, Streamystats, Marlin ו-OpenSubtitles נמחקים אם השרת לא מספק אותם. עדיין אי אפשר להתחבר ל-Seerr מהגדרות הטלוויזיה.",
+        "all_confirm_kept": "הגדרות שמנוהלות על ידי מנהל השרת, דוחות קריסה, חשבונות, שרתים, כותרות מותאמות אישית, הרשת המקומית והורדות לא ישתנו.",
+        "all_done": "ההגדרות אופסו",
+        "nothing_changed": "לא שונה דבר בדף הזה.",
+        "profile_left": "הגדרות השמע והכתוביות של פרופיל ה-Jellyfin שלכם לא אופסו, כי השרת לא השיב או דחה אותן. נסו שוב מאוחר יותר.",
+        "changed": "שונה מברירת המחדל"
       },
       "sections": {
         "video_audio": "וידאו ושמע",
@@ -1155,7 +1209,45 @@
       "download_movie": "הורד סרט",
       "download_x_item": "הורדת פריטים ({{item_count}})",
       "download_unwatched_only": "רק שלא נצפו",
-      "download_button": "הורד"
+      "download_button": "הורד",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "סמן כנצפה",
     "mark_unplayed": "סמן כלא נצפה",
@@ -1659,7 +1751,6 @@
     "open_settings": "פתיחת ההגדרות"
   },
   "pairing": {
-    "pair_with_phone": "התאמה לטלפון",
     "pair_with_phone_title": "התחברות בטלוויזיה",
     "scan_quick_connect": "סרוק את קוד ה-QR עם אפליקציית Streamyfin או עם המצלמה של הטלפון.",
     "code_expired": "תוקף הקוד הזה פג.",

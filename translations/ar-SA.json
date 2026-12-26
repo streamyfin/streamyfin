@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "الإعدادات",
       "disabled_by_admin": "معطل من قبل المسؤول",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "فعّل خيار «تشغيل الحلقة التالية تلقائياً» لتغيير هذا الإعداد.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "فعّل خيار «الضغط المطوّل لتغيير السرعة» لتغيير هذا الإعداد.",
         "subtitles_on_mute_off": "فعّل خيار «تشغيل الترجمة عند كتم الصوت» لتغيير هذا الإعداد.",
         "subtitle_background_off": "فعّل خيار «خلفية الترجمة» لتغيير هذا الإعداد.",
         "lookahead_off": "فعّل خيار «تفعيل التخزين المؤقت الاستباقي» لتغيير هذا الإعداد.",
         "no_streamystats_url": "أدخل رابط خادم Streamystats الخاص بك لتغيير هذا الإعداد.",
         "hero_carousel_off": "فعّل خيار «العرض الدوّار الرئيسي» لتغيير هذا الإعداد.",
-        "needs_tvos_26": "يتطلب tvOS 26. حدّث جهاز Apple TV لاستخدامه."
+        "needs_tvos_26": "يتطلب tvOS 26. حدّث جهاز Apple TV لاستخدامه.",
+        "needs_native_player": "يعمل فقط مع المشغّل الأصلي."
+      },
+      "tv": {
+        "all_languages": "كل اللغات",
+        "hint_choose": "اضغط للاختيار.",
+        "hint_keyboard": "اضغط لفتح لوحة المفاتيح.",
+        "hint_number": "اليسار واليمين يغيّران القيمة. اضغط لعرض القائمة.",
+        "hint_turn_off": "اضغط للإيقاف.",
+        "hint_turn_on": "اضغط للتفعيل.",
+        "phone_keyboard_android": "يمكن استخدام تطبيق Google TV على هاتفك كلوحة مفاتيح.",
+        "phone_keyboard_apple": "يمكن استخدام iPhone قريب من جهاز Apple TV كلوحة مفاتيح.",
+        "waiting": "في انتظار رد الخادم."
       },
       "units": {
         "seconds": "{{value}} ث",
@@ -169,10 +183,8 @@
         "title": "تبديل المستخدم",
         "account": "الحساب",
         "switch_user": "تبديل المستخدم على هذا الخادم",
+        "no_other_account": "لا يوجد حساب آخر محفوظ على هذا التلفاز لهذا الخادم.",
         "current": "الحالي"
-      },
-      "categories": {
-        "title": "الأقسام"
       },
       "remote_quality": {
         "title": "جودة التشغيل عن بُعد",
@@ -258,6 +270,10 @@
         "user": "المستخدم",
         "server": "الخادم",
         "token": "الرمز",
+        "token_hidden": "مخفي",
+        "copy_token": "نسخ الرمز",
+        "token_copied": "تم نسخ الرمز",
+        "token_copy_failed": "تعذّر نسخ الرمز",
         "app_version": "إصدار التطبيق"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "يستخدم الخياران محرك MPV نفسه، ولا يتغير سوى عناصر تحكم المشغّل. يستخدم المشغّل الأصلي عناصر تحكم نظام iOS ويفتح فورًا. بدّل مرة أخرى إذا واجهت مشاكل في التشغيل.",
         "exoplayer_note": "لا يدعم ExoPlayer التنسيق المتقدم لترجمات ASS/SSA أو محاذاة الترجمة الأفقية. بدّل إلى MPV إذا كنت بحاجة إلى ذلك.",
         "mpv_note": "لا ينقل MPV حاليًا على التلفاز بيانات HDR الوصفية إلى الشاشة، لذلك يتم تحويل محتوى HDR10/HDR10+ (tone-mapped) إلى SDR. بدّل إلى ExoPlayer للحصول على إخراج HDR.",
+        "native_apple_tv": "المشغّل الأصلي",
         "native_tv": "المشغّل الأصلي (تجريبي)",
         "native_tv_note": "استخدم مشغّل Apple TV الجديد الأصلي بالكامل. عطّله للعودة إلى المشغّل السابق إذا واجهت مشاكل في التشغيل.",
         "native_android_tv_note": "استخدم مشغّل Android TV الجديد الأصلي بالكامل مع محرك MPV أو ExoPlayer نفسه الذي اخترته أعلاه. عطّله للعودة إلى المشغّل السابق إذا واجهت مشاكل في التشغيل.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "التحكم بالإيماءات",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "السحب الأفقي للتخطي",
         "horizontal_swipe_skip_description": "اسحب لليسار/لليمين عندما تكون عناصر التحكم مخفية للتخطي",
         "left_side_brightness": "التحكم في السطوع من الجانب الأيسر",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "تشغيل مسار الصوت الافتراضي",
         "set_audio_track": "تعيين مسار الصوت من العنصر السابق",
         "audio_language": "لغة الصوت",
-        "none": "لا شيء",
         "original_language": "اللغة الأصلية",
-        "language": "اللغة",
         "transcode_mode": {
           "title": "تحويل ترميز الصوت",
           "description": "يتحكم في كيفية التعامل مع الصوت المحيطي (7.1، TrueHD، DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "أرجواني",
           "red": "أحمر"
         },
-        "none": "لا شيء",
-        "language": "اللغة",
         "modes": {
           "Default": "افتراضي",
           "Smart": "ذكي",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "أخرى",
         "video_orientation": "اتجاه الفيديو",
-        "orientation": "الاتجاه",
         "orientations": {
           "DEFAULT": "اتباع اتجاه الجهاز",
           "ALL": "الكل",
@@ -445,8 +458,6 @@
           "long": "طويل",
           "veryLong": "طويل جدًا"
         },
-        "segment_skip_settings": "إعدادات تخطي المقاطع",
-        "segment_skip_settings_description": "اضبط طريقة تخطي المقدمات وشارات النهاية والمقاطع الأخرى",
         "skip_intro": "تخطي المقدمة",
         "skip_intro_description": "الإجراء عند اكتشاف مقطع المقدمة",
         "skip_outro": "تخطي شارة النهاية",
@@ -583,7 +594,6 @@
         "click_for_more_info": "اضغط للمزيد من المعلومات",
         "level": "المستوى",
         "no_logs_available": "لا توجد سجلات متاحة",
-        "delete_all_logs": "حذف جميع السجلات",
         "copy": "نسخ",
         "copied": "تم النسخ إلى الحافظة"
       },
@@ -702,6 +712,50 @@
           "help": "لكل نوع من الإشعارات، في إعدادات Android"
         },
         "account_footer": "تتبع هذه الاختيارات حسابك على كل الأجهزة."
+      },
+      "search": {
+        "clear": "مسح البحث",
+        "open_page": "فتح {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "النتائج: {{count}}",
+        "results_one": "{{count}} نتيجة",
+        "results_other": "{{count}} نتيجة",
+        "words": {
+          "auto_play": "autoplay, تشغيل تلقائي, التشغيل التلقائي, مشاهدة متواصلة",
+          "orientation": "تدوير, دوران, أفقي, عمودي, رأسي",
+          "hold_to_speed": "ضغط مطول, تقديم سريع, تسريع",
+          "haptics": "اهتزاز, الاهتزاز, هزاز",
+          "safe_area": "نتوء, النوتش, notch, قص الشاشة",
+          "bitrate": "معدل البت, bitrate, عرض النطاق, دقة, الدقة",
+          "remote_quality": "Chromecast, cast, كروم كاست, بث, إرسال",
+          "language": "ترجمة, اللغات, لغات, المنطقة",
+          "seerr": "Jellyseerr, Overseerr, طلبات, الطلبات",
+          "crash_reports": "القياس عن بعد, خصوصية, الخصوصية, تحليلات, إحصاءات",
+          "log_out": "خروج, قطع الاتصال",
+          "local_network": "wifi, واي فاي, شبكة المنزل, الشبكة المنزلية, SSID",
+          "pair_tv": "تلفزيون, تلفاز, تسجيل الدخول, اتصال, ربط"
+        }
+      },
+      "reset": {
+        "page": "إعادة تعيين إعدادات هذه الصفحة",
+        "page_confirm_title": "هل تريد إعادة تعيين هذه الصفحة؟",
+        "erases_seerr_address": "سيُمحى عنوان Seerr الخاص بك.",
+        "erases_seerr_key": "سيُمحى مفتاح API لـ Seerr الخاص بك.",
+        "erases_streamystats_address": "سيُمحى عنوان Streamystats الخاص بك.",
+        "erases_marlin_address": "سيُمحى عنوان Marlin الخاص بك.",
+        "erases_opensubtitles_key": "سيُمحى مفتاح API لـ OpenSubtitles الخاص بك.",
+        "seerr_sign_in_again": "قد تحتاج إلى تسجيل الدخول إلى Seerr مرة أخرى.",
+        "all": "إعادة تعيين كل الإعدادات",
+        "all_description": "لا تتغير الإعدادات التي يديرها المسؤول.",
+        "all_confirm_title": "هل تريد إعادة تعيين كل الإعدادات؟",
+        "all_confirm_changes": "يعود كل إعداد إلى القيمة الافتراضية للخادم، أو إلى قيمة التطبيق إذا لم يحدد الخادم قيمة.",
+        "all_confirm_integrations": "تُمحى عناوين ومفاتيح Seerr وStreamystats وMarlin وOpenSubtitles إذا لم يحددها الخادم، وقد تحتاج إلى تسجيل الدخول إلى Seerr مرة أخرى.",
+        "all_confirm_integrations_tv": "تُمحى عناوين ومفاتيح Seerr وStreamystats وMarlin وOpenSubtitles إذا لم يحددها الخادم. لا يمكن بعد تسجيل الدخول إلى Seerr من إعدادات التلفاز.",
+        "all_confirm_kept": "لا تتغير الإعدادات التي يديرها المسؤول، وتقارير الأعطال، والحسابات، والخوادم، والترويسات المخصصة، والشبكة المحلية، والتنزيلات.",
+        "all_done": "تمت إعادة تعيين الإعدادات",
+        "nothing_changed": "لم يتغير شيء في هذه الصفحة.",
+        "profile_left": "لم تتم إعادة تعيين إعدادات الصوت والترجمة في ملفك الشخصي على Jellyfin، لأن الخادم لم يرد أو رفضها. حاول مرة أخرى لاحقًا.",
+        "changed": "مختلف عن القيمة الافتراضية"
       },
       "sections": {
         "video_audio": "الفيديو والصوت",
@@ -1155,7 +1209,45 @@
       "download_movie": "تنزيل الفيلم",
       "download_x_item": "تنزيل العناصر ({{item_count}})",
       "download_unwatched_only": "غير المشاهدة فقط",
-      "download_button": "تنزيل"
+      "download_button": "تنزيل",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "تحديد كمشاهَد",
     "mark_unplayed": "تحديد كغير مشاهَد",
@@ -1659,7 +1751,6 @@
     "open_settings": "فتح الإعدادات"
   },
   "pairing": {
-    "pair_with_phone": "الاقتران بالهاتف",
     "pair_with_phone_title": "تسجيل الدخول على التلفاز",
     "scan_quick_connect": "امسح رمز QR باستخدام تطبيق Streamyfin أو كاميرا هاتفك.",
     "code_expired": "انتهت صلاحية هذا الرمز.",

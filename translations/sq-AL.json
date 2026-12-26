@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Cilësimet",
       "disabled_by_admin": "Çaktivizuar nga administratori",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Aktivizoni \"Luaj automatikisht episodin e ardhshëm\" për ta ndryshuar këtë cilësim.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Aktivizoni \"Mbajtje shtypur për të ndryshuar shpejtësinë\" për ta ndryshuar këtë cilësim.",
         "subtitles_on_mute_off": "Aktivizoni \"Titra kur zëri është i fikur\" për ta ndryshuar këtë cilësim.",
         "subtitle_background_off": "Aktivizoni \"Sfondi i titrave\" për ta ndryshuar këtë cilësim.",
         "lookahead_off": "Aktivizoni \"Aktivizo ruajtjen paraprake\" për ta ndryshuar këtë cilësim.",
         "no_streamystats_url": "Shkruani URL-në e serverit tuaj Streamystats për ta ndryshuar këtë cilësim.",
         "hero_carousel_off": "Aktivizoni \"Karuseli kryesor\" për ta ndryshuar këtë cilësim.",
-        "needs_tvos_26": "Kërkon tvOS 26. Përditësoni Apple TV-në tuaj për ta përdorur."
+        "needs_tvos_26": "Kërkon tvOS 26. Përditësoni Apple TV-në tuaj për ta përdorur.",
+        "needs_native_player": "Funksionon vetëm me luajtësin vendas."
+      },
+      "tv": {
+        "all_languages": "Të gjitha gjuhët",
+        "hint_choose": "Shtypni për të zgjedhur.",
+        "hint_keyboard": "Shtypni për të hapur tastierën.",
+        "hint_number": "Majtas dhe djathtas ndryshojnë vlerën. Shtypni për listën.",
+        "hint_turn_off": "Shtypni për ta çaktivizuar.",
+        "hint_turn_on": "Shtypni për ta aktivizuar.",
+        "phone_keyboard_android": "Aplikacioni Google TV në telefonin tuaj mund të përdoret si tastierë.",
+        "phone_keyboard_apple": "Një iPhone pranë Apple TV-së suaj mund të përdoret si tastierë.",
+        "waiting": "Në pritje të përgjigjes së serverit tuaj."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Ndërro përdoruesin",
         "account": "Llogaria",
         "switch_user": "Ndërro përdoruesin në këtë server",
+        "no_other_account": "Në këtë TV nuk është ruajtur asnjë llogari tjetër për këtë server.",
         "current": "aktual"
-      },
-      "categories": {
-        "title": "Kategoritë"
       },
       "remote_quality": {
         "title": "Kvaliteti i luajtjes në distancë",
@@ -258,6 +270,10 @@
         "user": "Përdoruesi",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "I fshehur",
+        "copy_token": "Kopjo token-in",
+        "token_copied": "Token-i u kopjua",
+        "token_copy_failed": "Token-i nuk mund të kopjohej",
         "app_version": "Versioni i aplikacionit"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Të dyja opsionet përdorin të njëjtin motor MPV, ndryshojnë vetëm kontrollet e luajtësit. Luajtësi vendas përdor kontrollet e sistemit dhe hapet menjëherë. Kthehuni te tjetri nëse hasni probleme me luajtjen.",
         "exoplayer_note": "ExoPlayer nuk mbështet stilizimin e avancuar të titrave ASS/SSA as rreshtimin horizontal të titrave. Kaloni te MPV nëse ju nevojiten.",
         "mpv_note": "MPV në TV aktualisht nuk ia kalon ekranit metadatat HDR, prandaj përmbajtja HDR10/HDR10+ përshtatet në SDR. Kaloni te ExoPlayer për dalje HDR.",
+        "native_apple_tv": "Luajtësi vendas",
         "native_tv": "Luajtësi vendas (eksperimental)",
         "native_tv_note": "Përdorni luajtësin e ri plotësisht vendas për Apple TV. Çaktivizojeni për t'u kthyer te luajtësi i mëparshëm nëse hasni probleme me luajtjen.",
         "native_android_tv_note": "Përdorni luajtësin e ri plotësisht vendas për Android TV me të njëjtin motor MPV ose ExoPlayer që keni zgjedhur më sipër. Çaktivizojeni për t'u kthyer te luajtësi i mëparshëm nëse hasni probleme me luajtjen.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Kontrollet me gjeste",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Rrëshqitje horizontale për të kaluar",
         "horizontal_swipe_skip_description": "Rrëshqitni majtas/djathtas kur kontrollet janë të fshehura për të kaluar",
         "left_side_brightness": "Kontrolli i ndriçimit në anën e majtë",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Luaj pistën audio standarde",
         "set_audio_track": "Vendos pistën audio sipas elementit të mëparshëm",
         "audio_language": "Gjuha e audios",
-        "none": "Asnjë",
         "original_language": "Gjuha origjinale",
-        "language": "Gjuha",
         "transcode_mode": {
           "title": "Transkodimi i audios",
           "description": "Përcakton si trajtohet audioja rrethuese (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "E kuqe"
         },
-        "none": "Asnjë",
-        "language": "Gjuha",
         "modes": {
           "Default": "Standard",
           "Smart": "Inteligjente",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Tjetër",
         "video_orientation": "Orientimi i videos",
-        "orientation": "Orientimi",
         "orientations": {
           "DEFAULT": "Ndiq orientimin e pajisjes",
           "ALL": "Të gjitha",
@@ -445,8 +458,6 @@
           "long": "E gjatë",
           "veryLong": "Shumë e gjatë"
         },
-        "segment_skip_settings": "Cilësimet e anashkalimit të segmenteve",
-        "segment_skip_settings_description": "Konfiguroni anashkalimin e hyrjeve, mbylljeve dhe segmenteve të tjera",
         "skip_intro": "Anashkalo hyrjen",
         "skip_intro_description": "Veprimi kur zbulohet segmenti i hyrjes",
         "skip_outro": "Anashkalo mbylljen",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Kliko për më shumë informacion",
         "level": "Nivele",
         "no_logs_available": "Nuk ka regjistrime të disponueshme",
-        "delete_all_logs": "Fshi të gjitha regjistrimet",
         "copy": "Kopjo",
         "copied": "U kopjua në kujtesën e fragmenteve"
       },
@@ -702,6 +712,50 @@
           "help": "Për çdo lloj njoftimi, te cilësimet e Android"
         },
         "account_footer": "Këto zgjedhje ndjekin llogarinë tuaj në çdo pajisje."
+      },
+      "search": {
+        "clear": "Pastro kërkimin",
+        "open_page": "Hap {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} rezultate",
+        "results_one": "{{count}} rezultat",
+        "results_other": "{{count}} rezultate",
+        "words": {
+          "auto_play": "autoplay, luajtje automatike, maratonë, binge",
+          "orientation": "rrotullo, rrotullim, horizontal, vertikal",
+          "hold_to_speed": "shtypje e gjatë, përpara shpejt, përshpejto",
+          "haptics": "dridhje, vibrim, vibracion",
+          "safe_area": "notch, prerje, kamera",
+          "bitrate": "bitrate, gjerësia e brezit, rezolucioni",
+          "remote_quality": "Chromecast, cast, transmetim",
+          "language": "përkthim, gjuhët, rajoni",
+          "seerr": "Jellyseerr, Overseerr, kërkesa, kërkesat",
+          "crash_reports": "telemetri, privatësi, statistika, analiza",
+          "log_out": "shkëputu, çkyçu, logout",
+          "local_network": "wifi, rrjeti i shtëpisë, SSID",
+          "pair_tv": "televizor, televizion, hyr, hyrje, lidh, lidhu"
+        }
+      },
+      "reset": {
+        "page": "Rivendos cilësimet e kësaj faqeje",
+        "page_confirm_title": "Të rivendoset kjo faqe?",
+        "erases_seerr_address": "Adresa juaj e Seerr do të fshihet.",
+        "erases_seerr_key": "Çelësi juaj API i Seerr do të fshihet.",
+        "erases_streamystats_address": "Adresa juaj e Streamystats do të fshihet.",
+        "erases_marlin_address": "Adresa juaj e Marlin do të fshihet.",
+        "erases_opensubtitles_key": "Çelësi juaj API i OpenSubtitles do të fshihet.",
+        "seerr_sign_in_again": "Mund t'ju duhet të hyni përsëri në Seerr.",
+        "all": "Rivendos të gjitha cilësimet",
+        "all_description": "Cilësimet që menaxhon administratori juaj nuk ndryshojnë.",
+        "all_confirm_title": "Të rivendosen të gjitha cilësimet?",
+        "all_confirm_changes": "Çdo cilësim kthehet te vlera standarde e serverit tuaj, ose te ajo e aplikacionit kur serveri nuk jep asnjë.",
+        "all_confirm_integrations": "Adresat dhe çelësat e Seerr, Streamystats, Marlin dhe OpenSubtitles fshihen kur serveri nuk i jep, dhe mund t'ju duhet të hyni përsëri në Seerr.",
+        "all_confirm_integrations_tv": "Adresat dhe çelësat e Seerr, Streamystats, Marlin dhe OpenSubtitles fshihen kur serveri nuk i jep. Ende nuk mund të hyni në Seerr nga cilësimet e TV-së.",
+        "all_confirm_kept": "Cilësimet që menaxhon administratori juaj, raportet e rrëzimeve, llogaritë, serverët, header-at e personalizuar, rrjeti lokal dhe shkarkimet nuk ndryshojnë.",
+        "all_done": "Cilësimet u rivendosën",
+        "nothing_changed": "Asgjë nuk është ndryshuar në këtë faqe.",
+        "profile_left": "Cilësimet e audios dhe titrave të profilit tuaj Jellyfin nuk u rivendosën, sepse serveri nuk u përgjigj ose i refuzoi. Provoni përsëri më vonë.",
+        "changed": "Ndryshon nga vlera standarde"
       },
       "sections": {
         "video_audio": "Video dhe audio",
@@ -1155,7 +1209,45 @@
       "download_movie": "Shkarko filmin",
       "download_x_item": "Shkarko {{item_count}} elemente",
       "download_unwatched_only": "Vetëm të pashikuarat",
-      "download_button": "Shkarko"
+      "download_button": "Shkarko",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Shëno si të shikuar",
     "mark_unplayed": "Shëno si të pashikuar",
@@ -1659,7 +1751,6 @@
     "open_settings": "Hap Cilësimet"
   },
   "pairing": {
-    "pair_with_phone": "Çifto me telefonin",
     "pair_with_phone_title": "Hyni në TV",
     "scan_quick_connect": "Skanoni kodin QR me aplikacionin Streamyfin ose me kamerën e telefonit tuaj.",
     "code_expired": "Ky kod ka skaduar.",
