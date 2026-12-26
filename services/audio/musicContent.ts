@@ -12,6 +12,7 @@ import { settingsAtom } from "@/utils/atoms/settings";
 import type { RepeatMode } from "@/utils/audio/queue";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
+import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { parsePlaybackModeCommand } from "@/utils/jellyfin/playbackModes";
@@ -154,8 +155,11 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   ) => {
     startGeneration += 1;
     const generation = startGeneration;
+    const owner = accountKeyFor(store.get(userAtom));
     await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     if (generation !== startGeneration) return;
+    // Another account since: these tracks are not its own to play.
+    if (owner !== accountKeyFor(store.get(userAtom))) return;
     await session.playEntries("music", items, {
       index: options.index,
       repeat: savedRepeat(),

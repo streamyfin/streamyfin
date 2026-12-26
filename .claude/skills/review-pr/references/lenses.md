@@ -102,8 +102,8 @@ Fires on: `components/video-player/`, `hooks/usePlaybackManager.ts`,
   progress and stop reports against what the Jellyfin server records.
 - Music and audiobooks: the audio session (`services/audio/AudioSession.ts`)
   owns the queue, the reports and the restore; the engine only holds the track
-  that plays and the next one. Reports take their position from the output
-  event that caused them, never from a JS timer. The audio player is not
+  that plays and the next one. Reports take the session's position, which
+  only the output's events and the session's own commands move, never a JS timer. The audio player is not
   offered on TV.
 - Native player threading: an Android Expo `AsyncFunction` runs off the main
   thread unless `.runOnQueue(Queues.MAIN)`; tvOS `mpv_terminate_destroy` off the

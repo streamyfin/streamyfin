@@ -286,6 +286,20 @@ describe("music on the audio session", () => {
     expect(starts.at(-1)?.rate).toBe(1);
   });
 
+  it.each([
+    ["another account signs in", { Id: "user-b" }],
+    ["the account signs out", null],
+  ])("a start still on its way when %s does not play", async (_name, user) => {
+    const { content, session, output } = started(setup());
+    const starting = content.start(items("a", "b"), { index: 0 });
+    store.set(userAtom, user);
+    session.configure(user && { api, userId: user.Id });
+    await starting;
+    await flush();
+    expect(output.callNames()).not.toContain("start");
+    expect(session.getSnapshot().entries).toEqual([]);
+  });
+
   it("an advance does not set the buttons again", async () => {
     const { content, output, reset } = started(setup());
     await content.start(items("a", "b"), { index: 0 });

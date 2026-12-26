@@ -38,7 +38,7 @@ const ALIGNED_VERSION = new RegExp(
  *
  * Gradle picks the highest version of each media3 artifact on its own, so the players' release
  * next to expo-audio's older one (1.9.1, for the TV's theme music) would mix two (exoplayer from
- * one, session and datasource from the other): every androidx.media3 artifact is aligned on
+ * one, session from the other): every androidx.media3 artifact is aligned on
  * MEDIA3_VERSION instead. A build file
  * that an earlier prebuild left behind gets what it lacks: the alignment next to the exclusions
  * written before it existed, or the current release in place of an earlier one.

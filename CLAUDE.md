@@ -352,7 +352,7 @@ PersistQueryClientProvider
                     DownloadProvider        TV: skipped (useDownload stubs on TV)
                       NativePlayerProvider
                         MusicPlayerProvider
-                          AudiobookPlayerProvider   shares the track player with music
+                          AudiobookPlayerProvider   shares the audio session with music
                             GlobalModalProvider     TV: pass-through (no-ops)
                               BottomSheetModalProvider  all platforms (closed sheets mount on TV)
                                 IntroSheetProvider      TV: pass-through (no-ops)

@@ -24,6 +24,7 @@ import { watchAudioOutput } from "@/services/audio/outputSwitch";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
+import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { logAndCaptureError } from "@/utils/log";
 import { closeRemotePanel } from "@/utils/player/closeAudioScreen";
 
@@ -183,6 +184,7 @@ export const SessionMusicPlayerProvider: React.FC<{
   const playChildren = useCallback(
     async (parentId: string, sortBy: "IndexNumber" | "SortName", index = 0) => {
       if (!api || !user?.Id) return;
+      const owner = accountKeyFor(store.get(userAtom));
       try {
         const response = await getLibraryApi(api).getItems({
           userId: user.Id,
@@ -190,6 +192,8 @@ export const SessionMusicPlayerProvider: React.FC<{
           sortBy: [sortBy],
           sortOrder: ["Ascending"],
         });
+        // Another account signed in while the server answered.
+        if (owner !== accountKeyFor(store.get(userAtom))) return;
         const tracks = response.data.Items ?? [];
         if (tracks.length > 0) playQueue(tracks, index);
       } catch (error) {

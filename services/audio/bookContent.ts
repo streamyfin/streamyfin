@@ -658,6 +658,13 @@ export const createBookContent = ({
     await session.setRate(Math.min(Math.max(rate, range.min), range.max));
   };
 
+  /** The book plays at the speed in the settings, whatever screen or lock changed it. */
+  const followRateSetting = () => {
+    const wanted = settings()?.audiobookPlaybackRate;
+    if (!wanted || !isBook() || wanted === session.getSnapshot().rate) return;
+    setBookRate(wanted).catch(() => {});
+  };
+
   /** A book from a list, with its chapters; offline it plays as listed. */
   const detailed = async (listed: Audiobook) =>
     isOffline() ? listed : await withDetail(listed).catch(() => listed);
@@ -869,7 +876,14 @@ export const createBookContent = ({
     });
     // New skips reach the lock screen while the book plays, not at the next load.
     let sentControls = remoteControls();
+    let rateSetting = settings()?.audiobookPlaybackRate;
     const unsubscribeSettings = store.sub(effectiveSettingsAtom, () => {
+      // Only when it changed: a TV can play at a speed of its own.
+      const rate = settings()?.audiobookPlaybackRate;
+      if (rate !== rateSetting) {
+        rateSetting = rate;
+        followRateSetting();
+      }
       const controls = remoteControls();
       const same =
         controls.skipBackSeconds === sentControls.skipBackSeconds &&
@@ -939,7 +953,10 @@ export const createBookContent = ({
         stopsAtPartEnd = false;
         setState({ sleepTimer: SLEEP_TIMER_OFF });
       }
+      const backOnPhone = wasOutput !== "phone" && snapshot.output === "phone";
       wasOutput = snapshot.output;
+      // Changed during a cast, the setting was held to the TV's range.
+      if (backOnPhone) followRateSetting();
       if (
         !ended &&
         state.book &&

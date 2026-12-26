@@ -12,7 +12,7 @@ const appBuildGradle =
 describe("alignMedia3", () => {
   // expo-audio declares Media3 1.9.1 while the players declare a newer
   // release, and Gradle resolves each artifact on its own: its media3-session
-  // and datasource would stay on 1.9.1 next to a newer ExoPlayer.
+  // would stay on 1.9.1 next to a newer ExoPlayer.
   it("resolves every androidx.media3 artifact to the players' release", () => {
     const result = alignMedia3(appBuildGradle);
 

@@ -2668,6 +2668,83 @@ describe("skips changed while a book plays", () => {
   });
 });
 
+describe("the speed changed in the settings while a book plays", () => {
+  const rateSetting = (audiobookPlaybackRate: number) =>
+    store.set(settingsAtom, { audiobookPlaybackRate } as never);
+
+  it("is the speed the book plays at, at once, and other settings send nothing", async () => {
+    rateSetting(1);
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    context.reset();
+
+    store.set(settingsAtom, {
+      audiobookPlaybackRate: 1,
+      audiobookCacheNextPart: false,
+    } as never);
+    expect(context.output.argsOf("setRate")).toEqual([]);
+    rateSetting(1.5);
+    await flush();
+
+    expect(context.output.argsOf("setRate")).toEqual([1.5]);
+    expect(context.session.getSnapshot().rate).toBe(1.5);
+  });
+
+  it("follows the one the admin locks", async () => {
+    rateSetting(1);
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+
+    store.set(pluginSettingsAtom, {
+      audiobookPlaybackRate: { value: 2, locked: true },
+    } as never);
+    await flush();
+
+    expect(context.output.argsOf("setRate")).toEqual([2]);
+  });
+
+  it("leaves the speed of music alone", async () => {
+    rateSetting(1);
+    const context = started(setup());
+    await context.session.playEntries("music", [{ Id: "m1" }], { index: 0 });
+
+    rateSetting(1.5);
+    await flush();
+
+    expect(context.output.argsOf("setRate")).toEqual([]);
+    expect(context.session.getSnapshot().rate).toBe(1);
+  });
+
+  it("past what the TV plays, it is whole again back on the phone", async () => {
+    rateSetting(1);
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    const tv = fakeAudioOutput({
+      id: "cast",
+      reportsItself: true,
+      features: {
+        rate: { min: 0.5, max: 2 },
+        queueEdit: true,
+        sleepTimer: true,
+      },
+    });
+    await context.session.setOutput(tv);
+
+    rateSetting(3);
+    await flush();
+    expect(tv.argsOf("setRate")).toEqual([2]);
+
+    await context.session.setOutput(context.output);
+    await flush();
+    expect(context.session.getSnapshot().rate).toBe(3);
+  });
+});
+
 describe("the library's places, told when one is saved for good", () => {
   const revision = (context: ReturnType<typeof setup>) =>
     context.content.getState().progressRevision;

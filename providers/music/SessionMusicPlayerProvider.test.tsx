@@ -358,6 +358,22 @@ describe("SessionMusicPlayerProvider", () => {
     expect(result.current.currentTrack?.Id).toBe("c");
   });
 
+  it("an album whose tracks arrive once another account signed in does not play", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mockGetItems.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { result } = await render();
+    await act(async () => result.current.playAlbum("album-1"));
+    await act(async () => store.set(userAtom, { Id: "user-b" }));
+    await act(async () => answer({ data: { Items: items("a", "b") } }));
+    await flush();
+    expect(test$().output.callNames()).not.toContain("start");
+    expect(result.current.currentTrack).toBeNull();
+  });
+
   it("offline, only the downloaded tracks play, from the one tapped", async () => {
     mockNetwork.isConnected = false;
     jest
