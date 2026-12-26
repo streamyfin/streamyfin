@@ -57,4 +57,17 @@ describe("followForeignMedia", () => {
       followForeignMedia(shown, media({ foreign: false, itemId: "e1" })),
     ).toBe("other");
   });
+
+  // Shown reduced because the server did not answer: each report reads it again, until the server does.
+  test("an item the server could not be asked about is other while the TV holds it", () => {
+    const unread = {
+      itemId: "e1",
+      title: "Pilot",
+      imageUrl: null,
+      unread: true,
+    };
+    const holds = { ...tv("e1"), title: "Pilot", imageUrl: null };
+    expect(followForeignMedia(unread, holds)).toBe("other");
+    expect(followForeignMedia(unread, tv(null))).toBe("same");
+  });
 });

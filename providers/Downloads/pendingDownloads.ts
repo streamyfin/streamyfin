@@ -30,6 +30,11 @@ export interface PendingDownload {
   enqueuedAt: string;
   /** Native task id, known once the download actually starts. */
   taskId?: number;
+  /**
+   * Whether the response said how long it is, known from its first progress event. Kept here
+   * because a file that finished while JS was dead is judged after the relaunch.
+   */
+  hasContentLength?: boolean;
   inputUrl: string;
   /**
    * File name inside the app Documents directory. Deliberately never an absolute path — the iOS
@@ -144,14 +149,14 @@ export function isTransferOf(
  * `isTranscoded` can be passed when the live progress events already told us (no Content-Length);
  * after a relaunch that signal is gone and the presence of a TranscodingUrl is the fallback.
  *
- * Returns the download it took the place of in the database, if any. Its files are still on disk:
+ * Returns the downloads it took the place of in the database. Their files are still on disk:
  * `finishDownload` removes them.
  */
 export function finalizePendingDownload(
   record: PendingDownload,
   videoFileSize: number,
   isTranscoded?: boolean,
-): DownloadedItem | undefined {
+): DownloadedItem[] {
   const downloadedItem: DownloadedItem = {
     item: record.item,
     mediaSource: record.mediaSource,

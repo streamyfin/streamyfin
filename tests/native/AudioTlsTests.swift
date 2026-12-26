@@ -72,10 +72,25 @@ enum AudioTlsTests {
         tls.queuedFileStarted()
         expect(tls.shouldRetry(url: "https://a.example/Audio/2/universal"), true, "a queued file on A's fresh CA file is retried")
 
+        // A's load failed on stale CAs and went again with fresh ones. B queued behind it fails with no change since:
+        // compared with the CAs from before the retry, the same file looked new, and B was opened a second time.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("audio-tls-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let server = URL(string: "https://a.example/Audio/1/universal")!
+        var chain = [Data([9]), Data([1])]
+        let trust = MpvTrustAnchors(cacheDirectory: directory, probe: { _ in chain }, log: { _, _ in })
+        _ = tls.prepare(url: server.absoluteString, caFile: { trust.caFile(for: $0) }, isCurrent: { true }, record, warn: warn)
+        chain = [Data([9]), Data([2])]
+        let refreshed = trust.refreshIfChanged(for: server, previousAnchors: tls.anchors)
+        expect(refreshed?.anchors, [Data([2])], "new CAs are worth a retry")
+        tls.refreshed(anchors: refreshed!.anchors)
+        tls.queuedFileStarted()
+        expect(trust.refreshIfChanged(for: server, previousAnchors: tls.anchors), nil, "the same CAs are not, for B")
+
         let stopped = tls.prepare(url: "https://a.example/Audio/1/universal", caFile: { _ in cached },
                                   isCurrent: { false }, record, warn: warn)
         expect(stopped, .stopped, "a load replaced while the server was checked is dropped")
 
-        print("PASS: audio TLS (18 checks)")
+        print("PASS: audio TLS (20 checks)")
     }
 }

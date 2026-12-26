@@ -23,6 +23,7 @@ import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
+import { useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -64,16 +65,28 @@ const page: React.FC = () => {
 
   const { t } = useTranslation();
 
-  const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
-  const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
-  const [selectedTags, setSelectedTags] = useAtom(tagsFilterAtom);
+  const [selectedGenres, setSelectedGenres] = useScreenFilter(
+    genreFilterAtom,
+    collectionId,
+  );
+  const [selectedYears, setSelectedYears] = useScreenFilter(
+    yearFilterAtom,
+    collectionId,
+  );
+  const [selectedTags, setSelectedTags] = useScreenFilter(
+    tagsFilterAtom,
+    collectionId,
+  );
   // Setter only: reading the atom would re-render this screen on every rating
   // picked in a library.
   const setSelectedOfficialRatings = useSetAtom(officialRatingFilterAtom);
   const [, setSelectedAudioLanguages] = useAtom(audioLanguageFilterAtom);
   const [, setSelectedSubtitleLanguages] = useAtom(subtitleLanguageFilterAtom);
-  const [sortBy, setSortBy] = useAtom(sortByAtom);
-  const [sortOrder, setSortOrder] = useAtom(sortOrderAtom);
+  const [sortBy, setSortBy] = useScreenFilter(sortByAtom, collectionId);
+  const [sortOrder, setSortOrder] = useScreenFilter(
+    sortOrderAtom,
+    collectionId,
+  );
   const setFilterOwner = useSetAtom(filterOwnerAtom);
 
   const { data: collection, isLoading: isCollectionLoading } = useQuery({
@@ -105,6 +118,10 @@ const page: React.FC = () => {
   useFocusEffect(
     useCallback(() => {
       navigation.setOptions({ title: collection?.Name || "" });
+      // The atoms are this collection's now: a library mounted underneath
+      // keeps its own selection instead of following this one. First, since
+      // the setters below only write what is this collection's.
+      setFilterOwner(collectionId);
       setSortOrder([SortOrderOption.Ascending]);
       // A collection opens on a clean slate: without this the last library's
       // selection bleeds in (libraries keep their own per-library memory).
@@ -115,9 +132,6 @@ const page: React.FC = () => {
       setSelectedOfficialRatings([]);
       setSelectedAudioLanguages([]);
       setSelectedSubtitleLanguages([]);
-      // The atoms are this collection's now: a library mounted underneath
-      // keeps its own selection instead of following this one.
-      setFilterOwner(collectionId);
 
       if (!collection) return;
 
@@ -267,6 +281,7 @@ const page: React.FC = () => {
                 values={selectedGenres}
                 title={t("library.filters.genres")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -281,6 +296,7 @@ const page: React.FC = () => {
                 values={selectedYears}
                 title={t("library.filters.years")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },
@@ -295,6 +311,7 @@ const page: React.FC = () => {
                 values={selectedTags}
                 title={t("library.filters.tags")}
                 renderItemLabel={(item) => item.toString()}
+                multiple
               />
             ),
           },

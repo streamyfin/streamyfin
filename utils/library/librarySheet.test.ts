@@ -1,6 +1,7 @@
 import {
   ALL_OPTION,
   filterSummary,
+  leadsFilterList,
   tvLibrarySheetPlacement,
 } from "./librarySheet";
 
@@ -15,6 +16,14 @@ describe("tvLibrarySheetPlacement", () => {
   test("a sheet is at the bottom on Apple TV and on the right on Android TV", () => {
     expect(tvLibrarySheetPlacement("ios")).toBe("bottom");
     expect(tvLibrarySheetPlacement("android")).toBe("right");
+  });
+});
+
+describe("leadsFilterList", () => {
+  test("all and the picks lead a filter's list", () => {
+    expect(leadsFilterList(option("All", false, ALL_OPTION))).toBe(true);
+    expect(leadsFilterList(option("Drama", true))).toBe(true);
+    expect(leadsFilterList(option("Comedy", false))).toBe(false);
   });
 });
 

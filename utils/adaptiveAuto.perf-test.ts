@@ -14,6 +14,7 @@ const SWAP_FAILURE_INTERVAL = 5;
 
 const streamAt = (now: number, cap: number) => ({
   now,
+  playMethod: "Transcode" as const,
   cap,
   streamBitrate: cap,
   mediaBitrate: MEDIA_BITRATE,

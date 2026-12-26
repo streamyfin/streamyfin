@@ -230,7 +230,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
     (serverUrl: string) => {
       showModal(
         <CustomHeaderSheet
-          initialHeaders={getServerCustomHeaders(serverUrl)}
+          initialHeaders={() => getServerCustomHeaders(serverUrl)}
           onCommit={(headers) => updateServerCustomHeaders(serverUrl, headers)}
           onClose={hideModal}
         />,

@@ -448,4 +448,9 @@ export type CastNativeEvents = {
   onOutputPickerAction: (payload: { action: OutputPickerAction }) => void;
   /** The Cast notification (Android) or the local player's Remote, the local player gone; kept natively too. */
   onRemotePlayerRequested: (payload: Record<string, never>) => void;
+  /**
+   * The output sheet's Stop stopped this receiver's media and waits, the Cast port's wait at most, for the server to
+   * have the receiver's stop before it closes the receiver app: reportReceiverStopped tells it the server has it.
+   */
+  onReceiverStopping: (payload: { deviceId: string }) => void;
 };

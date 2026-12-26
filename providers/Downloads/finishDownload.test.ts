@@ -1,9 +1,12 @@
+import { LEGACY_DOWNLOADS_KEY } from "@/constants/Downloads";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { storage } from "@/utils/mmkv";
 
 import { clearAllDownloadedItems, getAllDownloadedItems } from "./database";
 import { finishDownload } from "./finishDownload";
 import type { PendingDownload } from "./pendingDownloads";
+import { resetStoreCache } from "./store/store";
 
 // The database keeps one download per episode number of a season, so a second copy of an episode
 // takes the entry of the first. Both used to be named alike, and its video replaced the other's.
@@ -76,6 +79,69 @@ describe("a finished download that takes another one's place in the database", (
 
     finishDownload(copy(itemId, "show_s01e01.mp4"), 1);
 
+    expect(fakeFiles.deleted()).toEqual([]);
+  });
+
+  // A full phone stops the carry-over, so the old copy can be in the previous database only.
+  it.each([
+    ["already carried over", "item-3"],
+    ["only in the previous database", "item-1"],
+  ])("removes the files of an old one that is %s", (_label, refused) => {
+    const inPrevious = (itemId: string, stem: string, episode: number) => {
+      const { item, mediaSource } = copy(itemId, `${stem}.mp4`);
+      return {
+        item: { ...item, IndexNumber: episode },
+        mediaSource,
+        videoFilePath: `${DOCUMENTS}/${stem}.mp4`,
+        videoFileName: `${stem}.mp4`,
+      };
+    };
+    clearMmkv();
+    resetStoreCache();
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({
+        movies: {},
+        series: {
+          "series-1": {
+            seasons: {
+              1: {
+                episodes: {
+                  1: inPrevious("item-1", "show_s01e01", 1),
+                  2: inPrevious("item-3", "show_s01e02", 2),
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    const write = storage.set;
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.includes(refused)) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+    fakeFiles.add(
+      ...filesOf("show_s01e01"),
+      ...filesOf("show_s01e02"),
+      ...filesOf("item-2.source-2"),
+    );
+
+    finishDownload(copy("item-2", "item-2.source-2.mp4"), 1);
+
+    expect(fakeFiles.deleted().sort()).toEqual(filesOf("show_s01e01").sort());
+  });
+
+  it("keeps the files of an old one the storage refuses to remove", () => {
+    fakeFiles.add(...filesOf("item-1.source-1"));
+    finishDownload(copy("item-1", "item-1.source-1.mp4"), 1);
+    jest.spyOn(storage, "remove").mockReturnValue(false);
+
+    finishDownload(copy("item-2", "item-2.source-2.mp4"), 1);
+
+    expect(getAllDownloadedItems().map(({ item }) => item.Id)).toContain(
+      "item-1",
+    );
     expect(fakeFiles.deleted()).toEqual([]);
   });
 

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
@@ -8,6 +9,27 @@ import {
 } from "react-native";
 import type { ServerUrlResolverState } from "@/hooks/useServerUrlResolver";
 import { Text } from "./Text";
+
+/** What the resolver has to say, or nothing while idle. */
+export const serverUrlStatusMessage = (
+  state: ServerUrlResolverState,
+  t: TFunction,
+): string | undefined => {
+  switch (state.status) {
+    case "idle":
+      return undefined;
+    case "resolving":
+      return t("server_url.resolving");
+    case "ok":
+      return t("server_url.resolved", { url: state.resolvedUrl });
+    case "error":
+      return state.reason === "wrong-service"
+        ? t("server_url.wrong_service")
+        : state.reason === "invalid" || state.reason === "empty"
+          ? t("server_url.invalid_url")
+          : t("server_url.unreachable");
+  }
+};
 
 /**
  * Compact status line for the server-URL resolver, for screens whose layout
@@ -37,7 +59,7 @@ export function ServerUrlStatusText({
       <View style={style} className='flex-row items-center'>
         <ActivityIndicator size='small' color='#9ca3af' />
         <Text className='text-xs text-neutral-400 ml-2'>
-          {t("server_url.resolving")}
+          {serverUrlStatusMessage(state, t)}
         </Text>
       </View>
     );
@@ -46,21 +68,14 @@ export function ServerUrlStatusText({
   if (state.status === "ok") {
     return (
       <Text style={style} className='text-xs text-green-500'>
-        {t("server_url.resolved", { url: state.resolvedUrl })}
+        {serverUrlStatusMessage(state, t)}
       </Text>
     );
   }
 
-  const message =
-    state.reason === "wrong-service"
-      ? t("server_url.wrong_service")
-      : state.reason === "invalid" || state.reason === "empty"
-        ? t("server_url.invalid_url")
-        : t("server_url.unreachable");
-
   return (
     <Text style={style} className='text-xs text-red-500'>
-      {message}
+      {serverUrlStatusMessage(state, t)}
     </Text>
   );
 }

@@ -22,4 +22,10 @@ object CastEngineConstants {
 
     /** Same value as RECEIVER_MAX_QUEUE_ITEMS: a Cast message is capped at 64 KB, so PlayLast pages a long queue. */
     const val MAX_QUEUE_ITEMS: Int = 100
+
+    /**
+     * How long, while the TV plays, a subtitle asked for outlasts its reports that name another: one sent before the TV
+     * took it is past by then, the receiver reporting at least every 1.5 s while it plays. Twin: subtitleReportWaitMs.
+     */
+    const val SUBTITLE_REPORT_WAIT_MS: Long = 5_000L
 }

@@ -1,6 +1,8 @@
 package expo.modules.mpvplayer
 
 import android.app.Activity
+import android.app.PictureInPictureParams
+import androidx.activity.ComponentActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,6 +109,43 @@ class PiPAutoEnterTest {
         pip.setPlaybackRate(1.0)
         pip.stopPictureInPicture()
         assertEquals(0, pipReceivers())
+    }
+
+    private fun enterPictureInPicture(activity: ComponentActivity) {
+        activity.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+        activity.onPictureInPictureModeChanged(true, activity.resources.configuration)
+    }
+
+    // A remote Stop just after Home: the automatic entry finished once the player was gone, and the
+    // window stayed up on the last frame.
+    @Test
+    fun aStopDuringTheAutomaticEntryClosesTheLateWindow() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val pip = PiPController(activity)
+        pip.setPlaybackRate(1.0)
+        controller.pause()
+
+        pip.stopPictureInPicture()
+        // What freeing MPV sends.
+        pip.setPlaybackRate(0.0)
+        assertFalse(shadowOf(activity).isTaskMovedToBack)
+        enterPictureInPicture(activity)
+
+        assertTrue(shadowOf(activity).isTaskMovedToBack)
+    }
+
+    @Test
+    fun aVideoPlayedAfterAStopKeepsItsWindow() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        PiPController(activity).apply { setPlaybackRate(1.0) }.stopPictureInPicture()
+
+        PiPController(activity).setPlaybackRate(1.0)
+        controller.pause()
+        enterPictureInPicture(activity)
+
+        assertFalse(shadowOf(activity).isTaskMovedToBack)
     }
 
     private fun pipReceivers() = shadowOf(RuntimeEnvironment.getApplication()).registeredReceivers

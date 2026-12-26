@@ -37,6 +37,7 @@ import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -124,7 +125,10 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     }
     if (!seasonModalWasOpen.current) return;
     seasonModalWasOpen.current = false;
-    const timer = setTimeout(() => requestTVFocus(playButtonRef), 300);
+    const timer = setTimeout(
+      () => requestTVFocus(playButtonRef),
+      TVSheetTiming.focusReturnDelayMs,
+    );
     return () => clearTimeout(timer);
   }, [isSeasonModalVisible, playButtonRef]);
   const [firstEpisodeRef, setFirstEpisodeRef] = useState<ViewInstance | null>(

@@ -214,11 +214,11 @@ enum MpvTlsOptionsTests {
         expect(probes, [videoURL], "refresh checks trust even when it does not warrant a retry")
         chain = [videoLeaf, newCA]
         let newAnchors = [newCA]
-        let rotatedPath = cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors)
+        let rotatedPath = cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors)?.path
         try expectPEM(rotatedPath, newAnchors, "a rotated CA warrants a retry with the new PEM")
         expect(rotatedPath == path, false, "a rotated CA gets its own PEM file")
         try expectPEM(path, [intermediate, videoCA], "the previous CA file keeps the old anchors")
-        try expectPEM(cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors), newAnchors,
+        try expectPEM(cache.refreshIfChanged(for: videoURL, previousAnchors: oldAnchors)?.path, newAnchors,
                       "a load using the old CA retries after another caller already rotated the cache")
         expect(cache.refreshIfChanged(for: videoURL, previousAnchors: newAnchors), nil,
                "a load already using the new CA skips the retry")

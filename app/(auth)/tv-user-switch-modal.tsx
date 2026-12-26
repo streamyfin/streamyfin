@@ -5,27 +5,32 @@ import { useTranslation } from "react-i18next";
 import {
   Animated,
   Easing,
+  Platform,
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
-import { TVPasswordEntryModal } from "@/components/login/TVPasswordEntryModal";
-import { TVPINEntryModal } from "@/components/login/TVPINEntryModal";
+import { TVUserSwitchEntry } from "@/components/login/TVUserSwitchEntry";
 import { TVUserCard } from "@/components/tv/TVUserCard";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { userAtom } from "@/utils/atoms/api";
-import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
+import {
+  leaveTVUserSwitchEntry,
+  tvUserSwitchEntryAtom,
+  tvUserSwitchModalAtom,
+} from "@/utils/atoms/tvUserSwitchModal";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import type { SavedServerAccount } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
 
-// Spec: hooks/useTVUserSwitchModal.test.tsx. It cannot sit next to this file,
-// Expo Router turns everything under app/ into a route.
+// Specs: hooks/useTVUserSwitchModal.test.tsx and, for its steps on Apple TV,
+// hooks/useTVUserSwitchEntry.test.tsx. They cannot sit next to this file, Expo
+// Router turns everything under app/ into a route.
 export default function TVUserSwitchModalPage() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -33,11 +38,10 @@ export default function TVUserSwitchModalPage() {
   const userId = useAtomValue(userAtom)?.Id;
 
   const [isReady, setIsReady] = useState(false);
-  const [prompt, setPrompt] = useState<{
-    account: SavedServerAccount;
-    submission: ReturnType<typeof createSubmission>;
-  } | null>(null);
-  const firstCardRef = useRef<ViewInstance>(null);
+  const entry = useAtomValue(tvUserSwitchEntryAtom);
+  // The card the focus comes back to once its step is gone, on Apple TV.
+  const [focusIndex, setFocusIndex] = useState(0);
+  const focusCardRef = useRef<ViewInstance>(null);
 
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(200)).current;
@@ -76,26 +80,32 @@ export default function TVUserSwitchModalPage() {
       clearTimeout(timer);
       submission.dismiss();
       // Clear the atom on unmount to prevent stale callbacks from being retained
+      leaveTVUserSwitchEntry();
       store.set(tvUserSwitchModalAtom, null);
     };
   }, [overlayOpacity, sheetTranslateY, submission]);
 
-  // Request focus on the first card when ready
+  // Request focus on the card when ready
   useEffect(() => {
-    if (isReady && !prompt && firstCardRef.current) {
+    if (isReady && !entry && focusCardRef.current) {
       const timer = setTimeout(() => {
-        requestTVFocus(firstCardRef.current);
+        requestTVFocus(focusCardRef.current);
       }, TVSheetTiming.focusDelayMs);
       return () => clearTimeout(timer);
     }
-  }, [isReady, prompt]);
+  }, [isReady, entry]);
 
   const close = useCallback(
     (account?: SavedServerAccount) => {
       if (!modalState || !submission.dismiss()) return;
+      // A step that is up on Apple TV has its own route over this one. Both
+      // go: router.back() would only take the step.
+      const isStepOver =
+        Platform.OS === "ios" && store.get(tvUserSwitchEntryAtom) !== null;
       if (account) modalState.onAccountSelect(account);
       store.set(tvUserSwitchModalAtom, null);
-      router.back();
+      if (isStepOver) router.dismiss(2);
+      else router.back();
     },
     [modalState, router, submission],
   );
@@ -106,22 +116,29 @@ export default function TVUserSwitchModalPage() {
   }, [modalState, userId, close]);
 
   const handleBack = () => {
-    if (prompt) {
-      // A PIN check can finish after Back, even after another card opens.
-      prompt.submission.dismiss();
-      setPrompt(null);
-    } else {
-      close();
-    }
+    // A PIN check can finish after Back, even after another card opens.
+    if (entry) leaveTVUserSwitchEntry();
+    else close();
     return true;
   };
-  useTVBackPress(handleBack, [prompt, close]);
+  useTVBackPress(handleBack, [entry, close]);
 
-  const handleSelect = (account: SavedServerAccount) => {
+  const handleSelect = (account: SavedServerAccount, index: number) => {
     if (account.securityType === "none") {
       close(account);
-    } else {
-      setPrompt({ account, submission: createSubmission() });
+      return;
+    }
+    if (store.get(tvUserSwitchEntryAtom)) return;
+    store.set(tvUserSwitchEntryAtom, {
+      account,
+      submission: createSubmission(),
+      onDone: close,
+    });
+    // Menu closes the top route whole on Apple TV, without asking JavaScript,
+    // so the step takes a route of its own over this one.
+    if (Platform.OS === "ios") {
+      setFocusIndex(index);
+      router.push("/(auth)/tv-user-switch-entry-modal");
     }
   };
 
@@ -130,42 +147,10 @@ export default function TVUserSwitchModalPage() {
     return null;
   }
 
-  if (prompt?.account.securityType === "pin") {
-    return (
-      <TVPINEntryModal
-        visible
-        asStep
-        serverUrl={modalState.serverUrl}
-        userId={prompt.account.userId}
-        username={prompt.account.username}
-        onClose={handleBack}
-        onSuccess={() => {
-          if (prompt.submission.dismiss()) close(prompt.account);
-        }}
-      />
-    );
-  }
-
-  if (prompt?.account.securityType === "password") {
-    return (
-      <TVPasswordEntryModal
-        visible
-        username={prompt.account.username}
-        onClose={handleBack}
-        onSubmit={async (password) => {
-          if (!prompt.submission.start()) return;
-          try {
-            await modalState.onPasswordSubmit(
-              prompt.account.username,
-              password,
-            );
-          } finally {
-            prompt.submission.finish();
-          }
-          if (prompt.submission.dismiss()) close();
-        }}
-      />
-    );
+  // Back reaches JavaScript on Android TV, where a closed modal route would
+  // also leave nothing focused: the step takes the place of the cards there.
+  if (entry && Platform.OS !== "ios") {
+    return <TVUserSwitchEntry onBack={handleBack} />;
   }
 
   return (
@@ -201,12 +186,12 @@ export default function TVUserSwitchModalPage() {
                   return (
                     <TVUserCard
                       key={account.userId}
-                      ref={index === 0 ? firstCardRef : undefined}
+                      ref={index === focusIndex ? focusCardRef : undefined}
                       username={account.username}
                       securityType={account.securityType}
-                      hasTVPreferredFocus={index === 0}
+                      hasTVPreferredFocus={index === focusIndex}
                       isCurrent={isCurrent}
-                      onPress={() => handleSelect(account)}
+                      onPress={() => handleSelect(account, index)}
                     />
                   );
                 })}
