@@ -100,8 +100,8 @@ internal class DownloadRuntime private constructor(private val context: Context)
   fun onServiceDestroyed(service: ServiceKeeper.Service) = keeper.onDestroyed(service)
 
   /** From onStopJob(), see [ServiceKeeper.onStopped]. */
-  fun onJobStopped(job: ServiceKeeper.Service): Boolean {
-    val isNeeded = keeper.onStopped(job)
+  fun onJobStopped(job: ServiceKeeper.Service, lostNetwork: Boolean): Boolean {
+    val isNeeded = keeper.onStopped(job, lostNetwork)
     // Not here: the main thread would wait for a queue that is being written to disk.
     if (isNeeded) threads.execute { queue.interrupt() }
     return isNeeded
