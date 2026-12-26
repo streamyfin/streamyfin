@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   TVFocusGuideView,
@@ -128,23 +129,26 @@ export const TVChannelsGrid: React.FC = () => {
   );
 
   return (
-    <View style={styles.container}>
-      {(totalPages > 1 || page > 1) && (
-        <View
-          style={{
-            marginLeft: insets.left + HORIZONTAL_PADDING,
-            marginRight: insets.right + HORIZONTAL_PADDING,
-          }}
-        >
-          <TVGuidePageNavigation
-            currentPage={page}
-            totalPages={Math.max(page, totalPages)}
-            extendFocusArea
-            onPrevious={() => changePage(page - 1)}
-            onNext={() => changePage(page + 1)}
-          />
-        </View>
-      )}
+    // When the focused card goes, this guide takes the focus back on Android TV,
+    // which would otherwise focus the first tab and open it.
+    <TVFocusGuideView
+      autoFocus={Platform.OS === "android"}
+      style={styles.container}
+    >
+      <View
+        style={{
+          marginLeft: insets.left + HORIZONTAL_PADDING,
+          marginRight: insets.right + HORIZONTAL_PADDING,
+        }}
+      >
+        <TVGuidePageNavigation
+          currentPage={page}
+          totalPages={Math.max(page, totalPages)}
+          extendFocusArea
+          onPrevious={() => changePage(page - 1)}
+          onNext={() => changePage(page + 1)}
+        />
+      </View>
       {isRefetchError && (
         <Text style={[styles.refreshError, { fontSize: typography.callout }]}>
           {t("live_tv.channels_refresh_failed")}
@@ -225,7 +229,7 @@ export const TVChannelsGrid: React.FC = () => {
           </View>
         )}
       </View>
-    </View>
+    </TVFocusGuideView>
   );
 };
 

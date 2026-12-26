@@ -213,6 +213,40 @@ test("goes back to the last page when the lineup shrinks", async () => {
   expect(screen.queryByText("live_tv.no_channels")).toBeNull();
 });
 
+// Android TV focuses the first tab, which opens, when the focused button goes.
+test("keeps the paging row when the lineup shrinks to one page", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(200, firstPage);
+  channels.reply(200, {
+    Items: [{ Id: "channel-1", Name: "Only channel", Type: "TvChannel" }],
+    TotalRecordCount: 1,
+  });
+  const { client } = await renderChannelsGrid(api);
+  await screen.findByText("Cached channel");
+  const next = screen.getByText("live_tv.next");
+
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["livetv", "channels-grid"] });
+  });
+
+  await screen.findByText("Only channel");
+  expect(screen.getByText("live_tv.next")).toBe(next);
+  await fireEvent.press(next);
+  expect(screen.getByText("Only channel")).toBeOnTheScreen();
+});
+
+test("shows no paging row for a lineup of one page", async () => {
+  const api = makeApi();
+  api.mock
+    .onGet(/\/LiveTv\/Channels\?/)
+    .reply(200, { ...firstPage, TotalRecordCount: 1 });
+  await renderChannelsGrid(api);
+
+  await screen.findByText("Cached channel");
+  expect(screen.queryByText("live_tv.next")).toBeNull();
+});
+
 test("keeps Retry usable when the retried page comes back empty", async () => {
   const api = makeApi();
   const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);

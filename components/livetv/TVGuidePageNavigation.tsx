@@ -106,6 +106,12 @@ export const TVGuidePageNavigation: React.FC<TVGuidePageNavigationProps> = ({
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const [nextButtonRef, setNextButtonRef] = useState<ViewInstance | null>(null);
+  // Once shown, the row stays when a single page is left: with a button focused,
+  // removing it would make Android TV focus the first tab, which opens.
+  const [shown, setShown] = useState(totalPages > 1);
+  if (totalPages > 1 && !shown) setShown(true);
+  if (!shown) return null;
+
   const pageText = (
     <Text style={[styles.pageText, { fontSize: typography.callout }]}>
       {t("live_tv.page_of", { current: currentPage, total: totalPages })}
