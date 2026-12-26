@@ -783,12 +783,14 @@ describe("the integrations page", () => {
       expect(stored().searchEngine).toBe(engine);
     });
 
-    it("still reads in the row when it was chosen before, without an address", async () => {
+    // Another account of the device can have its address: the pick is kept.
+    it("reads as Jellyfin, which answers, when chosen before without an address", async () => {
       storeSettings({ searchEngine: engine, [otherUrl]: STATS });
       await renderPage("integrations");
 
-      expect(engineShown()).toEqual([engine]);
+      expect(engineShown()).toEqual(["Jellyfin"]);
       expect(greyed()).toEqual([engine]);
+      expect(store.get(settingsAtom)?.searchEngine).toBe(engine);
     });
 
     it.each([
@@ -806,7 +808,7 @@ describe("the integrations page", () => {
       },
     );
 
-    it("stays the engine an administrator locked, with the address emptied", async () => {
+    it("stays the pick an administrator locked, with the address emptied", async () => {
       lock({ searchEngine: engine });
       storeSettings({ searchEngine: engine, [url]: STATS });
       await renderPage("integrations");
@@ -814,7 +816,7 @@ describe("the integrations page", () => {
       await typeInto(url, "");
 
       expect(stored()).toMatchObject({ [url]: "", searchEngine: engine });
-      expect(engineShown()).toEqual([engine]);
+      expect(engineShown()).toEqual(["Jellyfin"]);
     });
 
     it("stays the engine when an administrator locked its address", async () => {
@@ -1018,6 +1020,15 @@ describe("the integrations page", () => {
       const inClear = STATS.replace("https", "http");
       expect(mockProbe.mock.calls).toEqual([[STATS, HEADERS], [inClear]]);
       expect(stored()[KEY]).toBe(inClear);
+      // Behind a gateway that address answers 403 without them: the page says
+      // why, and how to send them.
+      const address = { address: inClear };
+      expect(
+        screen.getByText(i18n.t("custom_headers.held_back", address)),
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByText(i18n.t("custom_headers.send_to", address)),
+      ).toBeOnTheScreen();
       mockProbe.mockImplementation(async (url) => ({
         status: url.startsWith("https://") ? "ok" : "unreachable",
       }));
