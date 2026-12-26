@@ -22,7 +22,10 @@ import {
 } from "@/test-utils/cast";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
-import type { ReceiverLoadOutcome } from "@/utils/cast/jellyfinReceiver";
+import {
+  type ReceiverLoadOutcome,
+  takeReceiverTurn,
+} from "@/utils/cast/jellyfinReceiver";
 import {
   receiverCapabilities,
   requestReceiverCapabilities,
@@ -3325,6 +3328,109 @@ describe("a queue sent while the TV still loads the one before", () => {
     await pick(["z"], 0);
     await receiverStatus("b", "ps-other", "loading");
     expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+  });
+
+  test("another phone that plays a track of the queue just replaced gets the TV", async () => {
+    const { events, pick } = onTv();
+    await pick(ALBUM, 0);
+    await taken("a", "ps-1");
+    await pick(["z"], 0);
+    // The TV itself would go on to "b".
+    await receiverStatus("d", "ps-other", "loading");
+    expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+  });
+
+  test("another phone that plays the next track of a queue stopped on the TV gets the TV", async () => {
+    const { events, pick } = onTv();
+    await pick(ALBUM, 0);
+    await taken("a", "ps-1");
+    await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+    await pick(["z"], 0);
+    await receiverStatus("b", "ps-other", "loading");
+    expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+  });
+
+  test("another phone that plays the next track of a queue left on another TV gets the TV", async () => {
+    const { events, pick } = onTv();
+    await pick(ALBUM, 0);
+    await taken("a", "ps-1");
+    const target = mockCast.remoteTarget;
+    emitRemoteTarget(mockCast, { ...target, state: "none" });
+    await flush();
+    sessions += 1;
+    setCastSession(mockCast, `session-${sessions}`);
+    mockCast.mediaStatus = null;
+    emitRemoteTarget(mockCast, target);
+    await pick(["z"], 0);
+    await receiverStatus("b", "ps-other", "loading");
+    expect(events.filter((event) => event.type === "lost")).toHaveLength(2);
+  });
+
+  test("a film that takes the turn of a track not sent yet gives the queue back", async () => {
+    const { events, session, pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await pick(ALBUM, 1);
+    void takeReceiverTurn(`session-${sessions}`);
+    await flush();
+    // The film may never start: the TV plays the first track on.
+    await receiverStatus("a", "ps-1", "playing");
+    expect(playing()).toEqual(["b", "idle"]);
+    expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+    void session.play();
+    await flush();
+    expect(asked()).toEqual(["a", "b"]);
+  });
+
+  test("the TV lost before a second track went out: the queue goes on on the phone", async () => {
+    const { events, pick } = onTv();
+    await pick(ALBUM, 0);
+    await pick(ALBUM, 1);
+    setCastSession(mockCast, null);
+    // Android names no session as one ends.
+    for (const double of doubles) {
+      emitCastEvent(double, "onSessionEvent", {
+        event: "ended",
+        sessionId: null,
+        error: null,
+      });
+    }
+    await flush();
+    emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, state: "none" });
+    await flush();
+    expect(events.filter((event) => event.type === "lost")).toEqual([
+      expect.objectContaining({ playing: true }),
+    ]);
+  });
+
+  test("Previous, then a jump before the TV went back", async () => {
+    const { session, pick, playing } = onTv();
+    await pick(ALBUM, 2);
+    await taken("c", "ps-1");
+    void session.previous();
+    await flush();
+    void session.jumpToIndex(3);
+    await flush();
+    await taken("b", "ps-2");
+    await taken("d", "ps-3");
+    expect(playing()).toEqual(["d", "playing"]);
+  });
+
+  test("a track on repeat that starts again as another one is picked", async () => {
+    const { session, pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await taken("a", "ps-1");
+    session.setRepeat("one");
+    await flush();
+    void session.jumpToIndex(3);
+    await flush();
+    await taken("a", "ps-2");
+    expect(playing()).toEqual(["d", "loading"]);
+    await taken("d", "ps-3");
+    expect(playing()).toEqual(["d", "playing"]);
+    // Sent once: the replay is no move of the queue just sent.
+    expect(asked()).toEqual(["a", "d"]);
+    // Kept in storage, for every session after this one.
+    session.setRepeat("off");
   });
 
   test("an idle status without its media, as on iOS, is not about the second track", async () => {

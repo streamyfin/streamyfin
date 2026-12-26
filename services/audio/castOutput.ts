@@ -258,8 +258,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   // The queue the receiver holds, and what it last said of it.
   let receiverQueue: SessionEntry[] = [];
   let load: LoadState | null = null;
-  /** The items of the queues sent before the load: the receiver may still name one of them, in a play session never seen. */
-  let replacedItems = new Set<string | undefined>();
+  /** What the receiver may still name of the queues before the load, in a play session never seen. */
+  const replacedItems = new Set<string>();
   let at = -1;
   let atPlaySession: string | null = null;
   let lastMedia: ReceiverCustomData | null = null;
@@ -395,7 +395,23 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     fetchedItems.clear();
   };
 
+  /**
+   * The queue the TV has goes: it can still name the entry a load it has not
+   * taken yet starts with, or the one it goes on to by itself.
+   */
+  const leaveQueue = () => {
+    if (!load || stopped || (!load.reported && !load.sentOut)) return;
+    const left = load.reported
+      ? [skipTarget, at, (at + 1) % receiverQueue.length]
+      : [load.startIndex];
+    for (const index of left) {
+      const id = receiverQueue[index ?? -1]?.item.Id;
+      if (id) replacedItems.add(id);
+    }
+  };
+
   const detach = () => {
+    leaveQueue();
     active = false;
     generation += 1;
     forgetPublished();
@@ -1104,7 +1120,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // own first status names the entry it starts with.
     if (
       !load.reported &&
-      replacedItems.has(media.itemId ?? undefined) &&
+      media.itemId !== null &&
+      replacedItems.has(media.itemId) &&
       (!load.sentOut ||
         media.itemId !== receiverQueue[load.startIndex]?.item.Id)
     ) {
@@ -1138,7 +1155,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     at = index;
     lastMedia = media;
     load.reported = true;
-    if (firstReport) replacedItems = new Set();
+    if (firstReport) replacedItems.clear();
     if (newLoad) {
       atPlaySession = media.playSessionId;
       finished = null;
@@ -1321,6 +1338,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       knownRepeat = "RepeatNone";
       tvTimer = NO_TIMER;
       sleptAtEnd = null;
+      replacedItems.clear();
       repeatSessionId = session.id;
       // Another receiver, or ours started again: its versions start over.
       floorVersion = -1;
@@ -1372,7 +1390,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       reported: false,
       released: false,
     };
-    for (const entry of receiverQueue) replacedItems.add(entry.item.Id);
+    leaveQueue();
     receiverQueue = window.items;
     // The receiver publishes the queue it loads: what it said before is not it.
     forgetPublished();
@@ -1423,7 +1441,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     if (gen !== generation || !active || load !== sent) return;
-    if (outcome.status === "superseded") return;
+    if (outcome.status === "superseded") {
+      // A film took its turn before it went out: the TV never gets this queue.
+      // With the Cast session gone, the target's loss gives it back.
+      if (!sent.sentOut && currentCastSession()?.id === own.sessionId) {
+        handBack(false);
+      }
+      return;
+    }
     if (outcome.status !== "loaded") {
       writeErrorLog("Chromecast did not start the music queue", outcome);
       deps.onNotStarted?.(outcome);
