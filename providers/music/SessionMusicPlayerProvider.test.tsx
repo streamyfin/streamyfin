@@ -803,9 +803,176 @@ test("once the screens are gone, the lock screen's next still moves the queue", 
   await emit(playing("k0", 10));
 
   // The app swiped away: the tree unmounts, the session plays on.
-  hook.unmount();
+  await hook.unmount();
   await flush();
   await emit({ type: "remoteRequest", request: "next" });
 
   expect(session.getSnapshot().index).toBe(1);
+});
+
+// CodeRabbit on #2265: Play all asks the server first, and its late answer
+// replaced a song tapped meanwhile.
+describe("a play that waits for its queue", () => {
+  /** The album on a TV whose answer to a stop, or to a start, the test gives. */
+  const onSlowTv = async () => {
+    const hook = await render();
+    await act(async () => hook.result.current.playQueue(items("a", "b"), 0));
+    await flush();
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    let answerStop = () => {};
+    tv.stop = () =>
+      new Promise<void>((resolve) => {
+        answerStop = resolve;
+      });
+    await act(async () => test$().session.setOutput(tv));
+    await flush();
+    return { ...hook, tv, answerStop: () => answerStop() };
+  };
+
+  it("stays the latest one until something else plays", async () => {
+    const { result } = await render();
+    let isLatestPlay = result.current.claimPlay();
+    expect(isLatestPlay()).toBe(true);
+
+    await act(async () => {
+      result.current.playTrack(item("b"), items("a", "b"));
+      // At the press, not once the player took the queue.
+      expect(isLatestPlay()).toBe(false);
+    });
+    await flush();
+
+    isLatestPlay = result.current.claimPlay();
+    await act(async () => result.current.playQueue(items("a", "b")));
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  it("gives way to a later press that waits too", async () => {
+    const { result } = await render();
+    const first = result.current.claimPlay();
+    const second = result.current.claimPlay();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+  });
+
+  it("outlives the start of a song tapped just before it", async () => {
+    const { result } = await render();
+    let isLatestPlay = () => false;
+    await act(async () => {
+      result.current.playTrack(item("a"));
+      isLatestPlay = result.current.claimPlay();
+    });
+    await flush();
+    expect(result.current.currentTrack?.Id).toBe("a");
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  it("still starts after a pause, a skip and a move to the TV", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a", "b", "c"), 1));
+    await flush();
+    await emit(playing("k1", 1));
+    const isLatestPlay = result.current.claimPlay();
+    await act(async () => result.current.pause());
+    await act(async () => result.current.resume());
+    await act(async () => result.current.next());
+    await act(async () => result.current.previous());
+    await act(async () =>
+      test$().session.setOutput(
+        fakeAudioOutput({ id: "cast", reportsItself: true }),
+      ),
+    );
+    await flush();
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  it("does not start once the player was closed", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a")));
+    await flush();
+    const isLatestPlay = result.current.claimPlay();
+    await act(async () => result.current.stop());
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  it("does not start after a stop sent through the server", async () => {
+    const { result } = await render();
+    await act(async () => result.current.playQueue(items("a")));
+    await flush();
+    const isLatestPlay = result.current.claimPlay();
+    await act(async () =>
+      mockSubscribers.get("Playstate")?.({ Command: "Stop" }),
+    );
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  it.each([
+    ["signed out", null],
+    ["switched account", { Id: "user-b" }],
+  ])("does not start in the session that follows, %s", async (_name, next) => {
+    const { result } = await render();
+    const isLatestPlay = result.current.claimPlay();
+    await act(async () => store.set(userAtom, next));
+    await flush();
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  it("survives the same account at its other address", async () => {
+    store.set(userAtom, { Id: "user-a", ServerId: "server-1" });
+    const { result } = await render();
+    const isLatestPlay = result.current.claimPlay();
+    await act(async () =>
+      store.set(apiAtom, { basePath: "https://away.example" } as Api),
+    );
+    await flush();
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  it("does not take the player from an audiobook started meanwhile", async () => {
+    const { result } = await render();
+    const isLatestPlay = result.current.claimPlay();
+    await act(async () =>
+      test$().session.playEntries("book", items("part-1"), { index: 0 }),
+    );
+    expect(isLatestPlay()).toBe(false);
+  });
+
+  // The two defects of the old player: the TV's late answer emptied what was
+  // pressed since, or left the stopped queue behind.
+  it("pressed after a stop the TV answers late, leaves the player empty and still starts", async () => {
+    const { result, answerStop } = await onSlowTv();
+    let isLatestPlay = () => false;
+    await act(async () => result.current.stop());
+    await act(async () => {
+      isLatestPlay = result.current.claimPlay();
+    });
+    // Before the answer as after it: nothing of the stopped queue shows.
+    expect(result.current.queue).toEqual([]);
+    await act(async () => answerStop());
+    await flush();
+    expect(result.current.currentTrack).toBeNull();
+    expect(result.current.queue).toEqual([]);
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+    expect(isLatestPlay()).toBe(true);
+  });
+
+  it("a song tapped before the TV answers a stop stays in the player", async () => {
+    const { result, answerStop } = await onSlowTv();
+    await act(async () => result.current.stop());
+    await act(async () => result.current.playTrack(item("x")));
+    await act(async () => answerStop());
+    await flush();
+    expect(result.current.currentTrack?.Id).toBe("x");
+    expect(idsOf(result.current.queue)).toEqual(["x"]);
+  });
+
+  it("a cast that fails after a stop does not bring the stopped queue back", async () => {
+    const { result, tv, answerStop } = await onSlowTv();
+    await act(async () => result.current.stop());
+    tv.start = () => Promise.reject(new Error("the TV refused"));
+    await act(async () => result.current.playTrack(item("x")));
+    await act(async () => answerStop());
+    await flush();
+    expect(idsOf(result.current.queue)).toEqual(["x"]);
+    expect(result.current.isPlaying).toBe(false);
+  });
 });

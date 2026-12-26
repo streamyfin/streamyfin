@@ -157,6 +157,12 @@ export interface AudioSession {
       reveal?: boolean;
     },
   ): Promise<void>;
+  /**
+   * For a play that first has to ask the server what to play: returns whether
+   * that press is still the latest one. A later claim, a stop, a book and
+   * another account supersede it; music claims at its own press.
+   */
+  claimPlay(): () => boolean;
   play(): Promise<void>;
   pause(): Promise<void>;
   toggle(): Promise<void>;
@@ -283,6 +289,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   // (an end, a stop, a video) took it away.
   let started = false;
   let startGeneration = 0;
+  // Its own count: a start also moves the one above on a track change and on a
+  // move to the TV, which supersede no press.
+  let playClaims = 0;
   let awaitingCurrentKey: string | null = null;
   let pendingStartSeconds = 0;
   // The entry the server was told started, until its stop is sent.
@@ -1054,6 +1063,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   // ------------------------------------------------------------ the session
 
+  const claimPlay = () => {
+    playClaims += 1;
+    const claim = playClaims;
+    return () => claim === playClaims;
+  };
+
   const session: AudioSession = {
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -1094,6 +1109,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         if (moved) rearmAtNewAddress();
         return;
       }
+      claimPlay();
       const restoredForNext =
         !account &&
         next &&
@@ -1122,6 +1138,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     async playEntries(nextKind, items, options) {
+      // Music claimed at its press: here, it would drop a press made since.
+      if (nextKind === "book") claimPlay();
       if (started) reportStop(position);
       const keepRepeat = nextKind === "music" && kind === "music";
       kind = nextKind;
@@ -1146,6 +1164,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         options.reveal,
       );
     },
+
+    claimPlay,
 
     async play() {
       if (!currentEntry(queue)) return;
@@ -1365,6 +1385,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     async stop() {
+      claimPlay();
       const stopping = halt();
       clearQueue();
       notify();

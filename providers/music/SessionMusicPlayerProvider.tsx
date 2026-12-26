@@ -269,6 +269,7 @@ export const SessionMusicPlayerProvider: React.FC<{
         void playChildren(albumId, "IndexNumber", index),
       playPlaylist: (playlistId, index) =>
         void playChildren(playlistId, "SortName", index),
+      claimPlay: audioSession.claimPlay,
       pause: () => void audioSession.pause(),
       resume: () => void musicContent.play(),
       togglePlayPause: () => void musicContent.toggle(),

@@ -156,6 +156,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     startGeneration += 1;
     const generation = startGeneration;
     const owner = accountKeyFor(store.get(userAtom));
+    session.claimPlay();
     await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     if (generation !== startGeneration) return;
     // Another account since: these tracks are not its own to play.

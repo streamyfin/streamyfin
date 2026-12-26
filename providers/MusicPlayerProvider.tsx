@@ -23,6 +23,7 @@ const TVMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     playQueue: noop,
     playAlbum: noop,
     playPlaylist: noop,
+    claimPlay: () => () => false,
     pause: noop,
     resume: noop,
     togglePlayPause: noop,

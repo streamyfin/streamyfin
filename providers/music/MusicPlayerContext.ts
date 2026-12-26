@@ -43,6 +43,13 @@ export interface MusicPlayerContextType extends MusicPlayerState {
   playQueue: (queue: BaseItemDto[], startIndex?: number) => void;
   playAlbum: (albumId: string, startIndex?: number) => void;
   playPlaylist: (playlistId: string, startIndex?: number) => void;
+  /**
+   * For a play that has to ask the server for its queue first. Claimed at the
+   * press, it returns whether that press is still the latest one: `playTrack`,
+   * `playQueue`, a later claim, a stop, a book and the end of the session all
+   * supersede it.
+   */
+  claimPlay: () => () => boolean;
   pause: () => void;
   resume: () => void;
   togglePlayPause: () => void;
