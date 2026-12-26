@@ -178,6 +178,39 @@ describe("handing a title over to native", () => {
     expect(getTransfer(ID)).toEqual(newer);
   });
 
+  // A file cut short is told by that length. The title can start before native answers.
+  test.each([{ isInNative: true }, { isInNative: false }])(
+    "keeps the length that is noted while native answers: %o",
+    async (options) => {
+      nativeDownloads.answerEnqueue(() => {
+        putTransfer(ID, { ...transfer, taskId: 7, hasContentLength: false });
+        return -1;
+      });
+      await handOver(record(), transfer, HEADERS, options);
+      expect(getTransfer(ID)?.hasContentLength).toBe(false);
+    },
+  );
+
+  test("forgets the length of an earlier transfer, before native can start", async () => {
+    const earlier = { ...transfer, hasContentLength: false };
+    putTransfer(ID, earlier);
+    let atStart: Transfer | undefined;
+    nativeDownloads.answerEnqueue(() => {
+      atStart = getTransfer(ID);
+      return 7;
+    });
+    await handOver(record(), earlier, undefined);
+    expect(atStart).toEqual(transfer);
+    expect(getTransfer(ID)).toEqual({ ...transfer, taskId: 7 });
+  });
+
+  test("keeps the length of a transfer native still has", async () => {
+    const current = { ...transfer, hasContentLength: false };
+    putTransfer(ID, current);
+    await handOver(record(), current, HEADERS, { isInNative: true });
+    expect(getTransfer(ID)).toEqual(current);
+  });
+
   // Native has the download by then: the next opening reads the task from its list.
   test("does not fail when the storage refuses the task", async () => {
     nativeDownloads.answerEnqueue(() => 7);

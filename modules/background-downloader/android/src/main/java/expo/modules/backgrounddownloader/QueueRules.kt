@@ -168,6 +168,14 @@ internal object QueueRules {
     }
   }
 
+  /**
+   * The app is in front. A download that waits for space without a time to look again gets one try,
+   * in its place: only that can tell whether there is room for it now.
+   */
+  fun onAppOpened(download: QueuedDownload): QueuedDownload =
+    if (download.state != QueueState.WAITING_SPACE || download.retryAt != null) download
+    else download.copy(state = QueueState.QUEUED, tries = 0)
+
   fun isDue(download: QueuedDownload, now: Long): Boolean {
     val waits = download.retry?.run { delaysMs + intervalMs }.orEmpty()
     return isPast(download.retryAt, now, longest = waits.maxOrNull() ?: 0)

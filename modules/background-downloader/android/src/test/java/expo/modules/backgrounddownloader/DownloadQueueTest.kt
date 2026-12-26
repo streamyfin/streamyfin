@@ -36,6 +36,9 @@ private class FakeHost : QueueHost {
   var time = 1_000_000L
   var free = Long.MAX_VALUE
   var allows = true
+
+  /** The real one, for the tests of both together. It then answers in place of [allows]. */
+  var keeper: ServiceKeeper? = null
   var wake: Long? = null
   var status = QueueStatus()
   val log = mutableListOf<String>()
@@ -56,8 +59,9 @@ private class FakeHost : QueueHost {
   override fun onStatus(status: QueueStatus): Boolean {
     log += "status"
     this.status = status
-    return allows
+    return keeper?.onQueue(status) ?: allows
   }
+  override fun mayGoOn(status: QueueStatus) = keeper?.mayGoOn(status) ?: allows
 }
 
 private class FakeListener : QueueListener {
@@ -678,6 +682,187 @@ class DownloadQueueTest {
 
     assertEquals(listOf("completed 1 a"), listener.take())
     assertEquals(SavedQueue(), saved())
+  }
+
+  // With the real keeper, as in [DownloadRuntime]: an interruption waits for a thread of its own,
+  // and the app can be back before it runs.
+
+  private val job = object : ServiceKeeper.Service {
+    override fun show(need: ServiceNeed) = Unit
+    override fun stop() = Unit
+  }
+  private var jobsAskedFor = 0
+  private var takesJobs = true
+  private val keeper = ServiceKeeper(isJob = true, isBarred = { !takesJobs }) {
+    jobsAskedFor++
+    takesJobs
+  }
+
+  private fun openKept() = open().also { host.keeper = keeper }
+
+  /** The queue while its first download runs in a job. */
+  private fun openInJob(): DownloadQueue {
+    val queue = openKept()
+    queue.enqueue(title("a"))
+    keeper.onStarted(job, promoted = true)
+    queue.advance()
+    return queue
+  }
+
+  @Test
+  fun `a transfer that a new job took over is not cut by the late stop of the old one`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+    keeper.onAppOpened()
+    queue.advance()
+    assertEquals(2, jobsAskedFor)
+
+    queue.interrupt()
+    assertFalse(transfers.single().stopped)
+  }
+
+  @Test
+  fun `nor is it when the app is back but has not looked at the queue yet`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+    keeper.onAppOpened()
+
+    queue.interrupt()
+    assertFalse(transfers.single().stopped)
+    queue.advance()
+    assertEquals(2, jobsAskedFor)
+    assertEquals(1, transfers.size)
+  }
+
+  @Test
+  fun `without the right to any job a quick return to the app cuts nothing`() {
+    takesJobs = false
+    val queue = openKept()
+    keeper.onAppOpened()
+    queue.enqueue(title("a"))
+    assertTrue(keeper.onAppLeft())
+    keeper.onAppOpened()
+    queue.advance()
+
+    queue.interrupt()
+    assertFalse(transfers.single().stopped)
+  }
+
+  @Test
+  fun `an interruption still cuts when the app does not come back`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+
+    queue.interrupt()
+    assertTrue(transfers.single().stopped)
+  }
+
+  @Test
+  fun `nor does an app that stayed in front keep a transfer the system stops`() {
+    keeper.onAppOpened()
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+
+    queue.interrupt()
+    assertTrue(transfers.single().stopped)
+    assertEquals(1, jobsAskedFor)
+  }
+
+  @Test
+  fun `a lost network cuts even with the app in front and another network there`() {
+    keeper.onAppOpened()
+    val queue = openInJob()
+    keeper.onNetworkGained()
+    assertTrue(keeper.onStopped(job, lostNetwork = true))
+
+    queue.interrupt(lostNetwork = true)
+    assertTrue(transfers.single().stopped)
+  }
+
+  @Test
+  fun `a lost network cuts even when the app is back first`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job, lostNetwork = true))
+    keeper.onAppOpened()
+    queue.advance()
+
+    queue.interrupt(lostNetwork = true)
+    assertTrue(transfers.single().stopped)
+  }
+
+  /** What [DownloadRuntime.resume] does. */
+  private fun openApp(queue: DownloadQueue) {
+    keeper.onAppOpened()
+    queue.onAppOpened()
+  }
+
+  @Test
+  fun `opening the app tries a conversion that a full disk stopped again`() {
+    val queue = openKept()
+    queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    fail(NO_SPACE)
+    assertEquals(listOf("a 1 waiting"), queue.states())
+
+    openApp(queue)
+    assertEquals(listOf("a 1 running"), queue.states())
+  }
+
+  @Test
+  fun `with still no room, a conversion gets one try each time the app is opened`() {
+    val queue = openKept()
+    queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    fail(NO_SPACE)
+    for (tries in 2..3) {
+      openApp(queue)
+      assertEquals(tries, transfers.size)
+      fail(NO_SPACE)
+      host.time += 3_600_000
+      queue.advance()
+      assertEquals(listOf("a 1 waiting"), queue.states())
+      assertEquals(tries, transfers.size)
+    }
+  }
+
+  @Test
+  fun `a conversion without room lets the others go on, and has its place back once the app opens`() {
+    val queue = openKept()
+    queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    queue.enqueue(title("b"))
+    queue.enqueue(title("c"))
+    fail(NO_SPACE)
+    assertEquals(listOf("a 1 waiting", "b 2 running", "c -1 queued"), queue.states())
+
+    openApp(queue)
+    assertFalse(transfers.last().stopped)
+    assertEquals(listOf("a 1 queued", "b 2 running", "c -1 queued"), queue.states())
+    end(TransferResult.Completed)
+    assertEquals(listOf("a 1 running", "c -1 queued"), queue.states())
+  }
+
+  @Test
+  fun `opening the app does not bring forward a look at the disk that has its time`() {
+    val queue = openKept()
+    queue.enqueue(title("a").copy(totalBytes = 100))
+    host.free = 50
+    fail(NO_SPACE)
+    val wake = host.wake
+
+    host.free = 100
+    openApp(queue)
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(wake, host.wake)
+  }
+
+  @Test
+  fun `a conversion without room is tried by a new process once the app is in front, not before`() {
+    openKept().enqueue(title("a", limit = 1).copy(transcoded = true))
+    fail(NO_SPACE)
+
+    val queue = openKept()
+    queue.advance()
+    assertEquals(listOf("a -1 waiting"), queue.states())
+    openApp(queue)
+    assertEquals(listOf("a 1 running"), queue.states())
   }
 
   // After the process died.
