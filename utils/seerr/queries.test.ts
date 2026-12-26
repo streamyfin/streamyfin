@@ -1,4 +1,4 @@
-import { isSeerrQuery, touchedByRequest } from "./queries";
+import { isSeerrQuery, seerrDetailKey, touchedByRequest } from "./queries";
 
 // What a reset of Seerr takes out of the query cache, which is kept on the
 // device for a day: every answer from the Seerr left, so that the next one
@@ -59,17 +59,16 @@ describe("touchedByRequest", () => {
     expect(touched(["seerr", "detail", "movie", 1399])).toBe(false);
   });
 
-  // The issue-target query carries the Seerr server before the media type, so
-  // the existing detail predicate read the base URL as the media type.
+  // A title's details carry their server, which must not hide the title.
   test("takes the server-scoped issue target for the title asked for", () => {
+    expect(touched(seerrDetailKey("https://seerr.example", "tv", 1399))).toBe(
+      true,
+    );
+    expect(touched(seerrDetailKey("https://seerr.example", "tv", 1400))).toBe(
+      false,
+    );
     expect(
-      touched(["seerr", "detail", "https://seerr.example", "tv", 1399]),
-    ).toBe(true);
-    expect(
-      touched(["seerr", "detail", "https://seerr.example", "tv", 1400]),
-    ).toBe(false);
-    expect(
-      touched(["seerr", "detail", "https://seerr.example", "movie", 1399]),
+      touched(seerrDetailKey("https://seerr.example", "movie", 1399)),
     ).toBe(false);
   });
 

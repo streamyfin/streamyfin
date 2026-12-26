@@ -53,6 +53,7 @@ import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { isAbortLikeError } from "@/utils/errors";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
+import { seerrDetailKey } from "@/utils/seerr/queries";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
 import type {
   MediaRequest,
@@ -221,7 +222,11 @@ export const TVSeerrPage: React.FC = () => {
     refetch,
   } = useQuery({
     enabled: !!seerrApi && !!result && !!result.id,
-    queryKey: ["seerr", "detail", mediaType, result.id],
+    queryKey: seerrDetailKey(
+      seerrApi?.axios?.defaults?.baseURL,
+      mediaType,
+      result.id,
+    ),
     staleTime: 0,
     refetchOnMount: true,
     queryFn: async () => {

@@ -559,6 +559,9 @@ export type PublicSettings = Schemas["PublicSettings"] & {
   enableSpecialEpisodes?: boolean;
   /** Whether a series can be requested a season at a time. */
   partialRequestsEnabled?: boolean;
+  /** Whether the server keeps films, or series, in 4K beside the others. */
+  movie4kEnabled?: boolean;
+  series4kEnabled?: boolean;
 };
 
 /** A user's quotas for films and for series. `remaining` only comes with a limit. */

@@ -4,24 +4,37 @@ import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useSeerrIssueOffer } from "@/hooks/useSeerrIssueOffer";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { seerrIssueContext, seerrIssueSeasons } from "@/utils/seerr/issues";
+import {
+  mayReportIssues,
+  type SeerrIssueSeason,
+  seerrIssueContext,
+} from "@/utils/seerr/issues";
+import { seerrDetailKey } from "@/utils/seerr/queries";
 import { MediaType } from "@/utils/seerr/types";
 
 export type SeerrIssueTarget = NonNullable<
   ReturnType<typeof seerrIssueContext>
 > & {
   mediaId: number;
-  seasons: ReturnType<typeof seerrIssueSeasons>;
+  seasons: SeerrIssueSeason[];
 };
 
-/** Resolves a Jellyfin movie, series, season or episode to Seerr's media id. */
+/**
+ * What a report from a library page is filed against: Seerr's media id for a
+ * Jellyfin movie, series, season or episode. None when Seerr's own page would
+ * not offer it, see canReportIssue.
+ */
 export const useSeerrIssueTarget = (item: BaseItemDto | undefined) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { seerrApi, seerrUser } = useSeerr();
   const isOffline = useOfflineMode();
+  // Seerr is not even asked about the title for someone who may not report.
+  const mayAsk =
+    !isOffline && !!seerrApi && mayReportIssues(seerrUser?.permissions ?? 0);
 
   const parentSeriesId =
     item?.Type === "Episode" || item?.Type === "Season"
@@ -37,8 +50,7 @@ export const useSeerrIssueTarget = (item: BaseItemDto | undefined) => {
       });
       return response.data;
     },
-    enabled:
-      !isOffline && !!seerrApi && !!seerrUser && !!api && !!parentSeriesId,
+    enabled: mayAsk && !!api && !!parentSeriesId,
     staleTime: 10 * 60 * 1000,
   });
 
@@ -48,37 +60,31 @@ export const useSeerrIssueTarget = (item: BaseItemDto | undefined) => {
   );
 
   const { data: details, isFetching } = useQuery({
-    // Keyed on the server too: a plugin-locked settings change swaps seerrApi
-    // for a different server without clearing this cache, and a stale key
-    // would hand the new server's useSeerr a mediaInfo.id from the old one.
-    queryKey: [
-      "seerr",
-      "detail",
+    queryKey: seerrDetailKey(
       seerrApi?.axios?.defaults?.baseURL,
       context?.mediaType,
       context?.tmdbId,
-    ],
+    ),
     queryFn: async () => {
       if (!seerrApi || !context) return null;
       return context.mediaType === MediaType.MOVIE
         ? seerrApi.movieDetails(context.tmdbId)
         : seerrApi.tvDetails(context.tmdbId);
     },
-    enabled: !isOffline && !!seerrApi && !!seerrUser && !!context,
+    enabled: mayAsk && !!context,
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
 
+  const { canReport, seasons } = useSeerrIssueOffer(details);
+  const mediaId = details?.mediaInfo?.id;
+
   const target = useMemo<SeerrIssueTarget | undefined>(() => {
-    if (isOffline || !context || details?.mediaInfo?.id === undefined) {
+    if (isOffline || !context || !canReport || mediaId === undefined) {
       return undefined;
     }
-    return {
-      ...context,
-      mediaId: details.mediaInfo.id,
-      seasons: seerrIssueSeasons(details),
-    };
-  }, [context, details, isOffline]);
+    return { ...context, mediaId, seasons };
+  }, [canReport, context, isOffline, mediaId, seasons]);
 
   return { target, isFetching };
 };

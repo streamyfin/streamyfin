@@ -11,6 +11,16 @@ export const isSeerrQuery = (queryKey: readonly unknown[]): boolean =>
  * spends, and the pages of posters whose status icons move (Discover's rows,
  * a genre's, a studio's or a network's titles, a person's roles).
  */
+/**
+ * A title's details. The server goes last: `mediaInfo.id` only means something
+ * on the server that gave it, and touchedByRequest reads the title before it.
+ */
+export const seerrDetailKey = (
+  serverUrl: string | undefined,
+  mediaType: string | undefined,
+  tmdbId: number | string | undefined,
+) => ["seerr", "detail", mediaType, tmdbId, serverUrl] as const;
+
 const TOUCHED_KINDS = [
   "recent_requests",
   "requests",
@@ -29,14 +39,14 @@ const TOUCHED_KINDS = [
 export const touchedByRequest =
   (title?: { mediaType: string; mediaId: number }) =>
   (queryKey: readonly unknown[]): boolean => {
-    const [scope, kind, ...rest] = queryKey;
+    const [scope, kind, mediaType, id] = queryKey;
     if (scope === "search") return kind === "seerr";
     if (scope !== "seerr") return false;
     if (TOUCHED_KINDS.includes(kind as string)) return true;
-    if (kind !== "detail" || title === undefined) return false;
-    // The issue-target detail query keys on the Seerr server before the media
-    // type: ["seerr", "detail", baseURL, mediaType, id]. Other detail queries
-    // are ["seerr", "detail", mediaType, id].
-    const [mediaType, id] = rest.length >= 3 ? [rest[1], rest[2]] : rest;
-    return mediaType === title.mediaType && id === title.mediaId;
+    return (
+      kind === "detail" &&
+      title !== undefined &&
+      mediaType === title.mediaType &&
+      id === title.mediaId
+    );
   };

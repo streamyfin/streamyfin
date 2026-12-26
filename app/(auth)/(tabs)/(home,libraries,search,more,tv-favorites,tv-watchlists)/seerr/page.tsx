@@ -52,6 +52,7 @@ import { writeErrorLog } from "@/utils/log";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
+import { seerrDetailKey } from "@/utils/seerr/queries";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
 import type {
   MediaRequest,
@@ -114,7 +115,11 @@ const MobilePage: React.FC = () => {
     refetch,
   } = useQuery({
     enabled: !!seerrApi && !!result && !!result.id,
-    queryKey: ["seerr", "detail", mediaType, result.id],
+    queryKey: seerrDetailKey(
+      seerrApi?.axios?.defaults?.baseURL,
+      mediaType,
+      result.id,
+    ),
     staleTime: 0,
     refetchOnMount: true,
     refetchOnReconnect: true,
