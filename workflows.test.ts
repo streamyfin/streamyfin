@@ -116,6 +116,22 @@ describe("native-tests.yml", () => {
     expect(workflow).toContain("bash scripts/ios/run-native-checks.sh");
   });
 
+  // Maven Central answers 429 to hosted runners. Gradle and Robolectric each
+  // download on their own, so both have to be sent to the mirror, before the
+  // tests. The Gradle cache key hashes every .gradle file of the repository:
+  // the script has to stay out of it.
+  test("reads Maven Central through a mirror", () => {
+    const [before, tests] = withoutComments(
+      readWorkflow("native-tests.yml"),
+    ).split("./gradlew");
+    expect(tests).toBeDefined();
+    expect(before).toMatch(/> ~\/\.gradle\/init\.d\/[\w-]+\.gradle\b/);
+    expect(before).toContain("useMirror(repositories)");
+    expect(before).toContain(
+      "systemProperty 'robolectric.dependency.repo.url', mirror",
+    );
+  });
+
   // The JUnit and Swift readers replay the receiver vectors, and the Swift
   // checks live outside modules/: a change to any of them must start the job.
   test("starts on a change to what the native checks read", () => {
@@ -965,6 +981,94 @@ describe("every workflow", () => {
   });
 });
 
+/** The `on:` block of a workflow, without its comments. */
+const triggersOf = (name: string) =>
+  withoutComments(readWorkflow(name)).match(/^on:\n(?:(?: .*)?\n)+/m)?.[0] ??
+  "";
+
+const nameOf = (file: string) =>
+  readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
+
+describe("notification.yml", () => {
+  const patterns = listUnder(triggersOf("notification.yml"), "workflows");
+  const followed = patterns.map((pattern) => pattern.replace(/\\(.)/g, "$1"));
+  const answersAnother = (file: string) =>
+    /^ {2}workflow_run:/m.test(triggersOf(file));
+
+  test("follows what develop starts by itself", () => {
+    const startedByDevelop = workflowFiles.filter(
+      (file) =>
+        !answersAnother(file) &&
+        /^ {2}(schedule:|push:\n {4}branches: \[.*\bdevelop\b)/m.test(
+          triggersOf(file),
+        ),
+    );
+    expect(startedByDevelop).toContain("build-apps.yml");
+    // A non-empty list here names the workflows to add to notification.yml.
+    expect(
+      startedByDevelop.map(nameOf).filter((name) => !followed.includes(name)),
+    ).toEqual([]);
+  });
+
+  // A workflow that answers another one runs on develop for every pull request,
+  // so following those fills the list of runs with skipped notifications.
+  test("follows no workflow that answers another one", () => {
+    const names = workflowFiles
+      .filter((file) => !answersAnother(file))
+      .map(nameOf);
+    expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // GitHub reads each entry as a glob pattern: an unescaped "+" repeats the
+  // character before it, and the entry no longer matches its own workflow.
+  test("escapes the pattern characters of each name", () => {
+    expect(
+      patterns.filter((pattern) =>
+        /[*+?[\]!]/.test(pattern.replace(/\\./g, "")),
+      ),
+    ).toEqual([]);
+  });
+
+  // GitHub gives a fork's pull request no secret, so its ping can only fail.
+  test("announces no pull request of a fork", () => {
+    expect(readWorkflow("notification.yml")).toContain(
+      "github.event.pull_request.head.repo.full_name == github.repository",
+    );
+  });
+});
+
+// The action reads its text as a template. An expression GitHub fills in
+// becomes part of that template, so a title with a brace or a quote breaks the
+// message: event values go through the action's own EVENT_PAYLOAD.
+describe("the Discord messages", () => {
+  const messages = workflowFiles.flatMap((file) =>
+    withoutComments(readWorkflow(file))
+      .split(/^ {6}- /m)
+      .filter((step) => step.includes("uses: Ilshidur/action-discord@"))
+      .map((step) => ({
+        file,
+        args: step.match(/^ {10}args: \|\n((?: {12}.*\n)+)/m)?.[1] ?? "",
+      })),
+  );
+
+  test("are all read by this test", () => {
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.filter(({ args }) => !args)).toEqual([]);
+  });
+
+  test("take only the repository and the run from expressions", () => {
+    const FIXED = ["github.repository", "github.run_id", "github.server_url"];
+    expect(
+      messages.flatMap(({ file, args }) =>
+        [...args.matchAll(/\$\{\{\s*(.*?)\s*\}\}/g)]
+          .map((match) => match[1])
+          .filter((expression) => !FIXED.includes(expression))
+          .map((expression) => `${file}: ${expression}`),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("retry-runner-acquisition.yml", () => {
   const namesIn = (list: string | undefined): string[] =>
     JSON.parse(list ?? "[]");
@@ -976,11 +1080,35 @@ describe("retry-runner-acquisition.yml", () => {
 
   // A name no workflow answers to never fires: no error, no run.
   test("follows workflows that exist", () => {
-    const names = workflowFiles.map(
-      (file) => readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1],
-    );
+    const names = workflowFiles.map(nameOf);
     expect(followed).not.toEqual([]);
     expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // notification.yml stays quiet on a predicted retry and does not follow this
+  // workflow, so a retry that breaks has nobody else to say so. A job that
+  // times out is cancelled, not failed, and at job level failure() and
+  // cancelled() both miss it: only the result of the job tells.
+  test("pings Discord itself when the retry breaks", () => {
+    const [, jobs] = withoutComments(
+      readWorkflow("retry-runner-acquisition.yml"),
+    ).split(/^jobs:\n/m);
+    const [, retry, ping, ...others] = jobs.split(/^ {2}(?=[\w-]+:\s*$)/m);
+    expect(others).toEqual([]);
+    expect(retry).toMatch(/^retry:/);
+    expect(ping).toMatch(/^ {4}needs: retry$/m);
+    expect(ping).toContain(
+      `if: \${{ always() && contains(fromJSON('["failure", "cancelled"]'), needs.retry.result) }}\n`,
+    );
+    expect(ping).toMatch(/^ {4}permissions: \{\}$/m);
+    expect(ping).toContain("secrets.WEBHOOK_FAILED_JOB_URL");
+    const action = /uses: Ilshidur\/action-discord@\w+/;
+    expect(ping?.match(action)?.[0]).toBe(
+      readWorkflow("notification.yml").match(action)?.[0],
+    );
+    // A Docker action: its image is built before the first step of its job, so
+    // in the retry's own job a broken build would stop the re-run and the ping.
+    expect(retry).not.toMatch(action);
   });
 
   // A workflow missing there pings Discord for a run that is being retried.

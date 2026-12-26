@@ -50,6 +50,7 @@ import {
   fetchCustomHomeSection,
   firstSentParentId,
   homeSectionPageSize,
+  servedHomeSections,
 } from "@/utils/customHomeSection";
 import { isJellyfinId } from "@/utils/jellyfin/itemId";
 import { scaleSize } from "@/utils/scaleSize";
@@ -536,7 +537,10 @@ export const Home = () => {
   const customSections = useMemo(() => {
     if (!api || !user?.Id || !settings?.home?.sections) return [];
     const ss: Section[] = [];
-    settings.home.sections.forEach((section, index) => {
+    servedHomeSections(
+      settings.home.sections,
+      settings.showUpcomingOnHome,
+    ).forEach((section, index) => {
       const id = section.title || `section-${index}`;
       const pageSize = homeSectionPageSize(section);
       ss.push({
@@ -557,7 +561,7 @@ export const Home = () => {
       });
     });
     return ss;
-  }, [api, user?.Id, settings?.home?.sections, t]);
+  }, [api, user?.Id, settings?.home?.sections, settings.showUpcomingOnHome, t]);
 
   const hasCustomSections = Boolean(settings?.home?.sections);
 

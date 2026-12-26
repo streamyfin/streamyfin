@@ -48,3 +48,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/ci/retry-runner-acquisition.ts "${{ github.event.workflow_run.id }}" "${{ github.event.workflow_run.run_attempt }}"
+
+  # notification.yml stays quiet on an attempt the job above is about to re-run,
+  # so a retry that breaks reports itself. In a job of its own: the action is a
+  # Docker image built before the first step, and a broken build must not stop
+  # the retry. A timeout gives the result "cancelled", which failure() and
+  # cancelled() both miss at job level.
+  notify:
+    needs: retry
+    if: ${{ always() && contains(fromJSON('["failure", "cancelled"]'), needs.retry.result) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    name: 🚨 Say that the retry broke
+    permissions: {}
+    steps:
+      - name: 🚨 Notify Discord when the retry breaks
+        uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.WEBHOOK_FAILED_JOB_URL }}
+          DISCORD_AVATAR: https://avatars.githubusercontent.com/u/193271640
+        with:
+          args: |
+            🚨 **Automatic retry broke** in **${{ github.repository }}**
+            **Run left as it failed:** {{ EVENT_PAYLOAD.workflow_run.html_url }}
+            **Retry log:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
