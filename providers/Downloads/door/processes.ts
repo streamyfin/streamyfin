@@ -65,9 +65,15 @@ export const isOver = ({ status }: JobStatus): boolean =>
 
 function refreshed(card: JobStatus, status: JobStatus["status"]): JobStatus {
   if (card.status === status) return card;
-  const startTime =
-    status === "downloading" ? (card.startTime ?? new Date()) : card.startTime;
-  return { ...card, status, startTime };
+  if (status !== "downloading") return { ...card, status };
+  // Each try is as fast, and as quiet, as it is itself.
+  return {
+    ...card,
+    status,
+    startTime: new Date(),
+    lastProgressUpdateTime: undefined,
+    speed: undefined,
+  };
 }
 
 /**
