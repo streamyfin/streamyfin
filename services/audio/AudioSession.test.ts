@@ -1627,6 +1627,34 @@ describe("the audio session", () => {
     expect(session.getSnapshot().sleepTimer.mode).toBe("off");
   });
 
+  it.each([
+    ["book", "music"],
+    ["music", "book"],
+  ] as const)(
+    "a timer set for a %s ends when %s takes over",
+    async (first, second) => {
+      const { session, output, reset } = setup();
+      await session.playEntries(first, items("a", "b"), { index: 0 });
+      await session.setSleepTimer({ durationMs: 60_000, fadeMs: 1_000 });
+      // The same kind keeps it: an evening of several albums has one timer.
+      await session.playEntries(first, items("c", "d"), { index: 0 });
+      expect(session.getSnapshot().sleepTimer.mode).toBe("duration");
+      reset();
+
+      await session.playEntries(second, items("e", "f"), { index: 0 });
+      await flush();
+      expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+      expect(output.argsOf("setSleepTimer")).toEqual([null]);
+
+      // The end of the track is the session's own: the queue goes on after it.
+      await session.setSleepTimer("endOfTrack");
+      reset();
+      await session.playEntries(first, items("g", "h"), { index: 0 });
+      await flush();
+      expect(startsOf(output)[0].upcoming).toHaveLength(1);
+    },
+  );
+
   it("a volume change arms the next track again, so it plays at the new volume too", async () => {
     const { session, output } = setup();
     await session.playEntries("music", items("a", "b"), { index: 0 });

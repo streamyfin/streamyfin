@@ -1193,6 +1193,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (nextKind === "book") claimPlay();
       if (started) reportStop(position);
       const keepRepeat = nextKind === "music" && kind === "music";
+      // A timer set for a book is not for the music after it, nor the reverse.
+      if (kind !== nextKind && sleep.mode !== "off") {
+        const isOutputs = keepsSleepTimer() || sleep.mode === "duration";
+        sleep = { mode: "off", remainingMs: null };
+        if (isOutputs) output.setSleepTimer(null).catch(ignore);
+      }
       kind = nextKind;
       failedKeys.clear();
       localRetryKey = null;
