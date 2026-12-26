@@ -3,13 +3,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  Alert,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, TouchableOpacity, View } from "react-native";
 import { toast } from "sonner-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { Text } from "@/components/common/Text";
@@ -21,6 +15,7 @@ import {
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
 import { useAudiobookOptions } from "@/hooks/useAudiobookOptions";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useAudiobookPlayer,
@@ -54,7 +49,7 @@ export default function AudiobookScreen() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const windowSize = useWindowDimensions();
+  const windowSize = usePageDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
   const coverSize = squareArtworkSide(windowSize, { ratio: 0.58 });
 

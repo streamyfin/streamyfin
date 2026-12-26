@@ -1,9 +1,11 @@
+import { FlashList } from "@shopify/flash-list";
 import { act, render, screen } from "@testing-library/react-native";
 import AudiobookAuthorScreen from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/audiobooks/author/[author]";
 import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/authors";
 import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/books";
 import AudiobookListenNowScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/listen";
 import { AUDIOBOOK_DOWNLOADS_KEY } from "@/constants/Audiobooks";
+import { PageFrame } from "@/test-utils/pageFrame";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import {
   registerDownloadedBook,
@@ -19,6 +21,24 @@ const mockLibrary = {
 const mockParams: { current: Record<string, string> } = {
   current: { author: "Someone", libraryId: "library" },
 };
+let mockWindowWidth = 800;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({
+    width: mockWindowWidth,
+    height: 834,
+    scale: 2,
+    fontScale: 1,
+  }),
+}));
+// The list itself, with what it is given readable.
+jest.mock("@shopify/flash-list", () => {
+  const actual = jest.requireActual("@shopify/flash-list");
+  return {
+    ...actual,
+    FlashList: jest.fn((props) => <actual.FlashList {...props} />),
+  };
+});
 jest.mock("@/hooks/useAudiobookLibrary", () => ({
   useAudiobook: (itemId?: string) => ({
     libraryId: itemId === "from-downloads" ? "book-library" : null,
@@ -91,6 +111,39 @@ describe("a library that loaded empty", () => {
 
     expect(screen.getByText(key)).toBeTruthy();
   });
+});
+
+describe("a grid of books beside the player's panel", () => {
+  afterEach(() => {
+    mockWindowWidth = 800;
+  });
+
+  test.each([
+    ["books", AudiobookBooksScreen],
+    ["an author's books", AudiobookAuthorScreen],
+  ])(
+    "its %s take the columns of their page, not of the window",
+    async (_, Screen) => {
+      mockLibrary.isError = false;
+      const columns = () =>
+        jest.mocked(FlashList).mock.lastCall?.[0].numColumns;
+      const first = await render(<Screen />);
+      const inWindowOf800 = columns();
+      await first.unmount();
+
+      mockWindowWidth = 1210;
+      const second = await render(<Screen />);
+      expect(columns()).toBeGreaterThan(inWindowOf800 ?? 0);
+      await second.unmount();
+
+      await render(
+        <PageFrame width={800} height={834}>
+          <Screen />
+        </PageFrame>,
+      );
+      expect(columns()).toBe(inWindowOf800);
+    },
+  );
 });
 
 test("an author's page opened from a book with no library reads the book's", async () => {
