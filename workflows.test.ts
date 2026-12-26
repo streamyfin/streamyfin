@@ -1042,6 +1042,26 @@ describe("retry-runner-acquisition.yml", () => {
     expect(followed.filter((name) => !names.includes(name))).toEqual([]);
   });
 
+  // notification.yml stays quiet on a predicted retry and does not follow this
+  // workflow, so a retry that breaks has nobody else to say so. A job that
+  // times out is cancelled, not failed.
+  test("pings Discord itself when the retry breaks", () => {
+    const ping = withoutComments(readWorkflow("retry-runner-acquisition.yml"))
+      .split(/^ {6}- /m)
+      .at(-1);
+    expect(ping).toMatch(/^ +if: .*failure\(\) \|\| cancelled\(\)/m);
+    expect(ping).toContain("secrets.WEBHOOK_FAILED_JOB_URL");
+    // The action compiles its text as a template, and this job runs for forks:
+    // a branch name in it would run as code, next to the webhook.
+    expect(ping).not.toMatch(
+      /workflow_run\.(?!html_url\b)|pull_request\.|head_ref/,
+    );
+    const action = /uses: Ilshidur\/action-discord@\w+/;
+    expect(ping?.match(action)?.[0]).toBe(
+      readWorkflow("notification.yml").match(action)?.[0],
+    );
+  });
+
   // A workflow missing there pings Discord for a run that is being retried.
   test("follows the workflows notification.yml holds its ping for", () => {
     const held = readWorkflow("notification.yml").match(
