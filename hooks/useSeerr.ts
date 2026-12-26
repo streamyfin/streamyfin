@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import axios, { type AxiosError, type AxiosInstance } from "axios";
-import { atom, type Getter, useAtom, useAtomValue, useStore } from "jotai";
+import { atom, useAtom, useAtomValue, useStore } from "jotai";
+import { selectAtom } from "jotai/utils";
 import inRange from "lodash/inRange";
 import { Image as NativeImage } from "react-native";
 import {
@@ -735,16 +736,29 @@ export class SeerrApi {
 
 const seerrUserAtom = atom(storage.get<SeerrUser>(SEERR_USER_STORAGE_KEY));
 
-/** What useSeerr builds its client on: another one replaces it on a change. */
-const seerrClientBasis = (get: Getter) => {
-  const { seerrServerUrl, seerrApiKey } = get(effectiveSettingsAtom);
-  return {
-    url: seerrServerUrl,
-    apiKey: seerrKeyFor(seerrServerUrl, seerrApiKey, get(pluginSettingsAtom)),
-    user: get(seerrUserAtom),
-    headersVersion: get(customHeadersVersionAtom),
-  };
-};
+/**
+ * What useSeerr builds its client on. Another object at each change, a change
+ * back included: the client of an earlier one has been replaced for good.
+ */
+const seerrClientBasisAtom = selectAtom(
+  atom((get) => {
+    const { seerrServerUrl, seerrApiKey } = get(effectiveSettingsAtom);
+    const plugin = get(pluginSettingsAtom);
+    return {
+      url: seerrServerUrl,
+      apiKey: seerrKeyFor(seerrServerUrl, seerrApiKey, plugin),
+      user: get(seerrUserAtom),
+      headersVersion: get(customHeadersVersionAtom),
+    };
+  }),
+  (basis) => basis,
+  // By identity: the same user signed in again is another session.
+  (a, b) =>
+    a.url === b.url &&
+    a.apiKey === b.apiKey &&
+    a.user === b.user &&
+    a.headersVersion === b.headersVersion,
+);
 
 /**
  * Signs out on screen a session a refused read already erased from the device
@@ -754,7 +768,7 @@ const seerrClientBasis = (get: Getter) => {
 export const endErasedSeerrSessionAtom = atom(null, (get, set) => {
   const user = get(seerrUserAtom);
   if (!user || storage.get(SEERR_USER_STORAGE_KEY)) return;
-  if (seerrClientBasis(get).apiKey)
+  if (get(seerrClientBasisAtom).apiKey)
     storage.setAny(SEERR_USER_STORAGE_KEY, user);
   else set(seerrUserAtom, undefined);
 });
@@ -783,48 +797,29 @@ export const useSeerrImageCache = (client: SeerrApi | undefined) => {
 };
 
 export const useSeerr = () => {
-  const { settings, updateSettings, pluginSettings } = useSettings();
-  const apiKey = seerrKeyFor(
-    settings?.seerrServerUrl,
-    settings?.seerrApiKey,
-    pluginSettings,
-  );
+  const { updateSettings } = useSettings();
   const [seerrUser, setSeerrUser] = useAtom(seerrUserAtom);
-  const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
+  const basis = useAtomValue(seerrClientBasisAtom);
   const queryClient = useNetworkAwareQueryClient();
   const jotaiStore = useStore();
 
   const client = useMemo(() => {
+    const { url, apiKey, user } = basis;
     const cookies = storage.get<string[]>(SEERR_COOKIES_STORAGE_KEY);
-    if (settings?.seerrServerUrl && seerrUser && (cookies || apiKey)) {
+    if (url && user && (cookies || apiKey)) {
       const api = new SeerrApi(
-        settings.seerrServerUrl,
-        getIntegrationHeaders("seerr", settings.seerrServerUrl),
+        url,
+        getIntegrationHeaders("seerr", url),
         apiKey,
         // Reads leave together: one refused late, without the headers sent
         // since, erased the session the next client had just been given.
-        () => {
-          const now = seerrClientBasis(jotaiStore.get);
-          return (
-            now.url === settings.seerrServerUrl &&
-            now.apiKey === apiKey &&
-            now.user === seerrUser &&
-            now.headersVersion === customHeadersVersion
-          );
-        },
+        () => jotaiStore.get(seerrClientBasisAtom) === basis,
       );
-      api.actAsUserId = seerrUser.id;
+      api.actAsUserId = user.id;
       return api;
     }
     return undefined;
-    // customHeadersVersion: rebuild the client when the headers change.
-  }, [
-    settings?.seerrServerUrl,
-    apiKey,
-    seerrUser,
-    customHeadersVersion,
-    jotaiStore,
-  ]);
+  }, [basis, jotaiStore]);
   const seerrApi = useSeerrImageCache(client);
 
   const clearAllSeerrData = useCallback(async () => {

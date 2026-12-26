@@ -615,11 +615,16 @@ describe("a Seerr client replaced by another", () => {
     });
   });
 
-  test.each([
+  test.each<[string, ...(() => unknown)[]]>([
     ["the plugin moves Seerr", () => provide(MOVED)],
+    [
+      "the plugin moves Seerr and back",
+      () => provide(MOVED),
+      () => provide(HOME),
+    ],
     ["its headers change", () => setGate("another")],
     ["its API key changes", () => provide(HOME, "key")],
-  ])("touches nothing when %s", async (_, replace) => {
+  ])("touches nothing when %s", async (_, ...steps) => {
     for (const [status, cacheImages] of [
       [403, false],
       [200, false],
@@ -629,7 +634,7 @@ describe("a Seerr client replaced by another", () => {
     ] as const) {
       provide(HOME);
       const { result, api, answer } = await reading({ cacheImages });
-      await act(async () => replace());
+      for (const step of steps) await act(async () => step());
       expect(result.current.seerr.seerrApi).not.toBe(api);
 
       await answer(status);
