@@ -1,4 +1,4 @@
-import { FlashList, type FlashListProps } from "@shopify/flash-list";
+import { FlashList } from "@shopify/flash-list";
 import {
   act,
   fireEvent,
@@ -16,6 +16,11 @@ import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  flashListOffset,
+  flashListTopRow,
+  scrollFlashList,
+} from "@/test-utils/flashList";
 import { SPEC_LANGUAGE } from "@/test-utils/i18next";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
@@ -25,6 +30,7 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import {
   filterOwnerAtom,
   genreFilterAtom,
+  SortByOption,
   SortOrderOption,
   sortOrderAtom,
   tagsFilterAtom,
@@ -52,20 +58,13 @@ jest.mock("expo-router", () => ({
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("expo-router/react-navigation"),
+  useHeaderHeight: () => 90,
+}));
 jest.mock("@shopify/flash-list", () => ({
   FlashList: jest.fn(
-    ({
-      data,
-      renderItem,
-      ListHeaderComponent: Header,
-    }: FlashListProps<CardData>) => (
-      <>
-        {typeof Header === "function" ? <Header /> : Header}
-        {data?.length
-          ? renderItem?.({ item: data[0], index: 0, target: "Cell" })
-          : null}
-      </>
-    ),
+    jest.requireActual("@/test-utils/flashList").flashListModule.FlashList,
   ),
 }));
 jest.mock("@/components/cards/CardArtwork", () => ({
@@ -137,19 +136,24 @@ const renderPage = async (
     store.set(apiAtom, api);
     store.set(userAtom, { Id: "viewer" });
   });
-  await render(
+  // Opened and left by the spec, in the same session.
+  const page = (open: boolean) => (
     <UnderNativeTabs>
-      {pageWidth ? (
+      {!open ? null : pageWidth ? (
         <PageFrame width={pageWidth} height={900}>
           <CollectionsPage />
         </PageFrame>
       ) : (
         <CollectionsPage />
       )}
-    </UnderNativeTabs>,
-    { wrapper: Wrapper },
+    </UnderNativeTabs>
   );
-  return getStore();
+  const view = await render(page(true), { wrapper: Wrapper });
+  return {
+    store: getStore(),
+    leave: () => view.rerender(page(false)),
+    openAgain: () => view.rerender(page(true)),
+  };
 };
 
 const collectionServer = (total: number, pageSize?: number) => {
@@ -490,7 +494,7 @@ test.each([
   "leaves the %s of another screen alone when a list closes over it",
   async (filter, filterAtom, picks) => {
     stubReactNative({ OS: "ios", isTV: false });
-    const store = await renderPage(collectionServer(4));
+    const { store } = await renderPage(collectionServer(4));
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
 
@@ -535,6 +539,104 @@ test("counts its columns on the page when the window is wider", async () => {
   expect(jest.mocked(FlashList<CardData>).mock.lastCall?.[0].numColumns).toBe(
     posterGridColumns(800),
   );
+});
+
+const chipStrip = () => {
+  const strips = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView" && node.props.horizontal === true,
+  );
+  expect(strips).toHaveLength(1);
+  return strips[0];
+};
+
+const pick = async (filter: string, picks: string[]) => {
+  await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  await act(async () => list.set(picks));
+};
+
+/** Holds back the answer to every list asked for from now on. */
+const holdItems = (
+  api: ReturnType<typeof makeApi>,
+  items: { Id: string; Name: string }[],
+) => {
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  api.mock.onGet(/\/Items\?/).reply(async () => {
+    await landing;
+    return [200, { Items: items, TotalRecordCount: items.length }];
+  });
+  return () => act(async () => land());
+};
+
+// The row lost its place twice for each pick: in the loader that replaced the
+// whole page, and in the header built again for the new values.
+test.each([
+  ["a filter", "genres", ["Drama"]],
+  ["a sort", "sort_order", [SortOrderOption.Descending]],
+])(
+  "keeps the phone filter bar mounted while %s loads and lands",
+  async (_, filter, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const api = await renderCollection(4);
+    await screen.findByText("Movie 1");
+    const strip = chipStrip();
+    const land = holdItems(api, [{ Id: "drama", Name: "A Drama" }]);
+
+    await pick(filter, picks);
+    expect(screen.queryByText("Movie 1")).toBeNull();
+    expect(screen.queryByText("search.no_results")).toBeNull();
+    expect(chipStrip()).toBe(strip);
+    await land();
+    await screen.findByText("A Drama");
+
+    expect(chipStrip()).toBe(strip);
+  },
+);
+
+test.each([
+  ["ios", -90],
+  ["android", 0],
+] as const)(
+  "shows what a pick finds from the top on %s, clear of the header",
+  async (OS, topOffset) => {
+    stubReactNative({ OS, isTV: false });
+    const api = await renderCollection(9);
+    await screen.findByText("Movie 1");
+    await scrollFlashList(500);
+    // Sent the other way round, the title on screen is in the results too.
+    const land = holdItems(
+      api,
+      Array.from({ length: 8 }, (_, index) => ({
+        Id: `item-${8 - index}`,
+        Name: `Movie ${8 - index}`,
+      })),
+    );
+
+    await pick("genres", ["Drama"]);
+    await land();
+    await waitFor(() => expect(flashListTopRow()).toHaveTextContent("Movie 8"));
+
+    expect(flashListOffset()).toBe(topOffset);
+  },
+);
+
+// Its sort goes back to the collection's own as it opens. A list already up by
+// then would be scrolled before iOS has placed it under the header.
+test("opens again at the top after a sort was picked", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const { leave, openAgain } = await renderPage(collectionServer(9));
+  await screen.findByText("Movie 1");
+  await pick("sort_by", [SortByOption.Runtime]);
+  await screen.findByText("Movie 1");
+
+  await leave();
+  await openAgain();
+  await screen.findByText("Movie 1");
+
+  expect(flashListOffset()).toBe(0);
 });
 
 test("sorts the cached TV genres again in a new app language", async () => {

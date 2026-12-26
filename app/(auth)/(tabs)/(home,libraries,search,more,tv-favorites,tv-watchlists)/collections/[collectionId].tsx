@@ -4,7 +4,6 @@ import type {
   ItemSortBy,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   useFocusEffect,
@@ -13,12 +12,13 @@ import {
 } from "expo-router";
 import { useAtom, useSetAtom } from "jotai";
 import type React from "react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
+import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
@@ -89,6 +89,9 @@ const page: React.FC = () => {
     collectionId,
   );
   const setFilterOwner = useSetAtom(filterOwnerAtom);
+  // Whether the filters are this collection's yet: they hold the last screen's
+  // until the focus effect below has written them.
+  const [hasOwnFilters, setHasOwnFilters] = useState(false);
 
   const { data: collection, isLoading: isCollectionLoading } = useQuery({
     queryKey: ["collection", collectionId],
@@ -144,6 +147,7 @@ const page: React.FC = () => {
         : SortByOption.PremiereDate;
 
       setSortBy([sortByOption]);
+      setHasOwnFilters(true);
     }, [
       navigation,
       collection,
@@ -208,14 +212,17 @@ const page: React.FC = () => {
     ],
   );
 
-  const itemsQueryKey = [
-    "collection-items",
+  const resultKey = [
     collectionId,
     selectedGenres,
     selectedYears,
     selectedTags,
     activeSortBy,
     sortOrder,
+  ];
+  const itemsQueryKey = [
+    "collection-items",
+    ...resultKey,
     // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
@@ -243,134 +250,118 @@ const page: React.FC = () => {
     enableActionSheet: true,
   });
 
-  const ListHeaderComponent = useCallback(
-    () => (
-      <FlatList
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          display: "flex",
-          paddingHorizontal: 15,
-          paddingVertical: 16,
-          flexDirection: "row",
-        }}
-        extraData={[
-          selectedGenres,
-          selectedYears,
-          selectedTags,
-          sortBy,
-          sortOrder,
-        ]}
-        data={[
-          {
-            key: "reset",
-            component: (
-              <ResetFiltersButton
-                libraryId={collectionId}
-                sortOptions={sortOptions}
-              />
-            ),
-          },
-          {
-            key: "genre",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                options={filterOptions.genres}
-                set={setSelectedGenres}
-                values={selectedGenres}
-                title={t("library.filters.genres")}
-                renderItemLabel={(item) => item.toString()}
-                multiple
-              />
-            ),
-          },
-          {
-            key: "year",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                options={filterOptions.years}
-                set={setSelectedYears}
-                values={selectedYears}
-                title={t("library.filters.years")}
-                renderItemLabel={(item) => item.toString()}
-                multiple
-              />
-            ),
-          },
-          {
-            key: "tags",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                options={filterOptions.tags}
-                set={setSelectedTags}
-                values={selectedTags}
-                title={t("library.filters.tags")}
-                renderItemLabel={(item) => item.toString()}
-                multiple
-              />
-            ),
-          },
-          {
-            key: "sortBy",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                queryKey={`sortBy:${collection?.CollectionType ?? ""}`}
-                queryFn={async () => sortOptions.map((s) => s.key)}
-                set={setSortBy}
-                values={activeSortByValues}
-                title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
-            key: "sortOrder",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                queryKey='sortOrder'
-                queryFn={async () => sortOrderOptions.map((s) => s.key)}
-                set={setSortOrder}
-                values={sortOrder}
-                title={t("library.filters.sort_order")}
-                renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-        ]}
-        renderItem={({ item }) => item.component}
-        keyExtractor={(item) => item.key}
-      />
-    ),
-    [
-      collectionId,
-      filterOptions,
-      selectedGenres,
-      setSelectedGenres,
-      selectedYears,
-      setSelectedYears,
-      selectedTags,
-      setSelectedTags,
-      sortBy,
-      setSortBy,
-      sortOptions,
-      activeSortByValues,
-      sortOrder,
-      setSortOrder,
-    ],
+  // An element, never a component: the list would build a new one, chips and
+  // all, each time a value it shows changes.
+  const filterBar = (
+    <FlatList
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{
+        display: "flex",
+        paddingHorizontal: 15,
+        paddingVertical: 16,
+        flexDirection: "row",
+      }}
+      extraData={[
+        selectedGenres,
+        selectedYears,
+        selectedTags,
+        sortBy,
+        sortOrder,
+      ]}
+      data={[
+        {
+          key: "reset",
+          component: (
+            <ResetFiltersButton
+              libraryId={collectionId}
+              sortOptions={sortOptions}
+            />
+          ),
+        },
+        {
+          key: "genre",
+          component: (
+            <FilterButton
+              className='mr-1'
+              id={collectionId}
+              options={filterOptions.genres}
+              set={setSelectedGenres}
+              values={selectedGenres}
+              title={t("library.filters.genres")}
+              renderItemLabel={(item) => item.toString()}
+              multiple
+            />
+          ),
+        },
+        {
+          key: "year",
+          component: (
+            <FilterButton
+              className='mr-1'
+              id={collectionId}
+              options={filterOptions.years}
+              set={setSelectedYears}
+              values={selectedYears}
+              title={t("library.filters.years")}
+              renderItemLabel={(item) => item.toString()}
+              multiple
+            />
+          ),
+        },
+        {
+          key: "tags",
+          component: (
+            <FilterButton
+              className='mr-1'
+              id={collectionId}
+              options={filterOptions.tags}
+              set={setSelectedTags}
+              values={selectedTags}
+              title={t("library.filters.tags")}
+              renderItemLabel={(item) => item.toString()}
+              multiple
+            />
+          ),
+        },
+        {
+          key: "sortBy",
+          component: (
+            <FilterButton
+              className='mr-1'
+              id={collectionId}
+              queryKey={`sortBy:${collection?.CollectionType ?? ""}`}
+              queryFn={async () => sortOptions.map((s) => s.key)}
+              set={setSortBy}
+              values={activeSortByValues}
+              title={t("library.filters.sort_by")}
+              renderItemLabel={(item) =>
+                sortOptions.find((i) => i.key === item)?.value || ""
+              }
+            />
+          ),
+        },
+        {
+          key: "sortOrder",
+          component: (
+            <FilterButton
+              className='mr-1'
+              id={collectionId}
+              queryKey='sortOrder'
+              queryFn={async () => sortOrderOptions.map((s) => s.key)}
+              set={setSortOrder}
+              values={sortOrder}
+              title={t("library.filters.sort_order")}
+              renderItemLabel={(item) =>
+                sortOrderOptions.find((i) => i.key === item)?.value || ""
+              }
+            />
+          ),
+        },
+      ]}
+      renderItem={({ item }) => item.component}
+      keyExtractor={(item) => item.key}
+    />
   );
 
   if (Platform.isTV) {
@@ -387,17 +378,25 @@ const page: React.FC = () => {
     );
   }
 
-  if (isLoading || isCollectionLoading) return <CollectionLoader />;
+  if (isCollectionLoading) return <CollectionLoader />;
   if (!collection) return null;
+  // Only as the page opens. While a pick loads, the filter bar stays mounted
+  // above the list's own loader.
+  if (!hasOwnFilters) return <CollectionLoader />;
 
   return (
     <>
-      <FlashList
+      <ResultsFlashList
+        resultKey={JSON.stringify(resultKey)}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
-            <Text className='font-bold text-xl text-neutral-500'>
-              {t("search.no_results")}
-            </Text>
+            {isLoading ? (
+              <Loader />
+            ) : (
+              <Text className='font-bold text-xl text-neutral-500'>
+                {t("search.no_results")}
+              </Text>
+            )}
           </View>
         }
         extraData={[
@@ -418,7 +417,7 @@ const page: React.FC = () => {
           }
         }}
         onEndReachedThreshold={0.5}
-        ListHeaderComponent={ListHeaderComponent}
+        ListHeaderComponent={filterBar}
         contentContainerStyle={{ paddingBottom: 24 }}
         ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
       />
