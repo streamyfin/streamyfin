@@ -22,8 +22,9 @@ bun run test    # typecheck + unit tests + e2e bench tests + lint + format + i18
 bun run check   # the read-only Biome pass CI runs as its own job
 ```
 
-CI runs those commands as separate jobs rather than through `bun run test`, and its Expo
-Doctor step is `continue-on-error`, so a doctor warning will not fail your PR.
+CI runs those commands itself rather than through `bun run test`: lint, check, format and
+typecheck as a job each, the others together in `🔍 Lint & Test (tests)`. Its Expo Doctor step
+is `continue-on-error`, so a doctor warning will not fail your PR.
 
 Then check the change itself:
 
