@@ -1,15 +1,22 @@
 import { act, renderHook } from "@testing-library/react-native";
+import { AxiosError } from "axios";
 import { getDefaultStore } from "jotai";
 import { useWatchlistsShown } from "@/hooks/useWatchlistsShown";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { storage } from "@/utils/mmkv";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
+import { searchEngineInUse } from "@/utils/searchEngine";
+import {
+  PLUGIN_SETTINGS_ACCOUNT_KEY,
+  PLUGIN_SETTINGS_KEY,
+  SETTINGS_KEY,
+} from "@/utils/storedSettings";
 import {
   effectiveSettingsAtom,
   pluginSettingsAccountAtom,
   pluginSettingsAtom,
+  pluginSettlingAtom,
   recordDefaultsReset,
   type Settings,
   settingsAtom,
@@ -245,6 +252,61 @@ describe("the address given to the previous account", () => {
     await pluginGives(true, PLUGIN_STATS);
     await act(async () => store.set(pluginSettingsAccountAtom, null));
     expect(inForce().streamyStatsServerUrl).toBe("");
+  });
+
+  // At a launch the account has not changed: what its plugin gave last time
+  // serves before any answer. The atoms read the disk as they are created.
+  test.each([
+    ["the account they were given to", "home:alice", PLUGIN_STATS],
+    ["another account", "home:bob", ""],
+  ])("found on the disk at a launch, given to %s", (_, givenTo, address) => {
+    jest.isolateModules(() => {
+      const { storage: disk } =
+        require("@/utils/mmkv") as typeof import("@/utils/mmkv");
+      disk.set(
+        PLUGIN_SETTINGS_KEY,
+        JSON.stringify({
+          streamyStatsServerUrl: { locked: false, value: PLUGIN_STATS },
+        }),
+      );
+      disk.set(PLUGIN_SETTINGS_ACCOUNT_KEY, givenTo);
+      const launched = (
+        require("jotai") as typeof import("jotai")
+      ).getDefaultStore();
+      const api =
+        require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
+      launched.set(api.userAtom, ALICE as never);
+      const { effectiveSettingsAtom: atLaunch } =
+        require("./settings") as typeof import("./settings");
+      expect(launched.get(atLaunch).streamyStatsServerUrl).toBe(address);
+    });
+  });
+
+  // An error and a network that is cut end the same way: with no answer.
+  test("is dropped when the next account's plugin does not answer, until it does", async () => {
+    await refreshWith(PLUGIN_STATS);
+    await update({ searchEngine: "Streamystats" });
+    const { result: tab } = await renderHook(() => useWatchlistsShown());
+    const { result } = await renderHook(() => useSettings());
+    await signIn(CARL);
+    expect(store.get(pluginSettlingAtom)).toBe(true);
+
+    store.set(apiAtom, {
+      getStreamyfinPluginSettings: async () => {
+        throw new AxiosError("Network Error", "ERR_NETWORK");
+      },
+    } as never);
+    await act(async () => {
+      await result.current.refreshStreamyfinPluginSettings({ atSignIn: true });
+    });
+    expect(store.get(pluginSettlingAtom)).toBe(false);
+    expect(tab.current).toBe(false);
+    expect(searchEngineInUse(inForce())).toBe("Jellyfin");
+
+    // As the return to the foreground asks.
+    await refreshWith(WORK_STATS);
+    expect(tab.current).toBe(true);
+    expect(searchEngineInUse(inForce())).toBe("Streamystats");
   });
 
   // The Watchlists tab going and coming back takes the app down on Apple TV.

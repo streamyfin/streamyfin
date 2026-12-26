@@ -24,7 +24,10 @@
  * the normal path today rather than an edge case, and stays correct afterwards:
  * `config` keeps working, it is just the wrong question.
  */
-import { RESOLVED_SETTINGS_RETRY_MS } from "@/constants/Plugin";
+import {
+  PLUGIN_SETTINGS_TIMEOUT_MS,
+  RESOLVED_SETTINGS_RETRY_MS,
+} from "@/constants/Plugin";
 import type { PluginLockableSettings } from "@/utils/atoms/settings";
 import { isPlainObject, markExpectedError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
@@ -34,6 +37,8 @@ export const RESOLVED_SETTINGS_PATH = "/Streamyfin/v1/config/resolved";
 
 /** What the server stores. Older plugins serve only this. */
 export const LEGACY_CONFIG_PATH = "/Streamyfin/config";
+
+const REQUEST = { timeout: PLUGIN_SETTINGS_TIMEOUT_MS };
 
 /**
  * The slice of the Jellyfin `Api` this needs.
@@ -46,6 +51,7 @@ export interface PluginSettingsReader {
   basePath: string;
   pluginGet<T>(
     url: string,
+    config?: { timeout?: number },
   ): Promise<{ data: T; status?: number; headers?: Record<string, unknown> }>;
 }
 
@@ -152,7 +158,10 @@ export const readPluginSettings = async (
     (withoutResolvedRoute.get(api.basePath) ?? 0) <= Date.now();
   if (asksResolved) {
     try {
-      const answer = await api.pluginGet<unknown>(RESOLVED_SETTINGS_PATH);
+      const answer = await api.pluginGet<unknown>(
+        RESOLVED_SETTINGS_PATH,
+        REQUEST,
+      );
       const map = settingsMapOf(answer.data);
       if (!map) {
         throw notThePluginsAnswer(
@@ -173,7 +182,7 @@ export const readPluginSettings = async (
   }
 
   try {
-    const answer = await api.pluginGet<unknown>(LEGACY_CONFIG_PATH);
+    const answer = await api.pluginGet<unknown>(LEGACY_CONFIG_PATH, REQUEST);
     // The plugin is older once its own configuration answers, which a 404
     // alone did not say: a proxy answers 404 for everything while the server
     // restarts, and something else can answer 200 in the plugin's place.
