@@ -4,7 +4,7 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import i18next from "i18next";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import {
   AUDIO_REPORT_INTERVAL_SECONDS,
   AUDIO_RESTART_NEAR_END_SECONDS,
@@ -19,6 +19,7 @@ import type {
   AudioPlaybackState,
   AudioRemoteControls,
 } from "@/modules/mpv-player/src/audio/Audio.types";
+import { remoteTarget } from "@/modules/mpv-player/src/cast";
 import { settingsAtom } from "@/utils/atoms/settings";
 import {
   type AudioQueue,
@@ -58,6 +59,7 @@ import {
   getNormalizationVolume,
   toTrackNormalizationGains,
 } from "@/utils/music/normalization";
+import { onAppForeground } from "@/utils/onAppForeground";
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { onVideoSessionOpened } from "@/utils/videoSession";
@@ -1420,6 +1422,35 @@ export const onCastRevealed = (listener: () => void): (() => void) => {
   };
 };
 
+/**
+ * What the TV answered, for the user: said with the app in front, as Android
+ * drops an alert asked for behind it, and only if it still `applies` by then.
+ */
+const alertInFront = (
+  title: string,
+  message: string,
+  applies: () => boolean,
+) => {
+  if (AppState.currentState === "active") {
+    Alert.alert(title, message);
+    return;
+  }
+  const stopWaiting = onAppForeground(() => {
+    stopWaiting();
+    if (applies()) Alert.alert(title, message);
+  });
+};
+
+const entryNow = () => {
+  const snapshot = appSession?.getSnapshot();
+  return snapshot?.entries[snapshot.index]?.key;
+};
+
+const connectedTv = () => {
+  const { state, target } = remoteTarget();
+  return state === "connected" ? target?.id : undefined;
+};
+
 const appCastOutput = createCastOutput({
   session: () =>
     appAccount
@@ -1431,14 +1462,25 @@ const appCastOutput = createCastOutput({
       : null,
   onNotStarted: (outcome) => {
     const message = castNotStartedMessage(i18next.t, outcome);
-    if (message) Alert.alert(i18next.t("player.client_error"), message);
+    if (!message) return;
+    const entry = entryNow();
+    alertInFront(i18next.t("player.client_error"), message, () => {
+      const snapshot = appSession?.getSnapshot();
+      return !snapshot?.live && entryNow() === entry;
+    });
   },
   onRevealed: () => {
     for (const listener of castRevealed) listener();
   },
   onBookKept: () => {
     const { title, message } = castBookKeptMessage(i18next.t);
-    Alert.alert(title, message);
+    const entry = entryNow();
+    const tv = connectedTv();
+    alertInFront(
+      title,
+      message,
+      () => entryNow() === entry && connectedTv() === tv,
+    );
   },
 });
 

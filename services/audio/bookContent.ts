@@ -134,6 +134,10 @@ export const createBookContent = ({
   let stopsAtPartEnd = false;
   // Where that timer stops inside the part's file, in the book, null when it does not.
   let chapterStop: number | null = null;
+  // The timer a TV that took the book left behind: back with a book the TV did not play.
+  let timerLeft: SleepTimer | null = null;
+  // Back on the phone, it is set there once the book plays.
+  let timerToArm = false;
   // That end came: settled on the session's next snapshot.
   let timerSpentAtPartEnd = false;
   // The book's last place, kept for the moment music takes the session; null
@@ -948,13 +952,27 @@ export const createBookContent = ({
         pausedAt = null;
       }
       wasPlaying = playingNow;
+      const moved = snapshot.output !== wasOutput;
+      const backOnPhone = moved && snapshot.output === "phone";
+      wasOutput = snapshot.output;
       // The session drops its timer on a change of output (the TV keeps its own): the book's ends with it.
-      if (snapshot.output !== wasOutput && state.sleepTimer.mode !== "off") {
+      if (moved && state.sleepTimer.mode !== "off") {
+        if (!backOnPhone) timerLeft = state.sleepTimer;
         stopsAtPartEnd = false;
         setState({ sleepTimer: SLEEP_TIMER_OFF });
       }
-      const backOnPhone = wasOutput !== "phone" && snapshot.output === "phone";
-      wasOutput = snapshot.output;
+      const heard = snapshot.live && snapshot.state === "playing";
+      if (backOnPhone && timerLeft && isBook()) {
+        setState({ sleepTimer: timerLeft });
+        timerToArm = true;
+      }
+      // The TV played: it went on without that timer.
+      if (backOnPhone || heard) timerLeft = null;
+      if (timerToArm && heard && snapshot.output === "phone") {
+        timerToArm = false;
+        armChapterStop();
+        void rearmSleepTimer();
+      }
       // Changed during a cast, the setting was held to the TV's range.
       if (backOnPhone) followRateSetting();
       if (
@@ -1030,6 +1048,8 @@ export const createBookContent = ({
     shownChapter = -1;
     stopsAtPartEnd = false;
     timerSpentAtPartEnd = false;
+    timerLeft = null;
+    timerToArm = false;
     setState({
       book: null,
       chapters: [],

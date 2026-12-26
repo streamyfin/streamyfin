@@ -976,6 +976,44 @@ describe("a book on the TV", () => {
     expect(kept).toBe(1);
   });
 
+  // The question to the TV can take seconds: what the user asks meanwhile counts.
+  test("a pause and a seek while the TV is asked about m4b come back with the book", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const parts = bookParts("m4b", "p1", "p2");
+    const asking = startBook(output, parts, 1, 12);
+    await flush();
+    await output.pause();
+    await output.seekTo(50);
+    announce({});
+    await asking;
+    expect(events.filter((event) => event.type === "lost")).toEqual([
+      expect.objectContaining({
+        key: parts[1].key,
+        positionSeconds: 50,
+        playing: false,
+        handedBack: true,
+      }),
+    ]);
+  });
+
+  test("a seek while the TV that plays music is asked about m4b moves the book, not the music", async () => {
+    const output = makeOutput();
+    await startOn(output, entries("a", "b"));
+    await receiverStatus("a", "ps-1", "playing", 10);
+    const asking = startBook(output, bookParts("m4b", "p1"), 0, 12);
+    await flush();
+    await output.seekTo(50);
+    expect(castNative().seek).not.toHaveBeenCalled();
+    announce({ m4b: {} });
+    await asking;
+    expect(loads.at(-1)).toEqual({
+      items: ["p1"],
+      startIndex: 0,
+      startPositionTicks: 50 * TICKS,
+    });
+  });
+
   test("an m4b book started while the TV plays the queue stops the TV", async () => {
     const output = makeOutput();
     await startOn(output, entries("a", "b"));

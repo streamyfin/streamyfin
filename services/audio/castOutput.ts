@@ -285,6 +285,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * where the queue is until the receiver reports, and goes once it does.
    */
   let requested: { startSeconds: number; play: boolean } | null = null;
+  /** The start (its generation) that waits for the TV's word on a book: a seek then is for that book. */
+  let askingFor: number | null = null;
   let latestUpcoming: SessionEntry[] = [];
   /** The session's entries before the current one: where its repeat all comes back to. */
   let latestPrevious: SessionEntry[] = [];
@@ -1415,7 +1417,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }),
 
     async start(request) {
-      const { current, upcoming, startSeconds, play } = request;
+      const { current, upcoming } = request;
+      let { startSeconds, play } = request;
       const previous = request.previous ?? [];
       generation += 1;
       const thisStart = generation;
@@ -1470,8 +1473,12 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         };
         let known = receiverCapabilities();
         if (account && !canCastBook(book, known)) {
+          askingFor = thisStart;
           known = await requestReceiverCapabilities(castSession(account), left);
           if (thisStart !== generation || !active) return;
+          askingFor = null;
+          // A pause or a seek meanwhile counts, on the TV as back on the phone.
+          ({ startSeconds, play } = requested);
         }
         if (!canCastBook(book, known)) {
           deps.onBookKept?.();
@@ -1583,7 +1590,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
     async seekTo(seconds) {
       const own = client;
-      if (active && load && !load.reported && requested) {
+      const waits = askingFor === generation || (load && !load.reported);
+      if (active && waits && requested) {
         requested = { ...requested, startSeconds: seconds };
         return;
       }

@@ -2436,6 +2436,94 @@ describe("a book on the TV", () => {
     expect(context.content.getState().sleepTimer.mode).toBe("off");
   });
 
+  // The TV cannot play the file, or never got to it: the book comes back here, where the timer was set.
+  it("a duration timer comes back with a book the TV did not play", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    await context.content.setBookSleepTimer({
+      mode: "duration",
+      remainingMs: 600_000,
+      totalMs: 600_000,
+    });
+    context.advance(100_000);
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await context.session.setOutput(tv);
+    context.advance(5_000);
+    context.reset();
+    tv.emit({
+      type: "lost",
+      key: "k0",
+      positionSeconds: 100,
+      playing: true,
+      handedBack: true,
+    });
+    await context.session.setOutput(context.output);
+    expect(context.content.getState().sleepTimer.mode).toBe("duration");
+    await context.session.play();
+    playing(context, "k0", 100);
+    await flush();
+    expect(
+      context.output.argsOf("setSleepTimer").filter((timer) => timer !== null),
+    ).toEqual([{ durationMs: 500_000, fadeMs: AUDIOBOOK_SLEEP_FADE_MS }]);
+    expect(context.content.getState().sleepTimer).toEqual({
+      mode: "duration",
+      remainingMs: 500_000,
+      totalMs: 600_000,
+    });
+  });
+
+  it("the end of chapter timer comes back with a book the TV did not play", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    await flush();
+    const armed = context.output.argsOf("setStopAt").at(-1);
+    expect(armed).toEqual(expect.any(Number));
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await context.session.setOutput(tv);
+    context.reset();
+    tv.emit({
+      type: "lost",
+      key: "k0",
+      positionSeconds: 100,
+      playing: true,
+      handedBack: true,
+    });
+    await context.session.setOutput(context.output);
+    await context.session.play();
+    playing(context, "k0", 100);
+    await flush();
+    expect(context.content.getState().sleepTimer.mode).toBe("chapter");
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(armed);
+  });
+
+  it("a timer left behind stays off once the TV played the book", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await context.session.setOutput(tv);
+    tv.emit({
+      type: "state",
+      key: "k0",
+      state: "playing",
+      playWhenReady: true,
+      positionSeconds: 100,
+      durationSeconds: 1000,
+      cause: "app",
+    });
+    tv.emit({ type: "lost", key: "k0", positionSeconds: 200, playing: true });
+    await context.session.setOutput(context.output);
+    await flush();
+    expect(context.content.getState().sleepTimer.mode).toBe("off");
+  });
+
   it("the local copy follows the TV's position", async () => {
     const context = await onTv();
     expect(context.tv.argsOf("start")).toHaveLength(1);
