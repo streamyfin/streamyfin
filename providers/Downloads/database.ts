@@ -127,8 +127,9 @@ function convertLegacyDownloads(): ReturnType<typeof toRecord>[] {
 function withNotCarriedOver(
   carried: DownloadRecord[],
 ): Pick<Listed, "items" | "unlisted"> {
+  // Not those still on their way: they would hide a version the user has.
   const ids = new Set(
-    carried.flatMap(({ itemId, media }) => (media ? [itemId] : [])),
+    carried.flatMap(downloadedItemOf).map(({ item }) => item.Id),
   );
   // By record: of the entries of one episode, the carry-over keeps the first that has its file.
   const late = new Map<string, DownloadRecord>();
@@ -136,9 +137,9 @@ function withNotCarriedOver(
   for (const { record } of entries) {
     // Another version of a title the store has is listed too, or its file would look unused and
     // go with a title that shares it. Without a file, it is one that a new download replaced.
-    const isNews =
-      record.state === "done" && getRecord(record.id)?.state !== "done";
-    if (ids.has(record.itemId) && !isNews) continue;
+    const existing = getRecord(record.id);
+    const isNews = record.state === "done" && existing?.state !== "done";
+    if ((existing || ids.has(record.itemId)) && !isNews) continue;
     const picked = late.get(record.id);
     if (!picked || (picked.state !== "done" && isNews)) {
       late.set(record.id, record);
