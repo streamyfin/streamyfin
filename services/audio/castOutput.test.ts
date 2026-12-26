@@ -374,6 +374,114 @@ test("a TV that went on to another entry than the next is brought back once", as
   expect(loads).toHaveLength(1);
 });
 
+// Seen on a TV (#2751): another phone started an album that holds a track of
+// our queue, and the app took the TV back, then left it paused.
+describe("our queue stopped on the TV by another play", () => {
+  const onTv = async (features?: Record<string, unknown>) => {
+    const output = makeOutput();
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries(
+      "music",
+      ["a", "b", "c", "d"].map((id) => track(id)),
+      { index: 0 },
+    );
+    await flush();
+    if (features) {
+      receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+        data: { features, protocol: 1, version: "1a2b3c4" },
+        type: "capabilities",
+      });
+    }
+    await receiverStatus("a", "ps-1", "playing", 20);
+    return session;
+  };
+  const publish = async (version: number, index: number, items: string[]) => {
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { version, index, items: items.map((id) => ({ id })) },
+      type: "queue",
+    });
+    await flush();
+  };
+  const kept = (session: AudioSession) => {
+    const { entries: held, index, state } = session.getSnapshot();
+    return [ids(held).join(""), index, state];
+  };
+
+  test.each([
+    ["another album with a track of ours", ["x", "c", "y"], 1],
+    ["another track of the same album", ["a", "b", "c", "d"], 2],
+  ])("%s leaves the TV to the other phone", async (_label, album, index) => {
+    const session = await onTv({ queueEdit: {} });
+    await publish(4, 0, ["a", "b", "c", "d"]);
+    const sent = sentCommands().length;
+    // The order read on the TV: the queue, our track's end, then the track.
+    await publish(5, index, album);
+    await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+    await receiverStatus("c", "ps-b", "loading", 0, "cancelled");
+    await receiverStatus("c", "ps-b", "playing", 1, "cancelled");
+    expect(sentCommands()).toHaveLength(sent);
+    expect(loads).toHaveLength(1);
+    expect(kept(session)).toEqual(["abcd", 0, "idle"]);
+    expect(castNative().pause).not.toHaveBeenCalled();
+  });
+
+  test("a TV that publishes no queue is left to the other phone too", async () => {
+    const session = await onTv();
+    await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+    await receiverStatus("c", "ps-b", "loading", 0, "cancelled");
+    expect(sentCommands()).toEqual([]);
+    expect(loads).toHaveLength(1);
+    expect(kept(session)).toEqual(["abcd", 0, "idle"]);
+  });
+
+  // The receiver stops the track before a Next or a Previous too.
+  test("a Next from another phone is followed, a Previous is not undone", async () => {
+    const session = await onTv();
+    await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+    await receiverStatus("b", "ps-2", "playing", 1, "cancelled");
+    expect(kept(session)).toEqual(["abcd", 1, "playing"]);
+    await receiverStatus("b", "ps-2", "idle", 0, "cancelled");
+    await receiverStatus("a", "ps-3", "playing", 1, "cancelled");
+    expect(sentCommands()).toEqual([]);
+    expect(kept(session)).toEqual(["abcd", 1, "idle"]);
+  });
+
+  test("a queue that comes round is followed to its first track", async () => {
+    const session = await onTv();
+    session.setRepeat("all");
+    await session.jumpToIndex(3);
+    await flush();
+    await receiverStatus("d", "ps-2", "playing", 1);
+    await receiverStatus("d", "ps-2", "idle", 0, "cancelled");
+    await receiverStatus("a", "ps-3", "playing", 1, "cancelled");
+    expect(kept(session)).toEqual(["abcd", 0, "playing"]);
+    session.setRepeat("off");
+  });
+
+  test("an entry moved just before the TV goes to it is still caught", async () => {
+    const session = await onTv({ queueEdit: {} });
+    await publish(4, 0, ["a", "b", "c", "d"]);
+    session.move(1, 3);
+    await flush();
+    await receiverStatus("a", "ps-1", "idle", 0, "finished");
+    await publish(4, 1, ["a", "b", "c", "d"]);
+    await receiverStatus("b", "ps-2", "loading");
+    const { entries: held, index } = session.getSnapshot();
+    expect(held[index].item.Id).toBe("c");
+    expect(loads).toHaveLength(2);
+  });
+
+  test("our own Next goes on after the stop of the track before", async () => {
+    const session = await onTv();
+    await session.next();
+    await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
+    await receiverStatus("b", "ps-2", "playing", 1, "cancelled");
+    expect(kept(session)).toEqual(["abcd", 1, "playing"]);
+    expect(loads).toHaveLength(1);
+  });
+});
+
 test("follows a track queued twice to the copy the receiver plays", async () => {
   const output = makeOutput();
   const session = createAudioSession({ output, send: async () => {} });

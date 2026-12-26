@@ -1343,6 +1343,18 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           : 0;
     const replay = newLoad && index === at && finished?.next === index;
     const moved = index !== at || replay;
+    // Our queue was stopped there, and the TV plays neither that track nor the
+    // next one: another phone's play, of an album that holds this track too.
+    if (
+      newLoad &&
+      stopped &&
+      skipTarget === null &&
+      moved &&
+      index !== (at + 1) % receiverQueue.length
+    ) {
+      handBack(false);
+      return;
+    }
     // Where the TV is, before the session hears of it: a start it answers with reads it.
     at = index;
     lastMedia = media;
