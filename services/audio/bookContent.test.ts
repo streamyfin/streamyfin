@@ -2473,3 +2473,255 @@ describe("a book on the TV", () => {
     ]);
   });
 });
+
+describe("a book asked for while something else happens", () => {
+  const listed = (id: string): Audiobook => ({
+    ...bookWith(),
+    id,
+    title: id,
+    parts: [{ ...part(id, []), Chapters: undefined }],
+  });
+  /** Books whose detail answers when the spec says. */
+  const slowDetail = () => {
+    const answers = new Map<string, () => void>();
+    return {
+      withDetail: (book: Audiobook) =>
+        new Promise<Audiobook>((resolve) =>
+          answers.set(book.id, () =>
+            resolve({ ...book, parts: [part(book.id, [["One", 0]])] }),
+          ),
+        ),
+      answer: async (id: string) => {
+        answers.get(id)?.();
+        await flush();
+      },
+    };
+  };
+
+  it("the last book asked for plays, whichever detail comes first", async () => {
+    const { withDetail, answer } = slowDetail();
+    const context = started(setup(undefined, undefined, withDetail));
+    void context.content.resumeBook(listed("slow"));
+    void context.content.resumeBook(listed("fast"));
+    await answer("fast");
+    await answer("slow");
+
+    expect(context.content.getState().book?.id).toBe("fast");
+    expect(context.starts().map((start) => start.current.item.Id)).toEqual([
+      "fast",
+    ]);
+  });
+
+  it("another account signed in meanwhile: the book does not load", async () => {
+    let owner = ACCOUNT;
+    const { withDetail, answer } = slowDetail();
+    const context = started(
+      setup(undefined, undefined, withDetail, () => owner),
+    );
+    void context.content.resumeBook(listed("slow"));
+    owner = "account-b";
+    context.content.followAccount();
+    await answer("slow");
+
+    expect(context.content.getState().book).toBeNull();
+    expect(context.starts()).toEqual([]);
+  });
+
+  it("a Pause while the next queued book is read leaves it loaded and paused", async () => {
+    const { withDetail, answer } = slowDetail();
+    const context = started(setup(undefined, undefined, withDetail));
+    await context.content.resumeBook(bookWith(), { position: 1990 });
+    await flush();
+    context.content.addToQueue(listed("next"));
+    playing(context, "k1", 990);
+    context.output.emit({ type: "ended", key: "k1", positionSeconds: 1000 });
+    await context.content.pause();
+    await answer("next");
+
+    const start = context.starts().at(-1);
+    expect(start?.current.item.Id).toBe("next");
+    expect(start?.play).toBe(false);
+  });
+
+  it("marked finished as another account signs in, it is finished for the account that asked", async () => {
+    let owner = ACCOUNT;
+    const context = started(
+      setup(undefined, undefined, undefined, () => owner),
+    );
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    const marking = context.content.markFinishedHere(bookWith());
+    owner = "account-b";
+    await marking;
+
+    expect(getLocalProgress(ACCOUNT, "p1")?.finished).toBe(true);
+    expect(getLocalProgress("account-b", "p1")).toBeNull();
+  });
+});
+
+describe("a part whose copy on the phone is gone", () => {
+  it("plays on from the stream, and stops the book only when that fails too", async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    playing(context, "k0", 100);
+    context.output.emit({
+      type: "resolved",
+      key: "k1",
+      playSessionId: "ps",
+      mediaSource: null,
+      isTranscoding: false,
+      url: "file:///cache/p2.mp3",
+    } as unknown as OutputEvent);
+    context.output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      toKey: "k1",
+      fromPositionSeconds: 1000,
+    } as OutputEvent);
+    context.reset();
+    const fails = async () => {
+      context.output.emit({
+        type: "error",
+        key: "k1",
+        slot: "current",
+        message: "gone",
+      });
+      await flush();
+    };
+
+    await fails();
+    expect(context.starts().map((start) => start.current.item.Id)).toEqual([
+      "p2",
+    ]);
+    expect(context.output.callNames()).not.toContain("stop");
+    expect(context.content.getState().error).toBeNull();
+    expect(isPlayingOf(context.session.getSnapshot())).toBe(true);
+
+    await fails();
+    expect(context.content.getState().error).toBe("gone");
+    expect(isPlayingOf(context.session.getSnapshot())).toBe(false);
+  });
+});
+
+describe("a part the server has not heard", () => {
+  it("music taking the session offline leaves the place and its own part to send", async () => {
+    const context = started(setup(undefined, () => true));
+    await context.content.resumeBook(bookWith(), { position: 990 });
+    await flush();
+    playing(context, "k0", 990);
+    expect(getLocalProgress(ACCOUNT, "p1")?.pendingSyncItemId).toBe("p1");
+    context.output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      toKey: "k1",
+      fromPositionSeconds: 1000,
+    } as OutputEvent);
+    context.output.emit(progress("k1", 5));
+
+    await context.session.playEntries("music", [{ Id: "m1" }], {
+      index: 0,
+      play: true,
+    });
+    await flush();
+
+    expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
+      partIndex: 1,
+      partPosition: 5,
+      pendingSyncItemId: "p2",
+    });
+  });
+});
+
+describe("skips changed while a book plays", () => {
+  it("reach the lock screen at once, and other settings send nothing", async () => {
+    store.set(settingsAtom, { audiobookSkipBackSeconds: 15 } as never);
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    context.reset();
+
+    store.set(settingsAtom, {
+      audiobookSkipBackSeconds: 15,
+      audiobookCacheNextPart: false,
+    } as never);
+    expect(context.output.argsOf("setRemoteControls")).toEqual([]);
+    store.set(settingsAtom, { audiobookSkipBackSeconds: 30 } as never);
+
+    expect(context.output.argsOf("setRemoteControls")).toEqual([
+      expect.objectContaining({ kind: "book", skipBackSeconds: 30 }),
+    ]);
+    expect(context.starts()).toEqual([]);
+  });
+
+  it("leave the controls of music alone", async () => {
+    const context = started(setup());
+    await context.session.playEntries("music", [{ Id: "m1" }], {
+      index: 0,
+      play: true,
+    });
+    context.reset();
+
+    store.set(settingsAtom, { audiobookSkipBackSeconds: 30 } as never);
+
+    expect(context.output.argsOf("setRemoteControls")).toEqual([]);
+  });
+});
+
+describe("the library's places, told when one is saved for good", () => {
+  const revision = (context: ReturnType<typeof setup>) =>
+    context.content.getState().progressRevision;
+  const listening = async () => {
+    const context = started(setup());
+    await context.content.resumeBook(bookWith(), { position: 1990 });
+    await flush();
+    playing(context, "k1", 990);
+    return context;
+  };
+
+  it.each([
+    [
+      "the player's button",
+      (context: ReturnType<typeof setup>) => context.content.toggle(),
+    ],
+    [
+      "the lock screen",
+      async (context: ReturnType<typeof setup>) => paused(context, "k1", 991),
+    ],
+    [
+      "the book's end",
+      async (context: ReturnType<typeof setup>) =>
+        context.output.emit({
+          type: "ended",
+          key: "k1",
+          positionSeconds: 1000,
+        }),
+    ],
+    ["a stop", (context: ReturnType<typeof setup>) => context.content.stop()],
+    [
+      "a mark",
+      (context: ReturnType<typeof setup>) =>
+        context.content.markFinishedHere(bookWith()),
+    ],
+  ])("after %s", async (_label, act) => {
+    const context = await listening();
+    const before = revision(context);
+
+    await act(context);
+    await flush();
+
+    expect(revision(context)).toBeGreaterThan(before);
+  });
+
+  it("not at each second of the book", async () => {
+    const context = await listening();
+    const before = revision(context);
+
+    for (const second of [991, 992, 993]) {
+      context.advance(AUDIOBOOK_LOCAL_SAVE_INTERVAL_MS);
+      context.output.emit(progress("k1", second));
+    }
+
+    expect(revision(context)).toBe(before);
+  });
+});

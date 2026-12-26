@@ -9,7 +9,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner-native";
@@ -63,11 +62,6 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   // Read for its updates: the place in the book follows the session's.
   useSyncExternalStore(subscribePosition, getPosition);
   const book = useSyncExternalStore(bookContent.subscribe, getBookState);
-  const [progressRevision, setProgressRevision] = useState(0);
-  const bumpProgress = useCallback(
-    () => setProgressRevision((revision) => revision + 1),
-    [],
-  );
 
   useEffect(() => setBooksOffline(isOffline), [isOffline]);
   // Never detached: the book plays on, and keeps its rules, once the screens are gone.
@@ -173,16 +167,13 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       rate,
       rateRange: snapshot.features.rate,
       sleepTimer: snapshot.features.sleepTimer ? book.sleepTimer : null,
-      progressRevision,
+      progressRevision: book.progressRevision,
       bookmarksRevision: book.bookmarksRevision,
       partMedia,
       playBook: (target: Audiobook, options?: PlayBookOptions) =>
         bookContent.resumeBook(target, options),
       play: bookContent.play,
-      pause: async () => {
-        await bookContent.pause();
-        bumpProgress();
-      },
+      pause: bookContent.pause,
       togglePlayPause: bookContent.toggle,
       seekTo: bookContent.seekBook,
       skipBy: bookContent.skipBook,
@@ -209,12 +200,10 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       playFromQueue: bookContent.playFromQueue,
       markFinished: async (target: Audiobook) => {
         await bookContent.markFinishedHere(target);
-        bumpProgress();
         await markOnServer(target, true);
       },
       markUnfinished: async (target: Audiobook) => {
         await bookContent.markUnfinishedHere(target);
-        bumpProgress();
         await markOnServer(target, false);
       },
       addBookmark: bookContent.addBookmarkHere,
@@ -227,11 +216,9 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       isBook,
       snapshot,
       rate,
-      progressRevision,
       partMedia,
       settings?.audiobookSkipBackSeconds,
       settings?.audiobookSkipForwardSeconds,
-      bumpProgress,
       markOnServer,
       user,
     ],

@@ -82,6 +82,8 @@ export interface BookState {
   isFinished: boolean;
   /** Bumped when bookmarks changed. */
   bookmarksRevision: number;
+  /** Bumped when a place is saved for good (a pause, an end, a stop, a mark), not at each periodic save. */
+  progressRevision: number;
 }
 
 export interface ResumeBookOptions {
@@ -111,12 +113,17 @@ export const createBookContent = ({
     queue: [],
     isFinished: false,
     bookmarksRevision: 0,
+    progressRevision: 0,
   };
   const listeners = new Set<() => void>();
   const setState = (next: Partial<BookState>) => {
     state = { ...state, ...next };
     for (const listener of [...listeners]) listener();
   };
+
+  /** The library reads the saved places again, whoever paused, ended or marked the book. */
+  const tellProgress = () =>
+    setState({ progressRevision: state.progressRevision + 1 });
 
   let pausedAt: number | null = null;
   let lastSaveAt = Number.NEGATIVE_INFINITY;
@@ -144,6 +151,9 @@ export const createBookContent = ({
   let loadingBookId: string | null = null;
   // Bumped by every gesture, so a play waiting on the server gives way to a later pause.
   let intent = 0;
+  // Bumped by every book asked for or let go: an older one still being read does not load over it.
+  let opening = 0;
+  let pauses = 0;
 
   // With the admin's locks and the defaults, as the in-app controls read them.
   const settings = () => store.get(effectiveSettingsAtom);
@@ -195,6 +205,20 @@ export const createBookContent = ({
     return toBookPosition(book, point.partIndex, point.partPosition);
   };
 
+  /**
+   * What the server has not heard yet: offline, this part; online, only while
+   * still in the part that was pending, since the server hears the others live.
+   */
+  const pendingPart = (
+    book: Audiobook,
+    partIndex: number,
+    pending: string | null | undefined,
+  ) => {
+    const partId = book.parts[partIndex]?.Id ?? null;
+    if (isOffline()) return partId;
+    return pending && pending === partId ? pending : null;
+  };
+
   const persist = (
     extra: { pickedAt?: number | null; partPosition?: number } = {},
   ) => {
@@ -204,7 +228,6 @@ export const createBookContent = ({
     if (!book || !owner || owner !== seenAccount || !isBook()) return;
     const previous = getLocalProgress(owner, book.id);
     const partIndex = partIndexNow();
-    const partId = book.parts[partIndex]?.Id ?? null;
     setLocalProgress(owner, {
       ...previous,
       bookId: book.id,
@@ -212,14 +235,11 @@ export const createBookContent = ({
       partPosition: session.getPosition(),
       updatedAt: now(),
       finished: state.isFinished,
-      // What the server has not heard yet: offline, this part; online, only
-      // while still in the part that was pending, since the server hears the
-      // others live.
-      pendingSyncItemId: isOffline()
-        ? partId
-        : previous?.pendingSyncItemId && previous.pendingSyncItemId === partId
-          ? previous.pendingSyncItemId
-          : null,
+      pendingSyncItemId: pendingPart(
+        book,
+        partIndex,
+        previous?.pendingSyncItemId,
+      ),
       ...extra,
     });
     // The book and its queue, for the next launch.
@@ -522,6 +542,7 @@ export const createBookContent = ({
 
   const pause = async () => {
     intent++;
+    pauses++;
     if (!isBook()) return;
     await session.pause();
     pausedAt = now();
@@ -536,6 +557,7 @@ export const createBookContent = ({
     // A book the session no longer has (finished, failed, its server moved) closes too.
     const stopping = isBook() ? session.stop() : undefined;
     clearBook();
+    tellProgress();
     await stopping;
   };
 
@@ -570,12 +592,17 @@ export const createBookContent = ({
   ) => {
     if (listed.parts.length === 0) return;
     const asked = ++intent;
+    const request = ++opening;
+    const owner = account();
     loadingBookId = listed.id;
     const book =
       lacksPartDetail(listed) && state.book?.id !== listed.id
         ? await detailed(listed)
         : listed;
+    // Another book, or another account, came meanwhile: this one is not wanted any more.
+    if (request !== opening) return;
     loadingBookId = null;
+    if (owner !== account()) return;
     // A Pause while the detail was read: the book loads, and stays paused.
     const playing = asked === intent;
     // Marked finished meanwhile: it does not load, it stays finished.
@@ -655,17 +682,20 @@ export const createBookContent = ({
       isFinished: true,
       ...(timerEnds ? { sleepTimer: SLEEP_TIMER_OFF } : {}),
     });
+    tellProgress();
     const [next, ...rest] = state.queue;
     if (!next) return;
     setState({ queue: rest });
     const nextFrom = book.id;
+    const pausesBefore = pauses;
     void (async () => {
       // Queued from a list, it may lack its chapters: read as a book played from there.
       const book = lacksPartDetail(next) ? await detailed(next) : next;
       if (state.book?.id !== nextFrom) return;
       const point = resolveResumePoint(book, getLocalProgress(owner, book.id));
-      if (point.finished) await load(book, 0, 0, !timerEnds);
-      else await load(book, point.partIndex, point.partPosition, !timerEnds);
+      const playing = !timerEnds && pauses === pausesBefore;
+      if (point.finished) await load(book, 0, 0, playing);
+      else await load(book, point.partIndex, point.partPosition, playing);
     })();
   };
 
@@ -703,6 +733,8 @@ export const createBookContent = ({
    * as if played out, nothing of it plays on. The server is told by the provider.
    */
   const markFinishedHere = async (book: Audiobook) => {
+    // Read before the stop: another account can sign in while it ends.
+    const owner = account();
     const lastIndex = book.parts.length - 1;
     const end = ticksToSecondsExact(book.parts[lastIndex]?.RunTimeTicks);
     if (loadingBookId === book.id) intent++;
@@ -712,13 +744,14 @@ export const createBookContent = ({
       setState({ isFinished: true, sleepTimer: SLEEP_TIMER_OFF });
       if (isBook()) await session.stop();
     }
-    setLocalProgress(account(), {
+    setLocalProgress(owner, {
       bookId: book.id,
       partIndex: lastIndex,
       partPosition: end,
       updatedAt: now(),
       finished: true,
     });
+    tellProgress();
   };
   /** The device's part of marking a book unfinished: a loaded book that was finished starts over. */
   const markUnfinishedHere = async (book: Audiobook) => {
@@ -748,6 +781,7 @@ export const createBookContent = ({
       lastPlace = null;
       if (isBook()) await session.stop();
     }
+    tellProgress();
   };
 
   /** A bookmark at the place a screen shows, the one playing by default, with the chapter's title. */
@@ -821,10 +855,28 @@ export const createBookContent = ({
           persist({ partPosition: event.positionSeconds });
           break;
         case "error":
-          if (event.slot !== "current") break;
+          // Not when the session tries the part again, from the stream: its
+          // copy on the phone is gone.
+          if (
+            event.slot !== "current" ||
+            session.getSnapshot().state !== "error"
+          )
+            break;
           setState({ error: event.message });
           void session.stop();
           break;
+      }
+    });
+    // New skips reach the lock screen while the book plays, not at the next load.
+    let sentControls = remoteControls();
+    const unsubscribeSettings = store.sub(effectiveSettingsAtom, () => {
+      const controls = remoteControls();
+      const same =
+        controls.skipBackSeconds === sentControls.skipBackSeconds &&
+        controls.skipForwardSeconds === sentControls.skipForwardSeconds;
+      sentControls = controls;
+      if (!same && isBook()) {
+        session.setRemoteControls(controls).catch(() => {});
       }
     });
     // Progress is not an event of the session: its position is.
@@ -877,6 +929,7 @@ export const createBookContent = ({
       if (wasPlaying && !playingNow && isBook() && state.book) {
         pausedAt ??= now();
         persist();
+        tellProgress();
       } else if (!wasPlaying && playingNow) {
         pausedAt = null;
       }
@@ -914,13 +967,20 @@ export const createBookContent = ({
         // it played for, and its timer ends.
         const owner = lastPlace?.owner;
         if (state.book && owner && lastPlace) {
+          const previous = getLocalProgress(owner, state.book.id);
           setLocalProgress(owner, {
-            ...getLocalProgress(owner, state.book.id),
+            ...previous,
             bookId: state.book.id,
             partIndex: lastPlace.partIndex,
             partPosition: lastPlace.partPosition,
             updatedAt: now(),
+            pendingSyncItemId: pendingPart(
+              state.book,
+              lastPlace.partIndex,
+              previous?.pendingSyncItemId,
+            ),
           });
+          tellProgress();
         }
         if (state.sleepTimer.mode !== "off") {
           setState({ sleepTimer: SLEEP_TIMER_OFF });
@@ -933,6 +993,7 @@ export const createBookContent = ({
     });
     return () => {
       unsubscribe();
+      unsubscribeSettings();
       unsubscribePosition();
       unsubscribeReports();
       unsubscribeSnapshot();
@@ -942,6 +1003,8 @@ export const createBookContent = ({
   /** No book loaded: the old player's clear, when music or another account takes over. */
   const clearBook = () => {
     intent++;
+    opening++;
+    loadingBookId = null;
     clearSession();
     pausedAt = null;
     lastPlace = null;
@@ -966,6 +1029,8 @@ export const createBookContent = ({
     if (next === seenAccount) return;
     const previous = seenAccount;
     seenAccount = next;
+    opening++;
+    loadingBookId = null;
     if (previous !== null && state.book) clearBook();
     restoreBook();
   };
