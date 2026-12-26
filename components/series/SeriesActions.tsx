@@ -37,7 +37,7 @@ export const ItemActions = ({ item, ...props }: Props) => {
     }
 
     if ("relatedVideos" in item) {
-      return item.relatedVideos?.find((video) => video.type === "Trailer")?.url;
+      return item.relatedVideos?.find((v) => v.type === "Trailer")?.url;
     }
 
     return undefined;
@@ -51,8 +51,8 @@ export const ItemActions = ({ item, ...props }: Props) => {
 
     try {
       await Linking.openURL(trailerLink);
-    } catch (error) {
-      console.error("Failed to open trailer link:", error);
+    } catch (err) {
+      console.error("Failed to open trailer link:", err);
     }
   }, [trailerLink, t]);
 

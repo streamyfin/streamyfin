@@ -12,6 +12,7 @@ import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { Permission } from "@/utils/seerr/permissions";
 import {
   MediaRequestStatus,
+  MediaStatus,
   MediaType,
   type TvDetails,
 } from "@/utils/seerr/types";
@@ -65,6 +66,10 @@ jest.mock("@/hooks/useSeerr", () => ({
     refreshAfterRequest: mockRefreshAfterRequest,
     getTitle: jest.requireActual("@/utils/seerr/media").titleOf,
     getYear: jest.requireActual("@/utils/seerr/media").yearOf,
+  }),
+  seerrPublicSettingsQuery: () => ({
+    queryKey: ["seerr", "settings", "public"],
+    queryFn: async () => ({}),
   }),
 }));
 let mockOffer = {
@@ -422,4 +427,50 @@ describe("TVSeerrPage pending request", () => {
       expect(toast.error).toHaveBeenCalledWith(message);
     },
   );
+});
+
+describe("reporting an issue from the TV's Seerr page", () => {
+  const HELD = {
+    ...DETAILS,
+    seasons: [
+      { seasonNumber: 1, episodeCount: 13 },
+      { seasonNumber: 2, episodeCount: 18 },
+    ],
+    mediaInfo: {
+      ...DETAILS.mediaInfo,
+      status: MediaStatus.PARTIALLY_AVAILABLE,
+      seasons: [{ seasonNumber: 2, status: MediaStatus.AVAILABLE }],
+    },
+  } as unknown as TvDetails;
+
+  beforeEach(() => {
+    mockSeerrApi.tvDetails.mockResolvedValue(HELD);
+  });
+  afterEach(() => {
+    mockPermissions = 32;
+    store.set(tvIssueModalAtom, null);
+  });
+
+  test("offers the seasons the library holds", async () => {
+    mockPermissions = Permission.REQUEST | Permission.CREATE_ISSUES;
+    await renderPage(createStore());
+    await flush();
+
+    await fireEvent.press(screen.getByText("seerr.report_issue_button"));
+
+    expect(store.get(tvIssueModalAtom)).toMatchObject({
+      title: "South Park",
+      mediaId: 44,
+      seasons: [{ seasonNumber: 2, episodeCount: 18 }],
+    });
+  });
+
+  test("has no report button without the right to report", async () => {
+    mockPermissions = Permission.REQUEST;
+    await renderPage(createStore());
+    await flush();
+
+    expect(screen.getByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.report_issue_button")).toBeNull();
+  });
 });

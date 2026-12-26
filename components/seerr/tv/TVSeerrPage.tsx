@@ -29,6 +29,7 @@ import { Loader } from "@/components/Loader";
 import { OverviewText } from "@/components/OverviewText";
 import { SeerrRatings } from "@/components/Ratings";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
+import { TVReportIssueButton } from "@/components/seerr/tv/TVReportIssueButton";
 import { TVSeerrSeasons } from "@/components/seerr/tv/TVSeerrSeasons";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
@@ -43,8 +44,8 @@ import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
+import { useSeerrIssueOffer } from "@/hooks/useSeerrIssueOffer";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
-import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
 import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
@@ -203,7 +204,6 @@ export const TVSeerrPage: React.FC = () => {
   } = useSeerr();
   const { showRequestModal } = useTVRequestModal();
   const { showSeasonSelectModal } = useTVSeasonSelectModal();
-  const { showIssueModal } = useTVIssueModal();
 
   // Refs for TVFocusGuideView destinations (useState triggers re-render when set)
   const [playButtonRef, setPlayButtonRef] = useState<ViewInstance | null>(null);
@@ -248,6 +248,8 @@ export const TVSeerrPage: React.FC = () => {
     offersRequest,
     isSettingsLoading,
   } = useSeerrRequestOffer(details, mediaType);
+
+  const { canReport, seasons: reportSeasons } = useSeerrIssueOffer(details);
 
   const canManageRequests = useMemo(() => {
     if (!seerrUser) return false;
@@ -715,34 +717,15 @@ export const TVSeerrPage: React.FC = () => {
                 </TVButton>
               )}
 
-              {/* Report an issue in Seerr's yellow, as on the phone, shaped
-                  like the buttons beside it. */}
-              {hasJellyfinMedia && details?.mediaInfo?.id !== undefined && (
-                <TVButton
-                  variant='warning'
-                  onPress={() =>
-                    showIssueModal({
-                      title: mediaTitle,
-                      mediaId: details.mediaInfo!.id,
-                    })
-                  }
-                >
-                  <Ionicons
-                    name='warning-outline'
-                    size={24}
-                    color='#FFFFFF'
-                    style={{ marginRight: 8 }}
-                  />
-                  <Text
-                    style={{
-                      fontSize: typography.callout,
-                      fontWeight: "bold",
-                      color: "#FFFFFF",
-                    }}
-                  >
-                    {t("seerr.report_issue_button")}
-                  </Text>
-                </TVButton>
+              {canReport && details?.mediaInfo?.id !== undefined && (
+                <TVReportIssueButton
+                  report={{
+                    title: mediaTitle,
+                    mediaId: details.mediaInfo.id,
+                    seasons:
+                      mediaType === MediaType.TV ? reportSeasons : undefined,
+                  }}
+                />
               )}
             </View>
 
