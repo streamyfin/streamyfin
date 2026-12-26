@@ -309,5 +309,6 @@ npx expo prebuild -p android
 - iOS cancels the running transfers when the user force-quits the app. A managed download starts again at the next launch
 - The OS manages download priority and may pause downloads to save battery
 - Android shows a system notification for ongoing downloads. With `metadata`, it has the title and what
-  the download does or waits for, in the words of `metadata.labels`
+  the download does or waits for, in the words of `metadata.labels`. While it waits for its server or
+  for room there is no bar: folded, Android 16 shows the bar in place of the text
 - Downloads over cellular are allowed by default on both platforms

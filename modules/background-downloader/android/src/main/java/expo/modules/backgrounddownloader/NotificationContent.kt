@@ -13,6 +13,7 @@ internal data class NotificationContent(
   val isBarMoving: Boolean,
   /** The name of the channel in the settings of Android, null while the app has not said it. */
   val channel: String? = null,
+  /** Folded, a notification with a bar has no room for the text, which says what a wait is for. */
   val hasBar: Boolean = true
 ) {
   companion object {
@@ -36,7 +37,8 @@ internal data class NotificationContent(
         text = text.joinToString(" · ").ifEmpty { null },
         percent = percent,
         isBarMoving = percent == null && shown.state == QueueState.RUNNING,
-        channel = labels["channel"]?.ifEmpty { null }
+        channel = labels["channel"]?.ifEmpty { null },
+        hasBar = shown.state != QueueState.WAITING_SERVER && shown.state != QueueState.WAITING_SPACE
       )
     }
 

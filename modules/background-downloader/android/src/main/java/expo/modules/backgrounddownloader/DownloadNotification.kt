@@ -55,7 +55,7 @@ internal class DownloadNotification(private val context: Context) {
     NotificationCompat.Builder(context, CHANNEL_ID)
       .setContentTitle(content.title)
       .setContentText(content.text)
-      .setProgress(100, content.percent ?: 0, content.isBarMoving)
+      .apply { if (content.hasBar) setProgress(100, content.percent ?: 0, content.isBarMoving) }
       .setSmallIcon(android.R.drawable.stat_sys_download)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setOngoing(true)
