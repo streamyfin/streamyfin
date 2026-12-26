@@ -43,6 +43,7 @@ import {
   LIBRARY_SORTS,
   type LibrarySort,
   type SortOrder,
+  seerrSortHasOrder,
   sortLibraryResults,
   sortSeerrResults,
 } from "@/components/search/searchSort";
@@ -705,7 +706,7 @@ export default function SearchPage() {
   );
 
   // The sort of the tab on screen: Seerr's for Discover, the Library's
-  // otherwise. Relevance has no order to pick.
+  // otherwise. Seerr's default and Relevance have no order to pick.
   const seerrSorts = useMemo(
     () =>
       Object.keys(SeerrSearchSort)
@@ -731,7 +732,7 @@ export default function SearchPage() {
           sort: seerrOrderBy as unknown as string,
           onSort: (value: string) =>
             setSeerrOrderBy(value as unknown as SeerrSearchSort),
-          order: seerrSortOrder as SortOrder | undefined,
+          order: seerrSortHasOrder(seerrOrderBy) ? seerrSortOrder : undefined,
           onOrder: setSeerrSortOrder,
         }
       : {
