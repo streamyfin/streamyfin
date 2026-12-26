@@ -383,40 +383,36 @@ describe("a row that depends on another setting", () => {
     expect(row.disabledReason).toBe(DISABLED_BY_ADMIN);
   });
 
-  // The TV's classic player reads neither: it always plays the next episode.
-  describe.each<SettingKey>(["autoPlayNextEpisode", "stillWatchingPreset"])(
-    "%s",
-    (key) => {
-      it.each<[PlatformFamily, "native" | "classic", boolean]>([
-        ["androidtv", "classic", true],
-        ["androidtv", "native", false],
-        ["tvos", "classic", true],
-        ["tvos", "native", false],
-        ["ios", "classic", false],
-        ["android", "classic", false],
-      ])("on %s with the %s player, waits: %s", (platform, player, waits) => {
-        const row = rowOf(key, { platform, player });
-        expect(row).toMatchObject({
-          visible: true,
-          disabled: waits,
-          canOpen: !waits,
-        });
-        expect(row.disabledReason && textOf(row.disabledReason)).toBe(
-          waits ? "Only works with the native player." : null,
-        );
-      });
+  // Both players read both, on the TV as on the phone.
+  describe.each<PlatformFamily>(["androidtv", "tvos", "ios", "android"])(
+    "on %s",
+    (platform) => {
+      it.each(["native", "classic"] as const)(
+        "gives what plays next with the %s player",
+        (player) => {
+          for (const key of [
+            "autoPlayNextEpisode",
+            "stillWatchingPreset",
+          ] as const) {
+            expect(rowOf(key, { platform, player })).toMatchObject({
+              visible: true,
+              disabled: false,
+              canOpen: true,
+              disabledReason: null,
+            });
+          }
+          const waiting = rowOf("stillWatchingPreset", {
+            platform,
+            player,
+            stored: { autoPlayNextEpisode: false },
+          });
+          expect(waiting.disabledReason).toBe(
+            "home.settings.disabled_reasons.autoplay_off",
+          );
+        },
+      );
     },
   );
-
-  it("still waits on auto-play with the TV's native player", () => {
-    const row = rowOf("stillWatchingPreset", {
-      platform: "tvos",
-      stored: { autoPlayNextEpisode: false },
-    });
-    expect(row.disabledReason).toBe(
-      "home.settings.disabled_reasons.autoplay_off",
-    );
-  });
 
   it.each([
     [true, true],

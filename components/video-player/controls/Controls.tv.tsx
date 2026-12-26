@@ -2,6 +2,7 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client";
+import { deactivateKeepAwake } from "expo-keep-awake";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
@@ -77,6 +78,10 @@ import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { useSegments } from "@/utils/segments";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
+import {
+  recordStillWatchingAutoplay,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import {
   buildAudioMenu,
@@ -88,6 +93,7 @@ import { CONTROLS_CONSTANTS } from "./constants";
 import { useVideoContext } from "./contexts/VideoContext";
 import { useChapterNavigation } from "./hooks/useChapterNavigation";
 import { useRemoteControl } from "./hooks/useRemoteControl";
+import { useStillWatchingPrompt } from "./hooks/useStillWatchingPrompt";
 import { useVideoTime } from "./hooks/useVideoTime";
 import { SegmentSkippedNotice } from "./SegmentSkippedNotice";
 import { TechnicalInfoOverlay } from "./TechnicalInfoOverlay";
@@ -237,7 +243,7 @@ export const Controls: FC<Props> = ({
   item,
   seek,
   play: _play,
-  pause: _pause,
+  pause,
   togglePlay,
   isPlaying,
   isSeeking,
@@ -499,7 +505,7 @@ export const Controls: FC<Props> = ({
   // no per-second state updates re-render this tree while the controls are
   // hidden — the countdown/still-watching window near the media end is what
   // liveNearEndMs keeps live.
-  const { remainingTime } = useVideoTime({
+  const { currentTime, remainingTime } = useVideoTime({
     progress,
     max,
     isSeeking,
@@ -560,27 +566,44 @@ export const Controls: FC<Props> = ({
       ? "intro"
       : (activeSegment.type.toLowerCase() as Lowercase<SegmentType>);
 
+  const {
+    stillWatchingVisible,
+    holdsAutoplay,
+    willShowNextEpisode,
+    disarmStillWatching,
+  } = useStillWatchingPrompt({
+    item,
+    nextItem,
+    progress,
+    max,
+    maxMs,
+    currentTime,
+    remainingTime,
+    isOutroActive,
+    pause,
+  });
+
   // Countdown logic
   const isCountdownActive = useMemo(() => {
     // An episode has a next item when the series does; anything else only
     // when a play queue holds it, and a queue continues whatever it plays.
-    if (!nextItem) return false;
+    if (!willShowNextEpisode) return false;
     return remainingTime > 0 && remainingTime <= NEXT_EPISODE_COUNTDOWN_MS;
-  }, [nextItem, remainingTime]);
+  }, [willShowNextEpisode, remainingTime]);
 
   // Simple boolean - when skip cards or countdown are visible, they have focus
   const isSkipOrCountdownVisible = useMemo(() => {
     const skipIntroVisible = showSkipButton && !isCountdownActive;
     const skipCreditsVisible =
       showSkipCreditButton &&
-      (hasContentAfterCredits || !nextItem) &&
+      (hasContentAfterCredits || !willShowNextEpisode) &&
       !isCountdownActive;
     return skipIntroVisible || skipCreditsVisible || isCountdownActive;
   }, [
     showSkipButton,
     showSkipCreditButton,
     hasContentAfterCredits,
-    nextItem,
+    willShowNextEpisode,
     isCountdownActive,
   ]);
 
@@ -1174,7 +1197,8 @@ export const Controls: FC<Props> = ({
     showControls: showControls,
     disableSeeking: !isPlayerFocused,
     toggleControls,
-    togglePlay,
+    // Nothing may resume playback under the prompt but its own answer.
+    togglePlay: stillWatchingVisible ? undefined : togglePlay,
     isProgressBarFocused,
     onSeekLeft: handleProgressSeekLeft,
     onSeekRight: handleProgressSeekRight,
@@ -1213,7 +1237,9 @@ export const Controls: FC<Props> = ({
     controlsInteractionRef.current();
   }, [onToggleMute]);
 
+  // An episode picked by hand starts a new "Still watching?" session.
   const handlePreviousItem = useCallback(() => {
+    resetStillWatchingSession();
     if (goToPreviousItem) {
       goToPreviousItem();
     }
@@ -1221,6 +1247,7 @@ export const Controls: FC<Props> = ({
   }, [goToPreviousItem]);
 
   const handleNextItemButton = useCallback(() => {
+    resetStillWatchingSession();
     if (goToNextItemProp) {
       goToNextItemProp();
     } else {
@@ -1230,10 +1257,15 @@ export const Controls: FC<Props> = ({
   }, [goToNextItemProp]);
 
   const goToNextItem = useCallback(
-    ({ isAutoPlay: _isAutoPlay }: { isAutoPlay?: boolean } = {}) => {
+    ({ isAutoPlay }: { isAutoPlay?: boolean } = {}) => {
       if (!nextItem || !settings) {
         return;
       }
+      if (isAutoPlay) {
+        if (holdsAutoplay) return;
+        recordStillWatchingAutoplay();
+      }
+      disarmStillWatching();
 
       // Use the live selection passed down from the player (currentSubtitleIndex
       // / currentAudioIndex), not the stale URL params the episode started with.
@@ -1281,6 +1313,8 @@ export const Controls: FC<Props> = ({
       router,
       offline,
       serverVersion,
+      holdsAutoplay,
+      disarmStillWatching,
     ],
   );
 
@@ -1290,6 +1324,56 @@ export const Controls: FC<Props> = ({
     if (exitingRef.current) return;
     goToNextItem({ isAutoPlay: true });
   }, [goToNextItem]);
+
+  // "Still watching?" is the shared option sheet, a route over the player.
+  // Apple TV's Menu closes a sheet without telling JavaScript, so the player
+  // back in focus with no answer is what says the viewer is done.
+  const promptRef = useRef<"asked" | "open" | "answered" | null>(null);
+  useEffect(() => {
+    if (!stillWatchingVisible) return;
+    if (!isPlayerFocused) {
+      if (promptRef.current === "asked") promptRef.current = "open";
+      return;
+    }
+    if (promptRef.current === "open") {
+      // The sheet hands its choice over on a microtask, once it is closed.
+      const timer = setTimeout(() => {
+        if (promptRef.current === "open") handleBack();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    // "Stop playback?" asks first, and may leave.
+    if (promptRef.current || isExiting) return;
+    promptRef.current = "asked";
+    // As on the phone: mpv can reach the end without a pause event.
+    deactivateKeepAwake().catch(() => {});
+    showOptions({
+      title: t("player.still_watching"),
+      options: [
+        {
+          label: t("player.continue_watching"),
+          value: true,
+          selected: false,
+        },
+        { label: t("player.go_back"), value: false, selected: false },
+      ],
+      onSelect: (goOn) => {
+        if (!goOn) return;
+        promptRef.current = "answered";
+        handleNextItemButton();
+      },
+      cardWidth: 240,
+      deferApplyUntilDismissed: true,
+    });
+  }, [
+    stillWatchingVisible,
+    isPlayerFocused,
+    isExiting,
+    showOptions,
+    t,
+    handleBack,
+    handleNextItemButton,
+  ]);
 
   const handleProgressBarFocus = useCallback(
     () => setIsProgressBarFocused(true),
@@ -1370,11 +1454,11 @@ export const Controls: FC<Props> = ({
 
       <SegmentSkippedNotice segment={skippedNotice} />
 
-      {/* Skip credits card - show when there's content after credits, OR no next episode */}
+      {/* Skip credits card - show when there's content after credits, OR no next episode card to come */}
       <TVSkipSegmentCard
         show={
           showSkipCreditButton &&
-          (hasContentAfterCredits || !nextItem) &&
+          (hasContentAfterCredits || !willShowNextEpisode) &&
           !isCountdownActive
         }
         onPress={handleSkipCreditsCard}

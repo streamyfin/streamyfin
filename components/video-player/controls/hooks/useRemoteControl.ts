@@ -5,6 +5,7 @@ import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVEventHandler } from "@/hooks/useTVEventHandler";
 import i18n from "@/i18n";
 import { useSettings } from "@/utils/atoms/settings";
+import { markStillWatchingInput } from "@/utils/stillWatching";
 
 interface UseRemoteControlProps {
   showControls: boolean;
@@ -134,6 +135,7 @@ export function useRemoteControl({
   // BackHandler owns player exit: Android TV sends hardware back here, and
   // react-native-tvos maps the Apple TV menu button to the same API.
   useTVBackPress(() => {
+    markStillWatchingInput();
     if (showControlsRef.current && onHideControlsRef.current) {
       // Controls are visible, so the first back press only hides them.
       onHideControlsRef.current();
@@ -177,6 +179,10 @@ export function useRemoteControl({
   // TV remote control handling (no-op on non-TV platforms)
   useTVEventHandler((evt) => {
     if (!evt) return;
+    // Focus moves come here too, those the app makes included.
+    if (evt.eventType !== "focus" && evt.eventType !== "blur") {
+      markStillWatchingInput();
+    }
 
     // Back/menu is handled by useTVBackPress above. Keep this handler focused
     // on remote-control events like play/pause, D-pad, and long seek.

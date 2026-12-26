@@ -9,16 +9,30 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { Provider } from "jotai";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { TVRemoteKeyEvent } from "@/hooks/useTVEventHandler";
+import type { DownloadedItem } from "@/providers/Downloads/types";
 import { clearMmkv } from "@/test-utils/mmkv";
-import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
+import { JotaiQueryWrapper, QueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
+import {
+  defaultValues,
+  type Settings,
+  settingsAtom,
+} from "@/utils/atoms/settings";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
+import {
+  isStillWatchingDueAtEnd,
+  markStillWatchingInput,
+  recordStillWatchingAutoplay,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
 import { store } from "@/utils/store";
 
 let mockParams: Record<string, string> = {};
@@ -26,6 +40,11 @@ let mockParams: Record<string, string> = {};
 let mockIsFocused = true;
 let mockRemote: (event: TVRemoteKeyEvent) => void = () => undefined;
 const mockSetParams = jest.fn();
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+/** Whether an animation is over as soon as it starts: the TV's countdown is one. */
+let mockAnimationsFinish = false;
 let mockNextItem: BaseItemDto | null = null;
 let mockHeaderProps: any = null;
 let mockOffline = true;
@@ -45,10 +64,17 @@ jest.mock(
   "react-native-safe-area-context",
   () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
 );
-jest.mock(
-  "react-native-reanimated",
-  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
-);
+jest.mock("react-native-reanimated", () => ({
+  ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+  withTiming: (
+    toValue: unknown,
+    _config: unknown,
+    onEnd?: (finished: boolean) => void,
+  ) => {
+    if (mockAnimationsFinish) onEnd?.(true);
+    return toValue;
+  },
+}));
 jest.mock(
   "@/providers/JellyfinProvider",
   () =>
@@ -90,9 +116,9 @@ jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => ({
     setParams: mockSetParams,
-    replace: jest.fn(),
-    push: jest.fn(),
-    back: jest.fn(),
+    replace: mockReplace,
+    push: mockPush,
+    back: mockBack,
   }),
 }));
 jest.mock("@/providers/OfflineModeProvider", () => ({
@@ -244,6 +270,7 @@ const advanceFrom = async (
 
 beforeEach(() => {
   mockIsFocused = true;
+  mockAnimationsFinish = false;
   mockOffline = true;
   mockDownloadedItem = null;
   mockDownloads = {};
@@ -651,5 +678,240 @@ describe("Controls, moving to the next episode", () => {
         }),
       );
     });
+  });
+});
+
+describe("at the end of an episode", () => {
+  const RUNTIME_MS = 1_440_000;
+  const CREDITS_MS = 1_380_000;
+  const MINUTE = 60_000;
+  const pause = jest.fn();
+
+  const start = async (
+    Player: typeof Controls | typeof TVControls,
+    settings: Partial<Settings> = {},
+  ) => {
+    store.set(settingsAtom, { ...defaultValues, ...settings });
+    const progress = makeSharedValue(0);
+    const props = {
+      item: episode("ep1"),
+      mediaSource: { ...release("ep1-source"), RunTimeTicks: RUNTIME },
+      nextItem: mockNextItem,
+      previousItem: episode("ep0"),
+      isPlaying: true,
+      isBuffering: false,
+      showControls: true,
+      setShowControls: () => {},
+      togglePlay: () => {},
+      play: () => {},
+      pause,
+      seek: () => {},
+      progress: progress as unknown as SharedValue<number>,
+      isSeeking: makeSharedValue(false) as unknown as SharedValue<boolean>,
+      cacheProgress: makeSharedValue(0) as unknown as SharedValue<number>,
+      // Credits that run to the end of the file.
+      downloadedFiles: [
+        {
+          item: episode("ep1"),
+          creditSegments: [
+            { startTime: CREDITS_MS / 1000, endTime: RUNTIME_MS / 1000 },
+          ],
+        },
+      ] as unknown as DownloadedItem[],
+    };
+    const { rerender } = await render(
+      <Provider store={store}>
+        <Player {...props} />
+      </Provider>,
+      { wrapper: QueryWrapper },
+    );
+    const to = (ms: number) =>
+      act(async () => {
+        progress.value = ms;
+      });
+    await to(MINUTE);
+    return {
+      to,
+      /** Another screen came over the player, or went away. */
+      focus: async (isFocused: boolean) => {
+        mockIsFocused = isFocused;
+        await rerender(
+          <Provider store={store}>
+            <Player {...props} />
+          </Provider>,
+        );
+      },
+    };
+  };
+
+  /** A session the default preset asks about: 90 minutes, 3 episodes. */
+  const watchLong = () => {
+    resetStillWatchingSession(Date.now() - 91 * MINUTE);
+    for (let i = 0; i < 3; i++) recordStillWatchingAutoplay();
+  };
+
+  const dueNow = () =>
+    isStillWatchingDueAtEnd({
+      preset: "default",
+      remainingMs: 0,
+      tracksInput: true,
+    });
+
+  beforeEach(() => resetStillWatchingSession());
+  afterEach(() => {
+    store.set(settingsAtom, null);
+    store.set(tvOptionModalAtom, null);
+  });
+
+  describe.each([
+    ["the phone", Controls],
+    ["the TV", TVControls],
+  ] as const)("on %s", (_name, Player) => {
+    test("offers the next one", async () => {
+      const { to } = await start(Player);
+      await to(RUNTIME_MS - 9_000);
+
+      expect(screen.getByText("player.next_episode")).toBeTruthy();
+    });
+
+    test("stays on it with autoplay off", async () => {
+      mockAnimationsFinish = true;
+      const { to } = await start(Player, { autoPlayNextEpisode: false });
+      await to(RUNTIME_MS - 9_000);
+      expect(screen.queryByText("player.next_episode")).toBeNull();
+      await to(RUNTIME_MS);
+
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    test("keeps Skip Credits with autoplay off", async () => {
+      const { to } = await start(Player, { autoPlayNextEpisode: false });
+      await to(RUNTIME_MS - 9_000);
+
+      expect(screen.getByText("player.skip_credits")).toBeTruthy();
+    });
+
+    test("pauses to ask once the session is long enough", async () => {
+      mockAnimationsFinish = true;
+      watchLong();
+      const { to } = await start(Player);
+      await to(RUNTIME_MS - 9_000);
+      expect(screen.queryByText("player.next_episode")).toBeNull();
+      expect(pause).not.toHaveBeenCalled();
+      await to(RUNTIME_MS - 1_000);
+
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(mockSetParams).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("asking on the TV", () => {
+    /** The question is up: a sheet, so a route over the player. */
+    const ask = async (settings?: Partial<Settings>) => {
+      watchLong();
+      const player = await start(TVControls, settings);
+      await player.to(RUNTIME_MS - 9_000);
+      await player.to(RUNTIME_MS - 1_000);
+      await player.focus(false);
+      return player;
+    };
+    /** The sheet closes, then hands its choice over, as tv-option-modal does. */
+    const answer = async (
+      { focus }: Awaited<ReturnType<typeof ask>>,
+      label?: string,
+    ) => {
+      const sheet = store.get(tvOptionModalAtom);
+      const choice = sheet?.options.find((option) => option.label === label);
+      await focus(true);
+      await act(async () => {
+        if (choice) sheet?.onSelect(choice.value);
+      });
+      // Leaving waits for the choice.
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    };
+
+    test("opens the option sheet, on Continue watching", async () => {
+      await ask();
+
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      const sheet = store.get(tvOptionModalAtom);
+      expect(sheet?.title).toBe("player.still_watching");
+      expect(sheet?.options.map(({ label }) => label)).toEqual([
+        "player.continue_watching",
+        "player.go_back",
+      ]);
+      expect(sheet?.deferApplyUntilDismissed).toBe(true);
+    });
+
+    test("goes on with a new session after Continue watching", async () => {
+      const player = await ask();
+      await answer(player, "player.continue_watching");
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockReplace.mock.calls[0][0]).toContain("itemId=ep2");
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(dueNow()).toBe(false);
+    });
+
+    // Apple TV's Menu closes the sheet without a word to JavaScript, so
+    // closing it with no choice has to leave too.
+    test.each([
+      ["Go back", "player.go_back"],
+      ["Back or Menu", undefined],
+    ])("leaves the player on %s", async (_name, label) => {
+      const player = await ask();
+      await answer(player, label);
+
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    test("waits for a sheet already open to close", async () => {
+      watchLong();
+      const player = await start(TVControls);
+      await player.focus(false);
+      await player.to(RUNTIME_MS - 1_000);
+      expect(mockPush).not.toHaveBeenCalled();
+      await player.focus(true);
+
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockBack).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the TV's session", () => {
+    const autoplayTo = async (preset: Settings["stillWatchingPreset"]) => {
+      mockAnimationsFinish = true;
+      const { to } = await start(TVControls, { stillWatchingPreset: preset });
+      await to(RUNTIME_MS - 9_000);
+    };
+
+    test("counts an episode autoplay started", async () => {
+      // One short of the default preset's three.
+      resetStillWatchingSession(Date.now() - 91 * MINUTE);
+      markStillWatchingInput();
+      recordStillWatchingAutoplay();
+      recordStillWatchingAutoplay();
+      expect(dueNow()).toBe(false);
+      await autoplayTo("default");
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(dueNow()).toBe(true);
+    });
+
+    test.each(["play-skip-forward", "play-skip-back"])(
+      "starts over on %s",
+      async (icon) => {
+        watchLong();
+        await start(TVControls);
+        expect(dueNow()).toBe(true);
+        await fireEvent.press(screen.getByText(icon));
+
+        expect(dueNow()).toBe(false);
+      },
+    );
   });
 });

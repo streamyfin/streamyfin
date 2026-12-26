@@ -2,6 +2,10 @@ import { renderHook } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import type { TVRemoteKeyEvent } from "@/hooks/useTVEventHandler";
 import { pressTVBack } from "@/test-utils/tvBackPress";
+import {
+  isStillWatchingDueAtEnd,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
 import { useRemoteControl } from "./useRemoteControl";
 
 let mockConfirmBeforeStopping = true;
@@ -259,5 +263,43 @@ describe("tapping a second arrow while one is held", () => {
     press("left");
 
     expect(calls.onMinimalSeekLeft).toHaveBeenCalledTimes(1);
+  });
+});
+
+// "Are you still watching?" also comes to a viewer who left the remote alone
+// for as long as the session has to run.
+describe("a viewer the idle rule would ask", () => {
+  const isIdle = () =>
+    isStillWatchingDueAtEnd({
+      preset: "short",
+      remainingMs: 0,
+      tracksInput: true,
+    });
+
+  beforeEach(async () => {
+    resetStillWatchingSession(Date.now() - 61 * 60_000);
+    await renderRemote({ showControls: false, disableSeeking: false });
+  });
+  afterEach(() => resetStillWatchingSession());
+
+  test.each(["right", "select", "playPause", "menu"])(
+    "is there once %s is pressed",
+    (key) => {
+      expect(isIdle()).toBe(true);
+      press(key);
+      expect(isIdle()).toBe(false);
+    },
+  );
+
+  // Android TV sends Back to the back handler alone.
+  test("is there once back is pressed", () => {
+    pressTVBack();
+    expect(isIdle()).toBe(false);
+  });
+
+  // A card taking the focus sends these too, with nobody in the room.
+  test.each(["focus", "blur"])("is still idle on a %s event", (event) => {
+    press(event);
+    expect(isIdle()).toBe(true);
   });
 });

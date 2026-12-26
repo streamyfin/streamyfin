@@ -277,18 +277,12 @@ describe("playback", () => {
     ]);
   });
 
-  it("keeps what plays next closed with the classic player, and says why", async () => {
+  // The classic player, the default on Android TV, reads both.
+  it("lets what plays next be changed with the classic player", async () => {
     await open();
-    for (const key of ["autoPlayNextEpisode", "stillWatchingPreset"] as const) {
-      await focus(key);
-      expect(
-        panel().getByText(
-          en.home.settings.disabled_reasons.needs_native_player,
-        ),
-      ).toBeOnTheScreen();
-      await press(key);
-    }
-    expect(stored()).toEqual({});
+    await press("autoPlayNextEpisode");
+
+    expect(stored().autoPlayNextEpisode).toBe(false);
   });
 
   it("shows SyncPlay on a server that has it", async () => {
