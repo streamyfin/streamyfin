@@ -332,7 +332,33 @@ class ServiceKeeperTest {
 
     assertEquals(1, job.handBacks)
     assertEquals(listOf(0, 0, 0), listOf(job.stops, cancels, jobs.size))
-    assertFalse("already let go of", jobKeeper.onStopped(job))
+  }
+
+  @Test
+  fun `a stop that crosses a job given back still has the system start it again`() {
+    val job = startedJob(LONG_WAIT)
+
+    assertTrue(jobKeeper.onStopped(job))
+    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertEquals(0, jobs.size)
+  }
+
+  @Test
+  fun `a job given back is not started again once there is nothing left to do`() {
+    val job = startedJob(LONG_WAIT)
+    jobKeeper.onQueue(IDLE)
+
+    assertFalse(jobKeeper.onStopped(job))
+  }
+
+  @Test
+  fun `a job given back is not started again once another takes its place`() {
+    val job = startedJob(LONG_WAIT)
+    jobKeeper.allow()
+    jobKeeper.onQueue(BUSY)
+
+    assertFalse(jobKeeper.onStopped(job))
+    assertTrue(jobKeeper.onQueue(BUSY))
   }
 
   @Test
