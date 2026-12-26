@@ -71,6 +71,18 @@ const downloadingItems = new Set<string>();
 // Track permanent downloads separately for UI indicator
 const permanentDownloadingItems = new Set<string>();
 
+// Those waiting for a download to end (whenDownloaded), by item.
+const downloadWaits = new Map<string, Array<() => void>>();
+
+/** However the download ended, cancelled or never started included: nobody waits for it any more. */
+function endDownload(itemId: string): void {
+  downloadingItems.delete(itemId);
+  permanentDownloadingItems.delete(itemId);
+  const waits = downloadWaits.get(itemId) ?? [];
+  downloadWaits.delete(itemId);
+  for (const settle of waits) settle();
+}
+
 // Starts waiting for their task id from native, by item; settles either way.
 const pendingStarts = new Map<string, Promise<void>>();
 
@@ -363,8 +375,7 @@ async function handleDownloadComplete(
 
     // Clean up tracking
     activeDownloads.delete(event.taskId);
-    downloadingItems.delete(itemId);
-    permanentDownloadingItems.delete(itemId);
+    endDownload(itemId);
 
     // Evict old cache if needed (only for cache downloads)
     if (!permanent) {
@@ -375,8 +386,7 @@ async function handleDownloadComplete(
   } catch (error) {
     console.error(`[AudioStorage] Error handling download complete:`, error);
     activeDownloads.delete(event.taskId);
-    downloadingItems.delete(itemId);
-    permanentDownloadingItems.delete(itemId);
+    endDownload(itemId);
   }
 }
 
@@ -397,8 +407,7 @@ function handleDownloadError(
   });
 
   activeDownloads.delete(event.taskId);
-  downloadingItems.delete(itemId);
-  permanentDownloadingItems.delete(itemId);
+  endDownload(itemId);
 }
 
 /**
@@ -452,18 +461,11 @@ export function isDownloading(itemId: string | undefined): boolean {
   return downloadingItems.has(itemId);
 }
 
-/** Resolves once the track is no longer on its way: stored, failed, or never asked for. */
+/** Resolves once the track is no longer on its way: stored, failed, cancelled, or never asked for. */
 export function whenDownloaded(itemId: string): Promise<void> {
   if (!isDownloading(itemId)) return Promise.resolve();
   return new Promise((resolve) => {
-    const settle = (event: { itemId: string }) => {
-      if (event.itemId !== itemId) return;
-      audioStorageEvents.off("complete", settle);
-      audioStorageEvents.off("error", settle);
-      resolve();
-    };
-    audioStorageEvents.on("complete", settle);
-    audioStorageEvents.on("error", settle);
+    downloadWaits.set(itemId, [...(downloadWaits.get(itemId) ?? []), resolve]);
   });
 }
 
@@ -651,8 +653,7 @@ async function startTrackDownload(
   } catch (error) {
     console.error(`[AudioStorage] Failed to start download:`, error);
     pendingStarts.delete(itemId);
-    downloadingItems.delete(itemId);
-    permanentDownloadingItems.delete(itemId);
+    endDownload(itemId);
   }
 }
 
@@ -668,8 +669,7 @@ export function cancelDownload(itemId: string): void {
         // Ignore cancel errors
       }
       activeDownloads.delete(taskId);
-      downloadingItems.delete(itemId);
-      permanentDownloadingItems.delete(itemId);
+      endDownload(itemId);
       console.log(`[AudioStorage] Cancelled download: ${itemId}`);
       break;
     }

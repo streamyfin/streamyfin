@@ -47,6 +47,8 @@ jest.mock("@/modules", () => ({
 }));
 
 import {
+  audioStorageEvents,
+  cancelDownload,
   downloadTrack,
   getLocalPath,
   isPermanentDownloading,
@@ -172,6 +174,54 @@ describe("waiting for a copy", () => {
     const wait = waitFor("failed-copy");
     const logged = jest.spyOn(console, "error").mockImplementation(() => {});
     mockErrorListener?.({ taskId: 53, error: "network" });
+    logged.mockRestore();
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends when the copy is cancelled", async () => {
+    mockStartDownload.mockResolvedValueOnce(54);
+    await destinationOf("cancelled-copy", "mp3");
+    const wait = waitFor("cancelled-copy");
+    await flush();
+    expect(wait.done).toBe(false);
+    cancelDownload("cancelled-copy");
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends when the copy does not start", async () => {
+    let refuse = (_error: Error) => {};
+    mockStartDownload.mockImplementationOnce(
+      () =>
+        new Promise<number>((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const download = destinationOf("refused-copy", "mp3", false);
+    await flush();
+    const wait = waitFor("refused-copy");
+    await flush();
+    expect(wait.done).toBe(false);
+    refuse(new Error("no room"));
+    await download;
+    logged.mockRestore();
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends when something fails as the copy arrives", async () => {
+    mockStartDownload.mockResolvedValueOnce(55);
+    const path = await destinationOf("unread-copy", "mp3", false);
+    const fails = () => {
+      throw new Error("not read");
+    };
+    audioStorageEvents.on("complete", fails);
+    const wait = waitFor("unread-copy");
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockCompleteListener?.({ taskId: 55, filePath: path });
+    audioStorageEvents.off("complete", fails);
     logged.mockRestore();
     await flush();
     expect(wait.done).toBe(true);
