@@ -649,6 +649,23 @@ describe("the audio session", () => {
       expect(session.getSnapshot().state).toBe("loading");
     });
 
+    it("still there after the end too, the queue waits on that next one", async () => {
+      const { session, output, reset } = await cutWith("a", "b", "c", "d");
+      reset();
+      output.emit({ type: "ended", key: "k0", positionSeconds: 200 });
+      output.emit({
+        type: "error",
+        key: "k1",
+        slot: "current",
+        message: "offline",
+      });
+      await flush();
+      expect(startsOf(output).map((start) => start.current.key)).toEqual([
+        "k1",
+      ]);
+      expect(session.getSnapshot()).toMatchObject({ index: 1, state: "error" });
+    });
+
     it("does not end the queue one track early", async () => {
       const { output, reset } = await cutWith("a", "b");
       reset();
@@ -746,30 +763,72 @@ describe("the audio session", () => {
   const failCurrent = (output: FakeAudioOutput, key: string) =>
     output.emit({ type: "error", key, slot: "current", message: "offline" });
 
+  it("two tracks in a row that do not open: the queue goes back to the first, and waits there", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 1,
+      startSeconds: 40,
+    });
+    failCurrent(output, "k1");
+    failCurrent(output, "k2");
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual([
+      "k1",
+      "k2",
+    ]);
+    expect(session.getSnapshot()).toMatchObject({ index: 1, state: "error" });
+    expect(session.getPosition()).toBe(40);
+    // The engine may still hold the second one: a headset would play that.
+    expect(output.callNames().at(-1)).toBe("stop");
+
+    reset();
+    await session.play();
+    expect(startsOf(output)).toEqual([
+      expect.objectContaining({
+        current: expect.objectContaining({ key: "k1" }),
+        startSeconds: 40,
+      }),
+    ]);
+    expect(keysOf(startsOf(output)[0].upcoming)).toEqual(["k2", "k3"]);
+  });
+
+  it("tracks that do not open are skipped one by one while others play", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b", "c", "d"), { index: 0 });
+    failCurrent(output, "k0");
+    output.emit(state("k1", "playing", 1));
+    output.emit({
+      type: "advanced",
+      fromKey: "k1",
+      fromPositionSeconds: 200,
+      toKey: "k2",
+    });
+    failCurrent(output, "k2");
+    await flush();
+    expect(session.getSnapshot()).toMatchObject({ index: 3, state: "loading" });
+  });
+
   // After an outage, the tracks that failed stayed out for the whole session.
   it("a play after an error gives every failed track another try", async () => {
     const { session, output, reset } = setup();
     await session.playEntries("music", items("a", "b", "c"), { index: 0 });
     session.setRepeat("all");
-    for (const key of ["k0", "k1", "k2"]) failCurrent(output, key);
+    for (const key of ["k0", "k1"]) failCurrent(output, key);
     expect(session.getSnapshot().state).toBe("error");
     reset();
 
     await session.play();
     await session.next();
     expect(startsOf(output).map((start) => start.current.key)).toEqual([
-      "k2",
       "k0",
+      "k1",
     ]);
 
     // Still offline: the skips come to an end again.
     reset();
-    for (const key of ["k0", "k1", "k2"]) failCurrent(output, key);
-    expect(startsOf(output).map((start) => start.current.key)).toEqual([
-      "k1",
-      "k2",
-    ]);
-    expect(session.getSnapshot().state).toBe("error");
+    for (const key of ["k1", "k2"]) failCurrent(output, key);
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k2"]);
+    expect(session.getSnapshot()).toMatchObject({ index: 1, state: "error" });
   });
 
   it("a failed track picked by hand comes next again", async () => {

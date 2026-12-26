@@ -318,6 +318,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let localRetryKey: string | null = null;
   // The entry heard since its start: failing after that, it was cut, not unplayable.
   let heardKey: string | null = null;
+  // The entry skipped because it did not open, and its place, until one plays:
+  // a second in a row is the network, and the queue goes back to wait there.
+  let skipped: { key: string; position: number } | null = null;
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
   // The armed next slot held the current entry again (repeat one) and failed
@@ -616,7 +619,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     {
       reveal,
       skipLocalCopy,
-    }: Pick<OutputStart, "reveal" | "skipLocalCopy"> = {},
+      skippedBefore = null,
+    }: Pick<OutputStart, "reveal" | "skipLocalCopy"> & {
+      skippedBefore?: typeof skipped;
+    } = {},
   ) => {
     const entry = currentEntry(queue);
     if (!entry) return;
@@ -625,6 +631,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     started = true;
     replayAtEnd = false;
     heardKey = null;
+    skipped = skippedBefore;
     failedNextKey = null;
     retryNext = false;
     dropStopPoint();
@@ -731,7 +738,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     if (nextKey !== null && !output.reportsItself) {
       queue = advanceTo(queue, nextKey);
       persistQueue();
-      void startCurrent(0, playWhenReady);
+      // Two tracks failed already while this one played: no other is tried.
+      const skippedBefore = retryNext ? { key: nextKey, position: 0 } : null;
+      void startCurrent(0, playWhenReady, { skippedBefore });
       return;
     }
     started = false;
@@ -863,20 +872,37 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         media[current]?.url.startsWith("file://")
       ) {
         localRetryKey = current;
-        void startCurrent(position, playWhenReady, { skipLocalCopy: true });
+        void startCurrent(position, playWhenReady, {
+          skipLocalCopy: true,
+          skippedBefore: skipped,
+        });
         return;
       }
       // Cut while it played, the engine could not open it again: the server is
       // gone, and the tracks after it would fail too. The queue waits there.
       const wasCut = current === heardKey && !output.reportsItself;
+      const back = output.reportsItself
+        ? -1
+        : queue.entries.findIndex((entry) => entry.key === skipped?.key);
       if (kind === "music" && current && !wasCut && !refused) {
-        failedKeys.add(current);
-        const next = nextIndex();
-        if (next !== null) {
-          queue = jumpQueueToIndex(queue, next);
+        if (skipped && back >= 0) {
+          queue = jumpQueueToIndex(queue, back);
+          position = skipped.position;
+          durationSeconds = ticksToSecondsExact(
+            currentEntry(queue)?.item.RunTimeTicks,
+          );
           persistQueue();
-          void startCurrent(0, playWhenReady);
-          return;
+          notifyPosition();
+        } else {
+          failedKeys.add(current);
+          const next = nextIndex();
+          if (next !== null) {
+            const skippedBefore = { key: current, position };
+            queue = jumpQueueToIndex(queue, next);
+            persistQueue();
+            void startCurrent(0, playWhenReady, { skippedBefore });
+            return;
+          }
         }
       }
       started = false;
@@ -884,9 +910,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       updateLease();
       playbackState = "error";
       loadingKey = null;
-      if (awaitingCurrentKey !== null && !output.reportsItself) {
+      if (
+        (awaitingCurrentKey !== null || currentKey() !== current) &&
+        !output.reportsItself
+      ) {
         // It never opened: the engine still plays the entry before it, which
-        // no pause or stop of the session would reach any more.
+        // no pause or stop of the session would reach any more. Nor is what it
+        // holds the entry the queue went back to.
         awaitingCurrentKey = null;
         dropEngineSleep();
         output.stop().catch(ignore);
@@ -958,6 +988,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         if (event.state !== "error") playWhenReady = event.playWhenReady;
         if (event.state === "playing") {
           heardKey = event.key;
+          skipped = null;
           if (event.key === localRetryKey) localRetryKey = null;
         }
         position = event.positionSeconds;
